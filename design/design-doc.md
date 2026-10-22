@@ -358,3 +358,8 @@ remain to be specified.
 -   Expired or revoked entitlements are denied.
 -   Device-control features are not required for V1.
 -   State changes and failures are traceable for support and audit.
+
+---
+
+This draft is superseded by `../docs/spec.md`, which is the locked requirements contract.
+Where they disagree, the spec wins.
