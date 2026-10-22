@@ -1,5 +1,10 @@
-# V1 Spec — Digital Product Distribution and Entitlement Platform
+<!-- specs:locked:942cf9e 2026-10-22 type=spec -->
 
+## Link contract
+- **upstream** (this doc relies on): none
+- **referrers** (must cite this when they change): README.md, design/design-doc.md
+
+# V1 Spec — Digital Product Distribution and Entitlement Platform
 **Status:** locked
 **Version:** 1.0
 **Input:** `design/design-doc.md` (frozen copy of the original draft). This spec supersedes it where they disagree.
