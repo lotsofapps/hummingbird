@@ -363,3 +363,8 @@ remain to be specified.
 
 This draft is superseded by `../docs/spec.md`, which is the locked requirements contract.
 Where they disagree, the spec wins.
+
+---
+
+`../docs/spec.md` and `../docs/system-design.md` cite this file as a referrer.
+Where they disagree with this draft, they win.
