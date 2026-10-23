@@ -1,5 +1,10 @@
-# V1 System Design — Digital Product Distribution and Entitlement Platform
+<!-- specs:locked:b52b5c8 2026-10-23 type=system-design -->
 
+## Link contract
+- **upstream** (this doc relies on): docs/spec.md
+- **referrers** (must cite this when they change): README.md, docs/spec.md, design/design-doc.md
+
+# V1 System Design — Digital Product Distribution and Entitlement Platform
 **Status:** locked
 **Version:** 1.0
 **Upstream:** `docs/spec.md`. This doc holds the component-level how. It never restates spec scope.
