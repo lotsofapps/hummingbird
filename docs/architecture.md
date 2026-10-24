@@ -1,5 +1,10 @@
-# V1 Architecture — Digital Product Distribution and Entitlement Platform
+<!-- specs:locked:8ec35f1 2026-10-24 type=architecture -->
 
+## Link contract
+- **upstream** (this doc relies on): docs/spec.md, docs/system-design.md
+- **referrers** (must cite this when they change): README.md, docs/spec.md, docs/system-design.md
+
+# V1 Architecture — Digital Product Distribution and Entitlement Platform
 **Status:** locked
 **Version:** 1.0
 **Upstream:** `docs/spec.md`, `docs/system-design.md` (both locked)
