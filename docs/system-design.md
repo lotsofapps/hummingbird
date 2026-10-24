@@ -2,7 +2,7 @@
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md
-- **referrers** (must cite this when they change): README.md, docs/spec.md, design/design-doc.md
+- **referrers** (must cite this when they change): README.md, docs/spec.md, design/design-doc.md, docs/architecture.md
 
 # V1 System Design — Digital Product Distribution and Entitlement Platform
 **Status:** locked
@@ -118,4 +118,4 @@ DELIVERY ◄── ENTITLEMENT
 ## 6 · Link contract
 
 - Upstream: `docs/spec.md`.
-- Missing upstream referrer edges will be added when architecture and dev-task docs are created. They must cite this doc when they change.
+- Architecture referrer: `docs/architecture.md`. Future dev-task docs must cite this design when they change its component, data, interface, failure or scale decisions.

@@ -2,7 +2,7 @@
 
 ## Link contract
 - **upstream** (this doc relies on): none
-- **referrers** (must cite this when they change): README.md, design/design-doc.md
+- **referrers** (must cite this when they change): README.md, design/design-doc.md, docs/architecture.md
 
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 **Status:** locked
@@ -186,5 +186,5 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 ## 12 · Link contract
 
 - Upstream: none. This is the root doc.
-- Downstream docs must cite this spec when they change: system design, architecture, dev tasks in this repo.
+- Downstream docs must cite this spec when they change: system design (`docs/system-design.md`), architecture (`docs/architecture.md`), and dev tasks in this repo.
 - `design/design-doc.md` is the frozen original input. Where this spec and that draft disagree, this spec wins.
