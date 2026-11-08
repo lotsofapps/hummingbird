@@ -160,6 +160,32 @@ describe('Creator HTTP adapter', () => {
     ).rejects.toThrow('invalid creator confirmation response');
   });
 
+  it.each([
+    ['an unknown status', { status: 'unknown' }],
+    ['a pending status', { status: 'pending' }],
+    ['an empty body', {}],
+  ])('rejects a reservation response with %s', async (_case, body) => {
+    const request = vi.fn(async () => body);
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'https://creator.example/api',
+          bearerToken: 'secret-token',
+        })),
+      },
+      async () => [{ address: '93.184.216.34', family: 4 }],
+      request,
+    );
+
+    await expect(
+      service.reserve({
+        connectionId: 'connection-1',
+        productRef: 'product-1',
+        attemptKey: 'attempt-1',
+      }),
+    ).rejects.toThrow('invalid creator reservation response');
+  });
+
   it('fetches display metadata for the configured product reference', async () => {
     const request = vi.fn(
       async (url: URL, _options: RequestOptions, body: object) => {

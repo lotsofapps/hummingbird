@@ -179,6 +179,30 @@ describe('dashboard API client', () => {
     );
   });
 
+  it('omits the recovery email from checkout when the buyer leaves it blank', async () => {
+    fetchMock.mockReturnValueOnce(
+      json(200, {
+        order_id: 'order-1',
+        checkout_url: 'https://provider.example/checkout',
+      }),
+    );
+    await api.beginCheckout({
+      sellable_item_slug: 'starter-pack',
+      idempotency_key: 'key-1',
+      recovery_email: undefined,
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/public/checkouts',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          sellable_item_slug: 'starter-pack',
+          idempotency_key: 'key-1',
+        }),
+      }),
+    );
+  });
+
   it('reads purchase status with cookies and redeems a claim', async () => {
     fetchMock.mockReturnValueOnce(
       json(200, {

@@ -61,6 +61,27 @@ describe('usage API authentication boundary', () => {
     await app.close();
   });
 
+  it('denies a revoked creator key on the next request', async () => {
+    const revokedKeys: CreatorKeyReader = {
+      findActiveCreatorKey: vi.fn(async () => null),
+    };
+    const app = createServer(ledger, revokedKeys, operationPolicies);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/usage/authorize',
+      headers: { authorization: `Bearer ${'a'.repeat(64)}` },
+      payload: {
+        entitlement_id: entitlementId,
+        operation: 'call',
+        idempotency_key: 'key',
+      },
+    });
+    expect(response.statusCode).toBe(401);
+    expect(revokedKeys.findActiveCreatorKey).toHaveBeenCalledTimes(1);
+    expect(ledger.authorize).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it('rejects an identifier that cannot be a database ID', async () => {
     const app = createServer(ledger, creatorKeys, operationPolicies);
     const response = await app.inject({
