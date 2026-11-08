@@ -1,0 +1,174 @@
+# Operations
+
+V1 runs as three artifacts: the Creator API, the Usage API and the static
+dashboard. PostgreSQL is the only stateful dependency.
+
+## Build
+
+```bash
+nix build 'path:.#creator-api' 'path:.#usage-api' 'path:.#db-migrate' 'path:.#dashboard'
+```
+
+Each output is a store path. The API outputs contain `bin/creator-api`,
+`bin/creator-provision`, `bin/usage-api` and `bin/db-migrate`; the dashboard
+output is the static build.
+Use `path:.` for an uncommitted working tree. A clean, committed tree also
+builds with `nix build .#creator-api`.
+
+`nix build .#default` produces one directory with all binaries in `bin/` and the
+dashboard at its root.
+
+## Deploy order
+
+1. Run `<db-migrate>` against the target database with `DATABASE_URL`. The
+   packaged migration binary reads the SQL files from its own package.
+2. Start the new Creator API and Usage API builds.
+3. Move traffic after `/readyz` returns 200 on both.
+4. Serve the dashboard build from static hosting.
+
+Migrations are additive and tracked in `schema_migration`; a second run is a
+no-op.
+
+## Topology
+
+```text
+browser ──TLS──> reverse proxy ─┬─ /v1/usage/*, /v1/entitlements/* ─> usage-api :3001
+                                ├─ /v1/*, /auth/* ──────────────────> creator-api :3000
+                                └─ everything else ─────────────────> dashboard static files
+```
+
+Route by path prefix. The two APIs share the `/v1` prefix, so route
+`/v1/usage/` and `/v1/entitlements/` to the Usage API first, then all other
+`/v1` paths to the Creator API.
+
+Do not publish `/metrics` on the public listener. Scrape it from the private
+network, or block it at the proxy. `/healthz` and `/readyz` are safe to expose to
+the load balancer only.
+
+The dashboard must be served same-origin with the Creator API, or
+`DASHBOARD_ORIGIN` must name its origin. Static hosting must rewrite `/buy/*`,
+`/purchase` and `/recover` to `index.html`.
+
+## Health and metrics
+
+Both APIs expose:
+
+| Route | Behavior |
+| --- | --- |
+| `GET /healthz` | 200 while the process answers. No dependency check. |
+| `GET /readyz` | Queries PostgreSQL. 503 when the database is unreachable. |
+| `GET /metrics` | Prometheus text format. |
+
+Metrics:
+
+| Name | Type | Meaning |
+| --- | --- | --- |
+| `http_requests_total` | counter | Requests by method, route pattern and status. |
+| `http_request_duration_seconds` | histogram | Request latency by the same labels. |
+| `usage_authorize_decisions_total` | counter | Usage authorize decisions by outcome. |
+| `fm_claims_issued` | gauge | Claim codes issued. |
+| `fm_claims_redeemed` | gauge | Claim codes redeemed. |
+| `fm_orders_pending_confirmation` | gauge | Paid orders waiting for confirmation. |
+| `fm_orders_resolution_required` | gauge | Orders that need creator resolution. |
+
+Alert suggestions:
+
+- `fm_orders_pending_confirmation > 0` for more than 15 minutes: the platform
+  already sends one `confirmation_pending` webhook; this gauge is the backstop.
+- `fm_orders_resolution_required > 0`: a creator must resolve or refund.
+- `increase(http_request_duration_seconds_count{route="/v1/usage/authorize"}[5m])`
+  and the matching `_bucket` series measure the authorize p99 KPI.
+
+Health, readiness and metrics requests are not counted in `http_requests_total`.
+
+## Load check
+
+```bash
+BASE_URL=https://usage.example CREATOR_KEY=<creator-key> \
+ENTITLEMENT_ID=<uuid> REQUESTS=1000 CONCURRENCY=100 node scripts/load.mjs
+```
+
+The script sends unique idempotency keys and prints statuses and p50/p90/p99.
+It exits non-zero when any request fails. Size the entitlement quota for the
+number of calls. A development-machine reference run measured p99 150 ms at 100
+concurrency; measure the deployment before launch.
+
+## Environment
+
+Creator API (`apps/creator-api`):
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | yes | PostgreSQL connection string. |
+| `COMMERCE_ENCRYPTION_KEY` | yes | 32-byte hex key for encrypted credentials and recovery email. |
+| `PURCHASE_HANDLE_KEY_VERSION` | yes | Version label for the purchase-handle key. |
+| `PURCHASE_HANDLE_KEY` | yes | Hex key that signs purchase handles. |
+| `PURCHASE_HANDLE_PREVIOUS_KEYS` | no | JSON map of older versions to hex keys during rotation. |
+| `CHECKOUT_SUCCESS_URL` | yes* | Provider return URL, normally `<dashboard>/purchase`. |
+| `CHECKOUT_CANCEL_URL` | yes* | Provider cancel URL. |
+| `STRIPE_SUCCESS_URL` / `STRIPE_CANCEL_URL` | fallback | Used when the checkout URLs are unset. |
+| `PORT` | no | Listen port, default 3000. |
+| `DASHBOARD_ORIGIN` | no | Allowed credentialed CORS origin. |
+| `TRUST_PROXY` | no | Comma-separated proxy address list. Leave unset when no proxy trusts `X-Forwarded-For`. `true` is refused at startup because it trusts every client-supplied value. |
+| `ALERT_WEBHOOK_URL` | no | HTTPS webhook for order alerts. |
+| `SMTP_URL`, `SMTP_FROM` | no | Email delivery for recovery codes. |
+| `OPERATOR_TOKEN` | no | Enables operator provisioning routes. |
+| `OPERATOR_ID` | no | Actor name recorded in the audit log for operator actions. Default `operator`. The request body cannot set it. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `SESSION_KEY`, `CREATOR_API_PUBLIC_URL`, `DASHBOARD_URL` | no | Dashboard sign-in. Set all six or none. |
+| `PADDLE_API_BASE`, `PADDLE_TAX_CATEGORY`, `PAYPAL_API_BASE` | no | Provider overrides for sandboxes. |
+
+\* Required only when a provider checkout is used.
+
+Usage API (`apps/usage-api`):
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | yes | PostgreSQL connection string. |
+| `PORT` | no | Listen port, default 3001. |
+
+Provisioning CLI (`bin/creator-provision`):
+`creator-provision <creator|stripe|paddle|paypal> <creator-id> <actor-id> [account-id]`.
+Credentials come from `STRIPE_API_KEY` / `STRIPE_WEBHOOK_SECRET`,
+`PADDLE_API_KEY` / `PADDLE_WEBHOOK_SECRET`, or `PAYPAL_CLIENT_ID` /
+`PAYPAL_CLIENT_SECRET` / `PAYPAL_WEBHOOK_ID`.
+
+## Background work
+
+The Creator API runs a 30-second sweep in-process: confirmation and reservation
+retries, alert delivery, and deletion of recovery data older than 30 days. The
+sweep is idempotent, so several replicas may run it. The Usage API has no
+in-process scheduler. Open holds expire inside every ledger transaction, which
+covers all normal traffic; `PostgresLedger.expireDue()` also exists for a
+scheduled database sweep if idle entitlements must release budget promptly.
+
+## Dashboard access revocation
+
+Dashboard access depends on the creator's `creator_user` mapping. Each request
+reads that mapping again, so removing the mapping ends dashboard access on the
+next request. The signed session cookie stays valid until its 8-hour expiry,
+but it grants nothing without a mapping. V1 has no route that removes a mapping;
+removal is a direct database change. Creator API keys are revoked with the
+operator key route.
+
+## Support recovery
+
+Automated recovery ends at day 30, when the recovery email and its hash are
+deleted. After that, support recovers an unredeemed claim with the operator
+route:
+
+```
+POST /v1/operator/orders/<order-id>/support-handle
+Authorization: Bearer <OPERATOR_TOKEN>
+{ "reason": "<why this is needed>" }
+```
+
+The route returns a fresh 30-day purchase handle for that order. It requires a
+confirmed payment (`payment_status = 'paid'`), an existing claim, and an
+unredeemed claim. It refuses unknown orders, unpaid orders, orders without a
+claim, and redeemed claims, and it never returns an access secret. Each call
+writes a `support_recovery_audit` row. The deterministic handle means a retry
+returns the same value.
+
+Verify the payment in the provider dashboard before calling the route. The
+route records `OPERATOR_ID` and the reason; it does not change payment or
+fulfillment state.

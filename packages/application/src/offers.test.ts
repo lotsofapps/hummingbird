@@ -1,0 +1,271 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { CreatorService } from '@flea-market/providers/commerce';
+import { CommerceError } from '@flea-market/domain/errors';
+import type { ItemRecord, OfferStore, PlanRecord } from './offers.js';
+import { createOfferUseCases } from './offers.js';
+
+const plan: PlanRecord = {
+  id: 'plan-1',
+  name: 'starter',
+  version: 1,
+  priceMinor: 500,
+  currency: 'USD',
+  quota: 100,
+  quotaUnit: 'credits',
+  validitySeconds: 86_400,
+  operations: { call: 3 },
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+};
+
+const item: ItemRecord = {
+  id: 'item-1',
+  slug: 'item-one',
+  planVersionId: 'plan-1',
+  provider: 'stripe',
+  productRef: 'product-1',
+  endpointUrl: 'https://creator.example/api',
+  creatorConnectionId: 'creator-connection-1',
+  providerConnectionId: 'provider-connection-1',
+  displayMetadata: {
+    name: 'Starter',
+    description: 'A starter item',
+    image_url: 'https://creator.example/image.png',
+  },
+  publishedAt: null,
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+};
+
+function fixture() {
+  const fetchMetadata = vi.fn<CreatorService['fetchMetadata']>(async () => ({
+    product_ref: 'product-1',
+    name: 'Fetched',
+    description: 'Fetched description',
+    image_url: 'https://creator.example/fetched.png',
+  }));
+  const creator: CreatorService = {
+    reserve: vi.fn(),
+    confirm: vi.fn(),
+    fetchMetadata,
+  };
+  const store: OfferStore = {
+    findActiveCreatorKey: vi.fn<OfferStore['findActiveCreatorKey']>(
+      async () => 'creator-1',
+    ),
+    createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
+    addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
+    listPlans: vi.fn<OfferStore['listPlans']>(async () => [plan]),
+    createItem: vi.fn<OfferStore['createItem']>(async () => item),
+    findItem: vi.fn<OfferStore['findItem']>(async () => item),
+    updateItem: vi.fn<OfferStore['updateItem']>(async () => item),
+    publishItem: vi.fn<OfferStore['publishItem']>(async () => ({
+      ...item,
+      publishedAt: new Date('2026-01-02T00:00:00Z'),
+    })),
+    listItems: vi.fn<OfferStore['listItems']>(async () => [item]),
+    provisionCreator: vi.fn<OfferStore['provisionCreator']>(async () => ({
+      creatorId: 'creator-1',
+      userId: 'user-1',
+      keyId: 'key-1',
+    })),
+    issueCreatorKey: vi.fn<OfferStore['issueCreatorKey']>(async () => ({
+      keyId: 'key-2',
+    })),
+    revokeCreatorKey: vi.fn<OfferStore['revokeCreatorKey']>(async () => true),
+  };
+  const useCases = createOfferUseCases({
+    store,
+    creator,
+    hashKey: (raw) => `hashed:${raw}`,
+    now: () => new Date('2026-01-01T00:00:00Z'),
+    newKey: () => 'raw-key',
+  });
+  return { useCases, store, fetchMetadata };
+}
+
+const planRequest = {
+  name: 'starter',
+  price_minor: 500,
+  currency: 'USD',
+  quota: 100,
+  quota_unit: 'credits',
+  validity_seconds: 86_400,
+  operations: { call: 3 },
+};
+
+function itemRequest() {
+  return {
+    slug: 'item-one',
+    plan_version_id: 'plan-1',
+    provider: 'stripe' as const,
+    product_ref: 'product-1',
+    endpoint_url: 'https://creator.example/api',
+    creator_connection_id: 'creator-connection-1',
+    provider_connection_id: 'provider-connection-1',
+    display_metadata: item.displayMetadata,
+  };
+}
+
+describe('offer use cases', () => {
+  it('authenticates a creator key by its hash', async () => {
+    const { useCases, store } = fixture();
+    expect(await useCases.authenticate('hashed')).toBe('creator-1');
+    expect(store.findActiveCreatorKey).toHaveBeenCalledWith('hashed');
+  });
+
+  it('creates a plan with an operator-visible audit record', async () => {
+    const { useCases, store } = fixture();
+    const view = await useCases.createPlan('creator-1', planRequest);
+    expect(view).toMatchObject({
+      id: 'plan-1',
+      name: 'starter',
+      version: 1,
+      price_minor: 500,
+      quota_unit: 'credits',
+      operations: { call: 3 },
+    });
+    expect(store.createPlan).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      name: 'starter',
+      plan: {
+        priceMinor: 500,
+        currency: 'USD',
+        quota: 100,
+        quotaUnit: 'credits',
+        validitySeconds: 86_400,
+        operations: { call: 3 },
+      },
+      now: new Date('2026-01-01T00:00:00Z'),
+      audit: expect.objectContaining({
+        actorType: 'creator_service',
+        actorId: 'creator-1',
+        entityType: 'plan_version',
+        action: 'plan_created',
+      }),
+    });
+  });
+
+  it('adds a plan version for the creator', async () => {
+    const { useCases, store } = fixture();
+    await useCases.addPlanVersion('creator-1', 'starter', {
+      price_minor: 900,
+      currency: 'USD',
+      quota: 200,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: {},
+    });
+    expect(store.addPlanVersion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        name: 'starter',
+        plan: expect.objectContaining({ priceMinor: 900, quota: 200 }),
+        audit: expect.objectContaining({ action: 'plan_version_created' }),
+      }),
+    );
+  });
+
+  it('creates an unpublished item scoped to the creator', async () => {
+    const { useCases, store } = fixture();
+    const view = await useCases.createItem('creator-1', itemRequest());
+    expect(view).toMatchObject({ id: 'item-1', published_at: null });
+    expect(store.createItem).toHaveBeenCalledWith(
+      expect.objectContaining({ creatorId: 'creator-1', item: itemRequest() }),
+    );
+  });
+
+  it('publishes an item only after creator metadata validates', async () => {
+    const { useCases, store, fetchMetadata } = fixture();
+    const view = await useCases.publishItem('creator-1', 'item-1');
+    expect(fetchMetadata).toHaveBeenCalledWith({
+      connectionId: 'creator-connection-1',
+      productRef: 'product-1',
+    });
+    expect(store.publishItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        itemId: 'item-1',
+        displayMetadata: {
+          name: 'Fetched',
+          description: 'Fetched description',
+          image_url: 'https://creator.example/fetched.png',
+        },
+      }),
+    );
+    expect(view.published_at).toBe('2026-01-02T00:00:00.000Z');
+  });
+
+  it('refuses metadata for a different product reference', async () => {
+    const { useCases, store, fetchMetadata } = fixture();
+    fetchMetadata.mockResolvedValueOnce({
+      product_ref: 'another-product',
+      name: 'Fetched',
+      description: '',
+      image_url: 'https://creator.example/fetched.png',
+    });
+    await expect(useCases.publishItem('creator-1', 'item-1')).rejects.toThrow(
+      'item metadata unavailable',
+    );
+    expect(store.publishItem).not.toHaveBeenCalled();
+  });
+
+  it('refuses to publish an item without both connections', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.findItem).mockResolvedValueOnce({
+      ...item,
+      creatorConnectionId: null,
+    });
+    await expect(useCases.publishItem('creator-1', 'item-1')).rejects.toThrow(
+      CommerceError,
+    );
+    expect(store.publishItem).not.toHaveBeenCalled();
+  });
+
+  it('provisions a creator and returns a hashed, one-time key', async () => {
+    const { useCases, store } = fixture();
+    const created = await useCases.provisionCreator(
+      'https://issuer.example',
+      'subject-1',
+      'operator-1',
+    );
+    expect(created).toEqual({
+      creatorId: 'creator-1',
+      userId: 'user-1',
+      apiKey: 'raw-key',
+    });
+    expect(store.provisionCreator).toHaveBeenCalledWith({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+      keyHash: 'hashed:raw-key',
+      actorId: 'operator-1',
+      now: new Date('2026-01-01T00:00:00Z'),
+    });
+  });
+
+  it('issues and revokes keys as an operator without storing the raw value', async () => {
+    const { useCases, store } = fixture();
+    const issued = await useCases.issueCreatorKey('creator-1', 'operator-1');
+    expect(issued).toEqual({ keyId: 'key-2', apiKey: 'raw-key' });
+    expect(store.issueCreatorKey).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      keyHash: 'hashed:raw-key',
+      now: new Date('2026-01-01T00:00:00Z'),
+      audit: expect.objectContaining({
+        actorType: 'operator',
+        actorId: 'operator-1',
+        entityType: 'creator_key',
+        action: 'creator_key_issued',
+      }),
+    });
+
+    expect(
+      await useCases.revokeCreatorKey('creator-1', 'key-2', 'operator-1'),
+    ).toBe(true);
+    expect(store.revokeCreatorKey).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        keyId: 'key-2',
+        audit: expect.objectContaining({ action: 'creator_key_revoked' }),
+      }),
+    );
+  });
+});

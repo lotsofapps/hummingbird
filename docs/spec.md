@@ -1,8 +1,8 @@
-<!-- specs:locked:942cf9e 2026-10-22 type=spec -->
+<!-- specs:locked:3883eaa 2026-10-27 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
-- **referrers** (must cite this when they change): README.md, design/design-doc.md, docs/architecture.md
+- **referrers** (must cite this when they change): README.md, design/design-doc.md, docs/system-design.md, docs/architecture.md
 
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 **Status:** locked
@@ -27,16 +27,19 @@
 
 ### In scope
 
-- `scope-creator` Creator identity. Several active server API keys per creator, each revocable. No forced rotation schedule in V1.
-- `scope-product` Product definition. Unit name, budget per unit, validity window, cost per operation type, provider, price.
-- `scope-inventory` Inventory and purchase links. One sellable unit per order. A link names one product.
-- `scope-orders` Orders. Created by the creator, or confirmed by a provider callback. The creator connects their own provider account.
-- `scope-claim` Claim codes. One-time, unguessable, rate-limited redemption.
+- `scope-creator` Creator identity. A person can create one platform user through the supported managed OIDC provider. User sign-up does not create a creator account or tenant. In V1, a platform operator provisions one creator tenant and links one registered user before that user can use creator dashboard functions. Each tenant has exactly one linked user; a user cannot access an unlinked tenant. A user without a provisioned tenant cannot create Plans, sellable items or provider connections, or read creator data. Creator-facing tenant creation, account management, invitations and team membership are out of scope. Creator server API keys remain separate, revocable credentials; several active keys per creator are allowed, with no forced rotation schedule.
+- `scope-plan` Plan definition. A platform-managed, versioned offer containing price, currency, quota amount and unit, validity duration, and metering rules for each operation. Validity starts when the buyer redeems the claim code. Editing a Plan creates a new version; existing orders keep the version they purchased.
+- `scope-sellable-item` Sellable item. The creator creates an item on the platform and links one Plan version, one creator-controlled HTTPS metadata endpoint, and a stable creator product reference. Each item selects its own provider, following REQ-P1..P3. The creator endpoint supplies display metadata; it cannot change Plan price, quota, validity, metering rules, or provider.
+- `scope-metadata` Display metadata. The platform caches the buyer-facing name, description, and image URL for five minutes. On expiry, the platform refreshes it when the item is requested. If refresh fails or returns invalid data, the item is not purchasable. Availability is never taken from the cache.
+- `scope-availability` Fulfillment reservation. When the buyer starts checkout, the platform asks the creator service to atomically reserve fulfillment capacity. A successful response includes a unique reservation ID and expiry. Unavailable, unknown, timeout, or invalid responses stop checkout. A valid reservation is tied to the order and is consumed after confirmed payment through an idempotent confirmation. An abandoned reservation expires.
+- `scope-inventory` Inventory and purchase links. Each paid order with confirmed fulfillment issues one claimable unit. A link names one sellable item.
+- `scope-orders` Orders. Created when checkout starts. Checkout accepts an optional buyer email for recovery. Beside the field, show a collapsed “Why add an email?” explanation. Expanded text: “We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.” Checkout works without an email. Keep the email only for recovery and delete it no later than 30 days after checkout. A verified provider callback records payment; fulfillment status records whether a valid reservation was consumed and a claim issued. Each order keeps the Plan version, sellable item, provider, price and currency, quota and validity, display-metadata snapshot, and reservation reference. The creator connects their own provider account.
+- `scope-claim` Claim codes. One-time, unguessable, rate-limited redemption. Once issued, the code is shown to the buyer on the purchase status page. A purchase handle allows the buyer to retrieve the claim until the claim is redeemed or the handle expires. The email recovery path can issue a replacement handle for the same order but cannot recover a redeemed access secret.
 - `scope-entitlement` Entitlements. States: active, exhausted, expired, revoked. Created active at redemption. No creator confirmation step.
-- `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry.
+- `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption; the platform does not recover or re-display it.
 - `scope-usage` Usage API. `authorize` (hold), `settle`, `release`. Idempotent on every call.
 - `scope-balance` Balance read. Remaining budget queryable by the creator and by the buyer through the creator's UI.
-- `scope-dashboard` Dashboard. Product create/edit, provider selection, orders, entitlements, balance, audit log. Read for history, write for product setup.
+- `scope-dashboard` Dashboard. OIDC sign-in for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, entitlements, balance, audit log. Read for history, write for offer setup.
 - `scope-audit` Audit log. Every state change recorded and queryable for support.
 - `scope-callbacks` Inbound provider callbacks. Signature verified before an order becomes paid.
 - `scope-provider` Provider adapters. Stripe, Paddle, PayPal. Any further provider is an adapter, not a core change.
@@ -44,7 +47,7 @@
 
 ### Out of scope, and what keeps it out
 
-- `out-n1` **N1 Buyer accounts on the platform.** The creator owns identity. The access secret is the buyer's only platform credential. A platform login would create a second identity system.
+- `out-n1` **N1 Buyer accounts on the platform.** Buyers use a purchase handle and optional recovery email; no platform login is required. A buyer login would create a second identity system.
 - `out-n2` **N2 Subscriptions and auto-renew.** V1 sells prepaid budgets. A new budget means a new purchase and a new code. No renewal scheduler exists.
 - `out-n3` **N3 Device limits and anti-sharing.** Bearer-secret model. Rate limits are the only anti-abuse control. No device identity is stored.
 - `out-n4` **N4 Traffic proxy or gateway.** Creator's service calls the platform. No customer traffic touches the platform.
@@ -57,14 +60,16 @@
 
 The buyer path is primary. A failure there loses money. The creator path runs once per product and can be repaired by support.
 
-1. Buyer opens a creator purchase link naming one product.
-2. Buyer pays at the creator's chosen provider. Card data never reaches the platform.
-3. Provider callback reaches the platform. Order recorded paid. Duplicate callbacks change nothing.
-4. Platform allocates one inventory unit and issues one claim code. Code shown to the buyer.
-5. Buyer submits the code once. Code burns. Entitlement created **active** with the product's budget. An access secret is returned. A second submission is refused.
-6. Buyer calls the creator's service with the secret. The creator service validates server-to-server.
-7. Creator service calls `authorize` with a maximum cost before the operation. It calls `settle` with the actual cost after. The difference returns to the budget.
-8. Buyer sees remaining budget in the creator's UI, read from the platform.
+1. Buyer opens a sellable-item link and sees cached creator metadata with the platform Plan.
+2. Buyer starts checkout. The platform asks the creator service to reserve fulfillment capacity. An unavailable, unknown, invalid, or timed-out response stops checkout.
+3. The platform creates provider checkout tied to the reservation and records an order snapshot of the Plan version, price, currency, quota, validity, and displayed metadata.
+4. Buyer pays at the creator's chosen provider. Card data never reaches the platform.
+5. Provider callback reaches the platform. If payment is confirmed and the reservation is valid and consumed, the order is recorded paid and one claim code is issued. Duplicate callbacks change nothing.
+6. If payment arrives after reservation expiry, recovery follows §9. No claim or entitlement is issued unless a replacement reservation succeeds.
+7. Buyer submits the claim code once. Code burns. Entitlement is created **active** with the purchased Plan's budget. An access secret is returned. A second submission is refused.
+8. Buyer calls the creator's service with the secret. The creator service validates server-to-server.
+9. Creator service calls `authorize` with a maximum cost before the operation. It calls `settle` with the actual cost after. The difference returns to the budget.
+10. Buyer sees remaining budget in the creator's UI, read from the platform.
 
 ### Metering model
 
@@ -79,11 +84,11 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 
 ### Provider selection
 
-- `req-provider-per-item` **REQ-P1.** Each product carries its own provider. One creator may sell product A through Stripe and product B through Paddle. Provider is set at product create/edit and cannot change after the first order exists; the creator duplicates the product instead.
+- `req-provider-per-item` **REQ-P1.** Each sellable item carries its own provider. One creator may sell item A through Stripe and item B through Paddle. Provider is set at item create/edit and cannot change after the first order exists; the creator duplicates the item instead.
 - `req-provider-explainer` **REQ-P2.** The dashboard shows real money, not rates: "Buyer pays $5.00. Stripe keeps $0.45. You receive $4.55. That is 9.0% of the sale." Plus one plain sentence on why small sales pay more. No percentage-only view.
 - `req-provider-suggest` **REQ-P3.** The platform ranks the creator's connected providers for the current price and marks one suggested. Inputs: price, creator country, buyer region if known, eligibility. Output: ordered list with effective fee in dollars and one reason line each. Advisory only. It never blocks a choice and never connects an account.
 - `req-provider-warn` Warn when the effective fee exceeds 15%, and show the minimum price that brings it under 10%.
-- `req-provider-fixed` Provider of a live product is immutable because a change breaks buyers' receipts and the provider's tax records.
+- `req-provider-fixed` Provider of a sellable item is immutable because a change breaks buyers' receipts and the provider's tax records.
 
 ### Provider fee reference (not spec content — provider documentation)
 
@@ -95,7 +100,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 
 ## 4 · Acceptance criteria
 
-- `ac-1` Given a paid order, when the provider callback arrives three times, then exactly one order, one unit and one claim code exist.
+- `ac-1` Given a paid order with a valid consumed fulfillment reservation, when the provider callback arrives three times, then exactly one order, one claimable unit and one claim code exist.
 - `ac-2` Given a claim code, when redeemed twice, then the second attempt is refused and exactly one entitlement exists.
 - `ac-3` Given one code, when 50 redemptions run concurrently, then exactly one succeeds.
 - `ac-4` Given a budget of 100, when 100 concurrent `authorize` calls request 2 units each, then accepted holds total at most 100 and the rest are denied.
@@ -106,7 +111,17 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - `ac-9` Given a creator config of 3 units per operation, when the request claims 1 unit, then 3 units are held. Client-sent cost is ignored.
 - `ac-10` Given a budget of 1 unit, when a 2-unit operation is requested, then it is denied without a hold. A 1-unit operation at exactly the remaining budget is accepted.
 - `ac-11` Given any state change, when support queries the audit log, then actor, time, before and after values are present.
-- `ac-12` Given a product with a provider, when it has one paid order, then changing its provider is refused.
+- `ac-12` Given a sellable item with a provider, when it has one paid order, then changing its provider is refused.
+- `ac-13` Given an item viewed within five minutes of a successful metadata fetch, when the buyer opens it again, then the cached display metadata is used without another creator endpoint call. After five minutes, the platform refreshes on request. A failed or invalid refresh makes the item not purchasable.
+- `ac-14` Given a buyer starts checkout, when the reservation response is unavailable, unknown, invalid, or times out, then provider checkout does not start.
+- `ac-15` Given concurrent checkouts for limited fulfillment capacity, when the creator endpoint processes reservation requests atomically, then the same capacity is not reserved twice and each successful order consumes one valid reservation.
+- `ac-16` Given one valid reservation and one confirmed payment, when duplicate payment callbacks or reservation confirmations arrive, then exactly one claim code is issued.
+- `ac-17` Given payment arrives after reservation expiry, when replacement reservation fails, then the payment event is preserved, the order becomes `resolution_required`, and no claim or entitlement is issued.
+- `ac-18` Given a Plan or metadata edit after an order is created, when the order is read, then it retains the Plan version, price, quota, validity, and display metadata snapshot from purchase.
+- `ac-19` Given a newly registered but unprovisioned user, when they call a creator dashboard route, then access is denied and no tenant data is returned. Given an operator-provisioned user, when they sign in, then they can access only the linked creator tenant.
+- `ac-20` Given a buyer supplies an email and loses the purchase link within 30 days of checkout, when they verify a valid recovery code, then they receive a short-lived recovery session, select one eligible order, and receive a new handle for that order to retrieve its unredeemed claim. Unknown email/order, expired code, reused code, or a sixth attempt does not reveal order existence or grant access. After day 30, the recovery email is deleted and automated email recovery is unavailable.
+- `ac-21` Given reservation confirmation remains timed out for 15 minutes after payment, then the order remains pending, the creator and support are alerted once, retries continue, and no claim is issued.
+- `ac-22` Given checkout is shown, then the optional email field has a collapsed “Why add an email?” explanation with the approved recovery-only text; when the buyer omits the email, checkout and claim display still work.
 
 ## 5 · KPIs & failure signal
 
@@ -114,7 +129,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Good:** zero overspend incidents per month.
 - **Good:** `authorize` p99 under 300 ms.
 - **Good:** at least 30% of claimed entitlements show usage within 14 days.
-- **Off-switch:** fewer than 30% of creators sell a second product within 60 days. Likely cause: creators still meter by hand.
+- **Off-switch:** fewer than 30% of creators sell a second sellable item within 60 days. Likely cause: creators still meter by hand.
 
 ## 6 · Non-functional requirements
 
@@ -131,44 +146,54 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 ## 7 · Assumptions & dependencies
 
 - `assume-a1` Creators can run server-side code and store a secret. If false: V1 drops that creator. No browser SDK.
-- `assume-a2` Creators have their own login and user registry. If false: platform accounts enter V1 scope.
+- `assume-a2` A platform operator can provision a creator tenant and link exactly one registered platform user through a controlled, audited process. If the operator has not provisioned the user, creator dashboard access is denied. Self-service tenant creation and user-to-tenant management are deferred.
 - `assume-a3` HTTPS server-to-server calls are feasible. If false: refuse. The token is a bearer secret.
 - `assume-a4` V1 traffic fits one region. If false: multi-region moves into V1.
 - `assume-a5` Creators accept that the platform does not enforce their integration. If false: a proxy or gateway enters V1 scope.
 - `assume-a6` Quota is the unit of value. Usage matters more than time. If false: validity rules carry more weight than quota.
 - `assume-a7` Each creator connects their own provider account and pays provider fees directly. The platform stores that creator's provider key and callback secret, encrypted. The platform never holds buyer money. If false: the platform becomes merchant of record, which changes the business model.
-- **Dependencies:** creator identity with key rotation, a durable transactional store, a delivery channel for claim codes, provider sandbox accounts. None is fixed. Each sits behind an adapter. Each gets a health check and an alert before launch.
+- `assume-a8` Creators can implement an HTTPS endpoint for metadata and atomic, idempotent fulfillment reservations with expiry and later confirmation. If false: the creator's item cannot be sold in V1. The platform does not scrape webpages or infer availability.
+- **Dependencies:** managed OIDC sign-in; a platform operator to provision creator tenants and link users; creator API-key issuance and rotation; creator metadata and reservation endpoints; a durable transactional store; email delivery for claim codes and optional purchase recovery; provider sandbox accounts. If OIDC is unavailable, new dashboard sign-ins fail closed. If a user has no provisioned tenant, creator dashboard access is denied. Creator endpoints must pass contract tests before an item can be published. Each dependency gets a health check and an alert before launch.
 - **Parked legal item:** PIPL applies if mainland buyers are served. Data residency is a legal question for counsel, not an engineering choice. Not resolved in this spec.
 
 ## 8 · Data requirements
 
-- **Must exist:** creator, creator API key, provider connection, product, inventory unit, order, claim code, claim attempt, entitlement, access secret, budget ledger entry, hold, usage event, audit log row, fee-model configuration row.
-- **Must survive a crash or redeploy:** paid orders, issued codes, entitlements, ledger entries, audit rows. Holds are durable with a TTL; a lost hold is a silent budget leak.
+- **Must exist:** platform user, creator tenant, audited user-to-creator mapping, creator API key, provider connection, versioned Plan, sellable item, metadata cache entry, inventory unit, order, order snapshot, optional recovery email and searchable hash, checkout session, purchase handle, recovery challenge and session, fulfillment reservation, claim code, claim attempt, entitlement, access secret, budget ledger entry, hold, usage event, audit log row, fee-model configuration row.
+- **Must survive a crash or redeploy:** platform users, creator tenants and user mappings, paid orders, payment events, issued codes, entitlements, Plan versions referenced by orders, order snapshots, reservation state, `resolution_required` state, checkout idempotency state, recovery-code state until expiry/use, email and searchable hash until the 30-day deletion deadline, recovery sessions until expiry, ledger entries and audit rows. Holds are durable with a TTL; a lost hold is a silent budget leak.
+- **Order snapshot:** Plan version, price, currency, quota, validity, and displayed metadata used at purchase. Later edits cannot change an existing order.
+- **Fulfillment boundary:** no claim or entitlement is created until payment is confirmed and a valid reservation is consumed.
 - **Edge cases:**
-  - A product with no units cannot be purchased.
+  - A sellable item whose creator endpoint cannot reserve fulfillment cannot be purchased. An expired or invalid Plan, metadata record, reservation, or access secret is rejected, never defaulted.
   - An entitlement with zero usage stays valid until its expiry.
-  - Buyer email is optional. The code is shown on screen.
+  - An unprovisioned platform user cannot access creator data or creator-management functions.
+  - Buyer email is optional. Checkout and claim display work without email. The code is shown on screen. Recovery may list only unredeemed orders linked to the verified email; a redeemed access secret is never recovered.
   - A zero-cost operation is rejected. The minimum is 1 unit.
   - A missing or unknown access secret is rejected, never defaulted.
-- **Retention:** financial records 7 years. Secrets purged on revocation. Buyer personal data minimal and deletable within 30 days, except where financial records require it.
+- **Retention:** financial records 7 years. Secrets purged on revocation. Optional buyer recovery email and its searchable hash are deleted no later than 30 days after checkout. Retain no additional buyer personal data beyond that window unless financial-record law requires it.
 
 ## 9 · Rollback & recovery
 
 - **Hold made, operation fails:** creator calls `release`, or the TTL returns the budget. No manual action.
 - **Settle fails:** retry with the same idempotency key. The hold remains, so spend stays bounded.
 - **Crash between hold and settle:** the hold expires and returns its budget. The audit log records an orphan hold.
+- **Creator metadata endpoint unavailable or invalid:** cached display data may be shown only while fresh. The item is not purchasable until a successful reservation response is received.
+- **Abandoned checkout:** the creator reservation expires. No payment or claim is inferred.
+- **Payment arrives after reservation expiry:** attempt a new reservation. If it succeeds, consume it and continue idempotently. If it fails, preserve the payment event, issue no claim, and set the order to `resolution_required`. The creator resolves fulfillment or refund directly in the provider dashboard. The platform records resolution but does not initiate refunds in V1 (N5).
+- **Reservation confirmation times out after payment:** keep payment as paid and fulfillment `pending_confirmation`. Retry with the same confirmation key using capped backoff; issue no claim. If still pending after 15 minutes, alert the creator and support once, then keep retrying without a deadline. A timeout alone never sets `resolution_required` or permits a support override. Only a definitive idempotent creator confirmation permits claim issuance.
+- **Lost purchase handle:** for 30 days after checkout, a buyer who supplied an email may request a one-time code. After code verification, they receive a short-lived recovery session, select one eligible order, and receive a fresh 30-day handle for that order's status and unredeemed claim. A buyer who supplied no email must retain the handle or claim code; otherwise, contact creator support. After email deletion at day 30, automated recovery is unavailable; support must independently verify payment in the provider dashboard before helping recover an unredeemed claim. The flow cannot recover a redeemed access secret.
 - **Payment confirmed, issue fails:** retry the issue job. Idempotent on the order id. The buyer sees a pending-delivery message.
-- **Provider refund:** the refund callback revokes the entitlement. Revoked access is denied at once.
-- **Platform outage:** **fail-closed** for billable calls. Cached read decisions may last up to 30 seconds. This is documented to creators.
+- **Platform outage:** **fail-closed** for billable calls and new checkout. Cached read decisions may last up to 30 seconds. This is documented to creators.
 - **Worst failure:** overspend. It breaks the one promise R2 makes. Prevent it with atomic holds; prove it with AC-4.
 
 ## 10 · Security & compliance
 
 - Access secrets and API keys stored hashed or encrypted. Never logged, never in URLs.
 - Claim redemption rate-limited per code, per IP and per creator. A code locks after 10 failed attempts.
+- Creator dashboard sign-in uses managed OIDC. Only a verified, operator-provisioned user-to-creator mapping grants creator access. The browser session and server API keys are separate credentials.
+- Recovery requests return the same public response whether or not an email/order match exists. The recovery code expires after 15 minutes, is single-use, stored hashed, and limited to five attempts. Rate-limit by IP and keyed email hash. Handles and codes never appear in URLs or logs.
 - Provider callbacks verified by signature before an order becomes paid.
 - Card data never touches the platform. Checkout is provider-hosted. PCI scope stays at SAQ A.
-- Buyer email stored only when the creator supplies it. Honest deletion policy within 30 days, except financial records.
+- Buyer email is collected only when the buyer chooses to provide it at checkout. Use it only for purchase recovery. Delete it no later than 30 days after checkout. A buyer may recover an unredeemed claim through creator support after email deletion only after support verifies payment in the provider dashboard.
 - PIPL: applies if mainland buyers are served. Parked as a legal item (see §7).
 - No other compliance regime is claimed. No SOC 2, no PCI beyond SAQ A.
 
@@ -178,13 +203,21 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **AC-3, AC-4:** concurrency harness, 50 and 100 parallel requests against one code and one budget.
 - **AC-6, AC-8, AC-9, AC-11:** unit tests for TTL expiry, revocation, cost override, audit assertions.
 - **AC-10, AC-12:** unit tests for boundary budgets and provider immutability.
+- **AC-13:** integration tests for metadata cache hit, five-minute expiry, refresh, timeout, and invalid metadata.
+- **AC-19:** integration tests for first OIDC sign-in, unprovisioned-user denial, tenant-scoped access, duplicate provisioning, and concurrent provisioning attempts.
+- **AC-20:** integration tests for successful email-code recovery, multiple eligible orders, unknown email, expired and reused code, attempt limit, rate limit, email/mapping deletion after 30 days, post-retention recovery denial, and support recovery only after payment verification for an unredeemed claim.
+- **AC-21:** integration test for prolonged confirmation timeout, single alert, continued retry, and no claim before definitive confirmation.
+- **AC-22:** manual accessibility and flow check for collapsed email disclosure, exact recovery-only message, and checkout without email.
+- **AC-14, AC-15:** creator contract tests and integration tests for unavailable, timeout, invalid response, reservation expiry, abandonment, and concurrent reservation attempts. Verify the creator endpoint rejects concurrent reservations that would exceed available capacity.
+- **AC-16, AC-17:** integration tests for payment and reservation ordering, duplicate callbacks, re-reservation success and failure, and idempotent claim issuance.
+- **AC-18:** test that later Plan and metadata edits do not change an existing order snapshot.
 - **Latency, availability:** load test at 2× expected peak. Synthetic probe every minute in staging and production.
 - **Provider adapters:** provider sandbox end-to-end run per adapter before launch.
-- **REQ-P1, REQ-P2, REQ-P3:** manual check of the dashboard. Two products with two providers; fee shown in dollars; suggestion ordering matches the fee table.
+- **REQ-P1, REQ-P2, REQ-P3:** manual check of the dashboard. Two sellable items with two providers; fee shown in dollars; suggestion ordering matches the fee table.
 - **Dashboard:** manual check that an order and its entitlement are visible.
 
 ## 12 · Link contract
 
 - Upstream: none. This is the root doc.
-- Downstream docs must cite this spec when they change: system design (`docs/system-design.md`), architecture (`docs/architecture.md`), and dev tasks in this repo.
+- Referrers: `README.md`, `design/design-doc.md`, `docs/system-design.md`, `docs/architecture.md`, and dev tasks in this repo.
 - `design/design-doc.md` is the frozen original input. Where this spec and that draft disagree, this spec wins.

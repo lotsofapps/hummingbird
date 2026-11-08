@@ -1,0 +1,45 @@
+{
+  "name": "@flea-market/application",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./commerce": {
+      "types": "./dist/commerce.d.ts",
+      "import": "./dist/commerce.js"
+    },
+    "./fees": {
+      "types": "./dist/fees.d.ts",
+      "import": "./dist/fees.js"
+    },
+    "./offers": {
+      "types": "./dist/offers.d.ts",
+      "import": "./dist/offers.js"
+    },
+    "./reads": {
+      "types": "./dist/reads.d.ts",
+      "import": "./dist/reads.js"
+    },
+    "./session": {
+      "types": "./dist/session.d.ts",
+      "import": "./dist/session.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@flea-market/contracts": "workspace:*",
+    "@flea-market/domain": "workspace:*",
+    "@flea-market/providers": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0"
+  }
+}

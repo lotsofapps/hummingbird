@@ -1,0 +1,15 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/domain" },
+    { "path": "./packages/contracts" },
+    { "path": "./packages/db" },
+    { "path": "./packages/application" },
+    { "path": "./packages/config" },
+    { "path": "./packages/observability" },
+    { "path": "./packages/providers" },
+    { "path": "./apps/creator-api" },
+    { "path": "./apps/usage-api" },
+    { "path": "./apps/dashboard" }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "name": "@flea-market/providers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./commerce": {
+      "types": "./dist/commerce.d.ts",
+      "import": "./dist/commerce.js"
+    },
+    "./paddle": {
+      "types": "./dist/paddle.d.ts",
+      "import": "./dist/paddle.js"
+    },
+    "./paypal": {
+      "types": "./dist/paypal.d.ts",
+      "import": "./dist/paypal.js"
+    },
+    "./stripe": {
+      "types": "./dist/stripe.d.ts",
+      "import": "./dist/stripe.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@flea-market/contracts": "workspace:*",
+    "jose": "^6.2.14",
+    "nodemailer": "^10.3.1",
+    "stripe": "^23.1.0"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^8.0.2"
+  }
+}

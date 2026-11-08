@@ -1,0 +1,138 @@
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createAesGcmEncryption } from '@flea-market/application/commerce';
+import { PostgresConnectionStore } from './connections.js';
+import { applyMigrations } from './migrate.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+const suite = databaseUrl ? describe : describe.skip;
+const pool = new Pool({ connectionString: databaseUrl });
+const store = new PostgresConnectionStore(
+  pool,
+  createAesGcmEncryption('33'.repeat(32)),
+);
+let creatorId = '';
+let planVersionId = '';
+let creatorConnectionId = '';
+
+async function linkItem(
+  providerConnectionId: string,
+  provider: 'paddle' | 'paypal' | 'stripe',
+  slug: string,
+) {
+  await pool.query(
+    `INSERT INTO sellable_item
+       (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
+        creator_connection_id, provider_connection_id, display_metadata)
+     VALUES ($1, $2, $3, $4, 'product-1', 'https://creator.example/api',
+       $5, $6, '{"name":"Item"}')`,
+    [
+      creatorId,
+      slug,
+      planVersionId,
+      provider,
+      creatorConnectionId,
+      providerConnectionId,
+    ],
+  );
+}
+
+suite('Postgres provider connections', () => {
+  beforeAll(async () => {
+    await applyMigrations(pool);
+  });
+
+  beforeEach(async () => {
+    await pool.query('TRUNCATE creator CASCADE');
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    creatorId = creator.rows[0]!.id;
+    creatorConnectionId = await store.provisionCreator({
+      creatorId,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'creator-secret-fixture',
+      actorId: 'operator-test',
+    });
+    const plan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [creatorId],
+    );
+    planVersionId = plan.rows[0]!.id;
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('provisions Paddle credentials encrypted and reads them for linked items', async () => {
+    const connectionId = await store.provisionPaddle({
+      creatorId,
+      providerAccountId: 'seller-1',
+      apiKey: 'pdl_live_api_key',
+      webhookSecret: 'pdl_ntfset_secret',
+      actorId: 'operator-1',
+    });
+    const raw = await pool.query<{ credentials_ciphertext: string }>(
+      'SELECT credentials_ciphertext FROM provider_connection WHERE id = $1',
+      [connectionId],
+    );
+    expect(raw.rows[0]!.credentials_ciphertext).not.toContain('pdl_live');
+
+    expect(await store.forPaddleConnection(connectionId)).toBeNull();
+    await linkItem(connectionId, 'paddle', 'item-paddle');
+    expect(await store.forPaddleConnection(connectionId)).toEqual({
+      creatorId,
+      providerAccountId: 'seller-1',
+      apiKey: 'pdl_live_api_key',
+      webhookSecret: 'pdl_ntfset_secret',
+    });
+    expect(await store.forPaypalConnection(connectionId)).toBeNull();
+
+    const audit = await pool.query(
+      `SELECT 1 FROM operator_connection_audit
+       WHERE connection_id = $1 AND connection_type = 'paddle'`,
+      [connectionId],
+    );
+    expect(audit.rowCount).toBe(1);
+  });
+
+  it('provisions PayPal credentials and keeps the Stripe columns separate', async () => {
+    const paypalId = await store.provisionPaypal({
+      creatorId,
+      providerAccountId: 'merchant-1',
+      clientId: 'client-1',
+      clientSecret: 'client-secret',
+      webhookId: 'webhook-1',
+      actorId: 'operator-1',
+    });
+    await linkItem(paypalId, 'paypal', 'item-paypal');
+    expect(await store.forPaypalConnection(paypalId)).toEqual({
+      creatorId,
+      providerAccountId: 'merchant-1',
+      clientId: 'client-1',
+      clientSecret: 'client-secret',
+      webhookId: 'webhook-1',
+    });
+
+    const stripeId = await store.provisionStripe({
+      creatorId,
+      providerAccountId: 'acct-1',
+      apiKey: 'sk_test_fixture',
+      webhookSecret: 'whsec_fixture',
+      actorId: 'operator-1',
+    });
+    await linkItem(stripeId, 'stripe', 'item-stripe');
+    expect(await store.forStripeConnection(stripeId)).toEqual({
+      creatorId,
+      providerAccountId: 'acct-1',
+      apiKey: 'sk_test_fixture',
+      webhookSecret: 'whsec_fixture',
+    });
+    expect(await store.forPaddleConnection(stripeId)).toBeNull();
+  });
+});

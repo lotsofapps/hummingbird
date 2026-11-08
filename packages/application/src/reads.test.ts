@@ -1,0 +1,200 @@
+import { describe, expect, it, vi } from 'vitest';
+import type {
+  AuditEntryRecord,
+  CreatorReadStore,
+  EntitlementRecord,
+  OrderRecord,
+} from './reads.js';
+import { createReadUseCases } from './reads.js';
+
+const order: OrderRecord = {
+  id: 'order-1',
+  sellableItemId: 'item-1',
+  slug: 'item-one',
+  planVersionId: 'plan-1',
+  provider: 'stripe',
+  paymentStatus: 'paid',
+  fulfillmentStatus: 'fulfilled',
+  priceMinor: 500,
+  currency: 'USD',
+  quota: 100,
+  quotaUnit: 'credits',
+  validitySeconds: 86_400,
+  productRef: 'product-1',
+  displayMetadata: {
+    name: 'Starter',
+    description: 'A starter item',
+    image_url: 'https://creator.example/image.png',
+  },
+  createdAt: new Date('2026-03-01T00:00:00Z'),
+};
+
+const entitlement: EntitlementRecord = {
+  id: 'entitlement-1',
+  orderId: 'order-1',
+  planVersionId: 'plan-1',
+  quota: 100,
+  expiresAt: new Date('2026-04-01T00:00:00Z'),
+  revokedAt: null,
+  createdAt: new Date('2026-03-01T00:00:00Z'),
+};
+
+function fixture() {
+  const audit: AuditEntryRecord = {
+    id: '12',
+    actorType: 'creator_service',
+    actorId: 'creator-1',
+    entityType: 'plan_version',
+    entityId: 'plan-1',
+    action: 'plan_created',
+    before: {},
+    after: { name: 'starter' },
+    occurredAt: new Date('2026-03-01T00:00:00Z'),
+  };
+  const store: CreatorReadStore = {
+    findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
+      async () => 'creator-1',
+    ),
+    listOrders: vi.fn<CreatorReadStore['listOrders']>(async () => [order]),
+    findOrder: vi.fn<CreatorReadStore['findOrder']>(async () => order),
+    listEntitlements: vi.fn<CreatorReadStore['listEntitlements']>(async () => [
+      entitlement,
+    ]),
+    listConnections: vi.fn<CreatorReadStore['listConnections']>(async () => ({
+      creatorConnections: [
+        {
+          id: 'creator-connection-1',
+          endpointUrl: 'https://creator.example/api',
+          createdAt: new Date('2026-02-01T00:00:00Z'),
+        },
+      ],
+      providerConnections: [
+        {
+          id: 'provider-connection-1',
+          provider: 'stripe',
+          providerAccountId: 'acct_1',
+          createdAt: new Date('2026-02-02T00:00:00Z'),
+        },
+      ],
+    })),
+    listAudit: vi.fn<CreatorReadStore['listAudit']>(async () => [audit]),
+  };
+  return { useCases: createReadUseCases(store), store };
+}
+
+describe('creator read use cases', () => {
+  it('maps the stored order snapshot to the view', async () => {
+    const { useCases } = fixture();
+    expect(await useCases.listOrders('creator-1', 10)).toEqual([
+      {
+        id: 'order-1',
+        sellable_item_id: 'item-1',
+        slug: 'item-one',
+        plan_version_id: 'plan-1',
+        provider: 'stripe',
+        payment_status: 'paid',
+        fulfillment_status: 'fulfilled',
+        price_minor: 500,
+        currency: 'USD',
+        quota: 100,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        product_ref: 'product-1',
+        display_metadata: order.displayMetadata,
+        created_at: '2026-03-01T00:00:00.000Z',
+      },
+    ]);
+  });
+
+  it('scopes every read to the creator and the requested limit', async () => {
+    const { useCases, store } = fixture();
+    await useCases.listOrders('creator-1', 25);
+    await useCases.getOrder('creator-1', 'order-1');
+    await useCases.listEntitlements('creator-1', 5);
+    await useCases.listConnections('creator-1');
+    await useCases.listAudit('creator-1', 10);
+    expect(store.listOrders).toHaveBeenCalledWith('creator-1', 25);
+    expect(store.findOrder).toHaveBeenCalledWith('creator-1', 'order-1');
+    expect(store.listEntitlements).toHaveBeenCalledWith('creator-1', 5);
+    expect(store.listConnections).toHaveBeenCalledWith('creator-1');
+    expect(store.listAudit).toHaveBeenCalledWith('creator-1', 10);
+  });
+
+  it('returns null for an order outside the tenant', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.findOrder).mockResolvedValueOnce(null);
+    expect(await useCases.getOrder('creator-1', 'other-order')).toBeNull();
+  });
+
+  it('maps entitlement timestamps and nullable links', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.listEntitlements).mockResolvedValueOnce([
+      { ...entitlement, revokedAt: new Date('2026-03-02T00:00:00Z') },
+      {
+        ...entitlement,
+        id: 'entitlement-2',
+        orderId: null,
+        planVersionId: null,
+        createdAt: null,
+      },
+    ]);
+    expect(await useCases.listEntitlements('creator-1', 10)).toEqual([
+      {
+        id: 'entitlement-1',
+        order_id: 'order-1',
+        plan_version_id: 'plan-1',
+        quota: 100,
+        expires_at: '2026-04-01T00:00:00.000Z',
+        revoked_at: '2026-03-02T00:00:00.000Z',
+        created_at: '2026-03-01T00:00:00.000Z',
+      },
+      {
+        id: 'entitlement-2',
+        order_id: null,
+        plan_version_id: null,
+        quota: 100,
+        expires_at: '2026-04-01T00:00:00.000Z',
+        revoked_at: null,
+        created_at: null,
+      },
+    ]);
+  });
+
+  it('maps connections without credentials', async () => {
+    const { useCases } = fixture();
+    expect(await useCases.listConnections('creator-1')).toEqual({
+      creator_connections: [
+        {
+          id: 'creator-connection-1',
+          endpoint_url: 'https://creator.example/api',
+          created_at: '2026-02-01T00:00:00.000Z',
+        },
+      ],
+      provider_connections: [
+        {
+          id: 'provider-connection-1',
+          provider: 'stripe',
+          provider_account_id: 'acct_1',
+          created_at: '2026-02-02T00:00:00.000Z',
+        },
+      ],
+    });
+  });
+
+  it('maps an audit entry with its before and after state', async () => {
+    const { useCases } = fixture();
+    expect(await useCases.listAudit('creator-1', 10)).toEqual([
+      {
+        id: '12',
+        actor_type: 'creator_service',
+        actor_id: 'creator-1',
+        entity_type: 'plan_version',
+        entity_id: 'plan-1',
+        action: 'plan_created',
+        before_state: {},
+        after_state: { name: 'starter' },
+        occurred_at: '2026-03-01T00:00:00.000Z',
+      },
+    ]);
+  });
+});

@@ -1,0 +1,1748 @@
+import type { Pool, PoolClient } from 'pg';
+import type {
+  CommerceAlert,
+  CommerceAudit,
+  CommerceStore,
+  ClaimRedemptionResult,
+  PublishedItem,
+  PurchaseSnapshot,
+  CheckoutRecord,
+  ConfirmationWork,
+  RecoveryChallengeResult,
+  RecoveryOrder,
+  RedemptionAudit,
+} from '@flea-market/application/commerce';
+import { CommerceError } from '@flea-market/domain/errors';
+import type { VerifiedPayment } from '@flea-market/providers/commerce';
+import {
+  claimClientAttemptLimit,
+  claimCreatorAttemptLimit,
+  claimFailedAttemptLimit,
+  claimRateWindowMs,
+  recoveryCodeAttemptLimit,
+  type FulfillmentStatus,
+  type PaymentStatus,
+} from '@flea-market/domain';
+
+type SupportHandleOutcome =
+  'ok' | 'not_found' | 'payment_not_confirmed' | 'claim_not_redeemable';
+
+async function transaction<T>(
+  pool: Pool,
+  run: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await run(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Preserve the original transaction error.
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function appendAudit(
+  client: PoolClient,
+  creatorId: string,
+  audit: CommerceAudit,
+  entitlementId: string | null = null,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO audit_log
+      (creator_id, entitlement_id, actor_type, actor_id, entity_type, entity_id,
+       action, before_state, after_state, payload_hash, idempotency_key_hash, occurred_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+    [
+      creatorId,
+      entitlementId,
+      audit.actorType,
+      audit.actorId,
+      audit.entityType,
+      audit.entityId,
+      audit.action,
+      audit.before,
+      audit.after,
+      audit.payloadHash,
+      audit.idempotencyKeyHash,
+      audit.occurredAt,
+    ],
+  );
+}
+
+async function recordClaimAttempt(
+  client: PoolClient,
+  creatorId: string | null,
+  input: { codeHash: string; clientHash: string; now: Date },
+  outcome: 'success' | 'invalid' | 'redeemed' | 'locked',
+): Promise<void> {
+  await client.query(
+    `INSERT INTO claim_attempt
+      (creator_id, code_hash, client_hash, outcome, attempted_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [creatorId, input.codeHash, input.clientHash, outcome, input.now],
+  );
+}
+
+type OrderRow = {
+  id: string;
+  creator_id: string;
+  sellable_item_id: string;
+  plan_version_id: string;
+  snapshot: PurchaseSnapshot;
+  payment_status: PaymentStatus;
+  fulfillment_status: FulfillmentStatus;
+  reservation_id: string | null;
+  reservation_expires_at: Date | null;
+  checkout_session_id: string;
+  payload_hash: string;
+  purchase_handle_hash: string;
+  purchase_handle_nonce_ciphertext: string;
+  purchase_handle_key_version: string;
+  provider_idempotency_key: string;
+  reservation_attempt_key: string;
+  provider_session_id: string | null;
+  provider_checkout_url_ciphertext: string | null;
+  provider_checkout_expires_at: Date | null;
+};
+
+function checkoutRecord(row: OrderRow): CheckoutRecord {
+  return {
+    payloadHash: row.payload_hash,
+    orderId: row.id,
+    checkoutSessionId: row.checkout_session_id,
+    snapshot: row.snapshot,
+    purchaseHandleHash: row.purchase_handle_hash,
+    purchaseHandleNonceCiphertext: row.purchase_handle_nonce_ciphertext,
+    purchaseHandleKeyVersion: row.purchase_handle_key_version,
+    providerIdempotencyKey: row.provider_idempotency_key,
+    reservationAttemptKey: row.reservation_attempt_key,
+    reservationId: row.reservation_id,
+    reservationExpiresAt: row.reservation_expires_at,
+    providerSessionId: row.provider_session_id,
+    providerCheckoutUrlCiphertext: row.provider_checkout_url_ciphertext,
+    providerCheckoutExpiresAt: row.provider_checkout_expires_at,
+  };
+}
+
+async function getCheckoutByKey(
+  client: Pick<PoolClient, 'query'>,
+  creatorId: string,
+  sellableItemId: string,
+  keyHash: string,
+  lock = false,
+): Promise<CheckoutRecord | null> {
+  const result = await client.query<OrderRow>(
+    `SELECT order_row.id, order_row.creator_id, order_row.sellable_item_id,
+            order_row.plan_version_id, order_row.snapshot,
+            order_row.payment_status, order_row.fulfillment_status,
+            order_row.reservation_id, order_row.reservation_expires_at,
+            session.id AS checkout_session_id, session.payload_hash,
+            session.purchase_handle_hash, session.purchase_handle_nonce_ciphertext,
+            session.purchase_handle_key_version, session.provider_idempotency_key,
+            session.reservation_attempt_key,
+            session.provider_session_id,
+            session.provider_checkout_url_ciphertext,
+            session.provider_checkout_expires_at
+     FROM checkout_session AS session
+     JOIN commerce_order AS order_row
+       ON order_row.creator_id = session.creator_id AND order_row.id = session.order_id
+     WHERE session.creator_id = $1 AND session.sellable_item_id = $2
+       AND session.idempotency_key_hash = $3${lock ? ' FOR UPDATE OF order_row, session' : ''}`,
+    [creatorId, sellableItemId, keyHash],
+  );
+  const row = result.rows[0];
+  return row ? checkoutRecord(row) : null;
+}
+
+export class PostgresCommerceStore implements CommerceStore {
+  constructor(private readonly pool: Pool) {}
+
+  async findCheckout(input: {
+    creatorId: string;
+    sellableItemId: string;
+    idempotencyKeyHash: string;
+  }) {
+    return getCheckoutByKey(
+      this.pool,
+      input.creatorId,
+      input.sellableItemId,
+      input.idempotencyKeyHash,
+    );
+  }
+
+  async findPublishedItem(slug: string): Promise<PublishedItem | null> {
+    const result = await this.pool.query<{
+      sellable_item_id: string;
+      creator_id: string;
+      slug: string;
+      product_ref: string;
+      plan_version_id: string;
+      provider: PurchaseSnapshot['provider'];
+      creator_connection_id: string;
+      provider_connection_id: string;
+      endpoint_url: string;
+      price_minor: string;
+      currency: string;
+      quota: string;
+      quota_unit: string;
+      validity_seconds: string;
+      display_metadata: object;
+      cached_name: string | null;
+      cached_description: string | null;
+      cached_image_url: string | null;
+      metadata_expires_at: Date | null;
+    }>(
+      `SELECT item.id AS sellable_item_id, item.creator_id, item.slug,
+              item.product_ref, item.plan_version_id, item.provider,
+              item.creator_connection_id, item.provider_connection_id,
+              connection.endpoint_url, item.display_metadata,
+              cache.name AS cached_name,
+              cache.description AS cached_description,
+              cache.image_url AS cached_image_url,
+              cache.expires_at AS metadata_expires_at,
+              plan.price_minor, plan.currency, plan.quota,
+              plan.quota_unit, plan.validity_seconds
+       FROM sellable_item AS item
+       JOIN plan_version AS plan
+         ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
+       JOIN creator_connection AS connection
+         ON connection.creator_id = item.creator_id AND connection.id = item.creator_connection_id
+       LEFT JOIN metadata_cache AS cache
+         ON cache.creator_id = item.creator_id AND cache.sellable_item_id = item.id
+       WHERE item.slug = $1 AND item.published_at IS NOT NULL`,
+      [slug],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    const metadata =
+      row.cached_name === null
+        ? (row.display_metadata as Record<string, unknown>)
+        : {
+            name: row.cached_name,
+            description: row.cached_description,
+            image_url: row.cached_image_url,
+          };
+    return {
+      snapshot: {
+        sellableItemId: row.sellable_item_id,
+        creatorId: row.creator_id,
+        slug: row.slug,
+        productRef: row.product_ref,
+        planVersionId: row.plan_version_id,
+        provider: row.provider,
+        creatorConnectionId: row.creator_connection_id,
+        providerConnectionId: row.provider_connection_id,
+        endpointUrl: row.endpoint_url,
+        priceMinor: Number(row.price_minor),
+        currency: row.currency,
+        quota: Number(row.quota),
+        quotaUnit: row.quota_unit,
+        validitySeconds: Number(row.validity_seconds),
+        metadata,
+      },
+      metadataExpiresAt: row.metadata_expires_at,
+    };
+  }
+
+  async saveItemMetadata(input: {
+    creatorId: string;
+    sellableItemId: string;
+    productRef: string;
+    metadata: { name: string; description: string; image_url: string };
+    now: Date;
+    expiresAt: Date;
+  }): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO metadata_cache
+         (creator_id, sellable_item_id, product_ref, name, description,
+          image_url, fetched_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (creator_id, sellable_item_id) DO UPDATE SET
+         product_ref = EXCLUDED.product_ref, name = EXCLUDED.name,
+         description = EXCLUDED.description, image_url = EXCLUDED.image_url,
+         fetched_at = EXCLUDED.fetched_at, expires_at = EXCLUDED.expires_at`,
+      [
+        input.creatorId,
+        input.sellableItemId,
+        input.productRef,
+        input.metadata.name,
+        input.metadata.description,
+        input.metadata.image_url,
+        input.now,
+        input.expiresAt,
+      ],
+    );
+  }
+
+  async beginCheckout(input: {
+    snapshot: PurchaseSnapshot;
+    idempotencyKeyHash: string;
+    payloadHash: string;
+    purchaseHandleHash: string;
+    purchaseHandleNonceCiphertext: string;
+    purchaseHandleKeyVersion: string;
+    providerIdempotencyKey: string;
+    reservationAttemptKey: string;
+    recoveryEmail: { ciphertext: string; hash: string; deleteAt: Date } | null;
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<CheckoutRecord> {
+    return transaction(this.pool, async (client) => {
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [
+          `${input.snapshot.creatorId}:${input.snapshot.sellableItemId}:${input.idempotencyKeyHash}`,
+        ],
+      );
+      const prior = await getCheckoutByKey(
+        client,
+        input.snapshot.creatorId,
+        input.snapshot.sellableItemId,
+        input.idempotencyKeyHash,
+        true,
+      );
+      if (prior) return prior;
+
+      // Share-lock the item so a provider change waits for this order insert.
+      const item = await client.query(
+        'SELECT 1 FROM sellable_item WHERE creator_id = $1 AND id = $2 FOR SHARE',
+        [input.snapshot.creatorId, input.snapshot.sellableItemId],
+      );
+      if (!item.rowCount)
+        throw new CommerceError('not_found', 'item not found');
+
+      const order = await client.query<{ id: string }>(
+        `INSERT INTO commerce_order
+          (creator_id, sellable_item_id, plan_version_id, creator_connection_id,
+           provider_connection_id, snapshot, payment_status, fulfillment_status,
+           recovery_email_ciphertext, recovery_email_hash, recovery_email_delete_at,
+           created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'awaiting_reservation',
+           $7, $8, $9, $10, $10)
+         RETURNING id`,
+        [
+          input.snapshot.creatorId,
+          input.snapshot.sellableItemId,
+          input.snapshot.planVersionId,
+          input.snapshot.creatorConnectionId,
+          input.snapshot.providerConnectionId,
+          input.snapshot,
+          input.recoveryEmail?.ciphertext ?? null,
+          input.recoveryEmail?.hash ?? null,
+          input.recoveryEmail?.deleteAt ?? null,
+          input.now,
+        ],
+      );
+      const orderId = order.rows[0]!.id;
+      const handle = await client.query<{ id: string }>(
+        `INSERT INTO purchase_handle
+          (creator_id, order_id, handle_hash, key_version, nonce_ciphertext, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [
+          input.snapshot.creatorId,
+          orderId,
+          input.purchaseHandleHash,
+          input.purchaseHandleKeyVersion,
+          input.purchaseHandleNonceCiphertext,
+          new Date(input.now.getTime() + 30 * 24 * 60 * 60_000),
+        ],
+      );
+      await client.query(
+        `INSERT INTO checkout_session
+          (creator_id, sellable_item_id, order_id, idempotency_key_hash,
+           payload_hash, purchase_handle_hash, purchase_handle_nonce_ciphertext,
+           purchase_handle_key_version, provider_idempotency_key,
+           reservation_attempt_key, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+        [
+          input.snapshot.creatorId,
+          input.snapshot.sellableItemId,
+          orderId,
+          input.idempotencyKeyHash,
+          input.payloadHash,
+          input.purchaseHandleHash,
+          input.purchaseHandleNonceCiphertext,
+          input.purchaseHandleKeyVersion,
+          input.providerIdempotencyKey,
+          input.reservationAttemptKey,
+          new Date(input.now.getTime() + 30 * 60_000),
+        ],
+      );
+      const reservation = await client.query(
+        `INSERT INTO reservation_attempt
+          (creator_id, order_id, attempt_key, state)
+         VALUES ($1, $2, $3, 'pending')`,
+        [input.snapshot.creatorId, orderId, input.reservationAttemptKey],
+      );
+      if (!handle.rows[0] || reservation.rowCount !== 1)
+        throw new Error('checkout records were not created');
+      await appendAudit(client, input.snapshot.creatorId, {
+        ...input.audit,
+        entityId: orderId,
+      });
+      const created = await getCheckoutByKey(
+        client,
+        input.snapshot.creatorId,
+        input.snapshot.sellableItemId,
+        input.idempotencyKeyHash,
+      );
+      if (!created) throw new Error('checkout row was not created');
+      return created;
+    });
+  }
+
+  async saveReservation(input: {
+    record: CheckoutRecord;
+    result:
+      | { status: 'reserved'; reservationId: string; expiresAt: Date }
+      | { status: 'unavailable' };
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<void> {
+    return transaction(this.pool, async (client) => {
+      const creatorId = input.record.snapshot.creatorId;
+      const result = input.result;
+      const current = await client.query<{
+        state: 'pending' | 'reserved' | 'unavailable';
+        reservation_id: string | null;
+        expires_at: Date | null;
+      }>(
+        `SELECT state, reservation_id, expires_at FROM reservation_attempt
+         WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3 FOR UPDATE`,
+        [creatorId, input.record.orderId, input.record.reservationAttemptKey],
+      );
+      const attempt = current.rows[0];
+      if (!attempt)
+        throw new CommerceError('not_found', 'reservation attempt not found');
+      if (attempt.state !== 'pending') {
+        if (
+          result.status === 'reserved' &&
+          attempt.state === 'reserved' &&
+          attempt.reservation_id === result.reservationId &&
+          attempt.expires_at?.getTime() === result.expiresAt.getTime()
+        )
+          return;
+        if (result.status === 'unavailable' && attempt.state === 'unavailable')
+          return;
+        throw new CommerceError('conflict', 'reservation result changed');
+      }
+      if (result.status === 'reserved') {
+        await client.query(
+          `UPDATE reservation_attempt SET state = 'reserved', reservation_id = $4,
+             expires_at = $5, updated_at = $6
+           WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3`,
+          [
+            creatorId,
+            input.record.orderId,
+            input.record.reservationAttemptKey,
+            result.reservationId,
+            result.expiresAt,
+            input.now,
+          ],
+        );
+        await client.query(
+          `UPDATE commerce_order SET reservation_id = $3,
+             reservation_expires_at = $4, fulfillment_status = 'awaiting_payment',
+             updated_at = $5
+           WHERE creator_id = $1 AND id = $2`,
+          [
+            creatorId,
+            input.record.orderId,
+            result.reservationId,
+            result.expiresAt,
+            input.now,
+          ],
+        );
+      } else {
+        await client.query(
+          `UPDATE reservation_attempt SET state = 'unavailable', updated_at = $4
+           WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3`,
+          [
+            creatorId,
+            input.record.orderId,
+            input.record.reservationAttemptKey,
+            input.now,
+          ],
+        );
+      }
+      await appendAudit(client, creatorId, input.audit);
+    });
+  }
+
+  async saveProviderCheckout(input: {
+    record: CheckoutRecord;
+    providerSessionId: string;
+    checkoutUrlCiphertext: string;
+    expiresAt: Date;
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<void> {
+    return transaction(this.pool, async (client) => {
+      const creatorId = input.record.snapshot.creatorId;
+      const existing = await client.query<{
+        provider_session_id: string | null;
+        provider_checkout_url_ciphertext: string | null;
+      }>(
+        `SELECT provider_session_id, provider_checkout_url_ciphertext
+         FROM checkout_session WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+        [creatorId, input.record.checkoutSessionId],
+      );
+      const saved = existing.rows[0];
+      if (!saved)
+        throw new CommerceError('not_found', 'checkout session not found');
+      if (saved.provider_session_id) {
+        if (saved.provider_session_id === input.providerSessionId) return;
+        throw new CommerceError('conflict', 'provider checkout result changed');
+      }
+      await client.query(
+        `UPDATE checkout_session SET provider_session_id = $3,
+           provider_checkout_url_ciphertext = $4,
+           provider_checkout_expires_at = $5, expires_at = $6
+         WHERE creator_id = $1 AND id = $2`,
+        [
+          creatorId,
+          input.record.checkoutSessionId,
+          input.providerSessionId,
+          input.checkoutUrlCiphertext,
+          input.expiresAt,
+          new Date(input.expiresAt.getTime() + 30 * 60_000),
+        ],
+      );
+      await appendAudit(client, creatorId, input.audit);
+    });
+  }
+
+  async getOrderForPayment(orderId: string) {
+    const result = await this.pool.query<{
+      creator_id: string;
+      snapshot: PurchaseSnapshot;
+      product_ref: string;
+      payment_status: PaymentStatus;
+      fulfillment_status: FulfillmentStatus;
+      reservation_id: string | null;
+      creator_connection_id: string;
+      provider_connection_id: string;
+      confirmation_key: string | null;
+      provider_session_id: string | null;
+    }>(
+      `SELECT order_row.creator_id, order_row.snapshot,
+              order_row.snapshot->>'productRef' AS product_ref,
+              order_row.payment_status, order_row.fulfillment_status, order_row.reservation_id,
+              order_row.creator_connection_id, order_row.provider_connection_id,
+              order_row.confirmation_key, session.provider_session_id
+       FROM commerce_order AS order_row
+       JOIN checkout_session AS session
+         ON session.creator_id = order_row.creator_id AND session.order_id = order_row.id
+       WHERE order_row.id = $1`,
+      [orderId],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      creatorId: row.creator_id,
+      provider: row.snapshot.provider,
+      paymentStatus: row.payment_status,
+      fulfillmentStatus: row.fulfillment_status,
+      amountMinor: row.snapshot.priceMinor,
+      currency: row.snapshot.currency,
+      reservationId: row.reservation_id,
+      creatorConnectionId: row.creator_connection_id,
+      providerConnectionId: row.provider_connection_id,
+      confirmationKey: row.confirmation_key,
+      providerSessionId: row.provider_session_id,
+      productRef: row.product_ref,
+    };
+  }
+
+  async recordPayment(input: {
+    event: VerifiedPayment;
+    order: NonNullable<
+      Awaited<ReturnType<CommerceStore['getOrderForPayment']>>
+    >;
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<{ duplicate: boolean; confirmationKey: string }> {
+    return transaction(this.pool, async (client) => {
+      const orderResult = await client.query<{
+        creator_id: string;
+        snapshot: PurchaseSnapshot;
+        payment_status: PaymentStatus;
+        confirmation_key: string | null;
+        provider_connection_id: string;
+        provider_session_id: string | null;
+      }>(
+        `SELECT order_row.creator_id, order_row.snapshot, order_row.payment_status,
+                order_row.confirmation_key, order_row.provider_connection_id,
+                session.provider_session_id
+         FROM commerce_order AS order_row
+         JOIN checkout_session AS session
+           ON session.creator_id = order_row.creator_id AND session.order_id = order_row.id
+         WHERE order_row.id = $1 FOR UPDATE OF order_row`,
+        [input.event.orderId],
+      );
+      const order = orderResult.rows[0];
+      if (!order || order.creator_id !== input.order.creatorId)
+        throw new CommerceError('not_found', 'order not found');
+      if (
+        order.provider_connection_id !== input.event.connectionId ||
+        order.provider_session_id !== input.event.providerSessionId ||
+        input.order.providerConnectionId !== input.event.connectionId
+      )
+        throw new CommerceError('forbidden', 'payment verification failed');
+      if (
+        input.event.amountMinor !== order.snapshot.priceMinor ||
+        input.event.currency !== order.snapshot.currency
+      )
+        throw new CommerceError(
+          'forbidden',
+          'payment amount does not match order',
+        );
+      const inserted = await client.query(
+        `INSERT INTO provider_event
+          (creator_id, order_id, provider, provider_connection_id, event_id,
+           payload_hash, amount_minor, currency, received_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (provider, event_id) DO NOTHING RETURNING id`,
+        [
+          order.creator_id,
+          input.event.orderId,
+          input.event.provider,
+          input.event.connectionId,
+          input.event.eventId,
+          input.event.payloadHash,
+          input.event.amountMinor,
+          input.event.currency,
+          input.now,
+        ],
+      );
+      if (!inserted.rowCount) {
+        const previous = await client.query<{
+          payload_hash: string;
+          order_id: string;
+          provider_connection_id: string;
+        }>(
+          'SELECT payload_hash, order_id, provider_connection_id FROM provider_event WHERE provider = $1 AND event_id = $2',
+          [input.event.provider, input.event.eventId],
+        );
+        const row = previous.rows[0];
+        if (
+          !row ||
+          row.payload_hash !== input.event.payloadHash ||
+          row.order_id !== input.event.orderId ||
+          row.provider_connection_id !== input.event.connectionId
+        )
+          throw new CommerceError(
+            'conflict',
+            'provider event id reused with different input',
+          );
+        return {
+          duplicate: true,
+          confirmationKey:
+            order.confirmation_key ?? `confirm:${input.event.orderId}`,
+        };
+      }
+      const confirmationKey =
+        order.payment_status === 'paid'
+          ? (order.confirmation_key ?? `confirm:${input.event.orderId}`)
+          : `confirm:${input.event.orderId}`;
+      if (order.payment_status !== 'paid') {
+        if (!order.snapshot || !input.event.connectionId)
+          throw new CommerceError('forbidden', 'payment verification failed');
+        await client.query(
+          `UPDATE commerce_order SET payment_status = 'paid',
+             fulfillment_status = 'pending_confirmation', confirmation_key = $2,
+             confirmation_started_at = $3, confirmation_next_attempt_at = $3,
+             updated_at = $3 WHERE id = $1`,
+          [input.event.orderId, confirmationKey, input.now],
+        );
+        await client.query(
+          `INSERT INTO commerce_confirmation_audit
+            (creator_id, order_id, action, occurred_at)
+           VALUES ($1, $2, 'payment_recorded', $3)`,
+          [order.creator_id, input.event.orderId, input.now],
+        );
+        await appendAudit(client, order.creator_id, input.audit);
+      }
+      return { duplicate: false, confirmationKey };
+    });
+  }
+
+  async startReplacementReservation(input: {
+    creatorId: string;
+    orderId: string;
+    now: Date;
+    attemptKey: string;
+    confirmationKey: string;
+    audit: CommerceAudit;
+  }) {
+    return transaction(this.pool, async (client) => {
+      const order = await client.query(
+        `SELECT id FROM commerce_order WHERE creator_id = $1 AND id = $2
+           AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'
+         FOR UPDATE`,
+        [input.creatorId, input.orderId],
+      );
+      if (!order.rowCount)
+        throw new CommerceError(
+          'conflict',
+          'order is not pending confirmation',
+        );
+      const result = await client.query<{
+        reservation_id: string | null;
+        expires_at: Date | null;
+        state: 'pending' | 'reserved' | 'unavailable';
+        attempt_key: string;
+        confirmation_key: string;
+      }>(
+        `SELECT attempt_key, state, reservation_id, expires_at, confirmation_key
+         FROM reservation_attempt
+         WHERE creator_id = $1 AND order_id = $2 AND kind = 'replacement'
+         FOR UPDATE`,
+        [input.creatorId, input.orderId],
+      );
+      const existing = result.rows[0];
+      if (existing) {
+        await client.query(
+          `UPDATE commerce_order SET confirmation_next_attempt_at = $3,
+             updated_at = $3 WHERE creator_id = $1 AND id = $2
+               AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'`,
+          [input.creatorId, input.orderId, input.now],
+        );
+        return {
+          attemptKey: existing.attempt_key,
+          confirmationKey: existing.confirmation_key,
+          state: existing.state,
+          reservationId: existing.reservation_id,
+          expiresAt: existing.expires_at,
+        };
+      }
+      await client.query(
+        `INSERT INTO reservation_attempt
+          (creator_id, order_id, attempt_key, kind, state, confirmation_key, updated_at)
+         VALUES ($1, $2, $3, 'replacement', 'pending', $4, $5)`,
+        [
+          input.creatorId,
+          input.orderId,
+          input.attemptKey,
+          input.confirmationKey,
+          input.now,
+        ],
+      );
+      await client.query(
+        `UPDATE commerce_order SET confirmation_next_attempt_at = $3,
+           confirmation_last_error = NULL, updated_at = $3
+         WHERE creator_id = $1 AND id = $2`,
+        [input.creatorId, input.orderId, input.now],
+      );
+      await appendAudit(client, input.creatorId, input.audit);
+      return {
+        attemptKey: input.attemptKey,
+        confirmationKey: input.confirmationKey,
+        state: 'pending' as const,
+        reservationId: null,
+        expiresAt: null,
+      };
+    });
+  }
+
+  async saveReplacementReservation(input: {
+    creatorId: string;
+    orderId: string;
+    now: Date;
+    attemptKey: string;
+    confirmationKey: string;
+    result: { status: 'reserved'; reservationId: string; expiresAt: Date };
+    audit: CommerceAudit;
+  }) {
+    return transaction(this.pool, async (client) => {
+      const order = await client.query(
+        `SELECT id FROM commerce_order WHERE creator_id = $1 AND id = $2
+           AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'
+         FOR UPDATE`,
+        [input.creatorId, input.orderId],
+      );
+      if (!order.rowCount)
+        throw new CommerceError(
+          'conflict',
+          'order is not pending confirmation',
+        );
+      const selected = await client.query<{
+        state: 'pending' | 'reserved' | 'unavailable';
+        reservation_id: string | null;
+        expires_at: Date | null;
+        confirmation_key: string;
+      }>(
+        `SELECT state, reservation_id, expires_at, confirmation_key
+         FROM reservation_attempt
+         WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3
+           AND kind = 'replacement'
+         FOR UPDATE`,
+        [input.creatorId, input.orderId, input.attemptKey],
+      );
+      const attempt = selected.rows[0];
+      if (!attempt || attempt.confirmation_key !== input.confirmationKey)
+        throw new CommerceError('conflict', 'replacement attempt changed');
+      if (attempt.state === 'reserved') {
+        if (
+          attempt.reservation_id === input.result.reservationId &&
+          attempt.expires_at?.getTime() === input.result.expiresAt.getTime()
+        )
+          return {
+            attemptKey: input.attemptKey,
+            confirmationKey: attempt.confirmation_key,
+            state: attempt.state,
+            reservationId: attempt.reservation_id,
+            expiresAt: attempt.expires_at,
+          };
+        throw new CommerceError('conflict', 'replacement result changed');
+      }
+      if (attempt.state !== 'pending')
+        throw new CommerceError('conflict', 'replacement result changed');
+      const reservationId = input.result.reservationId;
+      const expiresAt = input.result.expiresAt;
+      await client.query(
+        `UPDATE reservation_attempt SET state = 'reserved', reservation_id = $4,
+           expires_at = $5, updated_at = $6
+         WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3`,
+        [
+          input.creatorId,
+          input.orderId,
+          input.attemptKey,
+          reservationId,
+          expiresAt,
+          input.now,
+        ],
+      );
+      const updated = await client.query(
+        `UPDATE commerce_order SET reservation_id = $3, reservation_expires_at = $4,
+           confirmation_key = $5, confirmation_next_attempt_at = $6,
+           confirmation_last_error = NULL, updated_at = $6
+         WHERE creator_id = $1 AND id = $2
+           AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'`,
+        [
+          input.creatorId,
+          input.orderId,
+          reservationId,
+          expiresAt,
+          input.confirmationKey,
+          input.now,
+        ],
+      );
+      if (updated.rowCount !== 1)
+        throw new CommerceError(
+          'conflict',
+          'order is not pending confirmation',
+        );
+      await appendAudit(client, input.creatorId, input.audit);
+      return {
+        attemptKey: input.attemptKey,
+        confirmationKey: input.confirmationKey,
+        state: input.result.status,
+        reservationId,
+        expiresAt,
+      };
+    });
+  }
+
+  async markReplacementUnavailable(input: {
+    creatorId: string;
+    orderId: string;
+    now: Date;
+    attemptKey: string;
+    confirmationKey: string;
+    audit: CommerceAudit;
+  }): Promise<void> {
+    return transaction(this.pool, async (client) => {
+      const order = await client.query(
+        `SELECT id FROM commerce_order WHERE creator_id = $1 AND id = $2
+           AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'
+         FOR UPDATE`,
+        [input.creatorId, input.orderId],
+      );
+      if (!order.rowCount)
+        throw new CommerceError(
+          'conflict',
+          'order is not pending confirmation',
+        );
+      const attempt = await client.query(
+        `UPDATE reservation_attempt SET state = 'unavailable', updated_at = $5
+         WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3
+           AND confirmation_key = $4 AND kind = 'replacement' AND state = 'pending'`,
+        [
+          input.creatorId,
+          input.orderId,
+          input.attemptKey,
+          input.confirmationKey,
+          input.now,
+        ],
+      );
+      if (attempt.rowCount !== 1)
+        throw new CommerceError(
+          'conflict',
+          'replacement attempt is not pending',
+        );
+      const changed = await client.query(
+        `UPDATE commerce_order SET fulfillment_status = 'resolution_required',
+           confirmation_next_attempt_at = NULL,
+           confirmation_last_error = 'replacement reservation unavailable',
+           updated_at = $3 WHERE creator_id = $1 AND id = $2`,
+        [input.creatorId, input.orderId, input.now],
+      );
+      if (changed.rowCount !== 1)
+        throw new CommerceError(
+          'conflict',
+          'order is not pending confirmation',
+        );
+      await client.query(
+        `INSERT INTO commerce_confirmation_audit (creator_id, order_id, action, occurred_at)
+         VALUES ($1, $2, 'resolution_required', $3)`,
+        [input.creatorId, input.orderId, input.now],
+      );
+      await client.query(
+        `INSERT INTO commerce_alert (creator_id, order_id, type, created_at, next_attempt_at)
+         VALUES ($1, $2, 'replacement_unavailable', $3, $3)
+         ON CONFLICT (creator_id, order_id, type) DO NOTHING`,
+        [input.creatorId, input.orderId, input.now],
+      );
+      await appendAudit(client, input.creatorId, input.audit);
+    });
+  }
+
+  async setResolutionRequired(input: {
+    creatorId: string;
+    orderId: string;
+    now: Date;
+    reason: string;
+    audit: CommerceAudit;
+  }): Promise<void> {
+    return transaction(this.pool, async (client) => {
+      const changed = await client.query(
+        `UPDATE commerce_order SET fulfillment_status = 'resolution_required',
+           confirmation_next_attempt_at = NULL, confirmation_last_error = $3,
+           updated_at = $4 WHERE creator_id = $1 AND id = $2
+             AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'`,
+        [input.creatorId, input.orderId, input.reason.slice(0, 500), input.now],
+      );
+      if (!changed.rowCount) return;
+      await client.query(
+        `INSERT INTO commerce_confirmation_audit (creator_id, order_id, action, occurred_at)
+         VALUES ($1, $2, 'resolution_required', $3)`,
+        [input.creatorId, input.orderId, input.now],
+      );
+      await client.query(
+        `INSERT INTO commerce_alert (creator_id, order_id, type, created_at, next_attempt_at)
+         VALUES ($1, $2, 'resolution_required', $3, $3)
+         ON CONFLICT (creator_id, order_id, type) DO NOTHING`,
+        [input.creatorId, input.orderId, input.now],
+      );
+      await appendAudit(client, input.creatorId, input.audit);
+    });
+  }
+
+  async claimDueConfirmations(
+    now: Date,
+    limit: number,
+  ): Promise<ConfirmationWork[]> {
+    return transaction(this.pool, async (client) => {
+      const due = await client.query<{
+        creator_id: string;
+        id: string;
+        creator_connection_id: string;
+        product_ref: string;
+        reservation_id: string | null;
+        confirmation_key: string | null;
+        replacement_attempt_key: string | null;
+        replacement_confirmation_key: string | null;
+        replacement_state: 'pending' | 'reserved' | 'unavailable' | null;
+        replacement_reservation_id: string | null;
+        replacement_expires_at: Date | null;
+      }>(
+        `SELECT order_row.creator_id, order_row.id, order_row.creator_connection_id,
+                order_row.snapshot->>'productRef' AS product_ref,
+                order_row.reservation_id, order_row.confirmation_key,
+                attempt.attempt_key AS replacement_attempt_key,
+                attempt.confirmation_key AS replacement_confirmation_key,
+                attempt.state AS replacement_state,
+                attempt.reservation_id AS replacement_reservation_id,
+                attempt.expires_at AS replacement_expires_at
+         FROM commerce_order AS order_row
+         LEFT JOIN reservation_attempt AS attempt ON attempt.creator_id = order_row.creator_id
+           AND attempt.order_id = order_row.id AND attempt.kind = 'replacement'
+         WHERE order_row.payment_status = 'paid' AND order_row.fulfillment_status = 'pending_confirmation'
+           AND order_row.confirmation_next_attempt_at <= $1
+         ORDER BY order_row.confirmation_next_attempt_at
+         LIMIT $2 FOR UPDATE OF order_row SKIP LOCKED`,
+        [now, limit],
+      );
+      const rows = due.rows;
+      for (const row of rows) {
+        await client.query(
+          `UPDATE commerce_order SET confirmation_attempts = confirmation_attempts + 1,
+             confirmation_next_attempt_at = $3::timestamptz + (LEAST(300000, 1000 * power(2, LEAST(confirmation_attempts, 8))) * interval '1 millisecond'),
+             updated_at = $3
+           WHERE creator_id = $1 AND id = $2`,
+          [row.creator_id, row.id, now],
+        );
+      }
+      return rows.map((row) => ({
+        creatorId: row.creator_id,
+        orderId: row.id,
+        creatorConnectionId: row.creator_connection_id,
+        productRef: row.product_ref,
+        reservationId: row.reservation_id,
+        confirmationKey: row.confirmation_key,
+        replacement: row.replacement_attempt_key
+          ? {
+              attemptKey: row.replacement_attempt_key,
+              confirmationKey: row.replacement_confirmation_key!,
+              state: row.replacement_state!,
+              reservationId: row.replacement_reservation_id,
+              expiresAt: row.replacement_expires_at,
+            }
+          : null,
+      }));
+    });
+  }
+
+  async recordConfirmationFailure(input: {
+    creatorId: string;
+    orderId: string;
+    now: Date;
+    error: string;
+  }): Promise<{ alert: boolean; creatorId: string }> {
+    return transaction(this.pool, async (client) => {
+      const result = await client.query<{
+        confirmation_started_at: Date | null;
+        confirmation_alerted_at: Date | null;
+      }>(
+        `SELECT confirmation_started_at, confirmation_alerted_at
+         FROM commerce_order WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+        [input.creatorId, input.orderId],
+      );
+      const order = result.rows[0];
+      if (!order) throw new CommerceError('not_found', 'order not found');
+      const alert =
+        order.confirmation_started_at !== null &&
+        order.confirmation_alerted_at === null &&
+        input.now.getTime() - order.confirmation_started_at.getTime() >=
+          15 * 60_000;
+      await client.query(
+        `UPDATE commerce_order SET confirmation_last_error = $3,
+           confirmation_alerted_at = CASE WHEN $4 THEN $5 ELSE confirmation_alerted_at END,
+           updated_at = $5 WHERE creator_id = $1 AND id = $2`,
+        [
+          input.creatorId,
+          input.orderId,
+          input.error.slice(0, 500),
+          alert,
+          input.now,
+        ],
+      );
+      await client.query(
+        `INSERT INTO commerce_confirmation_audit (creator_id, order_id, action, occurred_at)
+         VALUES ($1, $2, 'confirmation_failed', $3)`,
+        [input.creatorId, input.orderId, input.now],
+      );
+      if (alert)
+        await client.query(
+          `INSERT INTO commerce_alert (creator_id, order_id, type, created_at, next_attempt_at)
+           VALUES ($1, $2, 'confirmation_pending', $3, $3)
+           ON CONFLICT (creator_id, order_id, type) DO NOTHING`,
+          [input.creatorId, input.orderId, input.now],
+        );
+      return { alert, creatorId: input.creatorId };
+    });
+  }
+
+  async claimDueAlerts(now: Date, limit: number): Promise<CommerceAlert[]> {
+    const result = await this.pool.query<{
+      creator_id: string;
+      order_id: string;
+      type: CommerceAlert['type'];
+    }>(
+      `WITH due AS (
+         SELECT creator_id, order_id, type FROM commerce_alert
+         WHERE delivered_at IS NULL AND next_attempt_at <= $1
+         ORDER BY next_attempt_at
+         LIMIT $2
+         FOR UPDATE SKIP LOCKED
+       )
+       UPDATE commerce_alert AS alert
+       SET attempts = alert.attempts + 1,
+           next_attempt_at = $1::timestamptz + (
+             LEAST(300000, 1000 * power(2, LEAST(alert.attempts, 8)))
+             * interval '1 millisecond')
+       FROM due
+       WHERE alert.creator_id = due.creator_id
+         AND alert.order_id = due.order_id
+         AND alert.type = due.type
+       RETURNING alert.creator_id, alert.order_id, alert.type`,
+      [now, limit],
+    );
+    return result.rows.map((row) => ({
+      creatorId: row.creator_id,
+      orderId: row.order_id,
+      type: row.type,
+    }));
+  }
+
+  async markAlertDelivered(
+    alert: CommerceAlert & { now: Date },
+  ): Promise<void> {
+    await this.pool.query(
+      `UPDATE commerce_alert SET delivered_at = $4
+       WHERE creator_id = $1 AND order_id = $2 AND type = $3
+         AND delivered_at IS NULL`,
+      [alert.creatorId, alert.orderId, alert.type, alert.now],
+    );
+  }
+
+  async recordAlertFailure(
+    alert: CommerceAlert & { error: string },
+  ): Promise<void> {
+    await this.pool.query(
+      `UPDATE commerce_alert SET last_error = $4
+       WHERE creator_id = $1 AND order_id = $2 AND type = $3
+         AND delivered_at IS NULL`,
+      [alert.creatorId, alert.orderId, alert.type, alert.error.slice(0, 500)],
+    );
+  }
+
+  async completeFulfillment(input: {
+    creatorId: string;
+    orderId: string;
+    reservationId: string;
+    confirmationKey: string;
+    codeHash: string;
+    codeCiphertext: string;
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<void> {
+    return transaction(this.pool, async (client) => {
+      const result = await client.query<{
+        payment_status: PaymentStatus;
+        fulfillment_status: FulfillmentStatus;
+        reservation_id: string | null;
+        confirmation_key: string | null;
+        claim_id: string | null;
+      }>(
+        `SELECT payment_status, fulfillment_status, reservation_id, confirmation_key, claim_id
+         FROM commerce_order WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+        [input.creatorId, input.orderId],
+      );
+      const order = result.rows[0];
+      if (!order) throw new CommerceError('not_found', 'order not found');
+      if (
+        order.payment_status !== 'paid' ||
+        order.reservation_id !== input.reservationId ||
+        order.confirmation_key !== input.confirmationKey
+      )
+        throw new CommerceError(
+          'conflict',
+          'payment and reservation are not confirmed',
+        );
+      if (order.fulfillment_status === 'resolution_required')
+        throw new CommerceError(
+          'conflict',
+          'order requires creator resolution',
+        );
+      if (order.fulfillment_status !== 'fulfilled') {
+        await client.query(
+          `UPDATE commerce_order SET fulfillment_status = 'fulfilled',
+             confirmation_next_attempt_at = NULL, updated_at = $3
+           WHERE creator_id = $1 AND id = $2`,
+          [input.creatorId, input.orderId, input.now],
+        );
+        await client.query(
+          `INSERT INTO commerce_confirmation_audit
+            (creator_id, order_id, action, occurred_at)
+           VALUES ($1, $2, 'reservation_consumed', $3)`,
+          [input.creatorId, input.orderId, input.now],
+        );
+        await appendAudit(client, input.creatorId, input.audit);
+      }
+      if (order.claim_id) return;
+      const claim = await client.query<{ id: string }>(
+        `INSERT INTO claim_code (creator_id, order_id, code_hash, code_ciphertext, created_at)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [
+          input.creatorId,
+          input.orderId,
+          input.codeHash,
+          input.codeCiphertext,
+          input.now,
+        ],
+      );
+      const claimId = claim.rows[0]?.id;
+      if (!claimId) throw new Error('claim was not created');
+      await client.query(
+        'UPDATE commerce_order SET claim_id = $3 WHERE creator_id = $1 AND id = $2',
+        [input.creatorId, input.orderId, claimId],
+      );
+      await appendAudit(client, input.creatorId, {
+        ...input.audit,
+        entityType: 'claim',
+        action: 'claim_issued',
+        before: {},
+        after: { state: 'claimable' },
+      });
+    });
+  }
+
+  async redeemClaim(input: {
+    codeHash: string;
+    clientHash: string;
+    accessSecretHash: string;
+    now: Date;
+    audit: RedemptionAudit;
+  }): Promise<ClaimRedemptionResult> {
+    return transaction(this.pool, async (client) => {
+      const windowStart = new Date(input.now.getTime() - claimRateWindowMs);
+      const clientAttempts = await client.query<{ attempts: number }>(
+        `SELECT count(*)::int AS attempts FROM claim_attempt
+         WHERE client_hash = $1 AND attempted_at > $2`,
+        [input.clientHash, windowStart],
+      );
+      if ((clientAttempts.rows[0]?.attempts ?? 0) >= claimClientAttemptLimit)
+        return { status: 'rate_limited' };
+
+      const claim = await client.query<{
+        id: string;
+        creator_id: string;
+        redeemed_at: Date | null;
+        order_id: string;
+        plan_version_id: string;
+        quota: string;
+        validity_seconds: string;
+      }>(
+        `SELECT claim.id, claim.creator_id, claim.redeemed_at,
+                order_row.id AS order_id, order_row.plan_version_id,
+                order_row.snapshot->>'quota' AS quota,
+                order_row.snapshot->>'validitySeconds' AS validity_seconds
+         FROM claim_code AS claim
+         JOIN commerce_order AS order_row
+           ON order_row.creator_id = claim.creator_id
+          AND order_row.id = claim.order_id
+         WHERE claim.code_hash = $1
+         FOR UPDATE OF claim`,
+        [input.codeHash],
+      );
+      const row = claim.rows[0];
+      if (row) {
+        const creatorAttempts = await client.query<{ attempts: number }>(
+          `SELECT count(*)::int AS attempts FROM claim_attempt
+           WHERE creator_id = $1 AND attempted_at > $2`,
+          [row.creator_id, windowStart],
+        );
+        if (
+          (creatorAttempts.rows[0]?.attempts ?? 0) >= claimCreatorAttemptLimit
+        )
+          return { status: 'rate_limited' };
+        if (row.redeemed_at !== null) {
+          await recordClaimAttempt(client, row.creator_id, input, 'redeemed');
+          return { status: 'already_redeemed' };
+        }
+      }
+
+      const failures = await client.query<{ attempts: number }>(
+        `SELECT count(*)::int AS attempts FROM claim_attempt
+         WHERE code_hash = $1 AND outcome = 'invalid'`,
+        [input.codeHash],
+      );
+      if ((failures.rows[0]?.attempts ?? 0) >= claimFailedAttemptLimit) {
+        await recordClaimAttempt(
+          client,
+          row?.creator_id ?? null,
+          input,
+          'locked',
+        );
+        return { status: 'locked' };
+      }
+      if (!row) {
+        await recordClaimAttempt(client, null, input, 'invalid');
+        return { status: 'not_found' };
+      }
+
+      const expiresAt = new Date(
+        input.now.getTime() + Number(row.validity_seconds) * 1000,
+      );
+      await recordClaimAttempt(client, row.creator_id, input, 'success');
+      await client.query(
+        'UPDATE claim_code SET redeemed_at = $1 WHERE id = $2',
+        [input.now, row.id],
+      );
+      const entitlement = await client.query<{ id: string }>(
+        `INSERT INTO entitlement
+          (creator_id, order_id, plan_version_id, quota, expires_at,
+           access_secret_hash, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id`,
+        [
+          row.creator_id,
+          row.order_id,
+          row.plan_version_id,
+          row.quota,
+          expiresAt,
+          input.accessSecretHash,
+          input.now,
+        ],
+      );
+      const entitlementId = entitlement.rows[0]?.id;
+      if (!entitlementId) throw new Error('entitlement was not created');
+      await appendAudit(client, row.creator_id, {
+        actorType: 'buyer',
+        actorId: input.audit.actorId,
+        entityType: 'claim',
+        entityId: row.id,
+        action: 'claim_redeemed',
+        before: { redeemedAt: null },
+        after: { redeemedAt: input.now },
+        payloadHash: input.audit.payloadHash,
+        idempotencyKeyHash: input.audit.idempotencyKeyHash,
+        occurredAt: input.now,
+      });
+      await appendAudit(
+        client,
+        row.creator_id,
+        {
+          actorType: 'buyer',
+          actorId: input.audit.actorId,
+          entityType: 'entitlement',
+          entityId: entitlementId,
+          action: 'entitlement_created',
+          before: {},
+          after: { state: 'active', expiresAt },
+          payloadHash: input.audit.payloadHash,
+          idempotencyKeyHash: input.audit.idempotencyKeyHash,
+          occurredAt: input.now,
+        },
+        entitlementId,
+      );
+      return { status: 'redeemed', entitlementId, expiresAt };
+    });
+  }
+
+  async findRecoverableOrders(input: {
+    emailHash: string;
+    since: Date;
+    now: Date;
+  }): Promise<RecoveryOrder[]> {
+    const result = await this.pool.query<{
+      id: string;
+      slug: string;
+      created_at: Date;
+    }>(
+      `SELECT order_row.id, item.slug, order_row.created_at
+       FROM commerce_order AS order_row
+       JOIN sellable_item AS item
+         ON item.creator_id = order_row.creator_id
+        AND item.id = order_row.sellable_item_id
+       LEFT JOIN claim_code AS claim
+         ON claim.creator_id = order_row.creator_id
+        AND claim.id = order_row.claim_id
+       WHERE order_row.recovery_email_hash = $1
+         AND order_row.payment_status = 'paid'
+         AND order_row.created_at > $2
+         AND order_row.recovery_email_delete_at > $3
+         AND (claim.id IS NULL OR claim.redeemed_at IS NULL)
+       ORDER BY order_row.created_at`,
+      [input.emailHash, input.since, input.now],
+    );
+    return result.rows.map((row) => ({
+      orderId: row.id,
+      itemSlug: row.slug,
+      purchasedAt: row.created_at,
+    }));
+  }
+
+  async countRecoveryAttempts(input: {
+    clientHash: string;
+    emailHash: string;
+    kind: 'request' | 'verify';
+    since: Date;
+  }): Promise<{ byClient: number; byEmail: number }> {
+    const result = await this.pool.query<{
+      by_client: number;
+      by_email: number;
+    }>(
+      `SELECT count(*) FILTER (WHERE client_hash = $1)::int AS by_client,
+              count(*) FILTER (WHERE email_hash = $2)::int AS by_email
+       FROM recovery_attempt
+       WHERE kind = $3
+         AND created_at > $4
+         AND (client_hash = $1 OR email_hash = $2)`,
+      [input.clientHash, input.emailHash, input.kind, input.since],
+    );
+    const row = result.rows[0];
+    return { byClient: row?.by_client ?? 0, byEmail: row?.by_email ?? 0 };
+  }
+
+  async recordRecoveryAttempt(input: {
+    clientHash: string;
+    emailHash: string;
+    kind: 'request' | 'verify';
+    outcome: string;
+    now: Date;
+  }): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO recovery_attempt
+        (client_hash, email_hash, kind, outcome, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [input.clientHash, input.emailHash, input.kind, input.outcome, input.now],
+    );
+  }
+
+  async createRecoveryChallenge(input: {
+    emailHash: string;
+    codeHash: string;
+    clientHash: string;
+    expiresAt: Date;
+    now: Date;
+  }): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO recovery_challenge
+        (email_hash, code_hash, client_hash, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [
+        input.emailHash,
+        input.codeHash,
+        input.clientHash,
+        input.expiresAt,
+        input.now,
+      ],
+    );
+  }
+
+  async consumeRecoveryChallenge(input: {
+    emailHash: string;
+    codeHash: string;
+    clientHash: string;
+    now: Date;
+    session: {
+      tokenHash: string;
+      orderIds: string[];
+      expiresAt: Date;
+    };
+  }): Promise<RecoveryChallengeResult> {
+    return transaction(this.pool, async (client) => {
+      const result = await client.query<{
+        id: string;
+        code_hash: string;
+        attempts: number;
+        expires_at: Date;
+        consumed_at: Date | null;
+      }>(
+        `SELECT id, code_hash, attempts, expires_at, consumed_at
+         FROM recovery_challenge
+         WHERE email_hash = $1
+         ORDER BY created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [input.emailHash],
+      );
+      const row = result.rows[0];
+      if (!row) return 'missing';
+      if (row.consumed_at !== null) return 'invalid';
+      if (row.expires_at.getTime() <= input.now.getTime()) return 'expired';
+      if (row.attempts >= recoveryCodeAttemptLimit) return 'attempts_exceeded';
+      if (row.code_hash !== input.codeHash) {
+        await client.query(
+          'UPDATE recovery_challenge SET attempts = attempts + 1 WHERE id = $1',
+          [row.id],
+        );
+        return 'invalid';
+      }
+      await client.query(
+        'UPDATE recovery_challenge SET consumed_at = $1 WHERE id = $2',
+        [input.now, row.id],
+      );
+      await client.query(
+        `INSERT INTO recovery_session
+          (token_hash, email_hash, order_ids, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          input.session.tokenHash,
+          input.emailHash,
+          input.session.orderIds,
+          input.session.expiresAt,
+          input.now,
+        ],
+      );
+      return 'ok';
+    });
+  }
+
+  async createRecoverySession(input: {
+    tokenHash: string;
+    emailHash: string;
+    orderIds: string[];
+    expiresAt: Date;
+    now: Date;
+  }): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO recovery_session
+        (token_hash, email_hash, order_ids, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [
+        input.tokenHash,
+        input.emailHash,
+        input.orderIds,
+        input.expiresAt,
+        input.now,
+      ],
+    );
+  }
+
+  async findRecoverySession(input: {
+    tokenHash: string;
+    now: Date;
+  }): Promise<{ emailHash: string; orderIds: string[] } | null> {
+    const result = await this.pool.query<{
+      email_hash: string;
+      order_ids: string[];
+    }>(
+      `SELECT email_hash, order_ids FROM recovery_session
+       WHERE token_hash = $1 AND expires_at > $2`,
+      [input.tokenHash, input.now],
+    );
+    const row = result.rows[0];
+    return row ? { emailHash: row.email_hash, orderIds: row.order_ids } : null;
+  }
+
+  async getRecoveryOrders(input: {
+    orderIds: string[];
+    now: Date;
+  }): Promise<RecoveryOrder[]> {
+    const result = await this.pool.query<{
+      id: string;
+      slug: string;
+      created_at: Date;
+    }>(
+      `SELECT order_row.id, item.slug, order_row.created_at
+       FROM commerce_order AS order_row
+       JOIN sellable_item AS item
+         ON item.creator_id = order_row.creator_id
+        AND item.id = order_row.sellable_item_id
+       LEFT JOIN claim_code AS claim
+         ON claim.creator_id = order_row.creator_id
+        AND claim.id = order_row.claim_id
+       WHERE order_row.id = ANY($1::uuid[])
+         AND (claim.id IS NULL OR claim.redeemed_at IS NULL)
+       ORDER BY order_row.created_at`,
+      [input.orderIds],
+    );
+    return result.rows.map((row) => ({
+      orderId: row.id,
+      itemSlug: row.slug,
+      purchasedAt: row.created_at,
+    }));
+  }
+
+  async issueReplacementHandle(input: {
+    orderId: string;
+    handleHash: string;
+    nonceCiphertext: string;
+    keyVersion: string;
+    expiresAt: Date;
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<'ok' | 'not_found' | 'claim_not_redeemable'> {
+    return transaction<'ok' | 'not_found' | 'claim_not_redeemable'>(
+      this.pool,
+      async (client) => {
+        const order = await client.query<{
+          creator_id: string;
+          claim_id: string | null;
+        }>(
+          `SELECT creator_id, claim_id
+           FROM commerce_order
+           WHERE id = $1
+           FOR UPDATE`,
+          [input.orderId],
+        );
+        const row = order.rows[0];
+        if (!row) return 'not_found';
+        if (row.claim_id) {
+          const claim = await client.query<{ redeemed_at: Date | null }>(
+            `SELECT redeemed_at FROM claim_code
+             WHERE creator_id = $1 AND id = $2
+             FOR UPDATE`,
+            [row.creator_id, row.claim_id],
+          );
+          const claimRow = claim.rows[0];
+          if (!claimRow || claimRow.redeemed_at) return 'claim_not_redeemable';
+        }
+        const current = await client.query<{ handle_hash: string }>(
+          `SELECT handle_hash FROM purchase_handle
+           WHERE creator_id = $1 AND order_id = $2
+           FOR UPDATE`,
+          [row.creator_id, input.orderId],
+        );
+        if (!current.rows[0]) throw new Error('purchase handle not found');
+        if (current.rows[0].handle_hash === input.handleHash) return 'ok';
+        await client.query(
+          `UPDATE purchase_handle
+           SET handle_hash = $1, nonce_ciphertext = $2, key_version = $3,
+               expires_at = $4
+           WHERE creator_id = $5 AND order_id = $6`,
+          [
+            input.handleHash,
+            input.nonceCiphertext,
+            input.keyVersion,
+            input.expiresAt,
+            row.creator_id,
+            input.orderId,
+          ],
+        );
+        await appendAudit(client, row.creator_id, input.audit);
+        return 'ok';
+      },
+    );
+  }
+
+  async issueSupportHandle(input: {
+    orderId: string;
+    actorId: string;
+    reason: string;
+    handleHash: string;
+    nonceCiphertext: string;
+    keyVersion: string;
+    expiresAt: Date;
+    now: Date;
+  }): Promise<SupportHandleOutcome> {
+    return transaction<SupportHandleOutcome>(this.pool, async (client) => {
+      const order = await client.query<{
+        creator_id: string;
+        payment_status: string;
+        claim_id: string | null;
+      }>(
+        `SELECT creator_id, payment_status, claim_id
+         FROM commerce_order
+         WHERE id = $1
+         FOR UPDATE`,
+        [input.orderId],
+      );
+      const row = order.rows[0];
+      if (!row) return 'not_found';
+      if (row.payment_status !== 'paid') return 'payment_not_confirmed';
+      if (!row.claim_id) return 'claim_not_redeemable';
+      const claim = await client.query<{ redeemed_at: Date | null }>(
+        `SELECT redeemed_at FROM claim_code
+         WHERE creator_id = $1 AND id = $2
+         FOR UPDATE`,
+        [row.creator_id, row.claim_id],
+      );
+      const claimRow = claim.rows[0];
+      if (!claimRow || claimRow.redeemed_at) return 'claim_not_redeemable';
+      const updated = await client.query(
+        `UPDATE purchase_handle
+         SET handle_hash = $1, nonce_ciphertext = $2, key_version = $3,
+             expires_at = $4
+         WHERE creator_id = $5 AND order_id = $6`,
+        [
+          input.handleHash,
+          input.nonceCiphertext,
+          input.keyVersion,
+          input.expiresAt,
+          row.creator_id,
+          input.orderId,
+        ],
+      );
+      if (!updated.rowCount) throw new Error('purchase handle not found');
+      await client.query(
+        `INSERT INTO support_recovery_audit
+           (creator_id, order_id, actor_id, reason, occurred_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [row.creator_id, input.orderId, input.actorId, input.reason, input.now],
+      );
+      return 'ok';
+    });
+  }
+
+  async purgeRecoveryData(now: Date): Promise<void> {
+    await transaction(this.pool, async (client) => {
+      await client.query(
+        'DELETE FROM recovery_challenge WHERE expires_at <= $1',
+        [now],
+      );
+      await client.query(
+        'DELETE FROM recovery_session WHERE expires_at <= $1',
+        [now],
+      );
+      await client.query(
+        `DELETE FROM recovery_attempt WHERE created_at <= $1::timestamptz - interval '30 days'`,
+        [now],
+      );
+      await client.query(
+        `UPDATE commerce_order
+         SET recovery_email_ciphertext = NULL,
+             recovery_email_hash = NULL,
+             recovery_email_delete_at = NULL
+         WHERE recovery_email_delete_at <= $1`,
+        [now],
+      );
+    });
+  }
+
+  async getRecoveryEmail(
+    creatorId: string,
+    orderId: string,
+  ): Promise<string | null> {
+    const result = await this.pool.query<{
+      recovery_email_ciphertext: string | null;
+    }>(
+      `SELECT recovery_email_ciphertext FROM commerce_order
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, orderId],
+    );
+    return result.rows[0]?.recovery_email_ciphertext ?? null;
+  }
+
+  async markClaimDelivered(
+    creatorId: string,
+    orderId: string,
+    now: Date,
+  ): Promise<void> {
+    await this.pool.query(
+      `UPDATE checkout_session
+       SET claim_delivered_at = $1
+       WHERE creator_id = $2 AND order_id = $3 AND claim_delivered_at IS NULL`,
+      [now, creatorId, orderId],
+    );
+  }
+
+  async getPurchaseStatus(handleHash: string, now: Date) {
+    const result = await this.pool.query<{
+      payment_status: PaymentStatus;
+      fulfillment_status: FulfillmentStatus;
+      code_ciphertext: string | null;
+    }>(
+      `SELECT order_row.payment_status, order_row.fulfillment_status,
+              claim.code_ciphertext
+       FROM purchase_handle AS handle
+       JOIN commerce_order AS order_row
+         ON order_row.creator_id = handle.creator_id AND order_row.id = handle.order_id
+       LEFT JOIN claim_code AS claim
+         ON claim.creator_id = order_row.creator_id
+        AND claim.id = order_row.claim_id
+        AND claim.redeemed_at IS NULL
+       WHERE handle.handle_hash = $1 AND handle.expires_at > $2`,
+      [handleHash, now],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      paymentStatus: row.payment_status,
+      fulfillmentStatus: row.fulfillment_status,
+      claimCodeCiphertext: row.code_ciphertext,
+    };
+  }
+}

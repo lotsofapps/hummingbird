@@ -1,0 +1,125 @@
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { applyMigrations } from './migrate.js';
+import { PostgresOperationPolicies } from './operations.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+const suite = databaseUrl ? describe : describe.skip;
+const pool = new Pool({ connectionString: databaseUrl });
+const policies = new PostgresOperationPolicies(pool);
+let creatorId = '';
+let firstPlanVersionId = '';
+let secondPlanVersionId = '';
+let firstEntitlementId = '';
+let secondEntitlementId = '';
+let unversionedEntitlementId = '';
+
+suite('Postgres operation policies', () => {
+  beforeAll(async () => {
+    await applyMigrations(pool);
+  });
+
+  beforeEach(async () => {
+    await pool.query('TRUNCATE creator CASCADE');
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    creatorId = creator.rows[0]!.id;
+    const first = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+        (creator_id, version, name, price_minor, currency, quota,
+         quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+         '{"generate":3,"summarize":1}') RETURNING id`,
+      [creatorId],
+    );
+    firstPlanVersionId = first.rows[0]!.id;
+    const second = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+        (creator_id, version, name, price_minor, currency, quota,
+         quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, 2, 'starter', 900, 'USD', 25, 'credits', 86400,
+         '{"generate":9}') RETURNING id`,
+      [creatorId],
+    );
+    secondPlanVersionId = second.rows[0]!.id;
+    firstEntitlementId = await insertEntitlement(firstPlanVersionId);
+    secondEntitlementId = await insertEntitlement(secondPlanVersionId);
+    unversionedEntitlementId = await insertEntitlement(null);
+  });
+
+  async function insertEntitlement(planVersionId: string | null) {
+    const entitlement = await pool.query<{ id: string }>(
+      `INSERT INTO entitlement
+        (creator_id, quota, expires_at, plan_version_id, created_at)
+       VALUES ($1, 100, '2027-01-01T00:00:00Z', $2, now()) RETURNING id`,
+      [creatorId, planVersionId],
+    );
+    return entitlement.rows[0]!.id;
+  }
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('returns the operation cost of the purchased plan version', async () => {
+    expect(
+      await policies.unitsForOperation({
+        creatorId,
+        entitlementId: firstEntitlementId,
+        operation: 'generate',
+      }),
+    ).toBe(3);
+    expect(
+      await policies.unitsForOperation({
+        creatorId,
+        entitlementId: firstEntitlementId,
+        operation: 'summarize',
+      }),
+    ).toBe(1);
+    expect(
+      await policies.unitsForOperation({
+        creatorId,
+        entitlementId: firstEntitlementId,
+        operation: 'unknown',
+      }),
+    ).toBeNull();
+  });
+
+  it('keeps each entitlement on the version it purchased', async () => {
+    expect(
+      await policies.unitsForOperation({
+        creatorId,
+        entitlementId: secondEntitlementId,
+        operation: 'generate',
+      }),
+    ).toBe(9);
+    expect(
+      await policies.unitsForOperation({
+        creatorId,
+        entitlementId: secondEntitlementId,
+        operation: 'summarize',
+      }),
+    ).toBeNull();
+  });
+
+  it('denies an entitlement with no plan version or a foreign tenant', async () => {
+    expect(
+      await policies.unitsForOperation({
+        creatorId,
+        entitlementId: unversionedEntitlementId,
+        operation: 'generate',
+      }),
+    ).toBeNull();
+    const other = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    expect(
+      await policies.unitsForOperation({
+        creatorId: other.rows[0]!.id,
+        entitlementId: firstEntitlementId,
+        operation: 'generate',
+      }),
+    ).toBeNull();
+  });
+});

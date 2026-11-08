@@ -1,0 +1,10 @@
+node_modules/
+.pnpm/
+dist/
+*.tsbuildinfo
+coverage/
+.nix-*
+.env
+.env.*
+!.env.example
+.DS_Store

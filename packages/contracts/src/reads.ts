@@ -1,0 +1,110 @@
+import { z } from 'zod';
+import type {
+  FulfillmentStatus,
+  PaymentStatus,
+  ProviderName,
+} from './commerce.js';
+
+export const listQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const providerFeeQuery = z.object({
+  price_minor: z.coerce.number().int().positive().safe(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  country: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .optional(),
+  buyer_region: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .optional(),
+});
+
+export type ProviderFeeQuoteView = {
+  provider: ProviderName;
+  variant: string;
+  fee_minor: number;
+  net_minor: number;
+  effective_bps: number;
+  suggested: boolean;
+  requires_approval: boolean;
+  minimum_for_under_10_percent_minor: number | null;
+  source_url: string;
+  confirmed_at: string;
+};
+
+export type ProviderFeesView = {
+  price_minor: number;
+  currency: string;
+  quotes: ProviderFeeQuoteView[];
+};
+
+export type OrderView = {
+  id: string;
+  sellable_item_id: string;
+  slug: string;
+  plan_version_id: string;
+  provider: ProviderName;
+  payment_status: PaymentStatus;
+  fulfillment_status: FulfillmentStatus;
+  price_minor: number;
+  currency: string;
+  quota: number;
+  quota_unit: string;
+  validity_seconds: number;
+  product_ref: string;
+  display_metadata: {
+    name: string;
+    description: string;
+    image_url: string;
+  };
+  created_at: string;
+};
+
+export type CreatorConnectionView = {
+  id: string;
+  endpoint_url: string;
+  created_at: string;
+};
+
+export type ProviderConnectionView = {
+  id: string;
+  provider: ProviderName;
+  provider_account_id: string;
+  created_at: string;
+};
+
+export type ConnectionsView = {
+  creator_connections: CreatorConnectionView[];
+  provider_connections: ProviderConnectionView[];
+};
+
+export type AuditEntryView = {
+  id: string;
+  actor_type: string;
+  actor_id: string;
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  before_state: Record<string, unknown>;
+  after_state: Record<string, unknown>;
+  occurred_at: string;
+};
+
+export type BalanceView = {
+  remaining: number;
+  held: number;
+  state: 'active' | 'exhausted' | 'expired' | 'revoked';
+};
+
+export type EntitlementView = {
+  id: string;
+  order_id: string | null;
+  plan_version_id: string | null;
+  quota: number;
+  expires_at: string;
+  revoked_at: string | null;
+  created_at: string | null;
+};

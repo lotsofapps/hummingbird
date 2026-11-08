@@ -1,0 +1,298 @@
+import { lookup } from 'node:dns/promises';
+import { BlockList, isIP } from 'node:net';
+import { request as httpsRequest } from 'node:https';
+import type { LookupFunction } from 'node:net';
+import type { IncomingMessage } from 'node:http';
+import {
+  creatorMetadata,
+  reservationResult,
+} from '@flea-market/contracts/commerce';
+import type { CreatorService } from './commerce.js';
+
+type Connection = {
+  endpointUrl: string;
+  bearerToken: string;
+};
+
+export type CreatorConnectionReader = {
+  forCreatorConnection(id: string): Promise<Connection | null>;
+};
+
+type Address = { address: string; family: number };
+type Resolver = (hostname: string) => Promise<readonly Address[]>;
+type Requester = (
+  url: URL,
+  options: Parameters<typeof httpsRequest>[1] & { lookup: LookupFunction },
+  body: object,
+) => Promise<unknown>;
+
+const timeoutMs = 5_000;
+const maxResponseBytes = 16 * 1024;
+const privateNetworkRanges = [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+] as const;
+
+const blockedIpv4 = new BlockList();
+for (const [subnet, prefix] of privateNetworkRanges) {
+  blockedIpv4.addSubnet(subnet, prefix, 'ipv4');
+}
+
+const blockedIpv6 = new BlockList();
+for (const [subnet, prefix] of [
+  ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
+  ['100::', 64],
+  ['2001::', 23],
+  ['2001:db8::', 32],
+  ['2002::', 16],
+  ['3fff::', 20],
+] as const) {
+  blockedIpv6.addSubnet(subnet, prefix, 'ipv6');
+}
+
+function isForbiddenAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return blockedIpv4.check(address, 'ipv4');
+  if (family !== 6 || address.includes('%')) return true;
+  const normalized = address.toLowerCase();
+  if (normalized.startsWith('::ffff:')) {
+    const mapped = normalized.slice('::ffff:'.length);
+    if (isIP(mapped) === 4) return blockedIpv4.check(mapped, 'ipv4');
+    return true;
+  }
+  return (
+    normalized === '::' ||
+    normalized === '::1' ||
+    normalized.startsWith('fc') ||
+    normalized.startsWith('fd') ||
+    /^fe[89ab]/.test(normalized) ||
+    normalized.startsWith('ff') ||
+    blockedIpv6.check(normalized, 'ipv6') ||
+    !normalized.startsWith('2') ||
+    !/^2[0-9a-f]{0,3}:/.test(normalized)
+  );
+}
+
+async function resolvePublicAddresses(
+  hostname: string,
+): Promise<readonly Address[]> {
+  if (isIP(hostname)) {
+    if (isForbiddenAddress(hostname)) throw new Error('unsafe creator host');
+    return [{ address: hostname, family: isIP(hostname) }];
+  }
+  const addresses = await lookup(hostname, { all: true, verbatim: true });
+  if (
+    !addresses.length ||
+    addresses.some(({ address }) => isForbiddenAddress(address))
+  )
+    throw new Error('unsafe creator host');
+  return addresses;
+}
+
+function readJsonResponse(
+  response: IncomingMessage,
+  req: ReturnType<typeof httpsRequest>,
+): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    if (
+      response.statusCode === undefined ||
+      response.statusCode < 200 ||
+      response.statusCode >= 300
+    ) {
+      response.resume();
+      reject(new Error('creator request failed'));
+      return;
+    }
+    const declared = Number(response.headers['content-length']);
+    if (Number.isFinite(declared) && declared > maxResponseBytes) {
+      req.destroy(new Error('creator response too large'));
+      reject(new Error('creator response too large'));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let length = 0;
+    response.on('data', (chunk: Buffer | string) => {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      length += bytes.length;
+      if (length > maxResponseBytes) {
+        req.destroy(new Error('creator response too large'));
+        reject(new Error('creator response too large'));
+        return;
+      }
+      chunks.push(bytes);
+    });
+    response.on('error', reject);
+    response.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
+      } catch {
+        reject(new Error('invalid creator response'));
+      }
+    });
+  });
+}
+
+const requestJson: Requester = async (url, options, body): Promise<unknown> =>
+  new Promise((resolve, reject) => {
+    const req = httpsRequest(url, options, (response) => {
+      void readJsonResponse(response, req).then(resolve, reject);
+    });
+    req.on('error', reject);
+    const timeout = options.timeout ?? timeoutMs;
+    req.setTimeout(timeout, () =>
+      req.destroy(new Error('creator request timed out')),
+    );
+    req.end(JSON.stringify(body));
+  });
+
+async function resolveAndRequest(
+  url: URL,
+  token: string,
+  body: object,
+  resolveHost: Resolver,
+  request: Requester,
+): Promise<unknown> {
+  const deadline = Date.now() + timeoutMs;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const addresses = await Promise.race([
+      resolveHost(url.hostname),
+      new Promise<never>((_resolve, reject) =>
+        controller.signal.addEventListener(
+          'abort',
+          () => reject(new Error('creator request timed out')),
+          { once: true },
+        ),
+      ),
+    ]);
+    if (controller.signal.aborted) throw new Error('creator request timed out');
+    const address = addresses[0];
+    if (
+      !address ||
+      addresses.some(({ address: candidate }) => isForbiddenAddress(candidate))
+    )
+      throw new Error('unsafe creator host');
+    const lookupPinned: LookupFunction = (_hostname, options, callback) => {
+      if (options?.all) {
+        callback(null, [{ address: address.address, family: address.family }]);
+        return;
+      }
+      callback(null, address.address, address.family);
+    };
+    const timeout = Math.max(1, deadline - Date.now());
+    return await request(
+      url,
+      {
+        method: 'POST',
+        agent: false,
+        signal: controller.signal,
+        timeout,
+        maxHeaderSize: 8 * 1024,
+        rejectUnauthorized: true,
+        servername: isIP(url.hostname) ? undefined : url.hostname,
+        lookup: lookupPinned,
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          accept: 'application/json',
+        },
+      },
+      body,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function createCreatorService(
+  connections: CreatorConnectionReader,
+  resolveHost: Resolver = resolvePublicAddresses,
+  request: Requester = requestJson,
+): CreatorService {
+  async function connection(id: string): Promise<Connection> {
+    const found = await connections.forCreatorConnection(id);
+    if (!found) throw new Error('creator connection not found');
+    const base = new URL(found.endpointUrl);
+    if (base.protocol !== 'https:' || base.username || base.password)
+      throw new Error('unsafe creator endpoint');
+    return found;
+  }
+
+  async function post(id: string, path: string, body: object) {
+    const found = await connection(id);
+    const url = new URL(
+      path,
+      found.endpointUrl.endsWith('/')
+        ? found.endpointUrl
+        : `${found.endpointUrl}/`,
+    );
+    return resolveAndRequest(
+      url,
+      found.bearerToken,
+      body,
+      resolveHost,
+      request,
+    );
+  }
+
+  return {
+    async reserve(input) {
+      const json = await post(input.connectionId, 'v1/reservations', {
+        product_ref: input.productRef,
+        attempt_key: input.attemptKey,
+      });
+      const parsed = reservationResult.safeParse(json);
+      if (!parsed.success)
+        throw new Error('invalid creator reservation response');
+      return parsed.data.status === 'reserved'
+        ? {
+            status: 'reserved' as const,
+            reservationId: parsed.data.reservation_id,
+            expiresAt: parsed.data.expires_at,
+          }
+        : { status: 'unavailable' as const };
+    },
+    async confirm(input) {
+      const response = await post(
+        input.connectionId,
+        'v1/reservations/confirm',
+        {
+          reservation_id: input.reservationId,
+          confirmation_key: input.confirmationKey,
+        },
+      );
+      if (
+        typeof response !== 'object' ||
+        response === null ||
+        !('status' in response) ||
+        !['consumed', 'expired', 'unknown'].includes(String(response.status))
+      )
+        throw new Error('invalid creator confirmation response');
+      return response.status as 'consumed' | 'expired' | 'unknown';
+    },
+    async fetchMetadata(input) {
+      const json = await post(input.connectionId, 'v1/metadata', {
+        product_ref: input.productRef,
+      });
+      const parsed = creatorMetadata.safeParse(json);
+      if (!parsed.success || parsed.data.product_ref !== input.productRef)
+        throw new Error('invalid creator metadata response');
+      return parsed.data;
+    },
+  };
+}

@@ -1,0 +1,1444 @@
+import { createHash } from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import type { Ledger } from '@flea-market/application';
+import type {
+  FeeModelRecord,
+  FeeModelStore,
+} from '@flea-market/application/fees';
+import type {
+  CheckoutRecord,
+  CommerceEncryption,
+  CommerceStore,
+  PurchaseHandleSigner,
+} from '@flea-market/application/commerce';
+import {
+  createAesGcmEncryption,
+  createPurchaseHandleSigner,
+} from '@flea-market/application/commerce';
+import type { OfferStore } from '@flea-market/application/offers';
+import type {
+  AuditEntryRecord,
+  ConnectionsRecord,
+  CreatorReadStore,
+  EntitlementRecord,
+  OrderRecord,
+} from '@flea-market/application/reads';
+import type { IdentityProvider } from '@flea-market/application/session';
+import {
+  createPayloadSigner,
+  pendingLoginTtlMs,
+} from '@flea-market/application/session';
+import type {
+  CreatorService,
+  PaymentProviderReader,
+} from '@flea-market/providers';
+import { LedgerError } from '@flea-market/domain/errors';
+import type { DashboardAuth } from './server.js';
+import { createServer, type CreatorApiDependencies } from './server.js';
+
+const plan = {
+  id: 'plan-1',
+  name: 'starter',
+  version: 1,
+  priceMinor: 500,
+  currency: 'USD',
+  quota: 100,
+  quotaUnit: 'credits',
+  validitySeconds: 86_400,
+  operations: {},
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+};
+
+function offers(): OfferStore {
+  return {
+    findActiveCreatorKey: vi.fn<OfferStore['findActiveCreatorKey']>(
+      async (hash) => (hash === 'hashed:creator-key' ? 'creator-1' : null),
+    ),
+    createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
+    addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
+    listPlans: vi.fn<OfferStore['listPlans']>(async () => []),
+    createItem: vi.fn<OfferStore['createItem']>(),
+    findItem: vi.fn<OfferStore['findItem']>(async () => null),
+    updateItem: vi.fn<OfferStore['updateItem']>(),
+    publishItem: vi.fn<OfferStore['publishItem']>(),
+    listItems: vi.fn<OfferStore['listItems']>(async () => []),
+    provisionCreator: vi.fn<OfferStore['provisionCreator']>(async () => ({
+      creatorId: 'creator-2',
+      userId: 'user-2',
+      keyId: 'key-2',
+    })),
+    issueCreatorKey: vi.fn<OfferStore['issueCreatorKey']>(async () => ({
+      keyId: 'key-3',
+    })),
+    revokeCreatorKey: vi.fn<OfferStore['revokeCreatorKey']>(async () => true),
+  };
+}
+
+function emptyReads(): CreatorReadStore {
+  return {
+    findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
+      async () => null,
+    ),
+    listOrders: vi.fn<CreatorReadStore['listOrders']>(async () => []),
+    findOrder: vi.fn<CreatorReadStore['findOrder']>(async () => null),
+    listEntitlements: vi.fn<CreatorReadStore['listEntitlements']>(
+      async () => [],
+    ),
+    listConnections: vi.fn<CreatorReadStore['listConnections']>(async () => ({
+      creatorConnections: [],
+      providerConnections: [],
+    })),
+    listAudit: vi.fn<CreatorReadStore['listAudit']>(async () => []),
+  };
+}
+
+function app(
+  store: OfferStore,
+  operatorToken?: string,
+  reads: CreatorReadStore = emptyReads(),
+  auth?: DashboardAuth,
+  ledger: Ledger = { balance: vi.fn() } as unknown as Ledger,
+  fees: FeeModelStore = { listFeeModels: vi.fn(async () => []) },
+  dashboardOrigin?: string,
+  operational: Pick<CreatorApiDependencies, 'readiness' | 'gauges'> = {},
+): FastifyInstance {
+  return createServer({
+    store: {} as CommerceStore,
+    offers: store,
+    reads,
+    ledger,
+    fees,
+    creator: {
+      reserve: vi.fn(),
+      confirm: vi.fn(),
+      fetchMetadata: vi.fn(),
+    } satisfies CreatorService,
+    providers: {} as PaymentProviderReader,
+    handles: {} as PurchaseHandleSigner,
+    encryption: {} as CommerceEncryption,
+    hashKey: (raw) => `hashed:${raw}`,
+    operatorToken,
+    auth,
+    dashboardOrigin,
+    readiness: operational.readiness,
+    gauges: operational.gauges,
+  });
+}
+
+let server: FastifyInstance | undefined;
+
+afterEach(async () => {
+  await server?.close();
+  server = undefined;
+});
+
+describe('creator API routes', () => {
+  it('rejects a creator route without a creator key', async () => {
+    const store = offers();
+    server = app(store);
+    const response = await server.inject({ method: 'GET', url: '/v1/plans' });
+    expect(response.statusCode).toBe(401);
+    expect(store.findActiveCreatorKey).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown creator key', async () => {
+    const store = offers();
+    server = app(store);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/plans',
+      headers: { authorization: 'Bearer other-key' },
+    });
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('creates a plan for the creator derived from the key', async () => {
+    const store = offers();
+    server = app(store);
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/plans',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        name: 'starter',
+        price_minor: 500,
+        currency: 'USD',
+        quota: 100,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: { call: 3 },
+      },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ id: 'plan-1', name: 'starter' });
+    expect(store.createPlan).toHaveBeenCalledWith(
+      expect.objectContaining({ creatorId: 'creator-1' }),
+    );
+  });
+
+  it('hides operator routes until an operator token is configured', async () => {
+    const store = offers();
+    server = app(store);
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/operator/creators',
+      headers: { authorization: 'Bearer any' },
+      payload: { issuer: 'https://issuer.example', subject: 'subject-1' },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(store.provisionCreator).not.toHaveBeenCalled();
+  });
+
+  it('requires the operator token to provision a creator', async () => {
+    const store = offers();
+    server = app(store, 'operator-secret');
+    const unauthorized = await server.inject({
+      method: 'POST',
+      url: '/v1/operator/creators',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { issuer: 'https://issuer.example', subject: 'subject-1' },
+    });
+    expect(unauthorized.statusCode).toBe(401);
+
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/operator/creators',
+      headers: { authorization: 'Bearer operator-secret' },
+      payload: { issuer: 'https://issuer.example', subject: 'subject-1' },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({
+      creator_id: 'creator-2',
+      user_id: 'user-2',
+    });
+    expect(typeof response.json().api_key).toBe('string');
+    expect(store.provisionCreator).toHaveBeenCalledWith(
+      expect.objectContaining({
+        issuer: 'https://issuer.example',
+        subject: 'subject-1',
+        keyHash: expect.stringMatching(/^hashed:/),
+        actorId: 'operator',
+      }),
+    );
+  });
+
+  it('issues and revokes keys only for the operator', async () => {
+    const store = offers();
+    server = app(store, 'operator-secret');
+    const creatorId = '11111111-1111-1111-1111-111111111111';
+    const denied = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/creators/${creatorId}/keys`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(denied.statusCode).toBe(401);
+
+    const issued = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/creators/${creatorId}/keys`,
+      headers: { authorization: 'Bearer operator-secret' },
+    });
+    expect(issued.statusCode).toBe(201);
+    expect(issued.json()).toMatchObject({ key_id: 'key-3' });
+
+    const revoked = await server.inject({
+      method: 'DELETE',
+      url: `/v1/operator/creators/${creatorId}/keys/22222222-2222-2222-2222-222222222222`,
+      headers: { authorization: 'Bearer operator-secret' },
+    });
+    expect(revoked.statusCode).toBe(204);
+  });
+});
+
+describe('creator read routes', () => {
+  const order: OrderRecord = {
+    id: '33333333-3333-3333-3333-333333333333',
+    sellableItemId: 'item-1',
+    slug: 'item-one',
+    planVersionId: 'plan-1',
+    provider: 'stripe',
+    paymentStatus: 'paid',
+    fulfillmentStatus: 'fulfilled',
+    priceMinor: 500,
+    currency: 'USD',
+    quota: 100,
+    quotaUnit: 'credits',
+    validitySeconds: 86_400,
+    productRef: 'product-1',
+    displayMetadata: {
+      name: 'Starter',
+      description: 'A starter item',
+      image_url: 'https://creator.example/image.png',
+    },
+    createdAt: new Date('2026-03-01T00:00:00Z'),
+  };
+  const entitlement: EntitlementRecord = {
+    id: '44444444-4444-4444-4444-444444444444',
+    orderId: order.id,
+    planVersionId: 'plan-1',
+    quota: 100,
+    expiresAt: new Date('2026-04-01T00:00:00Z'),
+    revokedAt: null,
+    createdAt: new Date('2026-03-01T00:00:00Z'),
+  };
+
+  function reads(records: {
+    orders?: OrderRecord[];
+    order?: OrderRecord | null;
+    entitlements?: EntitlementRecord[];
+    connections?: ConnectionsRecord;
+    audit?: AuditEntryRecord[];
+  }): CreatorReadStore {
+    return {
+      findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
+        async () => 'creator-1',
+      ),
+      listOrders: vi.fn<CreatorReadStore['listOrders']>(
+        async () => records.orders ?? [],
+      ),
+      findOrder: vi.fn<CreatorReadStore['findOrder']>(async (_creatorId, id) =>
+        records.order?.id === id ? records.order : null,
+      ),
+      listEntitlements: vi.fn<CreatorReadStore['listEntitlements']>(
+        async () => records.entitlements ?? [],
+      ),
+      listConnections: vi.fn<CreatorReadStore['listConnections']>(
+        async () =>
+          records.connections ?? {
+            creatorConnections: [],
+            providerConnections: [],
+          },
+      ),
+      listAudit: vi.fn<CreatorReadStore['listAudit']>(
+        async () => records.audit ?? [],
+      ),
+    };
+  }
+
+  it('requires a creator key for reads', async () => {
+    server = app(offers(), undefined, reads({}));
+    for (const url of [
+      '/v1/orders',
+      '/v1/entitlements',
+      '/v1/entitlements/44444444-4444-4444-4444-444444444444/balance',
+      '/v1/connections',
+      '/v1/audit',
+      '/v1/provider-fees?price_minor=500&currency=USD',
+    ]) {
+      const response = await server.inject({ method: 'GET', url });
+      expect(response.statusCode).toBe(401);
+    }
+  });
+
+  it('lists orders with a bounded limit', async () => {
+    const store = reads({ orders: [order] });
+    server = app(offers(), undefined, store);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/orders?limit=10',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([
+      expect.objectContaining({
+        id: order.id,
+        payment_status: 'paid',
+        fulfillment_status: 'fulfilled',
+        price_minor: 500,
+        quota_unit: 'credits',
+        created_at: '2026-03-01T00:00:00.000Z',
+      }),
+    ]);
+    expect(store.listOrders).toHaveBeenCalledWith('creator-1', 10);
+
+    const invalid = await server.inject({
+      method: 'GET',
+      url: '/v1/orders?limit=0',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+
+  it('returns one order and hides another tenant order', async () => {
+    const store = reads({ order });
+    server = app(offers(), undefined, store);
+    const response = await server.inject({
+      method: 'GET',
+      url: `/v1/orders/${order.id}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      id: order.id,
+      slug: 'item-one',
+      display_metadata: { name: 'Starter' },
+    });
+
+    const missing = await server.inject({
+      method: 'GET',
+      url: '/v1/orders/55555555-5555-5555-5555-555555555555',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(missing.statusCode).toBe(404);
+    const malformed = await server.inject({
+      method: 'GET',
+      url: '/v1/orders/not-a-uuid',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(malformed.statusCode).toBe(404);
+  });
+
+  it('lists entitlements for the creator', async () => {
+    const store = reads({ entitlements: [entitlement] });
+    server = app(offers(), undefined, store);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/entitlements',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([
+      {
+        id: entitlement.id,
+        order_id: order.id,
+        plan_version_id: 'plan-1',
+        quota: 100,
+        expires_at: '2026-04-01T00:00:00.000Z',
+        revoked_at: null,
+        created_at: '2026-03-01T00:00:00.000Z',
+      },
+    ]);
+    expect(store.listEntitlements).toHaveBeenCalledWith('creator-1', 50);
+  });
+
+  it('reads an entitlement balance for the tenant', async () => {
+    const balance = vi.fn(async () => ({
+      remaining: 7,
+      held: 5,
+      state: 'active' as const,
+    }));
+    server = app(offers(), undefined, reads({}), undefined, {
+      balance,
+    } as unknown as Ledger);
+    const entitlementId = '44444444-4444-4444-4444-444444444444';
+    const response = await server.inject({
+      method: 'GET',
+      url: `/v1/entitlements/${entitlementId}/balance`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ remaining: 7, held: 5, state: 'active' });
+    expect(balance).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        entitlementId,
+        now: expect.any(Date),
+      }),
+    );
+
+    const malformed = await server.inject({
+      method: 'GET',
+      url: '/v1/entitlements/not-a-uuid/balance',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(malformed.statusCode).toBe(404);
+    expect(balance).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides another tenant entitlement as not found', async () => {
+    const balance = vi.fn(async () => {
+      throw new LedgerError('not_found', 'entitlement not found');
+    });
+    server = app(offers(), undefined, reads({}), undefined, {
+      balance,
+    } as unknown as Ledger);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/entitlements/44444444-4444-4444-4444-444444444444/balance',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({
+      code: 'not_found',
+      message: 'entitlement not found',
+      request_id: expect.any(String),
+    });
+  });
+
+  it('lists the creator connections without credentials', async () => {
+    const store = reads({
+      connections: {
+        creatorConnections: [
+          {
+            id: 'creator-connection-1',
+            endpointUrl: 'https://creator.example/api',
+            createdAt: new Date('2026-02-01T00:00:00Z'),
+          },
+        ],
+        providerConnections: [
+          {
+            id: 'provider-connection-1',
+            provider: 'stripe',
+            providerAccountId: 'acct_1',
+            createdAt: new Date('2026-02-02T00:00:00Z'),
+          },
+        ],
+      },
+    });
+    server = app(offers(), undefined, store);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/connections',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      creator_connections: [
+        {
+          id: 'creator-connection-1',
+          endpoint_url: 'https://creator.example/api',
+          created_at: '2026-02-01T00:00:00.000Z',
+        },
+      ],
+      provider_connections: [
+        {
+          id: 'provider-connection-1',
+          provider: 'stripe',
+          provider_account_id: 'acct_1',
+          created_at: '2026-02-02T00:00:00.000Z',
+        },
+      ],
+    });
+    expect(store.listConnections).toHaveBeenCalledWith('creator-1');
+  });
+
+  it('quotes fees only for the providers the creator connected', async () => {
+    const feeModel: FeeModelRecord = {
+      provider: 'stripe',
+      variant: 'standard',
+      rateBps: 290,
+      fixedMinor: 30,
+      currency: 'USD',
+      minPriceMinor: null,
+      maxPriceMinor: null,
+      creatorCountries: [],
+      buyerRegions: [],
+      requiresApproval: false,
+      sourceUrl: 'https://stripe.com/pricing',
+      confirmedAt: new Date('2026-11-04T00:00:00Z'),
+    };
+    const fees: FeeModelStore = {
+      listFeeModels: vi.fn(async () => [
+        feeModel,
+        {
+          ...feeModel,
+          provider: 'paddle' as const,
+          rateBps: 500,
+          fixedMinor: 50,
+        },
+      ]),
+    };
+    const store = reads({
+      connections: {
+        creatorConnections: [],
+        providerConnections: [
+          {
+            id: 'provider-connection-1',
+            provider: 'paddle',
+            providerAccountId: 'paddle_1',
+            createdAt: new Date('2026-02-02T00:00:00Z'),
+          },
+        ],
+      },
+    });
+    server = app(offers(), undefined, store, undefined, undefined, fees);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/provider-fees?price_minor=500&currency=USD&country=US',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.price_minor).toBe(500);
+    expect(body.quotes).toHaveLength(1);
+    expect(body.quotes[0]).toMatchObject({
+      provider: 'paddle',
+      suggested: true,
+      fee_minor: 75,
+    });
+
+    const invalid = await server.inject({
+      method: 'GET',
+      url: '/v1/provider-fees?price_minor=0&currency=usd',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+
+  it('allows the configured dashboard origin with credentials', async () => {
+    server = app(
+      offers(),
+      undefined,
+      reads({}),
+      undefined,
+      undefined,
+      undefined,
+      'https://dash.example',
+    );
+    const preflight = await server.inject({
+      method: 'OPTIONS',
+      url: '/v1/orders',
+      headers: {
+        origin: 'https://dash.example',
+        'access-control-request-method': 'GET',
+      },
+    });
+    expect(preflight.statusCode).toBe(204);
+    expect(preflight.headers['access-control-allow-origin']).toBe(
+      'https://dash.example',
+    );
+    expect(preflight.headers['access-control-allow-credentials']).toBe('true');
+
+    const simple = await server.inject({
+      method: 'GET',
+      url: '/v1/orders',
+      headers: { origin: 'https://dash.example' },
+    });
+    expect(simple.statusCode).toBe(401);
+    expect(simple.headers['access-control-allow-origin']).toBe(
+      'https://dash.example',
+    );
+  });
+
+  it('lists audit history with a bounded limit', async () => {
+    const entry: AuditEntryRecord = {
+      id: '9',
+      actorType: 'creator_service',
+      actorId: 'creator-1',
+      entityType: 'plan_version',
+      entityId: 'plan-1',
+      action: 'plan_created',
+      before: {},
+      after: { name: 'starter' },
+      occurredAt: new Date('2026-03-01T00:00:00Z'),
+    };
+    const store = reads({ audit: [entry] });
+    server = app(offers(), undefined, store);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/audit?limit=10',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([
+      {
+        id: '9',
+        actor_type: 'creator_service',
+        actor_id: 'creator-1',
+        entity_type: 'plan_version',
+        entity_id: 'plan-1',
+        action: 'plan_created',
+        before_state: {},
+        after_state: { name: 'starter' },
+        occurred_at: '2026-03-01T00:00:00.000Z',
+      },
+    ]);
+    expect(store.listAudit).toHaveBeenCalledWith('creator-1', 10);
+
+    const defaulted = await server.inject({
+      method: 'GET',
+      url: '/v1/audit',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(defaulted.statusCode).toBe(200);
+    expect(store.listAudit).toHaveBeenLastCalledWith('creator-1', 50);
+
+    const invalid = await server.inject({
+      method: 'GET',
+      url: '/v1/audit?limit=0',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+});
+
+describe('dashboard sign-in routes', () => {
+  const signer = createPayloadSigner('k'.repeat(32));
+  const identity: IdentityProvider = {
+    authorizationUrl: vi.fn(
+      async () => 'https://issuer.example/authorize?state=generated',
+    ),
+    exchange: vi.fn(async () => ({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+    })),
+  };
+  const auth: DashboardAuth = {
+    identity,
+    signer,
+    redirectUri: 'https://api.example/auth/callback',
+    dashboardUrl: 'https://dash.example/',
+  };
+
+  function readStore(creatorId: string | null = 'creator-1'): CreatorReadStore {
+    return {
+      ...emptyReads(),
+      findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
+        async () => creatorId,
+      ),
+    };
+  }
+
+  function pendingLogin(state = 'state-1'): string {
+    return signer.sign({
+      state,
+      nonce: 'nonce-1',
+      verifier: 'verifier-1',
+      exp: Date.now() + pendingLoginTtlMs,
+    });
+  }
+
+  function cookies(response: { headers: Record<string, unknown> }): string[] {
+    const value = response.headers['set-cookie'];
+    if (Array.isArray(value)) return value.map(String);
+    return value ? [String(value)] : [];
+  }
+
+  function sessionToken(response: {
+    headers: Record<string, unknown>;
+  }): string {
+    const cookie = cookies(response).find((value) =>
+      value.startsWith('fm_session='),
+    );
+    if (!cookie) throw new Error('session cookie missing');
+    return decodeURIComponent(
+      cookie.split(';')[0]!.slice('fm_session='.length),
+    );
+  }
+
+  it('starts sign-in and sets a short-lived pending cookie', async () => {
+    server = app(offers(), undefined, readStore(), auth);
+    const response = await server.inject({ method: 'GET', url: '/auth/login' });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(
+      'https://issuer.example/authorize?state=generated',
+    );
+    const pending = cookies(response).find((value) =>
+      value.startsWith('fm_oidc='),
+    );
+    expect(pending).toBeDefined();
+    expect(pending).toContain('Path=/auth');
+    expect(pending).toContain('HttpOnly');
+    expect(pending).toContain('SameSite=Lax');
+    expect(pending).toContain('Secure');
+    expect(pending).toContain('Max-Age=600');
+  });
+
+  it('sets a session cookie and redirects to the dashboard', async () => {
+    server = app(offers(), undefined, readStore(), auth);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/auth/callback?code=code-1&state=state-1',
+      headers: { cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}` },
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe('https://dash.example/');
+    expect(identity.exchange).toHaveBeenCalledWith({
+      code: 'code-1',
+      codeVerifier: 'verifier-1',
+      nonce: 'nonce-1',
+      redirectUri: 'https://api.example/auth/callback',
+    });
+    const cookie = cookies(response).find((value) =>
+      value.startsWith('fm_session='),
+    );
+    expect(cookie).toContain('Path=/');
+    expect(cookie).toContain('Max-Age=28800');
+    expect(
+      cookies(response).some((value) => value.startsWith('fm_oidc=;')),
+    ).toBe(true);
+
+    const token = sessionToken(response);
+    const orders = await server.inject({
+      method: 'GET',
+      url: '/v1/orders',
+      headers: { cookie: `fm_session=${encodeURIComponent(token)}` },
+    });
+    expect(orders.statusCode).toBe(200);
+  });
+
+  it('sends a failed sign-in back to the dashboard with an error code', async () => {
+    server = app(offers(), undefined, readStore(), auth);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/auth/callback?code=code-1&state=other-state',
+      headers: { cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}` },
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(
+      'https://dash.example/?error=signin_failed',
+    );
+    expect(
+      cookies(response).some((value) => value.startsWith('fm_session=')),
+    ).toBe(false);
+    expect(
+      cookies(response).some((value) => value.startsWith('fm_oidc=;')),
+    ).toBe(true);
+  });
+
+  it('denies a user without a provisioned creator tenant', async () => {
+    server = app(offers(), undefined, readStore(null), auth);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/auth/callback?code=code-1&state=state-1',
+      headers: { cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}` },
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(
+      'https://dash.example/?error=unprovisioned',
+    );
+    expect(
+      cookies(response).some((value) => value.startsWith('fm_session=')),
+    ).toBe(false);
+  });
+
+  it('rejects a callback with missing parameters before exchange', async () => {
+    server = app(offers(), undefined, readStore(), auth);
+    const before = vi.mocked(identity.exchange).mock.calls.length;
+    const response = await server.inject({
+      method: 'GET',
+      url: '/auth/callback',
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(
+      'https://dash.example/?error=invalid_request',
+    );
+    expect(identity.exchange).toHaveBeenCalledTimes(before);
+  });
+
+  it('reports the signed-in creator and clears the session on logout', async () => {
+    server = app(offers(), undefined, readStore(), auth);
+    const token = signer.sign({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+      exp: Date.now() + 60_000,
+    });
+    const cookie = `fm_session=${encodeURIComponent(token)}`;
+    const me = await server.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { cookie },
+    });
+    expect(me.statusCode).toBe(200);
+    expect(me.json()).toEqual({ creator_id: 'creator-1' });
+    const anonymous = await server.inject({
+      method: 'GET',
+      url: '/auth/me',
+    });
+    expect(anonymous.statusCode).toBe(401);
+
+    const logout = await server.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { cookie, 'sec-fetch-site': 'same-origin' },
+    });
+    expect(logout.statusCode).toBe(204);
+    expect(
+      cookies(logout).some((value) => value.startsWith('fm_session=;')),
+    ).toBe(true);
+  });
+
+  it('rejects a cookie-authenticated write from another origin', async () => {
+    server = app(offers(), undefined, readStore(), auth);
+    const token = signer.sign({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+      exp: Date.now() + 60_000,
+    });
+    const cookie = `fm_session=${encodeURIComponent(token)}`;
+
+    const crossSite = await server.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { cookie, origin: 'https://attacker.example' },
+    });
+    expect(crossSite.statusCode).toBe(403);
+
+    const sameOrigin = await server.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { cookie, origin: 'http://dash.test', host: 'dash.test' },
+    });
+    expect(sameOrigin.statusCode).toBe(204);
+  });
+
+  it('leaves the auth routes closed when OIDC is not configured', async () => {
+    server = app(offers(), undefined, readStore());
+    const response = await server.inject({ method: 'GET', url: '/auth/login' });
+    expect(response.statusCode).toBe(404);
+  });
+});
+
+describe('creator API error envelope', () => {
+  it('returns the stable envelope for an unknown route', async () => {
+    server = app(offers());
+    const response = await server.inject({ method: 'GET', url: '/v1/missing' });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({
+      code: 'not_found',
+      message: 'Not found',
+      request_id: expect.any(String),
+    });
+  });
+
+  it('hides an unhandled failure behind the envelope', async () => {
+    const failing = offers();
+    vi.mocked(failing.findActiveCreatorKey).mockRejectedValueOnce(
+      new Error('database password'),
+    );
+    server = app(failing);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/orders',
+      headers: { authorization: 'Bearer whatever' },
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      code: 'unavailable',
+      message: 'Service unavailable',
+      request_id: expect.any(String),
+    });
+  });
+});
+
+describe('creator API operational routes', () => {
+  it('reports liveness and readiness', async () => {
+    const readiness = vi.fn(async () => {});
+    server = app(
+      offers(),
+      undefined,
+      emptyReads(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        readiness,
+      },
+    );
+    expect(
+      (await server.inject({ method: 'GET', url: '/healthz' })).json(),
+    ).toEqual({ status: 'ok' });
+    const ready = await server.inject({ method: 'GET', url: '/readyz' });
+    expect(ready.statusCode).toBe(200);
+    expect(ready.json()).toEqual({ status: 'ok' });
+    expect(readiness).toHaveBeenCalledOnce();
+  });
+
+  it('fails readiness when the database is unreachable', async () => {
+    server = app(
+      offers(),
+      undefined,
+      emptyReads(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        readiness: async () => {
+          throw new Error('database is down');
+        },
+      },
+    );
+    const response = await server.inject({ method: 'GET', url: '/readyz' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      status: 'unavailable',
+      request_id: expect.any(String),
+    });
+  });
+
+  it('renders request and business metrics', async () => {
+    server = app(
+      offers(),
+      undefined,
+      emptyReads(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        gauges: async () => [
+          { name: 'fm_claims_issued', help: 'Claim codes issued.', value: 3 },
+        ],
+      },
+    );
+    await server.inject({ method: 'GET', url: '/v1/plans' });
+    const response = await server.inject({ method: 'GET', url: '/metrics' });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/plain');
+    expect(response.body).toContain('http_requests_total');
+    expect(response.body).toContain('route="/v1/plans",status="401"} 1');
+    expect(response.body).toContain('fm_claims_issued 3');
+  });
+
+  it('still serves metrics when gauge collection fails', async () => {
+    server = app(
+      offers(),
+      undefined,
+      emptyReads(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        gauges: async () => {
+          throw new Error('database is down');
+        },
+      },
+    );
+    const response = await server.inject({ method: 'GET', url: '/metrics' });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).not.toContain('fm_claims_issued');
+  });
+});
+
+function hash(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function purchaseServer(
+  options: {
+    dashboardOrigin?: string;
+    purchaseStatus?: {
+      paymentStatus: 'paid';
+      fulfillmentStatus: 'fulfilled';
+      claimCodeCiphertext: string | null;
+    } | null;
+  } = {},
+) {
+  const encryption = createAesGcmEncryption('55'.repeat(32));
+  const handles = createPurchaseHandleSigner('v1', '66'.repeat(32));
+  const checkoutNonce = 'checkout-nonce';
+  const checkoutHandle = handles.sign(checkoutNonce).raw;
+  const statusHandle = handles.sign('status-nonce').raw;
+  const recoverySession = 'recovery-session';
+  const snapshot = {
+    sellableItemId: 'item-id',
+    creatorId: 'creator-id',
+    slug: 'starter-pack',
+    productRef: 'starter-product',
+    planVersionId: 'plan-v1',
+    provider: 'stripe' as const,
+    creatorConnectionId: 'creator-connection',
+    providerConnectionId: 'provider-connection',
+    endpointUrl: 'https://creator.example/fulfillment',
+    priceMinor: 500,
+    currency: 'USD',
+    quota: 100,
+    quotaUnit: 'credits',
+    validitySeconds: 86_400,
+    metadata: {
+      name: 'Starter',
+      description: '',
+      image_url: 'https://example.test/item.png',
+    },
+  };
+  const checkout: CheckoutRecord = {
+    payloadHash: hash(
+      JSON.stringify({ slug: 'starter-pack', recovery_email: null }),
+    ),
+    orderId: '3f0e8a7c-1b2d-4c6e-8a90-123456789abc',
+    checkoutSessionId: 'checkout-session-id',
+    snapshot,
+    purchaseHandleHash: handles.sign(checkoutNonce).hash,
+    purchaseHandleNonceCiphertext: encryption.encrypt(checkoutNonce),
+    purchaseHandleKeyVersion: 'v1',
+    providerIdempotencyKey: 'provider-idempotency',
+    reservationAttemptKey: 'reservation-attempt',
+    reservationId: 'reservation-id',
+    reservationExpiresAt: new Date(Date.now() + 60 * 60_000),
+    providerSessionId: 'provider-session',
+    providerCheckoutUrlCiphertext: encryption.encrypt(
+      'https://payments.example/checkout',
+    ),
+    providerCheckoutExpiresAt: new Date(Date.now() + 30 * 60_000),
+  };
+  const store = {
+    findPublishedItem: vi.fn(async () => ({
+      snapshot,
+      metadataExpiresAt: new Date(Date.now() + 60_000),
+    })),
+    findCheckout: vi.fn(async () => checkout),
+    findRecoverySession: vi.fn(async () => ({
+      emailHash: 'email-hash',
+      orderIds: ['3f0e8a7c-1b2d-4c6e-8a90-123456789abc'],
+    })),
+    issueReplacementHandle: vi.fn(async () => {}),
+    getPurchaseStatus: vi.fn(async (handleHash: string) =>
+      handleHash === hash(statusHandle)
+        ? options.purchaseStatus === undefined
+          ? {
+              paymentStatus: 'paid' as const,
+              fulfillmentStatus: 'fulfilled' as const,
+              claimCodeCiphertext: null,
+            }
+          : options.purchaseStatus
+        : null,
+    ),
+  } as unknown as CommerceStore;
+  const server = createServer({
+    store,
+    offers: offers(),
+    reads: emptyReads(),
+    ledger: { balance: vi.fn() } as unknown as Ledger,
+    fees: { listFeeModels: vi.fn(async () => []) },
+    creator: {
+      reserve: vi.fn(),
+      confirm: vi.fn(),
+      fetchMetadata: vi.fn(),
+    } as unknown as CreatorService,
+    providers: {
+      forProvider: vi.fn(() => ({})),
+    } as unknown as PaymentProviderReader,
+    handles,
+    encryption,
+    hashKey: (raw) => `hashed:${raw}`,
+    dashboardOrigin: options.dashboardOrigin,
+    trustProxy: true,
+  });
+  return { server, store, checkoutHandle, statusHandle, recoverySession };
+}
+
+function responseCookies(response: {
+  headers: Record<string, unknown>;
+}): string[] {
+  const value = response.headers['set-cookie'];
+  if (Array.isArray(value)) return value.map(String);
+  return value ? [String(value)] : [];
+}
+
+describe('purchase handle cookie transport', () => {
+  it('sets checkout handle in a cross-site HttpOnly cookie and omits it from JSON', async () => {
+    const fixture = purchaseServer({ dashboardOrigin: 'https://dash.example' });
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/checkouts',
+      headers: {
+        origin: 'https://dash.example',
+        'sec-fetch-site': 'cross-site',
+        'x-forwarded-proto': 'https',
+      },
+      payload: {
+        sellable_item_slug: 'starter-pack',
+        idempotency_key: '11111111-1111-4111-8111-111111111111',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      order_id: '3f0e8a7c-1b2d-4c6e-8a90-123456789abc',
+      checkout_url: 'https://payments.example/checkout',
+    });
+    const cookie = responseCookies(response).find((value) =>
+      value.startsWith('fm_purchase='),
+    );
+    expect(cookie).toContain(
+      `fm_purchase=${encodeURIComponent(fixture.checkoutHandle)}`,
+    );
+    expect(cookie).toContain('Path=/v1/public/purchase');
+    expect(cookie).toContain('Max-Age=2592000');
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('SameSite=None');
+    expect(cookie).toContain('Secure');
+  });
+
+  it('sets Lax and Secure for same-site HTTPS and Lax without Secure on HTTP', async () => {
+    const httpsFixture = purchaseServer();
+    server = httpsFixture.server;
+    const https = await server.inject({
+      method: 'POST',
+      url: '/v1/public/checkouts',
+      headers: { 'x-forwarded-proto': 'https' },
+      payload: {
+        sellable_item_slug: 'starter-pack',
+        idempotency_key: '11111111-1111-4111-8111-111111111111',
+      },
+    });
+    expect(responseCookies(https)[0]).toContain('SameSite=Lax; Secure');
+
+    await server.close();
+    const httpFixture = purchaseServer();
+    server = httpFixture.server;
+    const http = await server.inject({
+      method: 'POST',
+      url: '/v1/public/checkouts',
+      payload: {
+        sellable_item_slug: 'starter-pack',
+        idempotency_key: '11111111-1111-4111-8111-111111111111',
+      },
+    });
+    expect(responseCookies(http)[0]).toContain('SameSite=Lax');
+    expect(responseCookies(http)[0]).not.toContain('Secure');
+  });
+
+  it('sets a recovery handle only in the cookie for browser recovery', async () => {
+    const fixture = purchaseServer({ dashboardOrigin: 'https://dash.example' });
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/purchase-recovery/handle',
+      headers: {
+        authorization: `Bearer ${fixture.recoverySession}`,
+        origin: 'https://dash.example',
+        'sec-fetch-site': 'cross-site',
+      },
+      payload: { order_id: '3f0e8a7c-1b2d-4c6e-8a90-123456789abc' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ received: true });
+    expect(responseCookies(response)[0]).toContain('fm_purchase=');
+    expect(responseCookies(response)[0]).toContain('SameSite=None; Secure');
+    expect(response.json()).not.toHaveProperty('purchase_handle');
+  });
+
+  it('authenticates status with a cookie or the compatible bearer header', async () => {
+    const fixture = purchaseServer();
+    server = fixture.server;
+    const cookie = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(fixture.statusHandle)}`,
+      },
+    });
+    expect(cookie.statusCode).toBe(200);
+
+    const header = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase',
+      headers: { authorization: `Bearer ${fixture.statusHandle}` },
+    });
+    expect(header.statusCode).toBe(200);
+  });
+
+  it('rejects a cookie and authorization header that disagree', async () => {
+    const fixture = purchaseServer();
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(fixture.statusHandle)}`,
+        authorization: 'Bearer another-handle',
+      },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(vi.mocked(fixture.store.getPurchaseStatus)).not.toHaveBeenCalled();
+  });
+
+  it('clears an invalid or expired cookie with matching cross-site attributes', async () => {
+    const fixture = purchaseServer({
+      dashboardOrigin: 'https://dash.example',
+      purchaseStatus: null,
+    });
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase',
+      headers: {
+        cookie: 'fm_purchase=expired-handle',
+        origin: 'https://dash.example',
+        'sec-fetch-site': 'cross-site',
+      },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ code: 'not_found' });
+    expect(responseCookies(response)[0]).toContain(
+      'fm_purchase=; Path=/v1/public/purchase; Max-Age=0',
+    );
+    expect(responseCookies(response)[0]).toContain(
+      'HttpOnly; SameSite=None; Secure',
+    );
+  });
+
+  it('does not clear a cookie for an invalid header-only client', async () => {
+    const fixture = purchaseServer({ purchaseStatus: null });
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase',
+      headers: { authorization: 'Bearer expired-handle' },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(responseCookies(response)).toEqual([]);
+  });
+
+  it('allows credentialed CORS only for the configured dashboard origin', async () => {
+    const fixture = purchaseServer({ dashboardOrigin: 'https://dash.example' });
+    server = fixture.server;
+    const allowed = await server.inject({
+      method: 'OPTIONS',
+      url: '/v1/public/checkouts',
+      headers: {
+        origin: 'https://dash.example',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type',
+      },
+    });
+    expect(allowed.headers['access-control-allow-origin']).toBe(
+      'https://dash.example',
+    );
+    expect(allowed.headers['access-control-allow-credentials']).toBe('true');
+
+    const denied = await server.inject({
+      method: 'OPTIONS',
+      url: '/v1/public/checkouts',
+      headers: {
+        origin: 'https://attacker.example',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type',
+      },
+    });
+    expect(denied.headers['access-control-allow-origin']).not.toBe(
+      'https://attacker.example',
+    );
+  });
+});
+
+describe('operator support recovery', () => {
+  const orderId = '3f0e8a7c-1b2d-4c6e-8a90-123456789abc';
+  const body = {
+    reason: 'buyer lost the purchase link',
+  };
+
+  function supportServer(
+    issueSupportHandle: CommerceStore['issueSupportHandle'],
+  ): FastifyInstance {
+    return createServer({
+      store: { issueSupportHandle } as unknown as CommerceStore,
+      offers: offers(),
+      reads: emptyReads(),
+      ledger: { balance: vi.fn() } as unknown as Ledger,
+      fees: { listFeeModels: vi.fn(async () => []) },
+      creator: {
+        reserve: vi.fn(),
+        confirm: vi.fn(),
+        fetchMetadata: vi.fn(),
+      } satisfies CreatorService,
+      providers: {} as PaymentProviderReader,
+      handles: createPurchaseHandleSigner('v1', '33'.repeat(32)),
+      encryption: createAesGcmEncryption('44'.repeat(32)),
+      hashKey: (raw) => `hashed:${raw}`,
+      operatorToken: 'operator-secret',
+      operatorId: 'support-1',
+    });
+  }
+
+  it('requires the operator token', async () => {
+    const issueSupportHandle = vi.fn<CommerceStore['issueSupportHandle']>();
+    server = supportServer(issueSupportHandle);
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/orders/${orderId}/support-handle`,
+      payload: body,
+    });
+    expect(response.statusCode).toBe(401);
+    expect(issueSupportHandle).not.toHaveBeenCalled();
+  });
+
+  it('issues a fresh handle and records the actor and reason', async () => {
+    const issueSupportHandle = vi.fn<CommerceStore['issueSupportHandle']>(
+      async () => 'ok',
+    );
+    server = supportServer(issueSupportHandle);
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/orders/${orderId}/support-handle`,
+      headers: { authorization: 'Bearer operator-secret' },
+      payload: body,
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toEqual({
+      purchase_handle: expect.stringMatching(/^v1\.[0-9a-f]{64}\./),
+    });
+    expect(issueSupportHandle).toHaveBeenCalledWith({
+      orderId,
+      actorId: 'support-1',
+      reason: 'buyer lost the purchase link',
+      handleHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      nonceCiphertext: expect.any(String),
+      keyVersion: 'v1',
+      expiresAt: expect.any(Date),
+      now: expect.any(Date),
+    });
+  });
+
+  it('records the configured operator, not a caller-supplied actor', async () => {
+    const issueSupportHandle = vi.fn<CommerceStore['issueSupportHandle']>(
+      async () => 'ok',
+    );
+    server = supportServer(issueSupportHandle);
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/orders/${orderId}/support-handle`,
+      headers: { authorization: 'Bearer operator-secret' },
+      payload: { ...body, actor_id: 'someone-else' },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(issueSupportHandle).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: 'support-1' }),
+    );
+  });
+
+  it('refuses unknown, unpaid, and redeemed orders', async () => {
+    const issueSupportHandle = vi.fn<CommerceStore['issueSupportHandle']>(
+      async () => 'ok',
+    );
+    server = supportServer(issueSupportHandle);
+    const call = () =>
+      server!.inject({
+        method: 'POST',
+        url: `/v1/operator/orders/${orderId}/support-handle`,
+        headers: { authorization: 'Bearer operator-secret' },
+        payload: body,
+      });
+
+    issueSupportHandle.mockResolvedValueOnce('not_found');
+    const missing = await call();
+    expect(missing.statusCode).toBe(404);
+
+    issueSupportHandle.mockResolvedValueOnce('payment_not_confirmed');
+    const unpaid = await call();
+    expect(unpaid.statusCode).toBe(409);
+    expect(unpaid.json()).toMatchObject({ code: 'conflict' });
+
+    issueSupportHandle.mockResolvedValueOnce('claim_not_redeemable');
+    const redeemed = await call();
+    expect(redeemed.statusCode).toBe(409);
+    expect(redeemed.json()).toMatchObject({ code: 'conflict' });
+  });
+
+  it('rejects a malformed body and an invalid order id', async () => {
+    const issueSupportHandle = vi.fn<CommerceStore['issueSupportHandle']>(
+      async () => 'ok',
+    );
+    server = supportServer(issueSupportHandle);
+    const invalidBody = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/orders/${orderId}/support-handle`,
+      headers: { authorization: 'Bearer operator-secret' },
+      payload: { reason: '' },
+    });
+    expect(invalidBody.statusCode).toBe(400);
+    const invalidId = await server.inject({
+      method: 'POST',
+      url: '/v1/operator/orders/not-a-uuid/support-handle',
+      headers: { authorization: 'Bearer operator-secret' },
+      payload: body,
+    });
+    expect(invalidId.statusCode).toBe(404);
+    expect(issueSupportHandle).not.toHaveBeenCalled();
+  });
+});

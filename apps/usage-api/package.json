@@ -1,0 +1,21 @@
+{
+  "name": "@flea-market/usage-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@flea-market/application": "workspace:*",
+    "@flea-market/contracts": "workspace:*",
+    "@flea-market/db": "workspace:*",
+    "@flea-market/domain": "workspace:*",
+    "@flea-market/observability": "workspace:*",
+    "fastify": "^5.6.2"
+  }
+}

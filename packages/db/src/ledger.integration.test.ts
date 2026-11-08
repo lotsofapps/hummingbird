@@ -1,0 +1,768 @@
+import { createHash } from 'node:crypto';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { AuditContext } from '@flea-market/application';
+import { PostgresLedger } from './ledger.js';
+import { applyMigrations } from './migrate.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+const suite = databaseUrl ? describe : describe.skip;
+const pool = new Pool({ connectionString: databaseUrl });
+const ledger = new PostgresLedger(pool);
+let creatorId = '';
+let entitlementId = '';
+
+function audit(
+  action: AuditContext['action'],
+  key: string,
+  payload: string,
+): AuditContext {
+  return {
+    action,
+    actorType: 'creator_service',
+    actorId: 'creator-service-test',
+    entityType: action === 'authorize' ? 'entitlement' : 'budget_hold',
+    entityId:
+      action === 'authorize'
+        ? entitlementId
+        : '00000000-0000-4000-8000-000000000000',
+    before: {},
+    after: {},
+    idempotencyKeyHash: createHash('sha256').update(key).digest('hex'),
+    payloadHash: createHash('sha256').update(payload).digest('hex'),
+    occurredAt: new Date(),
+  };
+}
+
+async function createEntitlement(quota: number): Promise<void> {
+  const creator = await pool.query<{ id: string }>(
+    'INSERT INTO creator DEFAULT VALUES RETURNING id',
+  );
+  creatorId = creator.rows[0]!.id;
+  const entitlement = await pool.query<{ id: string }>(
+    `INSERT INTO entitlement (creator_id, quota, expires_at)
+     VALUES ($1, $2, now() + interval '1 day') RETURNING id`,
+    [creatorId, quota],
+  );
+  entitlementId = entitlement.rows[0]!.id;
+}
+
+suite('Postgres ledger', () => {
+  beforeAll(async () => {
+    await applyMigrations(pool);
+  });
+
+  beforeEach(async () => {
+    await pool.query('TRUNCATE creator CASCADE');
+    await createEntitlement(100);
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('does not overspend under 100 concurrent two-unit authorizations', async () => {
+    const now = new Date();
+    const outcomes = await Promise.all(
+      Array.from({ length: 100 }, (_, index) => {
+        const idempotencyKeyHash = createHash('sha256')
+          .update(`authorize-${index}`)
+          .digest('hex');
+        const payloadHash = createHash('sha256')
+          .update(`payload-${index}`)
+          .digest('hex');
+        return ledger.authorize({
+          creatorId,
+          entitlementId,
+          operation: 'call',
+          units: 2,
+          idempotencyKeyHash,
+          payloadHash,
+          now,
+          expiresAt: new Date(now.getTime() + 5 * 60_000),
+          audit: audit('authorize', idempotencyKeyHash, payloadHash),
+        });
+      }),
+    );
+    expect(
+      outcomes.filter((outcome) => outcome.decision === 'allowed'),
+    ).toHaveLength(50);
+    expect(
+      outcomes.reduce((total, outcome) => total + outcome.unitsHeld, 0),
+    ).toBe(100);
+  });
+
+  it('allows exactly the budget boundary and denies the next unit', async () => {
+    await pool.query('UPDATE entitlement SET quota = 99 WHERE id = $1', [
+      entitlementId,
+    ]);
+    const now = new Date();
+    const outcomes = await Promise.all(
+      Array.from({ length: 100 }, (_, index) => {
+        const key = createHash('sha256').update(`unit-${index}`).digest('hex');
+        return ledger.authorize({
+          creatorId,
+          entitlementId,
+          operation: 'call',
+          units: 1,
+          idempotencyKeyHash: key,
+          payloadHash: key,
+          now,
+          expiresAt: new Date(now.getTime() + 5 * 60_000),
+          audit: audit('authorize', key, key),
+        });
+      }),
+    );
+    expect(
+      outcomes.filter((outcome) => outcome.decision === 'allowed'),
+    ).toHaveLength(99);
+    expect(
+      outcomes.filter((outcome) => outcome.decision === 'denied'),
+    ).toHaveLength(1);
+  });
+
+  it('allows an exact one-unit request and denies a two-unit request', async () => {
+    await pool.query('UPDATE entitlement SET quota = 1 WHERE id = $1', [
+      entitlementId,
+    ]);
+    const now = new Date();
+    const denied = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 2,
+      idempotencyKeyHash: createHash('sha256')
+        .update('two-units')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('two-units-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: audit('authorize', 'two-units', 'two-units-payload'),
+    });
+    expect(denied).toMatchObject({
+      decision: 'denied',
+      holdId: null,
+      remaining: 1,
+    });
+    const allowed = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 1,
+      idempotencyKeyHash: createHash('sha256').update('one-unit').digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('one-unit-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: audit('authorize', 'one-unit', 'one-unit-payload'),
+    });
+    expect(allowed).toMatchObject({
+      decision: 'allowed',
+      unitsHeld: 1,
+      remaining: 0,
+    });
+  });
+
+  it('denies authorization for expired and revoked entitlements', async () => {
+    const now = new Date();
+    await pool.query('UPDATE entitlement SET expires_at = $2 WHERE id = $1', [
+      entitlementId,
+      new Date(now.getTime() - 1000),
+    ]);
+    await expect(
+      ledger.authorize({
+        creatorId,
+        entitlementId,
+        operation: 'call',
+        units: 1,
+        idempotencyKeyHash: createHash('sha256')
+          .update('expired-key')
+          .digest('hex'),
+        payloadHash: createHash('sha256')
+          .update('expired-payload')
+          .digest('hex'),
+        now,
+        expiresAt: new Date(now.getTime() + 5 * 60_000),
+        audit: audit('authorize', 'expired-key', 'expired-payload'),
+      }),
+    ).resolves.toMatchObject({
+      decision: 'denied',
+      holdId: null,
+      remaining: 100,
+    });
+
+    await createEntitlement(100);
+    await pool.query('UPDATE entitlement SET revoked_at = $2 WHERE id = $1', [
+      entitlementId,
+      now,
+    ]);
+    await expect(
+      ledger.authorize({
+        creatorId,
+        entitlementId,
+        operation: 'call',
+        units: 1,
+        idempotencyKeyHash: createHash('sha256')
+          .update('revoked-key')
+          .digest('hex'),
+        payloadHash: createHash('sha256')
+          .update('revoked-payload')
+          .digest('hex'),
+        now,
+        expiresAt: new Date(now.getTime() + 5 * 60_000),
+        audit: audit('authorize', 'revoked-key', 'revoked-payload'),
+      }),
+    ).resolves.toMatchObject({
+      decision: 'denied',
+      holdId: null,
+      remaining: 100,
+    });
+    const holds = await pool.query(
+      "SELECT count(*)::int AS count FROM budget_hold WHERE state = 'open'",
+    );
+    expect(holds.rows[0]?.count).toBe(0);
+  });
+
+  it('replays authorization without creating a second hold', async () => {
+    const now = new Date();
+    const input = {
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256').update('same-key').digest('hex'),
+      payloadHash: createHash('sha256').update('same-payload').digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: audit('authorize', 'same-key', 'same-payload'),
+    };
+    const first = await ledger.authorize(input);
+    const retry = await ledger.authorize(input);
+    expect(retry.holdId).toBe(first.holdId);
+    const count = await pool.query(
+      "SELECT count(*)::int AS count FROM ledger_entry WHERE kind = 'hold'",
+    );
+    expect(count.rows[0]?.count).toBe(1);
+  });
+
+  it('replays settle five times without deducting twice', async () => {
+    const now = new Date();
+    const hold = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('retry-auth')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('retry-auth-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: audit('authorize', 'retry-auth', 'retry-auth-payload'),
+    });
+    const input = {
+      creatorId,
+      holdId: hold.holdId!,
+      actualUnits: 6,
+      idempotencyKeyHash: createHash('sha256')
+        .update('retry-settle')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('retry-settle-payload')
+        .digest('hex'),
+      now,
+      audit: audit('settle', 'retry-settle', 'retry-settle-payload'),
+    };
+    const first = await ledger.settle(input);
+    for (let retry = 0; retry < 5; retry++)
+      expect(await ledger.settle(input)).toEqual(first);
+    const settlements = await pool.query(
+      "SELECT count(*)::int AS count FROM ledger_entry WHERE hold_id = $1 AND kind = 'settle'",
+      [hold.holdId],
+    );
+    expect(settlements.rows[0]?.count).toBe(1);
+  });
+
+  it('settles partial usage and replays the result', async () => {
+    const now = new Date();
+    const hold = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('auth-partial')
+        .digest('hex'),
+      payloadHash: createHash('sha256').update('auth-payload').digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: audit('authorize', 'auth-partial', 'auth-payload'),
+    });
+    const settleInput = {
+      creatorId,
+      holdId: hold.holdId!,
+      actualUnits: 6,
+      idempotencyKeyHash: createHash('sha256')
+        .update('settle-partial')
+        .digest('hex'),
+      payloadHash: createHash('sha256').update('settle-payload').digest('hex'),
+      now,
+      audit: audit('settle', 'settle-partial', 'settle-payload'),
+    };
+    expect(await ledger.settle(settleInput)).toEqual({
+      settled: 6,
+      unitsReturned: 4,
+      remaining: 94,
+    });
+    expect(await ledger.settle(settleInput)).toEqual({
+      settled: 6,
+      unitsReturned: 4,
+      remaining: 94,
+    });
+    const entries = await pool.query<{ kind: string; units: string }>(
+      'SELECT kind, units FROM ledger_entry WHERE hold_id = $1 ORDER BY id',
+      [hold.holdId],
+    );
+    expect(entries.rows.map((row) => [row.kind, Number(row.units)])).toEqual([
+      ['hold', 10],
+      ['settle', 6],
+      ['release', 4],
+    ]);
+  });
+
+  it('releases a hold and returns the full amount once', async () => {
+    const now = new Date();
+    const hold = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('release-auth')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('release-auth-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: audit('authorize', 'release-auth', 'release-auth-payload'),
+    });
+    const input = {
+      creatorId,
+      holdId: hold.holdId!,
+      idempotencyKeyHash: createHash('sha256')
+        .update('release-key')
+        .digest('hex'),
+      payloadHash: createHash('sha256').update('release-payload').digest('hex'),
+      now,
+      audit: audit('release', 'release-key', 'release-payload'),
+    };
+    const first = await ledger.release(input);
+    expect(first).toEqual({ released: true, remaining: 100 });
+    expect(await ledger.release(input)).toEqual(first);
+    const entries = await pool.query(
+      "SELECT count(*)::int AS count FROM ledger_entry WHERE hold_id = $1 AND kind = 'release'",
+      [hold.holdId],
+    );
+    expect(entries.rows[0]?.count).toBe(1);
+  });
+
+  it('sweeps expired holds without a later entitlement request', async () => {
+    const now = new Date();
+    const hold = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('sweep-auth')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('sweep-auth-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 1000),
+      audit: audit('authorize', 'sweep-auth', 'sweep-auth-payload'),
+    });
+    const expiredAt = new Date(now.getTime() + 2000);
+    expect(await ledger.expireDue(expiredAt)).toBe(1);
+    const state = await pool.query<{ kind: string; state: string }>(
+      `SELECT entry.kind, hold.state
+       FROM ledger_entry AS entry
+       JOIN budget_hold AS hold ON hold.id = entry.hold_id
+       WHERE entry.hold_id = $1 AND entry.kind = 'expire'`,
+      [hold.holdId],
+    );
+    expect(state.rows).toEqual([{ kind: 'expire', state: 'released' }]);
+    expect(await ledger.expireDue(expiredAt)).toBe(0);
+  });
+
+  it('serializes concurrent expiry and settlement without deadlock', async () => {
+    const now = new Date();
+    const first = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('race-first')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('race-first-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 1000),
+      audit: audit('authorize', 'race-first', 'race-first-payload'),
+    });
+    const second = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('race-second')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('race-second-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 2000),
+      audit: audit('authorize', 'race-second', 'race-second-payload'),
+    });
+    const expiredAt = new Date(now.getTime() + 3000);
+    const results = await Promise.allSettled([
+      ledger.expireDue(expiredAt),
+      ledger.settle({
+        creatorId,
+        holdId: second.holdId!,
+        actualUnits: 5,
+        idempotencyKeyHash: createHash('sha256')
+          .update('race-settle')
+          .digest('hex'),
+        payloadHash: createHash('sha256')
+          .update('race-settle-payload')
+          .digest('hex'),
+        now: expiredAt,
+        audit: audit('settle', 'race-settle', 'race-settle-payload'),
+      }),
+    ]);
+    expect(
+      results.filter((result) => result.status === 'rejected'),
+    ).toHaveLength(1);
+    const expired = await pool.query<{ hold_id: string; kind: string }>(
+      "SELECT hold_id, kind FROM ledger_entry WHERE kind IN ('expire', 'settle') ORDER BY hold_id",
+    );
+    expect(expired.rows.filter((row) => row.hold_id === first.holdId)).toEqual([
+      { hold_id: first.holdId, kind: 'expire' },
+    ]);
+    expect(expired.rows.filter((row) => row.hold_id === second.holdId)).toEqual(
+      [{ hold_id: second.holdId, kind: 'expire' }],
+    );
+  });
+
+  it('expires a hold on a late release attempt and keeps the expiry', async () => {
+    const now = new Date();
+    const hold = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('auth-expire')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('auth-expire-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 1000),
+      audit: audit('authorize', 'auth-expire', 'auth-expire-payload'),
+    });
+    const expiredAt = new Date(now.getTime() + 2000);
+    await expect(
+      ledger.release({
+        creatorId,
+        holdId: hold.holdId!,
+        idempotencyKeyHash: createHash('sha256')
+          .update('late-release')
+          .digest('hex'),
+        payloadHash: createHash('sha256')
+          .update('late-release-payload')
+          .digest('hex'),
+        now: expiredAt,
+        audit: audit('release', 'late-release', 'late-release-payload'),
+      }),
+    ).rejects.toThrow(/expired/);
+    const result = await pool.query<{ kind: string; state: string }>(
+      `SELECT entry.kind, hold.state
+       FROM ledger_entry AS entry
+       JOIN budget_hold AS hold ON hold.id = entry.hold_id
+       WHERE entry.hold_id = $1 AND entry.kind = 'expire'`,
+      [hold.holdId],
+    );
+    expect(result.rows).toEqual([{ kind: 'expire', state: 'released' }]);
+    const balance = await ledger.balance({
+      creatorId,
+      entitlementId,
+      now: expiredAt,
+    });
+    expect(balance).toMatchObject({ remaining: 100, held: 0 });
+  });
+
+  it('expires a hold on a late settle attempt and keeps the expiry', async () => {
+    const now = new Date();
+    const hold = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('auth-late-settle')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('auth-late-settle-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 1000),
+      audit: audit('authorize', 'auth-late-settle', 'auth-late-settle-payload'),
+    });
+    const expiredAt = new Date(now.getTime() + 2000);
+    await expect(
+      ledger.settle({
+        creatorId,
+        holdId: hold.holdId!,
+        actualUnits: 5,
+        idempotencyKeyHash: createHash('sha256')
+          .update('late-settle')
+          .digest('hex'),
+        payloadHash: createHash('sha256')
+          .update('late-settle-payload')
+          .digest('hex'),
+        now: expiredAt,
+        audit: audit('settle', 'late-settle', 'late-settle-payload'),
+      }),
+    ).rejects.toThrow(/expired/);
+    const result = await pool.query<{ kind: string; state: string }>(
+      `SELECT entry.kind, hold.state
+       FROM ledger_entry AS entry
+       JOIN budget_hold AS hold ON hold.id = entry.hold_id
+       WHERE entry.hold_id = $1 AND entry.kind = 'expire'`,
+      [hold.holdId],
+    );
+    expect(result.rows).toEqual([{ kind: 'expire', state: 'released' }]);
+  });
+
+  it('rolls back ledger state when the audit insert fails', async () => {
+    const now = new Date();
+    await expect(
+      ledger.authorize({
+        creatorId,
+        entitlementId,
+        operation: 'call',
+        units: 10,
+        idempotencyKeyHash: createHash('sha256')
+          .update('audit-failure')
+          .digest('hex'),
+        payloadHash: createHash('sha256').update('audit-payload').digest('hex'),
+        now,
+        expiresAt: new Date(now.getTime() + 5 * 60_000),
+        audit: {
+          ...audit('authorize', 'audit-failure', 'audit-payload'),
+          idempotencyKeyHash: 'bad-key-hash',
+        },
+      }),
+    ).rejects.toThrow();
+    const count = await pool.query(
+      "SELECT count(*)::int AS count FROM ledger_entry WHERE kind = 'hold'",
+    );
+    expect(count.rows[0]?.count).toBe(0);
+  });
+
+  it('rejects deletes from the append-only audit log', async () => {
+    const now = new Date();
+    await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 1,
+      idempotencyKeyHash: createHash('sha256')
+        .update('audit-delete-key')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('audit-delete-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: audit('authorize', 'audit-delete-key', 'audit-delete-payload'),
+    });
+    await expect(pool.query('DELETE FROM audit_log')).rejects.toThrow(
+      /append-only/,
+    );
+  });
+
+  it('records audit actor and state values and rejects mutation', async () => {
+    const now = new Date();
+    const hold = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('audit-key')
+        .digest('hex'),
+      payloadHash: createHash('sha256').update('audit-payload').digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: {
+        ...audit('authorize', 'audit-key', 'audit-payload'),
+        actorType: 'creator_service',
+        actorId: creatorId,
+        entityType: 'entitlement',
+        entityId: entitlementId,
+        before: { remaining: 100 },
+        after: { remaining: 90 },
+      },
+    });
+    await ledger.settle({
+      creatorId,
+      holdId: hold.holdId!,
+      actualUnits: 6,
+      idempotencyKeyHash: createHash('sha256')
+        .update('audit-settle')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('audit-settle-payload')
+        .digest('hex'),
+      now,
+      audit: {
+        ...audit('settle', 'audit-settle', 'audit-settle-payload'),
+        actorType: 'creator_service',
+        actorId: creatorId,
+        entityType: 'budget_hold',
+        entityId: hold.holdId!,
+        before: { state: 'open', units: 10 },
+        after: { state: 'settled', units: 6, unitsReturned: 4 },
+      },
+    });
+    const result = await pool.query<{
+      actor_type: string;
+      entity_id: string;
+      before_state: object;
+      after_state: object;
+    }>(
+      `SELECT actor_type, entity_id, before_state, after_state
+       FROM audit_log WHERE action = 'settle'`,
+    );
+    expect(result.rows).toEqual([
+      {
+        actor_type: 'creator_service',
+        entity_id: hold.holdId,
+        before_state: { state: 'open', units: 10 },
+        after_state: { state: 'settled', units: 6, unitsReturned: 4 },
+      },
+    ]);
+    await expect(
+      pool.query(
+        "UPDATE audit_log SET action = 'changed' WHERE action = 'settle'",
+      ),
+    ).rejects.toThrow(/append-only/);
+  });
+
+  it('rejects mutation of ledger entries', async () => {
+    const now = new Date();
+    const hold = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 1,
+      idempotencyKeyHash: createHash('sha256')
+        .update('ledger-append-only-key')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('ledger-append-only-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: audit(
+        'authorize',
+        'ledger-append-only-key',
+        'ledger-append-only-payload',
+      ),
+    });
+    await expect(
+      pool.query('UPDATE ledger_entry SET units = 2 WHERE hold_id = $1', [
+        hold.holdId,
+      ]),
+    ).rejects.toThrow(/append-only/);
+    await expect(
+      pool.query('DELETE FROM ledger_entry WHERE hold_id = $1', [hold.holdId]),
+    ).rejects.toThrow(/append-only/);
+    const entries = await pool.query(
+      'SELECT kind, units FROM ledger_entry WHERE hold_id = $1',
+      [hold.holdId],
+    );
+    expect(entries.rows).toEqual([{ kind: 'hold', units: '1' }]);
+  });
+
+  it('rejects another creator using a hold without changing the ledger', async () => {
+    const now = new Date();
+    const hold = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('tenant-auth')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('tenant-auth-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: audit('authorize', 'tenant-auth', 'tenant-auth-payload'),
+    });
+    const otherCreator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const otherCreatorId = otherCreator.rows[0]!.id;
+    const settleKey = createHash('sha256')
+      .update('tenant-settle')
+      .digest('hex');
+    await expect(
+      ledger.settle({
+        creatorId: otherCreatorId,
+        holdId: hold.holdId!,
+        actualUnits: 1,
+        idempotencyKeyHash: settleKey,
+        payloadHash: createHash('sha256')
+          .update('tenant-settle-payload')
+          .digest('hex'),
+        now,
+        audit: audit('settle', 'tenant-settle', 'tenant-settle-payload'),
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      ledger.release({
+        creatorId: otherCreatorId,
+        holdId: hold.holdId!,
+        idempotencyKeyHash: createHash('sha256')
+          .update('tenant-release')
+          .digest('hex'),
+        payloadHash: createHash('sha256')
+          .update('tenant-release-payload')
+          .digest('hex'),
+        now,
+        audit: audit('release', 'tenant-release', 'tenant-release-payload'),
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    const entries = await pool.query(
+      'SELECT kind, units FROM ledger_entry WHERE hold_id = $1 ORDER BY id',
+      [hold.holdId],
+    );
+    expect(entries.rows).toEqual([{ kind: 'hold', units: '10' }]);
+  });
+});

@@ -1,0 +1,124 @@
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createAesGcmEncryption } from '@flea-market/application/commerce';
+import { PostgresConnectionStore } from './connections.js';
+import { readOperationalCounts } from './metrics.js';
+import { applyMigrations } from './migrate.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+const suite = databaseUrl ? describe : describe.skip;
+const pool = new Pool({ connectionString: databaseUrl });
+const store = new PostgresConnectionStore(
+  pool,
+  createAesGcmEncryption('44'.repeat(32)),
+);
+let creatorId = '';
+let sellableItemId = '';
+let planVersionId = '';
+
+async function insertOrder(
+  paymentStatus: 'paid' | 'pending',
+  fulfillmentStatus: 'pending_confirmation' | 'resolution_required',
+): Promise<string> {
+  const order = await pool.query<{ id: string }>(
+    `INSERT INTO commerce_order
+       (creator_id, sellable_item_id, plan_version_id, snapshot,
+        payment_status, fulfillment_status)
+     VALUES ($1, $2, $3, '{}', $4, $5)
+     RETURNING id`,
+    [
+      creatorId,
+      sellableItemId,
+      planVersionId,
+      paymentStatus,
+      fulfillmentStatus,
+    ],
+  );
+  return order.rows[0]!.id;
+}
+
+async function insertClaim(
+  orderId: string,
+  redeemed: boolean,
+  codeHash: string,
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO claim_code
+       (creator_id, order_id, code_hash, code_ciphertext, created_at, redeemed_at)
+     VALUES ($1, $2, $3, 'ciphertext', now(), $4)`,
+    [creatorId, orderId, codeHash, redeemed ? new Date() : null],
+  );
+}
+
+suite('operational counts', () => {
+  beforeAll(async () => {
+    await applyMigrations(pool);
+  });
+
+  beforeEach(async () => {
+    await pool.query('TRUNCATE creator CASCADE');
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    creatorId = creator.rows[0]!.id;
+    const creatorConnectionId = await store.provisionCreator({
+      creatorId,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'creator-secret-fixture',
+      actorId: 'operator-test',
+    });
+    const providerConnectionId = await store.provisionPaddle({
+      creatorId,
+      providerAccountId: 'seller-1',
+      apiKey: 'pdl_test_key',
+      webhookSecret: 'pdl_ntfset_secret',
+      actorId: 'operator-test',
+    });
+    const plan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [creatorId],
+    );
+    planVersionId = plan.rows[0]!.id;
+    const item = await pool.query<{ id: string }>(
+      `INSERT INTO sellable_item
+         (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
+          creator_connection_id, provider_connection_id, display_metadata)
+       VALUES ($1, 'item', $2, 'paddle', 'product-1', 'https://creator.example/api',
+         $3, $4, '{"name":"Item"}')
+       RETURNING id`,
+      [creatorId, planVersionId, creatorConnectionId, providerConnectionId],
+    );
+    sellableItemId = item.rows[0]!.id;
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('counts claims and orders that need attention', async () => {
+    const pending = await insertOrder('paid', 'pending_confirmation');
+    const resolution = await insertOrder('paid', 'resolution_required');
+    await insertClaim(pending, false, 'a'.repeat(64));
+    await insertClaim(resolution, true, 'b'.repeat(64));
+
+    expect(await readOperationalCounts(pool)).toEqual({
+      claimsIssued: 2,
+      claimsRedeemed: 1,
+      ordersPendingConfirmation: 1,
+      ordersResolutionRequired: 1,
+    });
+  });
+
+  it('returns zero counts for an empty platform', async () => {
+    expect(await readOperationalCounts(pool)).toEqual({
+      claimsIssued: 0,
+      claimsRedeemed: 0,
+      ordersPendingConfirmation: 0,
+      ordersResolutionRequired: 0,
+    });
+  });
+});

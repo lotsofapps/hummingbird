@@ -1,0 +1,271 @@
+export type MetricLabels = Readonly<Record<string, string>>;
+
+export type Gauge = { name: string; help: string; value: number };
+
+export type Counter = {
+  inc(labels?: MetricLabels, amount?: number): void;
+};
+
+export type Histogram = {
+  observe(labels: MetricLabels, value: number): void;
+};
+
+export type Metrics = {
+  counter(name: string, help: string): Counter;
+  histogram(name: string, help: string, buckets: readonly number[]): Histogram;
+  render(gauges?: readonly Gauge[]): string;
+};
+
+type Series = { labels: MetricLabels; value: number };
+
+type CounterState = {
+  kind: 'counter';
+  help: string;
+  series: Map<string, Series>;
+};
+
+type HistogramSeries = {
+  labels: MetricLabels;
+  bucketCounts: number[];
+  count: number;
+  sum: number;
+};
+
+type HistogramState = {
+  kind: 'histogram';
+  help: string;
+  buckets: readonly number[];
+  series: Map<string, HistogramSeries>;
+};
+
+type MetricState = CounterState | HistogramState;
+
+const metricNamePattern = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
+const labelNamePattern = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+
+function assertName(name: string, pattern: RegExp, what: string): void {
+  if (!pattern.test(name)) throw new Error(`Invalid ${what} name: ${name}`);
+}
+
+function seriesKey(labels: MetricLabels): string {
+  return JSON.stringify(
+    Object.entries(labels).sort(([left], [right]) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    ),
+  );
+}
+
+function escapeLabelValue(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n');
+}
+
+function escapeHelp(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n');
+}
+
+function formatLabels(labels: MetricLabels): string {
+  const entries = Object.entries(labels).sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+  if (entries.length === 0) return '';
+  const rendered = entries
+    .map(([name, value]) => `${name}="${escapeLabelValue(value)}"`)
+    .join(',');
+  return `{${rendered}}`;
+}
+
+function withExtraLabel(labels: MetricLabels, name: string, value: string) {
+  return { ...labels, [name]: value };
+}
+
+export function createMetricsRegistry(): Metrics {
+  const states = new Map<string, MetricState>();
+
+  function duplicateMetric(name: string, kind: string): Error {
+    return new Error(`Metric ${name} is already registered as ${kind}`);
+  }
+
+  function counterState(name: string, help: string): CounterState {
+    const existing = states.get(name);
+    if (existing) {
+      if (existing.kind !== 'counter')
+        throw duplicateMetric(name, existing.kind);
+      return existing;
+    }
+    const created: CounterState = { kind: 'counter', help, series: new Map() };
+    states.set(name, created);
+    return created;
+  }
+
+  function histogramState(
+    name: string,
+    help: string,
+    buckets: readonly number[],
+  ): HistogramState {
+    const existing = states.get(name);
+    if (existing) {
+      if (existing.kind !== 'histogram')
+        throw duplicateMetric(name, existing.kind);
+      return existing;
+    }
+    const created: HistogramState = {
+      kind: 'histogram',
+      help,
+      buckets: [...buckets].sort((left, right) => left - right),
+      series: new Map(),
+    };
+    states.set(name, created);
+    return created;
+  }
+
+  return {
+    counter(name, help) {
+      assertName(name, metricNamePattern, 'metric');
+      const state = counterState(name, help);
+      return {
+        inc(labels = {}, amount = 1) {
+          for (const labelName of Object.keys(labels))
+            assertName(labelName, labelNamePattern, 'label');
+          const key = seriesKey(labels);
+          const series = state.series.get(key);
+          if (series) series.value += amount;
+          else state.series.set(key, { labels, value: amount });
+        },
+      };
+    },
+
+    histogram(name, help, buckets) {
+      assertName(name, metricNamePattern, 'metric');
+      if (buckets.length === 0)
+        throw new Error(`Histogram ${name} needs at least one bucket`);
+      const state = histogramState(name, help, buckets);
+      return {
+        observe(labels, value) {
+          for (const labelName of Object.keys(labels))
+            assertName(labelName, labelNamePattern, 'label');
+          if (!Number.isFinite(value))
+            throw new Error(`Histogram ${name} observed a non-finite value`);
+          const key = seriesKey(labels);
+          const existing = state.series.get(key);
+          const series = existing ?? {
+            labels,
+            bucketCounts: state.buckets.map(() => 0),
+            count: 0,
+            sum: 0,
+          };
+          if (!existing) state.series.set(key, series);
+          const bucket = state.buckets.findIndex((limit) => value <= limit);
+          if (bucket >= 0) series.bucketCounts[bucket]! += 1;
+          series.count += 1;
+          series.sum += value;
+        },
+      };
+    },
+
+    render(gauges = []) {
+      const lines: string[] = [];
+      for (const [name, state] of states) {
+        lines.push(`# HELP ${name} ${escapeHelp(state.help)}`);
+        lines.push(`# TYPE ${name} ${state.kind}`);
+        if (state.kind === 'counter') {
+          const entries = [...state.series.entries()].sort(([left], [right]) =>
+            left < right ? -1 : left > right ? 1 : 0,
+          );
+          for (const [, series] of entries)
+            lines.push(
+              `${name}${formatLabels(series.labels)} ${String(series.value)}`,
+            );
+          continue;
+        }
+        const entries = [...state.series.entries()].sort(([left], [right]) =>
+          left < right ? -1 : left > right ? 1 : 0,
+        );
+        for (const [, series] of entries) {
+          let cumulative = 0;
+          for (const [index, limit] of state.buckets.entries()) {
+            cumulative += series.bucketCounts[index] ?? 0;
+            lines.push(
+              `${name}_bucket${formatLabels(
+                withExtraLabel(series.labels, 'le', String(limit)),
+              )} ${String(cumulative)}`,
+            );
+          }
+          lines.push(
+            `${name}_bucket${formatLabels(
+              withExtraLabel(series.labels, 'le', '+Inf'),
+            )} ${String(series.count)}`,
+          );
+          lines.push(
+            `${name}_sum${formatLabels(series.labels)} ${String(series.sum)}`,
+          );
+          lines.push(
+            `${name}_count${formatLabels(series.labels)} ${String(series.count)}`,
+          );
+        }
+      }
+      for (const gauge of gauges) {
+        assertName(gauge.name, metricNamePattern, 'metric');
+        lines.push(`# HELP ${gauge.name} ${escapeHelp(gauge.help)}`);
+        lines.push(`# TYPE ${gauge.name} gauge`);
+        lines.push(`${gauge.name} ${String(gauge.value)}`);
+      }
+      return lines.length ? `${lines.join('\n')}\n` : '';
+    },
+  };
+}
+
+export type HttpRequestView = {
+  method: string;
+  url: string;
+  routeOptions?: { url?: string | undefined } | undefined;
+};
+
+export type HttpReplyView = { statusCode: number };
+
+export type HttpMetrics = {
+  onRequest(request: HttpRequestView): void;
+  onResponse(request: HttpRequestView, reply: HttpReplyView): void;
+};
+
+export const defaultDurationBuckets = [
+  0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5,
+] as const;
+
+const unmeasuredPaths = new Set(['/healthz', '/readyz', '/metrics']);
+
+export function createHttpMetrics(
+  metrics: Metrics,
+  buckets: readonly number[] = defaultDurationBuckets,
+): HttpMetrics {
+  const requests = metrics.counter(
+    'http_requests_total',
+    'HTTP requests by method, route and status.',
+  );
+  const duration = metrics.histogram(
+    'http_request_duration_seconds',
+    'HTTP request duration in seconds.',
+    buckets,
+  );
+  const starts = new WeakMap<object, bigint>();
+  return {
+    onRequest(request) {
+      if (unmeasuredPaths.has(request.url)) return;
+      starts.set(request, process.hrtime.bigint());
+    },
+    onResponse(request, reply) {
+      const start = starts.get(request);
+      if (start === undefined) return;
+      starts.delete(request);
+      const labels = {
+        method: request.method,
+        route: request.routeOptions?.url ?? 'unmatched',
+        status: String(reply.statusCode),
+      };
+      requests.inc(labels);
+      duration.observe(labels, Number(process.hrtime.bigint() - start) / 1e9);
+    },
+  };
+}

@@ -1,0 +1,1351 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type {
+  CommerceAudit,
+  PurchaseSnapshot,
+} from '@flea-market/application/commerce';
+import { createAesGcmEncryption } from '@flea-market/application/commerce';
+import {
+  claimClientAttemptLimit,
+  recoveryCodeAttemptLimit,
+} from '@flea-market/domain';
+import { PostgresCommerceStore } from './commerce.js';
+import { PostgresConnectionStore } from './connections.js';
+import { applyMigrations } from './migrate.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+const suite = databaseUrl ? describe : describe.skip;
+const pool = new Pool({ connectionString: databaseUrl });
+const store = new PostgresCommerceStore(pool);
+let creatorId = '';
+let snapshot: PurchaseSnapshot;
+
+function hash(value: string) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function audit(
+  action: string,
+  entityType: CommerceAudit['entityType'],
+  entityId: string,
+  payload = action,
+): CommerceAudit {
+  return {
+    actorType: 'system',
+    actorId: 'commerce-test',
+    entityType,
+    entityId,
+    action,
+    before: {},
+    after: {},
+    payloadHash: hash(payload),
+    idempotencyKeyHash: hash(`key:${payload}`),
+    occurredAt: new Date(),
+  };
+}
+
+async function createCheckoutRecord(
+  key = 'checkout-key',
+  recoveryEmail: {
+    ciphertext: string;
+    hash: string;
+    deleteAt: Date;
+  } | null = null,
+) {
+  const nonce = randomBytes(32).toString('base64url');
+  const idempotencyKeyHash = hash(key);
+  const payloadHash = hash(
+    key === 'checkout-key' ? 'checkout-payload' : `${key}:payload`,
+  );
+  return store.beginCheckout({
+    snapshot,
+    idempotencyKeyHash,
+    payloadHash,
+    purchaseHandleHash: hash(`handle:${nonce}`),
+    purchaseHandleNonceCiphertext: `cipher:${nonce}`,
+    purchaseHandleKeyVersion: 'v1',
+    providerIdempotencyKey: 'provider-key-1',
+    reservationAttemptKey: 'reservation-key-1',
+    recoveryEmail,
+    now: new Date(),
+    audit: audit('checkout_started', 'order', snapshot.sellableItemId),
+  });
+}
+
+async function createPaidOrder(
+  eventId: string,
+  recoveryEmail: {
+    ciphertext: string;
+    hash: string;
+    deleteAt: Date;
+  } | null = null,
+) {
+  const order = await createCheckoutRecord(eventId, recoveryEmail);
+  const now = new Date();
+  await store.saveReservation({
+    record: order,
+    result: {
+      status: 'reserved',
+      reservationId: 'reservation-original',
+      expiresAt: new Date(now.getTime() + 60_000),
+    },
+    now,
+    audit: audit('reservation_created', 'reservation_attempt', order.orderId),
+  });
+  await store.saveProviderCheckout({
+    record: order,
+    providerSessionId: 'stripe-session-recovery',
+    checkoutUrlCiphertext: 'ciphertext',
+    expiresAt: new Date(now.getTime() + 30_000),
+    now,
+    audit: audit(
+      'provider_checkout_created',
+      'checkout_session',
+      order.checkoutSessionId,
+    ),
+  });
+  const paymentOrder = await store.getOrderForPayment(order.orderId);
+  const payment = await store.recordPayment({
+    event: {
+      provider: 'stripe',
+      connectionId: snapshot.providerConnectionId,
+      eventId,
+      orderId: order.orderId,
+      providerSessionId: 'stripe-session-recovery',
+      amountMinor: 500,
+      currency: 'USD',
+      payloadHash: hash(`payment:${eventId}`),
+      verified: true,
+    },
+    order: paymentOrder!,
+    now,
+    audit: audit('payment_recorded', 'provider_event', eventId),
+  });
+  return { order, now, payment };
+}
+
+async function createClaimedOrder(eventId: string, code: string) {
+  const paid = await createPaidOrder(eventId);
+  await store.completeFulfillment({
+    creatorId,
+    orderId: paid.order.orderId,
+    reservationId: 'reservation-original',
+    confirmationKey: paid.payment.confirmationKey,
+    codeHash: hash(code),
+    codeCiphertext: `encrypted:${code}`,
+    now: paid.now,
+    audit: audit('reservation_consumed', 'order', paid.order.orderId),
+  });
+  return paid;
+}
+
+function redemptionAudit(code: string, client: string) {
+  return {
+    actorId: hash(client),
+    payloadHash: hash(code),
+    idempotencyKeyHash: hash(code),
+  };
+}
+
+suite('Postgres commerce store', () => {
+  beforeAll(async () => {
+    await applyMigrations(pool);
+  });
+
+  beforeEach(async () => {
+    await pool.query('TRUNCATE creator CASCADE');
+    await pool.query(
+      'DELETE FROM recovery_challenge; DELETE FROM recovery_session; DELETE FROM recovery_attempt',
+    );
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    creatorId = creator.rows[0]!.id;
+    const connections = new PostgresConnectionStore(
+      pool,
+      createAesGcmEncryption('11'.repeat(32)),
+    );
+    const creatorConnectionId = await connections.provisionCreator({
+      creatorId,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'creator-secret-fixture',
+      actorId: 'operator-test',
+    });
+    const providerConnectionId = await connections.provisionStripe({
+      creatorId,
+      providerAccountId: 'acct_test',
+      apiKey: 'sk_test_fixture',
+      webhookSecret: 'whsec_fixture',
+      actorId: 'operator-test',
+    });
+    const plan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+        (creator_id, version, name, price_minor, currency, quota,
+         quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{"call":3}')
+       RETURNING id`,
+      [creatorId],
+    );
+    const item = await pool.query<{ id: string }>(
+      `INSERT INTO sellable_item
+        (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
+         creator_connection_id, provider_connection_id, display_metadata, published_at)
+       VALUES ($1, 'item-one', $2, 'stripe', 'product-1', 'https://creator.example/api',
+         $3, $4, '{"name":"Starter"}', now()) RETURNING id`,
+      [creatorId, plan.rows[0]!.id, creatorConnectionId, providerConnectionId],
+    );
+    snapshot = {
+      sellableItemId: item.rows[0]!.id,
+      creatorId,
+      slug: 'item-one',
+      productRef: 'product-1',
+      planVersionId: plan.rows[0]!.id,
+      provider: 'stripe',
+      creatorConnectionId,
+      providerConnectionId,
+      endpointUrl: 'https://creator.example/api',
+      priceMinor: 500,
+      currency: 'USD',
+      quota: 100,
+      quotaUnit: 'credits',
+      validitySeconds: 86400,
+      metadata: { name: 'Starter' },
+    };
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('finds only published items and snapshots the current plan and metadata', async () => {
+    const item = await store.findPublishedItem('item-one');
+    expect(item).toEqual({ snapshot, metadataExpiresAt: null });
+    expect(await store.findPublishedItem('missing')).toBeNull();
+  });
+
+  it('serves cached metadata for the five-minute window', async () => {
+    const fetchedAt = new Date();
+    await store.saveItemMetadata({
+      creatorId,
+      sellableItemId: snapshot.sellableItemId,
+      productRef: 'product-1',
+      metadata: {
+        name: 'Fresh Starter',
+        description: 'Fetched from the creator',
+        image_url: 'https://img.example/fresh.png',
+      },
+      now: fetchedAt,
+      expiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
+    });
+
+    const item = await store.findPublishedItem('item-one');
+    expect(item).toEqual({
+      snapshot: {
+        ...snapshot,
+        metadata: {
+          name: 'Fresh Starter',
+          description: 'Fetched from the creator',
+          image_url: 'https://img.example/fresh.png',
+        },
+      },
+      metadataExpiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
+    });
+  });
+
+  it('keeps the order snapshot after the source plan and metadata change', async () => {
+    const order = await createCheckoutRecord();
+    const newPlan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+        (creator_id, version, name, price_minor, currency, quota,
+         quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, 2, 'starter', 900, 'USD', 25, 'credits', 86400, '{"call":5}')
+       RETURNING id`,
+      [creatorId],
+    );
+    await pool.query(
+      `UPDATE sellable_item
+       SET plan_version_id = $3, display_metadata = '{"name":"Changed"}'
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId, newPlan.rows[0]!.id],
+    );
+    const saved = await pool.query<{ snapshot: PurchaseSnapshot }>(
+      'SELECT snapshot FROM commerce_order WHERE id = $1',
+      [order.orderId],
+    );
+    expect(saved.rows[0]?.snapshot).toEqual(snapshot);
+  });
+
+  it('reads the purchased product reference after the item changes', async () => {
+    const paid = await createPaidOrder('event-product-ref');
+    await pool.query(
+      `UPDATE sellable_item SET product_ref = 'product-2'
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId],
+    );
+    const order = await store.getOrderForPayment(paid.order.orderId);
+    expect(order?.productRef).toBe('product-1');
+
+    const due = await store.claimDueConfirmations(
+      new Date(paid.now.getTime() + 1_000),
+      10,
+    );
+    expect(due).toEqual([
+      {
+        creatorId,
+        orderId: paid.order.orderId,
+        creatorConnectionId: snapshot.creatorConnectionId,
+        productRef: 'product-1',
+        reservationId: 'reservation-original',
+        confirmationKey: paid.payment.confirmationKey,
+        replacement: null,
+      },
+    ]);
+  });
+
+  it('serializes duplicate checkout creation and returns the saved idempotent record', async () => {
+    const nonce = randomBytes(32).toString('base64url');
+    const input = {
+      snapshot,
+      idempotencyKeyHash: hash('parallel-key'),
+      payloadHash: hash('parallel-payload'),
+      purchaseHandleHash: hash(`parallel-handle:${nonce}`),
+      purchaseHandleNonceCiphertext: `cipher:${nonce}`,
+      purchaseHandleKeyVersion: 'v1',
+      providerIdempotencyKey: 'parallel-provider-key',
+      reservationAttemptKey: 'parallel-reservation-key',
+      recoveryEmail: null,
+      now: new Date(),
+      audit: audit(
+        'checkout_started',
+        'order',
+        snapshot.sellableItemId,
+        'parallel',
+      ),
+    };
+    const [first, second] = await Promise.all([
+      store.beginCheckout(input),
+      store.beginCheckout({
+        ...input,
+        purchaseHandleNonceCiphertext: 'ignored',
+        purchaseHandleHash: hash('ignored'),
+      }),
+    ]);
+    expect(second.orderId).toBe(first.orderId);
+    const counts = await pool.query<{ orders: number; sessions: number }>(
+      `SELECT (SELECT count(*)::int FROM commerce_order) AS orders,
+              (SELECT count(*)::int FROM checkout_session) AS sessions`,
+    );
+    expect(counts.rows[0]).toEqual({ orders: 1, sessions: 1 });
+  });
+
+  it('waits for an item edit before creating the first order', async () => {
+    const blocker = await pool.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query(
+        `SELECT 1 FROM sellable_item
+         WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+        [creatorId, snapshot.sellableItemId],
+      );
+      const settled = createCheckoutRecord('freeze-race').then(
+        (record) => record,
+        (error: unknown) => error,
+      );
+      let waiting = false;
+      for (let attempt = 0; attempt < 100 && !waiting; attempt += 1) {
+        const locks = await pool.query<{ waiting: number }>(
+          `SELECT count(*)::int AS waiting FROM pg_stat_activity
+           WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE%'`,
+        );
+        waiting = (locks.rows[0]?.waiting ?? 0) > 0;
+        if (!waiting)
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+          });
+      }
+      expect(waiting).toBe(true);
+      await blocker.query('COMMIT');
+      expect(await settled).toMatchObject({ orderId: expect.any(String) });
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => undefined);
+      blocker.release();
+    }
+  });
+
+  it('rejects cross-creator item references at the database boundary', async () => {
+    const other = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    await expect(
+      pool.query(
+        `INSERT INTO commerce_order
+          (creator_id, sellable_item_id, plan_version_id, snapshot,
+           payment_status, fulfillment_status)
+         VALUES ($1, $2, $3, $4, 'pending', 'awaiting_reservation')`,
+        [
+          other.rows[0]!.id,
+          snapshot.sellableItemId,
+          snapshot.planVersionId,
+          snapshot,
+        ],
+      ),
+    ).rejects.toThrow(/foreign key/);
+  });
+
+  it('stores only hashed purchase handles and encrypted provider URLs', async () => {
+    const order = await createCheckoutRecord();
+    await store.saveReservation({
+      record: order,
+      result: {
+        status: 'reserved',
+        reservationId: 'reservation-1',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+      now: new Date(),
+      audit: audit('reservation_created', 'reservation_attempt', order.orderId),
+    });
+    await store.saveProviderCheckout({
+      record: order,
+      providerSessionId: 'provider-session-1',
+      checkoutUrlCiphertext: 'ciphertext',
+      expiresAt: new Date(Date.now() + 30_000),
+      now: new Date(),
+      audit: audit(
+        'provider_checkout_created',
+        'checkout_session',
+        order.checkoutSessionId,
+      ),
+    });
+    const row = await pool.query<{
+      handle_hash: string;
+      nonce_ciphertext: string;
+      checkout_ciphertext: string;
+    }>(
+      `SELECT handle.handle_hash, handle.nonce_ciphertext,
+              session.provider_checkout_url_ciphertext AS checkout_ciphertext
+       FROM purchase_handle AS handle
+       JOIN checkout_session AS session ON session.order_id = handle.order_id
+       WHERE handle.order_id = $1`,
+      [order.orderId],
+    );
+    const secrets = await pool.query<{
+      creator_secret: string;
+      stripe_api_secret: string;
+      stripe_webhook_secret: string;
+    }>(
+      `SELECT creator.bearer_token_ciphertext AS creator_secret,
+              stripe.api_key_ciphertext AS stripe_api_secret,
+              stripe.webhook_secret_ciphertext AS stripe_webhook_secret
+       FROM creator_connection AS creator
+       JOIN provider_connection AS stripe ON stripe.creator_id = creator.creator_id
+       WHERE creator.creator_id = $1`,
+      [creatorId],
+    );
+    expect(JSON.stringify(secrets.rows[0])).not.toContain(
+      'creator-secret-fixture',
+    );
+    expect(JSON.stringify(secrets.rows[0])).not.toContain('sk_test_fixture');
+    expect(JSON.stringify(secrets.rows[0])).not.toContain('whsec_fixture');
+    expect(row.rows[0]?.handle_hash).toBe(order.purchaseHandleHash);
+    expect(row.rows[0]?.nonce_ciphertext).toBe(
+      order.purchaseHandleNonceCiphertext,
+    );
+    expect(row.rows[0]?.checkout_ciphertext).toBe('ciphertext');
+  });
+
+  it('rejects changed idempotency payloads and keeps provider checkout idempotent', async () => {
+    const order = await createCheckoutRecord();
+    const now = new Date();
+    await store.saveProviderCheckout({
+      record: order,
+      providerSessionId: 'provider-session-stable',
+      checkoutUrlCiphertext: 'ciphertext-stable',
+      expiresAt: new Date(now.getTime() + 30_000),
+      now,
+      audit: audit(
+        'provider_checkout_created',
+        'checkout_session',
+        order.checkoutSessionId,
+      ),
+    });
+    await store.saveProviderCheckout({
+      record: order,
+      providerSessionId: 'provider-session-stable',
+      checkoutUrlCiphertext: 'different-ciphertext',
+      expiresAt: new Date(now.getTime() + 30_000),
+      now,
+      audit: audit(
+        'provider_checkout_created',
+        'checkout_session',
+        order.checkoutSessionId,
+      ),
+    });
+    const checkout = await store.findCheckout({
+      creatorId,
+      sellableItemId: snapshot.sellableItemId,
+      idempotencyKeyHash: hash('checkout-key'),
+    });
+    expect(checkout?.providerCheckoutUrlCiphertext).toBe('ciphertext-stable');
+    const unchanged = await store.beginCheckout({
+      snapshot,
+      idempotencyKeyHash: hash('checkout-key'),
+      payloadHash: hash('different-payload'),
+      purchaseHandleHash: hash('unused-handle'),
+      purchaseHandleNonceCiphertext: 'unused',
+      purchaseHandleKeyVersion: 'v1',
+      providerIdempotencyKey: 'unused-provider-key',
+      reservationAttemptKey: 'unused-reservation-key',
+      recoveryEmail: null,
+      now,
+      audit: audit('checkout_started', 'order', snapshot.sellableItemId),
+    });
+    expect(unchanged.payloadHash).toBe(hash('checkout-payload'));
+  });
+
+  it('persists one replacement attempt and resolves explicit unavailability', async () => {
+    const { order, now, payment } = await createPaidOrder('event-recovery');
+    const createInput = {
+      creatorId,
+      orderId: order.orderId,
+      now,
+      attemptKey: 'replacement-attempt-key',
+      confirmationKey: 'replacement-confirmation-key',
+      audit: audit(
+        'replacement_reservation_started',
+        'reservation_attempt',
+        order.orderId,
+      ),
+    };
+    const [first, second] = await Promise.all([
+      store.startReplacementReservation(createInput),
+      store.startReplacementReservation({
+        ...createInput,
+        attemptKey: 'other-attempt-key',
+        confirmationKey: 'other-confirmation-key',
+      }),
+    ]);
+    expect(first.attemptKey).toBe(second.attemptKey);
+    expect(first.confirmationKey).toBe(second.confirmationKey);
+    expect(first).toMatchObject({
+      attemptKey: 'replacement-attempt-key',
+      confirmationKey: 'replacement-confirmation-key',
+      state: 'pending',
+    });
+    const due = await store.claimDueConfirmations(
+      new Date(now.getTime() + 1),
+      10,
+    );
+    expect(due).toHaveLength(1);
+    expect(due[0]).toMatchObject({
+      orderId: order.orderId,
+      reservationId: 'reservation-original',
+      replacement: {
+        attemptKey: 'replacement-attempt-key',
+        confirmationKey: 'replacement-confirmation-key',
+        state: 'pending',
+      },
+    });
+    await store.markReplacementUnavailable({
+      creatorId,
+      orderId: order.orderId,
+      now,
+      attemptKey: first.attemptKey,
+      confirmationKey: first.confirmationKey,
+      audit: audit(
+        'replacement_reservation_unavailable',
+        'reservation_attempt',
+        order.orderId,
+      ),
+    });
+    const alerts = await store.claimDueAlerts(new Date(now.getTime() + 1), 10);
+    expect(alerts).toEqual([
+      {
+        creatorId,
+        orderId: order.orderId,
+        type: 'replacement_unavailable',
+      },
+    ]);
+    const reservedOrder = await createPaidOrder('event-reserved-recovery');
+    const reservedAttempt = await store.startReplacementReservation({
+      creatorId,
+      orderId: reservedOrder.order.orderId,
+      now: reservedOrder.now,
+      attemptKey: 'reserved-attempt-key',
+      confirmationKey: 'reserved-confirmation-key',
+      audit: audit(
+        'replacement_reservation_started',
+        'reservation_attempt',
+        reservedOrder.order.orderId,
+      ),
+    });
+    await store.saveReplacementReservation({
+      creatorId,
+      orderId: reservedOrder.order.orderId,
+      now: reservedOrder.now,
+      attemptKey: reservedAttempt.attemptKey,
+      confirmationKey: reservedAttempt.confirmationKey,
+      result: {
+        status: 'reserved',
+        reservationId: 'reservation-replacement',
+        expiresAt: new Date(reservedOrder.now.getTime() + 120_000),
+      },
+      audit: audit(
+        'replacement_reservation_created',
+        'reservation_attempt',
+        reservedOrder.order.orderId,
+      ),
+    });
+    const reserved = await store.claimDueConfirmations(
+      new Date(reservedOrder.now.getTime() + 10_000),
+      10,
+    );
+    expect(reserved[0]).toMatchObject({
+      orderId: reservedOrder.order.orderId,
+      reservationId: 'reservation-replacement',
+      confirmationKey: 'reserved-confirmation-key',
+      replacement: {
+        state: 'reserved',
+        reservationId: 'reservation-replacement',
+      },
+    });
+    const transition = await store.startReplacementReservation({
+      creatorId,
+      orderId: reservedOrder.order.orderId,
+      now: reservedOrder.now,
+      attemptKey: 'different-key',
+      confirmationKey: 'different-confirm',
+      audit: audit(
+        'replacement_reservation_started',
+        'reservation_attempt',
+        reservedOrder.order.orderId,
+      ),
+    });
+    expect(transition).toMatchObject({
+      attemptKey: reservedAttempt.attemptKey,
+      confirmationKey: reservedAttempt.confirmationKey,
+      state: 'reserved',
+    });
+    const state = await pool.query<{
+      fulfillment_status: string;
+      next_attempt: Date | null;
+      claim_count: number;
+    }>(
+      `SELECT fulfillment_status, confirmation_next_attempt_at AS next_attempt,
+         (SELECT count(*)::int FROM claim_code WHERE order_id = commerce_order.id) AS claim_count
+       FROM commerce_order WHERE id = $1`,
+      [order.orderId],
+    );
+    expect(state.rows[0]).toEqual({
+      fulfillment_status: 'resolution_required',
+      next_attempt: null,
+      claim_count: 0,
+    });
+    await expect(
+      store.startReplacementReservation({
+        ...createInput,
+        attemptKey: 'third',
+        confirmationKey: 'third-confirm',
+      }),
+    ).rejects.toThrow('order is not pending confirmation');
+    await expect(
+      store.startReplacementReservation({
+        creatorId,
+        orderId: reservedOrder.order.orderId,
+        now: reservedOrder.now,
+        attemptKey: 'third-reserved',
+        confirmationKey: 'third-reserved-confirm',
+        audit: audit(
+          'replacement_reservation_started',
+          'reservation_attempt',
+          reservedOrder.order.orderId,
+        ),
+      }),
+    ).resolves.toMatchObject({ state: 'reserved' });
+    expect(payment.confirmationKey).toBe(`confirm:${order.orderId}`);
+  });
+
+  it('queues one confirmation alert and marks its delivery', async () => {
+    const { order, now } = await createPaidOrder('event-alerts');
+    const deadline = new Date(now.getTime() + 16 * 60_000);
+    const failure = await store.recordConfirmationFailure({
+      creatorId,
+      orderId: order.orderId,
+      now: deadline,
+      error: 'creator timed out',
+    });
+    expect(failure.alert).toBe(true);
+    const repeat = await store.recordConfirmationFailure({
+      creatorId,
+      orderId: order.orderId,
+      now: new Date(now.getTime() + 17 * 60_000),
+      error: 'creator timed out',
+    });
+    expect(repeat.alert).toBe(false);
+
+    const due = await store.claimDueAlerts(deadline, 10);
+    expect(due).toEqual([
+      { creatorId, orderId: order.orderId, type: 'confirmation_pending' },
+    ]);
+    await store.markAlertDelivered({ ...due[0]!, now: deadline });
+    expect(
+      await store.claimDueAlerts(new Date(now.getTime() + 60 * 60_000), 10),
+    ).toEqual([]);
+
+    const counted = await pool.query<{ alerts: number }>(
+      'SELECT count(*)::int AS alerts FROM commerce_alert WHERE order_id = $1',
+      [order.orderId],
+    );
+    expect(counted.rows[0]?.alerts).toBe(1);
+  });
+
+  it('queues one alert when a confirmation requires resolution', async () => {
+    const { order, now } = await createPaidOrder('event-resolution-alert');
+    await store.setResolutionRequired({
+      creatorId,
+      orderId: order.orderId,
+      now,
+      reason: 'replacement confirmation rejected',
+      audit: audit('resolution_required', 'order', order.orderId),
+    });
+    const due = await store.claimDueAlerts(now, 10);
+    expect(due).toEqual([
+      { creatorId, orderId: order.orderId, type: 'resolution_required' },
+    ]);
+  });
+
+  it('records verified payment, consumed fulfillment, and one claim atomically', async () => {
+    const order = await createCheckoutRecord();
+    const now = new Date();
+    await store.saveReservation({
+      record: order,
+      result: {
+        status: 'reserved',
+        reservationId: 'reservation-payment',
+        expiresAt: new Date(now.getTime() + 60_000),
+      },
+      now,
+      audit: audit('reservation_created', 'reservation_attempt', order.orderId),
+    });
+    const providerSessionId = 'stripe-session-1';
+    await store.saveProviderCheckout({
+      record: order,
+      providerSessionId,
+      checkoutUrlCiphertext: 'ciphertext',
+      expiresAt: new Date(now.getTime() + 30_000),
+      now,
+      audit: audit(
+        'provider_checkout_created',
+        'checkout_session',
+        order.checkoutSessionId,
+      ),
+    });
+    const paymentOrder = await store.getOrderForPayment(order.orderId);
+    expect(paymentOrder).not.toBeNull();
+    const event = {
+      provider: 'stripe' as const,
+      connectionId: snapshot.providerConnectionId,
+      eventId: 'event-1',
+      orderId: order.orderId,
+      providerSessionId,
+      amountMinor: 500,
+      currency: 'USD',
+      payloadHash: hash('payment-payload'),
+      verified: true as const,
+    };
+    const paymentAudit = audit('payment_recorded', 'provider_event', 'event-1');
+    const payments = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        store.recordPayment({
+          event,
+          order: paymentOrder!,
+          now,
+          audit: paymentAudit,
+        }),
+      ),
+    );
+    const first = payments.find((result) => !result.duplicate);
+    expect(first).toBeDefined();
+    expect(first).toMatchObject({
+      duplicate: false,
+      confirmationKey: `confirm:${order.orderId}`,
+    });
+    expect(payments.filter((result) => result.duplicate)).toHaveLength(9);
+    await expect(
+      store.recordPayment({
+        event: { ...event, amountMinor: 501 },
+        order: paymentOrder!,
+        now,
+        audit: paymentAudit,
+      }),
+    ).rejects.toThrow('payment amount does not match order');
+    await expect(
+      store.recordPayment({
+        event: { ...event, currency: 'EUR' },
+        order: paymentOrder!,
+        now,
+        audit: paymentAudit,
+      }),
+    ).rejects.toThrow('payment amount does not match order');
+    const code = 'claim-code';
+    const fulfillmentAudit = audit(
+      'reservation_consumed',
+      'order',
+      order.orderId,
+    );
+    const fulfillmentInput = {
+      creatorId,
+      orderId: order.orderId,
+      reservationId: 'reservation-payment',
+      confirmationKey: first!.confirmationKey,
+      codeHash: hash(code),
+      codeCiphertext: `encrypted:${code}`,
+      now,
+      audit: fulfillmentAudit,
+    };
+    await store.completeFulfillment(fulfillmentInput);
+    await store.completeFulfillment({
+      ...fulfillmentInput,
+      codeHash: hash('duplicate-code'),
+    });
+    const rows = await pool.query<{
+      payment_status: string;
+      fulfillment_status: string;
+      claim_count: number;
+    }>(
+      `SELECT payment_status, fulfillment_status,
+              (SELECT count(*)::int FROM claim_code WHERE order_id = commerce_order.id) AS claim_count
+       FROM commerce_order WHERE id = $1`,
+      [order.orderId],
+    );
+    expect(rows.rows).toEqual([
+      {
+        payment_status: 'paid',
+        fulfillment_status: 'fulfilled',
+        claim_count: 1,
+      },
+    ]);
+  });
+
+  it('refuses fulfillment after the order requires resolution', async () => {
+    const { order, now, payment } = await createPaidOrder(
+      'event-resolution-fulfillment',
+    );
+    await store.setResolutionRequired({
+      creatorId,
+      orderId: order.orderId,
+      now,
+      reason: 'replacement confirmation rejected',
+      audit: audit('resolution_required', 'order', order.orderId),
+    });
+
+    await expect(
+      store.completeFulfillment({
+        creatorId,
+        orderId: order.orderId,
+        reservationId: 'reservation-original',
+        confirmationKey: payment.confirmationKey,
+        codeHash: hash('late-code'),
+        codeCiphertext: 'encrypted:late-code',
+        now,
+        audit: audit('reservation_consumed', 'order', order.orderId),
+      }),
+    ).rejects.toThrow('order requires creator resolution');
+
+    const rows = await pool.query<{ claim_count: number }>(
+      `SELECT (SELECT count(*)::int FROM claim_code WHERE order_id = $1) AS claim_count`,
+      [order.orderId],
+    );
+    expect(rows.rows[0]?.claim_count).toBe(0);
+  });
+
+  it('redeems a claim into one entitlement and hides the code afterwards', async () => {
+    const { order } = await createClaimedOrder('event-redeem', 'claim-code');
+    const now = new Date();
+    expect(
+      await store.getPurchaseStatus(order.purchaseHandleHash, now),
+    ).toMatchObject({ claimCodeCiphertext: 'encrypted:claim-code' });
+
+    const result = await store.redeemClaim({
+      codeHash: hash('claim-code'),
+      clientHash: hash('203.0.113.5'),
+      accessSecretHash: hash('secret-1'),
+      now,
+      audit: redemptionAudit('claim-code', '203.0.113.5'),
+    });
+    expect(result).toEqual({
+      status: 'redeemed',
+      entitlementId: expect.any(String),
+      expiresAt: new Date(now.getTime() + 86_400_000),
+    });
+
+    const entitlement = await pool.query(
+      `SELECT creator_id, order_id, plan_version_id, quota, expires_at,
+              access_secret_hash, created_at
+       FROM entitlement WHERE order_id = $1`,
+      [order.orderId],
+    );
+    expect(entitlement.rows).toEqual([
+      {
+        creator_id: creatorId,
+        order_id: order.orderId,
+        plan_version_id: snapshot.planVersionId,
+        quota: '100',
+        expires_at: new Date(now.getTime() + 86_400_000),
+        access_secret_hash: hash('secret-1'),
+        created_at: now,
+      },
+    ]);
+    expect(
+      await store.getPurchaseStatus(order.purchaseHandleHash, now),
+    ).toMatchObject({ claimCodeCiphertext: null });
+
+    const attempts = await pool.query(
+      'SELECT creator_id, outcome FROM claim_attempt',
+    );
+    expect(attempts.rows).toEqual([
+      { creator_id: creatorId, outcome: 'success' },
+    ]);
+    const audits = await pool.query(
+      'SELECT entity_type, action FROM audit_log WHERE action IN ($1, $2) ORDER BY id',
+      ['claim_redeemed', 'entitlement_created'],
+    );
+    expect(audits.rows).toEqual([
+      { entity_type: 'claim', action: 'claim_redeemed' },
+      { entity_type: 'entitlement', action: 'entitlement_created' },
+    ]);
+  });
+
+  it('refuses a second redemption and keeps one entitlement', async () => {
+    const { order } = await createClaimedOrder('event-twice', 'claim-code');
+    const now = new Date();
+    const input = {
+      codeHash: hash('claim-code'),
+      clientHash: hash('203.0.113.5'),
+      accessSecretHash: hash('secret-1'),
+      now,
+      audit: redemptionAudit('claim-code', '203.0.113.5'),
+    };
+    expect((await store.redeemClaim(input)).status).toBe('redeemed');
+    expect(
+      await store.redeemClaim({
+        ...input,
+        now: new Date(now.getTime() + 1_000),
+      }),
+    ).toEqual({ status: 'already_redeemed' });
+    const entitlements = await pool.query(
+      'SELECT count(*)::int AS count FROM entitlement WHERE order_id = $1',
+      [order.orderId],
+    );
+    expect(entitlements.rows).toEqual([{ count: 1 }]);
+  });
+
+  it('creates exactly one entitlement under concurrent redemption', async () => {
+    const { order } = await createClaimedOrder(
+      'event-concurrent',
+      'claim-code',
+    );
+    const now = new Date();
+    const results = await Promise.all(
+      Array.from({ length: 50 }, (_, index) =>
+        store.redeemClaim({
+          codeHash: hash('claim-code'),
+          clientHash: hash(`client-${index}`),
+          accessSecretHash: hash(`secret-${index}`),
+          now,
+          audit: redemptionAudit('claim-code', `client-${index}`),
+        }),
+      ),
+    );
+    expect(
+      results.filter((result) => result.status === 'redeemed'),
+    ).toHaveLength(1);
+    expect(
+      results.filter((result) => result.status === 'already_redeemed'),
+    ).toHaveLength(49);
+    const entitlements = await pool.query(
+      'SELECT count(*)::int AS count FROM entitlement WHERE order_id = $1',
+      [order.orderId],
+    );
+    expect(entitlements.rows).toEqual([{ count: 1 }]);
+  });
+
+  it('locks a claim code value after ten failed attempts', async () => {
+    const now = new Date();
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const result = await store.redeemClaim({
+        codeHash: hash('wrong-code'),
+        clientHash: hash(`client-${attempt}`),
+        accessSecretHash: hash('secret-1'),
+        now,
+        audit: redemptionAudit('wrong-code', `client-${attempt}`),
+      });
+      expect(result).toEqual({ status: 'not_found' });
+    }
+    expect(
+      await store.redeemClaim({
+        codeHash: hash('wrong-code'),
+        clientHash: hash('client-final'),
+        accessSecretHash: hash('secret-1'),
+        now,
+        audit: redemptionAudit('wrong-code', 'client-final'),
+      }),
+    ).toEqual({ status: 'locked' });
+  });
+
+  it('rate-limits an address that keeps trying', async () => {
+    const now = new Date();
+    for (let attempt = 0; attempt < claimClientAttemptLimit; attempt += 1) {
+      const result = await store.redeemClaim({
+        codeHash: hash(`guess-${attempt}`),
+        clientHash: hash('198.51.100.7'),
+        accessSecretHash: hash('secret-1'),
+        now,
+        audit: redemptionAudit(`guess-${attempt}`, '198.51.100.7'),
+      });
+      expect(result).toEqual({ status: 'not_found' });
+    }
+    expect(
+      await store.redeemClaim({
+        codeHash: hash('guess-final'),
+        clientHash: hash('198.51.100.7'),
+        accessSecretHash: hash('secret-1'),
+        now,
+        audit: redemptionAudit('guess-final', '198.51.100.7'),
+      }),
+    ).toEqual({ status: 'rate_limited' });
+  });
+
+  it('stores the recovery email encrypted and finds unpaid-free orders by hash', async () => {
+    const now = new Date();
+    const emailHash = hash('buyer@example.com');
+    const paid = await createPaidOrder('recovery-checkout', {
+      ciphertext: 'cipher:buyer@example.com',
+      hash: emailHash,
+      deleteAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
+    });
+    const order = paid.order;
+    await createCheckoutRecord('recovery-unpaid', {
+      ciphertext: 'cipher:buyer@example.com',
+      hash: emailHash,
+      deleteAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
+    });
+    const stored = await pool.query(
+      `SELECT recovery_email_ciphertext, recovery_email_hash,
+              recovery_email_delete_at
+       FROM commerce_order WHERE id = $1`,
+      [order.orderId],
+    );
+    expect(stored.rows[0]).toMatchObject({
+      recovery_email_ciphertext: 'cipher:buyer@example.com',
+      recovery_email_hash: emailHash,
+    });
+    expect(
+      await store.findRecoverableOrders({
+        emailHash,
+        since: new Date(now.getTime() - 30 * 24 * 60 * 60_000),
+        now,
+      }),
+    ).toEqual([
+      {
+        orderId: order.orderId,
+        itemSlug: 'item-one',
+        purchasedAt: expect.any(Date),
+      },
+    ]);
+    expect(
+      await store.findRecoverableOrders({
+        emailHash: hash('other@example.com'),
+        since: new Date(now.getTime() - 30 * 24 * 60 * 60_000),
+        now,
+      }),
+    ).toEqual([]);
+    expect(await store.getRecoveryEmail(creatorId, order.orderId)).toBe(
+      'cipher:buyer@example.com',
+    );
+    await store.markClaimDelivered(creatorId, order.orderId, now);
+    const session = await pool.query<{ claim_delivered_at: Date | null }>(
+      'SELECT claim_delivered_at FROM checkout_session WHERE order_id = $1',
+      [order.orderId],
+    );
+    expect(session.rows[0]?.claim_delivered_at).toEqual(now);
+  });
+
+  it('consumes a recovery code once and limits wrong attempts', async () => {
+    const now = new Date();
+    const emailHash = hash('buyer@example.com');
+    await store.createRecoveryChallenge({
+      emailHash,
+      codeHash: hash('123456'),
+      clientHash: hash('203.0.113.5'),
+      expiresAt: new Date(now.getTime() + 15 * 60_000),
+      now,
+    });
+    const input = {
+      emailHash,
+      codeHash: hash('123456'),
+      clientHash: hash('203.0.113.5'),
+      now,
+      session: {
+        tokenHash: hash('session-token'),
+        orderIds: ['00000000-0000-0000-0000-000000000001'],
+        expiresAt: new Date(now.getTime() + 10 * 60_000),
+      },
+    };
+    expect(await store.consumeRecoveryChallenge(input)).toBe('ok');
+    expect(await store.consumeRecoveryChallenge(input)).toBe('invalid');
+    expect(
+      (
+        await pool.query<{ sessions: number }>(
+          'SELECT count(*)::int AS sessions FROM recovery_session',
+        )
+      ).rows[0]?.sessions,
+    ).toBe(1);
+
+    await store.createRecoveryChallenge({
+      emailHash,
+      codeHash: hash('654321'),
+      clientHash: hash('203.0.113.5'),
+      expiresAt: new Date(now.getTime() + 15 * 60_000),
+      now: new Date(now.getTime() + 1_000),
+    });
+    const wrong = {
+      emailHash,
+      codeHash: hash('000000'),
+      clientHash: hash('203.0.113.5'),
+      now,
+      session: input.session,
+    };
+    for (let attempt = 0; attempt < recoveryCodeAttemptLimit; attempt += 1)
+      expect(await store.consumeRecoveryChallenge(wrong)).toBe('invalid');
+    expect(
+      await store.consumeRecoveryChallenge({
+        ...wrong,
+        codeHash: hash('654321'),
+      }),
+    ).toBe('attempts_exceeded');
+    expect(
+      await store.consumeRecoveryChallenge({
+        ...wrong,
+        emailHash: hash('nobody@example.com'),
+      }),
+    ).toBe('missing');
+  });
+
+  it('expires a recovery code after fifteen minutes', async () => {
+    const now = new Date();
+    const emailHash = hash('buyer@example.com');
+    await store.createRecoveryChallenge({
+      emailHash,
+      codeHash: hash('123456'),
+      clientHash: hash('203.0.113.5'),
+      expiresAt: new Date(now.getTime() + 15 * 60_000),
+      now,
+    });
+    expect(
+      await store.consumeRecoveryChallenge({
+        emailHash,
+        codeHash: hash('123456'),
+        clientHash: hash('203.0.113.5'),
+        now: new Date(now.getTime() + 15 * 60_000),
+        session: {
+          tokenHash: hash('expired-session'),
+          orderIds: ['00000000-0000-0000-0000-000000000001'],
+          expiresAt: new Date(now.getTime() + 25 * 60_000),
+        },
+      }),
+    ).toBe('expired');
+    expect(
+      (
+        await pool.query<{ sessions: number }>(
+          'SELECT count(*)::int AS sessions FROM recovery_session',
+        )
+      ).rows[0]?.sessions,
+    ).toBe(0);
+  });
+
+  it('binds a recovery session to the captured orders and issues a fresh handle', async () => {
+    const now = new Date();
+    const order = await createCheckoutRecord('session-checkout', {
+      ciphertext: 'cipher:buyer@example.com',
+      hash: hash('buyer@example.com'),
+      deleteAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
+    });
+    await store.createRecoverySession({
+      tokenHash: hash('session-token'),
+      emailHash: hash('buyer@example.com'),
+      orderIds: [order.orderId],
+      expiresAt: new Date(now.getTime() + 10 * 60_000),
+      now,
+    });
+    expect(
+      await store.findRecoverySession({
+        tokenHash: hash('session-token'),
+        now,
+      }),
+    ).toEqual({
+      emailHash: hash('buyer@example.com'),
+      orderIds: [order.orderId],
+    });
+    expect(
+      await store.findRecoverySession({
+        tokenHash: hash('session-token'),
+        now: new Date(now.getTime() + 10 * 60_000),
+      }),
+    ).toBeNull();
+    expect(
+      await store.getRecoveryOrders({ orderIds: [order.orderId], now }),
+    ).toEqual([
+      {
+        orderId: order.orderId,
+        itemSlug: 'item-one',
+        purchasedAt: expect.any(Date),
+      },
+    ]);
+
+    await expect(
+      store.issueReplacementHandle({
+        orderId: order.orderId,
+        handleHash: hash('replacement-handle'),
+        nonceCiphertext: 'cipher:replacement-nonce',
+        keyVersion: 'v1',
+        expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
+        now,
+        audit: audit('purchase_handle_issued', 'order', order.orderId),
+      }),
+    ).resolves.toBe('ok');
+    expect(
+      await store.getPurchaseStatus(hash('replacement-handle'), now),
+    ).toMatchObject({ paymentStatus: 'pending' });
+    expect(
+      await store.getPurchaseStatus(order.purchaseHandleHash, now),
+    ).toBeNull();
+    expect(
+      await store.getRecoveryOrders({
+        orderIds: [order.orderId],
+        now,
+      }),
+    ).toHaveLength(1);
+  });
+
+  it('writes one audit row when the same replacement handle is issued twice', async () => {
+    const { order, now } = await createPaidOrder('event-replace-audit');
+    const input = {
+      orderId: order.orderId,
+      handleHash: hash('replacement-handle'),
+      nonceCiphertext: 'cipher:replacement-nonce',
+      keyVersion: 'v1',
+      expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
+      now,
+      audit: audit('purchase_handle_issued', 'order', order.orderId),
+    };
+    expect(await store.issueReplacementHandle(input)).toBe('ok');
+    expect(await store.issueReplacementHandle(input)).toBe('ok');
+    const rows = await pool.query<{ rows: number }>(
+      `SELECT count(*)::int AS rows FROM audit_log
+       WHERE entity_id = $1 AND action = 'purchase_handle_issued'`,
+      [order.orderId],
+    );
+    expect(rows.rows[0]?.rows).toBe(1);
+  });
+
+  it('refuses a replacement handle once the claim is redeemed', async () => {
+    const { order, now } = await createClaimedOrder(
+      'event-replace-redeemed',
+      'claim-code',
+    );
+    expect(
+      (
+        await store.redeemClaim({
+          codeHash: hash('claim-code'),
+          clientHash: hash('203.0.113.5'),
+          accessSecretHash: hash('secret-1'),
+          now,
+          audit: redemptionAudit('claim-code', '203.0.113.5'),
+        })
+      ).status,
+    ).toBe('redeemed');
+
+    await expect(
+      store.issueReplacementHandle({
+        orderId: order.orderId,
+        handleHash: hash('replacement-handle'),
+        nonceCiphertext: 'cipher:replacement-nonce',
+        keyVersion: 'v1',
+        expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
+        now,
+        audit: audit('purchase_handle_issued', 'order', order.orderId),
+      }),
+    ).resolves.toBe('claim_not_redeemable');
+    expect(
+      await store.getPurchaseStatus(hash('replacement-handle'), now),
+    ).toBeNull();
+    expect(
+      await store.getPurchaseStatus(order.purchaseHandleHash, now),
+    ).toMatchObject({ claimCodeCiphertext: null });
+  });
+
+  it('purges recovery email and expired recovery state at the deadline', async () => {
+    const now = new Date();
+    const emailHash = hash('buyer@example.com');
+    const order = await createCheckoutRecord('purge-checkout', {
+      ciphertext: 'cipher:buyer@example.com',
+      hash: emailHash,
+      deleteAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
+    });
+    await store.createRecoveryChallenge({
+      emailHash,
+      codeHash: hash('123456'),
+      clientHash: hash('203.0.113.5'),
+      expiresAt: new Date(now.getTime() + 15 * 60_000),
+      now,
+    });
+    await store.createRecoverySession({
+      tokenHash: hash('session-token'),
+      emailHash,
+      orderIds: [order.orderId],
+      expiresAt: new Date(now.getTime() + 10 * 60_000),
+      now,
+    });
+    const afterDeadline = new Date(now.getTime() + 31 * 24 * 60 * 60_000);
+    await store.purgeRecoveryData(afterDeadline);
+
+    const stored = await pool.query(
+      `SELECT recovery_email_ciphertext, recovery_email_hash,
+              recovery_email_delete_at
+       FROM commerce_order WHERE id = $1`,
+      [order.orderId],
+    );
+    expect(stored.rows[0]).toEqual({
+      recovery_email_ciphertext: null,
+      recovery_email_hash: null,
+      recovery_email_delete_at: null,
+    });
+    expect(
+      await store.findRecoverableOrders({
+        emailHash,
+        since: new Date(afterDeadline.getTime() - 30 * 24 * 60 * 60_000),
+        now: afterDeadline,
+      }),
+    ).toEqual([]);
+    expect(
+      await store.findRecoverySession({
+        tokenHash: hash('session-token'),
+        now: afterDeadline,
+      }),
+    ).toBeNull();
+    expect(
+      await store.consumeRecoveryChallenge({
+        emailHash,
+        codeHash: hash('123456'),
+        clientHash: hash('203.0.113.5'),
+        now: afterDeadline,
+        session: {
+          tokenHash: hash('purged-session'),
+          orderIds: ['00000000-0000-0000-0000-000000000001'],
+          expiresAt: new Date(afterDeadline.getTime() + 10 * 60_000),
+        },
+      }),
+    ).toBe('missing');
+  });
+});

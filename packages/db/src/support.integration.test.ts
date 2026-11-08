@@ -1,0 +1,191 @@
+import { createHash } from 'node:crypto';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createAesGcmEncryption } from '@flea-market/application/commerce';
+import { PostgresCommerceStore } from './commerce.js';
+import { PostgresConnectionStore } from './connections.js';
+import { applyMigrations } from './migrate.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+const suite = databaseUrl ? describe : describe.skip;
+const pool = new Pool({ connectionString: databaseUrl });
+const connections = new PostgresConnectionStore(
+  pool,
+  createAesGcmEncryption('55'.repeat(32)),
+);
+const store = new PostgresCommerceStore(pool);
+let creatorId = '';
+let sellableItemId = '';
+let planVersionId = '';
+
+type OrderOptions = {
+  paid?: boolean;
+  claim?: 'unredeemed' | 'redeemed' | 'missing';
+};
+
+async function createOrder({
+  paid = true,
+  claim = 'unredeemed',
+}: OrderOptions = {}): Promise<string> {
+  const order = await pool.query<{ id: string }>(
+    `INSERT INTO commerce_order
+       (creator_id, sellable_item_id, plan_version_id, snapshot,
+        payment_status, fulfillment_status)
+     VALUES ($1, $2, $3, '{}', $4, 'fulfilled')
+     RETURNING id`,
+    [creatorId, sellableItemId, planVersionId, paid ? 'paid' : 'pending'],
+  );
+  const orderId = order.rows[0]!.id;
+  const orderHash = createHash('sha256').update(orderId).digest('hex');
+  if (claim !== 'missing') {
+    const created = await pool.query<{ id: string }>(
+      `INSERT INTO claim_code
+         (creator_id, order_id, code_hash, code_ciphertext, created_at,
+          redeemed_at)
+       VALUES ($1, $2, $3, 'ciphertext', now(), $4)
+       RETURNING id`,
+      [creatorId, orderId, orderHash, claim === 'redeemed' ? new Date() : null],
+    );
+    await pool.query('UPDATE commerce_order SET claim_id = $2 WHERE id = $1', [
+      orderId,
+      created.rows[0]!.id,
+    ]);
+  }
+  await pool.query(
+    `INSERT INTO purchase_handle
+       (creator_id, order_id, handle_hash, key_version, nonce_ciphertext,
+        expires_at)
+     VALUES ($1, $2, $3, 'v1', 'original-nonce', now() + interval '30 days')`,
+    [creatorId, orderId, orderHash],
+  );
+  return orderId;
+}
+
+const handleInput = (orderId: string) => ({
+  orderId,
+  actorId: 'support-1',
+  reason: 'buyer lost the purchase link',
+  handleHash: 'b'.repeat(64),
+  nonceCiphertext: 'replacement-nonce',
+  keyVersion: 'v2',
+  expiresAt: new Date('2027-01-01T00:00:00Z'),
+  now: new Date('2026-11-04T12:00:00Z'),
+});
+
+suite('support handle recovery', () => {
+  beforeAll(async () => {
+    await applyMigrations(pool);
+  });
+
+  beforeEach(async () => {
+    await pool.query('TRUNCATE creator CASCADE');
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    creatorId = creator.rows[0]!.id;
+    const creatorConnectionId = await connections.provisionCreator({
+      creatorId,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'creator-secret-fixture',
+      actorId: 'operator-test',
+    });
+    const providerConnectionId = await connections.provisionPaddle({
+      creatorId,
+      providerAccountId: 'seller-1',
+      apiKey: 'pdl_test_key',
+      webhookSecret: 'pdl_ntfset_secret',
+      actorId: 'operator-test',
+    });
+    const plan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [creatorId],
+    );
+    planVersionId = plan.rows[0]!.id;
+    const item = await pool.query<{ id: string }>(
+      `INSERT INTO sellable_item
+         (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
+          creator_connection_id, provider_connection_id, display_metadata)
+       VALUES ($1, 'item', $2, 'paddle', 'product-1',
+         'https://creator.example/api', $3, $4, '{"name":"Item"}')
+       RETURNING id`,
+      [creatorId, planVersionId, creatorConnectionId, providerConnectionId],
+    );
+    sellableItemId = item.rows[0]!.id;
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('replaces the handle and audits the operator', async () => {
+    const orderId = await createOrder();
+    await expect(store.issueSupportHandle(handleInput(orderId))).resolves.toBe(
+      'ok',
+    );
+
+    const handle = await pool.query<{
+      handle_hash: string;
+      key_version: string;
+      nonce_ciphertext: string;
+      expires_at: Date;
+    }>(
+      `SELECT handle_hash, key_version, nonce_ciphertext, expires_at
+       FROM purchase_handle WHERE order_id = $1`,
+      [orderId],
+    );
+    expect(handle.rows[0]).toEqual({
+      handle_hash: 'b'.repeat(64),
+      key_version: 'v2',
+      nonce_ciphertext: 'replacement-nonce',
+      expires_at: new Date('2027-01-01T00:00:00Z'),
+    });
+
+    const audit = await pool.query<{
+      actor_id: string;
+      reason: string;
+      creator_id: string;
+    }>(
+      `SELECT actor_id, reason, creator_id FROM support_recovery_audit
+       WHERE order_id = $1`,
+      [orderId],
+    );
+    expect(audit.rows).toEqual([
+      {
+        actor_id: 'support-1',
+        reason: 'buyer lost the purchase link',
+        creator_id: creatorId,
+      },
+    ]);
+  });
+
+  it('refuses an unknown order', async () => {
+    await expect(
+      store.issueSupportHandle(
+        handleInput('00000000-0000-4000-8000-000000000000'),
+      ),
+    ).resolves.toBe('not_found');
+  });
+
+  it('refuses an order whose payment is not confirmed', async () => {
+    const orderId = await createOrder({ paid: false });
+    await expect(store.issueSupportHandle(handleInput(orderId))).resolves.toBe(
+      'payment_not_confirmed',
+    );
+  });
+
+  it('refuses a redeemed claim and an order without a claim', async () => {
+    const redeemed = await createOrder({ claim: 'redeemed' });
+    await expect(store.issueSupportHandle(handleInput(redeemed))).resolves.toBe(
+      'claim_not_redeemable',
+    );
+
+    const missing = await createOrder({ claim: 'missing' });
+    await expect(store.issueSupportHandle(handleInput(missing))).resolves.toBe(
+      'claim_not_redeemable',
+    );
+  });
+});

@@ -1,4 +1,4 @@
-<!-- specs:locked:8ec35f1 2026-10-24 type=architecture -->
+<!-- specs:locked:3883eaa 2026-11-07 type=architecture -->
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md, docs/system-design.md
@@ -18,17 +18,17 @@
 - `choice-hosting` **Render is the provisional first host** for the Node services and managed PostgreSQL in one region, if current PostgreSQL pricing fits the budget. The dashboard is static. Start with one small instance per API; scale from measurements. **Rejected:** self-hosted production infrastructure because backup, patching, failover and recovery burden a solo owner. Reconsider Cloudflare or AWS after measuring volume and validating the ledger path. No exact Render bill is frozen here.
 - `choice-dependencies` **Nix flake owns the development toolchain; pnpm owns application libraries.** Nix pins Node, pnpm and native tools in `flake.lock`; pnpm pins JavaScript/TypeScript libraries in `pnpm-lock.yaml`. Build a normal Node application artifact; Nix is not required at runtime. **Rejected:** Nix-packaged npm libraries because they depart from the normal TypeScript ecosystem and complicate provider SDK versioning.
 - `choice-monorepo` **One TypeScript monorepo, with Creator API and Usage API as separate deployables.** Shared domain, application, contracts and adapters reduce duplication. **Rejected:** one microservice per system-design component because network hops and deployment work outweigh independent scaling at V1.
-- `choice-infra` **No Redis, queue, Kubernetes or cache in V1.** PostgreSQL owns authoritative state; hold expiry uses a database-backed sweeper. Add infrastructure only when measurement shows the current shape cannot meet locked targets. **Rejected:** speculative infrastructure that adds cost and operational failure modes before evidence.
+- `choice-infra` **PostgreSQL owns authoritative state, the five-minute display-metadata cache, and durable reconciliation state.** Availability is fetched live and is never cached. No Redis, message broker, Kubernetes, separate cache service, or separate reconciliation deployment in V1. A database-backed sweep retries persisted idempotent work. Add infrastructure only after measured need. **Rejected:** speculative infrastructure that adds cost and operational failure modes before evidence.
 
 - `choice-provisional` **Hosting and instance size are provisional.** Compare actual average request volume and a database-backed load test before scaling or changing providers. Cloudflare may reduce API compute cost at high request volume, but requires a different runtime and a tested PostgreSQL connection/transaction path. AWS is an option if its ecosystem or existing operations justify the additional setup.
 
 ## 2 · Layers & ownership
 
 - `layers-direction` **Dependency direction:** entrypoints → application → domain ← adapters. The core does not import delivery frameworks, databases, or provider SDKs.
-- `layer-entrypoints` **Entrypoints:** `apps/creator-api`, `apps/usage-api`, `apps/dashboard`. They parse, authenticate, validate, call use cases, and format responses. They contain no business rules.
+- `layer-entrypoints` **Entrypoints:** `apps/creator-api`, `apps/usage-api`, `apps/dashboard`. Creator API hosts OIDC-authenticated creator routes and allowlisted public purchase API routes with separate middleware. Dashboard is a static React + Vite UI for creators and buyers; buyer item/status pages call only the public purchase routes. Creator dashboard access requires a platform operator to provision a tenant and link the registered user. Entrypoints parse, authenticate, validate, call use cases, and format responses. They contain no business rules. A browser return is never payment proof.
 - `layer-application` **Application:** use cases and ports. Coordinates transactions and invokes domain policies through ports.
 - `layer-domain` **Domain:** pure TypeScript rules for entitlement policy, budget rules, state transitions and provider choice. No network or storage.
-- `layer-adapters` **Adapters:** PostgreSQL repositories and transaction boundary, payment-provider adapters, and email delivery. They implement application ports.
+- `layer-adapters` **Adapters:** PostgreSQL repositories and transaction boundary, payment-provider adapters, Creator Integration HTTP adapter, and email delivery. They implement application ports. Creator Integration owns metadata fetch, reservation and confirmation calls, plus the PostgreSQL metadata-cache repository.
 - `layer-contracts` **Contracts:** request/response schemas and generated OpenAPI. Both APIs implement them; the dashboard consumes the generated client. Contracts contain no business behavior.
 - `layer-deployables` **Separate deployables:** Creator API and Usage API are separate processes as required by system design. They share packages and the same PostgreSQL transaction boundary. Neither calls the other's HTTP server internally.
 - `layer-dependency-rule` Apps may import packages. Domain may not import apps, Fastify, database drivers, or provider SDKs. No app imports another app's implementation. No circular dependencies.
@@ -36,7 +36,7 @@
 
 ## 3 · Repository tree
 
-- `tree-apps` `apps/` — deployable Creator API, Usage API and dashboard.
+- `tree-apps` `apps/` — deployable Creator API, Usage API and dashboard. Creator Integration, OIDC callback/session handling, operator-provisioning boundary and public purchase/recovery routes are modules inside Creator API; buyer item/status pages are served by the static dashboard.
 - `tree-packages` `packages/` — reusable domain, application, contracts, database, provider and configuration packages.
 - `tree-docs` `docs/` — locked spec, system design, architecture and concise ADRs when a decision needs an independent record.
 - `tree-design` `design/` — source product and design inputs; the original design doc remains the frozen input.
@@ -73,17 +73,19 @@ flea-market/
 
 ## 4 · Cross-cutting concerns
 
-- `cross-auth` **Authentication:** shared middleware in `packages/config`. Creator API checks creator keys. Usage API checks creator service keys and access secrets. Never accept a buyer access secret where a creator key is required.
-- `cross-secrets` **Secrets:** local environment variables; production platform secret environment. Parse and validate once at process start. No secret in logs, errors, fixtures or URLs.
+- `cross-auth` **Authentication and tenant isolation:** shared middleware in `packages/config`. Creator dashboard uses OIDC authorization-code flow with state, nonce and PKCE, then a server-managed `Secure`, `HttpOnly`, `SameSite` session cookie. A verified user must map to an operator-provisioned creator tenant before creator routes grant access. Creator API derives `creator_id` from the validated creator server key for service calls and from the trusted OIDC session mapping for dashboard calls; callers cannot choose another tenant ID. Composite tenant-aware keys prevent cross-creator references. Usage API verifies the service key and entitlement belong to the same creator. Public purchase routes allow only published-item lookup, checkout start, one-order purchase-handle status/claim retrieval, and email-code recovery scoped to a short-lived recovery session. The session can access only eligible orders bound to its verified email. Purchase handles and recovery codes are never placed in URLs or logs. Never accept a buyer access secret where a creator key is required.
+- `cross-secrets` **Secrets:** local environment variables; production platform secret environment. Parse and validate once at process start. OIDC client credentials and session-signing keys use the platform secret store. No secret in logs, errors, fixtures, URLs, or script-readable browser storage. A browser purchase handle may be held only in the `HttpOnly` cookie specified by `docs/system-design.md`; page scripts cannot read it.
 - `cross-errors` **Errors:** stable `{code, message, request_id}` envelope in `packages/contracts`. No stack trace or raw provider payload reaches a client.
-- `cross-logging` **Logging:** structured JSON and request IDs from `packages/config`. Redact credentials and access secrets before serialization.
-- `cross-state` **State:** each application use case opens a database transaction. Ledger writes and audit append commit together. No cross-request in-memory state.
+- `cross-logging` **Logging:** structured JSON and request IDs from `packages/config`. Redact credentials, OIDC/session secrets, purchase handles, recovery codes, buyer emails, and access secrets before serialization.
+- `cross-provisioning` **Creator provisioning:** no public tenant-creation endpoint in V1. A platform operator provisions a tenant and links one registered user through a controlled, audited admin procedure. Use an explicit operator identity and require confirmation before provisioning or changing a mapping.
+- `cross-state` **State:** each local state transition uses a short database transaction. Never hold a transaction across provider or creator HTTP calls. Persist idempotency keys and pending state before outbound calls; record results afterward. PostgreSQL-backed reconciliation retries durable work after restart. Ledger writes and audit append commit together.
 - `cross-migrations` **Migrations:** SQL migrations live in `packages/db`. Apply additive changes first, deploy compatible code, then remove old columns in a later migration. No production schema edits through a dashboard.
 - `cross-ci` **Dependency boundaries:** CI checks import direction and cycles. Every new package follows the layer rule above.
 - `cross-toolchain` **Toolchain:** enter the Nix dev shell before install, test or build. Nix supplies Node 24 LTS, pnpm and native tools. pnpm installs app libraries with a frozen lockfile. Production receives compiled app output and production dependencies only.
 - `cross-platforms` **Nix systems:** development shell supports macOS Apple Silicon and Linux x86_64 (CI). Keep the flake package set small. Do not assume Linux builds execute locally on Darwin; use evaluation where cross-build is unavailable.
 - `cross-runtime-update` **Runtime updates:** use LTS only. Move the Node major only after its LTS start and green CI for database drivers and provider adapters.
-- `cross-scale` **Capacity:** do not claim the assumed 100 billable operations/second until the concurrent authorize/settle workload passes on the selected database and host. Scale API processes horizontally; keep one authoritative database writer.
+- `cross-cache` **Metadata cache:** PostgreSQL table with a five-minute expiry. It stores validated display fields only. No in-process cache, Redis, stale-if-error response, or cached availability. Refresh expired metadata on item view; failed refresh makes the item unavailable.
+- `cross-scale` **Capacity:** do not claim the assumed 100 billable operations/second until the concurrent authorize/settle workload passes on the selected database and host. Scale API processes horizontally; keep one authoritative database writer. Buyer-status polling is bounded to two minutes; manual checks remain available.
 
 ## 5 · Pointers
 

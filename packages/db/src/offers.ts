@@ -1,0 +1,476 @@
+import { createHash } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import type {
+  ItemRecord,
+  OfferAudit,
+  OfferStore,
+  PlanRecord,
+} from '@flea-market/application/offers';
+import type { ItemView } from '@flea-market/contracts';
+import { CommerceError } from '@flea-market/domain/errors';
+
+async function transaction<T>(
+  pool: Pool,
+  run: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await run(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Preserve the original transaction error.
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+async function appendAudit(
+  client: PoolClient,
+  creatorId: string,
+  audit: OfferAudit,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO audit_log
+      (creator_id, entitlement_id, actor_type, actor_id, entity_type, entity_id,
+       action, before_state, after_state, payload_hash, idempotency_key_hash, occurred_at)
+     VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [
+      creatorId,
+      audit.actorType,
+      audit.actorId,
+      audit.entityType,
+      audit.entityId,
+      audit.action,
+      audit.before,
+      audit.after,
+      sha256(JSON.stringify({ before: audit.before, after: audit.after })),
+      sha256(
+        `${audit.action}:${audit.entityId}:${audit.occurredAt.toISOString()}`,
+      ),
+      audit.occurredAt,
+    ],
+  );
+}
+
+function constraintError(error: unknown): CommerceError | null {
+  const code = (error as { code?: string }).code;
+  if (code === '23505') return new CommerceError('conflict', 'already exists');
+  if (code === '23503')
+    return new CommerceError('invalid_request', 'unknown creator reference');
+  return null;
+}
+
+type PlanRow = {
+  id: string;
+  name: string;
+  version: number;
+  price_minor: string;
+  currency: string;
+  quota: string;
+  quota_unit: string;
+  validity_seconds: string;
+  operation_costs: Record<string, number>;
+  created_at: Date;
+};
+
+function planRecord(row: PlanRow): PlanRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    version: row.version,
+    priceMinor: Number(row.price_minor),
+    currency: row.currency,
+    quota: Number(row.quota),
+    quotaUnit: row.quota_unit,
+    validitySeconds: Number(row.validity_seconds),
+    operations: row.operation_costs,
+    createdAt: row.created_at,
+  };
+}
+
+const planColumns = `id, name, version, price_minor, currency, quota,
+  quota_unit, validity_seconds, operation_costs, created_at`;
+
+type ItemRow = {
+  id: string;
+  slug: string;
+  plan_version_id: string;
+  provider: ItemView['provider'];
+  product_ref: string;
+  endpoint_url: string;
+  creator_connection_id: string | null;
+  provider_connection_id: string | null;
+  display_metadata: ItemView['display_metadata'];
+  published_at: Date | null;
+  created_at: Date;
+};
+
+function itemRecord(row: ItemRow): ItemRecord {
+  return {
+    id: row.id,
+    slug: row.slug,
+    planVersionId: row.plan_version_id,
+    provider: row.provider,
+    productRef: row.product_ref,
+    endpointUrl: row.endpoint_url,
+    creatorConnectionId: row.creator_connection_id,
+    providerConnectionId: row.provider_connection_id,
+    displayMetadata: row.display_metadata,
+    publishedAt: row.published_at,
+    createdAt: row.created_at,
+  };
+}
+
+const itemColumns = `id, slug, plan_version_id, provider, product_ref,
+  endpoint_url, creator_connection_id, provider_connection_id,
+  display_metadata, published_at, created_at`;
+
+async function requireConnectionEndpoint(
+  client: PoolClient,
+  creatorId: string,
+  connectionId: string,
+  endpointUrl: string,
+): Promise<void> {
+  const connection = await client.query<{ endpoint_url: string }>(
+    `SELECT endpoint_url FROM creator_connection
+     WHERE creator_id = $1 AND id = $2`,
+    [creatorId, connectionId],
+  );
+  const endpoint = connection.rows[0]?.endpoint_url;
+  if (endpoint === undefined)
+    throw new CommerceError('invalid_request', 'creator connection not found');
+  if (endpoint !== endpointUrl)
+    throw new CommerceError(
+      'invalid_request',
+      'item endpoint must match the creator connection endpoint',
+    );
+}
+
+export class PostgresOfferStore implements OfferStore {
+  constructor(private readonly pool: Pool) {}
+
+  async findActiveCreatorKey(keyHash: string): Promise<string | null> {
+    const result = await this.pool.query<{ creator_id: string }>(
+      `SELECT creator_id FROM creator_key WHERE key_hash = $1 AND revoked_at IS NULL`,
+      [keyHash],
+    );
+    return result.rows[0]?.creator_id ?? null;
+  }
+
+  async createPlan(input: Parameters<OfferStore['createPlan']>[0]) {
+    const { creatorId, name, plan, now, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        const existing = await client.query(
+          `SELECT 1 FROM plan_version WHERE creator_id = $1 AND name = $2`,
+          [creatorId, name],
+        );
+        if (existing.rowCount)
+          throw new CommerceError('conflict', 'plan exists');
+        const inserted = await client.query<PlanRow>(
+          `INSERT INTO plan_version
+            (creator_id, version, name, price_minor, currency, quota,
+             quota_unit, validity_seconds, operation_costs, created_at)
+           VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9)
+           RETURNING ${planColumns}`,
+          [
+            creatorId,
+            name,
+            plan.priceMinor,
+            plan.currency,
+            plan.quota,
+            plan.quotaUnit,
+            plan.validitySeconds,
+            plan.operations,
+            now,
+          ],
+        );
+        const record = planRecord(inserted.rows[0]!);
+        await appendAudit(client, creatorId, { ...audit, entityId: record.id });
+        return record;
+      });
+    } catch (error) {
+      throw constraintError(error) ?? error;
+    }
+  }
+
+  async addPlanVersion(input: Parameters<OfferStore['addPlanVersion']>[0]) {
+    const { creatorId, name, plan, now, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        const next = await client.query<{ version: number | null }>(
+          `SELECT MAX(version) AS version FROM plan_version
+           WHERE creator_id = $1 AND name = $2`,
+          [creatorId, name],
+        );
+        const latest = next.rows[0]?.version;
+        if (!latest) throw new CommerceError('not_found', 'plan not found');
+        const inserted = await client.query<PlanRow>(
+          `INSERT INTO plan_version
+            (creator_id, version, name, price_minor, currency, quota,
+             quota_unit, validity_seconds, operation_costs, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           RETURNING ${planColumns}`,
+          [
+            creatorId,
+            latest + 1,
+            name,
+            plan.priceMinor,
+            plan.currency,
+            plan.quota,
+            plan.quotaUnit,
+            plan.validitySeconds,
+            plan.operations,
+            now,
+          ],
+        );
+        const record = planRecord(inserted.rows[0]!);
+        await appendAudit(client, creatorId, { ...audit, entityId: record.id });
+        return record;
+      });
+    } catch (error) {
+      throw constraintError(error) ?? error;
+    }
+  }
+
+  async listPlans(creatorId: string): Promise<PlanRecord[]> {
+    const result = await this.pool.query<PlanRow>(
+      `SELECT ${planColumns} FROM plan_version
+       WHERE creator_id = $1 ORDER BY name, version DESC`,
+      [creatorId],
+    );
+    return result.rows.map(planRecord);
+  }
+
+  async createItem(input: Parameters<OfferStore['createItem']>[0]) {
+    const { creatorId, item, now, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        await requireConnectionEndpoint(
+          client,
+          creatorId,
+          item.creator_connection_id,
+          item.endpoint_url,
+        );
+        const inserted = await client.query<ItemRow>(
+          `INSERT INTO sellable_item
+            (creator_id, slug, plan_version_id, provider, product_ref,
+             endpoint_url, creator_connection_id, provider_connection_id,
+             display_metadata, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           RETURNING ${itemColumns}`,
+          [
+            creatorId,
+            item.slug,
+            item.plan_version_id,
+            item.provider,
+            item.product_ref,
+            item.endpoint_url,
+            item.creator_connection_id,
+            item.provider_connection_id,
+            item.display_metadata,
+            now,
+          ],
+        );
+        const record = itemRecord(inserted.rows[0]!);
+        await appendAudit(client, creatorId, { ...audit, entityId: record.id });
+        return record;
+      });
+    } catch (error) {
+      throw constraintError(error) ?? error;
+    }
+  }
+
+  async findItem(
+    creatorId: string,
+    itemId: string,
+  ): Promise<ItemRecord | null> {
+    const result = await this.pool.query<ItemRow>(
+      `SELECT ${itemColumns} FROM sellable_item WHERE creator_id = $1 AND id = $2`,
+      [creatorId, itemId],
+    );
+    const row = result.rows[0];
+    return row ? itemRecord(row) : null;
+  }
+
+  async updateItem(input: Parameters<OfferStore['updateItem']>[0]) {
+    const { creatorId, itemId, changes, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        const current = await client.query<ItemRow>(
+          `SELECT ${itemColumns} FROM sellable_item
+           WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+          [creatorId, itemId],
+        );
+        const row = current.rows[0];
+        if (!row) throw new CommerceError('not_found', 'item not found');
+        if (
+          changes.endpoint_url !== undefined ||
+          changes.creator_connection_id !== undefined
+        ) {
+          const connectionId =
+            changes.creator_connection_id ?? row.creator_connection_id;
+          if (!connectionId)
+            throw new CommerceError(
+              'invalid_request',
+              'creator connection not found',
+            );
+          await requireConnectionEndpoint(
+            client,
+            creatorId,
+            connectionId,
+            changes.endpoint_url ?? row.endpoint_url,
+          );
+        }
+        if (changes.provider && changes.provider !== row.provider) {
+          const ordered = await client.query(
+            `SELECT 1 FROM commerce_order
+             WHERE creator_id = $1 AND sellable_item_id = $2 LIMIT 1`,
+            [creatorId, itemId],
+          );
+          if (ordered.rowCount)
+            throw new CommerceError(
+              'conflict',
+              'provider is frozen after the first order',
+            );
+        }
+        const columns: [string, string][] = [
+          ['plan_version_id', 'plan_version_id'],
+          ['provider', 'provider'],
+          ['product_ref', 'product_ref'],
+          ['endpoint_url', 'endpoint_url'],
+          ['creator_connection_id', 'creator_connection_id'],
+          ['provider_connection_id', 'provider_connection_id'],
+          ['display_metadata', 'display_metadata'],
+        ];
+        const values: unknown[] = [creatorId, itemId];
+        const assignments: string[] = [];
+        for (const [requestKey, column] of columns) {
+          const value = changes[requestKey as keyof typeof changes];
+          if (value === undefined) continue;
+          values.push(value);
+          assignments.push(`${column} = $${values.length}`);
+        }
+        if (!assignments.length) return itemRecord(row);
+        const updated = await client.query<ItemRow>(
+          `UPDATE sellable_item SET ${assignments.join(', ')}
+           WHERE creator_id = $1 AND id = $2
+           RETURNING ${itemColumns}`,
+          values,
+        );
+        await appendAudit(client, creatorId, audit);
+        return itemRecord(updated.rows[0]!);
+      });
+    } catch (error) {
+      throw constraintError(error) ?? error;
+    }
+  }
+
+  async publishItem(input: Parameters<OfferStore['publishItem']>[0]) {
+    const { creatorId, itemId, displayMetadata, now, audit } = input;
+    return transaction(this.pool, async (client) => {
+      const updated = await client.query<ItemRow>(
+        `UPDATE sellable_item
+         SET display_metadata = $3, published_at = $4
+         WHERE creator_id = $1 AND id = $2
+         RETURNING ${itemColumns}`,
+        [creatorId, itemId, displayMetadata, now],
+      );
+      const row = updated.rows[0];
+      if (!row) throw new CommerceError('not_found', 'item not found');
+      await appendAudit(client, creatorId, audit);
+      return itemRecord(row);
+    });
+  }
+
+  async listItems(creatorId: string): Promise<ItemRecord[]> {
+    const result = await this.pool.query<ItemRow>(
+      `SELECT ${itemColumns} FROM sellable_item
+       WHERE creator_id = $1 ORDER BY created_at, id`,
+      [creatorId],
+    );
+    return result.rows.map(itemRecord);
+  }
+
+  async provisionCreator(input: Parameters<OfferStore['provisionCreator']>[0]) {
+    const { issuer, subject, keyHash, actorId, now } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        const user = await client.query<{ id: string }>(
+          `INSERT INTO platform_user (issuer, subject, created_at)
+           VALUES ($1, $2, $3) RETURNING id`,
+          [issuer, subject, now],
+        );
+        const userId = user.rows[0]!.id;
+        const creator = await client.query<{ id: string }>(
+          `INSERT INTO creator DEFAULT VALUES RETURNING id`,
+        );
+        const creatorId = creator.rows[0]!.id;
+        await client.query(
+          `INSERT INTO creator_user (creator_id, user_id, created_at)
+           VALUES ($1, $2, $3)`,
+          [creatorId, userId, now],
+        );
+        const key = await client.query<{ id: string }>(
+          `INSERT INTO creator_key (creator_id, key_hash, created_at)
+           VALUES ($1, $2, $3) RETURNING id`,
+          [creatorId, keyHash, now],
+        );
+        await client.query(
+          `INSERT INTO operator_provisioning_audit (creator_id, user_id, actor_id, occurred_at)
+           VALUES ($1, $2, $3, $4)`,
+          [creatorId, userId, actorId, now],
+        );
+        return { creatorId, userId, keyId: key.rows[0]!.id };
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505')
+        throw new CommerceError('conflict', 'creator is already provisioned');
+      throw error;
+    }
+  }
+
+  async issueCreatorKey(input: Parameters<OfferStore['issueCreatorKey']>[0]) {
+    const { creatorId, keyHash, now, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        const key = await client.query<{ id: string }>(
+          `INSERT INTO creator_key (creator_id, key_hash, created_at)
+           VALUES ($1, $2, $3) RETURNING id`,
+          [creatorId, keyHash, now],
+        );
+        await appendAudit(client, creatorId, audit);
+        return { keyId: key.rows[0]!.id };
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23503')
+        throw new CommerceError('not_found', 'creator not found');
+      throw constraintError(error) ?? error;
+    }
+  }
+
+  async revokeCreatorKey(input: Parameters<OfferStore['revokeCreatorKey']>[0]) {
+    const { creatorId, keyId, now, audit } = input;
+    return transaction(this.pool, async (client) => {
+      const revoked = await client.query(
+        `UPDATE creator_key SET revoked_at = $3
+         WHERE creator_id = $1 AND id = $2 AND revoked_at IS NULL`,
+        [creatorId, keyId, now],
+      );
+      if (!revoked.rowCount) return false;
+      await appendAudit(client, creatorId, audit);
+      return true;
+    });
+  }
+}

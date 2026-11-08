@@ -1,0 +1,1057 @@
+import { timingSafeEqual } from 'node:crypto';
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import type {
+  CommerceAlert,
+  CommerceEncryption,
+  CommerceStore,
+  EmailSender,
+  PurchaseHandleSigner,
+} from '@flea-market/application/commerce';
+import { createCommerceUseCases } from '@flea-market/application/commerce';
+import type { Ledger } from '@flea-market/application';
+import { createBalanceUseCase } from '@flea-market/application';
+import type {
+  FeeModelStore,
+  FeeQuoteInput,
+} from '@flea-market/application/fees';
+import { createFeeQuoteUseCases } from '@flea-market/application/fees';
+import type { OfferStore } from '@flea-market/application/offers';
+import { createOfferUseCases } from '@flea-market/application/offers';
+import type { CreatorReadStore } from '@flea-market/application/reads';
+import { createReadUseCases } from '@flea-market/application/reads';
+import {
+  createHttpMetrics,
+  createMetricsRegistry,
+  type Gauge,
+} from '@flea-market/observability';
+import type {
+  IdentityProvider,
+  PayloadSigner,
+} from '@flea-market/application/session';
+import {
+  createSessionUseCases,
+  pendingLoginTtlMs,
+  sessionTtlMs,
+} from '@flea-market/application/session';
+import {
+  checkoutRequest,
+  claimRedemption,
+  createItemRequest,
+  createPlanRequest,
+  createPlanVersionRequest,
+  listQuery,
+  providerFeeQuery,
+  provisionCreatorRequest,
+  recoveryHandleRequest,
+  recoveryRequest,
+  recoveryVerify,
+  supportHandleRequest,
+  updateItemRequest,
+} from '@flea-market/contracts';
+import type {
+  CreatorService,
+  PaymentProviderReader,
+} from '@flea-market/providers';
+import { PaymentProviderError } from '@flea-market/providers';
+import { CommerceError, LedgerError } from '@flea-market/domain/errors';
+import { clearCookie, readCookie, serializeCookie } from './cookies.js';
+
+export type DashboardAuth = {
+  identity: IdentityProvider;
+  signer: PayloadSigner;
+  redirectUri: string;
+  dashboardUrl: string;
+};
+
+export type CreatorApiDependencies = {
+  store: CommerceStore;
+  offers: OfferStore;
+  reads: CreatorReadStore;
+  ledger: Ledger;
+  fees: FeeModelStore;
+  creator: CreatorService;
+  providers: PaymentProviderReader;
+  handles: PurchaseHandleSigner;
+  encryption: CommerceEncryption;
+  hashKey: (rawKey: string) => string;
+  email?: EmailSender | undefined;
+  alert?: ((event: CommerceAlert) => Promise<void>) | undefined;
+  operatorToken?: string | undefined;
+  operatorId?: string | undefined;
+  auth?: DashboardAuth | undefined;
+  dashboardOrigin?: string | undefined;
+  trustProxy?: boolean | string | string[] | undefined;
+  readiness?: (() => Promise<void>) | undefined;
+  gauges?: (() => Promise<readonly Gauge[]>) | undefined;
+};
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function createServer({
+  store,
+  offers,
+  reads,
+  ledger,
+  fees,
+  creator,
+  providers,
+  handles,
+  encryption,
+  hashKey,
+  email,
+  alert,
+  operatorToken,
+  operatorId = 'operator',
+  auth,
+  dashboardOrigin,
+  trustProxy = false,
+  readiness,
+  gauges,
+}: CreatorApiDependencies) {
+  const app = Fastify({ logger: true, trustProxy });
+  const metrics = createMetricsRegistry();
+  const httpMetrics = createHttpMetrics(metrics);
+
+  app.addHook('onRequest', async (request) => httpMetrics.onRequest(request));
+  app.addHook('onResponse', async (request, reply) =>
+    httpMetrics.onResponse(request, reply),
+  );
+
+  app.get('/healthz', async () => ({ status: 'ok' }));
+
+  app.get('/readyz', async (request, reply) => {
+    try {
+      await readiness?.();
+      return { status: 'ok' };
+    } catch (error) {
+      request.log.error(error, 'readiness check failed');
+      return reply.code(503).send({ status: 'unavailable' });
+    }
+  });
+
+  app.get('/metrics', async (request, reply) => {
+    let businessGauges: readonly Gauge[] = [];
+    if (gauges) {
+      try {
+        businessGauges = await gauges();
+      } catch (error) {
+        request.log.error(error, 'gauge collection failed');
+      }
+    }
+    return reply
+      .type('text/plain; version=0.0.4; charset=utf-8')
+      .send(metrics.render(businessGauges));
+  });
+  if (dashboardOrigin) {
+    app.register(cors, {
+      origin: dashboardOrigin,
+      credentials: true,
+      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['authorization', 'content-type'],
+    });
+  }
+  app.addHook('onRequest', async (request, reply) => {
+    if (!unsafeMethods.has(request.method)) return;
+    if (request.headers.authorization || !request.headers.cookie) return;
+    if (request.headers['sec-fetch-site'] === 'same-origin') return;
+    const origin = request.headers.origin;
+    if (origin && isSameOrigin(origin, request.host, dashboardOrigin)) return;
+    return reply
+      .code(403)
+      .send({ code: 'forbidden', message: 'cross-origin request rejected' });
+  });
+  if (!alert)
+    app.log.warn(
+      'ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered',
+    );
+  if (!email) app.log.warn('SMTP_URL is not set; email delivery is disabled');
+  if (!operatorToken)
+    app.log.warn('OPERATOR_TOKEN is not set; operator routes are disabled');
+  if (!auth)
+    app.log.warn('OIDC is not configured; dashboard sign-in is disabled');
+  const commerce = createCommerceUseCases({
+    store,
+    creator,
+    providers,
+    handles,
+    encryption,
+    email: email ?? {
+      send: async () => {
+        throw new Error('email delivery is not configured');
+      },
+    },
+    alert,
+  });
+  const offersUseCases = createOfferUseCases({
+    store: offers,
+    creator,
+    hashKey,
+  });
+  const readUseCases = createReadUseCases(reads);
+  const balanceUseCase = createBalanceUseCase(ledger);
+  const feeQuotes = createFeeQuoteUseCases(fees);
+  const sessions = auth
+    ? createSessionUseCases({
+        identity: auth.identity,
+        store: reads,
+        signer: auth.signer,
+      })
+    : null;
+
+  if (auth && sessions) {
+    app.get('/auth/login', async (_request, reply) => {
+      try {
+        const { authorizationUrl, pendingToken } = await sessions.beginLogin(
+          auth.redirectUri,
+        );
+        return reply
+          .header(
+            'set-cookie',
+            serializeCookie('fm_oidc', pendingToken, {
+              path: '/auth',
+              maxAgeSeconds: pendingLoginTtlMs / 1000,
+            }),
+          )
+          .redirect(authorizationUrl, 302);
+      } catch (error) {
+        app.log.error(error, 'OIDC sign-in could not start');
+        return reply
+          .code(503)
+          .send({ code: 'unavailable', message: 'Sign-in unavailable' });
+      }
+    });
+
+    app.get<{ Querystring: { code?: string; state?: string } }>(
+      '/auth/callback',
+      { logLevel: 'warn' },
+      async (request, reply) => {
+        const cookies = [clearCookie('fm_oidc', '/auth')];
+        const { code, state } = request.query;
+        if (!code || !state) {
+          reply.header('set-cookie', cookies);
+          return reply.redirect(
+            dashboardErrorUrl(auth.dashboardUrl, 'invalid_request'),
+            302,
+          );
+        }
+        const result = await sessions.completeLogin({
+          code,
+          state,
+          pendingToken: readCookie(request.headers.cookie, 'fm_oidc'),
+          redirectUri: auth.redirectUri,
+        });
+        if (!result) {
+          reply.header('set-cookie', cookies);
+          return reply.redirect(
+            dashboardErrorUrl(auth.dashboardUrl, 'signin_failed'),
+            302,
+          );
+        }
+        if (result.status === 'unprovisioned') {
+          reply.header('set-cookie', cookies);
+          return reply.redirect(
+            dashboardErrorUrl(auth.dashboardUrl, 'unprovisioned'),
+            302,
+          );
+        }
+        cookies.push(
+          serializeCookie('fm_session', result.token, {
+            path: '/',
+            maxAgeSeconds: sessionTtlMs / 1000,
+          }),
+        );
+        return reply
+          .header('set-cookie', cookies)
+          .redirect(auth.dashboardUrl, 302);
+      },
+    );
+
+    app.get('/auth/me', async (request, reply) => {
+      const creatorId = await sessions.sessionCreator(
+        readCookie(request.headers.cookie, 'fm_session'),
+      );
+      if (!creatorId)
+        return reply
+          .code(401)
+          .send({ code: 'unauthorized', message: 'Not signed in' });
+      return { creator_id: creatorId };
+    });
+
+    app.post('/auth/logout', async (_request, reply) => {
+      return reply
+        .header('set-cookie', clearCookie('fm_session', '/'))
+        .code(204)
+        .send();
+    });
+  }
+
+  const sweep = async () => {
+    try {
+      await commerce.retryConfirmations();
+      if (alert) await commerce.deliverAlerts();
+      await commerce.purgeRecoveryData();
+    } catch (error) {
+      app.log.error(error, 'commerce retry sweep failed');
+    }
+  };
+  const confirmationTimer = setInterval(() => void sweep(), 30_000);
+  confirmationTimer.unref();
+  app.addHook('onClose', async () => clearInterval(confirmationTimer));
+
+  async function creatorIdFrom(
+    authorization: string | undefined,
+    cookieHeader: string | undefined,
+  ) {
+    const key = bearer(authorization);
+    if (key) return offersUseCases.authenticate(hashKey(key));
+    if (!sessions) return null;
+    return sessions.sessionCreator(readCookie(cookieHeader, 'fm_session'));
+  }
+
+  app.post('/v1/plans', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = createPlanRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return reply
+        .code(201)
+        .send(await offersUseCases.createPlan(creatorId, parsed.data));
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.get('/v1/plans', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    try {
+      return await offersUseCases.listPlans(creatorId);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post<{ Params: { name: string } }>(
+    '/v1/plans/:name/versions',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      const parsed = createPlanVersionRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      if (request.params.name.length > 200) return invalid(reply);
+      try {
+        return reply
+          .code(201)
+          .send(
+            await offersUseCases.addPlanVersion(
+              creatorId,
+              request.params.name,
+              parsed.data,
+            ),
+          );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post('/v1/items', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = createItemRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return reply
+        .code(201)
+        .send(await offersUseCases.createItem(creatorId, parsed.data));
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.get('/v1/items', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    try {
+      return await offersUseCases.listItems(creatorId);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.patch<{ Params: { id: string } }>(
+    '/v1/items/:id',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
+      const parsed = updateItemRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      try {
+        return await offersUseCases.updateItem(
+          creatorId,
+          request.params.id,
+          parsed.data,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/items/:id/publish',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
+      try {
+        return await offersUseCases.publishItem(creatorId, request.params.id);
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Querystring: { limit?: string } }>(
+    '/v1/orders',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      const parsed = listQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      try {
+        return await readUseCases.listOrders(creatorId, parsed.data.limit);
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/orders/:id',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'order');
+      try {
+        const order = await readUseCases.getOrder(creatorId, request.params.id);
+        if (!order) return notFound(reply, 'order');
+        return order;
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Querystring: { limit?: string } }>(
+    '/v1/entitlements',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      const parsed = listQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      try {
+        return await readUseCases.listEntitlements(
+          creatorId,
+          parsed.data.limit,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/entitlements/:id/balance',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'entitlement');
+      try {
+        return await balanceUseCase.balance({ creatorId }, request.params.id);
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get('/v1/connections', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    try {
+      return await readUseCases.listConnections(creatorId);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.get<{ Querystring: { limit?: string } }>(
+    '/v1/audit',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      const parsed = listQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      try {
+        return await readUseCases.listAudit(creatorId, parsed.data.limit);
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get<{
+    Querystring: {
+      price_minor?: string;
+      currency?: string;
+      country?: string;
+      buyer_region?: string;
+    };
+  }>('/v1/provider-fees', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = providerFeeQuery.safeParse(request.query);
+    if (!parsed.success) return invalid(reply);
+    try {
+      const connections = await reads.listConnections(creatorId);
+      const quote: FeeQuoteInput = {
+        priceMinor: parsed.data.price_minor,
+        currency: parsed.data.currency,
+        connectedProviders: connections.providerConnections.map(
+          (connection) => connection.provider,
+        ),
+        creatorCountry: parsed.data.country,
+        buyerRegion: parsed.data.buyer_region,
+      };
+      return await feeQuotes.quote(quote);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  if (operatorToken) {
+    app.register(
+      async (operator) => {
+        operator.addHook('onRequest', async (request, reply) => {
+          if (!operatorAuthorized(request.headers.authorization, operatorToken))
+            return unauthorized(reply, 'operator token');
+        });
+
+        operator.post('/creators', async (request, reply) => {
+          const parsed = provisionCreatorRequest.safeParse(request.body);
+          if (!parsed.success) return invalid(reply);
+          try {
+            const created = await offersUseCases.provisionCreator(
+              parsed.data.issuer,
+              parsed.data.subject,
+              operatorId,
+            );
+            return reply.code(201).send({
+              creator_id: created.creatorId,
+              user_id: created.userId,
+              api_key: created.apiKey,
+            });
+          } catch (error) {
+            return sendError(reply, error);
+          }
+        });
+
+        operator.post<{ Params: { creatorId: string } }>(
+          '/creators/:creatorId/keys',
+          async (request, reply) => {
+            if (!uuidPattern.test(request.params.creatorId))
+              return notFound(reply, 'creator');
+            try {
+              const issued = await offersUseCases.issueCreatorKey(
+                request.params.creatorId,
+                operatorId,
+              );
+              return reply.code(201).send({
+                key_id: issued.keyId,
+                api_key: issued.apiKey,
+              });
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
+
+        operator.delete<{ Params: { creatorId: string; keyId: string } }>(
+          '/creators/:creatorId/keys/:keyId',
+          async (request, reply) => {
+            if (
+              !uuidPattern.test(request.params.creatorId) ||
+              !uuidPattern.test(request.params.keyId)
+            )
+              return notFound(reply, 'creator key');
+            try {
+              const revoked = await offersUseCases.revokeCreatorKey(
+                request.params.creatorId,
+                request.params.keyId,
+                operatorId,
+              );
+              if (!revoked) return notFound(reply, 'creator key');
+              return reply.code(204).send();
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
+
+        operator.post<{ Params: { orderId: string } }>(
+          '/orders/:orderId/support-handle',
+          async (request, reply) => {
+            if (!uuidPattern.test(request.params.orderId))
+              return notFound(reply, 'order');
+            const parsed = supportHandleRequest.safeParse(request.body);
+            if (!parsed.success) return invalid(reply);
+            try {
+              const issued = await commerce.issueSupportHandle({
+                orderId: request.params.orderId,
+                actorId: operatorId,
+                reason: parsed.data.reason,
+              });
+              return reply
+                .code(201)
+                .send({ purchase_handle: issued.purchase_handle });
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
+      },
+      { prefix: '/v1/operator' },
+    );
+  }
+
+  app.post('/v1/public/checkouts', async (request, reply) => {
+    const parsed = checkoutRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      const checkout = await commerce.checkout(parsed.data);
+      return reply
+        .header(
+          'set-cookie',
+          serializeCookie(
+            'fm_purchase',
+            checkout.purchase_handle,
+            purchaseCookieAttributes(request, dashboardOrigin),
+          ),
+        )
+        .send({
+          order_id: checkout.order_id,
+          checkout_url: checkout.checkout_url,
+        });
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.get<{ Params: { slug: string } }>(
+    '/v1/public/items/:slug',
+    async (request, reply) => {
+      try {
+        const item = await commerce.getPublicItem(request.params.slug);
+        if (!item) return notFound(reply, 'item');
+        return item;
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post('/v1/public/claims/redeem', async (request, reply) => {
+    const parsed = claimRedemption.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return await commerce.redeemClaim(parsed.data, request.ip);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post('/v1/public/purchase-recovery', async (request, reply) => {
+    const parsed = recoveryRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      await commerce.requestRecovery(parsed.data, request.ip);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+    return reply.code(202).send({ received: true });
+  });
+
+  app.post('/v1/public/purchase-recovery/verify', async (request, reply) => {
+    const parsed = recoveryVerify.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return await commerce.verifyRecovery(parsed.data, request.ip);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.get('/v1/public/purchase-recovery/orders', async (request, reply) => {
+    const session = bearer(request.headers.authorization);
+    if (!session) return notFound(reply, 'recovery session');
+    try {
+      return await commerce.recoveryOrders(session);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post('/v1/public/purchase-recovery/handle', async (request, reply) => {
+    const parsed = recoveryHandleRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    const session = bearer(request.headers.authorization);
+    if (!session) return notFound(reply, 'recovery session');
+    try {
+      const issued = await commerce.recoveryHandle(
+        session,
+        parsed.data.order_id,
+      );
+      return reply
+        .header(
+          'set-cookie',
+          serializeCookie(
+            'fm_purchase',
+            issued.purchase_handle,
+            purchaseCookieAttributes(request, dashboardOrigin),
+          ),
+        )
+        .send({ received: true });
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.register(
+    async (webhooks) => {
+      webhooks.addContentTypeParser(
+        'application/json',
+        { parseAs: 'buffer' },
+        (_request, body, done) => done(null, body),
+      );
+      webhooks.post<{ Params: { provider: string; connectionId: string } }>(
+        '/:provider/:connectionId',
+        async (request, reply) => {
+          try {
+            const body = request.body;
+            if (!Buffer.isBuffer(body))
+              return reply.code(400).send({
+                code: 'invalid_request',
+                message: 'Invalid webhook body',
+              });
+            const result = await commerce.paymentNotification(
+              request.params.provider,
+              {
+                connectionId: request.params.connectionId,
+                rawBody: body,
+                signature: headerValue(request.headers, 'stripe-signature'),
+                headers: {
+                  'paddle-signature': headerValue(
+                    request.headers,
+                    'paddle-signature',
+                  ),
+                  'paypal-transmission-id': headerValue(
+                    request.headers,
+                    'paypal-transmission-id',
+                  ),
+                  'paypal-transmission-time': headerValue(
+                    request.headers,
+                    'paypal-transmission-time',
+                  ),
+                  'paypal-transmission-sig': headerValue(
+                    request.headers,
+                    'paypal-transmission-sig',
+                  ),
+                  'paypal-cert-url': headerValue(
+                    request.headers,
+                    'paypal-cert-url',
+                  ),
+                  'paypal-auth-algo': headerValue(
+                    request.headers,
+                    'paypal-auth-algo',
+                  ),
+                },
+              },
+            );
+            return reply.code(200).send(result);
+          } catch (error) {
+            return sendError(reply, error);
+          }
+        },
+      );
+    },
+    { prefix: '/v1/public/provider-callbacks' },
+  );
+
+  app.get('/v1/public/purchase', async (request, reply) => {
+    const cookieHandle = readCookie(request.headers.cookie, 'fm_purchase');
+    const authorization = request.headers.authorization;
+    const headerHandle = bearer(authorization);
+    if (authorization && !headerHandle) return notFound(reply, 'purchase');
+    if (cookieHandle && headerHandle && cookieHandle !== headerHandle)
+      return notFound(reply, 'purchase');
+    const handle = cookieHandle ?? headerHandle;
+    if (!handle) {
+      if (hasCookie(request.headers.cookie, 'fm_purchase'))
+        reply.header(
+          'set-cookie',
+          clearCookie(
+            'fm_purchase',
+            '/v1/public/purchase',
+            purchaseCookieAttributes(request, dashboardOrigin),
+          ),
+        );
+      return notFound(reply, 'purchase');
+    }
+    try {
+      const status = await commerce.purchaseStatus(handle);
+      if (!status) {
+        if (hasCookie(request.headers.cookie, 'fm_purchase'))
+          reply.header(
+            'set-cookie',
+            clearCookie(
+              'fm_purchase',
+              '/v1/public/purchase',
+              purchaseCookieAttributes(request, dashboardOrigin),
+            ),
+          );
+        return notFound(reply, 'purchase');
+      }
+      return status;
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (reply.statusCode < 400 || typeof payload !== 'string') return payload;
+    try {
+      const body = JSON.parse(payload) as unknown;
+      if (!body || typeof body !== 'object' || Array.isArray(body))
+        return payload;
+      return JSON.stringify({ ...body, request_id: request.id });
+    } catch {
+      return payload;
+    }
+  });
+
+  app.setErrorHandler((error, request, reply) => {
+    request.log.error(error, 'request failed');
+    const status =
+      typeof error === 'object' &&
+      error !== null &&
+      'statusCode' in error &&
+      typeof error.statusCode === 'number' &&
+      error.statusCode >= 400 &&
+      error.statusCode < 500
+        ? error.statusCode
+        : 503;
+    return reply
+      .code(status)
+      .send(
+        status === 503
+          ? { code: 'unavailable', message: 'Service unavailable' }
+          : { code: 'invalid_request', message: 'Invalid request' },
+      );
+  });
+
+  app.setNotFoundHandler((request, reply) =>
+    reply.code(404).send({ code: 'not_found', message: 'Not found' }),
+  );
+
+  return app;
+}
+
+function bearer(authorization: string | undefined): string | null {
+  const match = /^Bearer\s+(.+)$/i.exec(authorization ?? '');
+  return match?.[1] ?? null;
+}
+
+function purchaseCookieAttributes(
+  request: {
+    protocol: string;
+    headers: Record<string, string | string[] | undefined>;
+  },
+  dashboardOrigin: string | undefined,
+) {
+  const crossSiteDashboard =
+    dashboardOrigin === headerValue(request.headers, 'origin') &&
+    headerValue(request.headers, 'sec-fetch-site') === 'cross-site';
+  return {
+    path: '/v1/public/purchase',
+    maxAgeSeconds: 30 * 24 * 60 * 60,
+    sameSite: crossSiteDashboard ? ('None' as const) : ('Lax' as const),
+    secure: request.protocol === 'https' || crossSiteDashboard,
+  };
+}
+
+function hasCookie(header: string | undefined, name: string): boolean {
+  return (
+    header?.split(';').some((part) => part.trim().startsWith(`${name}=`)) ??
+    false
+  );
+}
+
+function headerValue(
+  headers: Record<string, string | string[] | undefined>,
+  name: string,
+): string {
+  const value = headers[name];
+  return typeof value === 'string' ? value : '';
+}
+
+function dashboardErrorUrl(base: string, code: string): string {
+  const url = new URL(base);
+  url.searchParams.set('error', code);
+  return url.toString();
+}
+
+function operatorAuthorized(
+  authorization: string | undefined,
+  operatorToken: string,
+): boolean {
+  const given = bearer(authorization);
+  if (!given) return false;
+  const left = Buffer.from(given);
+  const right = Buffer.from(operatorToken);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function isSameOrigin(
+  origin: string,
+  host: string,
+  dashboardOrigin: string | undefined,
+): boolean {
+  if (dashboardOrigin && origin === dashboardOrigin) return true;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+function invalid(reply: {
+  code: (status: number) => { send: (body: object) => unknown };
+}) {
+  return reply
+    .code(400)
+    .send({ code: 'invalid_request', message: 'Invalid request' });
+}
+
+function unauthorized(
+  reply: { code: (status: number) => { send: (body: object) => unknown } },
+  scope: string,
+) {
+  return reply
+    .code(401)
+    .send({ code: 'unauthorized', message: `Invalid ${scope}` });
+}
+
+function notFound(
+  reply: { code: (status: number) => { send: (body: object) => unknown } },
+  entity: string,
+) {
+  return reply
+    .code(404)
+    .send({ code: 'not_found', message: `${entity} not found` });
+}
+
+function sendError(
+  reply: { code: (status: number) => { send: (body: object) => unknown } },
+  error: unknown,
+) {
+  if (error instanceof PaymentProviderError) {
+    const status = {
+      connection_not_found: 404,
+      provider_not_configured: 503,
+      checkout_unavailable: 503,
+      invalid_signature: 400,
+      invalid_payload: 400,
+      account_mismatch: 400,
+    }[error.code];
+    return reply
+      .code(status)
+      .send({ code: error.code, message: error.message });
+  }
+  if (error instanceof LedgerError) {
+    const status = {
+      not_found: 404,
+      invalid_request: 400,
+      conflict: 409,
+      forbidden: 403,
+    }[error.code];
+    return reply
+      .code(status)
+      .send({ code: error.code, message: error.message });
+  }
+  if (error instanceof CommerceError) {
+    const status = {
+      not_found: 404,
+      invalid_request: 400,
+      conflict: 409,
+      forbidden: 400,
+      unavailable: 503,
+      rate_limited: 429,
+      locked: 429,
+    }[error.code];
+    return reply
+      .code(status)
+      .send({ code: error.code, message: error.message });
+  }
+  return reply
+    .code(503)
+    .send({ code: 'unavailable', message: 'Service unavailable' });
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@flea-market/creator-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "test": "vitest run --passWithNoTests",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "provision-connection": "tsx src/provision-connection.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.0",
+    "@flea-market/application": "workspace:*",
+    "@flea-market/contracts": "workspace:*",
+    "@flea-market/db": "workspace:*",
+    "@flea-market/domain": "workspace:*",
+    "@flea-market/observability": "workspace:*",
+    "@flea-market/providers": "workspace:*",
+    "fastify": "^5.6.2"
+  }
+}

@@ -1,0 +1,151 @@
+import type {
+  CreatorMetadata,
+  ProviderName,
+} from '@flea-market/contracts/commerce';
+
+export type CreateCheckoutInput = {
+  orderId: string;
+  amountMinor: number;
+  currency: string;
+  idempotencyKey: string;
+};
+
+export type ProviderCheckout = {
+  sessionId: string;
+  checkoutUrl: string;
+  expiresAt: Date;
+};
+
+export type VerifyPaymentInput = {
+  connectionId: string;
+  rawBody: Buffer;
+  signature: string;
+  headers?: Record<string, string | undefined> | undefined;
+};
+
+export type VerifiedPayment = {
+  provider: ProviderName;
+  connectionId: string;
+  eventId: string;
+  orderId: string;
+  providerSessionId: string;
+  amountMinor: number;
+  currency: string;
+  payloadHash: string;
+  verified: true;
+};
+
+export type StripeConnectionCredentials = {
+  providerAccountId: string;
+  apiKey: string;
+  webhookSecret: string;
+};
+
+export type StripeConnectionReader = {
+  forStripeConnection(
+    connectionId: string,
+  ): Promise<StripeConnectionCredentials | null>;
+};
+
+export type PaddleConnectionCredentials = {
+  providerAccountId: string;
+  apiKey: string;
+  webhookSecret: string;
+};
+
+export type PaddleConnectionReader = {
+  forPaddleConnection(
+    connectionId: string,
+  ): Promise<PaddleConnectionCredentials | null>;
+};
+
+export type PaypalConnectionCredentials = {
+  providerAccountId: string;
+  clientId: string;
+  clientSecret: string;
+  webhookId: string;
+};
+
+export type PaypalConnectionReader = {
+  forPaypalConnection(
+    connectionId: string,
+  ): Promise<PaypalConnectionCredentials | null>;
+};
+
+export type PaymentProviderErrorCode =
+  | 'connection_not_found'
+  | 'provider_not_configured'
+  | 'checkout_unavailable'
+  | 'invalid_signature'
+  | 'invalid_payload'
+  | 'account_mismatch';
+
+export class PaymentProviderError extends Error {
+  constructor(
+    readonly code: PaymentProviderErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'PaymentProviderError';
+  }
+}
+
+export type PaymentProvider = {
+  name: ProviderName;
+  createCheckout(
+    input: CreateCheckoutInput & { connectionId: string },
+  ): Promise<ProviderCheckout>;
+  verifyPayment(input: VerifyPaymentInput): Promise<VerifiedPayment | null>;
+};
+
+export function createPaymentProviderReader(
+  providers: readonly PaymentProvider[],
+): PaymentProviderReader {
+  const byName = new Map<ProviderName, PaymentProvider>(
+    providers.map((provider) => [provider.name, provider]),
+  );
+  return {
+    forProvider(name) {
+      const provider = byName.get(name);
+      if (!provider)
+        throw new PaymentProviderError(
+          'provider_not_configured',
+          `no payment provider configured for ${name}`,
+        );
+      return provider;
+    },
+  };
+}
+
+export type PaymentProviderReader = {
+  forProvider(name: ProviderName): PaymentProvider;
+};
+
+export type ReserveInput = {
+  connectionId: string;
+  productRef: string;
+  attemptKey: string;
+};
+
+export type ConfirmInput = {
+  connectionId: string;
+  reservationId: string;
+  confirmationKey: string;
+};
+
+export type ReservationService = {
+  reserve(
+    input: ReserveInput,
+  ): Promise<
+    | { status: 'reserved'; reservationId: string; expiresAt: Date }
+    | { status: 'unavailable' }
+  >;
+  confirm(input: ConfirmInput): Promise<'consumed' | 'expired' | 'unknown'>;
+};
+
+export type CreatorService = ReservationService & {
+  fetchMetadata(input: {
+    connectionId: string;
+    productRef: string;
+  }): Promise<CreatorMetadata>;
+};
