@@ -218,6 +218,10 @@ node scripts/creator-contract.mjs
 The check reserves one unit per available reservation, confirms one of them,
 and repeats the confirmation. Use a product whose reservations expire. It exits
 non-zero on any contract breach, including over-allocation under concurrency.
+The check itself is covered by
+`packages/providers/src/creator-contract-check.test.ts`, which runs in
+`pnpm check`: a reference endpoint that reserves atomically must pass, and one
+that over-allocates under concurrency must fail.
 
 ## Support recovery
 
