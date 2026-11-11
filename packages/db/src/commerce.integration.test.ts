@@ -527,11 +527,22 @@ suite('Postgres commerce store', () => {
     ]);
     expect(first.attemptKey).toBe(second.attemptKey);
     expect(first.confirmationKey).toBe(second.confirmationKey);
-    expect(first).toMatchObject({
-      attemptKey: 'replacement-attempt-key',
-      confirmationKey: 'replacement-confirmation-key',
-      state: 'pending',
-    });
+    expect(first).toMatchObject({ state: 'pending' });
+    expect(second).toEqual(first);
+    const { attemptKey, confirmationKey } = first;
+    const persisted = await pool.query(
+      `SELECT attempt_key, confirmation_key, state
+       FROM reservation_attempt
+       WHERE creator_id = $1 AND order_id = $2 AND kind = 'replacement'`,
+      [creatorId, order.orderId],
+    );
+    expect(persisted.rows).toEqual([
+      {
+        attempt_key: attemptKey,
+        confirmation_key: confirmationKey,
+        state: 'pending',
+      },
+    ]);
     const due = await store.claimDueConfirmations(
       new Date(now.getTime() + 1),
       10,
@@ -541,8 +552,8 @@ suite('Postgres commerce store', () => {
       orderId: order.orderId,
       reservationId: 'reservation-original',
       replacement: {
-        attemptKey: 'replacement-attempt-key',
-        confirmationKey: 'replacement-confirmation-key',
+        attemptKey,
+        confirmationKey,
         state: 'pending',
       },
     });
@@ -550,8 +561,8 @@ suite('Postgres commerce store', () => {
       creatorId,
       orderId: order.orderId,
       now,
-      attemptKey: first.attemptKey,
-      confirmationKey: first.confirmationKey,
+      attemptKey,
+      confirmationKey,
       audit: audit(
         'replacement_reservation_unavailable',
         'reservation_attempt',
