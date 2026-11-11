@@ -203,21 +203,50 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 
 ## 11 · Verification plan
 
-- **AC-1, AC-2, AC-5, AC-7:** automated integration tests with duplicate and retry injection.
-- **AC-3, AC-4:** concurrency harness, 50 and 100 parallel requests against one code and one budget.
-- **AC-6, AC-9, AC-11:** unit tests for TTL expiry, cost override, audit assertions.
-- **AC-8:** integration tests for an expired entitlement, a revoked secret denying the next `authorize` with a valid creator key, a hold taken before revocation still settling and releasing, and the revocation audit row.
-- **AC-10, AC-12:** unit tests for boundary budgets and provider immutability.
-- **AC-13:** integration tests for metadata cache hit, five-minute expiry, refresh, timeout, and invalid metadata.
-- **AC-19:** integration tests for first OIDC sign-in, unprovisioned-user denial, tenant-scoped access, duplicate provisioning, and concurrent provisioning attempts.
-- **AC-20:** integration tests for successful email-code recovery, multiple eligible orders, unknown email, expired and reused code, attempt limit, rate limit, email/mapping deletion after 30 days, post-retention recovery denial, and support recovery only after payment verification for an unredeemed claim.
-- **AC-21:** integration test for prolonged confirmation timeout, one stored alert, operator notification, dashboard visibility, continued retry, and no claim before definitive confirmation.
-- **AC-22:** manual accessibility and flow check for collapsed email disclosure, exact recovery-only message, and checkout without email.
-- **AC-23:** integration test that a bound notification email is stored encrypted, is not sent by an order alert, and is deleted when cleared.
-- **AC-24:** integration test that the alert read returns only the signed-in creator's alerts and no other tenant's rows.
-- **AC-14, AC-15:** creator contract tests and integration tests for unavailable, timeout, invalid response, reservation expiry, abandonment, and concurrent reservation attempts. Verify the creator endpoint rejects concurrent reservations that would exceed available capacity.
-- **AC-16, AC-17:** integration tests for payment and reservation ordering, duplicate callbacks, re-reservation success and failure, and idempotent claim issuance.
-- **AC-18:** test that later Plan and metadata edits do not change an existing order snapshot.
+**Running the map:** `pnpm check` runs every unit, route and dashboard component test. The `*.integration.test.ts` files in `packages/db/src/` need `DATABASE_URL` and run with `pnpm --filter @flea-market/db test:integration`.
+
+### Acceptance-criteria test map
+
+Each row names the test that verifies the criterion. `file › test` pairs are ordered as listed.
+
+| Criterion | Verification |
+| --- | --- |
+| `ac-1` | `packages/db/src/commerce.integration.test.ts` › `records verified payment, consumed fulfillment, and one claim atomically` |
+| `ac-2` | `packages/db/src/commerce.integration.test.ts` › `refuses a second redemption and keeps one entitlement` |
+| `ac-3` | `packages/db/src/commerce.integration.test.ts` › `creates exactly one entitlement under concurrent redemption` (50 parallel redemptions of one code) |
+| `ac-4` | `packages/db/src/ledger.integration.test.ts` › `does not overspend under 100 concurrent two-unit authorizations` (100 parallel authorizations) |
+| `ac-5` | `packages/db/src/ledger.integration.test.ts` › `settles partial usage and replays the result` (asserts entries hold 10, settle 6, release 4) |
+| `ac-6` | `packages/db/src/ledger.integration.test.ts` › `releases a hold and returns the full amount once`; `packages/db/src/ledger.integration.test.ts` › `sweeps expired holds without a later entitlement request`; `packages/db/src/ledger.integration.test.ts` › `expires a hold on a late release attempt and keeps the expiry` |
+| `ac-7` | `packages/db/src/ledger.integration.test.ts` › `replays settle five times without deducting twice` |
+| `ac-8` | `packages/db/src/ledger.integration.test.ts` › `denies authorization for expired and revoked entitlements`; `packages/db/src/ledger.integration.test.ts` › `denies an authorize whose access secret does not match`; `packages/db/src/ledger.integration.test.ts` › `releases a hold authorized before revocation and returns its units`; `packages/db/src/ledger.integration.test.ts` › `revokes an entitlement, purges the secret and leaves open holds settlable`; `apps/usage-api/src/server.test.ts` › `rejects an authorize without the access secret` |
+| `ac-9` | `packages/application/src/index.test.ts` › `uses the configured operation cost and rejects unknown operations`; `packages/db/src/operations.integration.test.ts` › `returns the operation cost of the purchased plan version` |
+| `ac-10` | `packages/db/src/ledger.integration.test.ts` › `allows exactly the budget boundary and denies the next unit`; `packages/db/src/ledger.integration.test.ts` › `allows an exact one-unit request and denies a two-unit request` |
+| `ac-11` | `packages/application/src/commerce.test.ts` › `records actor, time, before and after for each state change`; `packages/db/src/ledger.integration.test.ts` › `records audit actor and state values and rejects mutation` |
+| `ac-12` | `packages/db/src/offers.integration.test.ts` › `freezes the provider after the first order` |
+| `ac-13` | `packages/application/src/commerce.test.ts` › `serves cached item metadata while it is fresh`; `packages/application/src/commerce.test.ts` › `refreshes expired item metadata and caches it`; `packages/application/src/commerce.test.ts` › `makes the item unpurchasable when metadata refresh fails`; `packages/db/src/commerce.integration.test.ts` › `serves cached metadata for the five-minute window` |
+| `ac-14` | `packages/application/src/commerce.test.ts` › `does not call the payment provider when reservation is unavailable`; `packages/application/src/commerce.test.ts` › `does not call the payment provider when reservation %s` (cases `times out` and `gets a malformed response`); `packages/providers/src/creator-http.test.ts` › `aborts a Creator request when the shared deadline expires` |
+| `ac-15` | `packages/providers/src/creator-contract-check.test.ts` › `passes an endpoint that rejects reservations beyond its capacity under concurrency`; `packages/providers/src/creator-contract-check.test.ts` › `fails an endpoint that grants capacity twice under concurrency`; `packages/db/src/commerce.integration.test.ts` › `serializes duplicate checkout creation and returns the saved idempotent record` |
+| `ac-16` | `packages/db/src/commerce.integration.test.ts` › `records verified payment, consumed fulfillment, and one claim atomically` (ten duplicate payment recordings and a duplicate confirmation) |
+| `ac-17` | `packages/db/src/commerce.integration.test.ts` › `persists one replacement attempt and resolves explicit unavailability`; `packages/db/src/commerce.integration.test.ts` › `refuses fulfillment after the order requires resolution`; `packages/application/src/commerce.test.ts` › `moves to resolution_required when the replacement is unavailable` |
+| `ac-18` | `packages/db/src/commerce.integration.test.ts` › `keeps the order snapshot after the source plan and metadata change`; `packages/application/src/reads.test.ts` › `maps the stored order snapshot to the view` |
+| `ac-19` | `packages/application/src/session.test.ts` › `reports a verified identity without a provisioned tenant`; `packages/application/src/session.test.ts` › `re-checks the mapping on every session read`; `apps/creator-api/src/server.test.ts` › `denies a user without a provisioned creator tenant`; `apps/creator-api/src/server.test.ts` › `sets a session cookie and redirects to the dashboard`; `apps/creator-api/src/server.test.ts` › `returns one order and hides another tenant order`; `packages/db/src/offers.integration.test.ts` › `allows only one of two concurrent provisioning attempts` |
+| `ac-20` | `packages/db/src/commerce.integration.test.ts` › `stores the recovery email encrypted and finds unpaid-free orders by hash`; `packages/db/src/commerce.integration.test.ts` › `consumes a recovery code once and limits wrong attempts`; `packages/db/src/commerce.integration.test.ts` › `expires a recovery code after fifteen minutes`; `packages/db/src/commerce.integration.test.ts` › `rate-limits an address that keeps trying`; `packages/db/src/commerce.integration.test.ts` › `binds a recovery session to the captured orders and issues a fresh handle`; `packages/db/src/commerce.integration.test.ts` › `purges recovery email and expired recovery state at the deadline`; `packages/application/src/commerce.test.ts` › `sends nothing when no order matches the email`; `packages/application/src/commerce.test.ts` › `stays generic when the recovery request is rate limited`; `packages/application/src/commerce.test.ts` › `refuses a handle for an order outside the session`; `packages/application/src/commerce.test.ts` › `refuses an unknown order, an unpaid order, and a redeemed claim` (support handle recovery) |
+| `ac-21` | `packages/db/src/commerce.integration.test.ts` › `alerts once at fifteen minutes after payment and keeps retrying without a claim`; `apps/creator-api/src/alerts.test.ts` › `posts the alert as JSON to the configured URL`; `packages/db/src/reads.integration.test.ts` › `lists alerts newest first, scoped to the tenant, with delivery state`; `apps/creator-api/src/server.test.ts` › `lists the authenticated creator alerts newest first` |
+| `ac-22` | `apps/dashboard/src/pages/BuyPage.test.tsx` › `is collapsed by default and shows the approved recovery-only text`; `apps/dashboard/src/api.test.ts` › `omits the recovery email from checkout when the buyer leaves it blank`; `packages/application/src/commerce.test.ts` › `does not email a claim when the buyer left no address` |
+| `ac-23` | `packages/application/src/notifications.test.ts` › `stores the address encrypted and never returns it in full`; `packages/application/src/notifications.test.ts` › `clears the address when the creator sets null`; `packages/db/src/reads.integration.test.ts` › `stores the notification email encrypted and clears it with an audit row`; `apps/creator-api/src/server.test.ts` › `rejects a malformed notification email without storing it` |
+| `ac-24` | `packages/db/src/reads.integration.test.ts` › `lists alerts newest first, scoped to the tenant, with delivery state` (inserts a second creator's alert and asserts it is not returned); `apps/creator-api/src/server.test.ts` › `lists the authenticated creator alerts newest first` |
+
+Every criterion has at least one test. These sub-assertions have none, and why:
+
+- `ac-1` — "one claimable unit": the platform has no separate inventory table. The unit is the consumed fulfillment reservation. The test asserts one order, one claim code, and an idempotent second confirmation on the same reservation.
+- `ac-9` — "client-sent cost is ignored": the `authorize` request carries no cost field, so a client cannot send one. The test asserts the configured cost of 3 units is held.
+- `ac-20` — "after day 30 automated email recovery is unavailable": the deletion test proves the email and its hash are cleared and a challenge after the deadline returns `missing`. No test states the unavailability separately; it follows from the deleted hash.
+- `ac-21` — "visible in the creator dashboard": the alert read is tested in the route and the store. The dashboard Alerts page has no component test; it is checked by hand.
+- `ac-22` — "claim display still works without email": the component test covers the collapsed disclosure and its text, and the no-email path is tested for checkout and for claim email. Claim display does not depend on the email field, so there is no separate test.
+- `ac-23` — "order alerts do not use it" and "deleted when the creator tenant is removed": no test. The notification email is read only by the settings route and no order-alert path touches it. The ciphertext is a column on the creator row, so deleting the tenant deletes it.
+
+### Other checks
+
 - **Latency, availability:** load test at 2× expected peak. Synthetic probe every minute in staging and production.
 - **Provider adapters:** provider sandbox end-to-end run per adapter before launch.
 - **REQ-P1, REQ-P2, REQ-P3:** manual check of the dashboard. Two sellable items with two providers; fee shown in dollars; suggestion ordering matches the fee table.
