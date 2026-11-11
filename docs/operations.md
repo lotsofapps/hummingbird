@@ -141,6 +141,20 @@ in-process scheduler. Open holds expire inside every ledger transaction, which
 covers all normal traffic; `PostgresLedger.expireDue()` also exists for a
 scheduled database sweep if idle entitlements must release budget promptly.
 
+## Alerts and creator notifications
+
+Alerts are stored in `commerce_alert`, one row per creator, order and alert type
+(`confirmation_pending`, `replacement_unavailable`, `resolution_required`). The
+30-second sweep delivers each row to `ALERT_WEBHOOK_URL` with capped backoff and
+keeps the row when delivery fails. Without `ALERT_WEBHOOK_URL`, alerts are stored
+and visible in the dashboard but not delivered.
+
+The creator reads its own alerts in the dashboard Alerts tab, or with
+`GET /v1/alerts`. A creator binds one notification email with
+`PUT /v1/notifications`. The email is encrypted with `COMMERCE_ENCRYPTION_KEY`,
+returned only masked, and used for creator account notices only. Order alerts
+never use it.
+
 ## Dashboard access revocation
 
 Dashboard access depends on the creator's `creator_user` mapping. Each request

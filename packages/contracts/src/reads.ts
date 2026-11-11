@@ -9,6 +9,34 @@ export const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
+export const updateNotificationRequest = z.object({
+  email: z.string().trim().email().max(320).nullable(),
+});
+
+export type UpdateNotificationRequest = z.infer<
+  typeof updateNotificationRequest
+>;
+
+export type NotificationView = {
+  email: string | null;
+};
+
+export type CreatorAlertType =
+  'confirmation_pending' | 'replacement_unavailable' | 'resolution_required';
+
+export type AlertView = {
+  type: CreatorAlertType;
+  order_id: string;
+  created_at: string;
+  attempts: number;
+  delivered_at: string | null;
+  last_error: string | null;
+};
+
+export type AlertsView = {
+  alerts: AlertView[];
+};
+
 export const providerFeeQuery = z.object({
   price_minor: z.coerce.number().int().positive().safe(),
   currency: z.string().regex(/^[A-Z]{3}$/),

@@ -80,14 +80,23 @@ export type {
   UpdateItemRequest,
 } from './offers.js';
 export type {
+  AlertView,
+  AlertsView,
   AuditEntryView,
   BalanceView,
   ConnectionsView,
+  CreatorAlertType,
   CreatorConnectionView,
   EntitlementView,
+  NotificationView,
   OrderView,
   ProviderConnectionView,
   ProviderFeeQuoteView,
   ProviderFeesView,
+  UpdateNotificationRequest,
 } from './reads.js';
-export { listQuery, providerFeeQuery } from './reads.js';
+export {
+  listQuery,
+  providerFeeQuery,
+  updateNotificationRequest,
+} from './reads.js';

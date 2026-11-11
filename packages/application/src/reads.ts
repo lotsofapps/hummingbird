@@ -1,4 +1,5 @@
 import type {
+  AlertView,
   AuditEntryView,
   ConnectionsView,
   EntitlementView,
@@ -52,6 +53,15 @@ export type ConnectionsRecord = {
   providerConnections: ProviderConnectionRecord[];
 };
 
+export type AlertRecord = {
+  type: AlertView['type'];
+  orderId: string;
+  createdAt: Date;
+  attempts: number;
+  deliveredAt: Date | null;
+  lastError: string | null;
+};
+
 export type AuditEntryRecord = {
   id: string;
   actorType: string;
@@ -77,6 +87,7 @@ export type CreatorReadStore = {
   ): Promise<EntitlementRecord[]>;
   listConnections(creatorId: string): Promise<ConnectionsRecord>;
   listAudit(creatorId: string, limit: number): Promise<AuditEntryRecord[]>;
+  listAlerts(creatorId: string, limit: number): Promise<AlertRecord[]>;
 };
 
 function orderView(order: OrderRecord): OrderView {
@@ -127,6 +138,17 @@ function connectionsView(connections: ConnectionsRecord): ConnectionsView {
   };
 }
 
+function alertView(alert: AlertRecord): AlertView {
+  return {
+    type: alert.type,
+    order_id: alert.orderId,
+    created_at: alert.createdAt.toISOString(),
+    attempts: alert.attempts,
+    delivered_at: alert.deliveredAt?.toISOString() ?? null,
+    last_error: alert.lastError,
+  };
+}
+
 function auditView(entry: AuditEntryRecord): AuditEntryView {
   return {
     id: entry.id,
@@ -173,6 +195,10 @@ export function createReadUseCases(store: CreatorReadStore) {
       limit: number,
     ): Promise<AuditEntryView[]> {
       return (await store.listAudit(creatorId, limit)).map(auditView);
+    },
+
+    async listAlerts(creatorId: string, limit: number): Promise<AlertView[]> {
+      return (await store.listAlerts(creatorId, limit)).map(alertView);
     },
   };
 }
