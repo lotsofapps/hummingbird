@@ -85,7 +85,8 @@ Health, readiness and metrics requests are not counted in `http_requests_total`.
 
 ```bash
 BASE_URL=https://usage.example CREATOR_KEY=<creator-key> \
-ENTITLEMENT_ID=<uuid> REQUESTS=1000 CONCURRENCY=100 node scripts/load.mjs
+ENTITLEMENT_ID=<uuid> ACCESS_SECRET=<access-secret> \
+REQUESTS=1000 CONCURRENCY=100 node scripts/load.mjs
 ```
 
 The script sends unique idempotency keys and prints statuses and p50/p90/p99.
@@ -168,11 +169,22 @@ operator key route.
 
 Neither API caches creator keys, entitlement state or access secrets. Every
 usage request reads the key from `creator_key` with `revoked_at IS NULL`, and
-every ledger transaction reads the entitlement's `revoked_at` and `expires_at`
-under a row lock. A revocation takes effect on the next request, inside the
-five-second bound in the spec. Revoke a creator key with the operator key
-route. V1 has no route that revokes an entitlement; revoke one with a direct
-database change to `entitlement.revoked_at`.
+every ledger transaction reads the entitlement's `revoked_at`, `expires_at` and
+access-secret hash under a row lock. A revocation takes effect on the next
+request. Revoke a creator key with
+the operator key route. Revoke an entitlement with the operator route:
+
+```
+POST /v1/operator/entitlements/<entitlement-id>/revoke
+Authorization: Bearer <OPERATOR_TOKEN>
+```
+
+The route sets `revoked_at`, purges the stored access-secret hash, and appends
+an audit row with before and after state. It is idempotent. Every
+`POST /v1/usage/authorize` call must present the entitlement's access secret;
+a missing, mismatched, revoked or purged secret is denied. A hold taken before
+revocation still settles or releases, and the TTL sweep still expires open
+holds.
 
 ## Creator endpoint contract
 

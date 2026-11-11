@@ -2,7 +2,7 @@
 // Load check for the Usage API authorize path.
 //
 //   BASE_URL=http://127.0.0.1:3001 \
-//   CREATOR_KEY=<key> ENTITLEMENT_ID=<uuid> \
+//   CREATOR_KEY=<key> ENTITLEMENT_ID=<uuid> ACCESS_SECRET=<secret> \
 //   REQUESTS=200 CONCURRENCY=50 node scripts/load.mjs
 //
 // Exits non-zero when any request fails. The entitlement needs enough quota
@@ -14,12 +14,14 @@ const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3001').replace(
 );
 const creatorKey = process.env.CREATOR_KEY;
 const entitlementId = process.env.ENTITLEMENT_ID;
+const accessSecret = process.env.ACCESS_SECRET;
 const operation = process.env.OPERATION ?? 'call';
 const requests = Number(process.env.REQUESTS ?? 200);
 const concurrency = Number(process.env.CONCURRENCY ?? 50);
 
 if (!creatorKey) throw new Error('CREATOR_KEY is required');
 if (!entitlementId) throw new Error('ENTITLEMENT_ID is required');
+if (!accessSecret) throw new Error('ACCESS_SECRET is required');
 if (!Number.isInteger(requests) || requests < 1)
   throw new Error('REQUESTS must be a positive integer');
 if (!Number.isInteger(concurrency) || concurrency < 1)
@@ -44,6 +46,7 @@ async function worker() {
         },
         body: JSON.stringify({
           entitlement_id: entitlementId,
+          access_secret: accessSecret,
           operation,
           idempotency_key: `load-${runId}-${index}`,
         }),

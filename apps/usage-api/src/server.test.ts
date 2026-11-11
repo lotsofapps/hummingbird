@@ -25,6 +25,10 @@ const ledger = {
     held: 1,
     state: 'active' as const,
   })),
+  revokeEntitlement: vi.fn(async () => ({
+    creatorId: 'creator-1',
+    revokedAt: new Date('2026-10-27T12:00:00Z'),
+  })),
 } satisfies Ledger;
 const creatorKeys: CreatorKeyReader = {
   findActiveCreatorKey: vi.fn(async (keyHash) =>
@@ -47,6 +51,7 @@ describe('usage API authentication boundary', () => {
       url: '/v1/usage/authorize',
       payload: {
         entitlement_id: entitlementId,
+        access_secret: 'secret',
         operation: 'call',
         idempotency_key: 'key',
       },
@@ -72,6 +77,7 @@ describe('usage API authentication boundary', () => {
       headers: { authorization: `Bearer ${'a'.repeat(64)}` },
       payload: {
         entitlement_id: entitlementId,
+        access_secret: 'secret',
         operation: 'call',
         idempotency_key: 'key',
       },
@@ -90,6 +96,25 @@ describe('usage API authentication boundary', () => {
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: 'ent-1',
+        access_secret: 'secret',
+        operation: 'call',
+        idempotency_key: 'key',
+      },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'invalid_request' });
+    expect(ledger.authorize).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('rejects an authorize without the access secret', async () => {
+    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/usage/authorize',
+      headers: { authorization: 'Bearer secret' },
+      payload: {
+        entitlement_id: entitlementId,
         operation: 'call',
         idempotency_key: 'key',
       },
@@ -111,6 +136,7 @@ describe('usage API authentication boundary', () => {
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
+        access_secret: 'secret',
         operation: 'call',
         idempotency_key: 'key',
       },
@@ -132,6 +158,7 @@ describe('usage API authentication boundary', () => {
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
+        access_secret: 'secret',
         operation: 'call',
         idempotency_key: 'key',
         creator_id: 'other',
@@ -216,6 +243,7 @@ describe('usage API error envelope', () => {
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
+        access_secret: 'secret',
         operation: 'call',
         idempotency_key: 'key',
       },
@@ -270,6 +298,7 @@ describe('usage API operational routes', () => {
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
+        access_secret: 'secret',
         operation: 'call',
         idempotency_key: 'key',
       },

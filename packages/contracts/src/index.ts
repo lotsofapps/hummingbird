@@ -5,6 +5,7 @@ const idempotencyKey = z.string().min(1).max(255);
 
 export const authorizeRequest = z.object({
   entitlement_id: id,
+  access_secret: z.string().min(1).max(256),
   operation: z.string().min(1).max(128),
   idempotency_key: idempotencyKey,
 });

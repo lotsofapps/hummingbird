@@ -1,4 +1,4 @@
-<!-- specs:locked:3465e42 2026-11-10 type=spec -->
+<!-- specs:locked:802b4b5 2026-11-11 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -36,7 +36,7 @@
 - `scope-orders` Orders. Created when checkout starts. Checkout accepts an optional buyer email for recovery. Beside the field, show a collapsed “Why add an email?” explanation. Expanded text: “We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.” Checkout works without an email. Keep the email only for recovery and delete it no later than 30 days after checkout. A verified provider callback records payment; fulfillment status records whether a valid reservation was consumed and a claim issued. Each order keeps the Plan version, sellable item, provider, price and currency, quota and validity, display-metadata snapshot, and reservation reference. The creator connects their own provider account.
 - `scope-claim` Claim codes. One-time, unguessable, rate-limited redemption. Once issued, the code is shown to the buyer on the purchase status page. A purchase handle allows the buyer to retrieve the claim until the claim is redeemed or the handle expires. The email recovery path can issue a replacement handle for the same order but cannot recover a redeemed access secret.
 - `scope-entitlement` Entitlements. States: active, exhausted, expired, revoked. Created active at redemption. No creator confirmation step.
-- `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption; the platform does not recover or re-display it.
+- `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption, and every usage decision presents it with the creator API key; the platform compares its stored hash. The platform does not recover or re-display it.
 - `scope-usage` Usage API. `authorize` (hold), `settle`, `release`. Idempotent on every call.
 - `scope-balance` Balance read. Remaining budget queryable by the creator and by the buyer through the creator's UI.
 - `scope-dashboard` Dashboard. OIDC sign-in for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, entitlements, balance, audit log. Read for history, write for offer setup.
@@ -107,7 +107,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - `ac-5` Given a hold of 10, when `settle` reports 6, then 4 return to the budget and the ledger shows hold 10, settle 6, release 4.
 - `ac-6` Given a hold, when `release` is called or the TTL expires, then the full amount returns exactly once.
 - `ac-7` Given one idempotency key, when `settle` is retried five times, then the budget is deducted once.
-- `ac-8` Given an expired entitlement or a revoked secret, when `authorize` is called, then it is denied. Revocation takes effect within 5 seconds.
+- `ac-8` Given an expired entitlement or a revoked access secret, when `authorize` is called with a valid creator API key and the access secret, then it is denied. The secret is verified against its stored hash on every call, with no cached decision, so revocation takes effect on the next call. Holds authorized before revocation still settle or release.
 - `ac-9` Given a creator config of 3 units per operation, when the request claims 1 unit, then 3 units are held. Client-sent cost is ignored.
 - `ac-10` Given a budget of 1 unit, when a 2-unit operation is requested, then it is denied without a hold. A 1-unit operation at exactly the remaining budget is accepted.
 - `ac-11` Given any state change, when support queries the audit log, then actor, time, before and after values are present.
@@ -190,6 +190,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 ## 10 · Security & compliance
 
 - Access secrets and API keys stored hashed or encrypted. Never logged, never in URLs.
+- Only the platform operator revokes an entitlement, through an audited operator route that sets the revocation time and purges the secret hash.
 - Claim redemption rate-limited per code, per IP and per creator. A code locks after 10 failed attempts.
 - Creator dashboard sign-in uses managed OIDC. Only a verified, operator-provisioned user-to-creator mapping grants creator access. The browser session and server API keys are separate credentials.
 - Recovery requests return the same public response whether or not an email/order match exists. The recovery code expires after 15 minutes, is single-use, stored hashed, and limited to five attempts. Rate-limit by IP and keyed email hash. Handles and codes never appear in URLs or logs.
@@ -204,7 +205,8 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 
 - **AC-1, AC-2, AC-5, AC-7:** automated integration tests with duplicate and retry injection.
 - **AC-3, AC-4:** concurrency harness, 50 and 100 parallel requests against one code and one budget.
-- **AC-6, AC-8, AC-9, AC-11:** unit tests for TTL expiry, revocation, cost override, audit assertions.
+- **AC-6, AC-9, AC-11:** unit tests for TTL expiry, cost override, audit assertions.
+- **AC-8:** integration tests for an expired entitlement, a revoked secret denying the next `authorize` with a valid creator key, a hold taken before revocation still settling and releasing, and the revocation audit row.
 - **AC-10, AC-12:** unit tests for boundary budgets and provider immutability.
 - **AC-13:** integration tests for metadata cache hit, five-minute expiry, refresh, timeout, and invalid metadata.
 - **AC-19:** integration tests for first OIDC sign-in, unprovisioned-user denial, tenant-scoped access, duplicate provisioning, and concurrent provisioning attempts.

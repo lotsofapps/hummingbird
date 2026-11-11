@@ -254,6 +254,42 @@ describe('creator API routes', () => {
     });
     expect(revoked.statusCode).toBe(204);
   });
+
+  it('revokes an entitlement only for the operator', async () => {
+    const revokeEntitlement = vi.fn(async () => ({
+      creatorId: 'creator-1',
+      revokedAt: new Date('2026-11-11T00:00:00Z'),
+    }));
+    server = app(offers(), 'operator-secret', emptyReads(), undefined, {
+      balance: vi.fn(),
+      revokeEntitlement,
+    } as unknown as Ledger);
+    const entitlementId = '44444444-4444-4444-4444-444444444444';
+    const denied = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/entitlements/${entitlementId}/revoke`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(denied.statusCode).toBe(401);
+    expect(revokeEntitlement).not.toHaveBeenCalled();
+
+    const revoked = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/entitlements/${entitlementId}/revoke`,
+      headers: { authorization: 'Bearer operator-secret' },
+    });
+    expect(revoked.statusCode).toBe(204);
+    expect(revokeEntitlement).toHaveBeenCalledWith(
+      expect.objectContaining({ entitlementId }),
+    );
+
+    const missing = await server.inject({
+      method: 'POST',
+      url: '/v1/operator/entitlements/not-a-uuid/revoke',
+      headers: { authorization: 'Bearer operator-secret' },
+    });
+    expect(missing.statusCode).toBe(404);
+  });
 });
 
 describe('creator read routes', () => {

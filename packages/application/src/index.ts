@@ -16,8 +16,8 @@ export type OperationPolicyReader = {
 };
 
 export type AuditContext = {
-  action: 'authorize' | 'settle' | 'release' | 'expire';
-  actorType: 'creator_service' | 'system';
+  action: 'authorize' | 'settle' | 'release' | 'expire' | 'revoke';
+  actorType: 'creator_service' | 'system' | 'operator';
   actorId: string;
   entityType: 'entitlement' | 'budget_hold';
   entityId: string;
@@ -32,6 +32,7 @@ export type Ledger = {
   authorize(input: {
     creatorId: string;
     entitlementId: string;
+    accessSecretHash: string;
     operation: string;
     units: number;
     idempotencyKeyHash: string;
@@ -72,6 +73,11 @@ export type Ledger = {
     held: number;
     state: 'active' | 'exhausted' | 'expired' | 'revoked';
   }>;
+  revokeEntitlement(input: {
+    entitlementId: string;
+    now: Date;
+    audit: AuditContext;
+  }): Promise<{ creatorId: string; revokedAt: Date }>;
 };
 
 export type CreatorKeyReader = {
@@ -79,6 +85,10 @@ export type CreatorKeyReader = {
 };
 
 export function hashIdempotencyKey(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+export function hashAccessSecret(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
@@ -111,6 +121,33 @@ function auditContext(
   };
 }
 
+export function createEntitlementRevocationUseCase(
+  ledger: Ledger,
+  now: () => Date = () => new Date(),
+) {
+  return {
+    revoke(entitlementId: string, actorId: string) {
+      const at = now();
+      return ledger.revokeEntitlement({
+        entitlementId,
+        now: at,
+        audit: {
+          action: 'revoke',
+          actorType: 'operator',
+          actorId,
+          entityType: 'entitlement',
+          entityId: entitlementId,
+          before: {},
+          after: {},
+          idempotencyKeyHash: hashIdempotencyKey(`revoke:${entitlementId}`),
+          payloadHash: hashPayload({ entitlementId }),
+          occurredAt: at,
+        },
+      });
+    },
+  };
+}
+
 export function createLedgerUseCases(
   ledger: Ledger,
   operationPolicies: OperationPolicyReader,
@@ -129,9 +166,11 @@ export function createLedgerUseCases(
         throw new LedgerError('forbidden', 'unknown operation');
       const at = now();
       const idempotencyKeyHash = hashIdempotencyKey(request.idempotency_key);
+      const accessSecretHash = hashAccessSecret(request.access_secret);
       const payloadHash = hashPayload({
         entitlementId: request.entitlement_id,
         operation: request.operation,
+        accessSecretHash,
       });
       const audit = auditContext(
         creator.creatorId,
@@ -147,6 +186,7 @@ export function createLedgerUseCases(
       return ledger.authorize({
         creatorId: creator.creatorId,
         entitlementId: request.entitlement_id,
+        accessSecretHash,
         operation: request.operation,
         units,
         idempotencyKeyHash,

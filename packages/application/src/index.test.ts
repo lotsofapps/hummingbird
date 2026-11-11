@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LedgerError } from '@flea-market/domain/errors';
 import type { Ledger } from './index.js';
-import { createBalanceUseCase, createLedgerUseCases } from './index.js';
+import {
+  createBalanceUseCase,
+  createEntitlementRevocationUseCase,
+  createLedgerUseCases,
+  hashAccessSecret,
+} from './index.js';
 
 describe('ledger use cases', () => {
   it('uses the configured operation cost and rejects unknown operations', async () => {
@@ -25,6 +30,7 @@ describe('ledger use cases', () => {
       { creatorId: 'creator-1' },
       {
         entitlement_id: 'entitlement-1',
+        access_secret: 'secret-1',
         operation: 'inference',
         idempotency_key: 'key-1',
       },
@@ -33,6 +39,7 @@ describe('ledger use cases', () => {
       expect.objectContaining({
         units: 3,
         creatorId: 'creator-1',
+        accessSecretHash: hashAccessSecret('secret-1'),
         audit: expect.objectContaining({
           entityType: 'entitlement',
           actorType: 'creator_service',
@@ -52,6 +59,7 @@ describe('ledger use cases', () => {
         { creatorId: 'creator-1' },
         {
           entitlement_id: 'entitlement-1',
+          access_secret: 'secret-1',
           operation: 'unknown',
           idempotency_key: 'key-2',
         },
@@ -60,8 +68,67 @@ describe('ledger use cases', () => {
     expect(authorize).toHaveBeenCalledTimes(1);
   });
 
+  it('includes the access secret in the idempotency payload', async () => {
+    const payloadHashes: string[] = [];
+    const authorize = vi.fn(
+      async (input: Parameters<Ledger['authorize']>[0]) => {
+        payloadHashes.push(input.payloadHash);
+        return {
+          decision: 'denied' as const,
+          holdId: null,
+          unitsHeld: 0,
+          remaining: 10,
+          expiresAt: null,
+        };
+      },
+    );
+    const useCases = createLedgerUseCases({ authorize } as unknown as Ledger, {
+      unitsForOperation: vi.fn(async () => 1),
+    });
+    const request = {
+      entitlement_id: 'entitlement-1',
+      operation: 'inference',
+      idempotency_key: 'key-1',
+    };
+    await useCases.authorize(
+      { creatorId: 'creator-1' },
+      { ...request, access_secret: 'secret-a' },
+    );
+    await useCases.authorize(
+      { creatorId: 'creator-1' },
+      { ...request, access_secret: 'secret-b' },
+    );
+    expect(payloadHashes).toHaveLength(2);
+    expect(payloadHashes[0]).not.toBe(payloadHashes[1]);
+  });
+
   it('keeps ledger error instances available to API error mapping', () => {
     expect(new LedgerError('conflict', 'conflict')).toBeInstanceOf(Error);
+  });
+
+  it('revokes an entitlement with an operator audit row', async () => {
+    const revokeEntitlement = vi.fn(async () => ({
+      creatorId: 'creator-1',
+      revokedAt: new Date('2026-11-11T00:00:00Z'),
+    }));
+    const useCases = createEntitlementRevocationUseCase(
+      { revokeEntitlement } as unknown as Ledger,
+      () => new Date('2026-11-11T00:00:00Z'),
+    );
+    await useCases.revoke('entitlement-1', 'operator-1');
+    expect(revokeEntitlement).toHaveBeenCalledWith({
+      entitlementId: 'entitlement-1',
+      now: new Date('2026-11-11T00:00:00Z'),
+      audit: expect.objectContaining({
+        action: 'revoke',
+        actorType: 'operator',
+        actorId: 'operator-1',
+        entityType: 'entitlement',
+        entityId: 'entitlement-1',
+        before: {},
+        after: {},
+      }),
+    });
   });
 
   it('reads a balance only for the trusted creator', async () => {

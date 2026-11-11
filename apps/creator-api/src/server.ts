@@ -10,7 +10,10 @@ import type {
 } from '@flea-market/application/commerce';
 import { createCommerceUseCases } from '@flea-market/application/commerce';
 import type { Ledger } from '@flea-market/application';
-import { createBalanceUseCase } from '@flea-market/application';
+import {
+  createBalanceUseCase,
+  createEntitlementRevocationUseCase,
+} from '@flea-market/application';
 import type {
   FeeModelStore,
   FeeQuoteInput,
@@ -195,6 +198,7 @@ export function createServer({
   });
   const readUseCases = createReadUseCases(reads);
   const balanceUseCase = createBalanceUseCase(ledger);
+  const revocations = createEntitlementRevocationUseCase(ledger);
   const feeQuotes = createFeeQuoteUseCases(fees);
   const sessions = auth
     ? createSessionUseCases({
@@ -677,6 +681,23 @@ export function createServer({
                 operatorId,
               );
               if (!revoked) return notFound(reply, 'creator key');
+              return reply.code(204).send();
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
+
+        operator.post<{ Params: { entitlementId: string } }>(
+          '/entitlements/:entitlementId/revoke',
+          async (request, reply) => {
+            if (!uuidPattern.test(request.params.entitlementId))
+              return notFound(reply, 'entitlement');
+            try {
+              await revocations.revoke(
+                request.params.entitlementId,
+                operatorId,
+              );
               return reply.code(204).send();
             } catch (error) {
               return sendError(reply, error);

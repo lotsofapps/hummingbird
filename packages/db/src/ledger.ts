@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuditContext, Ledger } from '@flea-market/application';
 import { LedgerError } from '@flea-market/domain/errors';
@@ -161,8 +161,9 @@ async function lockEntitlement(
     quota: string;
     expires_at: Date;
     revoked_at: Date | null;
+    access_secret_hash: string | null;
   }>(
-    `SELECT quota, expires_at, revoked_at FROM entitlement
+    `SELECT quota, expires_at, revoked_at, access_secret_hash FROM entitlement
      WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
     [creatorId, entitlementId],
   );
@@ -172,7 +173,19 @@ async function lockEntitlement(
     quota: Number(row.quota),
     expiresAt: row.expires_at,
     revokedAt: row.revoked_at,
+    accessSecretHash: row.access_secret_hash,
   };
+}
+
+function secretsMatch(stored: string | null, presented: string): boolean {
+  if (stored === null) return false;
+  const expected = Buffer.from(stored, 'hex');
+  const actual = Buffer.from(presented, 'hex');
+  return (
+    expected.length > 0 &&
+    expected.length === actual.length &&
+    timingSafeEqual(expected, actual)
+  );
 }
 
 async function expireDueHolds(
@@ -314,7 +327,9 @@ export class PostgresLedger implements Ledger {
         input.now,
       );
       const active =
-        !entitlement.revokedAt && input.now < entitlement.expiresAt;
+        !entitlement.revokedAt &&
+        input.now < entitlement.expiresAt &&
+        secretsMatch(entitlement.accessSecretHash, input.accessSecretHash);
       const totals = await remaining(
         client,
         input.creatorId,
@@ -381,6 +396,43 @@ export class PostgresLedger implements Ledger {
         ...value,
         expiresAt: value.expiresAt ? new Date(value.expiresAt) : null,
       };
+    });
+  }
+
+  async revokeEntitlement(input: Parameters<Ledger['revokeEntitlement']>[0]) {
+    return withTransaction(this.pool, async (client) => {
+      const result = await client.query<{
+        creator_id: string;
+        revoked_at: Date | null;
+        access_secret_hash: string | null;
+      }>(
+        `SELECT creator_id, revoked_at, access_secret_hash FROM entitlement
+         WHERE id = $1 FOR UPDATE`,
+        [input.entitlementId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new LedgerError('not_found', 'entitlement not found');
+      if (row.revoked_at)
+        return { creatorId: row.creator_id, revokedAt: row.revoked_at };
+      await client.query(
+        `UPDATE entitlement SET revoked_at = $2, access_secret_hash = NULL
+         WHERE id = $1`,
+        [input.entitlementId, input.now],
+      );
+      await appendAudit(
+        client,
+        {
+          ...input.audit,
+          before: {
+            revoked: false,
+            secret_purged: row.access_secret_hash === null,
+          },
+          after: { revoked: true, secret_purged: true },
+        },
+        row.creator_id,
+        input.entitlementId,
+      );
+      return { creatorId: row.creator_id, revokedAt: input.now };
     });
   }
 
