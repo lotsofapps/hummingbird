@@ -44,7 +44,7 @@ type CheckoutResult = CheckoutResponse & { purchase_handle: string };
 type IssuedPurchaseHandle = { purchase_handle: string };
 
 export type CommerceAudit = {
-  actorType: 'buyer' | 'provider' | 'system';
+  actorType: 'buyer' | 'provider' | 'system' | 'operator';
   actorId: string;
   entityType:
     | 'order'

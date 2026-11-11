@@ -145,21 +145,57 @@ suite('support handle recovery', () => {
     });
 
     const audit = await pool.query<{
+      actor_type: string;
       actor_id: string;
-      reason: string;
-      creator_id: string;
+      entity_type: string;
+      entity_id: string;
+      action: string;
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+      occurred_at: Date;
     }>(
-      `SELECT actor_id, reason, creator_id FROM support_recovery_audit
-       WHERE order_id = $1`,
+      `SELECT actor_type, actor_id, entity_type, entity_id, action,
+              before_state, after_state, occurred_at
+       FROM audit_log
+       WHERE entity_id = $1 AND action = 'purchase_handle_reissued'`,
       [orderId],
     );
     expect(audit.rows).toEqual([
       {
+        actor_type: 'operator',
         actor_id: 'support-1',
-        reason: 'buyer lost the purchase link',
-        creator_id: creatorId,
+        entity_type: 'order',
+        entity_id: orderId,
+        action: 'purchase_handle_reissued',
+        before_state: {
+          keyVersion: 'v1',
+          expiresAt: expect.any(String),
+        },
+        after_state: {
+          keyVersion: 'v2',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          reason: 'buyer lost the purchase link',
+        },
+        occurred_at: new Date('2026-11-04T12:00:00Z'),
       },
     ]);
+  });
+
+  it('writes one audit row when the same handle is issued twice', async () => {
+    const orderId = await createOrder();
+    await expect(store.issueSupportHandle(handleInput(orderId))).resolves.toBe(
+      'ok',
+    );
+    await expect(store.issueSupportHandle(handleInput(orderId))).resolves.toBe(
+      'ok',
+    );
+
+    const audit = await pool.query<{ rows: number }>(
+      `SELECT count(*)::int AS rows FROM audit_log
+       WHERE entity_id = $1 AND action = 'purchase_handle_reissued'`,
+      [orderId],
+    );
+    expect(audit.rows[0]?.rows).toBe(1);
   });
 
   it('refuses an unknown order', async () => {

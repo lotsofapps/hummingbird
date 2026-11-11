@@ -239,9 +239,10 @@ The route returns a fresh 30-day purchase handle for that order. It requires a
 confirmed payment (`payment_status = 'paid'`), an existing claim, and an
 unredeemed claim. It refuses unknown orders, unpaid orders, orders without a
 claim, and redeemed claims, and it never returns an access secret. Each call
-writes a `support_recovery_audit` row. The deterministic handle means a retry
-returns the same value.
+appends one `audit_log` row with the actor (`OPERATOR_ID`), the reason, and the
+handle's key version and expiry before and after, so support reads the change
+from `GET /v1/audit`. A retry with the same deterministic handle appends no
+second row and returns the same value.
 
 Verify the payment in the provider dashboard before calling the route. The
-route records `OPERATOR_ID` and the reason; it does not change payment or
-fulfillment state.
+route does not change payment or fulfillment state.

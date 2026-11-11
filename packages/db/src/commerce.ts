@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type {
   CommerceAlert,
@@ -1642,7 +1643,20 @@ export class PostgresCommerceStore implements CommerceStore {
       );
       const claimRow = claim.rows[0];
       if (!claimRow || claimRow.redeemed_at) return 'claim_not_redeemable';
-      const updated = await client.query(
+      const current = await client.query<{
+        handle_hash: string;
+        key_version: string;
+        expires_at: Date;
+      }>(
+        `SELECT handle_hash, key_version, expires_at FROM purchase_handle
+         WHERE creator_id = $1 AND order_id = $2
+         FOR UPDATE`,
+        [row.creator_id, input.orderId],
+      );
+      const currentRow = current.rows[0];
+      if (!currentRow) throw new Error('purchase handle not found');
+      if (currentRow.handle_hash === input.handleHash) return 'ok';
+      await client.query(
         `UPDATE purchase_handle
          SET handle_hash = $1, nonce_ciphertext = $2, key_version = $3,
              expires_at = $4
@@ -1656,13 +1670,28 @@ export class PostgresCommerceStore implements CommerceStore {
           input.orderId,
         ],
       );
-      if (!updated.rowCount) throw new Error('purchase handle not found');
-      await client.query(
-        `INSERT INTO support_recovery_audit
-           (creator_id, order_id, actor_id, reason, occurred_at)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [row.creator_id, input.orderId, input.actorId, input.reason, input.now],
-      );
+      const operationKey = createHash('sha256')
+        .update(`support:${input.orderId}`)
+        .digest('hex');
+      await appendAudit(client, row.creator_id, {
+        actorType: 'operator',
+        actorId: input.actorId,
+        entityType: 'order',
+        entityId: input.orderId,
+        action: 'purchase_handle_reissued',
+        before: {
+          keyVersion: currentRow.key_version,
+          expiresAt: currentRow.expires_at.toISOString(),
+        },
+        after: {
+          keyVersion: input.keyVersion,
+          expiresAt: input.expiresAt.toISOString(),
+          reason: input.reason,
+        },
+        payloadHash: operationKey,
+        idempotencyKeyHash: operationKey,
+        occurredAt: input.now,
+      });
       return 'ok';
     });
   }
