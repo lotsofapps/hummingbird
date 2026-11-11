@@ -387,6 +387,72 @@ suite('Postgres ledger', () => {
     ]);
   });
 
+  it('releases a hold authorized before revocation and returns its units', async () => {
+    const now = new Date();
+    const hold = await ledger.authorize({
+      creatorId,
+      entitlementId,
+      accessSecretHash: ACCESS_SECRET_HASH,
+      operation: 'call',
+      units: 10,
+      idempotencyKeyHash: createHash('sha256')
+        .update('pre-revoke-release-key')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('pre-revoke-release-payload')
+        .digest('hex'),
+      now,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      audit: audit(
+        'authorize',
+        'pre-revoke-release-key',
+        'pre-revoke-release-payload',
+      ),
+    });
+    expect(hold.decision).toBe('allowed');
+
+    await ledger.revokeEntitlement({
+      entitlementId,
+      now,
+      audit: audit(
+        'revoke',
+        'revoke-release-key',
+        'revoke-release-payload',
+        'operator',
+      ),
+    });
+
+    const released = await ledger.release({
+      creatorId,
+      holdId: hold.holdId!,
+      idempotencyKeyHash: createHash('sha256')
+        .update('pre-revoke-release')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('pre-revoke-release-body')
+        .digest('hex'),
+      now,
+      audit: audit('release', 'pre-revoke-release', 'pre-revoke-release-body'),
+    });
+    expect(released).toEqual({ released: true, remaining: 100 });
+
+    const entries = await pool.query<{ kind: string; units: string }>(
+      `SELECT kind, units FROM ledger_entry WHERE hold_id = $1`,
+      [hold.holdId],
+    );
+    expect(entries.rows).toEqual([
+      { kind: 'hold', units: '10' },
+      { kind: 'release', units: '10' },
+    ]);
+
+    const balance = await ledger.balance({ creatorId, entitlementId, now });
+    expect(balance).toMatchObject({
+      remaining: 100,
+      held: 0,
+      state: 'revoked',
+    });
+  });
+
   it('treats a repeated revoke as a no-op', async () => {
     const now = new Date();
     await ledger.revokeEntitlement({
