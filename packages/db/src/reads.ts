@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import type {
+  AlertRecord,
   AuditEntryRecord,
   ConnectionsRecord,
   CreatorReadStore,
@@ -197,6 +198,31 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       before: row.before_state,
       after: row.after_state,
       occurredAt: row.occurred_at,
+    }));
+  }
+
+  async listAlerts(creatorId: string, limit: number): Promise<AlertRecord[]> {
+    const result = await this.pool.query<{
+      type: AlertRecord['type'];
+      order_id: string;
+      created_at: Date;
+      attempts: number;
+      delivered_at: Date | null;
+      last_error: string | null;
+    }>(
+      `SELECT type, order_id, created_at, attempts, delivered_at, last_error
+       FROM commerce_alert
+       WHERE creator_id = $1
+       ORDER BY created_at DESC, order_id DESC, type LIMIT $2`,
+      [creatorId, limit],
+    );
+    return result.rows.map((row) => ({
+      type: row.type,
+      orderId: row.order_id,
+      createdAt: row.created_at,
+      attempts: row.attempts,
+      deliveredAt: row.delivered_at,
+      lastError: row.last_error,
     }));
   }
 }

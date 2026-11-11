@@ -78,6 +78,7 @@ function fixture() {
       ],
     })),
     listAudit: vi.fn<CreatorReadStore['listAudit']>(async () => [audit]),
+    listAlerts: vi.fn<CreatorReadStore['listAlerts']>(async () => []),
   };
   return { useCases: createReadUseCases(store), store };
 }

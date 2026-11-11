@@ -18,6 +18,7 @@ import {
 } from '@flea-market/application/commerce';
 import type { OfferStore } from '@flea-market/application/offers';
 import type {
+  AlertRecord,
   AuditEntryRecord,
   ConnectionsRecord,
   CreatorReadStore,
@@ -90,6 +91,7 @@ function emptyReads(): CreatorReadStore {
       providerConnections: [],
     })),
     listAudit: vi.fn<CreatorReadStore['listAudit']>(async () => []),
+    listAlerts: vi.fn<CreatorReadStore['listAlerts']>(async () => []),
   };
 }
 
@@ -109,6 +111,9 @@ function app(
     reads,
     ledger,
     fees,
+    notifications: {
+      set: vi.fn(async () => ({ email: null })),
+    },
     creator: {
       reserve: vi.fn(),
       confirm: vi.fn(),
@@ -289,6 +294,7 @@ describe('creator read routes', () => {
     entitlements?: EntitlementRecord[];
     connections?: ConnectionsRecord;
     audit?: AuditEntryRecord[];
+    alerts?: AlertRecord[];
   }): CreatorReadStore {
     return {
       findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
@@ -313,6 +319,9 @@ describe('creator read routes', () => {
       listAudit: vi.fn<CreatorReadStore['listAudit']>(
         async () => records.audit ?? [],
       ),
+      listAlerts: vi.fn<CreatorReadStore['listAlerts']>(
+        async () => records.alerts ?? [],
+      ),
     };
   }
 
@@ -324,6 +333,7 @@ describe('creator read routes', () => {
       '/v1/entitlements/44444444-4444-4444-4444-444444444444/balance',
       '/v1/connections',
       '/v1/audit',
+      '/v1/alerts',
       '/v1/provider-fees?price_minor=500&currency=USD',
     ]) {
       const response = await server.inject({ method: 'GET', url });
@@ -1094,6 +1104,9 @@ function purchaseServer(
     reads: emptyReads(),
     ledger: { balance: vi.fn() } as unknown as Ledger,
     fees: { listFeeModels: vi.fn(async () => []) },
+    notifications: {
+      set: vi.fn(async () => ({ email: null })),
+    },
     creator: {
       reserve: vi.fn(),
       confirm: vi.fn(),
@@ -1322,6 +1335,9 @@ describe('operator support recovery', () => {
       reads: emptyReads(),
       ledger: { balance: vi.fn() } as unknown as Ledger,
       fees: { listFeeModels: vi.fn(async () => []) },
+      notifications: {
+        set: vi.fn(async () => ({ email: null })),
+      },
       creator: {
         reserve: vi.fn(),
         confirm: vi.fn(),
@@ -1440,5 +1456,106 @@ describe('operator support recovery', () => {
     });
     expect(invalidId.statusCode).toBe(404);
     expect(issueSupportHandle).not.toHaveBeenCalled();
+  });
+});
+
+describe('creator alert and notification routes', () => {
+  const alert: AlertRecord = {
+    type: 'confirmation_pending',
+    orderId: '33333333-3333-3333-3333-333333333333',
+    createdAt: new Date('2026-03-01T00:00:00Z'),
+    attempts: 2,
+    deliveredAt: null,
+    lastError: 'creator timed out',
+  };
+
+  function serverWith(
+    notifications: CreatorApiDependencies['notifications'],
+    alerts: AlertRecord[] = [],
+  ): FastifyInstance {
+    return createServer({
+      store: {} as CommerceStore,
+      offers: offers(),
+      reads: {
+        ...emptyReads(),
+        listAlerts: vi.fn<CreatorReadStore['listAlerts']>(async () => alerts),
+      },
+      ledger: { balance: vi.fn() } as unknown as Ledger,
+      fees: { listFeeModels: vi.fn(async () => []) },
+      notifications,
+      creator: {
+        reserve: vi.fn(),
+        confirm: vi.fn(),
+        fetchMetadata: vi.fn(),
+      } satisfies CreatorService,
+      providers: {} as PaymentProviderReader,
+      handles: {} as PurchaseHandleSigner,
+      encryption: {} as CommerceEncryption,
+      hashKey: (raw) => `hashed:${raw}`,
+    });
+  }
+
+  it('lists the authenticated creator alerts newest first', async () => {
+    server = serverWith({ set: vi.fn(async () => ({ email: null })) }, [alert]);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/alerts?limit=10',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      alerts: [
+        {
+          type: 'confirmation_pending',
+          order_id: alert.orderId,
+          created_at: '2026-03-01T00:00:00.000Z',
+          attempts: 2,
+          delivered_at: null,
+          last_error: 'creator timed out',
+        },
+      ],
+    });
+  });
+
+  it('binds and clears the notification email for the authenticated creator', async () => {
+    const notifications = {
+      set: vi.fn(async () => ({ email: 'o****@example.com' })),
+    };
+    server = serverWith(notifications);
+    const bound = await server.inject({
+      method: 'PUT',
+      url: '/v1/notifications',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { email: '  owner@example.com ' },
+    });
+    expect(bound.statusCode).toBe(200);
+    expect(notifications.set).toHaveBeenCalledWith(
+      'creator-1',
+      'owner@example.com',
+    );
+
+    const cleared = await server.inject({
+      method: 'PUT',
+      url: '/v1/notifications',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { email: null },
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(notifications.set).toHaveBeenLastCalledWith('creator-1', null);
+  });
+
+  it('rejects a malformed notification email without storing it', async () => {
+    const notifications = {
+      set: vi.fn(async () => ({ email: null })),
+    };
+    server = serverWith(notifications);
+    const response = await server.inject({
+      method: 'PUT',
+      url: '/v1/notifications',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { email: 'not-an-email' },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(notifications.set).not.toHaveBeenCalled();
   });
 });

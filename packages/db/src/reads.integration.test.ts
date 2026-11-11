@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAesGcmEncryption } from '@flea-market/application/commerce';
 import { PostgresConnectionStore } from './connections.js';
+import { PostgresCreatorSettingsStore } from './notifications.js';
 import { PostgresCreatorReadStore } from './reads.js';
 import { applyMigrations } from './migrate.js';
 
@@ -284,5 +285,134 @@ suite('Postgres creator read store', () => {
     expect(
       await store.findCreatorForSubject('https://issuer.example', 'missing'),
     ).toBeNull();
+  });
+
+  it('lists alerts newest first, scoped to the tenant, with delivery state', async () => {
+    const insertAlert = (
+      ownerId: string,
+      order: string,
+      type: string,
+      createdAt: string,
+    ) =>
+      pool.query(
+        `INSERT INTO commerce_alert
+          (creator_id, order_id, type, created_at, next_attempt_at, attempts,
+           last_error)
+         VALUES ($1, $2, $3, $4, $4, 2, 'creator timed out')`,
+        [ownerId, order, type, createdAt],
+      );
+    await insertAlert(
+      creatorId,
+      orderId,
+      'confirmation_pending',
+      '2026-03-01T00:00:00Z',
+    );
+    await insertAlert(
+      creatorId,
+      orderId,
+      'resolution_required',
+      '2026-03-02T00:00:00Z',
+    );
+    const otherCreator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const otherPlan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+        (creator_id, version, name, price_minor, currency, quota, quota_unit,
+         validity_seconds, operation_costs)
+       VALUES ($1, 1, 'other', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [otherCreator.rows[0]!.id],
+    );
+    const otherItem = await pool.query<{ id: string }>(
+      `INSERT INTO sellable_item
+        (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
+         display_metadata)
+       VALUES ($1, 'other-item', $2, 'stripe', 'other-product',
+         'https://creator.example/api', '{"name":"Other"}') RETURNING id`,
+      [otherCreator.rows[0]!.id, otherPlan.rows[0]!.id],
+    );
+    const otherOrder = await pool.query<{ id: string }>(
+      `INSERT INTO commerce_order
+        (creator_id, sellable_item_id, plan_version_id, snapshot,
+         payment_status, fulfillment_status)
+       VALUES ($1, $2, $3, '{}'::jsonb, 'paid', 'pending_confirmation')
+       RETURNING id`,
+      [otherCreator.rows[0]!.id, otherItem.rows[0]!.id, otherPlan.rows[0]!.id],
+    );
+    await insertAlert(
+      otherCreator.rows[0]!.id,
+      otherOrder.rows[0]!.id,
+      'confirmation_pending',
+      '2026-03-03T00:00:00Z',
+    );
+
+    const alerts = await store.listAlerts(creatorId, 50);
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]).toMatchObject({
+      type: 'resolution_required',
+      orderId,
+      attempts: 2,
+      deliveredAt: null,
+      lastError: 'creator timed out',
+      createdAt: new Date('2026-03-02T00:00:00Z'),
+    });
+    expect(alerts[1]!.type).toBe('confirmation_pending');
+    expect(await store.listAlerts(creatorId, 1)).toHaveLength(1);
+  });
+
+  it('stores the notification email encrypted and clears it with an audit row', async () => {
+    const settings = new PostgresCreatorSettingsStore(pool);
+    const encryption = createAesGcmEncryption('11'.repeat(32));
+    await settings.setNotificationEmail({
+      creatorId,
+      ciphertext: encryption.encrypt('owner@example.com'),
+      now: new Date('2026-03-01T00:00:00Z'),
+    });
+    const stored = await pool.query<{
+      notification_email_ciphertext: string | null;
+    }>('SELECT notification_email_ciphertext FROM creator WHERE id = $1', [
+      creatorId,
+    ]);
+    expect(stored.rows[0]!.notification_email_ciphertext).not.toBeNull();
+    expect(stored.rows[0]!.notification_email_ciphertext).not.toContain(
+      'owner@example.com',
+    );
+    expect(
+      encryption.decrypt(stored.rows[0]!.notification_email_ciphertext!),
+    ).toBe('owner@example.com');
+
+    const audited = await pool.query<{
+      action: string;
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+    }>(
+      `SELECT action, before_state, after_state FROM audit_log
+       WHERE creator_id = $1 ORDER BY id DESC LIMIT 1`,
+      [creatorId],
+    );
+    expect(audited.rows[0]).toEqual({
+      action: 'notification_email_set',
+      before_state: { configured: false },
+      after_state: { configured: true },
+    });
+
+    await settings.setNotificationEmail({
+      creatorId,
+      ciphertext: null,
+      now: new Date('2026-03-02T00:00:00Z'),
+    });
+    const afterClear = await pool.query<{
+      notification_email_ciphertext: string | null;
+    }>('SELECT notification_email_ciphertext FROM creator WHERE id = $1', [
+      creatorId,
+    ]);
+    expect(afterClear.rows[0]!.notification_email_ciphertext).toBeNull();
+    const cleared = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_log WHERE creator_id = $1
+       ORDER BY id DESC LIMIT 1`,
+      [creatorId],
+    );
+    expect(cleared.rows[0]!.action).toBe('notification_email_cleared');
   });
 });

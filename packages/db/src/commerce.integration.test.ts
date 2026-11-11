@@ -699,6 +699,57 @@ suite('Postgres commerce store', () => {
     expect(counted.rows[0]?.alerts).toBe(1);
   });
 
+  it('alerts once at fifteen minutes after payment and keeps retrying without a claim', async () => {
+    const { order, now } = await createPaidOrder('event-alert-window');
+    const minute = 60_000;
+    const early = await store.recordConfirmationFailure({
+      creatorId,
+      orderId: order.orderId,
+      now: new Date(now.getTime() + 15 * minute - 1),
+      error: 'creator timed out',
+    });
+    expect(early.alert).toBe(false);
+
+    const atWindow = new Date(now.getTime() + 15 * minute);
+    const alerted = await store.recordConfirmationFailure({
+      creatorId,
+      orderId: order.orderId,
+      now: atWindow,
+      error: 'creator timed out',
+    });
+    expect(alerted.alert).toBe(true);
+
+    const retry = await store.claimDueConfirmations(
+      new Date(atWindow.getTime() + 60 * minute),
+      10,
+    );
+    expect(retry).toEqual([
+      expect.objectContaining({
+        orderId: order.orderId,
+        reservationId: 'reservation-original',
+      }),
+    ]);
+
+    const state = await pool.query<{
+      payment_status: string;
+      fulfillment_status: string;
+      alerts: number;
+      claims: number;
+    }>(
+      `SELECT payment_status, fulfillment_status,
+         (SELECT count(*)::int FROM commerce_alert WHERE order_id = $1) AS alerts,
+         (SELECT count(*)::int FROM claim_code WHERE order_id = $1) AS claims
+       FROM commerce_order WHERE id = $1`,
+      [order.orderId],
+    );
+    expect(state.rows[0]).toMatchObject({
+      payment_status: 'paid',
+      fulfillment_status: 'pending_confirmation',
+      alerts: 1,
+      claims: 0,
+    });
+  });
+
   it('queues one alert when a confirmation requires resolution', async () => {
     const { order, now } = await createPaidOrder('event-resolution-alert');
     await store.setResolutionRequired({
@@ -907,12 +958,30 @@ suite('Postgres commerce store', () => {
       { creator_id: creatorId, outcome: 'success' },
     ]);
     const audits = await pool.query(
-      'SELECT entity_type, action FROM audit_log WHERE action IN ($1, $2) ORDER BY id',
+      `SELECT entity_type, action, actor_type, actor_id, before_state,
+              after_state, occurred_at
+       FROM audit_log WHERE action IN ($1, $2) ORDER BY id`,
       ['claim_redeemed', 'entitlement_created'],
     );
-    expect(audits.rows).toEqual([
-      { entity_type: 'claim', action: 'claim_redeemed' },
-      { entity_type: 'entitlement', action: 'entitlement_created' },
+    expect(audits.rows).toMatchObject([
+      {
+        entity_type: 'claim',
+        action: 'claim_redeemed',
+        actor_type: 'buyer',
+        actor_id: hash('203.0.113.5'),
+        before_state: { redeemedAt: null },
+        after_state: { redeemedAt: now.toISOString() },
+        occurred_at: now,
+      },
+      {
+        entity_type: 'entitlement',
+        action: 'entitlement_created',
+        actor_type: 'buyer',
+        actor_id: hash('203.0.113.5'),
+        before_state: {},
+        after_state: { state: 'active' },
+        occurred_at: now,
+      },
     ]);
   });
 

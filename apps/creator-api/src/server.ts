@@ -20,6 +20,7 @@ import type { OfferStore } from '@flea-market/application/offers';
 import { createOfferUseCases } from '@flea-market/application/offers';
 import type { CreatorReadStore } from '@flea-market/application/reads';
 import { createReadUseCases } from '@flea-market/application/reads';
+import type { NotificationUseCases } from '@flea-market/application/notifications';
 import {
   createHttpMetrics,
   createMetricsRegistry,
@@ -48,6 +49,7 @@ import {
   recoveryVerify,
   supportHandleRequest,
   updateItemRequest,
+  updateNotificationRequest,
 } from '@flea-market/contracts';
 import type {
   CreatorService,
@@ -70,6 +72,7 @@ export type CreatorApiDependencies = {
   reads: CreatorReadStore;
   ledger: Ledger;
   fees: FeeModelStore;
+  notifications: NotificationUseCases;
   creator: CreatorService;
   providers: PaymentProviderReader;
   handles: PurchaseHandleSigner;
@@ -95,6 +98,7 @@ export function createServer({
   reads,
   ledger,
   fees,
+  notifications,
   creator,
   providers,
   handles,
@@ -543,6 +547,41 @@ export function createServer({
       }
     },
   );
+
+  app.get<{ Querystring: { limit?: string } }>(
+    '/v1/alerts',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      const parsed = listQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      try {
+        return {
+          alerts: await readUseCases.listAlerts(creatorId, parsed.data.limit),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.put('/v1/notifications', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = updateNotificationRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return await notifications.set(creatorId, parsed.data.email);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
 
   app.get<{
     Querystring: {

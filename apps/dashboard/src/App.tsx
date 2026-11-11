@@ -3,6 +3,7 @@ import { api, errorMessage } from './api';
 import { ErrorBanner } from './components';
 import { shortId } from './format';
 import { AuditPage } from './pages/AuditPage';
+import { AlertsPage } from './pages/AlertsPage';
 import { BuyPage } from './pages/BuyPage';
 import { EntitlementsPage } from './pages/EntitlementsPage';
 import { ItemsPage } from './pages/ItemsPage';
@@ -11,13 +12,14 @@ import { PlansPage } from './pages/PlansPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { RecoverPage } from './pages/RecoverPage';
 
-type Tab = 'plans' | 'items' | 'orders' | 'entitlements' | 'audit';
+type Tab = 'plans' | 'items' | 'orders' | 'entitlements' | 'alerts' | 'audit';
 
 const tabs: { id: Tab; label: string }[] = [
   { id: 'plans', label: 'Plans' },
   { id: 'items', label: 'Items' },
   { id: 'orders', label: 'Orders' },
   { id: 'entitlements', label: 'Entitlements' },
+  { id: 'alerts', label: 'Alerts' },
   { id: 'audit', label: 'Audit log' },
 ];
 
@@ -151,6 +153,7 @@ function CreatorApp() {
         {tab === 'items' ? <ItemsPage /> : null}
         {tab === 'orders' ? <OrdersPage /> : null}
         {tab === 'entitlements' ? <EntitlementsPage /> : null}
+        {tab === 'alerts' ? <AlertsPage /> : null}
         {tab === 'audit' ? <AuditPage /> : null}
       </main>
     </>

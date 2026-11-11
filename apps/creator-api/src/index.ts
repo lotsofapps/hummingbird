@@ -3,12 +3,14 @@ import {
   createPurchaseHandleSigner,
 } from '@flea-market/application/commerce';
 import { createPayloadSigner } from '@flea-market/application/session';
+import { createNotificationUseCases } from '@flea-market/application/notifications';
 import {
   createPool,
   hashCreatorKey,
   PostgresCommerceStore,
   PostgresConnectionStore,
   PostgresCreatorReadStore,
+  PostgresCreatorSettingsStore,
   PostgresFeeModelStore,
   PostgresLedger,
   PostgresOfferStore,
@@ -77,6 +79,10 @@ const pool = createPool();
 const store = new PostgresCommerceStore(pool);
 const offers = new PostgresOfferStore(pool);
 const reads = new PostgresCreatorReadStore(pool);
+const notifications = createNotificationUseCases({
+  store: new PostgresCreatorSettingsStore(pool),
+  encryption,
+});
 const ledger = new PostgresLedger(pool);
 const fees = new PostgresFeeModelStore(pool);
 const connections = new PostgresConnectionStore(pool, encryption);
@@ -149,6 +155,7 @@ const app = createServer({
   reads,
   ledger,
   fees,
+  notifications,
   creator,
   providers,
   handles,

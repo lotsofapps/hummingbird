@@ -1,4 +1,4 @@
-<!-- specs:locked:3883eaa 2026-10-27 type=spec -->
+<!-- specs:locked:3465e42 2026-11-10 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -120,8 +120,10 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - `ac-18` Given a Plan or metadata edit after an order is created, when the order is read, then it retains the Plan version, price, quota, validity, and display metadata snapshot from purchase.
 - `ac-19` Given a newly registered but unprovisioned user, when they call a creator dashboard route, then access is denied and no tenant data is returned. Given an operator-provisioned user, when they sign in, then they can access only the linked creator tenant.
 - `ac-20` Given a buyer supplies an email and loses the purchase link within 30 days of checkout, when they verify a valid recovery code, then they receive a short-lived recovery session, select one eligible order, and receive a new handle for that order to retrieve its unredeemed claim. Unknown email/order, expired code, reused code, or a sixth attempt does not reveal order existence or grant access. After day 30, the recovery email is deleted and automated email recovery is unavailable.
-- `ac-21` Given reservation confirmation remains timed out for 15 minutes after payment, then the order remains pending, the creator and support are alerted once, retries continue, and no claim is issued.
+- `ac-21` Given reservation confirmation remains timed out for 15 minutes after payment, then the order remains pending, exactly one alert is recorded for the order, the platform operator is notified on the operator alert webhook, the alert is visible in the creator dashboard, retries continue, and no claim is issued.
 - `ac-22` Given checkout is shown, then the optional email field has a collapsed “Why add an email?” explanation with the approved recovery-only text; when the buyer omits the email, checkout and claim display still work.
+- `ac-23` Given a creator binds a notification email, when it is stored, then it is encrypted at rest and used only for creator account notices; order alerts do not use it. When the creator clears it, or the creator tenant is removed, the stored value is deleted.
+- `ac-24` Given stored alerts for several creators, when a creator opens the dashboard alerts view, then they see only their own alerts, newest first, each with type, order, time and delivery state. No alert shows another tenant's data.
 
 ## 5 · KPIs & failure signal
 
@@ -137,7 +139,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Consistency:** one claim creates at most one entitlement, under concurrency. 10× worse = support fixes oversell by hand.
 - **Latency:** `authorize` and `settle` p99 under 300 ms.
 - **Availability:** 99.9% per month.
-- **Webhooks:** inbound callbacks tolerate duplicate delivery. No outbound webhook retry queue in V1.
+- **Webhooks:** inbound callbacks tolerate duplicate delivery. No outbound webhook to a creator-chosen endpoint exists in V1 (N8). The operator alert webhook is retried from stored alert rows with capped backoff; it is not a general event stream.
 - **Audit:** every state change has an immutable log row. 10× worse = disputes become unwinnable.
 - **Retention:** orders, claims and entitlements kept 7 years. Secrets purged on revocation.
 - **Cost:** platform cost per 1k claim codes under $1, **excluding provider fees**. Provider fees are paid by the creator.
@@ -158,8 +160,8 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 
 ## 8 · Data requirements
 
-- **Must exist:** platform user, creator tenant, audited user-to-creator mapping, creator API key, provider connection, versioned Plan, sellable item, metadata cache entry, inventory unit, order, order snapshot, optional recovery email and searchable hash, checkout session, purchase handle, recovery challenge and session, fulfillment reservation, claim code, claim attempt, entitlement, access secret, budget ledger entry, hold, usage event, audit log row, fee-model configuration row.
-- **Must survive a crash or redeploy:** platform users, creator tenants and user mappings, paid orders, payment events, issued codes, entitlements, Plan versions referenced by orders, order snapshots, reservation state, `resolution_required` state, checkout idempotency state, recovery-code state until expiry/use, email and searchable hash until the 30-day deletion deadline, recovery sessions until expiry, ledger entries and audit rows. Holds are durable with a TTL; a lost hold is a silent budget leak.
+- **Must exist:** platform user, creator tenant, audited user-to-creator mapping, creator API key, creator notification email, provider connection, versioned Plan, sellable item, metadata cache entry, inventory unit, order, order snapshot, optional recovery email and searchable hash, checkout session, purchase handle, recovery challenge and session, fulfillment reservation, claim code, claim attempt, entitlement, access secret, budget ledger entry, hold, usage event, order alert with delivery state, audit log row, fee-model configuration row.
+- **Must survive a crash or redeploy:** platform users, creator tenants and user mappings, creator notification email, paid orders, payment events, issued codes, entitlements, Plan versions referenced by orders, order snapshots, reservation state, `resolution_required` state, checkout idempotency state, recovery-code state until expiry/use, email and searchable hash until the 30-day deletion deadline, recovery sessions until expiry, stored order alerts until delivered, ledger entries and audit rows. Holds are durable with a TTL; a lost hold is a silent budget leak.
 - **Order snapshot:** Plan version, price, currency, quota, validity, and displayed metadata used at purchase. Later edits cannot change an existing order.
 - **Fulfillment boundary:** no claim or entitlement is created until payment is confirmed and a valid reservation is consumed.
 - **Edge cases:**
@@ -169,7 +171,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   - Buyer email is optional. Checkout and claim display work without email. The code is shown on screen. Recovery may list only unredeemed orders linked to the verified email; a redeemed access secret is never recovered.
   - A zero-cost operation is rejected. The minimum is 1 unit.
   - A missing or unknown access secret is rejected, never defaulted.
-- **Retention:** financial records 7 years. Secrets purged on revocation. Optional buyer recovery email and its searchable hash are deleted no later than 30 days after checkout. Retain no additional buyer personal data beyond that window unless financial-record law requires it.
+- **Retention:** financial records 7 years. Secrets purged on revocation. Optional buyer recovery email and its searchable hash are deleted no later than 30 days after checkout. The creator notification email is deleted when the creator clears it or the creator tenant is removed. Retain no additional buyer personal data beyond that window unless financial-record law requires it.
 
 ## 9 · Rollback & recovery
 
@@ -179,7 +181,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Creator metadata endpoint unavailable or invalid:** cached display data may be shown only while fresh. The item is not purchasable until a successful reservation response is received.
 - **Abandoned checkout:** the creator reservation expires. No payment or claim is inferred.
 - **Payment arrives after reservation expiry:** attempt a new reservation. If it succeeds, consume it and continue idempotently. If it fails, preserve the payment event, issue no claim, and set the order to `resolution_required`. The creator resolves fulfillment or refund directly in the provider dashboard. The platform records resolution but does not initiate refunds in V1 (N5).
-- **Reservation confirmation times out after payment:** keep payment as paid and fulfillment `pending_confirmation`. Retry with the same confirmation key using capped backoff; issue no claim. If still pending after 15 minutes, alert the creator and support once, then keep retrying without a deadline. A timeout alone never sets `resolution_required` or permits a support override. Only a definitive idempotent creator confirmation permits claim issuance.
+- **Reservation confirmation times out after payment:** keep payment as paid and fulfillment `pending_confirmation`. Retry with the same confirmation key using capped backoff; issue no claim. If still pending after 15 minutes, record one alert, notify the platform operator on the operator alert webhook, and show the alert in the creator dashboard, then keep retrying without a deadline. A timeout alone never sets `resolution_required` or permits a support override. Only a definitive idempotent creator confirmation permits claim issuance.
 - **Lost purchase handle:** for 30 days after checkout, a buyer who supplied an email may request a one-time code. After code verification, they receive a short-lived recovery session, select one eligible order, and receive a fresh 30-day handle for that order's status and unredeemed claim. A buyer who supplied no email must retain the handle or claim code; otherwise, contact creator support. After email deletion at day 30, automated recovery is unavailable; support must independently verify payment in the provider dashboard before helping recover an unredeemed claim. The flow cannot recover a redeemed access secret.
 - **Payment confirmed, issue fails:** retry the issue job. Idempotent on the order id. The buyer sees a pending-delivery message.
 - **Platform outage:** **fail-closed** for billable calls and new checkout. Cached read decisions may last up to 30 seconds. This is documented to creators.
@@ -194,6 +196,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - Provider callbacks verified by signature before an order becomes paid.
 - Card data never touches the platform. Checkout is provider-hosted. PCI scope stays at SAQ A.
 - Buyer email is collected only when the buyer chooses to provide it at checkout. Use it only for purchase recovery. Delete it no later than 30 days after checkout. A buyer may recover an unredeemed claim through creator support after email deletion only after support verifies payment in the provider dashboard.
+- The creator notification email is collected only from the signed-in, operator-linked creator. Store it encrypted at rest. Use it only for creator account notices. Delete it when the creator clears it or the tenant is removed. No order alert uses it.
 - PIPL: applies if mainland buyers are served. Parked as a legal item (see §7).
 - No other compliance regime is claimed. No SOC 2, no PCI beyond SAQ A.
 
@@ -206,8 +209,10 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **AC-13:** integration tests for metadata cache hit, five-minute expiry, refresh, timeout, and invalid metadata.
 - **AC-19:** integration tests for first OIDC sign-in, unprovisioned-user denial, tenant-scoped access, duplicate provisioning, and concurrent provisioning attempts.
 - **AC-20:** integration tests for successful email-code recovery, multiple eligible orders, unknown email, expired and reused code, attempt limit, rate limit, email/mapping deletion after 30 days, post-retention recovery denial, and support recovery only after payment verification for an unredeemed claim.
-- **AC-21:** integration test for prolonged confirmation timeout, single alert, continued retry, and no claim before definitive confirmation.
+- **AC-21:** integration test for prolonged confirmation timeout, one stored alert, operator notification, dashboard visibility, continued retry, and no claim before definitive confirmation.
 - **AC-22:** manual accessibility and flow check for collapsed email disclosure, exact recovery-only message, and checkout without email.
+- **AC-23:** integration test that a bound notification email is stored encrypted, is not sent by an order alert, and is deleted when cleared.
+- **AC-24:** integration test that the alert read returns only the signed-in creator's alerts and no other tenant's rows.
 - **AC-14, AC-15:** creator contract tests and integration tests for unavailable, timeout, invalid response, reservation expiry, abandonment, and concurrent reservation attempts. Verify the creator endpoint rejects concurrent reservations that would exceed available capacity.
 - **AC-16, AC-17:** integration tests for payment and reservation ordering, duplicate callbacks, re-reservation success and failure, and idempotent claim issuance.
 - **AC-18:** test that later Plan and metadata edits do not change an existing order snapshot.

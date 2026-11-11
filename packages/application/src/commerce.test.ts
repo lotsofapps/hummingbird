@@ -331,6 +331,116 @@ describe('commerce use cases', () => {
     expect(f.createCheckout).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['times out', 'creator timed out'],
+    ['gets a malformed response', 'invalid creator reservation response'],
+  ])(
+    'does not call the payment provider when reservation %s',
+    async (_case, message) => {
+      const f = fixture();
+      f.reserve.mockRejectedValueOnce(new Error(message));
+      await expect(
+        f.useCases.checkout({
+          sellable_item_slug: 'starter',
+          idempotency_key: 'key',
+        }),
+      ).rejects.toMatchObject({ code: 'unavailable' });
+      expect(f.createCheckout).not.toHaveBeenCalled();
+    },
+  );
+
+  it('records actor, time, before and after for each state change', async () => {
+    const f = fixture();
+    const at = new Date('2026-10-29T12:00:00Z');
+    const expectAudit = (audit: unknown) => {
+      expect(audit).toMatchObject({
+        actorType: expect.any(String),
+        actorId: expect.any(String),
+        before: expect.any(Object),
+        after: expect.any(Object),
+        occurredAt: at,
+      });
+    };
+
+    await f.useCases.checkout({
+      sellable_item_slug: 'starter',
+      idempotency_key: 'checkout',
+    });
+    const started = vi.mocked(f.store.beginCheckout).mock.calls[0]![0].audit;
+    expectAudit(started);
+    expect(started).toMatchObject({
+      actorType: 'buyer',
+      action: 'checkout_started',
+      after: { paymentStatus: 'pending' },
+    });
+    const reserved = vi.mocked(f.store.saveReservation).mock.calls[0]![0].audit;
+    expectAudit(reserved);
+    expect(reserved).toMatchObject({
+      actorType: 'system',
+      action: 'reservation_created',
+      before: { state: 'pending' },
+      after: { state: 'reserved' },
+    });
+    const session = vi.mocked(f.store.saveProviderCheckout).mock.calls[0]![0]
+      .audit;
+    expectAudit(session);
+    expect(session).toMatchObject({
+      actorType: 'system',
+      action: 'provider_checkout_created',
+    });
+
+    await f.useCases.recordVerifiedPayment({
+      provider: 'stripe',
+      connectionId: snapshot.providerConnectionId,
+      eventId: 'evt-1',
+      orderId: 'order-1',
+      providerSessionId: 'session-1',
+      amountMinor: 500,
+      currency: 'USD',
+      payloadHash: id('event'),
+      verified: true,
+    });
+    const paid = vi.mocked(f.store.recordPayment).mock.calls[0]![0].audit;
+    expectAudit(paid);
+    expect(paid).toMatchObject({
+      actorType: 'provider',
+      actorId: 'stripe',
+      action: 'payment_recorded',
+      before: { paymentStatus: 'pending' },
+      after: { paymentStatus: 'paid' },
+    });
+
+    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
+      {
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        creatorConnectionId: snapshot.creatorConnectionId,
+        productRef: snapshot.productRef,
+        reservationId: 'reservation-1',
+        confirmationKey: 'confirmation-1',
+        replacement: null,
+      },
+    ]);
+    await f.useCases.retryConfirmations();
+    const fulfilled = vi.mocked(f.store.completeFulfillment).mock.calls[0]![0]
+      .audit;
+    expectAudit(fulfilled);
+    expect(fulfilled).toMatchObject({
+      actorType: 'system',
+      action: 'reservation_consumed',
+      before: { fulfillmentStatus: 'pending_confirmation' },
+      after: { fulfillmentStatus: 'fulfilled' },
+    });
+
+    await f.useCases.redeemClaim({ claim_code: 'code-1' }, '203.0.113.5');
+    const redeemed = vi.mocked(f.store.redeemClaim).mock.calls[0]![0].audit;
+    expect(redeemed).toMatchObject({
+      actorId: 'buyer',
+      payloadHash: expect.any(String),
+      idempotencyKeyHash: expect.any(String),
+    });
+  });
+
   it('issues a claim only after verified payment and consumed fulfillment', async () => {
     const f = fixture();
     await f.useCases.checkout({

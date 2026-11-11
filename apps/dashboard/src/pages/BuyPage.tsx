@@ -14,6 +14,19 @@ function validity(seconds: number): string {
   return hours === 1 ? '1 hour' : `${hours} hours`;
 }
 
+export function EmailRecoveryDisclosure() {
+  return (
+    <details className="disclosure">
+      <summary>Why add an email?</summary>
+      <p>
+        We’ll use this email only to help you recover access to this purchase if
+        you lose the purchase link. It is not a buyer account and we will not
+        use it for marketing.
+      </p>
+    </details>
+  );
+}
+
 export function BuyPage({ slug }: { slug: string }) {
   const load = useCallback(() => api.publicItem(slug), [slug]);
   const item = useRemote(load);
@@ -77,14 +90,7 @@ export function BuyPage({ slug }: { slug: string }) {
                 autoComplete="email"
               />
             </label>
-            <details className="disclosure">
-              <summary>Why add an email?</summary>
-              <p>
-                We’ll use this email only to help you recover access to this
-                purchase if you lose the purchase link. It is not a buyer
-                account and we will not use it for marketing.
-              </p>
-            </details>
+            <EmailRecoveryDisclosure />
 
             {error ? <ErrorBanner message={error} /> : null}
             <button type="submit" disabled={starting}>

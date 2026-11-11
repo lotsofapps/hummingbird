@@ -24,6 +24,10 @@
       "types": "./dist/reads.d.ts",
       "import": "./dist/reads.js"
     },
+    "./notifications": {
+      "types": "./dist/notifications.d.ts",
+      "import": "./dist/notifications.js"
+    },
     "./session": {
       "types": "./dist/session.d.ts",
       "import": "./dist/session.js"

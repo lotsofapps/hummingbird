@@ -141,6 +141,20 @@ in-process scheduler. Open holds expire inside every ledger transaction, which
 covers all normal traffic; `PostgresLedger.expireDue()` also exists for a
 scheduled database sweep if idle entitlements must release budget promptly.
 
+## Alerts and creator notifications
+
+Alerts are stored in `commerce_alert`, one row per creator, order and alert type
+(`confirmation_pending`, `replacement_unavailable`, `resolution_required`). The
+30-second sweep delivers each row to `ALERT_WEBHOOK_URL` with capped backoff and
+keeps the row when delivery fails. Without `ALERT_WEBHOOK_URL`, alerts are stored
+and visible in the dashboard but not delivered.
+
+The creator reads its own alerts in the dashboard Alerts tab, or with
+`GET /v1/alerts`. A creator binds one notification email with
+`PUT /v1/notifications`. The email is encrypted with `COMMERCE_ENCRYPTION_KEY`,
+returned only masked, and used for creator account notices only. Order alerts
+never use it.
+
 ## Dashboard access revocation
 
 Dashboard access depends on the creator's `creator_user` mapping. Each request
@@ -149,6 +163,49 @@ next request. The signed session cookie stays valid until its 8-hour expiry,
 but it grants nothing without a mapping. V1 has no route that removes a mapping;
 removal is a direct database change. Creator API keys are revoked with the
 operator key route.
+
+## Key and entitlement revocation
+
+Neither API caches creator keys, entitlement state or access secrets. Every
+usage request reads the key from `creator_key` with `revoked_at IS NULL`, and
+every ledger transaction reads the entitlement's `revoked_at` and `expires_at`
+under a row lock. A revocation takes effect on the next request, inside the
+five-second bound in the spec. Revoke a creator key with the operator key
+route. V1 has no route that revokes an entitlement; revoke one with a direct
+database change to `entitlement.revoked_at`.
+
+## Creator endpoint contract
+
+The platform calls three routes on the creator endpoint configured for a
+creator connection. Paths are relative to that endpoint:
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `POST v1/metadata` | `{product_ref}` | `{product_ref, name, description, image_url}` |
+| `POST v1/reservations` | `{product_ref, attempt_key}` | `{status: "unavailable"}` or `{status: "reserved", reservation_id, expires_at}` |
+| `POST v1/reservations/confirm` | `{reservation_id, confirmation_key}` | `{status: "consumed"}`, `"expired"` or `"unknown"` |
+
+The creator service owns capacity and reservation lifetime. It must:
+
+- Reserve atomically. Concurrent reservation requests never grant more than the
+  available capacity.
+- Return the same result when an attempt key is repeated, and `consumed` on a
+  repeated confirmation.
+- Reject a confirmation it cannot resolve with `expired` or `unknown`.
+- Return `expires_at` far enough ahead for the provider checkout to complete.
+
+Before an item is published on a new creator connection, run the contract
+check against a test product on that endpoint:
+
+```bash
+CREATOR_ENDPOINT=https://creator.example/api CREATOR_TOKEN=<bearer-token> \
+PRODUCT_REF=<product-ref> CAPACITY=<available-reservations> \
+node scripts/creator-contract.mjs
+```
+
+The check reserves one unit per available reservation, confirms one of them,
+and repeats the confirmation. Use a product whose reservations expire. It exits
+non-zero on any contract breach, including over-allocation under concurrency.
 
 ## Support recovery
 

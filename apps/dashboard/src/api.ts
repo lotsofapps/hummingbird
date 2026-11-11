@@ -1,4 +1,5 @@
 import type {
+  AlertsView,
   AuditEntryView,
   BalanceView,
   CheckoutResponse,
@@ -9,6 +10,7 @@ import type {
   CreatePlanVersionRequest,
   EntitlementView,
   ItemView,
+  NotificationView,
   OrderView,
   PlanView,
   ProviderFeesView,
@@ -113,6 +115,10 @@ export const api = {
   listConnections: () => request<ConnectionsView>('GET', '/v1/connections'),
   listAudit: (limit = 50) =>
     request<AuditEntryView[]>('GET', `/v1/audit?limit=${limit}`),
+  listAlerts: (limit = 50) =>
+    request<AlertsView>('GET', `/v1/alerts?limit=${limit}`),
+  setNotification: (email: string | null) =>
+    request<NotificationView>('PUT', '/v1/notifications', { email }),
 
   quoteFees: (input: {
     price_minor: number;
