@@ -82,7 +82,7 @@ suite('Postgres ledger', () => {
           creatorId,
           entitlementId,
           operation: 'call',
-          units: 2,
+          cost: { status: 'priced', units: 2 },
           idempotencyKeyHash,
           payloadHash,
           now,
@@ -112,7 +112,7 @@ suite('Postgres ledger', () => {
           creatorId,
           entitlementId,
           operation: 'call',
-          units: 1,
+          cost: { status: 'priced', units: 1 },
           idempotencyKeyHash: key,
           payloadHash: key,
           now,
@@ -139,7 +139,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 2,
+      cost: { status: 'priced', units: 2 },
       idempotencyKeyHash: createHash('sha256')
         .update('two-units')
         .digest('hex'),
@@ -160,7 +160,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 1,
+      cost: { status: 'priced', units: 1 },
       idempotencyKeyHash: createHash('sha256').update('one-unit').digest('hex'),
       payloadHash: createHash('sha256')
         .update('one-unit-payload')
@@ -188,7 +188,7 @@ suite('Postgres ledger', () => {
         creatorId,
         entitlementId,
         operation: 'call',
-        units: 1,
+        cost: { status: 'priced', units: 1 },
         idempotencyKeyHash: createHash('sha256')
           .update('expired-key')
           .digest('hex'),
@@ -216,7 +216,7 @@ suite('Postgres ledger', () => {
         creatorId,
         entitlementId,
         operation: 'call',
-        units: 1,
+        cost: { status: 'priced', units: 1 },
         idempotencyKeyHash: createHash('sha256')
           .update('revoked-key')
           .digest('hex'),
@@ -245,7 +245,7 @@ suite('Postgres ledger', () => {
       entitlementId,
       accessSecretHash: createHash('sha256').update('wrong').digest('hex'),
       operation: 'call',
-      units: 1,
+      cost: { status: 'priced', units: 1 },
       idempotencyKeyHash: createHash('sha256')
         .update('wrong-secret-key')
         .digest('hex'),
@@ -259,6 +259,65 @@ suite('Postgres ledger', () => {
     expect(denied).toMatchObject({ decision: 'denied', holdId: null });
   });
 
+  it('refuses a mismatched secret before it reports a missing plan', async () => {
+    const now = new Date();
+    const attempt = (
+      accessSecret: string,
+      cost: Parameters<PostgresLedger['authorize']>[0]['cost'],
+      key: string,
+    ) =>
+      ledger.authorize({
+        creatorId,
+        entitlementId,
+        accessSecretHash: createHash('sha256')
+          .update(accessSecret)
+          .digest('hex'),
+        operation: 'call',
+        cost,
+        idempotencyKeyHash: createHash('sha256').update(key).digest('hex'),
+        payloadHash: createHash('sha256')
+          .update(`payload-${key}`)
+          .digest('hex'),
+        now,
+        expiresAt: new Date(now.getTime() + 5 * 60_000),
+        audit: audit('authorize', key, `payload-${key}`),
+      });
+
+    // The entitlement in this fixture has no plan version. A wrong secret must
+    // still read as a credential failure, not as a plan problem.
+    await expect(
+      attempt('wrong', { status: 'not_configured' }, 'mismatch-key'),
+    ).resolves.toMatchObject({
+      decision: 'denied',
+      reason: 'invalid_access_secret',
+    });
+    await expect(
+      attempt(ACCESS_SECRET, { status: 'not_configured' }, 'mismatch-key'),
+    ).resolves.toMatchObject({ decision: 'denied', reason: 'not_configured' });
+
+    // A refusal keeps no idempotency record, so the same key works once the
+    // caller presents the right secret.
+    await expect(
+      attempt(ACCESS_SECRET, { status: 'priced', units: 1 }, 'mismatch-key'),
+    ).resolves.toMatchObject({ decision: 'allowed', unitsHeld: 1 });
+
+    const holds = await pool.query(
+      "SELECT count(*)::int AS count FROM budget_hold WHERE state = 'open'",
+    );
+    expect(holds.rows[0]?.count).toBe(1);
+    const audited = await pool.query<{ after_state: Record<string, unknown> }>(
+      "SELECT after_state FROM audit_log WHERE action = 'authorize'",
+    );
+    const outcomes = audited.rows.map((row) =>
+      String(row.after_state.reason ?? row.after_state.decision),
+    );
+    expect(outcomes.sort()).toEqual([
+      'allowed',
+      'invalid_access_secret',
+      'not_configured',
+    ]);
+  });
+
   it('refuses to replay a stored decision when the payload differs', async () => {
     const now = new Date();
     const idempotencyKeyHash = createHash('sha256')
@@ -269,7 +328,7 @@ suite('Postgres ledger', () => {
       entitlementId,
       accessSecretHash: ACCESS_SECRET_HASH,
       operation: 'call',
-      units: 1,
+      cost: { status: 'priced', units: 1 },
       idempotencyKeyHash,
       payloadHash: createHash('sha256')
         .update('replay-payload-matching')
@@ -286,7 +345,7 @@ suite('Postgres ledger', () => {
         entitlementId,
         accessSecretHash: createHash('sha256').update('wrong').digest('hex'),
         operation: 'call',
-        units: 1,
+        cost: { status: 'priced', units: 1 },
         idempotencyKeyHash,
         payloadHash: createHash('sha256')
           .update('replay-payload-wrong')
@@ -309,7 +368,7 @@ suite('Postgres ledger', () => {
       entitlementId,
       accessSecretHash: ACCESS_SECRET_HASH,
       operation: 'call',
-      units: 4,
+      cost: { status: 'priced', units: 4 },
       idempotencyKeyHash: createHash('sha256')
         .update('pre-revoke-key')
         .digest('hex'),
@@ -343,7 +402,7 @@ suite('Postgres ledger', () => {
       entitlementId,
       accessSecretHash: ACCESS_SECRET_HASH,
       operation: 'call',
-      units: 1,
+      cost: { status: 'priced', units: 1 },
       idempotencyKeyHash: createHash('sha256')
         .update('post-revoke-key')
         .digest('hex'),
@@ -394,7 +453,7 @@ suite('Postgres ledger', () => {
       entitlementId,
       accessSecretHash: ACCESS_SECRET_HASH,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('pre-revoke-release-key')
         .digest('hex'),
@@ -474,12 +533,12 @@ suite('Postgres ledger', () => {
 
   it('replays authorization without creating a second hold', async () => {
     const now = new Date();
-    const input = {
+    const input: Parameters<PostgresLedger['authorize']>[0] = {
       creatorId,
       entitlementId,
       accessSecretHash: ACCESS_SECRET_HASH,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256').update('same-key').digest('hex'),
       payloadHash: createHash('sha256').update('same-payload').digest('hex'),
       now,
@@ -502,7 +561,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('retry-auth')
         .digest('hex'),
@@ -543,7 +602,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('auth-partial')
         .digest('hex'),
@@ -591,7 +650,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('release-auth')
         .digest('hex'),
@@ -629,7 +688,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('sweep-auth')
         .digest('hex'),
@@ -660,7 +719,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('race-first')
         .digest('hex'),
@@ -676,7 +735,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('race-second')
         .digest('hex'),
@@ -725,7 +784,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('auth-expire')
         .digest('hex'),
@@ -774,7 +833,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('auth-late-settle')
         .digest('hex'),
@@ -819,7 +878,7 @@ suite('Postgres ledger', () => {
         creatorId,
         entitlementId,
         operation: 'call',
-        units: 10,
+        cost: { status: 'priced', units: 10 },
         idempotencyKeyHash: createHash('sha256')
           .update('audit-failure')
           .digest('hex'),
@@ -845,7 +904,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 1,
+      cost: { status: 'priced', units: 1 },
       idempotencyKeyHash: createHash('sha256')
         .update('audit-delete-key')
         .digest('hex'),
@@ -868,7 +927,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('audit-key')
         .digest('hex'),
@@ -937,7 +996,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 1,
+      cost: { status: 'priced', units: 1 },
       idempotencyKeyHash: createHash('sha256')
         .update('ledger-append-only-key')
         .digest('hex'),
@@ -974,7 +1033,7 @@ suite('Postgres ledger', () => {
       creatorId,
       entitlementId,
       operation: 'call',
-      units: 10,
+      cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('tenant-auth')
         .digest('hex'),

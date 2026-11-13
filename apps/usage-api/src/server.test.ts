@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CreatorKeyReader,
   Ledger,
+  OperationCost,
   OperationPolicyReader,
 } from '@flea-market/application';
 import { LedgerError } from '@flea-market/domain/errors';
@@ -10,9 +11,12 @@ import { createServer } from './server.js';
 const entitlementId = '3f0e8a7c-1b2d-4c6e-8a90-123456789abc';
 const holdId = '7c2f9b41-5d6a-4f3e-9b21-abcdef012345';
 
+type AuthorizeResult = Awaited<ReturnType<Ledger['authorize']>>;
+
 const ledger = {
-  authorize: vi.fn(async () => ({
-    decision: 'allowed' as const,
+  authorize: vi.fn(async (): Promise<AuthorizeResult> => ({
+    decision: 'allowed',
+    reason: null,
     holdId,
     unitsHeld: 1,
     remaining: 9,
@@ -35,9 +39,12 @@ const creatorKeys: CreatorKeyReader = {
     keyHash.length === 64 ? 'creator-1' : null,
   ),
 };
-const operationPolicies: OperationPolicyReader = {
-  unitsForOperation: vi.fn(async () => 1),
-};
+const operationPolicies = {
+  operationCost: vi.fn(async (): Promise<OperationCost> => ({
+    status: 'priced',
+    units: 1,
+  })),
+} satisfies OperationPolicyReader;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -171,6 +178,71 @@ describe('usage API authentication boundary', () => {
         entitlementId,
       }),
     );
+    await app.close();
+  });
+});
+
+describe('usage API authorize refusals', () => {
+  it('returns 403 when the access secret is refused', async () => {
+    ledger.authorize.mockResolvedValueOnce({
+      decision: 'denied',
+      reason: 'invalid_access_secret',
+      holdId: null,
+      unitsHeld: 0,
+      remaining: 1,
+      expiresAt: null,
+    });
+    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/usage/authorize',
+      headers: { authorization: 'Bearer secret' },
+      payload: {
+        entitlement_id: entitlementId,
+        access_secret: 'wrong',
+        operation: 'call',
+        idempotency_key: 'key',
+      },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({
+      code: 'forbidden',
+      message: 'invalid access secret',
+      request_id: expect.any(String),
+    });
+    await app.close();
+  });
+
+  it('returns 500 when the purchased plan is not configured', async () => {
+    operationPolicies.operationCost.mockResolvedValueOnce({
+      status: 'not_configured',
+    });
+    ledger.authorize.mockResolvedValueOnce({
+      decision: 'denied',
+      reason: 'not_configured',
+      holdId: null,
+      unitsHeld: 0,
+      remaining: 1,
+      expiresAt: null,
+    });
+    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/usage/authorize',
+      headers: { authorization: 'Bearer secret' },
+      payload: {
+        entitlement_id: entitlementId,
+        access_secret: 'secret',
+        operation: 'call',
+        idempotency_key: 'key',
+      },
+    });
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({
+      code: 'misconfigured',
+      message: 'entitlement is not configured for usage',
+      request_id: expect.any(String),
+    });
     await app.close();
   });
 });

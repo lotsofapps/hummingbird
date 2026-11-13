@@ -186,6 +186,33 @@ a missing, mismatched, revoked or purged secret is denied. A hold taken before
 revocation still settles or releases, and the TTL sweep still expires open
 holds.
 
+### Usage authorize order and error codes
+
+The ledger decides an authorize call in one transaction, in this order. Each
+step can refuse the call. Every refusal after step 1 appends one `audit_log`
+row with the decision and its reason; step 1 has no entitlement row to attach
+one to.
+
+| Order | Check | Status | Code | Cause |
+| --- | --- | --- | --- | --- |
+| 1 | Entitlement row for the trusted creator | 404 | `not_found` | No such entitlement for that creator. |
+| 2 | Access-secret hash, compared every call | 403 | `forbidden` | Missing, mismatched or purged secret. |
+| 3 | Plan configuration | 500 | `misconfigured` | Operator fault: the entitlement has no plan version, or the plan has no operation-cost map. |
+| 4 | Operation cost for the requested operation | 403 | `forbidden` | The plan does not price that operation. |
+| 5 | Budget | 200 with `decision: "denied"` | — | Expired entitlement or insufficient remaining units. |
+
+A successful call returns 200 with `decision: "allowed"` and a hold.
+
+The access secret is compared before the plan is read, so a wrong secret is
+always a 403 credential refusal, never a plan error. The two causes are
+separate: a misconfigured entitlement answers 500 `misconfigured` only to a
+caller that presents the correct secret, and an operator who sees it must
+restore the entitlement's plan version or the plan's operation costs. The
+hash comparison and the budget decision run in one transaction under the
+entitlement row lock, so a revocation that lands during the call still denies
+it. Refusals at steps 2 to 4 keep no idempotency record; a retry with the same
+key after the client or the operator fixes the cause is judged again.
+
 ## Creator endpoint contract
 
 The platform calls three routes on the creator endpoint configured for a

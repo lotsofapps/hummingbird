@@ -1092,6 +1092,7 @@ function sendError(
       invalid_request: 400,
       conflict: 409,
       forbidden: 403,
+      misconfigured: 500,
     }[error.code];
     return reply
       .code(status)
@@ -1106,6 +1107,7 @@ function sendError(
       unavailable: 503,
       rate_limited: 429,
       locked: 429,
+      misconfigured: 500,
     }[error.code];
     return reply
       .code(status)

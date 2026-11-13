@@ -1,31 +1,39 @@
 import type { Pool } from 'pg';
-import type { OperationPolicyReader } from '@flea-market/application';
+import type {
+  OperationCost,
+  OperationPolicyReader,
+} from '@flea-market/application';
 
 export class PostgresOperationPolicies implements OperationPolicyReader {
   constructor(private readonly pool: Pool) {}
 
-  async unitsForOperation(input: {
+  async operationCost(input: {
     creatorId: string;
     entitlementId: string;
     operation: string;
-  }): Promise<number | null> {
+  }): Promise<OperationCost | null> {
     const result = await this.pool.query<{
+      has_plan: boolean;
       operation_costs: Record<string, unknown> | null;
     }>(
-      `SELECT plan.operation_costs
+      `SELECT entitlement.plan_version_id IS NOT NULL AS has_plan,
+              plan.operation_costs
        FROM entitlement
-       JOIN plan_version AS plan
+       LEFT JOIN plan_version AS plan
          ON plan.creator_id = entitlement.creator_id
         AND plan.id = entitlement.plan_version_id
        WHERE entitlement.creator_id = $1 AND entitlement.id = $2`,
       [input.creatorId, input.entitlementId],
     );
-    const costs = result.rows[0]?.operation_costs;
+    const row = result.rows[0];
+    if (!row) return null;
+    if (!row.has_plan) return { status: 'not_configured' };
+    const costs = row.operation_costs;
     if (!costs || typeof costs !== 'object' || Array.isArray(costs))
-      return null;
+      return { status: 'not_configured' };
     const units = costs[input.operation];
-    return typeof units === 'number' && Number.isSafeInteger(units) && units > 0
-      ? units
-      : null;
+    if (typeof units !== 'number' || !Number.isSafeInteger(units) || units < 1)
+      return { status: 'unknown_operation' };
+    return { status: 'priced', units };
   }
 }

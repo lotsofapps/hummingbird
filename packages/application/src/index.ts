@@ -7,13 +7,25 @@ import type {
 import { LedgerError } from '@flea-market/domain/errors';
 
 export type TrustedCreator = { creatorId: string };
+export type OperationCost =
+  | { status: 'priced'; units: number }
+  | { status: 'unknown_operation' }
+  | { status: 'not_configured' };
 export type OperationPolicyReader = {
-  unitsForOperation(input: {
+  operationCost(input: {
     creatorId: string;
     entitlementId: string;
     operation: string;
-  }): Promise<number | null>;
+  }): Promise<OperationCost | null>;
 };
+
+export type AuthorizeDenial =
+  | 'invalid_access_secret'
+  | 'revoked'
+  | 'expired'
+  | 'insufficient_budget'
+  | 'unknown_operation'
+  | 'not_configured';
 
 export type AuditContext = {
   action: 'authorize' | 'settle' | 'release' | 'expire' | 'revoke';
@@ -34,7 +46,7 @@ export type Ledger = {
     entitlementId: string;
     accessSecretHash: string;
     operation: string;
-    units: number;
+    cost: OperationCost;
     idempotencyKeyHash: string;
     payloadHash: string;
     now: Date;
@@ -42,6 +54,7 @@ export type Ledger = {
     audit: AuditContext;
   }): Promise<{
     decision: 'allowed' | 'denied';
+    reason: AuthorizeDenial | null;
     holdId: string | null;
     unitsHeld: number;
     remaining: number;
@@ -148,6 +161,23 @@ export function createEntitlementRevocationUseCase(
   };
 }
 
+function refusalError(reason: AuthorizeDenial): LedgerError | null {
+  switch (reason) {
+    case 'invalid_access_secret':
+      return new LedgerError('forbidden', 'invalid access secret');
+    case 'unknown_operation':
+      return new LedgerError('forbidden', 'unknown operation');
+    case 'not_configured':
+      return new LedgerError(
+        'misconfigured',
+        'entitlement is not configured for usage',
+      );
+    default:
+      // Expired, revoked and over-budget calls are decisions, not refusals.
+      return null;
+  }
+}
+
 export function createLedgerUseCases(
   ledger: Ledger,
   operationPolicies: OperationPolicyReader,
@@ -157,13 +187,12 @@ export function createLedgerUseCases(
     ...createBalanceUseCase(ledger, now),
 
     async authorize(creator: TrustedCreator, request: AuthorizeRequest) {
-      const units = await operationPolicies.unitsForOperation({
+      const cost = await operationPolicies.operationCost({
         creatorId: creator.creatorId,
         entitlementId: request.entitlement_id,
         operation: request.operation,
       });
-      if (!Number.isSafeInteger(units) || !units || units < 1)
-        throw new LedgerError('forbidden', 'unknown operation');
+      if (!cost) throw new LedgerError('not_found', 'entitlement not found');
       const at = now();
       const idempotencyKeyHash = hashIdempotencyKey(request.idempotency_key);
       const accessSecretHash = hashAccessSecret(request.access_secret);
@@ -178,23 +207,29 @@ export function createLedgerUseCases(
         'entitlement',
         request.entitlement_id,
         { remaining: null },
-        { operation: request.operation, units },
+        { operation: request.operation },
         idempotencyKeyHash,
         payloadHash,
         at,
       );
-      return ledger.authorize({
+      // The ledger decides, and records, the refusal in one transaction. It
+      // compares the access secret before it uses the cost, so a bad secret is
+      // never reported as a plan or operation problem.
+      const result = await ledger.authorize({
         creatorId: creator.creatorId,
         entitlementId: request.entitlement_id,
         accessSecretHash,
         operation: request.operation,
-        units,
+        cost,
         idempotencyKeyHash,
         payloadHash,
         now: at,
         expiresAt: new Date(at.getTime() + 5 * 60_000),
         audit,
       });
+      const error = result.reason ? refusalError(result.reason) : null;
+      if (error) throw error;
+      return result;
     },
 
     settle(creator: TrustedCreator, request: SettleRequest) {

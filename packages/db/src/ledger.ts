@@ -1,6 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import type { AuditContext, Ledger } from '@flea-market/application';
+import type {
+  AuditContext,
+  AuthorizeDenial,
+  Ledger,
+} from '@flea-market/application';
 import { LedgerError } from '@flea-market/domain/errors';
 
 type IdempotencyResult<T> = { value: T; replayed: true };
@@ -302,6 +306,7 @@ export class PostgresLedger implements Ledger {
       );
       const previous = await replay<{
         decision: 'allowed' | 'denied';
+        reason: AuthorizeDenial | null;
         holdId: string | null;
         unitsHeld: number;
         remaining: number;
@@ -317,6 +322,7 @@ export class PostgresLedger implements Ledger {
         const value = previous.value;
         return {
           ...value,
+          reason: value.reason ?? null,
           expiresAt: value.expiresAt ? new Date(value.expiresAt) : null,
         };
       }
@@ -326,46 +332,89 @@ export class PostgresLedger implements Ledger {
         input.entitlementId,
         input.now,
       );
-      const active =
-        !entitlement.revokedAt &&
-        input.now < entitlement.expiresAt &&
-        secretsMatch(entitlement.accessSecretHash, input.accessSecretHash);
       const totals = await remaining(
         client,
         input.creatorId,
         input.entitlementId,
         entitlement.quota,
       );
-      const allowed = active && input.units <= totals.remaining;
-      let holdId: string | null = null;
-      let expiresAt: Date | null = null;
-      if (allowed) {
-        const inserted = await client.query<{ id: string }>(
-          `INSERT INTO budget_hold (creator_id, entitlement_id, units, expires_at, state)
-           VALUES ($1, $2, $3, $4, 'open') RETURNING id`,
-          [input.creatorId, input.entitlementId, input.units, input.expiresAt],
+      const deny = async (
+        reason: AuthorizeDenial,
+        options: { persist: boolean },
+      ) => {
+        const value = {
+          decision: 'denied' as const,
+          reason,
+          holdId: null,
+          unitsHeld: 0,
+          remaining: totals.remaining,
+          expiresAt: null,
+        };
+        // A credential or plan refusal is not a budget decision, so it keeps
+        // no idempotency record: a retry after the client or the operator
+        // fixes the cause is judged afresh instead of replaying the refusal.
+        if (options.persist)
+          await saveResponse(client, {
+            creatorId: input.creatorId,
+            entitlementId: input.entitlementId,
+            action: 'authorize',
+            keyHash: input.idempotencyKeyHash,
+            payloadHash: input.payloadHash,
+            response: value,
+          });
+        await appendAudit(
+          client,
+          {
+            ...input.audit,
+            entityType: 'entitlement',
+            entityId: input.entitlementId,
+            before: { remaining: totals.remaining, held: totals.held },
+            after: {
+              decision: value.decision,
+              reason,
+              remaining: totals.remaining,
+              held: totals.held,
+            },
+          },
+          input.creatorId,
+          input.entitlementId,
         );
-        holdId = inserted.rows[0]?.id ?? null;
-        if (!holdId) throw new Error('failed to create hold');
-        expiresAt = input.expiresAt;
-        await client.query(
-          `INSERT INTO ledger_entry (creator_id, entitlement_id, hold_id, kind, units, created_at)
-           VALUES ($1, $2, $3, 'hold', $4, $5)`,
-          [
-            input.creatorId,
-            input.entitlementId,
-            holdId,
-            input.units,
-            input.now,
-          ],
-        );
-      }
+        return { ...value, expiresAt: null };
+      };
+      // AC-8: the stored hash is compared on every call, before the operation
+      // cost is used, so a missing, mismatched or purged secret is always a
+      // credential refusal even when the entitlement is misconfigured.
+      if (!secretsMatch(entitlement.accessSecretHash, input.accessSecretHash))
+        return deny('invalid_access_secret', { persist: false });
+      if (entitlement.revokedAt) return deny('revoked', { persist: true });
+      if (input.now >= entitlement.expiresAt)
+        return deny('expired', { persist: true });
+      if (input.cost.status === 'not_configured')
+        return deny('not_configured', { persist: false });
+      if (input.cost.status === 'unknown_operation')
+        return deny('unknown_operation', { persist: false });
+      const units = input.cost.units;
+      if (units > totals.remaining)
+        return deny('insufficient_budget', { persist: true });
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO budget_hold (creator_id, entitlement_id, units, expires_at, state)
+         VALUES ($1, $2, $3, $4, 'open') RETURNING id`,
+        [input.creatorId, input.entitlementId, units, input.expiresAt],
+      );
+      const holdId = inserted.rows[0]?.id ?? null;
+      if (!holdId) throw new Error('failed to create hold');
+      await client.query(
+        `INSERT INTO ledger_entry (creator_id, entitlement_id, hold_id, kind, units, created_at)
+         VALUES ($1, $2, $3, 'hold', $4, $5)`,
+        [input.creatorId, input.entitlementId, holdId, units, input.now],
+      );
       const value = {
-        decision: allowed ? ('allowed' as const) : ('denied' as const),
+        decision: 'allowed' as const,
+        reason: null,
         holdId,
-        unitsHeld: allowed ? input.units : 0,
-        remaining: allowed ? totals.remaining - input.units : totals.remaining,
-        expiresAt: expiresAt?.toISOString() ?? null,
+        unitsHeld: units,
+        remaining: totals.remaining - units,
+        expiresAt: input.expiresAt.toISOString(),
       };
       await saveResponse(client, {
         creatorId: input.creatorId,
@@ -375,27 +424,23 @@ export class PostgresLedger implements Ledger {
         payloadHash: input.payloadHash,
         response: value,
       });
-      if (!previous)
-        await appendAudit(
-          client,
-          {
-            ...input.audit,
-            entityType: holdId ? 'budget_hold' : 'entitlement',
-            entityId: holdId ?? input.entitlementId,
-            before: { remaining: totals.remaining, held: totals.held },
-            after: {
-              decision: value.decision,
-              remaining: value.remaining,
-              held: totals.held + value.unitsHeld,
-            },
+      await appendAudit(
+        client,
+        {
+          ...input.audit,
+          entityType: 'budget_hold',
+          entityId: holdId,
+          before: { remaining: totals.remaining, held: totals.held },
+          after: {
+            decision: value.decision,
+            remaining: value.remaining,
+            held: totals.held + value.unitsHeld,
           },
-          input.creatorId,
-          input.entitlementId,
-        );
-      return {
-        ...value,
-        expiresAt: value.expiresAt ? new Date(value.expiresAt) : null,
-      };
+        },
+        input.creatorId,
+        input.entitlementId,
+      );
+      return { ...value, expiresAt: input.expiresAt };
     });
   }
 

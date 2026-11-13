@@ -1,5 +1,5 @@
 export type LedgerErrorCode =
-  'not_found' | 'invalid_request' | 'conflict' | 'forbidden';
+  'not_found' | 'invalid_request' | 'conflict' | 'forbidden' | 'misconfigured';
 
 export type CommerceErrorCode =
   LedgerErrorCode | 'unavailable' | 'rate_limited' | 'locked';

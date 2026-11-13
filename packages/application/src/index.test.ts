@@ -8,21 +8,36 @@ import {
   hashAccessSecret,
 } from './index.js';
 
+type AuthorizeResult = Awaited<ReturnType<Ledger['authorize']>>;
+
+const denied = (reason: AuthorizeResult['reason']): AuthorizeResult => ({
+  decision: 'denied',
+  reason,
+  holdId: null,
+  unitsHeld: 0,
+  remaining: 10,
+  expiresAt: null,
+});
+
 describe('ledger use cases', () => {
   it('uses the configured operation cost and rejects unknown operations', async () => {
-    const authorize = vi.fn(async () => ({
-      decision: 'allowed' as const,
+    const authorize = vi.fn(async (): Promise<AuthorizeResult> => ({
+      decision: 'allowed',
+      reason: null,
       holdId: 'hold-1',
       unitsHeld: 3,
       remaining: 7,
       expiresAt: new Date('2026-10-28T12:05:00Z'),
     }));
-    const ledger = {
-      authorize,
-    } as unknown as Ledger;
+    const ledger = { authorize } as unknown as Ledger;
     const useCases = createLedgerUseCases(
       ledger,
-      { unitsForOperation: vi.fn(async () => 3) },
+      {
+        operationCost: vi.fn(async () => ({
+          status: 'priced' as const,
+          units: 3,
+        })),
+      },
       () => new Date('2026-10-28T12:00:00Z'),
     );
 
@@ -37,7 +52,7 @@ describe('ledger use cases', () => {
     );
     expect(authorize).toHaveBeenCalledWith(
       expect.objectContaining({
-        units: 3,
+        cost: { status: 'priced', units: 3 },
         creatorId: 'creator-1',
         accessSecretHash: hashAccessSecret('secret-1'),
         audit: expect.objectContaining({
@@ -46,13 +61,16 @@ describe('ledger use cases', () => {
           actorId: 'creator-1',
           entityId: 'entitlement-1',
           before: { remaining: null },
-          after: { operation: 'inference', units: 3 },
+          after: { operation: 'inference' },
         }),
       }),
     );
 
+    authorize.mockResolvedValueOnce(denied('unknown_operation'));
     const unknown = createLedgerUseCases(ledger, {
-      unitsForOperation: vi.fn(async () => null),
+      operationCost: vi.fn(async () => ({
+        status: 'unknown_operation' as const,
+      })),
     });
     await expect(
       unknown.authorize(
@@ -64,8 +82,65 @@ describe('ledger use cases', () => {
           idempotency_key: 'key-2',
         },
       ),
-    ).rejects.toMatchObject({ code: 'forbidden' });
-    expect(authorize).toHaveBeenCalledTimes(1);
+    ).rejects.toMatchObject({
+      code: 'forbidden',
+      message: 'unknown operation',
+    });
+    expect(authorize).toHaveBeenCalledTimes(2);
+  });
+
+  it('maps a refusal reason to its error and keeps budget denials as decisions', async () => {
+    const authorize = vi.fn(async (): Promise<AuthorizeResult> =>
+      denied('invalid_access_secret'),
+    );
+    const useCases = createLedgerUseCases({ authorize } as unknown as Ledger, {
+      operationCost: vi.fn(async () => ({
+        status: 'priced' as const,
+        units: 1,
+      })),
+    });
+    const request = {
+      entitlement_id: 'entitlement-1',
+      access_secret: 'secret-1',
+      operation: 'inference',
+      idempotency_key: 'key-1',
+    };
+
+    await expect(
+      useCases.authorize({ creatorId: 'creator-1' }, request),
+    ).rejects.toMatchObject({
+      code: 'forbidden',
+      message: 'invalid access secret',
+    });
+
+    authorize.mockResolvedValueOnce(denied('not_configured'));
+    await expect(
+      useCases.authorize({ creatorId: 'creator-1' }, request),
+    ).rejects.toMatchObject({ code: 'misconfigured' });
+
+    authorize.mockResolvedValueOnce(denied('expired'));
+    await expect(
+      useCases.authorize({ creatorId: 'creator-1' }, request),
+    ).resolves.toMatchObject({ decision: 'denied', reason: 'expired' });
+  });
+
+  it('rejects an unknown entitlement before the ledger reads it', async () => {
+    const authorize = vi.fn();
+    const useCases = createLedgerUseCases({ authorize } as unknown as Ledger, {
+      operationCost: vi.fn(async () => null),
+    });
+    await expect(
+      useCases.authorize(
+        { creatorId: 'creator-1' },
+        {
+          entitlement_id: 'entitlement-1',
+          access_secret: 'secret-1',
+          operation: 'inference',
+          idempotency_key: 'key-1',
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(authorize).not.toHaveBeenCalled();
   });
 
   it('includes the access secret in the idempotency payload', async () => {
@@ -73,17 +148,14 @@ describe('ledger use cases', () => {
     const authorize = vi.fn(
       async (input: Parameters<Ledger['authorize']>[0]) => {
         payloadHashes.push(input.payloadHash);
-        return {
-          decision: 'denied' as const,
-          holdId: null,
-          unitsHeld: 0,
-          remaining: 10,
-          expiresAt: null,
-        };
+        return denied('insufficient_budget');
       },
     );
     const useCases = createLedgerUseCases({ authorize } as unknown as Ledger, {
-      unitsForOperation: vi.fn(async () => 1),
+      operationCost: vi.fn(async () => ({
+        status: 'priced' as const,
+        units: 1,
+      })),
     });
     const request = {
       entitlement_id: 'entitlement-1',

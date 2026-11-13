@@ -64,58 +64,57 @@ suite('Postgres operation policies', () => {
 
   it('returns the operation cost of the purchased plan version', async () => {
     expect(
-      await policies.unitsForOperation({
+      await policies.operationCost({
         creatorId,
         entitlementId: firstEntitlementId,
         operation: 'generate',
       }),
-    ).toBe(3);
+    ).toEqual({ status: 'priced', units: 3 });
     expect(
-      await policies.unitsForOperation({
+      await policies.operationCost({
         creatorId,
         entitlementId: firstEntitlementId,
         operation: 'summarize',
       }),
-    ).toBe(1);
+    ).toEqual({ status: 'priced', units: 1 });
     expect(
-      await policies.unitsForOperation({
+      await policies.operationCost({
         creatorId,
         entitlementId: firstEntitlementId,
         operation: 'unknown',
       }),
-    ).toBeNull();
+    ).toEqual({ status: 'unknown_operation' });
   });
 
   it('keeps each entitlement on the version it purchased', async () => {
     expect(
-      await policies.unitsForOperation({
+      await policies.operationCost({
         creatorId,
         entitlementId: secondEntitlementId,
         operation: 'generate',
       }),
-    ).toBe(9);
+    ).toEqual({ status: 'priced', units: 9 });
     expect(
-      await policies.unitsForOperation({
+      await policies.operationCost({
         creatorId,
         entitlementId: secondEntitlementId,
         operation: 'summarize',
       }),
-    ).toBeNull();
+    ).toEqual({ status: 'unknown_operation' });
   });
 
-  it('denies an entitlement with no plan version or a foreign tenant', async () => {
-    expect(
-      await policies.unitsForOperation({
-        creatorId,
-        entitlementId: unversionedEntitlementId,
-        operation: 'generate',
-      }),
-    ).toBeNull();
+  it('reports a missing plan version and an unknown tenant apart', async () => {
+    const missingPlan = await policies.operationCost({
+      creatorId,
+      entitlementId: unversionedEntitlementId,
+      operation: 'generate',
+    });
+    expect(missingPlan).toEqual({ status: 'not_configured' });
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     expect(
-      await policies.unitsForOperation({
+      await policies.operationCost({
         creatorId: other.rows[0]!.id,
         entitlementId: firstEntitlementId,
         operation: 'generate',
