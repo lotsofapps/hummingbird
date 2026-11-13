@@ -1,5 +1,9 @@
 import { createAesGcmEncryption } from '@flea-market/application/commerce';
-import { createPool, PostgresConnectionStore } from '@flea-market/db';
+import {
+  createPool,
+  ConnectionExistsError,
+  PostgresConnectionStore,
+} from '@flea-market/db';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -87,6 +91,10 @@ try {
       'connection kind must be creator, stripe, paddle or paypal',
     );
   }
+} catch (error) {
+  if (!(error instanceof ConnectionExistsError)) throw error;
+  process.stderr.write(`${error.message}\n`);
+  process.exitCode = 1;
 } finally {
   await pool.end();
 }

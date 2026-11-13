@@ -1,5 +1,8 @@
 export { PostgresCommerceStore } from './commerce.js';
-export { PostgresConnectionStore } from './connections.js';
+export {
+  ConnectionExistsError,
+  PostgresConnectionStore,
+} from './connections.js';
 export { PostgresCreatorKeyReader, hashCreatorKey } from './auth.js';
 export { PostgresEntitlements } from './entitlements.js';
 export { PostgresFeeModelStore } from './fees.js';

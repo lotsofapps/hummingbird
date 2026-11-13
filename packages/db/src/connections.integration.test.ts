@@ -135,4 +135,73 @@ suite('Postgres provider connections', () => {
     });
     expect(await store.forPaddleConnection(stripeId)).toBeNull();
   });
+
+  it('refuses a duplicate provider connection and names the existing one', async () => {
+    const stripeId = await store.provisionStripe({
+      creatorId,
+      providerAccountId: 'acct-1',
+      apiKey: 'sk_test_fixture',
+      webhookSecret: 'whsec_fixture',
+      actorId: 'operator-1',
+    });
+    await expect(
+      store.provisionStripe({
+        creatorId,
+        providerAccountId: 'acct-1',
+        apiKey: 'sk_test_fixture',
+        webhookSecret: 'whsec_fixture',
+        actorId: 'operator-2',
+      }),
+    ).rejects.toThrow(
+      `stripe connection ${stripeId} already exists for creator ${creatorId}`,
+    );
+
+    const paddleId = await store.provisionPaddle({
+      creatorId,
+      providerAccountId: 'seller-1',
+      apiKey: 'pdl_live_api_key',
+      webhookSecret: 'pdl_ntfset_secret',
+      actorId: 'operator-1',
+    });
+    await expect(
+      store.provisionPaddle({
+        creatorId,
+        providerAccountId: 'seller-1',
+        apiKey: 'pdl_live_api_key',
+        webhookSecret: 'pdl_ntfset_secret',
+        actorId: 'operator-2',
+      }),
+    ).rejects.toThrow(
+      `paddle connection ${paddleId} already exists for creator ${creatorId}`,
+    );
+
+    const connections = await pool.query(
+      `SELECT provider, count(*)::int AS total FROM provider_connection
+       WHERE creator_id = $1 GROUP BY provider ORDER BY provider`,
+      [creatorId],
+    );
+    expect(connections.rows).toEqual([
+      { provider: 'paddle', total: 1 },
+      { provider: 'stripe', total: 1 },
+    ]);
+  });
+
+  it('refuses a duplicate creator connection and names the existing one', async () => {
+    await expect(
+      store.provisionCreator({
+        creatorId,
+        endpointUrl: 'https://creator.example/api',
+        bearerToken: 'creator-secret-fixture',
+        actorId: 'operator-2',
+      }),
+    ).rejects.toThrow(
+      `creator connection ${creatorConnectionId} already exists for creator ${creatorId}`,
+    );
+
+    const connections = await pool.query(
+      'SELECT 1 FROM creator_connection WHERE creator_id = $1',
+      [creatorId],
+    );
+    expect(connections.rowCount).toBe(1);
+  });
 });

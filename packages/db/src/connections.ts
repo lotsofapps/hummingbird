@@ -60,6 +60,13 @@ export type ConnectionStore = CreatorConnectionReader & {
   } | null>;
 };
 
+export class ConnectionExistsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConnectionExistsError';
+  }
+}
+
 async function transaction<T>(
   pool: Pool,
   run: (client: PoolClient) => Promise<T>,
@@ -97,6 +104,16 @@ export class PostgresConnectionStore implements ConnectionStore {
     )
       throw new Error('creator endpoint must be HTTPS without credentials');
     return transaction(this.pool, async (client) => {
+      const existing = await client.query<{ id: string }>(
+        `SELECT id FROM creator_connection
+         WHERE creator_id = $1 AND endpoint_url = $2
+         LIMIT 1`,
+        [input.creatorId, endpoint.toString()],
+      );
+      if (existing.rows[0])
+        throw new ConnectionExistsError(
+          `creator connection ${existing.rows[0].id} already exists for creator ${input.creatorId}`,
+        );
       const result = await client.query<{ id: string }>(
         `INSERT INTO creator_connection (creator_id, endpoint_url, bearer_token_ciphertext)
          VALUES ($1, $2, $3) RETURNING id`,
@@ -128,7 +145,9 @@ export class PostgresConnectionStore implements ConnectionStore {
       const result = await client.query<{ id: string }>(
         `INSERT INTO provider_connection
           (creator_id, provider, provider_account_id, api_key_ciphertext, webhook_secret_ciphertext)
-         VALUES ($1, 'stripe', $2, $3, $4) RETURNING id`,
+         VALUES ($1, 'stripe', $2, $3, $4)
+         ON CONFLICT (creator_id, provider, provider_account_id) DO NOTHING
+         RETURNING id`,
         [
           input.creatorId,
           input.providerAccountId,
@@ -136,7 +155,9 @@ export class PostgresConnectionStore implements ConnectionStore {
           this.encryption.encrypt(input.webhookSecret),
         ],
       );
-      const id = result.rows[0]!.id;
+      if (!result.rows[0])
+        throw await duplicateProviderConnection(client, input, 'stripe');
+      const id = result.rows[0].id;
       await auditConnection(
         client,
         input.creatorId,
@@ -180,7 +201,9 @@ export class PostgresConnectionStore implements ConnectionStore {
       const result = await client.query<{ id: string }>(
         `INSERT INTO provider_connection
           (creator_id, provider, provider_account_id, credentials_ciphertext)
-         VALUES ($1, $2, $3, $4) RETURNING id`,
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (creator_id, provider, provider_account_id) DO NOTHING
+         RETURNING id`,
         [
           input.creatorId,
           provider,
@@ -188,7 +211,9 @@ export class PostgresConnectionStore implements ConnectionStore {
           this.encryption.encrypt(JSON.stringify(credentials)),
         ],
       );
-      const id = result.rows[0]!.id;
+      if (!result.rows[0])
+        throw await duplicateProviderConnection(client, input, provider);
+      const id = result.rows[0].id;
       await auditConnection(
         client,
         input.creatorId,
@@ -312,6 +337,21 @@ export class PostgresConnectionStore implements ConnectionStore {
       webhookId,
     };
   }
+}
+
+async function duplicateProviderConnection(
+  client: PoolClient,
+  input: { creatorId: string; providerAccountId: string },
+  provider: 'stripe' | 'paddle' | 'paypal',
+): Promise<ConnectionExistsError> {
+  const existing = await client.query<{ id: string }>(
+    `SELECT id FROM provider_connection
+     WHERE creator_id = $1 AND provider = $2 AND provider_account_id = $3`,
+    [input.creatorId, provider, input.providerAccountId],
+  );
+  return new ConnectionExistsError(
+    `${provider} connection ${existing.rows[0]!.id} already exists for creator ${input.creatorId}`,
+  );
 }
 
 async function auditConnection(
