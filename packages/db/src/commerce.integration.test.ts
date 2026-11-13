@@ -996,6 +996,7 @@ suite('Postgres commerce store', () => {
     ]);
   });
 
+  // covers: commerce-store-exists
   it('refuses a second redemption and keeps one entitlement', async () => {
     const { order } = await createClaimedOrder('event-twice', 'claim-code');
     const now = new Date();

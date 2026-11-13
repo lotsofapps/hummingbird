@@ -28,6 +28,10 @@
 ### In scope
 
 - `scope-creator` Creator identity. A person can create one platform user through the supported managed OIDC provider. User sign-up does not create a creator account or tenant. In V1, a platform operator provisions one creator tenant and links one registered user before that user can use creator dashboard functions. Each tenant has exactly one linked user; a user cannot access an unlinked tenant. A user without a provisioned tenant cannot create Plans, sellable items or provider connections, or read creator data. Creator-facing tenant creation, account management, invitations and team membership are out of scope. Creator server API keys remain separate, revocable credentials; several active keys per creator are allowed, with no forced rotation schedule.
+
+  ```check
+  creator-key-reader-exists: symbol PostgresCreatorKeyReader exists
+  ```
 - `scope-plan` Plan definition. A platform-managed, versioned offer containing price, currency, quota amount and unit, validity duration, and metering rules for each operation. Validity starts when the buyer redeems the claim code. Editing a Plan creates a new version; existing orders keep the version they purchased.
 - `scope-sellable-item` Sellable item. The creator creates an item on the platform and links one Plan version, one creator-controlled HTTPS metadata endpoint, and a stable creator product reference. Each item selects its own provider, following REQ-P1..P3. The creator endpoint supplies display metadata; it cannot change Plan price, quota, validity, metering rules, or provider.
 - `scope-metadata` Display metadata. The platform caches the buyer-facing name, description, and image URL for five minutes. On expiry, the platform refreshes it when the item is requested. If refresh fails or returns invalid data, the item is not purchasable. Availability is never taken from the cache.
@@ -35,15 +39,46 @@
 - `scope-inventory` Inventory and purchase links. Each paid order with confirmed fulfillment issues one claimable unit. A link names one sellable item.
 - `scope-orders` Orders. Created when checkout starts. Checkout accepts an optional buyer email for recovery. Beside the field, show a collapsed “Why add an email?” explanation. Expanded text: “We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.” Checkout works without an email. Keep the email only for recovery and delete it no later than 30 days after checkout. A verified provider callback records payment; fulfillment status records whether a valid reservation was consumed and a claim issued. Each order keeps the Plan version, sellable item, provider, price and currency, quota and validity, display-metadata snapshot, and reservation reference. The creator connects their own provider account.
 - `scope-claim` Claim codes. One-time, unguessable, rate-limited redemption. Once issued, the code is shown to the buyer on the purchase status page. A purchase handle allows the buyer to retrieve the claim until the claim is redeemed or the handle expires. The email recovery path can issue a replacement handle for the same order but cannot recover a redeemed access secret.
+
+  ```check
+  commerce-store-exists: symbol PostgresCommerceStore exists
+  ```
 - `scope-entitlement` Entitlements. States: active, exhausted, expired, revoked. Created active at redemption. No creator confirmation step.
 - `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption, and every usage decision presents it with the creator API key; the platform compares its stored hash. The platform does not recover or re-display it.
 - `scope-usage` Usage API. `authorize` (hold), `settle`, `release`. Idempotent on every call.
+
+  ```check
+  usage-api-exists: module apps/usage-api/src exists
+  usage-api-tested: module apps/usage-api/src has-test
+  ```
 - `scope-balance` Balance read. Remaining budget queryable by the creator and by the buyer through the creator's UI.
+
+  ```check
+  ledger-exists: symbol PostgresLedger exists
+  ```
 - `scope-dashboard` Dashboard. OIDC sign-in for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, entitlements, balance, audit log. Read for history, write for offer setup.
+
+  ```check
+  dashboard-exists: module apps/dashboard/src exists
+  dashboard-tested: module apps/dashboard/src has-test
+  ```
 - `scope-audit` Audit log. Every state change recorded and queryable for support.
+
+  ```check
+  audit-writer-exists: symbol appendAudit exists
+  ```
 - `scope-callbacks` Inbound provider callbacks. Signature verified before an order becomes paid.
 - `scope-provider` Provider adapters. Stripe, Paddle, PayPal. Any further provider is an adapter, not a core change.
+
+  ```check
+  providers-exists: module packages/providers/src exists
+  providers-tested: module packages/providers/src has-test
+  ```
 - `scope-fee` Fee model configuration. Rate, fixed fee, currency, eligibility, region coverage per provider. Data, not code. Each shown with its last-confirmed date.
+
+  ```check
+  fee-store-exists: symbol PostgresFeeModelStore exists
+  ```
 
 ### Out of scope, and what keeps it out
 

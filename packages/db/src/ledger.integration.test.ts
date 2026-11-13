@@ -67,6 +67,7 @@ suite('Postgres ledger', () => {
     await pool.end();
   });
 
+  // covers: ledger-exists
   it('does not overspend under 100 concurrent two-unit authorizations', async () => {
     const now = new Date();
     const outcomes = await Promise.all(
