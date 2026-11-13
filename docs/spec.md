@@ -138,122 +138,122 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - `ac-1` Given a paid order with a valid consumed fulfillment reservation, when the provider callback arrives three times, then exactly one order, one claimable unit and one claim code exist.
 
   ```check
-  ac-1-test: test records verified payment, consumed fulfillment, and one claim atomically passes
+  ac-1-test: test Postgres commerce store > records verified payment, consumed fulfillment, and one claim atomically passes
   ```
 - `ac-2` Given a claim code, when redeemed twice, then the second attempt is refused and exactly one entitlement exists.
 
   ```check
-  ac-2-test: test refuses a second redemption and keeps one entitlement passes
+  ac-2-test: test Postgres commerce store > refuses a second redemption and keeps one entitlement passes
   ```
 - `ac-3` Given one code, when 50 redemptions run concurrently, then exactly one succeeds.
 
   ```check
-  ac-3-test: test creates exactly one entitlement under concurrent redemption passes
+  ac-3-test: test Postgres commerce store > creates exactly one entitlement under concurrent redemption passes
   ```
 - `ac-4` Given a budget of 100, when 100 concurrent `authorize` calls request 2 units each, then accepted holds total at most 100 and the rest are denied.
 
   ```check
-  ac-4-test: test does not overspend under 100 concurrent two-unit authorizations passes
+  ac-4-test: test Postgres ledger > does not overspend under 100 concurrent two-unit authorizations passes
   ```
 - `ac-5` Given a hold of 10, when `settle` reports 6, then 4 return to the budget and the ledger shows hold 10, settle 6, release 4.
 
   ```check
-  ac-5-test: test settles partial usage and replays the result passes
+  ac-5-test: test Postgres ledger > settles partial usage and replays the result passes
   ```
 - `ac-6` Given a hold, when `release` is called or the TTL expires, then the full amount returns exactly once.
 
   ```check
-  ac-6-test: test releases a hold and returns the full amount once passes
+  ac-6-test: test Postgres ledger > releases a hold and returns the full amount once passes
   ```
 - `ac-7` Given one idempotency key, when `settle` is retried five times, then the budget is deducted once.
 
   ```check
-  ac-7-test: test replays settle five times without deducting twice passes
+  ac-7-test: test Postgres ledger > replays settle five times without deducting twice passes
   ```
 - `ac-8` Given an expired entitlement or a revoked access secret, when `authorize` is called with a valid creator API key and the access secret, then it is denied. The secret is verified against its stored hash on every call, with no cached decision, so revocation takes effect on the next call. Holds authorized before revocation still settle or release.
 
   ```check
-  ac-8-test: test denies authorization for expired and revoked entitlements passes
+  ac-8-test: test Postgres ledger > denies authorization for expired and revoked entitlements passes
   ```
 - `ac-9` Given a creator config of 3 units per operation, when the request claims 1 unit, then 3 units are held. Client-sent cost is ignored.
 
   ```check
-  ac-9-test: test uses the configured operation cost and rejects unknown operations passes
+  ac-9-test: test ledger use cases > uses the configured operation cost and rejects unknown operations passes
   ```
 - `ac-10` Given a budget of 1 unit, when a 2-unit operation is requested, then it is denied without a hold. A 1-unit operation at exactly the remaining budget is accepted.
 
   ```check
-  ac-10-test: test allows exactly the budget boundary and denies the next unit passes
+  ac-10-test: test Postgres ledger > allows exactly the budget boundary and denies the next unit passes
   ```
 - `ac-11` Given any state change, when support queries the audit log, then actor, time, before and after values are present.
 
   ```check
-  ac-11-test: test records actor, time, before and after for each state change passes
+  ac-11-test: test commerce use cases > records actor, time, before and after for each state change passes
   ```
 - `ac-12` Given a sellable item with a provider, when it has one paid order, then changing its provider is refused.
 
   ```check
-  ac-12-test: test freezes the provider after the first order passes
+  ac-12-test: test Postgres offer store > freezes the provider after the first order passes
   ```
 - `ac-13` Given an item viewed within five minutes of a successful metadata fetch, when the buyer opens it again, then the cached display metadata is used without another creator endpoint call. After five minutes, the platform refreshes on request. A failed or invalid refresh makes the item not purchasable.
 
   ```check
-  ac-13-test: test serves cached item metadata while it is fresh passes
+  ac-13-test: test commerce use cases > serves cached item metadata while it is fresh passes
   ```
 - `ac-14` Given a buyer starts checkout, when the reservation response is unavailable, unknown, invalid, or times out, then provider checkout does not start.
 
   ```check
-  ac-14-test: test does not call the payment provider when reservation is unavailable passes
+  ac-14-test: test commerce use cases > does not call the payment provider when reservation is unavailable passes
   ```
 - `ac-15` Given concurrent checkouts for limited fulfillment capacity, when the creator endpoint processes reservation requests atomically, then the same capacity is not reserved twice and each successful order consumes one valid reservation.
 
   ```check
-  ac-15-test: test passes an endpoint that rejects reservations beyond its capacity under concurrency passes
+  ac-15-test: test creator endpoint contract check (AC-15) > passes an endpoint that rejects reservations beyond its capacity under concurrency passes
   ```
 - `ac-16` Given one valid reservation and one confirmed payment, when duplicate payment callbacks or reservation confirmations arrive, then exactly one claim code is issued.
 
   ```check
-  ac-16-test: test records verified payment, consumed fulfillment, and one claim atomically passes
+  ac-16-test: test Postgres commerce store > records verified payment, consumed fulfillment, and one claim atomically passes
   ```
 - `ac-17` Given payment arrives after reservation expiry, when replacement reservation fails, then the payment event is preserved, the order becomes `resolution_required`, and no claim or entitlement is issued.
 
   ```check
-  ac-17-test: test persists one replacement attempt and resolves explicit unavailability passes
+  ac-17-test: test Postgres commerce store > persists one replacement attempt and resolves explicit unavailability passes
   ```
 - `ac-18` Given a Plan or metadata edit after an order is created, when the order is read, then it retains the Plan version, price, quota, validity, and display metadata snapshot from purchase.
 
   ```check
-  ac-18-test: test keeps the order snapshot after the source plan and metadata change passes
+  ac-18-test: test Postgres commerce store > keeps the order snapshot after the source plan and metadata change passes
   ```
 - `ac-19` Given a newly registered but unprovisioned user, when they call a creator dashboard route, then access is denied and no tenant data is returned. Given an operator-provisioned user, when they sign in, then they can access only the linked creator tenant.
 
   ```check
-  ac-19-test: test reports a verified identity without a provisioned tenant passes
+  ac-19-test: test session use cases > reports a verified identity without a provisioned tenant passes
   ```
 - `ac-20` Given a buyer supplies an email and loses the purchase link within 30 days of checkout, when they verify a valid recovery code, then they receive a short-lived recovery session, select one eligible order, and receive a new handle for that order to retrieve its unredeemed claim. Unknown email/order, expired code, reused code, or a sixth attempt does not reveal order existence or grant access. After day 30, the recovery email is deleted and automated email recovery is unavailable.
 
   ```check
-  ac-20-test: test stores the recovery email encrypted and finds unpaid-free orders by hash passes
+  ac-20-test: test Postgres commerce store > stores the recovery email encrypted and finds unpaid-free orders by hash passes
   ```
 - `ac-21` Given reservation confirmation remains timed out for 15 minutes after payment, then the order remains pending, exactly one alert is recorded for the order, the platform operator is notified on the operator alert webhook, the alert is visible in the creator dashboard, retries continue, and no claim is issued.
 
   ```check
-  ac-21-test: test alerts once at fifteen minutes after payment and keeps retrying without a claim passes
+  ac-21-test: test Postgres commerce store > alerts once at fifteen minutes after payment and keeps retrying without a claim passes
   ```
 - `ac-22` Given checkout is shown, then the optional email field has a collapsed “Why add an email?” explanation with the approved recovery-only text; when the buyer omits the email, checkout and claim display still work.
 
   ```check
-  ac-22-test: test is collapsed by default and shows the approved recovery-only text passes
+  ac-22-test: test checkout email disclosure > is collapsed by default and shows the approved recovery-only text passes
   ```
 - `ac-23` Given a creator binds a notification email, when it is stored, then it is encrypted at rest and used only for creator account notices; order alerts do not use it. When the creator clears it, or the creator tenant is removed, the stored value is deleted.
 
   ```check
-  ac-23-test: test stores the address encrypted and never returns it in full passes
+  ac-23-test: test notification email > stores the address encrypted and never returns it in full passes
   ```
 - `ac-24` Given stored alerts for several creators, when a creator opens the dashboard alerts view, then they see only their own alerts, newest first, each with type, order, time and delivery state. No alert shows another tenant's data.
 
   ```check
-  ac-24-test: test lists alerts newest first, scoped to the tenant, with delivery state passes
+  ac-24-test: test Postgres creator read store > lists alerts newest first, scoped to the tenant, with delivery state passes
   ```
 
 ## 5 · KPIs & failure signal
