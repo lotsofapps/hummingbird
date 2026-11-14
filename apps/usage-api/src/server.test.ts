@@ -51,7 +51,6 @@ beforeEach(() => {
 });
 
 describe('usage API authentication boundary', () => {
-  // covers: usage-api-exists
   it('rejects requests without a valid creator key', async () => {
     const app = createServer(ledger, creatorKeys, operationPolicies);
     const response = await app.inject({

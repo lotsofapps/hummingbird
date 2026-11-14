@@ -889,6 +889,100 @@ suite('Postgres commerce store', () => {
     ]);
   });
 
+  it('issues one claim when the same payment callback arrives three times', async () => {
+    const order = await createCheckoutRecord('checkout-key-three-callbacks');
+    const now = new Date();
+    await store.saveReservation({
+      record: order,
+      result: {
+        status: 'reserved',
+        reservationId: 'reservation-three-callbacks',
+        expiresAt: new Date(now.getTime() + 60_000),
+      },
+      now,
+      audit: audit('reservation_created', 'reservation_attempt', order.orderId),
+    });
+    await store.saveProviderCheckout({
+      record: order,
+      providerSessionId: 'stripe-session-three',
+      checkoutUrlCiphertext: 'ciphertext',
+      expiresAt: new Date(now.getTime() + 30_000),
+      now,
+      audit: audit(
+        'provider_checkout_created',
+        'checkout_session',
+        order.checkoutSessionId,
+      ),
+    });
+    const paymentOrder = await store.getOrderForPayment(order.orderId);
+    expect(paymentOrder).not.toBeNull();
+    const event = {
+      provider: 'stripe' as const,
+      connectionId: snapshot.providerConnectionId,
+      eventId: 'event-three-deliveries',
+      orderId: order.orderId,
+      providerSessionId: 'stripe-session-three',
+      amountMinor: 500,
+      currency: 'USD',
+      payloadHash: hash('payment-payload-three'),
+      verified: true as const,
+    };
+    const paymentAudit = audit(
+      'payment_recorded',
+      'provider_event',
+      event.eventId,
+    );
+    const deliveries: { duplicate: boolean; confirmationKey: string }[] = [];
+    for (let delivery = 0; delivery < 3; delivery += 1)
+      deliveries.push(
+        await store.recordPayment({
+          event,
+          order: paymentOrder!,
+          now,
+          audit: paymentAudit,
+        }),
+      );
+    expect(deliveries.map((result) => result.duplicate)).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    await store.completeFulfillment({
+      creatorId,
+      orderId: order.orderId,
+      reservationId: 'reservation-three-callbacks',
+      confirmationKey: deliveries[0]!.confirmationKey,
+      codeHash: hash('claim-code-three'),
+      codeCiphertext: 'encrypted:claim-code-three',
+      now,
+      audit: audit('reservation_consumed', 'order', order.orderId),
+    });
+    const rows = await pool.query<{
+      orders: number;
+      claim_codes: number;
+      reservations: number;
+      payment_status: string;
+      fulfillment_status: string;
+    }>(
+      `SELECT (SELECT count(*)::int FROM commerce_order WHERE creator_id = $1) AS orders,
+              (SELECT count(*)::int FROM claim_code WHERE order_id = $2) AS claim_codes,
+              (SELECT count(*)::int FROM reservation_attempt
+                 WHERE order_id = $2 AND reservation_id = $3) AS reservations,
+              (SELECT payment_status FROM commerce_order WHERE id = $2) AS payment_status,
+              (SELECT fulfillment_status FROM commerce_order WHERE id = $2) AS fulfillment_status`,
+      [creatorId, order.orderId, 'reservation-three-callbacks'],
+    );
+    expect(rows.rows).toEqual([
+      {
+        orders: 1,
+        claim_codes: 1,
+        reservations: 1,
+        payment_status: 'paid',
+        fulfillment_status: 'fulfilled',
+      },
+    ]);
+  });
+
   it('refuses fulfillment after the order requires resolution', async () => {
     const { order, now, payment } = await createPaidOrder(
       'event-resolution-fulfillment',
@@ -996,7 +1090,6 @@ suite('Postgres commerce store', () => {
     ]);
   });
 
-  // covers: commerce-store-exists
   it('refuses a second redemption and keeps one entitlement', async () => {
     const { order } = await createClaimedOrder('event-twice', 'claim-code');
     const now = new Date();
