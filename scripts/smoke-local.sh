@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# One-command local smoke check for the buyer path and the usage ledger.
+#
+#   nix develop -c bash scripts/smoke-local.sh
+#
+# Creates a temporary PostgreSQL cluster, applies the migrations, builds the
+# workspace, starts the local stub, the Creator API and the Usage API, runs
+# scripts/buyer-smoke.mjs against them, and tears everything down again. The
+# dashboard is static files and no smoke step reads it, so it is not started.
+# Exits non-zero on the first failure and leaves no process or port behind.
+set -euo pipefail
+
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$repo_root"
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/flea-market-smoke.XXXXXX")
+pgdata="$work/pgdata"
+children=()
+pg_started=0
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  for pid in "${children[@]:-}"; do
+    [[ -n "$pid" ]] || continue
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  if [[ "$pg_started" == 1 ]]; then
+    pg_ctl -D "$pgdata" -m immediate stop >/dev/null 2>&1 || true
+  fi
+  if [[ $status -ne 0 ]]; then
+    for log in "$work"/*.log; do
+      [[ -f "$log" ]] || continue
+      printf '\n--- %s (last 30 lines) ---\n' "$(basename "$log")" >&2
+      tail -n 30 "$log" >&2 || true
+    done
+  fi
+  rm -rf "$work"
+  exit "$status"
+}
+trap cleanup EXIT
+
+# Find a free TCP port on the loopback interface.
+free_port() {
+  node -e '
+    const { createServer } = require("node:net");
+    const server = createServer();
+    server.listen(0, "127.0.0.1", () => {
+      console.log(server.address().port);
+      server.close();
+    });
+  '
+}
+
+# Poll a URL until it answers 2xx, then fail with the given message.
+wait_for() {
+  local url=$1
+  local name=$2
+  node -e '
+    const [url, name] = process.argv.slice(1);
+    const deadline = Date.now() + 30_000;
+    const tick = async () => {
+      try {
+        const response = await fetch(url);
+        if (response.ok) return;
+      } catch {
+        // Not listening yet.
+      }
+      if (Date.now() > deadline) {
+        console.error(`${name} did not answer at ${url}`);
+        process.exit(1);
+      }
+      setTimeout(tick, 200);
+    };
+    tick();
+  ' "$url" "$name"
+}
+
+random_hex() {
+  node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))'
+}
+
+pg_port=$(free_port)
+creator_port=$(free_port)
+usage_port=$(free_port)
+stub_port=$(free_port)
+database_url="postgresql://postgres@127.0.0.1:${pg_port}/flea"
+operator_token="smoke-operator"
+paddle_webhook_secret="pdl_ntfset_local_smoke"
+encryption_key=$(random_hex)
+handle_key=$(random_hex)
+# The provisioning CLI and the Creator API both read the allowlist; the smoke
+# script keeps the rest of its environment, so export it once.
+creator_endpoint_allowlist="http://127.0.0.1:$stub_port"
+export CREATOR_ENDPOINT_ALLOWLIST="$creator_endpoint_allowlist"
+
+echo "smoke: temp cluster in $work (postgres $pg_port)"
+
+initdb -D "$pgdata" -U postgres --auth=trust >"$work/initdb.log" 2>&1
+pg_ctl -D "$pgdata" -l "$work/postgres.log" -w \
+  -o "-p $pg_port -k $work -h 127.0.0.1" start >/dev/null
+pg_started=1
+createdb -h 127.0.0.1 -p "$pg_port" -U postgres flea
+
+echo "smoke: building the workspace"
+pnpm -r --if-present build >"$work/build.log" 2>&1
+
+echo "smoke: applying migrations"
+DATABASE_URL="$database_url" node packages/db/dist/migrate.js
+
+echo "smoke: starting the stub, the Creator API and the Usage API"
+PORT="$stub_port" CREATOR_TOKEN=dev-creator-token \
+  RESERVATION_TTL_SECONDS=3600 \
+  node scripts/dev-stub.mjs >"$work/stub.log" 2>&1 &
+children+=($!)
+
+DATABASE_URL="$database_url" \
+  COMMERCE_ENCRYPTION_KEY="$encryption_key" \
+  PURCHASE_HANDLE_KEY_VERSION=1 \
+  PURCHASE_HANDLE_KEY="$handle_key" \
+  CHECKOUT_SUCCESS_URL=https://dashboard.local/purchase \
+  CHECKOUT_CANCEL_URL=https://dashboard.local/purchase \
+  OPERATOR_TOKEN="$operator_token" \
+  CREATOR_ENDPOINT_ALLOWLIST="$creator_endpoint_allowlist" \
+  PADDLE_API_BASE="http://127.0.0.1:$stub_port/paddle" \
+  PORT="$creator_port" \
+  node apps/creator-api/dist/index.js >"$work/creator-api.log" 2>&1 &
+children+=($!)
+
+DATABASE_URL="$database_url" PORT="$usage_port" \
+  node apps/usage-api/dist/index.js >"$work/usage-api.log" 2>&1 &
+children+=($!)
+
+wait_for "http://127.0.0.1:${stub_port}/stub/report" "the stub"
+wait_for "http://127.0.0.1:${creator_port}/readyz" "the Creator API"
+wait_for "http://127.0.0.1:${usage_port}/readyz" "the Usage API"
+
+echo "smoke: running the buyer and metering phases"
+BASE_URL="http://127.0.0.1:${creator_port}" \
+  USAGE_BASE_URL="http://127.0.0.1:${usage_port}" \
+  STUB_PORT="$stub_port" \
+  OPERATOR_TOKEN="$operator_token" \
+  DATABASE_URL="$database_url" \
+  COMMERCE_ENCRYPTION_KEY="$encryption_key" \
+  PADDLE_WEBHOOK_SECRET="$paddle_webhook_secret" \
+  node scripts/buyer-smoke.mjs
+
+echo "smoke: passed"

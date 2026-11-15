@@ -316,21 +316,57 @@ The check itself is covered by
 `packages/providers/src/creator-contract-check.test.ts`, which runs in
 `pnpm check`: a reference endpoint that reserves atomically must pass, and one
 that over-allocates under concurrency must fail. The local stub in
-`scripts/dev-stub.mjs` passes the same check; "Local buyer checkout" below uses
+`scripts/dev-stub.mjs` passes the same check; the local smoke check below uses
 it for the whole buyer path.
 
-## Local buyer checkout
+## Local buyer and metering smoke check
 
-No real creator endpoint or provider account is needed to exercise the buyer
-path. `scripts/dev-stub.mjs` answers the creator endpoint contract and the
-Paddle transaction endpoint on the loopback interface:
+One command brings up every dependency and runs the whole path from checkout to
+the budget ledger:
+
+```bash
+nix develop -c bash scripts/smoke-local.sh
+```
+
+The wrapper creates a temporary PostgreSQL cluster on free loopback ports,
+applies the migrations, builds the workspace, starts `scripts/dev-stub.mjs`,
+the Creator API and the Usage API, runs `scripts/buyer-smoke.mjs` against them,
+and tears everything down. It exits non-zero on the first failure and prints
+the tail of each process log when it fails. The dashboard is static files and
+no smoke step reads it, so the wrapper does not start it.
+
+A green run proves:
+
+- the creator endpoint is reached over loopback and its metadata is stored;
+- the item is published and readable on the public buyer route;
+- checkout takes one reservation and creates one Paddle transaction;
+- a signed Paddle `transaction.completed` event is accepted by the callback
+  route, the order becomes `paid` and `fulfilled`, and exactly one claim code
+  exists for it;
+- repeating the same event changes nothing: it is reported as a duplicate, the
+  purchase status is unchanged and no second reservation confirmation is sent;
+- the claim code redeems into exactly one active entitlement carrying the plan
+  budget, with an access secret, and a second redemption is refused with 409;
+- the Usage API denies an operation that costs more than the remaining budget
+  without changing it, allows an operation that holds the whole budget, settles
+  less than the hold and returns the difference, and returns the full amount of
+  a fresh hold on release.
+
+No real creator endpoint or provider account is needed for this. The wrapper
+sets `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY` and the stub's Paddle webhook
+secret `pdl_ntfset_local_smoke`, and the run provisions through the same
+`creator-provision` CLI the deployment uses.
+
+To drive the same phases by hand, start the pieces yourself.
+`scripts/dev-stub.mjs` answers the creator endpoint contract and the Paddle
+transaction endpoint on the loopback interface:
 
 ```bash
 PORT=4100 node scripts/dev-stub.mjs   # 127.0.0.1:4100, token dev-creator-token
 ```
 
 Start it in its own terminal; the environment below sets `PORT=3000` for the
-API.
+Creator API and `PORT=3001` for the Usage API.
 
 Point the Creator API at it. `CREATOR_ENDPOINT_ALLOWLIST` names the exact origin
 the API may call over plain HTTP. It is empty by default, so the unsafe-address
@@ -359,33 +395,36 @@ node apps/creator-api/dist/index.js
 Start the API in a third terminal, or send it to the background, so the smoke
 check runs against it.
 
-Then run the smoke check. It provisions a fresh creator and both connections,
-creates and publishes an item, reads the item as a buyer, and drives checkout to
-the provider boundary:
+Then start the Usage API against the same database, because the last phase of
+the check drives the ledger:
 
 ```bash
 set -a; . /tmp/local.env; set +a
-node scripts/buyer-smoke.mjs
+PORT=3001 node apps/usage-api/dist/index.js
+```
+
+Then run the smoke check. It provisions a fresh creator and both connections,
+creates and publishes an item, reads it as a buyer, drives checkout, sends the
+signed provider callback, redeems the claim code and drives the metering calls:
+
+```bash
+set -a; . /tmp/local.env; set +a
+PADDLE_WEBHOOK_SECRET=pdl_ntfset_local_smoke node scripts/buyer-smoke.mjs
 ```
 
 It prints one `PASS` line per step and exits non-zero on the first failure. The
 run provisions through the same `creator-provision` CLI the deployment uses, so
-`DATABASE_URL` and `COMMERCE_ENCRYPTION_KEY` must be set. A green run proves:
-
-- the creator endpoint is reached over loopback and its metadata is stored;
-- the item is published and readable on the public buyer route;
-- checkout takes one reservation and creates one Paddle transaction;
-- the checkout URL the buyer would follow comes from the provider boundary.
-
-The run stops there. The order stays `pending` with a reservation and a
-`https://sandbox-checkout.invalid/...` checkout URL, because no provider callback
-is sent: a paid order, claim redemption and entitlement creation still need a
-signed provider event.
+`DATABASE_URL` and `COMMERCE_ENCRYPTION_KEY` must be set. `BASE_URL` and
+`USAGE_BASE_URL` select the two APIs (defaults `http://127.0.0.1:3000` and
+`http://127.0.0.1:3001`).
 
 The stub grants five reservations by default, expires them after an hour (longer
 than the 30-minute provider checkout), and enforces the bearer token, so a
-credential mistake fails the same way a real endpoint would. The smoke check
-reuses a stub that already answers on the port and starts one otherwise.
+credential mistake fails the same way a real endpoint would. Its `/stub/report`
+route also reports the last Paddle transaction, the way a provider dashboard
+would, so the check can sign an event that names the same transaction the buyer
+was sent to. The smoke check reuses a stub that already answers on the port and
+starts one otherwise.
 
 ## Support recovery
 

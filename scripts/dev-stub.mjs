@@ -5,7 +5,8 @@
 //   POST /creator/v1/reservations          atomic, idempotent reservation
 //   POST /creator/v1/reservations/confirm  reservation confirmation
 //   POST /paddle/transactions              Paddle transaction creation
-//   GET  /stub/report                      request counters for the smoke check
+//   GET  /stub/report                      counters and the last transaction
+//                                           for the smoke check
 //
 // The creator routes enforce the bearer token so a misconfigured connection
 // fails the same way a real creator endpoint would. Reservations are granted
@@ -50,6 +51,7 @@ const counters = {
   transactions: 0,
 };
 let granted = 0;
+let lastTransaction = null;
 
 function send(response, status, body) {
   const text = body === undefined ? '' : JSON.stringify(body);
@@ -163,15 +165,20 @@ const routes = new Map([
   [
     'POST /paddle/transactions',
     async (request) => {
+      const body = await readJson(request);
       counters.transactions += 1;
-      await readJson(request);
       const id = `txn_stub_${counters.transactions}`;
+      lastTransaction = {
+        id,
+        custom_data: body?.custom_data ?? null,
+        checkout_url: `https://sandbox-checkout.invalid/${id}`,
+      };
       return {
         status: 200,
         body: {
           data: {
             id,
-            checkout: { url: `https://sandbox-checkout.invalid/${id}` },
+            checkout: { url: lastTransaction.checkout_url },
           },
         },
       };
@@ -185,6 +192,7 @@ const routes = new Map([
         ...counters,
         granted,
         capacity,
+        last_transaction: lastTransaction,
         open_reservations: [...reservations.values()].filter(
           (reservation) => !reservation.confirmed,
         ).length,
