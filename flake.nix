@@ -88,6 +88,7 @@
           creator-provision = service "creator-provision" "apps/creator-api/dist/provision-connection.js";
           usage-api = service "usage-api" "apps/usage-api/dist/index.js";
           db-migrate = service "db-migrate" "packages/db/dist/migrate.js";
+          expire-holds = service "expire-holds" "packages/db/dist/expire-holds.js";
           dashboard = pkgs.runCommand "flea-market-dashboard" { } ''
             mkdir -p $out
             cp -a ${workspace}/lib/flea-market/apps/dashboard/dist/. $out/
@@ -99,6 +100,7 @@
               creator-provision
               usage-api
               db-migrate
+              expire-holds
               dashboard
             ];
           };
@@ -109,6 +111,7 @@
             creator-provision
             usage-api
             db-migrate
+            expire-holds
             dashboard
             default
             ;

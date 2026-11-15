@@ -22,7 +22,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run --passWithNoTests",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "migrate": "tsx src/migrate.ts"
+    "migrate": "tsx src/migrate.ts",
+    "expire-holds": "tsx src/expire-holds.ts"
   },
   "dependencies": {
     "@flea-market/application": "workspace:*",

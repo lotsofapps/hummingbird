@@ -6,12 +6,12 @@ dashboard. PostgreSQL is the only stateful dependency.
 ## Build
 
 ```bash
-nix build 'path:.#creator-api' 'path:.#usage-api' 'path:.#db-migrate' 'path:.#dashboard'
+nix build 'path:.#creator-api' 'path:.#usage-api' 'path:.#db-migrate' 'path:.#expire-holds' 'path:.#dashboard'
 ```
 
 Each output is a store path. The API outputs contain `bin/creator-api`,
-`bin/creator-provision`, `bin/usage-api` and `bin/db-migrate`; the dashboard
-output is the static build.
+`bin/creator-provision`, `bin/usage-api`, `bin/db-migrate` and
+`bin/expire-holds`; the dashboard output is the static build.
 Use `path:.` for an uncommitted working tree. A clean, committed tree also
 builds with `nix build .#creator-api`.
 
@@ -22,9 +22,11 @@ dashboard at its root.
 
 1. Run `<db-migrate>` against the target database with `DATABASE_URL`. The
    packaged migration binary reads the SQL files from its own package.
-2. Start the new Creator API and Usage API builds.
-3. Move traffic after `/readyz` returns 200 on both.
-4. Serve the dashboard build from static hosting.
+2. Enable the `<expire-holds>` timer, or update the package path it runs. It is
+   safe to start before or after the APIs; see *Expiring open holds*.
+3. Start the new Creator API and Usage API builds.
+4. Move traffic after `/readyz` returns 200 on both.
+5. Serve the dashboard build from static hosting.
 
 Migrations are additive and tracked in `schema_migration`; a second run is a
 no-op.
@@ -139,9 +141,73 @@ Credentials come from `STRIPE_API_KEY` / `STRIPE_WEBHOOK_SECRET`,
 The Creator API runs a 30-second sweep in-process: confirmation and reservation
 retries, alert delivery, and deletion of recovery data older than 30 days. The
 sweep is idempotent, so several replicas may run it. The Usage API has no
-in-process scheduler. Open holds expire inside every ledger transaction, which
-covers all normal traffic; `PostgresLedger.expireDue()` also exists for a
-scheduled database sweep if idle entitlements must release budget promptly.
+in-process scheduler. Open holds also expire inside every ledger transaction,
+which covers all normal traffic; the scheduled sweep below releases budget on
+entitlements that get no traffic.
+
+### Expiring open holds
+
+`<expire-holds>` releases every open `budget_hold` whose `expires_at` has
+passed and returns its units to the entitlement budget. Without it, an expired
+hold on an idle entitlement keeps its units and the creator's next `authorize`
+is denied. Run it on a timer; two hosts may run it at the same time, and a
+repeated run releases nothing.
+
+systemd, one run per minute:
+
+```ini
+# /etc/systemd/system/fm-expire-holds.service
+[Unit]
+Description=Release expired flea-market budget holds
+
+[Service]
+Type=oneshot
+Environment=DATABASE_URL=postgresql://user:password@host/flea
+ExecStart=/nix/store/...-expire-holds/bin/expire-holds
+```
+
+```ini
+# /etc/systemd/system/fm-expire-holds.timer
+[Unit]
+Description=Run the expired-hold sweep every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+systemctl daemon-reload
+systemctl enable --now fm-expire-holds.timer
+```
+
+Equivalent cron line:
+
+```cron
+* * * * * DATABASE_URL=postgresql://user:password@host/flea /nix/store/...-expire-holds/bin/expire-holds >>/var/log/fm-expire-holds.log 2>&1
+```
+
+One run reads `DATABASE_URL`, then calls `expireDue` in batches of 100, one
+transaction per batch, until a batch releases nothing or 50 batches have run.
+The 50-batch cap keeps one run bounded; the next run continues with whatever
+remains. The run uses one timestamp for every batch, so a hold that expires
+mid-run is released by the next run.
+
+Output is the total released on standard output and one JSON log line on
+standard error, with the same fields the API logger writes (`level` 30 is info
+and 50 is error, `time` is epoch milliseconds):
+
+```json
+{"level":30,"time":1767225600000,"msg":"expired holds swept","expired":12,"batches":2,"capped":false}
+```
+
+Exit code 0 means the sweep finished; 1 means a database error, reported in a
+`level` 50 line. Alert on both a missing log line (the timer is not
+running) and `"capped":true` (the sweep did not finish; holds are piling up). A
+steady `expired` above zero is normal traffic and needs no action.
 
 ## Alerts and creator notifications
 
