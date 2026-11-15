@@ -4,6 +4,7 @@ import {
   ConnectionExistsError,
   PostgresConnectionStore,
 } from '@flea-market/db';
+import { parseCreatorEndpointAllowlist } from '@flea-market/providers';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -34,7 +35,13 @@ const encryption = createAesGcmEncryption(
   requiredEnv('COMMERCE_ENCRYPTION_KEY'),
 );
 const pool = createPool();
-const connections = new PostgresConnectionStore(pool, encryption);
+const connections = new PostgresConnectionStore(
+  pool,
+  encryption,
+  parseCreatorEndpointAllowlist(process.env.CREATOR_ENDPOINT_ALLOWLIST, {
+    production: process.env.NODE_ENV === 'production',
+  }),
+);
 try {
   if (kind === 'creator') {
     const [endpointUrl] = publicArgs;

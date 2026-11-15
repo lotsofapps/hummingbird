@@ -1,6 +1,10 @@
 import type { Pool, PoolClient } from 'pg';
 import type { CommerceEncryption } from '@flea-market/application/commerce';
-import type { CreatorConnectionReader } from '@flea-market/providers';
+import {
+  type CreatorConnectionReader,
+  type CreatorEndpointAllowlist,
+  noCreatorEndpoints,
+} from '@flea-market/providers';
 
 export type CreatorConnectionInput = {
   creatorId: string;
@@ -93,14 +97,16 @@ export class PostgresConnectionStore implements ConnectionStore {
   constructor(
     private readonly pool: Pool,
     private readonly encryption: CommerceEncryption,
+    private readonly allowlist: CreatorEndpointAllowlist = noCreatorEndpoints,
   ) {}
 
   async provisionCreator(input: CreatorConnectionInput): Promise<string> {
     const endpoint = new URL(input.endpointUrl);
     if (
-      endpoint.protocol !== 'https:' ||
       endpoint.username ||
-      endpoint.password
+      endpoint.password ||
+      (endpoint.protocol !== 'https:' &&
+        !this.allowlist.allows(endpoint.origin))
     )
       throw new Error('creator endpoint must be HTTPS without credentials');
     return transaction(this.pool, async (client) => {

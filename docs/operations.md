@@ -117,6 +117,7 @@ Creator API (`apps/creator-api`):
 | `OPERATOR_ID` | no | Actor name recorded in the audit log for operator actions. Default `operator`. The request body cannot set it. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `SESSION_KEY`, `CREATOR_API_PUBLIC_URL`, `DASHBOARD_URL` | no | Dashboard sign-in. Set all six or none. |
 | `PADDLE_API_BASE`, `PADDLE_TAX_CATEGORY`, `PAYPAL_API_BASE` | no | Provider overrides for sandboxes. |
+| `CREATOR_ENDPOINT_ALLOWLIST` | no | Development only. Comma-separated exact origins, such as `http://127.0.0.1:4100`, whose creator endpoint may use plain HTTP and a loopback or private address. Empty by default, which keeps the HTTPS requirement and the unsafe-address guard on. Refused at startup when `NODE_ENV=production`. |
 
 \* Required only when a provider checkout is used.
 
@@ -248,7 +249,77 @@ non-zero on any contract breach, including over-allocation under concurrency.
 The check itself is covered by
 `packages/providers/src/creator-contract-check.test.ts`, which runs in
 `pnpm check`: a reference endpoint that reserves atomically must pass, and one
-that over-allocates under concurrency must fail.
+that over-allocates under concurrency must fail. The local stub in
+`scripts/dev-stub.mjs` passes the same check; "Local buyer checkout" below uses
+it for the whole buyer path.
+
+## Local buyer checkout
+
+No real creator endpoint or provider account is needed to exercise the buyer
+path. `scripts/dev-stub.mjs` answers the creator endpoint contract and the
+Paddle transaction endpoint on the loopback interface:
+
+```bash
+PORT=4100 node scripts/dev-stub.mjs   # 127.0.0.1:4100, token dev-creator-token
+```
+
+Start it in its own terminal; the environment below sets `PORT=3000` for the
+API.
+
+Point the Creator API at it. `CREATOR_ENDPOINT_ALLOWLIST` names the exact origin
+the API may call over plain HTTP. It is empty by default, so the unsafe-address
+guard stays on, and startup refuses it when `NODE_ENV=production`. The database
+accepts a loopback `http://` endpoint for the creator connection and the item
+(migration `0016`) and still refuses every other plain-HTTP host.
+
+```bash
+pnpm -r build
+cat > /tmp/local.env <<'ENV'
+DATABASE_URL=postgresql://postgres@127.0.0.1:5432/flea
+COMMERCE_ENCRYPTION_KEY=<64 hex characters>
+PURCHASE_HANDLE_KEY_VERSION=1
+PURCHASE_HANDLE_KEY=<64 hex characters>
+CHECKOUT_SUCCESS_URL=https://dashboard.local/purchase
+CHECKOUT_CANCEL_URL=https://dashboard.local/purchase
+OPERATOR_TOKEN=dev-operator
+CREATOR_ENDPOINT_ALLOWLIST=http://127.0.0.1:4100
+PADDLE_API_BASE=http://127.0.0.1:4100/paddle
+PORT=3000
+ENV
+set -a; . /tmp/local.env; set +a
+node apps/creator-api/dist/index.js
+```
+
+Start the API in a third terminal, or send it to the background, so the smoke
+check runs against it.
+
+Then run the smoke check. It provisions a fresh creator and both connections,
+creates and publishes an item, reads the item as a buyer, and drives checkout to
+the provider boundary:
+
+```bash
+set -a; . /tmp/local.env; set +a
+node scripts/buyer-smoke.mjs
+```
+
+It prints one `PASS` line per step and exits non-zero on the first failure. The
+run provisions through the same `creator-provision` CLI the deployment uses, so
+`DATABASE_URL` and `COMMERCE_ENCRYPTION_KEY` must be set. A green run proves:
+
+- the creator endpoint is reached over loopback and its metadata is stored;
+- the item is published and readable on the public buyer route;
+- checkout takes one reservation and creates one Paddle transaction;
+- the checkout URL the buyer would follow comes from the provider boundary.
+
+The run stops there. The order stays `pending` with a reservation and a
+`https://sandbox-checkout.invalid/...` checkout URL, because no provider callback
+is sent: a paid order, claim redemption and entitlement creation still need a
+signed provider event.
+
+The stub grants five reservations by default, expires them after an hour (longer
+than the 30-minute provider checkout), and enforces the bearer token, so a
+credential mistake fails the same way a real endpoint would. The smoke check
+reuses a stub that already answers on the port and starts one otherwise.
 
 ## Support recovery
 

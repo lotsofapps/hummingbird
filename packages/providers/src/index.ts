@@ -2,7 +2,13 @@ export type { ProviderName } from '@flea-market/contracts/commerce';
 export {
   type CreatorConnectionReader,
   createCreatorService,
+  type CreatorServiceOptions,
 } from './creator-http.js';
+export {
+  type CreatorEndpointAllowlist,
+  noCreatorEndpoints,
+  parseCreatorEndpointAllowlist,
+} from './creator-endpoint-allowlist.js';
 export {
   type ConfirmInput,
   type CreateCheckoutInput,

@@ -1,5 +1,8 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import { createCreatorService } from './creator-http.js';
+import { parseCreatorEndpointAllowlist } from './creator-endpoint-allowlist.js';
 import type { RequestOptions } from 'node:https';
 
 function makeRequester() {
@@ -25,8 +28,10 @@ describe('Creator HTTP adapter', () => {
           bearerToken: 'secret-token',
         })),
       },
-      async () => [{ address: '93.184.216.34', family: 4 }],
-      request,
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+      },
     );
     await expect(
       service.reserve({
@@ -63,8 +68,10 @@ describe('Creator HTTP adapter', () => {
             bearerToken: 'secret-token',
           })),
         },
-        async () => [{ address: '93.184.216.34', family: 4 }],
-        request,
+        {
+          resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+          request,
+        },
       );
       const pending = service.reserve({
         connectionId: 'connection-1',
@@ -90,11 +97,13 @@ describe('Creator HTTP adapter', () => {
           bearerToken: 'secret-token',
         })),
       },
-      async () => [
-        { address: '93.184.216.34', family: 4 },
-        { address: '10.0.0.1', family: 4 },
-      ],
-      request,
+      {
+        resolveHost: async () => [
+          { address: '93.184.216.34', family: 4 },
+          { address: '10.0.0.1', family: 4 },
+        ],
+        request,
+      },
     );
     await expect(
       service.reserve({
@@ -124,8 +133,10 @@ describe('Creator HTTP adapter', () => {
           bearerToken: 'secret-token',
         })),
       },
-      async () => [{ address: '93.184.216.34', family: 4 }],
-      request,
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+      },
     );
 
     await expect(
@@ -147,8 +158,10 @@ describe('Creator HTTP adapter', () => {
           bearerToken: 'secret-token',
         })),
       },
-      async () => [{ address: '93.184.216.34', family: 4 }],
-      request,
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+      },
     );
 
     await expect(
@@ -173,8 +186,10 @@ describe('Creator HTTP adapter', () => {
           bearerToken: 'secret-token',
         })),
       },
-      async () => [{ address: '93.184.216.34', family: 4 }],
-      request,
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+      },
     );
 
     await expect(
@@ -206,8 +221,10 @@ describe('Creator HTTP adapter', () => {
           bearerToken: 'secret-token',
         })),
       },
-      async () => [{ address: '93.184.216.34', family: 4 }],
-      request,
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+      },
     );
 
     await expect(
@@ -238,8 +255,10 @@ describe('Creator HTTP adapter', () => {
           bearerToken: 'secret-token',
         })),
       },
-      async () => [{ address: '93.184.216.34', family: 4 }],
-      request,
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+      },
     );
 
     await expect(
@@ -262,8 +281,10 @@ describe('Creator HTTP adapter', () => {
           bearerToken: 'secret-token',
         })),
       },
-      async () => [{ address: '93.184.216.34', family: 4 }],
-      request,
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+      },
     );
 
     await expect(
@@ -285,8 +306,10 @@ describe('Creator HTTP adapter', () => {
             bearerToken: 'secret-token',
           })),
         },
-        async () => [{ address, family: 6 }],
-        request,
+        {
+          resolveHost: async () => [{ address, family: 6 }],
+          request,
+        },
       );
 
       await expect(
@@ -310,8 +333,7 @@ describe('Creator HTTP adapter', () => {
           bearerToken: 'secret-token',
         })),
       },
-      resolveHost,
-      request,
+      { resolveHost, request },
     );
     await expect(
       service.reserve({
@@ -321,5 +343,131 @@ describe('Creator HTTP adapter', () => {
       }),
     ).rejects.toThrow('unsafe creator endpoint');
     expect(resolveHost).not.toHaveBeenCalled();
+  });
+
+  it('refuses loopback for an origin the allowlist does not name', async () => {
+    const { request } = makeRequester();
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'http://127.0.0.1:4100/creator',
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        allowlist: parseCreatorEndpointAllowlist('http://127.0.0.1:4101'),
+        request,
+      },
+    );
+    await expect(
+      service.reserve({
+        connectionId: 'connection-1',
+        productRef: 'product-1',
+        attemptKey: 'attempt-1',
+      }),
+    ).rejects.toThrow('unsafe creator endpoint');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('refuses endpoint credentials even when the origin is allowlisted', async () => {
+    const { request } = makeRequester();
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'http://user:pass@127.0.0.1:4100/creator',
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        allowlist: parseCreatorEndpointAllowlist('http://127.0.0.1:4100'),
+        request,
+      },
+    );
+    await expect(
+      service.reserve({
+        connectionId: 'connection-1',
+        productRef: 'product-1',
+        attemptKey: 'attempt-1',
+      }),
+    ).rejects.toThrow('unsafe creator endpoint');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('calls an allowlisted loopback endpoint over HTTP with a pinned address', async () => {
+    const { request, options } = makeRequester();
+    const resolveHost = vi.fn(async () => [
+      { address: '93.184.216.34', family: 4 },
+    ]);
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'http://127.0.0.1:4100/creator',
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        allowlist: parseCreatorEndpointAllowlist('http://127.0.0.1:4100'),
+        resolveHost,
+        request,
+      },
+    );
+
+    await expect(
+      service.reserve({
+        connectionId: 'connection-1',
+        productRef: 'product-1',
+        attemptKey: 'attempt-1',
+      }),
+    ).resolves.toEqual({ status: 'unavailable' });
+    // The allowlisted origin resolves without the public-address check.
+    expect(resolveHost).not.toHaveBeenCalled();
+    expect(options()).toMatchObject({
+      hostname: '127.0.0.1',
+      agent: false,
+      method: 'POST',
+    });
+  });
+
+  it('reaches a live allowlisted stub over HTTP', async () => {
+    const server = createServer((request, response) => {
+      request.resume();
+      request.on('end', () => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            product_ref: 'product-1',
+            name: 'Local stub',
+            description: 'Served over plain HTTP on loopback.',
+            image_url: 'https://img.example/local.png',
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const { port } = server.address() as AddressInfo;
+    try {
+      const service = createCreatorService(
+        {
+          forCreatorConnection: vi.fn(async () => ({
+            endpointUrl: `http://127.0.0.1:${port}/creator`,
+            bearerToken: 'secret-token',
+          })),
+        },
+        {
+          allowlist: parseCreatorEndpointAllowlist(`http://127.0.0.1:${port}`),
+        },
+      );
+      await expect(
+        service.fetchMetadata({
+          connectionId: 'connection-1',
+          productRef: 'product-1',
+        }),
+      ).resolves.toMatchObject({ name: 'Local stub' });
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

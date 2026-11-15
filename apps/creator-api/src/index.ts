@@ -25,6 +25,7 @@ import {
   createOidcProvider,
   createPaymentProviderReader,
   createSmtpEmailSender,
+  parseCreatorEndpointAllowlist,
 } from '@flea-market/providers';
 import { createPaddlePaymentProvider } from '@flea-market/providers/paddle';
 import { createPaypalPaymentProvider } from '@flea-market/providers/paypal';
@@ -85,8 +86,18 @@ const notifications = createNotificationUseCases({
 });
 const ledger = new PostgresLedger(pool);
 const fees = new PostgresFeeModelStore(pool);
-const connections = new PostgresConnectionStore(pool, encryption);
-const creator: CreatorService = createCreatorService(connections);
+const creatorEndpoints = parseCreatorEndpointAllowlist(
+  process.env.CREATOR_ENDPOINT_ALLOWLIST,
+  { production: process.env.NODE_ENV === 'production' },
+);
+const connections = new PostgresConnectionStore(
+  pool,
+  encryption,
+  creatorEndpoints,
+);
+const creator: CreatorService = createCreatorService(connections, {
+  allowlist: creatorEndpoints,
+});
 const successUrl =
   process.env.CHECKOUT_SUCCESS_URL ?? requiredEnv('STRIPE_SUCCESS_URL');
 const cancelUrl =

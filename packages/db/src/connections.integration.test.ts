@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAesGcmEncryption } from '@flea-market/application/commerce';
+import { parseCreatorEndpointAllowlist } from '@flea-market/providers';
 import { PostgresConnectionStore } from './connections.js';
 import { applyMigrations } from './migrate.js';
 
@@ -203,5 +204,52 @@ suite('Postgres provider connections', () => {
       [creatorId],
     );
     expect(connections.rowCount).toBe(1);
+  });
+
+  it('stores a loopback endpoint only for an allowlisted origin', async () => {
+    const loopback = 'http://127.0.0.1:4100/creator';
+    await expect(
+      store.provisionCreator({
+        creatorId,
+        endpointUrl: loopback,
+        bearerToken: 'creator-secret-fixture',
+        actorId: 'operator-1',
+      }),
+    ).rejects.toThrow('creator endpoint must be HTTPS without credentials');
+
+    const allowing = new PostgresConnectionStore(
+      pool,
+      createAesGcmEncryption('33'.repeat(32)),
+      parseCreatorEndpointAllowlist('http://127.0.0.1:4100'),
+    );
+    const connectionId = await allowing.provisionCreator({
+      creatorId,
+      endpointUrl: loopback,
+      bearerToken: 'creator-secret-fixture',
+      actorId: 'operator-1',
+    });
+    await pool.query(
+      `INSERT INTO sellable_item
+         (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
+          creator_connection_id, display_metadata)
+       VALUES ($1, 'item-loopback', $2, 'paddle', 'product-1', $3, $4,
+         '{"name":"Item"}')`,
+      [creatorId, planVersionId, loopback, connectionId],
+    );
+    expect(await allowing.forCreatorConnection(connectionId)).toEqual({
+      endpointUrl: loopback,
+      bearerToken: 'creator-secret-fixture',
+    });
+
+    // The database still refuses any other plain-HTTP host, even for a writer
+    // that bypasses the store.
+    await expect(
+      pool.query(
+        `INSERT INTO creator_connection
+           (creator_id, endpoint_url, bearer_token_ciphertext)
+         VALUES ($1, 'http://creator.example/api', 'ciphertext')`,
+        [creatorId],
+      ),
+    ).rejects.toThrow('creator_connection_endpoint_url_check');
   });
 });

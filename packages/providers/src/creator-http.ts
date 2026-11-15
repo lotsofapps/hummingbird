@@ -1,5 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
+import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { LookupFunction } from 'node:net';
 import type { IncomingMessage } from 'node:http';
@@ -8,6 +9,10 @@ import {
   reservationResult,
 } from '@flea-market/contracts/commerce';
 import type { CreatorService } from './commerce.js';
+import {
+  type CreatorEndpointAllowlist,
+  noCreatorEndpoints,
+} from './creator-endpoint-allowlist.js';
 
 type Connection = {
   endpointUrl: string;
@@ -103,6 +108,18 @@ async function resolvePublicAddresses(
   return addresses;
 }
 
+// Resolution for an origin named in the endpoint allowlist. The address is still
+// pinned to the target that this resolution returns, so a DNS answer cannot move
+// between validation and connect.
+async function resolveAllowedAddresses(
+  hostname: string,
+): Promise<readonly Address[]> {
+  if (isIP(hostname)) return [{ address: hostname, family: isIP(hostname) }];
+  const addresses = await lookup(hostname, { all: true, verbatim: true });
+  if (!addresses.length) throw new Error('unsafe creator host');
+  return addresses;
+}
+
 function readJsonResponse(
   response: IncomingMessage,
   req: ReturnType<typeof httpsRequest>,
@@ -148,7 +165,8 @@ function readJsonResponse(
 
 const requestJson: Requester = async (url, options, body): Promise<unknown> =>
   new Promise((resolve, reject) => {
-    const req = httpsRequest(url, options, (response) => {
+    const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
+    const req = send(url, options, (response) => {
       void readJsonResponse(response, req).then(resolve, reject);
     });
     req.on('error', reject);
@@ -165,13 +183,14 @@ async function resolveAndRequest(
   body: object,
   resolveHost: Resolver,
   request: Requester,
+  allowPrivate: boolean,
 ): Promise<unknown> {
   const deadline = Date.now() + timeoutMs;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const addresses = await Promise.race([
-      resolveHost(url.hostname),
+      (allowPrivate ? resolveAllowedAddresses : resolveHost)(url.hostname),
       new Promise<never>((_resolve, reject) =>
         controller.signal.addEventListener(
           'abort',
@@ -184,7 +203,10 @@ async function resolveAndRequest(
     const address = addresses[0];
     if (
       !address ||
-      addresses.some(({ address: candidate }) => isForbiddenAddress(candidate))
+      (!allowPrivate &&
+        addresses.some(({ address: candidate }) =>
+          isForbiddenAddress(candidate),
+        ))
     )
       throw new Error('unsafe creator host');
     const lookupPinned: LookupFunction = (_hostname, options, callback) => {
@@ -219,16 +241,30 @@ async function resolveAndRequest(
   }
 }
 
+export type CreatorServiceOptions = {
+  /** Origins that may use a non-HTTPS scheme and a private address. */
+  allowlist?: CreatorEndpointAllowlist;
+  resolveHost?: Resolver;
+  request?: Requester;
+};
+
 export function createCreatorService(
   connections: CreatorConnectionReader,
-  resolveHost: Resolver = resolvePublicAddresses,
-  request: Requester = requestJson,
+  options: CreatorServiceOptions = {},
 ): CreatorService {
+  const allowlist = options.allowlist ?? noCreatorEndpoints;
+  const resolveHost = options.resolveHost ?? resolvePublicAddresses;
+  const request = options.request ?? requestJson;
+
   async function connection(id: string): Promise<Connection> {
     const found = await connections.forCreatorConnection(id);
     if (!found) throw new Error('creator connection not found');
     const base = new URL(found.endpointUrl);
-    if (base.protocol !== 'https:' || base.username || base.password)
+    if (
+      base.username ||
+      base.password ||
+      (base.protocol !== 'https:' && !allowlist.allows(base.origin))
+    )
       throw new Error('unsafe creator endpoint');
     return found;
   }
@@ -247,6 +283,7 @@ export function createCreatorService(
       body,
       resolveHost,
       request,
+      allowlist.allows(url.origin),
     );
   }
 
