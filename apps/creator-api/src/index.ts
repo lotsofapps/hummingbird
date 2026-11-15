@@ -31,6 +31,7 @@ import { createPaddlePaymentProvider } from '@flea-market/providers/paddle';
 import { createPaypalPaymentProvider } from '@flea-market/providers/paypal';
 import { createStripePaymentProvider } from '@flea-market/providers/stripe';
 import { createWebhookAlerter } from './alerts.js';
+import { parseTrustProxy } from './deployment.js';
 import type { DashboardAuth } from './server.js';
 import { createServer } from './server.js';
 
@@ -56,17 +57,9 @@ function previousHandleKeys(value: string | undefined): Record<string, string> {
   return keys;
 }
 
-function trustProxy(value: string | undefined): boolean | string[] {
-  if (!value || value === 'false') return false;
-  if (value === 'true')
-    throw new Error(
-      'TRUST_PROXY=true trusts every client-supplied X-Forwarded-For; set the proxy address list instead',
-    );
-  return value
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
+const trustProxy = parseTrustProxy(process.env.TRUST_PROXY, {
+  production: process.env.NODE_ENV === 'production',
+});
 
 const encryption = createAesGcmEncryption(
   requiredEnv('COMMERCE_ENCRYPTION_KEY'),
@@ -178,7 +171,7 @@ const app = createServer({
   operatorId: process.env.OPERATOR_ID,
   auth,
   dashboardOrigin: process.env.DASHBOARD_ORIGIN,
-  trustProxy: trustProxy(process.env.TRUST_PROXY),
+  trustProxy,
   readiness: async () => {
     await pool.query('SELECT 1');
   },

@@ -241,6 +241,42 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Cost:** platform cost per 1k claim codes under $1, **excluding provider fees**. Provider fees are paid by the creator.
 - **All targets are provisional.** No volume figure was given. Revisit after 30 days of real traffic.
 
+### Deployment
+
+- `nfr-edge-tls` **TLS terminates at the edge, never at the origin.** Public traffic reaches the Creator API and the Usage API only through a TLS-terminating proxy over a tunnel; the origin listens on a private address. The API learns the client protocol and address only from a proxy it was told to trust, so an untrusted client cannot choose the purchase cookie's `Secure` flag or the client address behind a rate limit.
+
+  ```check
+  nfr-edge-tls-test: test deployment contract > keeps the purchase cookie Secure only when a trusted proxy reports HTTPS passes
+  ```
+- `nfr-proxy-contract` **Production states its proxy contract.** `NODE_ENV=production` with `TRUST_PROXY` unset refuses to start and names the variable; `TRUST_PROXY=none` is the explicit no-proxy answer; `TRUST_PROXY=true` is refused in every environment because it would let a client set `request.ip` (claim redemption, purchase recovery, the per-address rate limit) and `request.protocol`.
+
+  ```check
+  nfr-proxy-contract-test: test deployment contract > refuses to start in production without TRUST_PROXY passes
+  nfr-proxy-contract-none-test: test deployment contract > accepts TRUST_PROXY=none as the explicit no-proxy contract passes
+  nfr-proxy-contract-true-test: test deployment contract > refuses TRUST_PROXY=true in every environment passes
+  ```
+- `nfr-forwarded-header` **An untrusted forwarded header is visible, not obeyed.** With no trusted proxy, a request that carries `X-Forwarded-For` logs once per process, increments `fm_forwarded_for_ignored_total`, and changes no decision: the socket address is the client address.
+
+  ```check
+  nfr-forwarded-header-test: test deployment contract > counts and warns once when X-Forwarded-For arrives without a trusted proxy passes
+  nfr-forwarded-header-ignored-test: test deployment contract > uses the socket address when no proxy is trusted, not the forwarded one passes
+  ```
+- `nfr-cache-policy` **Stateful responses are not cacheable.** Every `/v1` and `/auth` response carries `Cache-Control: no-store`: purchase status and claim redemption, purchase recovery, the auth routes, the cookie-bearing purchase responses, and creator-scoped reads. The dashboard's content-hashed assets are immutable and cached, are served by static hosting, and never pass through the API.
+
+  ```check
+  nfr-cache-policy-test: test deployment contract > marks the purchase, recovery, auth and creator responses no-store passes
+  ```
+- `nfr-readyz` **Readiness proves the database before traffic moves.** `/readyz` queries PostgreSQL on every call and answers 503 when the query fails; traffic moves only after both APIs answer 200. `/healthz` proves only that the process answers, never that it can serve.
+
+  ```check
+  nfr-readyz-test: test creator API operational routes > fails readiness when the database is unreachable passes
+  ```
+- `nfr-metrics-private` **`/metrics` is never public.** The edge returns 404 for it, and the API refuses any metrics scrape that carries a forwarded client address, so a misrouted edge rule still does not expose it. Scrapes come from the private network.
+
+  ```check
+  nfr-metrics-private-test: test deployment contract > refuses a metrics scrape that arrived through the edge passes
+  ```
+
 ## 7 · Assumptions & dependencies
 
 - `assume-a1` Creators can run server-side code and store a secret. If false: V1 drops that creator. No browser SDK.

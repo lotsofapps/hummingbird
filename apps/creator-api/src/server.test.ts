@@ -36,6 +36,7 @@ import type {
 } from '@flea-market/providers';
 import { LedgerError } from '@flea-market/domain/errors';
 import type { DashboardAuth } from './server.js';
+import { parseTrustProxy } from './deployment.js';
 import { createServer, type CreatorApiDependencies } from './server.js';
 
 const plan = {
@@ -104,6 +105,7 @@ function app(
   fees: FeeModelStore = { listFeeModels: vi.fn(async () => []) },
   dashboardOrigin?: string,
   operational: Pick<CreatorApiDependencies, 'readiness' | 'gauges'> = {},
+  deployment: Pick<CreatorApiDependencies, 'trustProxy' | 'logger'> = {},
 ): FastifyInstance {
   return createServer({
     store: {} as CommerceStore,
@@ -128,6 +130,8 @@ function app(
     dashboardOrigin,
     readiness: operational.readiness,
     gauges: operational.gauges,
+    trustProxy: deployment.trustProxy,
+    logger: deployment.logger,
   });
 }
 
@@ -1057,6 +1061,7 @@ function hash(value: string): string {
 function purchaseServer(
   options: {
     dashboardOrigin?: string;
+    trustProxy?: CreatorApiDependencies['trustProxy'];
     purchaseStatus?: {
       paymentStatus: 'paid';
       fulfillmentStatus: 'fulfilled';
@@ -1122,6 +1127,7 @@ function purchaseServer(
       orderIds: ['3f0e8a7c-1b2d-4c6e-8a90-123456789abc'],
     })),
     issueReplacementHandle: vi.fn(async () => {}),
+    redeemClaim: vi.fn(async () => ({ status: 'not_found' as const })),
     getPurchaseStatus: vi.fn(async (handleHash: string) =>
       handleHash === hash(statusHandle)
         ? options.purchaseStatus === undefined
@@ -1155,7 +1161,7 @@ function purchaseServer(
     encryption,
     hashKey: (raw) => `hashed:${raw}`,
     dashboardOrigin: options.dashboardOrigin,
-    trustProxy: true,
+    trustProxy: options.trustProxy ?? true,
   });
   return { server, store, checkoutHandle, statusHandle, recoverySession };
 }
@@ -1593,5 +1599,211 @@ describe('creator alert and notification routes', () => {
     });
     expect(response.statusCode).toBe(400);
     expect(notifications.set).not.toHaveBeenCalled();
+  });
+});
+
+describe('deployment contract', () => {
+  it('refuses to start in production without TRUST_PROXY', () => {
+    expect(() => parseTrustProxy(undefined, { production: true })).toThrow(
+      'TRUST_PROXY must be set in production; use TRUST_PROXY=none when no proxy terminates TLS',
+    );
+    expect(() => parseTrustProxy('   ', { production: true })).toThrow(
+      /TRUST_PROXY/,
+    );
+  });
+
+  it('accepts TRUST_PROXY=none as the explicit no-proxy contract', () => {
+    expect(parseTrustProxy('none', { production: true })).toBe(false);
+    expect(parseTrustProxy('none')).toBe(false);
+    expect(parseTrustProxy('false', { production: true })).toBe(false);
+  });
+
+  it('refuses TRUST_PROXY=true in every environment', () => {
+    expect(() => parseTrustProxy('true')).toThrow(/TRUST_PROXY=true/);
+    expect(() => parseTrustProxy('true', { production: true })).toThrow(
+      /TRUST_PROXY=true/,
+    );
+  });
+
+  it('trusts only the proxy addresses it is given', () => {
+    expect(parseTrustProxy('127.0.0.1, 10.0.0.0/8')).toEqual([
+      '127.0.0.1',
+      '10.0.0.0/8',
+    ]);
+  });
+
+  it('counts and warns once when X-Forwarded-For arrives without a trusted proxy', async () => {
+    const lines: string[] = [];
+    server = app(
+      offers(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {},
+      {
+        trustProxy: false,
+        logger: {
+          level: 'warn',
+          stream: {
+            write: (line: string) => {
+              lines.push(line);
+            },
+          },
+        },
+      },
+    );
+    const first = await server.inject({
+      method: 'GET',
+      url: '/v1/plans',
+      headers: { 'x-forwarded-for': '203.0.113.7' },
+    });
+    const second = await server.inject({
+      method: 'GET',
+      url: '/v1/plans',
+      headers: { 'x-forwarded-for': '203.0.113.8' },
+    });
+    expect(first.statusCode).toBe(401);
+    expect(second.statusCode).toBe(401);
+    expect(
+      lines.filter((line) => line.includes('X-Forwarded-For')),
+    ).toHaveLength(1);
+    const rendered = await server.inject({ method: 'GET', url: '/metrics' });
+    expect(rendered.body).toMatch(/^fm_forwarded_for_ignored_total 2$/m);
+  });
+
+  it('uses the socket address when no proxy is trusted, not the forwarded one', async () => {
+    const fixture = purchaseServer({ trustProxy: false });
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/claims/redeem',
+      headers: { 'x-forwarded-for': '203.0.113.7' },
+      payload: { claim_code: 'ABCDEF' },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(fixture.store.redeemClaim).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientHash: createHash('sha256').update('127.0.0.1').digest('hex'),
+      }),
+    );
+  });
+
+  it('keeps the purchase cookie Secure only when a trusted proxy reports HTTPS', async () => {
+    const checkout = {
+      method: 'POST' as const,
+      url: '/v1/public/checkouts',
+      headers: {
+        'x-forwarded-for': '203.0.113.7',
+        'x-forwarded-proto': 'https',
+      },
+      payload: {
+        sellable_item_slug: 'starter-pack',
+        idempotency_key: '11111111-1111-4111-8111-111111111111',
+      },
+    };
+    const trusted = purchaseServer({ trustProxy: ['127.0.0.1'] });
+    server = trusted.server;
+    const secure = await server.inject(checkout);
+    expect(secure.statusCode).toBe(200);
+    expect(responseCookies(secure)[0]).toContain('Secure');
+
+    await server.close();
+    const untrusted = purchaseServer({ trustProxy: false });
+    server = untrusted.server;
+    const plain = await server.inject(checkout);
+    expect(plain.statusCode).toBe(200);
+    expect(responseCookies(plain)[0]).not.toContain('Secure');
+  });
+
+  it('marks the purchase, recovery, auth and creator responses no-store', async () => {
+    const fixture = purchaseServer();
+    server = fixture.server;
+    const responses = await Promise.all([
+      server.inject({
+        method: 'POST',
+        url: '/v1/public/checkouts',
+        payload: {
+          sellable_item_slug: 'starter-pack',
+          idempotency_key: '11111111-1111-4111-8111-111111111111',
+        },
+      }),
+      server.inject({
+        method: 'GET',
+        url: '/v1/public/purchase',
+        headers: {
+          cookie: `fm_purchase=${encodeURIComponent(fixture.statusHandle)}`,
+        },
+      }),
+      server.inject({
+        method: 'POST',
+        url: '/v1/public/claims/redeem',
+        payload: { claim_code: 'ABCDEF' },
+      }),
+      server.inject({
+        method: 'POST',
+        url: '/v1/public/purchase-recovery',
+        payload: {},
+      }),
+      server.inject({
+        method: 'POST',
+        url: '/v1/public/purchase-recovery/verify',
+        payload: {},
+      }),
+      server.inject({
+        method: 'GET',
+        url: '/v1/public/items/starter-pack',
+      }),
+      server.inject({ method: 'GET', url: '/v1/plans' }),
+    ]);
+    for (const response of responses)
+      expect(response.headers['cache-control']).toBe('no-store');
+
+    const token = createPayloadSigner('k'.repeat(32)).sign({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+      exp: Date.now() + 60_000,
+    });
+    await server.close();
+    server = app(offers(), undefined, emptyReads(), {
+      identity: {
+        authorizationUrl: vi.fn(async () => 'https://issuer.example/authorize'),
+        exchange: vi.fn(async () => ({
+          issuer: 'https://issuer.example',
+          subject: 'subject-1',
+        })),
+      },
+      signer: createPayloadSigner('k'.repeat(32)),
+      redirectUri: 'https://api.example/auth/callback',
+      dashboardUrl: 'https://dash.example/',
+    });
+    const me = await server.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { cookie: `fm_session=${encodeURIComponent(token)}` },
+    });
+    expect(me.statusCode).toBe(401);
+    expect(me.headers['cache-control']).toBe('no-store');
+
+    const health = await server.inject({ method: 'GET', url: '/healthz' });
+    expect(health.statusCode).toBe(200);
+    expect(health.headers['cache-control']).toBeUndefined();
+  });
+
+  it('refuses a metrics scrape that arrived through the edge', async () => {
+    server = app(offers());
+    await server.inject({ method: 'GET', url: '/v1/plans' });
+    const edge = await server.inject({
+      method: 'GET',
+      url: '/metrics',
+      headers: { 'x-forwarded-for': '203.0.113.7' },
+    });
+    expect(edge.statusCode).toBe(404);
+    expect(edge.body).not.toContain('http_requests_total');
+    const direct = await server.inject({ method: 'GET', url: '/metrics' });
+    expect(direct.statusCode).toBe(200);
+    expect(direct.body).toContain('http_requests_total');
   });
 });

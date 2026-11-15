@@ -31,6 +31,54 @@ dashboard at its root.
 Migrations are additive and tracked in `schema_migration`; a second run is a
 no-op.
 
+## Edge deployment (CDN and TLS tunnel)
+
+TLS terminates at the edge and the origin is reached over a tunnel. The origin
+never listens on a public address.
+
+- **Cloudflare Tunnel.** Run `cloudflared` beside the origin and point it at the
+  Creator API on `127.0.0.1:3000` and the Usage API on `127.0.0.1:3001`. Publish
+  the hostname through the tunnel; open no origin port at the firewall.
+- **TLS mode.** Set the zone's SSL/TLS mode to **Full (strict)**. Cloudflare
+  verifies the connection to the origin; the origin never terminates TLS itself.
+- **Proxy contract.** Set `TRUST_PROXY=127.0.0.1` on the Creator API, which is
+  the address the tunnel forwards from. `NODE_ENV=production` with `TRUST_PROXY`
+  unset refuses to start. Use `TRUST_PROXY=none` only when nothing in front of
+  the API sets `X-Forwarded-*`; `TRUST_PROXY=true` is refused in every
+  environment.
+
+  A wrong value is silent. Every request shares one rate-limit bucket, claim
+  redemption and purchase recovery record the proxy as the client, and the
+  purchase cookie loses `Secure` because `request.protocol` stays `http`.
+
+- **Cache bypass.** Every `/v1` and `/auth` response carries
+  `Cache-Control: no-store`. Keep the edge from storing those paths as well:
+  add Cloudflare Cache Rules that bypass `/v1/*`, `/auth/*`, `/healthz`,
+  `/readyz`, `/metrics`, `/buy/*`, `/purchase`, `/recover` and `/index.html`.
+  Only the dashboard's content-hashed `/assets/*` files are cached, with a
+  one-year immutable lifetime. A cached purchase status or claim response leaks
+  one buyer's access to another.
+- **Metrics.** `/metrics` is never published. Return 404 for it at the edge and
+  scrape it from the private network. The API also refuses a scrape that
+  carries a forwarded client address, so a misrouted edge rule does not expose
+  it.
+- **Health.** Move traffic only after `/readyz` answers 200 on both APIs. It
+  queries PostgreSQL; `/healthz` proves only that the process answers.
+- **Access.** Put Cloudflare Access in front of the **staging** dashboard only.
+  Production creator access is the OIDC sign-in plus the operator-provisioned
+  tenant mapping, and staging is the environment Access protects by hand. Never
+  put Access or an interactive challenge on the public buyer paths
+  (`/v1/public/*`, `/buy/*`, `/purchase`, `/recover`) or on
+  `/v1/public/provider-callbacks/*`.
+- **Rate limiting.** Claim redemption, purchase recovery and usage decisions are
+  limited in the application (per code, per client address and per keyed email
+  hash), and the ledger fails closed. An edge rate-limit rule is a bonus layer
+  against floods, never the control that protects a budget.
+
+Provider callbacks must reach the API with the raw body and the provider's
+signature headers unchanged. Do not let the edge buffer, rewrite or challenge
+`POST /v1/public/provider-callbacks/*`.
+
 ## Topology
 
 ```text
@@ -43,8 +91,9 @@ Route by path prefix. The two APIs share the `/v1` prefix, so route
 `/v1/usage/` and `/v1/entitlements/` to the Usage API first, then all other
 `/v1` paths to the Creator API.
 
-Do not publish `/metrics` on the public listener. Scrape it from the private
-network, or block it at the proxy. `/healthz` and `/readyz` are safe to expose to
+`/metrics` is not published. Return 404 for it at the edge and scrape it from
+the private network; the API refuses a scrape that carries a forwarded client
+address. `/healthz` and `/readyz` are safe to expose to
 the load balancer only.
 
 The dashboard must be served same-origin with the Creator API, or
@@ -68,6 +117,7 @@ Metrics:
 | `http_requests_total` | counter | Requests by method, route pattern and status. |
 | `http_request_duration_seconds` | histogram | Request latency by the same labels. |
 | `usage_authorize_decisions_total` | counter | Usage authorize decisions by outcome. |
+| `fm_forwarded_for_ignored_total` | counter | Creator API requests that carried `X-Forwarded-For` while no proxy was trusted. Only registered when `TRUST_PROXY` is off. |
 | `fm_claims_issued` | gauge | Claim codes issued. |
 | `fm_claims_redeemed` | gauge | Claim codes redeemed. |
 | `fm_orders_pending_confirmation` | gauge | Paid orders waiting for confirmation. |
@@ -80,6 +130,9 @@ Alert suggestions:
 - `fm_orders_resolution_required > 0`: a creator must resolve or refund.
 - `increase(http_request_duration_seconds_count{route="/v1/usage/authorize"}[5m])`
   and the matching `_bucket` series measure the authorize p99 KPI.
+- `increase(fm_forwarded_for_ignored_total[5m]) > 0`: traffic arrived through a
+  proxy that `TRUST_PROXY` does not name. Request addresses, the per-address
+  rate limit and the purchase cookie's `Secure` flag are wrong until it does.
 
 Health, readiness and metrics requests are not counted in `http_requests_total`.
 
@@ -112,7 +165,7 @@ Creator API (`apps/creator-api`):
 | `STRIPE_SUCCESS_URL` / `STRIPE_CANCEL_URL` | fallback | Used when the checkout URLs are unset. |
 | `PORT` | no | Listen port, default 3000. |
 | `DASHBOARD_ORIGIN` | no | Allowed credentialed CORS origin. |
-| `TRUST_PROXY` | no | Comma-separated proxy address list. Leave unset when no proxy trusts `X-Forwarded-For`. `true` is refused at startup because it trusts every client-supplied value. |
+| `TRUST_PROXY` | yes in production | Comma-separated proxy address list whose `X-Forwarded-For` and `X-Forwarded-Proto` headers are trusted, normally `127.0.0.1` for the local tunnel. Production refuses to start when it is unset; `none` states that no proxy terminates TLS. `true` is refused in every environment because it trusts every client-supplied value. |
 | `ALERT_WEBHOOK_URL` | no | HTTPS webhook for order alerts. |
 | `SMTP_URL`, `SMTP_FROM` | no | Email delivery for recovery codes. |
 | `OPERATOR_TOKEN` | no | Enables operator provisioning routes. |
@@ -384,6 +437,7 @@ PURCHASE_HANDLE_KEY=<64 hex characters>
 CHECKOUT_SUCCESS_URL=https://dashboard.local/purchase
 CHECKOUT_CANCEL_URL=https://dashboard.local/purchase
 OPERATOR_TOKEN=dev-operator
+TRUST_PROXY=none
 CREATOR_ENDPOINT_ALLOWLIST=http://127.0.0.1:4100
 PADDLE_API_BASE=http://127.0.0.1:4100/paddle
 PORT=3000

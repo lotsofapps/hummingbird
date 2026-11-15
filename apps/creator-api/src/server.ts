@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import Fastify from 'fastify';
+import type { FastifyServerOptions } from 'fastify';
 import cors from '@fastify/cors';
 import type {
   CommerceAlert,
@@ -61,6 +62,7 @@ import type {
 import { PaymentProviderError } from '@flea-market/providers';
 import { CommerceError, LedgerError } from '@flea-market/domain/errors';
 import { clearCookie, readCookie, serializeCookie } from './cookies.js';
+import { forwardedForIgnoredMetric, type TrustProxy } from './deployment.js';
 
 export type DashboardAuth = {
   identity: IdentityProvider;
@@ -87,7 +89,8 @@ export type CreatorApiDependencies = {
   operatorId?: string | undefined;
   auth?: DashboardAuth | undefined;
   dashboardOrigin?: string | undefined;
-  trustProxy?: boolean | string | string[] | undefined;
+  trustProxy?: TrustProxy | undefined;
+  logger?: FastifyServerOptions['logger'] | undefined;
   readiness?: (() => Promise<void>) | undefined;
   gauges?: (() => Promise<readonly Gauge[]>) | undefined;
 };
@@ -114,10 +117,11 @@ export function createServer({
   auth,
   dashboardOrigin,
   trustProxy = false,
+  logger,
   readiness,
   gauges,
 }: CreatorApiDependencies) {
-  const app = Fastify({ logger: true, trustProxy });
+  const app = Fastify({ logger: logger ?? true, trustProxy });
   const metrics = createMetricsRegistry();
   const httpMetrics = createHttpMetrics(metrics);
 
@@ -125,6 +129,30 @@ export function createServer({
   app.addHook('onResponse', async (request, reply) =>
     httpMetrics.onResponse(request, reply),
   );
+  app.addHook('onRequest', async (request, reply) => {
+    if (isStatefulApiPath(request.url))
+      reply.header('cache-control', 'no-store');
+  });
+  const proxyTrusted = Array.isArray(trustProxy)
+    ? trustProxy.length > 0
+    : trustProxy !== false;
+  if (!proxyTrusted) {
+    const ignored = metrics.counter(
+      forwardedForIgnoredMetric,
+      'Requests that carried X-Forwarded-For while no proxy was trusted.',
+    );
+    let warned = false;
+    app.addHook('onRequest', async (request) => {
+      if (request.headers['x-forwarded-for'] === undefined) return;
+      ignored.inc();
+      if (warned) return;
+      warned = true;
+      request.log.warn(
+        { metric: forwardedForIgnoredMetric },
+        'X-Forwarded-For arrived with no trusted proxy; the socket address is used. Set TRUST_PROXY to the proxy addresses.',
+      );
+    });
+  }
 
   app.get('/healthz', async () => ({ status: 'ok' }));
 
@@ -139,6 +167,12 @@ export function createServer({
   });
 
   app.get('/metrics', async (request, reply) => {
+    if (request.headers['x-forwarded-for'] !== undefined) {
+      request.log.warn(
+        'metrics scrape refused: the request arrived with a forwarded client address',
+      );
+      return reply.code(404).send({ code: 'not_found', message: 'Not found' });
+    }
     let businessGauges: readonly Gauge[] = [];
     if (gauges) {
       try {
@@ -1029,6 +1063,17 @@ function operatorAuthorized(
 }
 
 const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * Every `/v1` and `/auth` response is stateful: a purchase handle, a recovery
+ * session, a creator credential or a claim result. A shared cache must never
+ * keep one. The dashboard's immutable, content-hashed assets are served by
+ * static hosting and are not this server's responses.
+ */
+function isStatefulApiPath(url: string): boolean {
+  const path = url.split('?', 1)[0] ?? url;
+  return path.startsWith('/v1/') || path.startsWith('/auth/');
+}
 
 function isSameOrigin(
   origin: string,
