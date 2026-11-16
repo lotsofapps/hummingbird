@@ -35,6 +35,7 @@
         let
           pkgs = pkgsFor.${system};
           nodejs = pkgs.nodejs_24;
+          version = "0.1.0";
           src = lib.cleanSourceWith {
             src = ./.;
             filter =
@@ -53,7 +54,7 @@
           };
           workspace = pkgs.stdenv.mkDerivation (finalAttrs: {
             pname = "flea-market-workspace";
-            version = "0.1.0";
+            inherit version;
             inherit src;
             pnpmDeps = pkgs.fetchPnpmDeps {
               inherit (finalAttrs) pname version src;
@@ -93,6 +94,97 @@
             mkdir -p $out
             cp -a ${workspace}/lib/flea-market/apps/dashboard/dist/. $out/
           '';
+          # Container images package the same service derivations the binary
+          # outputs expose, so the image and the store path cannot drift.
+          image =
+            {
+              name,
+              contents,
+              entrypoint ? null,
+              cmd ? null,
+              ports ? [ ],
+              env ? [ ],
+            }:
+            pkgs.dockerTools.buildLayeredImage {
+              name = "flea-market-${name}";
+              tag = version;
+              contents = [ pkgs.cacert ] ++ contents;
+              config = {
+                Env = [
+                  "PATH=/bin"
+                  # Outbound TLS (creator endpoints, payment providers, SMTP).
+                  "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+                  "NODE_EXTRA_CA_CERTS=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+                ] ++ env;
+                ExposedPorts = builtins.listToAttrs (
+                  map (port: {
+                    name = "${toString port}/tcp";
+                    value = { };
+                  }) ports
+                );
+              }
+              // lib.optionalAttrs (entrypoint != null) {
+                Entrypoint = entrypoint;
+              }
+              // lib.optionalAttrs (cmd != null) { Cmd = cmd; };
+            };
+          creator-api-image = image {
+            name = "creator-api";
+            contents = [
+              creator-api
+              nodejs
+            ];
+            entrypoint = [ "/bin/creator-api" ];
+            ports = [ 3000 ];
+          };
+          usage-api-image = image {
+            name = "usage-api";
+            contents = [
+              usage-api
+              nodejs
+            ];
+            entrypoint = [ "/bin/usage-api" ];
+            ports = [ 3001 ];
+          };
+          # One image holds both run-to-completion jobs; the deploy order picks
+          # the binary with `command:`. No entrypoint, so an override is a
+          # plain command rather than an argument to the first job.
+          jobs-image = image {
+            name = "jobs";
+            contents = [
+              db-migrate
+              expire-holds
+              pkgs.bash
+            ];
+            cmd = [ "/bin/db-migrate" ];
+          };
+          # Caddy plus the dashboard build: the edge in the documented topology.
+          edge-root = pkgs.runCommand "flea-market-edge-root" { } ''
+            mkdir -p $out/srv/dashboard $out/etc/caddy $out/tmp
+            cp -a ${dashboard}/. $out/srv/dashboard/
+            cp ${./Caddyfile} $out/etc/caddy/Caddyfile
+          '';
+          edge-image = image {
+            name = "edge";
+            contents = [
+              pkgs.caddy
+              edge-root
+            ];
+            entrypoint = [
+              "/bin/caddy"
+              "run"
+              "--config"
+              "/etc/caddy/Caddyfile"
+              "--adapter"
+              "caddyfile"
+            ];
+            ports = [ 8080 ];
+            env = [
+              "HOME=/tmp"
+              "XDG_DATA_HOME=/tmp/caddy/data"
+              "XDG_CONFIG_HOME=/tmp/caddy/config"
+            ];
+          };
           default = pkgs.symlinkJoin {
             name = "flea-market";
             paths = [
@@ -114,6 +206,10 @@
             expire-holds
             dashboard
             default
+            creator-api-image
+            usage-api-image
+            jobs-image
+            edge-image
             ;
         }
       );

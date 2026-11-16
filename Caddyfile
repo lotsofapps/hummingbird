@@ -1,0 +1,57 @@
+# Edge for the V1 topology in docs/operations.md: one hostname, three backends.
+#
+# The first matching `handle` answers, so the Usage API's prefixes are matched
+# before the Creator API's catch-all `/v1`. Upstreams default to the compose
+# service names; override them to run this same file on a host, for example
+# CREATOR_API_UPSTREAM=127.0.0.1:3000 USAGE_API_UPSTREAM=127.0.0.1:3001.
+{
+	admin off
+	auto_https off
+}
+
+:{$FM_EDGE_PORT:8080} {
+	encode zstd gzip
+
+	# /metrics is never published. Scrape it from the private network.
+	handle /metrics {
+		respond 404
+	}
+
+	# Health for the load balancer. The Creator API is the deployable that owns
+	# the public hostname; the Usage API's readiness is checked inside the stack
+	# (compose healthcheck) and on its own port.
+	@health path /healthz /readyz
+	handle @health {
+		reverse_proxy {$CREATOR_API_UPSTREAM:creator-api:3000}
+	}
+
+	# The Usage API owns its two path prefixes.
+	handle /v1/usage/* {
+		reverse_proxy {$USAGE_API_UPSTREAM:usage-api:3001}
+	}
+	handle /v1/entitlements/* {
+		reverse_proxy {$USAGE_API_UPSTREAM:usage-api:3001}
+	}
+
+	# Every other API route is the Creator API.
+	handle /v1/* {
+		reverse_proxy {$CREATOR_API_UPSTREAM:creator-api:3000}
+	}
+	handle /auth/* {
+		reverse_proxy {$CREATOR_API_UPSTREAM:creator-api:3000}
+	}
+
+	# Everything else is the static dashboard build. The single-page app reads
+	# window.location, so /buy/*, /purchase and /recover need index.html too;
+	# try_files is that rewrite. Only the content-hashed /assets/* files are
+	# cached, for the one-year immutable lifetime docs/operations.md states.
+	handle {
+		root * {$DASHBOARD_ROOT:/srv/dashboard}
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@document path / /index.html
+		header @document Cache-Control "no-store"
+		try_files {path} /index.html
+		file_server
+	}
+}

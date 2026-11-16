@@ -1,0 +1,139 @@
+# The deploy order in docs/operations.md, in executable form.
+#
+# Build the images from the same flake outputs CI builds, then load them:
+#
+#   nix build 'path:.#creator-api-image' 'path:.#usage-api-image' \
+#     'path:.#jobs-image' 'path:.#edge-image'
+#   for image in result-*; do podman load -i "$image"; done
+#   cp .env.example .env    # then fill in the required values
+#   podman compose up
+#
+# Order: postgres, then `migrate` runs to completion, then `expire-holds` and
+# both APIs, then the edge once both /readyz probes pass. The edge is the only
+# published port; everything else is reachable on the compose network only.
+name: flea-market
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: '${POSTGRES_DB:-flea}'
+      POSTGRES_USER: '${POSTGRES_USER:-flea}'
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Step 1 of the deploy order: apply the additive migrations. One run, then
+  # exit 0. The APIs wait for `service_completed_successfully`.
+  migrate:
+    image: flea-market-jobs:0.1.0
+    command: ['/bin/db-migrate']
+    restart: 'no'
+    environment:
+      DATABASE_URL: '${DATABASE_URL:?set DATABASE_URL}'
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Step 2: release expired budget holds. docs/operations.md runs one sweep per
+  # minute on a systemd timer; this is the same schedule inside compose.
+  # `podman compose run --rm expire-holds` runs a single sweep by hand.
+  expire-holds:
+    image: flea-market-jobs:0.1.0
+    command:
+      - /bin/sh
+      - -c
+      - while :; do /bin/expire-holds || exit 1; sleep 60; done
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: '${DATABASE_URL:?set DATABASE_URL}'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Step 3: the two APIs, each on its own port and readiness probe.
+  creator-api:
+    image: flea-market-creator-api:0.1.0
+    restart: unless-stopped
+    environment:
+      PORT: '3000'
+      DATABASE_URL: '${DATABASE_URL:?set DATABASE_URL}'
+      COMMERCE_ENCRYPTION_KEY: '${COMMERCE_ENCRYPTION_KEY:?set COMMERCE_ENCRYPTION_KEY (32-byte hex); see .env.example}'
+      PURCHASE_HANDLE_KEY_VERSION: '${PURCHASE_HANDLE_KEY_VERSION:?set PURCHASE_HANDLE_KEY_VERSION; see .env.example}'
+      PURCHASE_HANDLE_KEY: '${PURCHASE_HANDLE_KEY:?set PURCHASE_HANDLE_KEY (hex); see .env.example}'
+      PURCHASE_HANDLE_PREVIOUS_KEYS: '${PURCHASE_HANDLE_PREVIOUS_KEYS:-}'
+      # The edge is another container, so no fixed proxy address is trusted
+      # here and the buyer returns over plain HTTP on this host. Behind TLS,
+      # set the tunnel address (docs/operations.md) and NODE_ENV=production.
+      TRUST_PROXY: '${TRUST_PROXY:-none}'
+      CHECKOUT_SUCCESS_URL: '${CHECKOUT_SUCCESS_URL:-http://localhost:8080/purchase}'
+      CHECKOUT_CANCEL_URL: '${CHECKOUT_CANCEL_URL:-http://localhost:8080/purchase}'
+      OPERATOR_TOKEN: '${OPERATOR_TOKEN:-}'
+      OPERATOR_ID: '${OPERATOR_ID:-operator}'
+      DASHBOARD_ORIGIN: '${DASHBOARD_ORIGIN:-}'
+      ALERT_WEBHOOK_URL: '${ALERT_WEBHOOK_URL:-}'
+      SMTP_URL: '${SMTP_URL:-}'
+      SMTP_FROM: '${SMTP_FROM:-}'
+      OIDC_ISSUER: '${OIDC_ISSUER:-}'
+      OIDC_CLIENT_ID: '${OIDC_CLIENT_ID:-}'
+      OIDC_CLIENT_SECRET: '${OIDC_CLIENT_SECRET:-}'
+      SESSION_KEY: '${SESSION_KEY:-}'
+      CREATOR_API_PUBLIC_URL: '${CREATOR_API_PUBLIC_URL:-}'
+      DASHBOARD_URL: '${DASHBOARD_URL:-}'
+      PADDLE_API_BASE: '${PADDLE_API_BASE:-}'
+      PADDLE_TAX_CATEGORY: '${PADDLE_TAX_CATEGORY:-}'
+      PAYPAL_API_BASE: '${PAYPAL_API_BASE:-}'
+      CREATOR_ENDPOINT_ALLOWLIST: '${CREATOR_ENDPOINT_ALLOWLIST:-}'
+    healthcheck:
+      test:
+        - CMD
+        - /bin/node
+        - -e
+        - 'fetch("http://127.0.0.1:3000/readyz").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  usage-api:
+    image: flea-market-usage-api:0.1.0
+    restart: unless-stopped
+    environment:
+      PORT: '3001'
+      DATABASE_URL: '${DATABASE_URL:?set DATABASE_URL}'
+    healthcheck:
+      test:
+        - CMD
+        - /bin/node
+        - -e
+        - 'fetch("http://127.0.0.1:3001/readyz").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Step 4: move traffic. Caddy holds the routing rules and the dashboard
+  # build; docs/operations.md explains the TLS tunnel in front of it.
+  edge:
+    image: flea-market-edge:0.1.0
+    restart: unless-stopped
+    ports:
+      - '${FM_EDGE_PORT:-8080}:8080'
+    depends_on:
+      creator-api:
+        condition: service_healthy
+      usage-api:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

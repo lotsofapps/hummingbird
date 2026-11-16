@@ -27,5 +27,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@v16
+      - name: Build the deployable artifacts
+        run: |
+          nix build --no-link \
+            'path:.#default' \
+            'path:.#creator-api-image' \
+            'path:.#usage-api-image' \
+            'path:.#jobs-image' \
+            'path:.#edge-image'
       - name: Verify
         run: nix develop --command bash -lc 'pnpm install --frozen-lockfile && pnpm check && pnpm test:integration'
