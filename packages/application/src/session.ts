@@ -39,7 +39,7 @@ export type PayloadSigner = {
 
 export type LoginResult =
   | { status: 'signed_in'; token: string; creatorId: string }
-  | { status: 'unprovisioned' }
+  | { status: 'unprovisioned'; issuer: string; subject: string }
   | null;
 
 function hmac(key: string, body: string): string {
@@ -162,7 +162,12 @@ export function createSessionUseCases({
         verified.issuer,
         verified.subject,
       );
-      if (!creatorId) return { status: 'unprovisioned' };
+      if (!creatorId)
+        return {
+          status: 'unprovisioned',
+          issuer: verified.issuer,
+          subject: verified.subject,
+        };
       return {
         status: 'signed_in',
         creatorId,

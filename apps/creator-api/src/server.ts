@@ -311,6 +311,14 @@ export function createServer({
               );
             }
             if (result.status === 'unprovisioned') {
+              request.log.warn(
+                {
+                  issuer: result.issuer,
+                  subject: result.subject,
+                  provider: provider.id,
+                },
+                'dashboard sign-in refused: the verified identity is not provisioned',
+              );
               reply.header('set-cookie', cookies);
               return reply.redirect(
                 dashboardErrorUrl(dashboard.dashboardUrl, 'unprovisioned'),

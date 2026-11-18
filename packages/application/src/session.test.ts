@@ -167,7 +167,11 @@ describe('session use cases', () => {
         pendingToken: pending,
         redirectUri: 'https://api.example/auth/callback',
       }),
-    ).toEqual({ status: 'unprovisioned' });
+    ).toEqual({
+      status: 'unprovisioned',
+      issuer,
+      subject: 'subject-1',
+    });
   });
 
   it('re-checks the mapping on every session read', async () => {

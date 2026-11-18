@@ -1195,6 +1195,64 @@ describe('creator-api server', () => {
     ).toBe(false);
   });
 
+  it('records the issuer and subject of an unprovisioned sign-in', async () => {
+    const lines: string[] = [];
+    server = app(
+      offers(),
+      undefined,
+      readStore([]),
+      auth,
+      undefined,
+      undefined,
+      undefined,
+      {},
+      {
+        logger: {
+          level: 'warn',
+          stream: {
+            write: (line: string) => {
+              lines.push(line);
+            },
+          },
+        },
+      },
+    );
+    const pending = signer.sign({
+      state: 'state-1',
+      nonce: 'nonce-1',
+      verifier: 'verifier-1',
+      exp: Date.now() + pendingLoginTtlMs,
+    });
+    const response = await server.inject({
+      method: 'GET',
+      url: '/auth/callback?code=code-1&state=state-1',
+      headers: { cookie: `fm_oidc=${encodeURIComponent(pending)}` },
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(
+      'https://dash.example/?error=unprovisioned',
+    );
+    expect(
+      cookies(response).some((value) => value.startsWith('fm_session=')),
+    ).toBe(false);
+
+    const records = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter(
+        (record) =>
+          record.msg ===
+          'dashboard sign-in refused: the verified identity is not provisioned',
+      );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+      provider: 'oidc',
+    });
+    expect(records[0]).not.toHaveProperty('email');
+    expect(records[0]).not.toHaveProperty('token');
+  });
+
   it('leaves the GitHub routes closed when GitHub is not configured', async () => {
     server = app(offers(), undefined, readStore([]), {
       providers: [oidcProvider],

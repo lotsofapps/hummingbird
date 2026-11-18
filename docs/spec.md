@@ -245,6 +245,11 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-29-test: test dashboard visual > every dashboard page renders at 390 and 1280 px without console error or 5xx passes
   ```
+- `ac-30` Given a sign-in whose verified identity has no provisioned creator mapping, when it is refused, then there is no session and no tenant data, and the operator can read the issuer, subject and provider id it carried from one structured warn line in the Creator API log.
+
+  ```check
+  ac-30-test: test creator-api server > records the issuer and subject of an unprovisioned sign-in passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -397,6 +402,7 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-27` | `apps/creator-api/src/server.test.ts` › `offers only the providers whose credentials are complete and refuses the rest` (builds the registry from an environment with a complete OIDC group and a half-set GitHub group, signs in through OIDC, asserts the GitHub paths answer 404, then asserts zero complete providers disables sign-in and `/auth/me`) |
 | `ac-28` | `apps/creator-api/src/server.test.ts` › `a subject provisioned under one issuer cannot sign in under another provider` (provisions one shared subject under each registry issuer in turn and signs in through every provider) |
 | `ac-29` | `apps/dashboard/src/dashboard.visual.test.ts` › `every dashboard page renders at 390 and 1280 px without console error or 5xx` (builds the dashboard, stubs the Creator API routes, and loads every page in Chromium at 390 px and 1280 px) |
+| `ac-30` | `apps/creator-api/src/server.test.ts` › `records the issuer and subject of an unprovisioned sign-in` (asserts the refusal redirect, no session cookie, and one warn line naming issuer, subject and provider id) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 

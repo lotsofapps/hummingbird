@@ -285,6 +285,16 @@ also enabled. With exactly one provider enabled, `/auth/login` is the default
 and redirects to it; with several, `/auth/login` answers 400 and names the
 per-provider paths.
 
+An unprovisioned sign-in is refused with `?error=unprovisioned` and no session
+cookie. The Creator API writes one `warn` line to its log for it:
+`msg` is `dashboard sign-in refused: the verified identity is not provisioned`
+and the fields are `issuer`, `subject` and `provider`. No email, name or token
+is written. Read that line, then provision the pair with the operator-authenticated
+`POST /creators` request body `{ "issuer": ..., "subject": ... }`; the next
+sign-in with that identity resolves to the new creator tenant. A Google `sub`
+is opaque, so take the values from this log line rather than looking them up in
+advance.
+
 Provisioning CLI (`bin/creator-provision`):
 `creator-provision <creator|stripe|paddle|paypal> <creator-id> <actor-id> [account-id]`.
 Credentials come from `STRIPE_API_KEY` / `STRIPE_WEBHOOK_SECRET`,
