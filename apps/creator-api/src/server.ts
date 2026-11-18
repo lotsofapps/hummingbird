@@ -349,6 +349,10 @@ export function createServer({
         label: 'GitHub',
       });
 
+    app.get('/auth/providers', async () => ({
+      providers: auth.github ? ['oidc', 'github'] : ['oidc'],
+    }));
+
     app.get('/auth/me', async (request, reply) => {
       const creatorId = await sessions.sessionCreator(
         readCookie(request.headers.cookie, 'fm_session'),

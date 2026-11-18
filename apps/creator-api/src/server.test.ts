@@ -1007,6 +1007,30 @@ describe('creator-api server', () => {
     ).state;
   }
 
+  it('reports the configured sign-in providers', async () => {
+    server = app(offers(), undefined, readStore([]), auth);
+    const both = await server.inject({
+      method: 'GET',
+      url: '/auth/providers',
+    });
+    expect(both.statusCode).toBe(200);
+    expect(both.json()).toEqual({ providers: ['oidc', 'github'] });
+    await server.close();
+
+    server = app(offers(), undefined, readStore([]), {
+      identity: oidcIdentity,
+      signer,
+      redirectUri: 'https://api.example/auth/callback',
+      dashboardUrl: 'https://dash.example/',
+    });
+    const oidcOnly = await server.inject({
+      method: 'GET',
+      url: '/auth/providers',
+    });
+    expect(oidcOnly.statusCode).toBe(200);
+    expect(oidcOnly.json()).toEqual({ providers: ['oidc'] });
+  });
+
   it('signs a provisioned GitHub identity in and scopes the session to its tenant', async () => {
     const reads = readStore([
       {

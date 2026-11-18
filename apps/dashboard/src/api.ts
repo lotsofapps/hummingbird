@@ -74,6 +74,7 @@ async function request<T>(
 
 export const api = {
   loginUrl: `${baseUrl}/auth/login`,
+  githubLoginUrl: `${baseUrl}/auth/login/github`,
 
   async session(): Promise<string | null> {
     try {
@@ -86,6 +87,9 @@ export const api = {
   },
 
   logout: () => request<void>('POST', '/auth/logout'),
+
+  signInProviders: () =>
+    request<{ providers: string[] }>('GET', '/auth/providers'),
 
   listPlans: () => request<PlanView[]>('GET', '/v1/plans'),
   createPlan: (input: CreatePlanRequest) =>

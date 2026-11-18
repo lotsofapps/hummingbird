@@ -37,8 +37,13 @@ function signInError(): string | null {
   return signInErrors[code] ?? 'Sign-in failed. Please try again.';
 }
 
-function SignIn() {
-  const error = signInError();
+export function SignInOptions({
+  providers,
+  error = null,
+}: {
+  providers: readonly string[] | null;
+  error?: string | null;
+}) {
   return (
     <main className="auth">
       <div className="card auth-card">
@@ -48,12 +53,42 @@ function SignIn() {
           Sign in to manage plans, sellable items and orders. Creator access
           requires an account provisioned by the platform operator.
         </p>
-        <a className="button" href={api.loginUrl}>
-          Sign in
-        </a>
+        <div className="actions">
+          <a className="button" href={api.loginUrl}>
+            Sign in
+          </a>
+          {providers?.includes('github') ? (
+            <a className="button secondary" href={api.githubLoginUrl}>
+              Sign in with GitHub
+            </a>
+          ) : null}
+        </div>
       </div>
     </main>
   );
+}
+
+function SignIn() {
+  const error = signInError();
+  const [providers, setProviders] = useState<readonly string[] | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    api.signInProviders().then(
+      (body) => {
+        if (current) setProviders(body.providers);
+      },
+      () => {
+        // Keep the existing sign-in link as the fallback.
+        if (current) setProviders(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  return <SignInOptions providers={providers} error={error} />;
 }
 
 export function App() {
