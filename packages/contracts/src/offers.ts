@@ -52,11 +52,50 @@ export const provisionCreatorRequest = z.object({
   subject: z.string().min(1).max(255),
 });
 
+const providerAccountId = z.string().min(1).max(255);
+const providerSecret = z.string().min(1).max(2000);
+
+export const attachProviderConnectionRequest = z.discriminatedUnion(
+  'provider',
+  [
+    z.object({
+      provider: z.literal('stripe'),
+      provider_account_id: providerAccountId,
+      api_key: providerSecret,
+      webhook_secret: providerSecret,
+    }),
+    z.object({
+      provider: z.literal('paddle'),
+      provider_account_id: providerAccountId,
+      api_key: providerSecret,
+      webhook_secret: providerSecret,
+    }),
+    z.object({
+      provider: z.literal('paypal'),
+      provider_account_id: providerAccountId,
+      client_id: providerSecret,
+      client_secret: providerSecret,
+      webhook_id: providerSecret,
+    }),
+  ],
+);
+
+export const attachCreatorEndpointRequest = z.object({
+  url: z.string().url().max(2000),
+  bearer_token: providerSecret,
+});
+
 export type CreatePlanRequest = z.infer<typeof createPlanRequest>;
 export type CreatePlanVersionRequest = z.infer<typeof createPlanVersionRequest>;
 export type CreateItemRequest = z.infer<typeof createItemRequest>;
 export type UpdateItemRequest = z.infer<typeof updateItemRequest>;
 export type ProvisionCreatorRequest = z.infer<typeof provisionCreatorRequest>;
+export type AttachProviderConnectionRequest = z.infer<
+  typeof attachProviderConnectionRequest
+>;
+export type AttachCreatorEndpointRequest = z.infer<
+  typeof attachCreatorEndpointRequest
+>;
 
 export type PlanView = {
   id: string;

@@ -299,7 +299,9 @@ Provisioning CLI (`bin/creator-provision`):
 `creator-provision <creator|stripe|paddle|paypal> <creator-id> <actor-id> [account-id]`.
 Credentials come from `STRIPE_API_KEY` / `STRIPE_WEBHOOK_SECRET`,
 `PADDLE_API_KEY` / `PADDLE_WEBHOOK_SECRET`, or `PAYPAL_CLIENT_ID` /
-`PAYPAL_CLIENT_SECRET` / `PAYPAL_WEBHOOK_ID`.
+`PAYPAL_CLIENT_SECRET` / `PAYPAL_WEBHOOK_ID`. With the API reachable, prefer the
+operator routes in [Connection provisioning](#connection-provisioning); the CLI
+is for a direct database run.
 
 ## Background work
 
@@ -444,6 +446,48 @@ hash comparison and the budget decision run in one transaction under the
 entitlement row lock, so a revocation that lands during the call still denies
 it. Refusals at steps 2 to 4 keep no idempotency record; a retry with the same
 key after the client or the operator fixes the cause is judged again.
+
+## Connection provisioning
+
+The operator plane creates the two connection rows a sellable item needs. Both
+routes take `Authorization: Bearer <OPERATOR_TOKEN>`, answer 404 for a creator
+id that is not a UUID, and never echo a credential.
+
+Attach a provider connection:
+
+```
+POST /v1/operator/creators/<creator-id>/connections
+Authorization: Bearer <OPERATOR_TOKEN>
+
+{"provider": "stripe", "provider_account_id": "acct_123", "api_key": "sk_...", "webhook_secret": "whsec_..."}
+```
+
+Paddle takes `api_key` and `webhook_secret`; PayPal takes `client_id`,
+`client_secret` and `webhook_id`. The response is `201 {"connection_id": "<id>"}`.
+A connection row is immutable. A repeated provider and provider account id
+answers `409` with the existing id in `connection_id` and the reason in
+`message`; a different account id creates a new row. To rotate a credential,
+create a new connection and repoint the sellable item at it.
+
+Attach a creator endpoint:
+
+```
+POST /v1/operator/creators/<creator-id>/endpoint
+Authorization: Bearer <OPERATOR_TOKEN>
+
+{"url": "https://creator.example/api", "bearer_token": "<token>"}
+```
+
+The response is `201 {"connection_id": "<id>"}`. The URL must be HTTPS with no
+embedded credentials; the only exception is an exact origin named in
+`CREATOR_ENDPOINT_ALLOWLIST`, which startup refuses in production. The
+unsafe-address guard still runs on every call to the endpoint, so a host that
+resolves to a loopback, private or link-local address is refused at checkout
+even when the row exists.
+
+Both routes write the same `operator_connection_audit` row the provisioning CLI
+writes. On staging, with an operator token and the API reachable, provisioning a
+connection no longer needs SQL or a database shell: call these routes.
 
 ## Creator endpoint contract
 

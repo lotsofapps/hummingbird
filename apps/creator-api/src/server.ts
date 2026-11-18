@@ -36,6 +36,8 @@ import {
   sessionTtlMs,
 } from '@flea-market/application/session';
 import {
+  attachCreatorEndpointRequest,
+  attachProviderConnectionRequest,
   checkoutRequest,
   claimRedemption,
   createItemRequest,
@@ -51,11 +53,18 @@ import {
   updateItemRequest,
   updateNotificationRequest,
 } from '@flea-market/contracts';
+import type { ConnectionStore } from '@flea-market/db';
+import { ConnectionExistsError, ConnectionInputError } from '@flea-market/db';
 import type {
+  CreatorEndpointAllowlist,
   CreatorService,
   PaymentProviderReader,
 } from '@flea-market/providers';
-import { PaymentProviderError } from '@flea-market/providers';
+import {
+  isAllowedCreatorEndpoint,
+  noCreatorEndpoints,
+  PaymentProviderError,
+} from '@flea-market/providers';
 import { CommerceError, LedgerError } from '@flea-market/domain/errors';
 import { clearCookie, readCookie, serializeCookie } from './cookies.js';
 import { forwardedForIgnoredMetric, type TrustProxy } from './deployment.js';
@@ -71,6 +80,7 @@ export type CreatorApiDependencies = {
   fees: FeeModelStore;
   notifications: NotificationUseCases;
   creator: CreatorService;
+  connections: ConnectionStore;
   providers: PaymentProviderReader;
   handles: PurchaseHandleSigner;
   encryption: CommerceEncryption;
@@ -80,6 +90,7 @@ export type CreatorApiDependencies = {
   operatorToken?: string | undefined;
   operatorId?: string | undefined;
   auth?: DashboardAuth | undefined;
+  creatorEndpoints?: CreatorEndpointAllowlist | undefined;
   dashboardOrigin?: string | undefined;
   trustProxy?: TrustProxy | undefined;
   logger?: FastifyServerOptions['logger'] | undefined;
@@ -98,6 +109,7 @@ export function createServer({
   fees,
   notifications,
   creator,
+  connections,
   providers,
   handles,
   encryption,
@@ -107,6 +119,7 @@ export function createServer({
   operatorToken,
   operatorId = 'operator',
   auth,
+  creatorEndpoints = noCreatorEndpoints,
   dashboardOrigin,
   trustProxy = false,
   logger,
@@ -753,6 +766,74 @@ export function createServer({
           },
         );
 
+        operator.post<{ Params: { creatorId: string } }>(
+          '/creators/:creatorId/connections',
+          async (request, reply) => {
+            if (!uuidPattern.test(request.params.creatorId))
+              return notFound(reply, 'creator');
+            const parsed = attachProviderConnectionRequest.safeParse(
+              request.body,
+            );
+            if (!parsed.success) return invalid(reply);
+            const { creatorId } = request.params;
+            const body = parsed.data;
+            try {
+              const connectionId =
+                body.provider === 'stripe'
+                  ? await connections.provisionStripe({
+                      creatorId,
+                      providerAccountId: body.provider_account_id,
+                      apiKey: body.api_key,
+                      webhookSecret: body.webhook_secret,
+                      actorId: operatorId,
+                    })
+                  : body.provider === 'paddle'
+                    ? await connections.provisionPaddle({
+                        creatorId,
+                        providerAccountId: body.provider_account_id,
+                        apiKey: body.api_key,
+                        webhookSecret: body.webhook_secret,
+                        actorId: operatorId,
+                      })
+                    : await connections.provisionPaypal({
+                        creatorId,
+                        providerAccountId: body.provider_account_id,
+                        clientId: body.client_id,
+                        clientSecret: body.client_secret,
+                        webhookId: body.webhook_id,
+                        actorId: operatorId,
+                      });
+              return reply.code(201).send({ connection_id: connectionId });
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
+
+        operator.post<{ Params: { creatorId: string } }>(
+          '/creators/:creatorId/endpoint',
+          async (request, reply) => {
+            if (!uuidPattern.test(request.params.creatorId))
+              return notFound(reply, 'creator');
+            const parsed = attachCreatorEndpointRequest.safeParse(request.body);
+            if (!parsed.success) return invalid(reply);
+            const endpoint = new URL(parsed.data.url);
+            if (!isAllowedCreatorEndpoint(endpoint, creatorEndpoints))
+              return invalid(reply);
+            try {
+              const connectionId = await connections.provisionCreator({
+                creatorId: request.params.creatorId,
+                endpointUrl: parsed.data.url,
+                bearerToken: parsed.data.bearer_token,
+                actorId: operatorId,
+              });
+              return reply.code(201).send({ connection_id: connectionId });
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
+
         operator.delete<{ Params: { creatorId: string; keyId: string } }>(
           '/creators/:creatorId/keys/:keyId',
           async (request, reply) => {
@@ -1171,6 +1252,16 @@ function sendError(
   reply: { code: (status: number) => { send: (body: object) => unknown } },
   error: unknown,
 ) {
+  if (error instanceof ConnectionInputError)
+    return reply
+      .code(400)
+      .send({ code: 'invalid_request', message: error.message });
+  if (error instanceof ConnectionExistsError)
+    return reply.code(409).send({
+      code: 'conflict',
+      message: error.message,
+      connection_id: error.connectionId,
+    });
   if (error instanceof PaymentProviderError) {
     const status = {
       connection_not_found: 404,

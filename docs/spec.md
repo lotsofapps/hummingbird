@@ -250,6 +250,16 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-30-test: test creator-api server > records the issuer and subject of an unprovisioned sign-in passes
   ```
+- `ac-31` Given an operator holding the operator token, when the operator attaches a provider connection and a creator endpoint to a creator, then each request answers 201 with the new connection id, no credential appears in either response, and the existing checkout path reads both connections without SQL.
+
+  ```check
+  ac-31-test: test creator-api server > attaches a provider connection and a creator endpoint without SQL passes
+  ```
+- `ac-32` Given the operator plane, when an attach request carries no operator token, a creator endpoint is plaintext HTTP outside the development allowlist, or a provider connection repeats an existing provider and provider account id, then the request is refused: 401 without the token, 400 for the plaintext endpoint, and 409 naming the existing connection id for the duplicate.
+
+  ```check
+  ac-32-test: test creator-api server > refuses an unauthenticated attach, a plaintext endpoint and a duplicate connection passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -403,6 +413,8 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-28` | `apps/creator-api/src/server.test.ts` › `a subject provisioned under one issuer cannot sign in under another provider` (provisions one shared subject under each registry issuer in turn and signs in through every provider) |
 | `ac-29` | `apps/dashboard/src/dashboard.visual.test.ts` › `every dashboard page renders at 390 and 1280 px without console error or 5xx` (builds the dashboard, stubs the Creator API routes, and loads every page in Chromium at 390 px and 1280 px) |
 | `ac-30` | `apps/creator-api/src/server.test.ts` › `records the issuer and subject of an unprovisioned sign-in` (asserts the refusal redirect, no session cookie, and one warn line naming issuer, subject and provider id) |
+| `ac-31` | `apps/creator-api/src/server.test.ts` › `attaches a provider connection and a creator endpoint without SQL` (attaches both through the operator routes, asserts neither response carries a secret, then reserves through the real creator service and reads the provider credentials the checkout path reads) |
+| `ac-32` | `apps/creator-api/src/server.test.ts` › `refuses an unauthenticated attach, a plaintext endpoint and a duplicate connection` (401 without the token, 400 for `http://`, 404 for a non-UUID creator, and 409 carrying the existing connection id) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 

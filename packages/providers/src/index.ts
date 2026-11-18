@@ -6,6 +6,7 @@ export {
 } from './creator-http.js';
 export {
   type CreatorEndpointAllowlist,
+  isAllowedCreatorEndpoint,
   noCreatorEndpoints,
   parseCreatorEndpointAllowlist,
 } from './creator-endpoint-allowlist.js';

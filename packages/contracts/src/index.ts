@@ -63,6 +63,8 @@ export type {
   SupportHandleRequest,
 } from './commerce.js';
 export {
+  attachCreatorEndpointRequest,
+  attachProviderConnectionRequest,
   createItemRequest,
   createPlanRequest,
   createPlanVersionRequest,
@@ -70,6 +72,8 @@ export {
   updateItemRequest,
 } from './offers.js';
 export type {
+  AttachCreatorEndpointRequest,
+  AttachProviderConnectionRequest,
   CreateItemRequest,
   CreatePlanRequest,
   CreatePlanVersionRequest,

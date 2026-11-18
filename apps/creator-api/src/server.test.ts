@@ -34,6 +34,12 @@ import type {
   CreatorService,
   PaymentProviderReader,
 } from '@flea-market/providers';
+import {
+  createCreatorService,
+  noCreatorEndpoints,
+} from '@flea-market/providers';
+import type { ConnectionStore } from '@flea-market/db';
+import { ConnectionExistsError } from '@flea-market/db';
 import { LedgerError } from '@flea-market/domain/errors';
 import type { DashboardAuth } from './server.js';
 import { parseTrustProxy } from './deployment.js';
@@ -97,6 +103,139 @@ function emptyReads(): CreatorReadStore {
   };
 }
 
+function inMemoryConnections(): ConnectionStore {
+  const creatorRows: Array<{
+    id: string;
+    creatorId: string;
+    endpointUrl: string;
+    bearerToken: string;
+  }> = [];
+  const providerRows: Array<{
+    id: string;
+    creatorId: string;
+    provider: 'stripe' | 'paddle' | 'paypal';
+    providerAccountId: string;
+    credentials: Record<string, string>;
+  }> = [];
+  let issued = 0;
+  function nextId(): string {
+    issued += 1;
+    return `00000000-0000-4000-8000-${String(issued).padStart(12, '0')}`;
+  }
+  async function provisionProvider(
+    creatorId: string,
+    provider: 'stripe' | 'paddle' | 'paypal',
+    providerAccountId: string,
+    credentials: Record<string, string>,
+  ): Promise<string> {
+    const existing = providerRows.find(
+      (row) =>
+        row.creatorId === creatorId &&
+        row.provider === provider &&
+        row.providerAccountId === providerAccountId,
+    );
+    if (existing)
+      throw new ConnectionExistsError(
+        `${provider} connection ${existing.id} already exists for creator ${creatorId}`,
+        existing.id,
+      );
+    const id = nextId();
+    providerRows.push({
+      id,
+      creatorId,
+      provider,
+      providerAccountId,
+      credentials,
+    });
+    return id;
+  }
+  function providerRow(id: string, provider: 'stripe' | 'paddle' | 'paypal') {
+    return (
+      providerRows.find(
+        (candidate) => candidate.id === id && candidate.provider === provider,
+      ) ?? null
+    );
+  }
+  return {
+    async provisionCreator(input) {
+      const endpointUrl = new URL(input.endpointUrl).toString();
+      const existing = creatorRows.find(
+        (row) =>
+          row.creatorId === input.creatorId && row.endpointUrl === endpointUrl,
+      );
+      if (existing)
+        throw new ConnectionExistsError(
+          `creator connection ${existing.id} already exists for creator ${input.creatorId}`,
+          existing.id,
+        );
+      const id = nextId();
+      creatorRows.push({
+        id,
+        creatorId: input.creatorId,
+        endpointUrl,
+        bearerToken: input.bearerToken,
+      });
+      return id;
+    },
+    provisionStripe: async (input) =>
+      provisionProvider(input.creatorId, 'stripe', input.providerAccountId, {
+        apiKey: input.apiKey,
+        webhookSecret: input.webhookSecret,
+      }),
+    provisionPaddle: async (input) =>
+      provisionProvider(input.creatorId, 'paddle', input.providerAccountId, {
+        apiKey: input.apiKey,
+        webhookSecret: input.webhookSecret,
+      }),
+    provisionPaypal: async (input) =>
+      provisionProvider(input.creatorId, 'paypal', input.providerAccountId, {
+        clientId: input.clientId,
+        clientSecret: input.clientSecret,
+        webhookId: input.webhookId,
+      }),
+    async forCreatorConnection(id) {
+      const row = creatorRows.find((candidate) => candidate.id === id);
+      return row
+        ? { endpointUrl: row.endpointUrl, bearerToken: row.bearerToken }
+        : null;
+    },
+    async forStripeConnection(id) {
+      const row = providerRow(id, 'stripe');
+      return row
+        ? {
+            creatorId: row.creatorId,
+            providerAccountId: row.providerAccountId,
+            apiKey: row.credentials.apiKey!,
+            webhookSecret: row.credentials.webhookSecret!,
+          }
+        : null;
+    },
+    async forPaddleConnection(id) {
+      const row = providerRow(id, 'paddle');
+      return row
+        ? {
+            creatorId: row.creatorId,
+            providerAccountId: row.providerAccountId,
+            apiKey: row.credentials.apiKey!,
+            webhookSecret: row.credentials.webhookSecret!,
+          }
+        : null;
+    },
+    async forPaypalConnection(id) {
+      const row = providerRow(id, 'paypal');
+      return row
+        ? {
+            creatorId: row.creatorId,
+            providerAccountId: row.providerAccountId,
+            clientId: row.credentials.clientId!,
+            clientSecret: row.credentials.clientSecret!,
+            webhookId: row.credentials.webhookId!,
+          }
+        : null;
+    },
+  };
+}
+
 function app(
   store: OfferStore,
   operatorToken?: string,
@@ -122,6 +261,7 @@ function app(
       confirm: vi.fn(),
       fetchMetadata: vi.fn(),
     } satisfies CreatorService,
+    connections: inMemoryConnections(),
     providers: {} as PaymentProviderReader,
     handles: {} as PurchaseHandleSigner,
     encryption: {} as CommerceEncryption,
@@ -1450,6 +1590,208 @@ describe('creator-api server', () => {
       server = undefined;
     }
   });
+
+  function connectionServer(
+    connections: ConnectionStore,
+    creator: CreatorService = {
+      reserve: vi.fn(),
+      confirm: vi.fn(),
+      fetchMetadata: vi.fn(),
+    } satisfies CreatorService,
+  ): FastifyInstance {
+    return createServer({
+      store: {} as CommerceStore,
+      offers: offers(),
+      reads: emptyReads(),
+      ledger: { balance: vi.fn() } as unknown as Ledger,
+      fees: { listFeeModels: vi.fn(async () => []) },
+      notifications: {
+        set: vi.fn(async () => ({ email: null })),
+      },
+      creator,
+      connections,
+      providers: {} as PaymentProviderReader,
+      handles: {} as PurchaseHandleSigner,
+      encryption: {} as CommerceEncryption,
+      hashKey: (raw) => `hashed:${raw}`,
+      operatorToken: 'operator-secret',
+      creatorEndpoints: noCreatorEndpoints,
+    });
+  }
+
+  const operatorCreatorId = '11111111-1111-1111-1111-111111111111';
+
+  function operatorHeaders() {
+    return { authorization: 'Bearer operator-secret' };
+  }
+
+  it('attaches a provider connection and a creator endpoint without SQL', async () => {
+    const connections = inMemoryConnections();
+    const outbound = vi.fn(async () => ({
+      status: 'reserved',
+      reservation_id: 'reservation-1',
+      expires_at: '2026-11-18T22:00:00.000Z',
+    }));
+    const creator = createCreatorService(connections, {
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+      request: outbound,
+    });
+    server = connectionServer(connections, creator);
+
+    const stripe = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/creators/${operatorCreatorId}/connections`,
+      headers: operatorHeaders(),
+      payload: {
+        provider: 'stripe',
+        provider_account_id: 'acct-1',
+        api_key: 'sk_live_fixture_key',
+        webhook_secret: 'whsec_fixture_secret',
+      },
+    });
+    expect(stripe.statusCode).toBe(201);
+    expect(stripe.body).not.toContain('sk_live_fixture_key');
+    expect(stripe.body).not.toContain('whsec_fixture_secret');
+    const providerConnectionId = stripe.json().connection_id as string;
+
+    const endpoint = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/creators/${operatorCreatorId}/endpoint`,
+      headers: operatorHeaders(),
+      payload: {
+        url: 'https://creator.example/api',
+        bearer_token: 'creator-bearer-fixture',
+      },
+    });
+    expect(endpoint.statusCode).toBe(201);
+    expect(endpoint.body).not.toContain('creator-bearer-fixture');
+    const creatorConnectionId = endpoint.json().connection_id as string;
+    expect(creatorConnectionId).not.toBe(providerConnectionId);
+
+    // The same provider with a different account id is a new connection.
+    const otherAccount = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/creators/${operatorCreatorId}/connections`,
+      headers: operatorHeaders(),
+      payload: {
+        provider: 'stripe',
+        provider_account_id: 'acct-2',
+        api_key: 'sk_live_second_key',
+        webhook_secret: 'whsec_second_secret',
+      },
+    });
+    expect(otherAccount.statusCode).toBe(201);
+    expect(otherAccount.json().connection_id).not.toBe(providerConnectionId);
+
+    // The existing checkout path reads both connections without SQL.
+    expect(await connections.forStripeConnection(providerConnectionId)).toEqual(
+      {
+        creatorId: operatorCreatorId,
+        providerAccountId: 'acct-1',
+        apiKey: 'sk_live_fixture_key',
+        webhookSecret: 'whsec_fixture_secret',
+      },
+    );
+    const reservation = await creator.reserve({
+      connectionId: creatorConnectionId,
+      productRef: 'product-1',
+      attemptKey: 'attempt-1',
+    });
+    expect(reservation).toEqual({
+      status: 'reserved',
+      reservationId: 'reservation-1',
+      expiresAt: new Date('2026-11-18T22:00:00.000Z'),
+    });
+    const [calledUrl, calledOptions, calledBody] = outbound.mock
+      .calls[0] as unknown as [
+      URL,
+      { headers: Record<string, string> },
+      object,
+    ];
+    expect(String(calledUrl)).toBe(
+      'https://creator.example/api/v1/reservations',
+    );
+    expect(calledOptions.headers.authorization).toBe(
+      'Bearer creator-bearer-fixture',
+    );
+    expect(calledBody).toEqual({
+      product_ref: 'product-1',
+      attempt_key: 'attempt-1',
+    });
+  });
+
+  it('refuses an unauthenticated attach, a plaintext endpoint and a duplicate connection', async () => {
+    const connections = inMemoryConnections();
+    server = connectionServer(connections);
+
+    const unauthenticated = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/creators/${operatorCreatorId}/connections`,
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        api_key: 'pdl_live_fixture',
+        webhook_secret: 'pdl_webhook_fixture',
+      },
+    });
+    expect(unauthenticated.statusCode).toBe(401);
+
+    const plaintext = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/creators/${operatorCreatorId}/endpoint`,
+      headers: operatorHeaders(),
+      payload: {
+        url: 'http://127.0.0.1:4100/creator',
+        bearer_token: 'creator-bearer-fixture',
+      },
+    });
+    expect(plaintext.statusCode).toBe(400);
+    expect(plaintext.body).not.toContain('creator-bearer-fixture');
+
+    const unknownCreator = await server.inject({
+      method: 'POST',
+      url: '/v1/operator/creators/not-a-uuid/endpoint',
+      headers: operatorHeaders(),
+      payload: {
+        url: 'https://creator.example/api',
+        bearer_token: 'creator-bearer-fixture',
+      },
+    });
+    expect(unknownCreator.statusCode).toBe(404);
+
+    const first = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/creators/${operatorCreatorId}/connections`,
+      headers: operatorHeaders(),
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        api_key: 'pdl_live_fixture',
+        webhook_secret: 'pdl_webhook_fixture',
+      },
+    });
+    expect(first.statusCode).toBe(201);
+    const connectionId = first.json().connection_id as string;
+
+    const duplicate = await server.inject({
+      method: 'POST',
+      url: `/v1/operator/creators/${operatorCreatorId}/connections`,
+      headers: operatorHeaders(),
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        api_key: 'pdl_live_fixture',
+        webhook_secret: 'pdl_webhook_fixture',
+      },
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json()).toMatchObject({
+      code: 'conflict',
+      message: expect.stringContaining(connectionId),
+      connection_id: connectionId,
+    });
+    expect(duplicate.body).not.toContain('pdl_live_fixture');
+  });
 });
 
 describe('creator API error envelope', () => {
@@ -1676,6 +2018,7 @@ function purchaseServer(
       confirm: vi.fn(),
       fetchMetadata: vi.fn(),
     } as unknown as CreatorService,
+    connections: inMemoryConnections(),
     providers: {
       forProvider: vi.fn(() => ({})),
     } as unknown as PaymentProviderReader,
@@ -1907,6 +2250,7 @@ describe('operator support recovery', () => {
         confirm: vi.fn(),
         fetchMetadata: vi.fn(),
       } satisfies CreatorService,
+      connections: inMemoryConnections(),
       providers: {} as PaymentProviderReader,
       handles: createPurchaseHandleSigner('v1', '33'.repeat(32)),
       encryption: createAesGcmEncryption('44'.repeat(32)),
@@ -2052,6 +2396,7 @@ describe('creator alert and notification routes', () => {
         confirm: vi.fn(),
         fetchMetadata: vi.fn(),
       } satisfies CreatorService,
+      connections: inMemoryConnections(),
       providers: {} as PaymentProviderReader,
       handles: {} as PurchaseHandleSigner,
       encryption: {} as CommerceEncryption,

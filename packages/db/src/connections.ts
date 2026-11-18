@@ -3,6 +3,7 @@ import type { CommerceEncryption } from '@flea-market/application/commerce';
 import {
   type CreatorConnectionReader,
   type CreatorEndpointAllowlist,
+  isAllowedCreatorEndpoint,
   noCreatorEndpoints,
 } from '@flea-market/providers';
 
@@ -65,9 +66,20 @@ export type ConnectionStore = CreatorConnectionReader & {
 };
 
 export class ConnectionExistsError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly connectionId: string,
+  ) {
     super(message);
     this.name = 'ConnectionExistsError';
+  }
+}
+
+/** A connection request the store refuses before it writes anything. */
+export class ConnectionInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConnectionInputError';
   }
 }
 
@@ -102,13 +114,10 @@ export class PostgresConnectionStore implements ConnectionStore {
 
   async provisionCreator(input: CreatorConnectionInput): Promise<string> {
     const endpoint = new URL(input.endpointUrl);
-    if (
-      endpoint.username ||
-      endpoint.password ||
-      (endpoint.protocol !== 'https:' &&
-        !this.allowlist.allows(endpoint.origin))
-    )
-      throw new Error('creator endpoint must be HTTPS without credentials');
+    if (!isAllowedCreatorEndpoint(endpoint, this.allowlist))
+      throw new ConnectionInputError(
+        'creator endpoint must be HTTPS without credentials',
+      );
     return transaction(this.pool, async (client) => {
       const existing = await client.query<{ id: string }>(
         `SELECT id FROM creator_connection
@@ -119,6 +128,7 @@ export class PostgresConnectionStore implements ConnectionStore {
       if (existing.rows[0])
         throw new ConnectionExistsError(
           `creator connection ${existing.rows[0].id} already exists for creator ${input.creatorId}`,
+          existing.rows[0].id,
         );
       const result = await client.query<{ id: string }>(
         `INSERT INTO creator_connection (creator_id, endpoint_url, bearer_token_ciphertext)
@@ -146,7 +156,7 @@ export class PostgresConnectionStore implements ConnectionStore {
       !input.apiKey.startsWith('sk_') ||
       !input.webhookSecret.startsWith('whsec_')
     )
-      throw new Error('invalid Stripe credential');
+      throw new ConnectionInputError('invalid Stripe credential');
     return transaction(this.pool, async (client) => {
       const result = await client.query<{ id: string }>(
         `INSERT INTO provider_connection
@@ -177,7 +187,7 @@ export class PostgresConnectionStore implements ConnectionStore {
 
   async provisionPaddle(input: PaddleConnectionInput): Promise<string> {
     if (!input.apiKey || !input.webhookSecret)
-      throw new Error('invalid Paddle credential');
+      throw new ConnectionInputError('invalid Paddle credential');
     return this.provisionProvider(input, 'paddle', {
       apiKey: input.apiKey,
       webhookSecret: input.webhookSecret,
@@ -186,7 +196,7 @@ export class PostgresConnectionStore implements ConnectionStore {
 
   async provisionPaypal(input: PaypalConnectionInput): Promise<string> {
     if (!input.clientId || !input.clientSecret || !input.webhookId)
-      throw new Error('invalid PayPal credential');
+      throw new ConnectionInputError('invalid PayPal credential');
     return this.provisionProvider(input, 'paypal', {
       clientId: input.clientId,
       clientSecret: input.clientSecret,
@@ -357,6 +367,7 @@ async function duplicateProviderConnection(
   );
   return new ConnectionExistsError(
     `${provider} connection ${existing.rows[0]!.id} already exists for creator ${input.creatorId}`,
+    existing.rows[0]!.id,
   );
 }
 

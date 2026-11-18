@@ -50,3 +50,20 @@ export function parseCreatorEndpointAllowlist(
   }
   return { origins, allows: (origin) => origins.includes(origin) };
 }
+
+/**
+ * The one rule a stored creator endpoint must satisfy: no embedded credentials
+ * and HTTPS, except for an origin the development allowlist names. The
+ * unsafe-address guard is separate: it runs on every call to the endpoint, so a
+ * host that later resolves to a private address is still refused.
+ */
+export function isAllowedCreatorEndpoint(
+  endpoint: URL,
+  allowlist: CreatorEndpointAllowlist,
+): boolean {
+  return (
+    !endpoint.username &&
+    !endpoint.password &&
+    (endpoint.protocol === 'https:' || allowlist.allows(endpoint.origin))
+  );
+}

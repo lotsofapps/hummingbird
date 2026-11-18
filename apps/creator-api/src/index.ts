@@ -141,6 +141,7 @@ const app = createServer({
   fees,
   notifications,
   creator,
+  connections,
   providers,
   handles,
   encryption,
@@ -150,6 +151,7 @@ const app = createServer({
   operatorToken: process.env.OPERATOR_TOKEN,
   operatorId: process.env.OPERATOR_ID,
   auth,
+  creatorEndpoints,
   dashboardOrigin: process.env.DASHBOARD_ORIGIN,
   trustProxy,
   readiness: async () => {
