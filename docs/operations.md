@@ -151,37 +151,122 @@ concurrency; measure the deployment before launch.
 
 ## Environment
 
-Creator API (`apps/creator-api`):
+A promotion is a file swap. The same code, image, Caddyfile and migrations run
+in staging and production; only the values in the environment file differ.
+`scripts/stg.sh up` reads the file named by `FM_ENV_FILE`, so both environments
+run the same command:
 
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `DATABASE_URL` | yes | PostgreSQL connection string. |
-| `COMMERCE_ENCRYPTION_KEY` | yes | 32-byte hex key for encrypted credentials and recovery email. |
-| `PURCHASE_HANDLE_KEY_VERSION` | yes | Version label for the purchase-handle key. |
-| `PURCHASE_HANDLE_KEY` | yes | Hex key that signs purchase handles. |
-| `PURCHASE_HANDLE_PREVIOUS_KEYS` | no | JSON map of older versions to hex keys during rotation. |
-| `CHECKOUT_SUCCESS_URL` | yes* | Provider return URL, normally `<dashboard>/purchase`. |
-| `CHECKOUT_CANCEL_URL` | yes* | Provider cancel URL. |
-| `STRIPE_SUCCESS_URL` / `STRIPE_CANCEL_URL` | fallback | Used when the checkout URLs are unset. |
-| `PORT` | no | Listen port, default 3000. |
-| `DASHBOARD_ORIGIN` | no | Allowed credentialed CORS origin. |
-| `TRUST_PROXY` | yes in production | Comma-separated proxy address list whose `X-Forwarded-For` and `X-Forwarded-Proto` headers are trusted, normally `127.0.0.1` for the local tunnel. Production refuses to start when it is unset; `none` states that no proxy terminates TLS. `true` is refused in every environment because it trusts every client-supplied value. |
-| `ALERT_WEBHOOK_URL` | no | HTTPS webhook for order alerts. |
-| `SMTP_URL`, `SMTP_FROM` | no | Email delivery for recovery codes. |
-| `OPERATOR_TOKEN` | no | Enables operator provisioning routes. |
-| `OPERATOR_ID` | no | Actor name recorded in the audit log for operator actions. Default `operator`. The request body cannot set it. |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `SESSION_KEY`, `CREATOR_API_PUBLIC_URL`, `DASHBOARD_URL` | no | Dashboard sign-in. Set all six or none. |
-| `PADDLE_API_BASE`, `PADDLE_TAX_CATEGORY`, `PAYPAL_API_BASE` | no | Provider overrides for sandboxes. |
-| `CREATOR_ENDPOINT_ALLOWLIST` | no | Development only. Comma-separated exact origins, such as `http://127.0.0.1:4100`, whose creator endpoint may use plain HTTP and a loopback or private address. Empty by default, which keeps the HTTPS requirement and the unsafe-address guard on. Refused at startup when `NODE_ENV=production`. |
+```bash
+FM_ENV_FILE=/etc/flea-market/prd.env nix run .#stg -- up
+```
 
-\* Required only when a provider checkout is used.
+[`.env.prd.example`](../.env.prd.example) has the same shape as `.env.stg`.
+Filling its FILL lines and changing the values in the matrix below is the whole
+promotion.
 
-Usage API (`apps/usage-api`):
+The matrix is the complete list of variables the code reads. A test reads the
+source for `process.env`, `requiredEnv` and `import.meta.env` and fails when a
+variable is read but missing from this matrix, so the list cannot drift:
 
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `DATABASE_URL` | yes | PostgreSQL connection string. |
-| `PORT` | no | Listen port, default 3001. |
+```bash
+pnpm --filter @flea-market/creator-api test
+```
+
+<!-- env-matrix:start -->
+
+Deployed processes (`apps/creator-api`, `apps/usage-api`,
+`packages/db`, `apps/dashboard`) and the provisioning CLI:
+
+| Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | Neon pooled URL, secret | Production PostgreSQL URL, secret | Unset: `createPool` throws `DATABASE_URL is required`. Wrong: `/readyz` fails and migrations write the wrong database. |
+| `COMMERCE_ENCRYPTION_KEY` | 32-byte hex generated for staging | A different 32-byte hex from the production secret store | Unset: startup throws `COMMERCE_ENCRYPTION_KEY is required`. Wrong: stored provider credentials and recovery emails cannot be decrypted. Reusing the staging key exposes staging ciphertext to production. |
+| `PURCHASE_HANDLE_KEY_VERSION` | `1` | `1` | Unset: startup throws. A different label stops existing purchase handles from verifying during rotation. |
+| `PURCHASE_HANDLE_KEY` | 32-byte hex generated for staging | A different 32-byte hex | Unset: startup throws. Wrong: every purchase handle is unverifiable, so buyers cannot recover a purchase. |
+| `PURCHASE_HANDLE_PREVIOUS_KEYS` | unset | unset | Invalid JSON or a non-string value throws at startup. A missing previous key makes handles signed by that version unverifiable during rotation. |
+| `CHECKOUT_SUCCESS_URL` | `https://<tunnel>.trycloudflare.com/purchase` | `https://<production-host>/purchase` | Unset: falls back to `STRIPE_SUCCESS_URL`; both unset throws `STRIPE_SUCCESS_URL is required`. Wrong: the buyer lands on a dead page after payment. |
+| `CHECKOUT_CANCEL_URL` | `https://<tunnel>.trycloudflare.com/purchase` | `https://<production-host>/purchase` | Unset: falls back to `STRIPE_CANCEL_URL`; both unset throws. Wrong: the buyer cannot return to the purchase page after cancelling. |
+| `STRIPE_SUCCESS_URL` | unset | unset | Only read when the checkout URL is unset. A stale value silently changes the provider return URL. |
+| `STRIPE_CANCEL_URL` | unset | unset | Only read when the checkout URL is unset. A stale value silently changes the provider cancel URL. |
+| `PADDLE_API_KEY` | `pdl_sdbx_…` sandbox key | `pdl_live_…` live key | A prefix paired with the other environment's `PADDLE_API_BASE` refuses at startup. A key stored with the wrong base fails at the first buyer. Storing a staging key in production is a sandbox checkout in production. |
+| `PADDLE_API_BASE` | `https://sandbox-api.paddle.com` | `https://api.paddle.com` | Unset means the live API, so a sandbox key plus an unset base refuses at startup. A wrong base sends every checkout to the wrong environment. |
+| `PADDLE_WEBHOOK_SECRET` | Sandbox notification-destination secret | Live notification-destination secret | Wrong: callbacks fail signature verification, so paid orders never become paid and no claim is issued. |
+| `PADDLE_TAX_CATEGORY` | unset, defaults to `standard` | unset, defaults to `standard` | An unknown category is rejected by Paddle at checkout. |
+| `PAYPAL_API_BASE` | unset | unset | A wrong base sends PayPal calls to the wrong environment. |
+| `PAYPAL_CLIENT_ID` | unset unless a PayPal connection is provisioned | unset unless a PayPal connection is provisioned | Wrong: provisioning stores a client ID that cannot create a checkout. |
+| `PAYPAL_CLIENT_SECRET` | unset unless a PayPal connection is provisioned | unset unless a PayPal connection is provisioned | Wrong: PayPal rejects the token request and every checkout fails. |
+| `PAYPAL_WEBHOOK_ID` | unset unless a PayPal connection is provisioned | unset unless a PayPal connection is provisioned | Wrong: callbacks cannot be matched to the connection and paid orders stay unconfirmed. |
+| `STRIPE_API_KEY` | unset unless a Stripe connection is provisioned | unset unless a Stripe connection is provisioned | Wrong: provisioning stores a key that fails every checkout. |
+| `STRIPE_WEBHOOK_SECRET` | unset unless a Stripe connection is provisioned | unset unless a Stripe connection is provisioned | Wrong: callbacks fail signature verification. |
+| `CREATOR_BEARER_TOKEN` | Per-creator token in the environment or on standard input | Per-creator token in the environment or on standard input | Empty: the provisioning CLI throws `creator bearer token is required`. Wrong: the creator endpoint rejects metadata and reservation calls. |
+| `TRUST_PROXY` | `127.0.0.1` | `127.0.0.1` for the tunnel | Unset in production: refuses to start. `true`: refused everywhere. Wrong: every client is seen as the proxy, so one rate-limit bucket is shared and the purchase cookie loses `Secure`. |
+| `NODE_ENV` | `production` under `up`; unset under `check` | `production` | Unset: the production proxy requirement and the allowlist refusal are off, so a development setting can reach production. |
+| `CREATOR_ENDPOINT_ALLOWLIST` | unset | unset | Set while `NODE_ENV=production`: refuses to start. A non-empty value permits plain HTTP and loopback or private creator endpoints. |
+| `DASHBOARD_ORIGIN` | unset, same origin | unset, same origin | Unset disables credentialed CORS; a wrong origin blocks the dashboard or allows the wrong one. |
+| `ALERT_WEBHOOK_URL` | unset | HTTPS operations webhook, or unset | Unset stores alerts but delivers none. A wrong or non-HTTPS URL drops deliveries with capped backoff. |
+| `SMTP_URL` | unset | SMTP URL, or unset | Recovery email is sent only when `SMTP_URL` and `SMTP_FROM` are both set. A wrong URL drops every recovery email. |
+| `SMTP_FROM` | unset | A verified sender address, or unset | A missing or unverified sender makes the SMTP server reject the message. |
+| `OIDC_ISSUER` | unset | Issuer URL, set with the other two OIDC values | A partial set refuses at startup. A wrong issuer rejects every sign-in. |
+| `OIDC_CLIENT_ID` | unset | Client ID, set with the other two OIDC values | A partial set refuses at startup. A wrong ID fails the token exchange. |
+| `OIDC_CLIENT_SECRET` | unset | Client secret, set with the other two OIDC values | A partial set refuses at startup. A wrong secret fails the token exchange. |
+| `SESSION_KEY` | 32-byte hex generated for staging | A different 32-byte hex | A partial six-variable sign-in group disables sign-in with a warning. A wrong key invalidates every session cookie. |
+| `CREATOR_API_PUBLIC_URL` | unset | `https://<api-host>` with the sign-in group | A wrong value registers the wrong OIDC redirect URI, so the callback fails. |
+| `DASHBOARD_URL` | unset | `https://<dashboard-host>` with the sign-in group | A wrong value sends a signed-in user to the wrong host. |
+| `OPERATOR_TOKEN` | 32-byte hex generated for staging | A different 32-byte hex | Unset leaves every operator route closed. Reusing the staging token gives staging credentials operator access to production. |
+| `OPERATOR_ID` | `stg-operator` | `prd-operator` or the named operator | Audit rows name the wrong actor. |
+| `PORT` | `3000` Creator API, `3001` Usage API | `3000` Creator API, `3001` Usage API | A wrong port makes the edge and healthcheck call nothing; a non-numeric value fails to bind. |
+
+Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stg.sh`,
+`apps/dashboard/vite.config.ts`):
+
+| Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
+| --- | --- | --- | --- |
+| `POSTGRES_DB` | not used, staging uses Neon | `flea` | compose creates or connects to a different database. |
+| `POSTGRES_USER` | not used, staging uses Neon | `flea` | The bundled PostgreSQL starts with a different owner and the migrations fail. |
+| `POSTGRES_PASSWORD` | not used, staging uses Neon | A secret that matches `DATABASE_URL` | A mismatch fails the healthcheck and `/readyz`, so the stack never starts. |
+| `FM_EDGE_PORT` | `8080` | `8080` | The edge publishes a port the tunnel or firewall does not expect. |
+| `CREATOR_API_UPSTREAM` | `127.0.0.1:3000` | `creator-api:3000` | The edge proxies to nothing and `/readyz` fails. |
+| `USAGE_API_UPSTREAM` | `127.0.0.1:3001` | `usage-api:3001` | Usage and entitlement routes return 502. |
+| `DASHBOARD_ROOT` | `apps/dashboard/dist` in the checkout | `/srv/dashboard` in the edge image | The edge serves 404s instead of the dashboard. |
+| `FM_ENV_FILE` | `/tmp/fm-tunnel.env` | `/etc/flea-market/prd.env` | `up` reads the wrong file or refuses a missing one. |
+| `FM_STG_STATE` | `~/.local/state/flea-market/stg` | not used | `down` cannot find the pids of the previous `up`. |
+| `FM_PADDLE_CONNECTION_ID` | unset, chosen when one Paddle connection exists | not used | The printed callback URL names no connection or the wrong one. |
+| `VITE_CREATOR_API_URL` | unset, same origin | unset, same origin | The dashboard calls the wrong API origin or breaks same-origin routing. |
+| `CREATOR_API_PROXY` | unset, Vite dev server default | unset, not part of a deployment | The dev server proxies to the wrong port. |
+
+Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
+`scripts/dev-stub.mjs`, `scripts/creator-contract.mjs`):
+
+| Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
+| --- | --- | --- | --- |
+| `BASE_URL` | Set to the edge URL for a run | not used | The smoke or load check targets the wrong host. |
+| `USAGE_BASE_URL` | Set to the edge URL for a run | not used | The metering phase targets the wrong host. |
+| `STUB_PORT` | Stub port, default `4100` | not used | The smoke check reaches nothing or the wrong process. |
+| `CREATOR_TOKEN` | Stub and contract-check bearer token | not used | The stub rejects the request with 401. |
+| `CAPACITY` | Stub capacity, default `5` | not used | The contract check reserves against a capacity the stub does not have. |
+| `RESERVATION_TTL_SECONDS` | Stub reservation lifetime, default `3600` | not used | Reservations expire before the smoke checkout completes. |
+| `STUB_ITEM_NAME` | Stub metadata name | not used | The smoke check sees metadata it does not expect. |
+| `STUB_ITEM_DESCRIPTION` | Stub metadata description | not used | The smoke check sees metadata it does not expect. |
+| `STUB_ITEM_IMAGE_URL` | Stub metadata image URL | not used | The smoke check sees metadata it does not expect. |
+| `CREATOR_ENDPOINT` | Contract-check creator origin | not used | The contract check calls the wrong endpoint. |
+| `PRODUCT_REF` | Contract-check product reference | not used | The contract check reserves an unknown product. |
+| `CREATOR_KEY` | Load-check creator API key | not used | The load check receives 401. |
+| `ENTITLEMENT_ID` | Load-check entitlement ID | not used | The load check spends against nothing. |
+| `ACCESS_SECRET` | Load-check access secret | not used | Every authorize call is denied. |
+| `OPERATION` | Load-check operation, default `call` | not used | The plan may not price the named operation. |
+| `REQUESTS` | Load-check request count, default `200` | not used | The measurement is too small to mean anything. |
+| `CONCURRENCY` | Load-check concurrency, default `50` | not used | The measurement does not reach the intended load. |
+
+<!-- env-matrix:end -->
+
+Variables read only by tests (for example `DASHBOARD_TEST_CHROMIUM`) are not
+part of a promoted run and are not listed here.
+
+The Creator API refuses a mixed environment at startup: a sandbox Paddle key
+with the live API base, a live key with the sandbox base, a production
+`CREATOR_ENDPOINT_ALLOWLIST`, and a partial set of `OIDC_ISSUER`,
+`OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` each stop the process before an
+adapter is built. The error names the variable and the reason.
 
 Provisioning CLI (`bin/creator-provision`):
 `creator-provision <creator|stripe|paddle|paypal> <creator-id> <actor-id> [account-id]`.

@@ -32,6 +32,7 @@ import { createPaypalPaymentProvider } from '@flea-market/providers/paypal';
 import { createStripePaymentProvider } from '@flea-market/providers/stripe';
 import { createWebhookAlerter } from './alerts.js';
 import { parseTrustProxy } from './deployment.js';
+import { assertEnvironment } from './env.js';
 import type { DashboardAuth } from './server.js';
 import { createServer } from './server.js';
 
@@ -56,6 +57,8 @@ function previousHandleKeys(value: string | undefined): Record<string, string> {
   }
   return keys;
 }
+
+assertEnvironment(process.env);
 
 const trustProxy = parseTrustProxy(process.env.TRUST_PROXY, {
   production: process.env.NODE_ENV === 'production',
