@@ -123,8 +123,8 @@ describe('env guards', () => {
         OIDC_CLIENT_SECRET: 'secret',
       }),
     ).not.toThrow();
-    // SESSION_KEY and the redirect URLs are part of the six-variable sign-in
-    // group but not of this guard; a lone SESSION_KEY still only warns.
+    // SESSION_KEY and the redirect URLs are shared sign-in settings, not part
+    // of any provider's credential group; a lone SESSION_KEY still only warns.
     expect(() =>
       assertEnvironment({ SESSION_KEY: 'key', DASHBOARD_URL: 'https://dash' }),
     ).not.toThrow();
@@ -136,7 +136,7 @@ describe('env guards', () => {
       { GITHUB_CLIENT_SECRET: 'secret' },
     ])
       expect(() => assertEnvironment(present)).toThrow(
-        /GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET must be both set or both unset/,
+        /GITHUB_CLIENT_ID.*GITHUB_CLIENT_SECRET.*all set or all unset/,
       );
   });
 

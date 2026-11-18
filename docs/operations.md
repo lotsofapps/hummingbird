@@ -206,13 +206,14 @@ Deployed processes (`apps/creator-api`, `apps/usage-api`,
 | `ALERT_WEBHOOK_URL` | unset | HTTPS operations webhook, or unset | Unset stores alerts but delivers none. A wrong or non-HTTPS URL drops deliveries with capped backoff. |
 | `SMTP_URL` | unset | SMTP URL, or unset | Recovery email is sent only when `SMTP_URL` and `SMTP_FROM` are both set. A wrong URL drops every recovery email. |
 | `SMTP_FROM` | unset | A verified sender address, or unset | A missing or unverified sender makes the SMTP server reject the message. |
-| `OIDC_ISSUER` | unset | Issuer URL, set with the other two OIDC values | A partial set refuses at startup. A wrong issuer rejects every sign-in. |
-| `OIDC_CLIENT_ID` | unset | Client ID, set with the other two OIDC values | A partial set refuses at startup. A wrong ID fails the token exchange. |
-| `OIDC_CLIENT_SECRET` | unset | Client secret, set with the other two OIDC values | A partial set refuses at startup. A wrong secret fails the token exchange. |
-| `GITHUB_CLIENT_ID` | unset | GitHub OAuth app client ID, set with the secret | A partial set refuses at startup. A wrong ID fails every GitHub sign-in at the authorization request. |
-| `GITHUB_CLIENT_SECRET` | unset | GitHub OAuth app client secret, set with the ID | A partial set refuses at startup. A wrong secret fails the token exchange, so GitHub sign-in returns `signin_failed`. |
-| `SESSION_KEY` | 32-byte hex generated for staging | A different 32-byte hex | A partial six-variable sign-in group disables sign-in with a warning. A wrong key invalidates every session cookie. |
-| `CREATOR_API_PUBLIC_URL` | unset | `https://<api-host>` with the sign-in group | A wrong value registers the wrong OIDC redirect URI, so the callback fails. |
+| `OIDC_ISSUER` | unset | OIDC issuer URL, for example `https://accounts.google.com`, set with the client pair | A partial set refuses at startup. All three unset removes the provider from `/auth/providers`; its login and callback paths answer 404. A wrong issuer rejects every sign-in. |
+| `OIDC_CLIENT_ID` | unset | OIDC client ID, set with the issuer and secret | A partial set refuses at startup. All three unset removes the provider from `/auth/providers`; its login and callback paths answer 404. A wrong ID fails the token exchange. |
+| `OIDC_CLIENT_SECRET` | unset | OIDC client secret, set with the issuer and ID | A partial set refuses at startup. All three unset removes the provider from `/auth/providers`; its login and callback paths answer 404. A wrong secret fails the token exchange. |
+| `OIDC_LABEL` | unset, shows `OIDC` | The button label, for example `Google` | A wrong label misnames the dashboard button. It changes no routing or identity. |
+| `GITHUB_CLIENT_ID` | unset | GitHub OAuth app client ID, set with the secret | A partial set refuses at startup. Both unset removes GitHub from `/auth/providers`; `/auth/login/github` and `/auth/github/callback` answer 404. A wrong ID fails every GitHub sign-in at the authorization request. |
+| `GITHUB_CLIENT_SECRET` | unset | GitHub OAuth app client secret, set with the ID | A partial set refuses at startup. Both unset removes GitHub from `/auth/providers`; its login and callback paths answer 404. A wrong secret fails the token exchange, so GitHub sign-in returns `signin_failed`. |
+| `SESSION_KEY` | 32-byte hex generated for staging | A different 32-byte hex | Missing while a provider is complete disables sign-in with one warning naming the variable. A wrong key invalidates every session cookie. |
+| `CREATOR_API_PUBLIC_URL` | unset | `https://<api-host>` with the sign-in group | A wrong value registers the wrong redirect URI, so the callback fails. With one provider the redirect URI is `<url>/auth/callback` for OIDC or `<url>/auth/github/callback` for GitHub; with several it is `<url>/auth/<provider>/callback`. |
 | `DASHBOARD_URL` | unset | `https://<dashboard-host>` with the sign-in group | A wrong value sends a signed-in user to the wrong host. |
 | `OPERATOR_TOKEN` | 32-byte hex generated for staging | A different 32-byte hex | Unset leaves every operator route closed. Reusing the staging token gives staging credentials operator access to production. |
 | `OPERATOR_ID` | `stg-operator` | `prd-operator` or the named operator | Audit rows name the wrong actor. |
@@ -270,6 +271,19 @@ with the live API base, a live key with the sandbox base, a production
 `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and a partial set of
 `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` each stop the process before an
 adapter is built. The error names the variable and the reason.
+
+Sign-in is a registry. Each provider is one entry with an id, a display label,
+its credential group and its adapter. A provider is offered exactly when its
+whole credential group is set; an absent provider is missing from
+`GET /auth/providers`, and `/auth/login/<provider>` and
+`/auth/<provider>/callback` answer 404. The routes are derived from the
+registry, so adding a provider changes configuration and the adapter list, not
+the route code. Adding Google is configuration only: set `OIDC_ISSUER`,
+`OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_LABEL=Google` and register
+`<CREATOR_API_PUBLIC_URL>/auth/oidc/callback` at Google when another provider is
+also enabled. With exactly one provider enabled, `/auth/login` is the default
+and redirects to it; with several, `/auth/login` answers 400 and names the
+per-provider paths.
 
 Provisioning CLI (`bin/creator-provision`):
 `creator-provision <creator|stripe|paddle|paypal> <creator-id> <actor-id> [account-id]`.

@@ -72,9 +72,15 @@ async function request<T>(
   return payload as T;
 }
 
+export type SignInProvider = {
+  id: string;
+  label: string;
+  login_path: string;
+};
+
 export const api = {
   loginUrl: `${baseUrl}/auth/login`,
-  githubLoginUrl: `${baseUrl}/auth/login/github`,
+  providerLoginUrl: (loginPath: string) => `${baseUrl}${loginPath}`,
 
   async session(): Promise<string | null> {
     try {
@@ -89,7 +95,7 @@ export const api = {
   logout: () => request<void>('POST', '/auth/logout'),
 
   signInProviders: () =>
-    request<{ providers: string[] }>('GET', '/auth/providers'),
+    request<{ providers: SignInProvider[] }>('GET', '/auth/providers'),
 
   listPlans: () => request<PlanView[]>('GET', '/v1/plans'),
   createPlan: (input: CreatePlanRequest) =>

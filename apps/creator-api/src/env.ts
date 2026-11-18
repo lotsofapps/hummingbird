@@ -8,19 +8,10 @@
  * variable name and the reason.
  */
 
+import { signInProviderDefinitions } from './sign-in.js';
+
 const LIVE_PADDLE_HOST = 'api.paddle.com';
 const SANDBOX_PADDLE_HOST = 'sandbox-api.paddle.com';
-
-const OIDC_CREDENTIALS = [
-  'OIDC_ISSUER',
-  'OIDC_CLIENT_ID',
-  'OIDC_CLIENT_SECRET',
-] as const;
-
-const GITHUB_CREDENTIALS = [
-  'GITHUB_CLIENT_ID',
-  'GITHUB_CLIENT_SECRET',
-] as const;
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -64,24 +55,24 @@ function assertNoProductionAllowlist(env: Environment): void {
   );
 }
 
-function assertCompleteOidc(env: Environment): void {
-  const present = OIDC_CREDENTIALS.filter((name) => value(env[name]));
-  if (present.length === 0 || present.length === OIDC_CREDENTIALS.length)
-    return;
-  const missing = OIDC_CREDENTIALS.filter((name) => !value(env[name]));
-  throw new Error(
-    `${present.join(', ')} ${present.length === 1 ? 'is' : 'are'} set but ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} unset; OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET must be all set or all unset`,
-  );
-}
-
-function assertCompleteGithub(env: Environment): void {
-  const present = GITHUB_CREDENTIALS.filter((name) => value(env[name]));
-  if (present.length === 0 || present.length === GITHUB_CREDENTIALS.length)
-    return;
-  const missing = GITHUB_CREDENTIALS.filter((name) => !value(env[name]));
-  throw new Error(
-    `${present.join(', ')} ${present.length === 1 ? 'is' : 'are'} set but ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} unset; GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET must be both set or both unset`,
-  );
+/**
+ * Every provider in the sign-in registry states its credential group. A
+ * partial group refuses startup; a fully absent group leaves that provider
+ * out of the registry without a refusal.
+ */
+function assertCompleteSignInCredentials(env: Environment): void {
+  for (const definition of signInProviderDefinitions) {
+    const present = definition.credentials.filter((name) => value(env[name]));
+    if (
+      present.length === 0 ||
+      present.length === definition.credentials.length
+    )
+      continue;
+    const missing = definition.credentials.filter((name) => !value(env[name]));
+    throw new Error(
+      `${present.join(', ')} ${present.length === 1 ? 'is' : 'are'} set but ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} unset; ${definition.credentials.join(', ')} must be all set or all unset`,
+    );
+  }
 }
 
 /**
@@ -91,6 +82,5 @@ function assertCompleteGithub(env: Environment): void {
 export function assertEnvironment(env: Environment): void {
   assertPaddleEnvironment(env);
   assertNoProductionAllowlist(env);
-  assertCompleteOidc(env);
-  assertCompleteGithub(env);
+  assertCompleteSignInCredentials(env);
 }

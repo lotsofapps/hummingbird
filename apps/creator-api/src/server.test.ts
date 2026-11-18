@@ -38,6 +38,7 @@ import { LedgerError } from '@flea-market/domain/errors';
 import type { DashboardAuth } from './server.js';
 import { parseTrustProxy } from './deployment.js';
 import { createServer, type CreatorApiDependencies } from './server.js';
+import { createSignInAuth } from './sign-in.js';
 
 const plan = {
   id: 'plan-1',
@@ -725,9 +726,20 @@ describe('dashboard sign-in routes', () => {
     })),
   };
   const auth: DashboardAuth = {
-    identity,
+    providers: [
+      {
+        id: 'oidc',
+        label: 'OIDC',
+        identity,
+        loginPath: '/auth/login/oidc',
+        callbackPath: '/auth/oidc/callback',
+        redirectUri: 'https://api.example/auth/callback',
+        defaultLoginPath: '/auth/login',
+        defaultCallbackPath: '/auth/callback',
+        pendingCookie: 'fm_oidc',
+      },
+    ],
     signer,
-    redirectUri: 'https://api.example/auth/callback',
     dashboardUrl: 'https://dash.example/',
   };
 
@@ -950,15 +962,29 @@ describe('creator-api server', () => {
       subject: '1234567',
     })),
   };
-  const auth: DashboardAuth = {
+  const oidcProvider = {
+    id: 'oidc',
+    label: 'OIDC',
     identity: oidcIdentity,
-    signer,
+    loginPath: '/auth/login/oidc',
+    callbackPath: '/auth/oidc/callback',
     redirectUri: 'https://api.example/auth/callback',
+    defaultCallbackPath: '/auth/callback',
+    pendingCookie: 'fm_oidc',
+  };
+  const githubProvider = {
+    id: 'github',
+    label: 'GitHub',
+    identity: githubIdentity,
+    loginPath: '/auth/login/github',
+    callbackPath: '/auth/github/callback',
+    redirectUri: 'https://api.example/auth/github/callback',
+    pendingCookie: 'fm_github',
+  };
+  const auth: DashboardAuth = {
+    providers: [oidcProvider, githubProvider],
+    signer,
     dashboardUrl: 'https://dash.example/',
-    github: {
-      identity: githubIdentity,
-      redirectUri: 'https://api.example/auth/github/callback',
-    },
   };
 
   beforeEach(() => vi.clearAllMocks());
@@ -1014,13 +1040,29 @@ describe('creator-api server', () => {
       url: '/auth/providers',
     });
     expect(both.statusCode).toBe(200);
-    expect(both.json()).toEqual({ providers: ['oidc', 'github'] });
+    expect(both.json()).toEqual({
+      providers: [
+        { id: 'oidc', label: 'OIDC', login_path: '/auth/login/oidc' },
+        { id: 'github', label: 'GitHub', login_path: '/auth/login/github' },
+      ],
+    });
+
+    // With several providers the default path cannot choose one.
+    const defaultValue = await server.inject({
+      method: 'GET',
+      url: '/auth/login',
+    });
+    expect(defaultValue.statusCode).toBe(400);
+    expect(defaultValue.json()).toMatchObject({
+      code: 'invalid_request',
+      message: expect.stringContaining('/auth/login/oidc'),
+    });
+    expect(defaultValue.json().message).toContain('/auth/login/github');
     await server.close();
 
     server = app(offers(), undefined, readStore([]), {
-      identity: oidcIdentity,
+      providers: [oidcProvider],
       signer,
-      redirectUri: 'https://api.example/auth/callback',
       dashboardUrl: 'https://dash.example/',
     });
     const oidcOnly = await server.inject({
@@ -1028,7 +1070,11 @@ describe('creator-api server', () => {
       url: '/auth/providers',
     });
     expect(oidcOnly.statusCode).toBe(200);
-    expect(oidcOnly.json()).toEqual({ providers: ['oidc'] });
+    expect(oidcOnly.json()).toEqual({
+      providers: [
+        { id: 'oidc', label: 'OIDC', login_path: '/auth/login/oidc' },
+      ],
+    });
   });
 
   it('signs a provisioned GitHub identity in and scopes the session to its tenant', async () => {
@@ -1151,9 +1197,8 @@ describe('creator-api server', () => {
 
   it('leaves the GitHub routes closed when GitHub is not configured', async () => {
     server = app(offers(), undefined, readStore([]), {
-      identity: oidcIdentity,
+      providers: [oidcProvider],
       signer,
-      redirectUri: 'https://api.example/auth/callback',
       dashboardUrl: 'https://dash.example/',
     });
     const login = await server.inject({
@@ -1166,6 +1211,186 @@ describe('creator-api server', () => {
       url: '/auth/github/callback?code=github-code&state=state-1',
     });
     expect(callback.statusCode).toBe(404);
+  });
+
+  const signInEnv = {
+    SESSION_KEY: 's'.repeat(32),
+    CREATOR_API_PUBLIC_URL: 'https://api.example',
+    DASHBOARD_URL: 'https://dash.example/',
+    OIDC_ISSUER: 'https://issuer.example',
+    OIDC_CLIENT_ID: 'oidc-client',
+    OIDC_CLIENT_SECRET: 'oidc-secret',
+  };
+  const fakeIdentity = (definition: { id: string }): IdentityProvider =>
+    definition.id === 'github' ? githubIdentity : oidcIdentity;
+
+  it('offers only the providers whose credentials are complete and refuses the rest', async () => {
+    // OIDC is complete; GitHub has only half of its pair.
+    const partial = createSignInAuth(
+      { ...signInEnv, GITHUB_CLIENT_ID: 'github-client' },
+      { createIdentity: fakeIdentity },
+    );
+    expect(partial.warnings).toHaveLength(1);
+    expect(partial.warnings[0]).toMatch(/GitHub sign-in is disabled/);
+    expect(partial.warnings[0]).toContain('GITHUB_CLIENT_SECRET');
+
+    server = app(
+      offers(),
+      undefined,
+      readStore([
+        {
+          issuer: 'https://issuer.example',
+          subject: 'subject-1',
+          creatorId: 'creator-1',
+        },
+      ]),
+      partial.auth,
+    );
+    const offered = await server.inject({
+      method: 'GET',
+      url: '/auth/providers',
+    });
+    expect(offered.json()).toEqual({
+      providers: [
+        { id: 'oidc', label: 'OIDC', login_path: '/auth/login/oidc' },
+      ],
+    });
+
+    // The complete provider is offered and completes a sign-in.
+    const login = await server.inject({
+      method: 'GET',
+      url: '/auth/login/oidc',
+    });
+    expect(login.statusCode).toBe(302);
+    const pending = cookieValue(login, 'fm_oidc');
+    expect(pending).toBeDefined();
+    const signedIn = await server.inject({
+      method: 'GET',
+      url: `/auth/oidc/callback?code=code-1&state=${encodeURIComponent(pendingState(pending!))}`,
+      headers: { cookie: `fm_oidc=${encodeURIComponent(pending!)}` },
+    });
+    expect(signedIn.headers.location).toBe('https://dash.example/');
+    expect(cookieValue(signedIn, 'fm_session')).toBeDefined();
+
+    // The incomplete provider is absent and both of its routes answer 404.
+    for (const url of ['/auth/login/github', '/auth/github/callback']) {
+      const refused = await server.inject({ method: 'GET', url });
+      expect(refused.statusCode, url).toBe(404);
+    }
+    await server.close();
+
+    // Zero complete providers leaves sign-in disabled.
+    const none = createSignInAuth(
+      {
+        SESSION_KEY: signInEnv.SESSION_KEY,
+        CREATOR_API_PUBLIC_URL: 'https://api.example',
+        DASHBOARD_URL: 'https://dash.example/',
+      },
+      { createIdentity: fakeIdentity },
+    );
+    expect(none.auth).toBeUndefined();
+    server = app(offers(), undefined, readStore([]), none.auth);
+    expect(
+      (
+        await server.inject({
+          method: 'GET',
+          url: '/auth/providers',
+        })
+      ).json(),
+    ).toEqual({ providers: [] });
+    for (const url of ['/auth/login', '/auth/login/oidc', '/auth/me']) {
+      const closed = await server.inject({ method: 'GET', url });
+      expect(closed.statusCode, url).toBe(404);
+    }
+  });
+
+  it('a subject provisioned under one issuer cannot sign in under another provider', async () => {
+    const subject = 'shared-subject';
+    const issuers: Record<string, string> = {
+      oidc: 'https://issuer.example',
+      github: 'https://github.com',
+    };
+    const identities: Record<string, IdentityProvider> = {
+      oidc: {
+        authorizationUrl: vi.fn(async () => 'https://issuer.example/authorize'),
+        exchange: vi.fn(async () => ({ issuer: issuers.oidc!, subject })),
+      },
+      github: {
+        authorizationUrl: vi.fn(
+          async () => 'https://github.com/login/oauth/authorize',
+        ),
+        exchange: vi.fn(async () => ({ issuer: issuers.github!, subject })),
+      },
+    };
+    const registry = createSignInAuth(
+      {
+        ...signInEnv,
+        GITHUB_CLIENT_ID: 'github-client',
+        GITHUB_CLIENT_SECRET: 'github-secret',
+      },
+      { createIdentity: (definition) => identities[definition.id]! },
+    ).auth;
+    expect(registry?.providers.map((provider) => provider.id)).toEqual([
+      'oidc',
+      'github',
+    ]);
+
+    for (const provisioned of registry!.providers) {
+      // The same subject string is provisioned under this provider's issuer.
+      const reads = readStore([
+        {
+          issuer: issuers[provisioned.id]!,
+          subject,
+          creatorId: `creator-${provisioned.id}`,
+        },
+      ]);
+      server = app(offers(), undefined, reads, registry);
+
+      for (const attempted of registry!.providers) {
+        const login = await server.inject({
+          method: 'GET',
+          url: attempted.loginPath,
+        });
+        const pending = cookieValue(login, attempted.pendingCookie)!;
+        const callback = await server.inject({
+          method: 'GET',
+          url: `${attempted.callbackPath}?code=code-1&state=${encodeURIComponent(pendingState(pending))}`,
+          headers: {
+            cookie: `${attempted.pendingCookie}=${encodeURIComponent(pending)}`,
+          },
+        });
+        expect(reads.findCreatorForSubject).toHaveBeenCalledWith(
+          issuers[attempted.id],
+          subject,
+        );
+
+        if (attempted.id === provisioned.id) {
+          expect(callback.headers.location).toBe('https://dash.example/');
+          const token = cookieValue(callback, 'fm_session');
+          expect(token).toBeDefined();
+          const me = await server.inject({
+            method: 'GET',
+            url: '/auth/me',
+            headers: {
+              cookie: `fm_session=${encodeURIComponent(token!)}`,
+            },
+          });
+          expect(me.json()).toEqual({
+            creator_id: `creator-${provisioned.id}`,
+          });
+        } else {
+          expect(callback.headers.location).toBe(
+            'https://dash.example/?error=unprovisioned',
+          );
+          expect(
+            cookies(callback).some((value) => value.startsWith('fm_session=')),
+          ).toBe(false);
+        }
+      }
+
+      await server.close();
+      server = undefined;
+    }
   });
 });
 
@@ -2007,15 +2232,27 @@ describe('deployment contract', () => {
     });
     await server.close();
     server = app(offers(), undefined, emptyReads(), {
-      identity: {
-        authorizationUrl: vi.fn(async () => 'https://issuer.example/authorize'),
-        exchange: vi.fn(async () => ({
-          issuer: 'https://issuer.example',
-          subject: 'subject-1',
-        })),
-      },
+      providers: [
+        {
+          id: 'oidc',
+          label: 'OIDC',
+          identity: {
+            authorizationUrl: vi.fn(
+              async () => 'https://issuer.example/authorize',
+            ),
+            exchange: vi.fn(async () => ({
+              issuer: 'https://issuer.example',
+              subject: 'subject-1',
+            })),
+          },
+          loginPath: '/auth/login/oidc',
+          callbackPath: '/auth/oidc/callback',
+          redirectUri: 'https://api.example/auth/callback',
+          defaultCallbackPath: '/auth/callback',
+          pendingCookie: 'fm_oidc',
+        },
+      ],
       signer: createPayloadSigner('k'.repeat(32)),
-      redirectUri: 'https://api.example/auth/callback',
       dashboardUrl: 'https://dash.example/',
     });
     const me = await server.inject({

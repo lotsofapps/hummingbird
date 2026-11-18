@@ -2,7 +2,6 @@ import {
   createAesGcmEncryption,
   createPurchaseHandleSigner,
 } from '@flea-market/application/commerce';
-import { createPayloadSigner } from '@flea-market/application/session';
 import { createNotificationUseCases } from '@flea-market/application/notifications';
 import {
   createPool,
@@ -22,8 +21,6 @@ import type {
 } from '@flea-market/providers';
 import {
   createCreatorService,
-  createGithubProvider,
-  createOidcProvider,
   createPaymentProviderReader,
   createSmtpEmailSender,
   parseCreatorEndpointAllowlist,
@@ -34,8 +31,8 @@ import { createStripePaymentProvider } from '@flea-market/providers/stripe';
 import { createWebhookAlerter } from './alerts.js';
 import { parseTrustProxy } from './deployment.js';
 import { assertEnvironment } from './env.js';
-import type { DashboardAuth } from './server.js';
 import { createServer } from './server.js';
+import { createSignInAuth } from './sign-in.js';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -132,44 +129,9 @@ const smtpFrom = process.env.SMTP_FROM;
 const email =
   smtpUrl && smtpFrom ? createSmtpEmailSender(smtpUrl, smtpFrom) : undefined;
 
-const oidc = {
-  issuer: process.env.OIDC_ISSUER,
-  clientId: process.env.OIDC_CLIENT_ID,
-  clientSecret: process.env.OIDC_CLIENT_SECRET,
-  sessionKey: process.env.SESSION_KEY,
-  publicUrl: process.env.CREATOR_API_PUBLIC_URL,
-  dashboardUrl: process.env.DASHBOARD_URL,
-};
-const configured = Object.values(oidc).filter((value) => value).length;
-let auth: DashboardAuth | undefined;
-if (configured === Object.keys(oidc).length) {
-  const publicUrl = oidc.publicUrl!.replace(/\/$/, '');
-  const githubClientId = process.env.GITHUB_CLIENT_ID;
-  const githubClientSecret = process.env.GITHUB_CLIENT_SECRET;
-  auth = {
-    identity: createOidcProvider({
-      issuer: oidc.issuer!,
-      clientId: oidc.clientId!,
-      clientSecret: oidc.clientSecret!,
-    }),
-    signer: createPayloadSigner(oidc.sessionKey!),
-    redirectUri: `${publicUrl}/auth/callback`,
-    dashboardUrl: oidc.dashboardUrl!,
-    ...(githubClientId && githubClientSecret
-      ? {
-          github: {
-            identity: createGithubProvider({
-              clientId: githubClientId,
-              clientSecret: githubClientSecret,
-            }),
-            redirectUri: `${publicUrl}/auth/github/callback`,
-          },
-        }
-      : {}),
-  };
-} else if (configured > 0) {
-  console.warn('OIDC is partially configured; dashboard sign-in is disabled');
-}
+const signIn = createSignInAuth(process.env);
+for (const warning of signIn.warnings) console.warn(warning);
+const auth = signIn.auth;
 
 const app = createServer({
   store,

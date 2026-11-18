@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, errorMessage } from './api';
+import { api, errorMessage, type SignInProvider } from './api';
 import { ErrorBanner } from './components';
 import { shortId } from './format';
 import { AuditPage } from './pages/AuditPage';
@@ -41,7 +41,7 @@ export function SignInOptions({
   providers,
   error = null,
 }: {
-  providers: readonly string[] | null;
+  providers: readonly SignInProvider[] | null;
   error?: string | null;
 }) {
   return (
@@ -54,14 +54,25 @@ export function SignInOptions({
           requires an account provisioned by the platform operator.
         </p>
         <div className="actions">
-          <a className="button" href={api.loginUrl}>
-            Sign in
-          </a>
-          {providers?.includes('github') ? (
-            <a className="button secondary" href={api.githubLoginUrl}>
-              Sign in with GitHub
+          {providers === null ? (
+            <a className="button" href={api.loginUrl}>
+              Sign in
             </a>
-          ) : null}
+          ) : providers.length === 0 ? (
+            <p className="muted">
+              Sign-in is not configured. Ask the platform operator.
+            </p>
+          ) : (
+            providers.map((provider, index) => (
+              <a
+                key={provider.id}
+                className={index === 0 ? 'button' : 'button secondary'}
+                href={api.providerLoginUrl(provider.login_path)}
+              >
+                Sign in with {provider.label}
+              </a>
+            ))
+          )}
         </div>
       </div>
     </main>
@@ -70,7 +81,9 @@ export function SignInOptions({
 
 function SignIn() {
   const error = signInError();
-  const [providers, setProviders] = useState<readonly string[] | null>(null);
+  const [providers, setProviders] = useState<readonly SignInProvider[] | null>(
+    null,
+  );
 
   useEffect(() => {
     let current = true;

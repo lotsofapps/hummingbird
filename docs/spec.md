@@ -1,4 +1,4 @@
-<!-- specs:locked:4441383 2026-11-18 type=spec -->
+<!-- specs:locked:fbdcf5f 2026-11-18 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -27,7 +27,7 @@
 
 ### In scope
 
-- `scope-creator` Creator identity. A person can create one platform user through one of the supported managed identity providers: OIDC, or GitHub as an OAuth 2.0 provider. A platform user is identified by `(issuer, subject)`. For GitHub the issuer is `https://github.com` and the subject is the numeric account id, never the email. User sign-up does not create a creator account or tenant. In V1, a platform operator provisions one creator tenant and links one registered identity before that user can use creator dashboard functions. Each tenant has exactly one linked identity, and one identity links to at most one tenant; a user cannot access an unlinked tenant. A user without a provisioned tenant cannot create Plans, sellable items or provider connections, or read creator data. Creator-facing tenant creation, account management, invitations and team membership are out of scope. Creator server API keys remain separate, revocable credentials; several active keys per creator are allowed, with no forced rotation schedule.
+- `scope-creator` Creator identity. A person can create one platform user through one of the supported sign-in providers. The platform supports one or more sign-in providers. Each provider has an id, a display label, an issuer and an adapter, and is enabled only when its credentials are complete. OIDC is one parameterised adapter: its issuer plus client id and secret cover Google, Microsoft Entra, Auth0 and Keycloak unchanged. GitHub is its own OAuth 2.0 adapter. Adding a provider changes configuration and the adapter list, never the route code. A platform user is identified by `(issuer, subject)`. For GitHub the issuer is `https://github.com` and the subject is the numeric account id, never the email. User sign-up does not create a creator account or tenant. In V1, a platform operator provisions one creator tenant and links one registered identity before that user can use creator dashboard functions. Each tenant has exactly one linked identity, and one identity links to at most one tenant; a user cannot access an unlinked tenant. A user without a provisioned tenant cannot create Plans, sellable items or provider connections, or read creator data. Creator-facing tenant creation, account management, invitations and team membership are out of scope. Creator server API keys remain separate, revocable credentials; several active keys per creator are allowed, with no forced rotation schedule.
 - `scope-plan` Plan definition. A platform-managed, versioned offer containing price, currency, quota amount and unit, validity duration, and metering rules for each operation. Validity starts when the buyer redeems the claim code. Editing a Plan creates a new version; existing orders keep the version they purchased.
 - `scope-sellable-item` Sellable item. The creator creates an item on the platform and links one Plan version, one creator-controlled HTTPS metadata endpoint, and a stable creator product reference. Each item selects its own provider, following REQ-P1..P3. The creator endpoint supplies display metadata; it cannot change Plan price, quota, validity, metering rules, or provider.
 - `scope-metadata` Display metadata. The platform caches the buyer-facing name, description, and image URL for five minutes. On expiry, the platform refreshes it when the item is requested. If refresh fails or returns invalid data, the item is not purchasable. Availability is never taken from the cache.
@@ -39,7 +39,7 @@
 - `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption, and every usage decision presents it with the creator API key; the platform compares its stored hash. The platform does not recover or re-display it.
 - `scope-usage` Usage API. `authorize` (hold), `settle`, `release`. Idempotent on every call.
 - `scope-balance` Balance read. Remaining budget queryable by the creator and by the buyer through the creator's UI.
-- `scope-dashboard` Dashboard. OIDC or GitHub sign-in for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, entitlements, balance, audit log. Read for history, write for offer setup.
+- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, entitlements, balance, audit log. Read for history, write for offer setup.
 - `scope-audit` Audit log. Every state change recorded and queryable for support.
 - `scope-callbacks` Inbound provider callbacks. Signature verified before an order becomes paid.
 - `scope-provider` Provider adapters. Stripe, Paddle, PayPal. Any further provider is an adapter, not a core change.
@@ -230,10 +230,20 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-26-test: test creator-api server > refuses a subject provisioned under the other issuer and denies an unprovisioned GitHub user passes
   ```
-- `ac-27` Given any dashboard page, when it is opened at phone width or desktop width, then its heading and API-backed content render, no uncaught console error is raised, and no request answers 5xx.
+- `ac-27` Given a provider whose credentials are complete, when the dashboard asks for sign-in options, then that provider is offered and can complete a sign-in; a provider with incomplete credentials is absent from the options and its sign-in and callback paths answer 404; and with zero complete providers sign-in is disabled and `/auth/me` answers 404.
 
   ```check
-  ac-27-test: test dashboard visual > every dashboard page renders at 390 and 1280 px without console error or 5xx passes
+  ac-27-test: test creator-api server > offers only the providers whose credentials are complete and refuses the rest passes
+  ```
+- `ac-28` Given a platform that supports several providers, when a provider is added, then the change is configuration and the adapter list only, never the route code; and a subject provisioned under one issuer, when it arrives under any other provider, is refused with no session and no tenant data.
+
+  ```check
+  ac-28-test: test creator-api server > a subject provisioned under one issuer cannot sign in under another provider passes
+  ```
+- `ac-29` Given any dashboard page, when it is opened at phone width or desktop width, then its heading and API-backed content render, no uncaught console error is raised, and no request answers 5xx.
+
+  ```check
+  ac-29-test: test dashboard visual > every dashboard page renders at 390 and 1280 px without console error or 5xx passes
   ```
 
 ## 5 · KPIs & failure signal
@@ -384,23 +394,27 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-24` | `packages/db/src/reads.integration.test.ts` › `lists alerts newest first, scoped to the tenant, with delivery state` (inserts a second creator's alert and asserts it is not returned); `apps/creator-api/src/server.test.ts` › `lists the authenticated creator alerts newest first` |
 | `ac-25` | `apps/creator-api/src/server.test.ts` › `signs a provisioned GitHub identity in and scopes the session to its tenant` (provisions both issuers and asserts the GitHub session reads only its linked tenant); `packages/providers/src/github.test.ts` › `exchanges a code and uses the numeric account id as the subject`; `packages/providers/src/github.test.ts` › `never uses the email as the subject` |
 | `ac-26` | `apps/creator-api/src/server.test.ts` › `refuses a subject provisioned under the other issuer and denies an unprovisioned GitHub user`; `apps/creator-api/src/server.test.ts` › `denies a user without a provisioned creator tenant` |
-| `ac-27` | `apps/dashboard/src/dashboard.visual.test.ts` › `every dashboard page renders at 390 and 1280 px without console error or 5xx` (builds the dashboard, stubs the Creator API routes, and loads every page in Chromium at 390 px and 1280 px) |
+| `ac-27` | `apps/creator-api/src/server.test.ts` › `offers only the providers whose credentials are complete and refuses the rest` (builds the registry from an environment with a complete OIDC group and a half-set GitHub group, signs in through OIDC, asserts the GitHub paths answer 404, then asserts zero complete providers disables sign-in and `/auth/me`) |
+| `ac-28` | `apps/creator-api/src/server.test.ts` › `a subject provisioned under one issuer cannot sign in under another provider` (provisions one shared subject under each registry issuer in turn and signs in through every provider) |
+| `ac-29` | `apps/dashboard/src/dashboard.visual.test.ts` › `every dashboard page renders at 390 and 1280 px without console error or 5xx` (builds the dashboard, stubs the Creator API routes, and loads every page in Chromium at 390 px and 1280 px) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 
 - `ac-1` — "one claimable unit": the platform has no separate inventory table. The unit is the consumed fulfillment reservation. The test delivers the same provider callback three times and asserts one order, one claim code, and one consumed reservation.
 - `ac-9` — "client-sent cost is ignored": the `authorize` request carries no cost field, so a client cannot send one. The test asserts the configured cost of 3 units is held.
 - `ac-20` — "after day 30 automated email recovery is unavailable": the deletion test proves the email and its hash are cleared and a challenge after the deadline returns `missing`. No test states the unavailability separately; it follows from the deleted hash.
-- `ac-21` — "visible in the creator dashboard": the alert read is tested in the route and the store. The dashboard Alerts page has no component test; `ac-27` proves the page renders with its data, and the route and store tests prove the data and its tenant scope.
+- `ac-21` — "visible in the creator dashboard": the alert read is tested in the route and the store. The dashboard Alerts page has no component test; `ac-29` proves the page renders with its data, and the route and store tests prove the data and its tenant scope.
 - `ac-22` — "claim display still works without email": the component test covers the collapsed disclosure and its text, and the no-email path is tested for checkout and for claim email. Claim display does not depend on the email field, so there is no separate test.
 - `ac-23` — "order alerts do not use it" and "deleted when the creator tenant is removed": no test. The notification email is read only by the settings route and no order-alert path touches it. The ciphertext is a column on the creator row, so deleting the tenant deletes it.
+- `ac-27` — "the dashboard renders its buttons from the API": the declared server test proves the option list. `apps/dashboard/src/signin.test.tsx` › `renders one button per provider the API reports` covers the rendering rule outside the declared check.
+- `ac-28` — "never the route code": no test can prove the absence of a future branch. The routes are generated in `apps/creator-api/src/server.ts` from the enabled registry entries, and the ac-27 test shows an incomplete entry registers no route.
 
 ### Other checks
 
 - **Latency, availability:** load test at 2× expected peak. Synthetic probe every minute in staging and production.
 - **Provider adapters:** provider sandbox end-to-end run per adapter before launch.
 - **REQ-P1, REQ-P2, REQ-P3:** manual check of the dashboard. Two sellable items with two providers; fee shown in dollars; suggestion ordering matches the fee table.
-- **Dashboard:** manual check that an order and its entitlement are visible. `ac-27` proves every page renders at both widths; it does not judge whether the data is right.
+- **Dashboard:** manual check that an order and its entitlement are visible. `ac-29` proves every page renders at both widths; it does not judge whether the data is right.
 
 ## 12 · Link contract
 
