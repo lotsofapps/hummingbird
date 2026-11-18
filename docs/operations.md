@@ -372,6 +372,76 @@ that over-allocates under concurrency must fail. The local stub in
 `scripts/dev-stub.mjs` passes the same check; the local smoke check below uses
 it for the whole buyer path.
 
+## Staging on a Mac (Neon, Paddle and a tunnel)
+
+`scripts/stg.sh` runs the same topology as production on one Mac: the Creator
+API, the Usage API and the Caddy edge, with the database on Neon and the edge
+reached through a Cloudflare quick tunnel. It holds no secret. Each secret
+comes from a file you write outside the repo.
+
+```bash
+nix run .#stg -- check      # offline; needs no secrets; exits non-zero on failure
+nix run .#stg -- up         # staging against Neon, with a tunnel
+nix run .#stg -- down       # stop what up started
+```
+
+`check` starts a temporary PostgreSQL 17, applies the migrations, builds, starts
+both APIs and the edge, runs `scripts/buyer-smoke.mjs` through the edge, then
+tears everything down. It also asserts that `/readyz` answers 200 through the
+edge, that `/metrics` answers 404, and that a `/v1` response carries
+`Cache-Control: no-store`. Inside a checkout, `nix develop -c bash scripts/stg.sh
+check` does the same.
+
+### Runbook
+
+1. Write the environment file. Keep it outside the repository and set its mode:
+
+   ```bash
+   install -m 600 /dev/null /tmp/fm-tunnel.env
+   # then edit it with these keys (values come from Neon, Paddle and your own generators):
+   #   DATABASE_URL, PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET,
+   #   COMMERCE_ENCRYPTION_KEY, PURCHASE_HANDLE_KEY, PURCHASE_HANDLE_KEY_VERSION,
+   #   SESSION_KEY, OPERATOR_TOKEN, CHECKOUT_SUCCESS_URL, CHECKOUT_CANCEL_URL
+   ```
+
+   `up` reads `FM_ENV_FILE` (default `/tmp/fm-tunnel.env`). It refuses a file
+   that is readable by group or others, and it names every missing variable.
+   It never prints a value.
+
+2. Build once, then start the stack. `up` needs `pnpm -r --if-present build`
+   to have run, and it refuses to start without it. `up` runs migrations, starts both APIs with
+   `NODE_ENV=production` and `TRUST_PROXY=127.0.0.1`, starts the edge on
+   `FM_EDGE_PORT` (default 8080), then opens the tunnel:
+
+   ```bash
+   nix run .#stg -- up
+   ```
+
+   It prints the tunnel URL and the Paddle destination URL,
+   `<tunnel>/v1/public/provider-callbacks/paddle/<connectionId>`. The connection
+   ID is found from `provider_connection` when one Paddle connection exists, or
+   you name it with `FM_PADDLE_CONNECTION_ID`.
+
+3. Point Paddle at the printed destination URL. The webhook secret in Paddle
+   must equal `PADDLE_WEBHOOK_SECRET`.
+
+4. Stop the stack when finished:
+
+   ```bash
+   nix run .#stg -- down
+   ```
+
+Process IDs are recorded under `FM_STG_STATE` (default
+`~/.local/state/flea-market/stg`). Logs for each process are in the same
+directory. A quick tunnel gets a new hostname on every `up`, so update the
+Paddle destination URL each time.
+
+Two limits to know. The Creator and Usage APIs listen on every interface, as
+the code does today, so on a shared network a bound port is reachable from
+other hosts. Use a firewall or run on a trusted network. `check` does not run
+in `NODE_ENV=production`, because it needs the local stub allowlist that
+production refuses. `up` runs in production mode and sets no allowlist.
+
 ## Local buyer and metering smoke check
 
 One command brings up every dependency and runs the whole path from checkout to

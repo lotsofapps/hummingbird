@@ -22,6 +22,8 @@
               nodejs_24
               pnpm_11
               postgresql_17
+              caddy
+              cloudflared
               git
             ];
             shellHook = ''
@@ -29,6 +31,35 @@
             '';
           };
       });
+
+      apps = forAllSystems (
+        system:
+        let
+          pkgs = pkgsFor.${system};
+        in
+        {
+          # `nix run .#stg -- check` runs the staging script without the shell.
+          # The script finds the checkout from the working directory.
+          stg = {
+            type = "app";
+            program = "${pkgs.writeShellApplication {
+              name = "stg";
+              runtimeInputs = with pkgs; [
+                nodejs_24
+                pnpm_11
+                postgresql_17
+                caddy
+                cloudflared
+                coreutils
+                gnugrep
+              ];
+              text = ''
+                exec bash ${./scripts/stg.sh} "$@"
+              '';
+            }}/bin/stg";
+          };
+        }
+      );
 
       packages = forAllSystems (
         system:
