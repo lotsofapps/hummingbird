@@ -1,0 +1,261 @@
+# Hummingbird dashboard — design system
+
+<!-- design:locked:draft -->
+
+Sits under `docs/spec.md` (locked) and `docs/architecture.md`. Product name is
+**Hummingbird**; the repository stays `flea-market`. This document covers the creator
+dashboard only. Operator surfaces are internal tools and are out of scope.
+
+The working prototype that this document describes is `docs/design/system-draft.html`.
+When the document and the prototype disagree, the document wins.
+
+## 1. Intent
+
+- **Product character, from the owner:** small · agile · responsive · active · productive.
+- **Primary user:** a creator selling paid access — a developer, not a designer, who checks
+  the console between other work.
+- **Job:** see the money loop at a glance — an item is for sale, an order was paid, a claim
+  was issued, an entitlement has budget left — and act on the one thing that broke.
+- **Voice:** the console is a **document that happens to be alive**, not an app that happens
+  to contain data. A receipt, a lot book, a drawing. The metaphor and the data are the same
+  object.
+
+## 2. The three grammars
+
+Three borrowed grammars, each with one job and a hard boundary:
+
+| Grammar | Borrowed from | Owns | Never |
+|---|---|---|---|
+| **Punk** | poster, zine | identity: sign-in, home cover, empty states, section headers | inside a table |
+| **Receipt** | thermal slip, lot book | rows, totals, claims, entitlement | a dense explanation |
+| **Blueprint** | technical drawing | explanation: callouts, lifecycle, revision stamp | the data itself |
+
+The rules that stop them fighting:
+
+1. **Punk appears at low density only.** One ghost wordmark, one loud button, one red mark.
+2. **The receipt owns rows.** Mono columns, right-aligned totals, dashed cuts, per-day
+   subtotal bands.
+3. **The blueprint stays outside the data.** It gets its own column, never overlapping.
+4. **The metaphor carries the meaning** — a slip is a promise, a ledger has subtotals.
+
+## 3. What was rejected, and why
+
+Roughly seventy directions were drawn across seven galleries
+(`docs/design/exploration/`). The rejects, with the reason, because the reasons recur:
+
+| Rejected | Reason |
+|---|---|
+| Glass, mesh gradients, aurora, iridescent | energy comes from a gradient, so it reads as a demo, not a ledger |
+| Bento grid, KPI cards | every analytics dashboard since 2022 |
+| Kanban with drag-to-action | a gesture away from refunding money by accident |
+| Entity graph, isometric shelves | attractive, useless for a list of 200 orders |
+| Arcade CRT, Memphis, synthwave | charming; nobody pays through them |
+| Neon mint accent | cool and synthetic on warm paper; beside terracotta it reads as a traffic light |
+| Two-tone green (pine + bright) | correct, but visually the single pine was chosen on review |
+
+## 4. Colour
+
+Light theme only, for now. Every value below is **measured against the paper**, not guessed.
+
+| Token | Value | on paper | on band | Use |
+|---|---|---|---|---|
+| `--paper` | `#F5F3EC` | — | — | page |
+| `--slip` | `#FCFAF3` | — | — | the slip, raised documents |
+| `--band` | `#EFEBDE` | — | — | day bands, table headers |
+| `--sel` | `#FBF7E9` | — | — | selected row, expanded row |
+| `--ink` | `#15130F` | 16.71 | 15.56 | all data |
+| `--ink2` | `#5F594C` | 6.26 | 5.83 | secondary text, buyer, meta |
+| `--ink3` | `#706A5C` | 4.84 | 4.51 | small-caps labels only |
+| `--red` | `#9E2A14` | 6.77 | 6.30 | broken — one row, once |
+| `--blue` | `#12587F` | 6.93 | 6.45 | annotation only |
+| `--green` | `#16714C` | 5.40 | 5.03 | verified — mark, bar, stamp |
+| `--rule` | `#D6D0BE` | 1.39 | 1.29 | structural rule, box outline |
+| `--rule2` | `#E9E4D4` | 1.15 | 1.07 | row separators |
+| `--ghost` | `rgb(21 19 15 / 5.5%)` | — | — | the wordmark watermark |
+
+Paper-coloured text on `--green` is 5.40:1, which is what the PAID stamp uses.
+
+### Colour laws
+
+```
+ink      the data
+blue     annotation — explains, never participates
+red      broken — exactly one row, once per screen
+green    verified — a mark, a bar, a stamp; never beside red
+ghost    watermark only, never information
+```
+
+- **Red and green never share a row.** Red owns the ledger; green owns the slip.
+- **Green is area, not a dot.** A 5 px bright mark reads as a light; a filled block reads as
+  ink. Marks are permitted only at 6 px in the header, where nothing red is adjacent.
+- **Blue never touches a number.** It appears in the annotation column, callout labels,
+  lifecycle numerals and the selected-row accent.
+- **No colour carries meaning alone.** Status is always a word; the mark or tint repeats it.
+- **One loud mark per screen.** On sign-in it is the primary button; on home it is the
+  "needs you" row; on the ledger it is the failed row; on the slip it is the stamp.
+
+## 5. Type
+
+| Role | Size / line | Weight | Notes |
+|---|---|---|---|
+| Display (home figure) | 46 / 44 | 500 | mono, tabular |
+| Figure (slip amount) | 26 / 30 | 500 | mono |
+| Section head | 41 / 38, 30 / 28 | 800 | lowercase, tracking −0.035em |
+| Body | 12.5 / 19 | 400 | system UI |
+| Row | 11.5 / 16 | 400 | ink or ink2 |
+| Data | 11 / 18 | 400 | mono, tabular figures |
+| Label (small caps) | 8.5–9.5 / 12 | 600 | tracking 0.2em, uppercase, ink3 |
+| Annotation | 9.5 / 14 | 400 | mono, blue |
+
+Rules:
+
+- **Every number is mono and tabular.** Money, ids, times, counts, percentages.
+- **Headings are lowercase** on identity surfaces; uppercase only in labels and stamps.
+- **No font soup.** One UI family, one mono. Weight and size do the contrasting.
+- The mono is `ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace` — never a webfont
+  for a single screen.
+
+## 6. Space, rules, shape
+
+- Grid: 12 columns, 24 px gutters, 30 px page margin at 1280.
+- Row height 34 px closed; expanded 96 px.
+- Radii: **0–2 px.** Rounded rectangles, pills and 12 px corners are out; the shape language
+  is paper and rules.
+- Three line weights only:
+
+```
+1.5 px ink   section boundary, table header underline
+1 px   rule  container outline, column rule (blue at 0.5 px for tracking)
+1 px dashed  the cut — slip edges and totals only
+```
+
+- Elevation: exactly one shadow, on the slip (`0 14px 30px rgb(60 50 30 / 12%)`). Nothing
+  else floats.
+
+## 7. Layout
+
+```
+1280 desktop, ledger
+┌──────────┬───────────────────────────────┬──────────────┐
+│ rail 206 │ main                          │ annotation   │
+│ nav      │ header + table                │ 188 px       │
+└──────────┴───────────────────────────────┴──────────────┘
+
+390 mobile
+one column; day bands, one column of truth;
+primary action pinned in the thumb zone (bottom 46 px bar)
+```
+
+The annotation column exists only where something needs explaining. It is omitted on
+identity surfaces, and it never scrolls independently of the data.
+
+## 8. Density ceilings
+
+These are the rules that keep the three grammars from collapsing into noise. They are
+limits, not preferences.
+
+| Surface | Limit | When exceeded |
+|---|---|---|
+| Ledger | 9 columns | drop the buyer column to the expanded row |
+| Ledger | subtotal band every 8–10 rows | a wall of rows with no sums |
+| Blueprint | 4 annotations per screen | it competes with the data |
+| Punk | 1 ghost wordmark, 1 loud mark | it stops being an identity |
+| Slip | 12 key/value rows | split into sections with a dashed cut |
+| Green | 3 marks per screen + 1 filled area | it becomes a status light |
+
+## 9. Components and required states
+
+Every component below must be built with all eight states: **rest, hover, focus-visible,
+active, disabled, loading, empty, error.** A component shipped with fewer is not done.
+
+| Component | Notes |
+|---|---|
+| Button (primary, secondary, quiet) | primary is ink on paper; secondary is a rule outline; quiet is text. 3 px hard shadow on identity surfaces only |
+| Status | word + optional mark; `paid` ink, `active` ink, `failed` red, `held` ink2, `refunded` ink2 |
+| Row | 34 px, id mono, buyer ink2, amount mono right-aligned |
+| Expanded row | in place, 220 ms, cream fill, no left accent rule |
+| Day band | `--band`, 8.5 px small caps, one per day |
+| Subtotal row | mono, ink2 label, right-aligned sum |
+| Slip | the order artefact: header, amount, claim, entitlement bar, barcode, stamp |
+| Entitlement bar | 4 px track, green fill, always paired with `34 / 100` |
+| Ghost wordmark | watermark only, never information, never a link |
+| Annotation column | blue mono, tick marks, revision stamp |
+| Empty state | punk surface: ghost wordmark, one sentence, one action |
+| Error state | red text in the one row that failed, plus the home "needs you" row |
+| Toast / undo | paper card with a rule, 6 s, bottom-left on desktop, above the thumb bar on mobile |
+
+## 10. Motion
+
+Five behaviours, a fixed budget, and no exception for delight.
+
+```
+arrival        180 ms + 900 ms decaying highlight   new row lands where the eye is
+state morph    320 ms background, 160 ms label      same object, new state, no layout shift
+inspect        220 ms panel / in-place expansion    the ledger never leaves your place
+presence       7 s breath, 2.4 s blip, <5% amplitude  alive, still healthy
+interruptible  100 ms acknowledgement, then ease    never block input
+```
+
+- Figures count up **once on first paint**, never on refetch.
+- Optimistic UI is allowed for resend and revoke; **never for refund** — money leaving waits
+  for the server.
+- `prefers-reduced-motion: reduce` replaces travel with a 120 ms crossfade and stops the
+  presence animation at rest.
+
+## 11. Accessibility gates
+
+WCAG 2.2 AA. These are gates, not goals:
+
+- Body and data text ≥ 4.5:1 — satisfied by ink (16.71), ink2 (6.26), ink3 (4.84), red
+  (6.77), blue (6.93), green (5.40) on paper.
+- Small-caps labels are 8.5 px, so they use ink3 at 4.84:1, not the decorative rule colour.
+- Interactive boundaries ≥ 3:1. The 1 px `--rule` (1.39) is decorative and never the only
+  boundary of a control; inputs use ink or `--ink2`.
+- Focus-visible: 2 px blue outline, 2 px offset, on every focusable element.
+- Status never colour-only: the word is always present.
+- Target size ≥ 24 px (mobile: 44 px for the pinned primary action).
+- The ghost wordmark is `aria-hidden` and never below 4.5:1 for anything informational.
+
+## 12. Do / don't
+
+```
+do     one figure at 46 px, everything else smaller
+do     subtotal bands so a long list is verifiable
+do     mono for every number, tabular always
+do     keep one loud mark per screen
+do     let the annotation column explain the machine
+
+don't  put a gradient behind money
+don't  put green beside red
+don't  round a corner past 2 px
+don't  add a left accent rule to a selected row
+don't  annotate inside the data
+don't  show a number in two typefaces
+```
+
+## 13. Open items
+
+- **Night sheet.** The obvious inversion is blueprint at night: navy paper, cyan rules, ink
+  becomes paper. Not designed. Constraint if it is built: the accent set must not change, or
+  it stops being one system.
+- **Four screens are undrawn:** items, claims, entitlements, connections. They are denser
+  than the ledger and will test the ceilings in §8.
+- **Signed-in user menu, settings, and key management** have no design yet.
+- **Charts.** There is no chart grammar. The rule when it arrives: a chart is annotation, so
+  it belongs in the blueprint column, drawn in blue, never as a decorative gradient.
+
+## 14. Evidence map
+
+| Artefact | What it proves |
+|---|---|
+| `docs/design/system-draft.html` | the five surfaces at 1280 and 390 |
+| `docs/design/accent-test.html` | seven accent candidates, measured |
+| `docs/design/accent-fix.html` | why green moved from marks to area, four variants |
+| `docs/design/exploration/concept-gallery-2.html` | layout and interaction models |
+| `docs/design/exploration/concept-gallery-3.html` | natural materials, depth, atmosphere |
+| `docs/design/exploration/concept-gallery-4.html` | spatial, media and metaphor models |
+| `docs/design/exploration/concept-gallery-5.html` | motion and mobile behaviour |
+| `docs/design/exploration/concept-gallery-6.html` | one screen, eight identities |
+| `docs/design/exploration/concept-gallery-7.html` | borrowed grammars — the three that won |
+
+Screenshots live in `~/.playwright-mcp/` and are not committed.

@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hummingbird — the paper system, draft 1</title>
+<style>
+  :root{
+    --paper:#F5F3EC; --slip:#FCFAF3; --ink:#15130F; --ink2:#5F594C; --ink3:#706A5C;
+    --rule:#D6D0BE; --rule2:#E9E4D4; --red:#9E2A14; --blue:#12587F; --green:#16714C;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#0F1215;color:#E7ECF2;font:400 14px/20px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:26px}
+  h1{font:600 17px/23px inherit;margin:0 0 4px}
+  .lead{color:#8FA0B4;font-size:13px;max-width:92ch;margin:0 0 8px}
+  h2.sec{font:650 11px/16px inherit;letter-spacing:.2em;text-transform:uppercase;color:#7E8B99;
+    margin:34px 0 10px;border-top:1px solid #232A31;padding-top:16px}
+  .cap{font:400 11.5px/16px inherit;color:#8FA0B4;margin-top:7px}
+  .cap b{color:#D8E3EF}
+  .frame{width:1280px;max-width:100%;margin:0 0 8px}
+
+  /* ── tokens of the paper system ───────────────────────────── */
+  .paper{background:var(--paper);color:var(--ink);position:relative;overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .ghost{position:absolute;font-weight:800;letter-spacing:-.05em;text-transform:lowercase;
+    color:rgb(21 19 15 /5.5%);white-space:nowrap;pointer-events:none;user-select:none}
+  .k{font-size:9.5px;line-height:12px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:var(--ink3)}
+  .h1{font-weight:800;letter-spacing:-.035em;text-transform:lowercase;line-height:.92}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .hair{height:1px;background:var(--rule)}
+  .inkrule{height:1.5px;background:var(--ink)}
+  .cut{border-top:1.5px dashed var(--rule);height:0}
+  .red{color:var(--red)}
+  .blue{color:var(--blue)}
+  .anno{font:600 8.5px/11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--blue)}
+  /* green: pine for text and marks, bright only where there is area to fill */
+  .livedot{display:inline-block;width:6px;height:6px;background:var(--green);margin-right:6px;vertical-align:1px}
+  .usage{position:relative;height:4px;background:#E3DECE;margin:5px 0 7px}
+  .usage i{position:absolute;left:0;top:0;bottom:0;background:var(--green)}
+  .tick{position:absolute;width:7px;height:7px;border-top:1px solid var(--blue);border-left:1px solid var(--blue)}
+
+  /* ── 1 sign-in ───────────────────────────────────────────── */
+  .s-signin{height:320px;padding:0}
+  .s-signin .ghost{font-size:190px;left:-14px;top:14px}
+  .s-signin .in{position:absolute;left:44px;bottom:40px;z-index:2}
+  .s-signin h2{margin:0 0 2px;font-size:41px}
+  .s-signin .sub{font-size:12.5px;color:var(--ink2);max-width:44ch;margin-bottom:20px}
+  .s-signin .btns{display:flex;gap:10px}
+  .s-signin .btn{display:flex;align-items:center;gap:9px;border:1.5px solid var(--ink);background:var(--slip);
+    padding:11px 16px;font-size:12.5px;font-weight:600;box-shadow:3px 3px 0 var(--ink);cursor:pointer}
+  .s-signin .btn.pri{background:var(--ink);color:var(--paper);box-shadow:3px 3px 0 var(--ink3)}
+  .s-signin .foot{position:absolute;right:44px;bottom:44px;text-align:right;z-index:2}
+  .s-signin .foot div{font:600 9px/15px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3)}
+
+  /* ── 2 home ──────────────────────────────────────────────── */
+  .s-home{height:352px;padding:22px 30px}
+  .s-home .ghost{font-size:130px;right:-10px;top:-22px}
+  .s-home .bar{display:flex;justify-content:space-between;align-items:flex-end;position:relative;z-index:2}
+  .s-home .wm{font:700 12px/16px inherit;letter-spacing:.3em;text-transform:uppercase}
+  .s-home .date{font:600 9.5px/12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3)}
+  .s-home .figs{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;gap:0;margin-top:14px;border-top:1.5px solid var(--ink);
+    border-bottom:1px solid var(--rule);position:relative;z-index:2}
+  .s-home .fig{padding:12px 16px 14px 0;border-right:1px solid var(--rule2)}
+  .s-home .fig:last-child{border:0}
+  .s-home .fig .v{font:400 34px/34px var(--mono);letter-spacing:-.02em}
+  .s-home .fig.main .v{font-size:46px;line-height:44px;font-weight:500}
+  .s-home .cols{display:grid;grid-template-columns:1.45fr 1fr;gap:26px;margin-top:16px;position:relative;z-index:2}
+  .s-home .need{border:1px solid var(--rule);background:var(--slip)}
+  .s-home .need .row{display:flex;justify-content:space-between;align-items:center;gap:12px;
+    padding:9px 12px;border-bottom:1px solid var(--rule2);font-size:12px}
+  .s-home .need .row:last-child{border:0}
+  .s-home .need .row.bad{background:#F7E9E4}
+  .s-home .need .do{font:600 9px/14px var(--mono);letter-spacing:.14em;text-transform:uppercase;border:1px solid var(--ink);
+    padding:2px 8px;background:var(--paper)}
+  .s-home .anno-side{border-left:1px solid var(--blue);padding-left:10px}
+  .s-home .anno-side p{margin:0 0 9px;font:400 10px/15px var(--mono);letter-spacing:.04em;color:var(--blue)}
+
+  /* ── 3 orders ledger ─────────────────────────────────────── */
+  .s-orders{height:640px;display:grid;grid-template-columns:206px 1fr 188px}
+  .s-orders .rail{border-right:1px solid var(--rule);padding:20px 0 0 24px}
+  .s-orders .rail .wm{font:700 11px/14px inherit;letter-spacing:.28em;text-transform:uppercase;margin-bottom:20px}
+  .s-orders .rail a{display:block;font-size:12px;padding:6px 0;color:var(--ink2);text-decoration:none}
+  .s-orders .rail a.on{color:var(--ink);font-weight:700;border-left:2px solid var(--red);padding-left:9px;margin-left:-11px}
+  .s-orders .rail .grp{margin-top:20px}
+  .s-orders .main{padding:20px 22px;position:relative;overflow:hidden}
+  .s-orders .main .ghost{font-size:96px;right:-8px;top:-16px}
+  .s-orders .hd{display:flex;justify-content:space-between;align-items:baseline;position:relative;z-index:2}
+  .s-orders .hd h2{margin:0;font-size:30px}
+  .s-orders .hd .tot{font:400 26px/26px var(--mono)}
+  .s-orders table{width:100%;border-collapse:collapse;margin-top:8px;position:relative;z-index:2;table-layout:fixed}
+  .s-orders th{font:600 8.5px/11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);
+    text-align:left;padding:0 8px 5px;border-bottom:1.5px solid var(--ink)}
+  .s-orders th.r,.s-orders td.r{text-align:right}
+  .s-orders td{font-size:11.5px;padding:6px 8px;border-bottom:1px solid var(--rule2);border-left:1px solid #EDEAE0}
+  .s-orders td:first-child{border-left:0}
+  .s-orders td.id,.s-orders td.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .s-orders td.by{color:var(--ink2)}
+  .s-orders tr.day td{background:#EFEBDE;font:700 8.5px/11px var(--mono);letter-spacing:.18em;text-transform:uppercase;
+    color:var(--ink2);padding:4px 8px;border-left:0;border-bottom:1px solid var(--rule)}
+  .s-orders tr.sub td{background:#F7F4EA;font-family:var(--mono);font-size:11px;border-bottom:1px solid var(--rule)}
+  .s-orders tr.sub td:first-child{font:600 8.5px/11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3)}
+  .s-orders tr.sel td{background:#FBF7E9}
+  .s-orders tr.bad td{color:var(--red)}
+  .s-orders tr.bad td.st{font-weight:700}
+  .s-orders .st{font:600 9px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+  .s-orders .exp{background:#FBF7E9;padding:10px 12px 12px}
+  .s-orders .exp .lbl{font:600 8px/11px var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--blue);margin-bottom:5px}
+  .s-orders .exp .g{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;font-size:11px}
+  .s-orders .exp .g span{display:block;font:400 8.5px/11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);margin-bottom:2px}
+  .s-orders .anno-col{border-left:1px solid var(--rule);padding:20px 14px}
+  .s-orders .anno-col .tick{position:static;display:block;margin-bottom:6px}
+  .s-orders .anno-col p{font:400 9.5px/14px var(--mono);letter-spacing:.03em;color:var(--blue);margin:0 0 10px}
+  .s-orders .anno-col .sec2{font:600 8.5px/12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);margin:16px 0 6px}
+
+  /* ── 4 order detail ──────────────────────────────────────── */
+  .s-detail{height:520px;padding:24px 30px;display:grid;grid-template-columns:404px 1fr;gap:34px}
+  .s-detail .slip{background:var(--slip);border:1px solid #E3DCC8;box-shadow:0 14px 30px rgb(60 50 30 /12%);
+    padding:16px 20px;position:relative;align-self:start}
+  .s-detail .slip .tear{position:absolute;left:0;right:0;height:7px;
+    background:repeating-linear-gradient(-45deg,var(--slip) 0 5px,transparent 5px 10px)}
+  .s-detail .slip .tear.t{top:0}.s-detail .slip .tear.b{bottom:0;transform:scaleY(-1)}
+  .s-detail .ctr{text-align:center}
+  .s-detail .slip .h{font:700 11px/15px var(--mono);letter-spacing:.34em;text-transform:uppercase}
+  .s-detail .slip .big{font:500 26px/30px var(--mono)}
+  .s-detail .slip .r{display:flex;justify-content:space-between;font:400 11px/18px var(--mono)}
+  .s-detail .slip .r b{font-weight:700}
+  .s-detail .slip .dash{border-top:1px dashed #B9B2A0;margin:8px 0}
+  .s-detail .slip .bc{height:30px;margin-top:10px;background:repeating-linear-gradient(90deg,#15130F 0 2px,transparent 2px 4px,#15130F 4px 5px,transparent 5px 9px)}
+  .s-detail .slip .fine{font:400 8px/12px var(--mono);letter-spacing:.2em;text-align:center;color:var(--ink3);margin-top:5px}
+  .s-detail .stamp{display:inline-block;margin:6px auto 0;border:0;background:var(--green);color:var(--paper);
+    padding:3px 11px;font:800 10px/14px var(--mono);letter-spacing:.2em;transform:rotate(-2deg)}
+  .s-detail .notes{padding-top:6px}
+  .s-detail .notes h3{margin:0 0 2px;font-size:19px;font-weight:800;letter-spacing:-.02em;text-transform:lowercase}
+  .s-detail .notes .sub{font-size:11.5px;color:var(--ink2);margin-bottom:16px}
+  .s-detail .step{display:grid;grid-template-columns:20px 1fr;gap:10px;padding:9px 0;border-top:1px solid var(--rule2)}
+  .s-detail .step .n{font:600 9.5px/14px var(--mono);color:var(--blue)}
+  .s-detail .step .t{font-size:12px}
+  .s-detail .step .m{font:400 9.5px/14px var(--mono);color:var(--ink3);letter-spacing:.04em}
+
+  /* ── shared ledger (same rules as orders) ─────────────────── */
+  .led{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:6px}
+  .led th{font:600 8.5px/11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);
+    text-align:left;padding:0 8px 5px;border-bottom:1.5px solid var(--ink)}
+  .led th.r,.led td.r{text-align:right}
+  .led td{font-size:11.5px;padding:6px 8px;border-bottom:1px solid var(--rule2);border-left:1px solid #EDEAE0}
+  .led td:first-child{border-left:0}
+  .led td.id,.led td.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .led td.by{color:var(--ink2)}
+  .led tr.grp td{background:#EFEBDE;font:700 8.5px/11px var(--mono);letter-spacing:.18em;text-transform:uppercase;
+    color:var(--ink2);padding:4px 8px;border-left:0;border-bottom:1px solid var(--rule)}
+  .led tr.sub td{background:#F7F4EA;font-family:var(--mono);font-size:11px;border-bottom:1px solid var(--rule)}
+  .led tr.sub td:first-child{font:600 8.5px/11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3)}
+  .led tr.sel td{background:#FBF7E9}
+  .led tr.bad td{color:var(--red)}
+  .led .st{font:600 9px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+  .led .exp{background:#FBF7E9;padding:10px 12px}
+  .led .exp .g{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;font-size:11px}
+  .led .exp .g span{display:block;font:400 8.5px/11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);margin-bottom:2px}
+  .bigcode{font:600 20px/24px var(--mono);letter-spacing:.16em}
+  .act{display:inline-block;border:1.5px solid var(--ink);padding:4px 11px;font-size:11px;font-weight:700;background:var(--paper)}
+  .act.ghost{border-color:var(--rule);color:var(--ink2)}
+
+  /* ── f · dense screens ──────────────────────────────────── */
+  .scr{height:auto;padding:20px 24px;position:relative;overflow:hidden}
+  .scr .ghost{font-size:104px;right:-6px;top:-18px}
+  .scr .hd{display:flex;justify-content:space-between;align-items:baseline;position:relative;z-index:2}
+  .scr .hd h2{margin:0;font-size:26px}
+  .scr .hd .meta{font:600 9px/12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3)}
+  .scr .foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px;
+    border-top:1px solid var(--rule);padding-top:8px;position:relative;z-index:2}
+  .scr .foot p{margin:0;font:400 9.5px/14px var(--mono);letter-spacing:.03em;color:var(--blue);max-width:74ch}
+  .ent{border-top:1.5px solid var(--ink);margin-top:8px}
+  .ent .row{display:grid;grid-template-columns:1fr 128px 92px 92px 120px;gap:14px;align-items:center;
+    padding:10px 0;border-bottom:1px solid var(--rule2)}
+  .ent .row .n{font-size:12px}
+  .ent .row .n small{display:block;font:400 9px/12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink3)}
+  .ent .bar{position:relative;height:6px;background:#E3DECE}
+  .ent .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--mint)}
+  .ent .bar.out i{background:var(--red)}
+  .ent .val{font:400 11px/14px var(--mono);text-align:right}
+  .ent .hdr{display:grid;grid-template-columns:1fr 128px 92px 92px 120px;gap:14px;
+    font:600 8.5px/11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);padding-bottom:5px}
+  .conn h3{margin:14px 0 0;font-size:15px;font-weight:800;letter-spacing:-.02em;text-transform:lowercase}
+  .conn .led td{padding:5px 8px}
+  .mask{font-family:var(--mono);letter-spacing:.1em;color:var(--ink2)}
+
+  /* ── 5 mobile ────────────────────────────────────────────── */
+  .mob{display:flex;gap:22px}
+  .phone{width:390px;height:600px;border-radius:22px;overflow:hidden;position:relative;border:1px solid #2B333C}
+  .phone .paper{height:100%}
+  .ph-orders{padding:18px 0 0}
+  .ph-orders .top{padding:0 18px}
+  .ph-orders .hd h2{font-size:26px;margin:0}
+  .ph-orders .tot{font:400 22px/24px var(--mono)}
+  .ph-orders .row{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;
+    border-bottom:1px solid var(--rule2);font-size:12px}
+  .ph-orders .day{background:#EFEBDE;font:700 8.5px/11px var(--mono);letter-spacing:.18em;text-transform:uppercase;
+    color:var(--ink2);padding:4px 18px}
+  .ph-orders .sub{display:flex;justify-content:space-between;padding:6px 18px;background:#F7F4EA;
+    font:400 10.5px/14px var(--mono);border-bottom:1px solid var(--rule)}
+  .ph-slip{padding:20px 16px}
+  .ph-slip .slip{background:var(--slip);border:1px solid #E3DCC8;box-shadow:0 10px 22px rgb(60 50 30 /10%);padding:14px 16px}
+  .ph-slip .r{display:flex;justify-content:space-between;font:400 11px/19px var(--mono)}
+  .ph-slip .dash{border-top:1px dashed #B9B2A0;margin:7px 0}
+  .ph-slip .bc{height:26px;margin-top:8px;background:repeating-linear-gradient(90deg,#15130F 0 2px,transparent 2px 4px,#15130F 4px 5px,transparent 5px 9px)}
+  .ph-slip .actions{position:absolute;left:16px;right:16px;bottom:16px;display:flex;gap:8px}
+  .ph-slip .btn{flex:1;text-align:center;border:1.5px solid var(--ink);padding:10px 0;font-size:12px;font-weight:700;background:var(--paper)}
+  .ph-slip .btn.pri{background:var(--ink);color:var(--paper)}
+</style></head>
+<body>
+<h1>Hummingbird — the paper system · draft 1</h1>
+<p class="lead">Built from the three you picked: 10 (punk — one loud mark, layered type), 3 (receipt — mono truth, dashes, barcode), 4 (blueprint — visible grid, numbered annotation, revision provenance). The point of the combination is that the receipt survives density and the blueprint explains it.</p>
+
+<h2 class="sec">a · Identity — low density. Punk, one red accent, ghost wordmark.</h2>
+<div class="frame paper s-signin">
+  <div class="ghost">hummingbird</div>
+  <div class="in">
+    <div class="k" style="margin-bottom:6px">Sell once, honour it forever</div>
+    <h2 class="h1">sign in</h2>
+    <div class="sub">Your items, orders and claim codes. Nothing here is a dashboard you have to learn.</div>
+    <div class="btns">
+      <div class="btn pri">Continue with Google</div>
+      <div class="btn">Continue with GitHub</div>
+    </div>
+  </div>
+  <div class="foot">
+    <div><span class="livedot"></span>staging · websitedraws…trycloudflare.com</div>
+    <div>build 1af714a · 19 aug</div>
+  </div>
+</div>
+<div class="cap"><b>Punk here, not in the tables.</b> The ghost wordmark gives the page a place; the accent rule is that <em>one</em> mark per screen is loud. On sign-in it is the primary button.</div>
+
+<h2 class="sec">b · Home — the ledger cover. Four figures, two decisions, nothing else.</h2>
+<div class="frame paper s-home">
+  <div class="ghost">today</div>
+  <div class="bar">
+    <div class="wm">Hummingbird</div>
+    <div class="date"><span class="livedot"></span>live · Tue 19 aug · 14:24</div>
+  </div>
+  <div class="figs">
+    <div class="fig main"><div class="k">Paid today</div><div class="v">$35.00</div>
+      <div class="k" style="letter-spacing:.12em;color:var(--green)">7 orders · +$10 vs yesterday</div></div>
+    <div class="fig"><div class="k">Awaiting</div><div class="v">2</div><div class="k" style="letter-spacing:.12em">$10.00 · oldest 30 min</div></div>
+    <div class="fig"><div class="k">Claims</div><div class="v">3</div><div class="k" style="letter-spacing:.12em">1 unused 6 days</div></div>
+    <div class="fig"><div class="k">Webhooks</div><div class="v">41</div><div class="k" style="letter-spacing:.12em;color:var(--red)">1 failed</div></div>
+  </div>
+  <div class="cols">
+    <div>
+      <div class="k" style="margin-bottom:6px">Needs you · 2</div>
+      <div class="need">
+        <div class="row bad"><span><b>Webhook failed</b> · 7fa28c · 3 h ago</span><span class="do">Retry</span></div>
+        <div class="row"><span><b>Sign-in refused</b> · identity not provisioned</span><span class="do">Provision</span></div>
+        <div class="row" style="color:var(--ink2)"><span>Claim HB-9F2C-4471 unused for 6 days</span><span class="do">Revoke</span></div>
+      </div>
+    </div>
+    <div class="anno-side">
+      <div class="anno" style="margin-bottom:6px">Figure 1 · gross paid, 24 h</div>
+      <p>The figure on the left is the only number in 46 px. Everything else is evidence for it, set in the same mono as a receipt so the columns line up by nature.</p>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>Two decisions, not a dashboard.</b> "Needs you" is the punk rule applied to content: one loud row, and the only red on the page.</div>
+
+<h2 class="sec">c · Orders — the density test. 19 rows, three days, subtotals, one expanded, one failed.</h2>
+<div class="frame paper s-orders">
+  <div class="rail">
+    <div class="wm">Hummingbird</div>
+    <a class="on" href="#">Orders</a>
+    <a href="#">Items</a>
+    <a href="#">Claims</a>
+    <a href="#">Entitlements</a>
+    <a href="#">Webhooks</a>
+    <div class="grp"><div class="k" style="margin-bottom:4px">Settings</div>
+      <a href="#">Connections</a><a href="#">Keys</a><a href="#">Sign-in</a></div>
+  </div>
+  <div class="main">
+    <div class="ghost">orders</div>
+    <div class="hd"><h2 class="h1">orders</h2><div class="tot">$35.00 <span class="k" style="letter-spacing:.14em">today</span></div></div>
+    <table>
+      <colgroup><col style="width:86px"><col style="width:158px"><col><col style="width:60px"><col style="width:112px"><col style="width:74px"></colgroup>
+      <thead><tr><th>Order</th><th>Item</th><th>Buyer</th><th>Time</th><th>Status</th><th class="r">Amount</th></tr></thead>
+      <tbody>
+        <tr class="day"><td colspan="6">Tuesday 19 august</td></tr>
+        <tr class="sel"><td class="id">7fa2c1</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">14:22</td><td class="st blue">paid</td><td class="r num">5.00</td></tr>
+        <tr><td colspan="6" style="padding:0;border:0">
+          <div class="exp">
+            <div class="lbl">Order 7fa2c1 · expanded inline, 34 px row → 96 px</div>
+            <div class="g">
+              <div><span>Claim</span>HB-9F2C-4471</div>
+              <div><span>Entitlement</span>34 / 100</div>
+              <div><span>Webhook</span><span style="color:var(--green)">delivered 41 ms</span></div>
+              <div><span>Paddle txn</span>txn_01j9…4f</div>
+            </div>
+          </div></td></tr>
+        <tr><td class="id">7fa2b0</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">14:18</td><td class="st">active</td><td class="r num">5.00</td></tr>
+        <tr class="bad"><td class="id">7fa28c</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">11:05</td><td class="st">failed · retry</td><td class="r num">5.00</td></tr>
+        <tr><td class="id">7fa29f</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">10:41</td><td class="st">held</td><td class="r num">5.00</td></tr>
+        <tr><td class="id">7fa2be</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">09:12</td><td class="st">paid</td><td class="r num">5.00</td></tr>
+        <tr><td class="id">7fa291</td><td>stg-starter</td><td class="by">m.okafor@example.test</td><td class="num">08:44</td><td class="st">paid</td><td class="r num">3.00</td></tr>
+        <tr><td class="id">7fa288</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">07:03</td><td class="st">paid</td><td class="r num">5.00</td></tr>
+        <tr class="sub"><td>Subtotal</td><td colspan="3">5 paid · 1 active · 1 held · 1 failed</td><td class="r">33.00</td></tr>
+
+        <tr class="day"><td colspan="6">Monday 18 august</td></tr>
+        <tr><td class="id">7fa271</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">21:40</td><td class="st">paid</td><td class="r num">5.00</td></tr>
+        <tr><td class="id">7fa26c</td><td>stg-team</td><td class="by">j.lin@example.test</td><td class="num">19:02</td><td class="st">paid</td><td class="r num">9.00</td></tr>
+        <tr><td class="id">7fa25a</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">16:31</td><td class="st">refunded</td><td class="r num">-5.00</td></tr>
+        <tr><td class="id">7fa24e</td><td>stg-trial</td><td class="by">a.reyes@example.test</td><td class="num">12:18</td><td class="st">paid</td><td class="r num">0.00</td></tr>
+        <tr><td class="id">7fa243</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">09:55</td><td class="st">paid</td><td class="r num">5.00</td></tr>
+        <tr class="sub"><td>Subtotal</td><td colspan="3">4 paid · 1 refunded</td><td class="r">14.00</td></tr>
+
+        <tr class="day"><td colspan="6">Sunday 17 august</td></tr>
+        <tr><td class="id">7fa230</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">20:12</td><td class="st">paid</td><td class="r num">5.00</td></tr>
+        <tr><td class="id">7fa22d</td><td>stg-paid-500</td><td class="by">buyer@example.test</td><td class="num">15:47</td><td class="st">paid</td><td class="r num">5.00</td></tr>
+        <tr><td class="id">7fa221</td><td>stg-starter</td><td class="by">m.okafor@example.test</td><td class="num">11:03</td><td class="st">expired</td><td class="r num">3.00</td></tr>
+        <tr class="sub"><td>Subtotal</td><td colspan="3">2 paid · 1 expired</td><td class="r">10.00</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="anno-col">
+    <div class="tick"></div>
+    <div class="anno" style="margin-bottom:8px">Sheet 1 of 3 · rev 04</div>
+    <p>Daily subtotals are the receipt's own trick: no wall of 19 rows, three verifiable sums.</p>
+    <p>Column rules are 0.5 px blueprint blue so the eye tracks across at 1280 without striping the page.</p>
+    <div class="sec2">Density ceilings</div>
+    <p>Receipt ≤ 9 columns. Blueprint ≤ 4 annotations per screen. Punk = 1 mark.</p>
+    <div class="sec2">Selected row</div>
+    <p>Expands in place, 220 ms. The ledger never leaves your place.</p>
+  </div>
+</div>
+<div class="cap"><b>Why 3 and 4 went boring when complex, answered:</b> a receipt has no grouping and a drawing has no rows. Both are fixed here — the receipt borrows <em>subtotal bands</em>, the blueprint borrows <em>one annotation column</em> that never competes with the data.</div>
+
+<h2 class="sec">d · One order — the slip itself, annotated like a drawing.</h2>
+<div class="frame paper s-detail">
+  <div class="slip">
+    <div class="tear t"></div>
+    <div class="ctr h" style="margin-top:8px">Hummingbird</div>
+    <div class="ctr k" style="letter-spacing:.2em;margin-bottom:6px">Order 7fa2c1 · 19 aug 14:22</div>
+    <div class="dash"></div>
+    <div class="ctr big">$5.00</div>
+    <div class="ctr k" style="letter-spacing:.16em;color:var(--green);margin-bottom:2px">paid · paddle txn_01j9…4f</div>
+    <div class="dash"></div>
+    <div class="r"><span>stg-paid-500</span><span>5.00</span></div>
+    <div class="r"><span>100 requests · 30 days</span><span>—</span></div>
+    <div class="dash"></div>
+    <div class="r"><span>CLAIM</span><b>HB-9F2C-4471</b></div>
+    <div class="r"><span>ENTITLEMENT</span><b>34 / 100</b></div>
+    <div class="usage"><i style="width:34%"></i></div>
+    <div class="r"><span>ISSUED</span><span>14:22:07</span></div>
+    <div class="dash"></div>
+    <div class="r"><span>BUYER</span><span>buyer@example.test</span></div>
+    <div class="r"><span>WEBHOOK</span><span>delivered · 41 ms</span></div>
+    <div style="text-align:center"><span class="stamp">PAID</span></div>
+    <div class="bc"></div>
+    <div class="fine">7FA2C1 · 9F2C4471 · KEEP THIS SLIP</div>
+    <div class="tear b"></div>
+  </div>
+  <div class="notes">
+    <div class="anno" style="margin-bottom:4px">Figure 2 · lifecycle of one payment</div>
+    <h3>what happened, in order</h3>
+    <div class="sub">Every line on the slip corresponds to a row here. The slip is the artefact; this is the drawing of it.</div>
+    <div class="step"><div class="n">01</div><div><div class="t">Checkout opened, price built inline</div>
+      <div class="m">paddle /transactions · no catalogue product</div></div></div>
+    <div class="step"><div class="n">02</div><div><div class="t">Signature verified against the connection secret</div>
+      <div class="m">tolerance 5 s · verified in 41 ms</div></div></div>
+    <div class="step"><div class="n">03</div><div><div class="t">Order written once, claim signed</div>
+      <div class="m">idempotent on txn_01j9…4f</div></div></div>
+    <div class="step"><div class="n">04</div><div><div class="t">Entitlement minted, 100 requests / 30 days</div>
+      <div class="m">34 spent · 66 remaining</div></div></div>
+    <div class="step"><div class="n">05</div><div><div class="t">Creator endpoint notified</div>
+      <div class="m">POST /creator/v1/reservations · 200</div></div></div>
+    <div style="margin-top:16px;display:flex;gap:8px">
+      <div style="border:1.5px solid var(--ink);padding:8px 14px;font-size:12px;font-weight:700;box-shadow:3px 3px 0 var(--ink3)">Resend claim</div>
+      <div style="border:1.5px solid var(--rule);padding:8px 14px;font-size:12px;color:var(--ink2)">Refund</div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>The metaphor and the data are the same object.</b> A buyer who has ever read a receipt can read this slip; the annotation explains the machine underneath without a tooltip.</div>
+
+<h2 class="sec">e · Mobile — the slip is already the right width.</h2>
+<div class="mob">
+  <div>
+    <div class="k" style="color:#C9D4E2;margin-bottom:7px">Orders</div>
+    <div class="phone"><div class="paper ph-orders">
+      <div class="top"><div class="hd" style="display:flex;justify-content:space-between;align-items:baseline">
+        <h2 class="h1">orders</h2><div class="tot">$35.00</div></div>
+        <div class="k" style="margin-top:2px">Tue 19 aug · 7 today</div></div>
+      <div class="day">Tuesday 19 august</div>
+      <div class="row"><span class="mono">7fa2c1</span><span class="st blue">paid</span></div>
+      <div class="row"><span class="mono">7fa2b0</span><span class="st">active</span></div>
+      <div class="row" style="color:var(--red)"><span class="mono">7fa28c</span><span class="st">failed · retry</span></div>
+      <div class="row"><span class="mono">7fa29f</span><span class="st">held</span></div>
+      <div class="row"><span class="mono">7fa2be</span><span class="st">paid</span></div>
+      <div class="sub"><span>subtotal</span><span>33.00</span></div>
+      <div class="day">Monday 18 august</div>
+      <div class="row"><span class="mono">7fa271</span><span class="st">paid</span></div>
+      <div class="row"><span class="mono">7fa26c</span><span class="st">paid</span></div>
+      <div class="sub"><span>subtotal</span><span>14.00</span></div>
+    </div></div>
+    <div class="cap" style="width:390px">Same subtotal bands, one column of truth.</div>
+  </div>
+  <div>
+    <div class="k" style="color:#C9D4E2;margin-bottom:7px">One order</div>
+    <div class="phone"><div class="paper ph-slip">
+      <div class="slip">
+        <div class="ctr" style="font:700 11px/15px var(--mono);letter-spacing:.3em;text-transform:uppercase">Hummingbird</div>
+        <div class="ctr k" style="margin-bottom:6px">order 7fa2c1</div>
+        <div class="dash"></div>
+        <div class="ctr" style="font:500 24px/28px var(--mono)">$5.00</div>
+        <div class="ctr k" style="color:var(--green);margin-bottom:2px">paid</div>
+        <div class="dash"></div>
+        <div class="r"><span>stg-paid-500</span><span>5.00</span></div>
+        <div class="r"><span>100 req · 30 days</span><span>—</span></div>
+        <div class="dash"></div>
+        <div class="r"><span>CLAIM</span><b>HB-9F2C-4471</b></div>
+        <div class="r"><span>ENTITLEMENT</span><b>34 / 100</b></div>
+        <div class="usage"><i style="width:34%"></i></div>
+        <div class="r"><span>WEBHOOK</span><span>41 ms</span></div>
+        <div class="bc"></div>
+      </div>
+      <div class="actions"><div class="btn">Resend</div><div class="btn pri">Show code</div></div>
+    </div></div>
+    <div class="cap" style="width:390px">The numeric core is the claim code; the primary action is thumb-reachable.</div>
+  </div>
+</div>
+</body></html>

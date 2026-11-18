@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hummingbird — design concept</title>
+<style>
+  :root {
+    --bg:#F7F8FA; --surface:#FFFFFF; --text:#14181D; --muted:#5A6472;
+    --line:#E3E7EC; --line-strong:#7C8898; --accent:#0E7490; --accent-hover:#155E75;
+    --on-accent:#FFFFFF; --success:#15803D; --warn:#B45309; --danger:#B91C1C;
+    --radius:10px; --shadow:0 1px 2px rgb(16 24 40 / 6%);
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; background:var(--bg); color:var(--text);
+    font:400 15px/24px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased;
+  }
+  h1,h2,h3 { margin:0; font-weight:600; }
+  .wrap { max-width:1180px; margin:0 auto; padding:32px 24px 64px; }
+  .muted { color:var(--muted); }
+  .caption { font:500 12px/16px inherit; letter-spacing:.02em; text-transform:uppercase; color:var(--muted); }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; }
+
+  /* ---------- sign in ---------- */
+  .signin { min-height:100vh; display:grid; place-items:center; padding:24px; }
+  .signin-card { width:100%; max-width:420px; background:var(--surface); border:1px solid var(--line);
+    border-radius:var(--radius); padding:32px; }
+  .wordmark { display:flex; align-items:center; gap:10px; font:600 17px/24px inherit; }
+  .mark { width:22px; height:22px; border-radius:7px; background:var(--accent); position:relative; }
+  .mark::after { content:""; position:absolute; inset:6px 6px 6px 12px; background:var(--on-accent);
+    border-radius:9px 3px 9px 9px; }
+  .signin p { margin:12px 0 24px; color:var(--muted); }
+
+  /* ---------- app shell ---------- */
+  .topbar { background:var(--surface); border-bottom:1px solid var(--line); }
+  .topbar-inner { max-width:1180px; margin:0 auto; padding:0 24px; height:56px;
+    display:flex; align-items:center; gap:32px; }
+  .tabs { display:flex; gap:24px; margin-left:auto; }
+  .tab { padding:18px 0; color:var(--muted); text-decoration:none; font-size:14px;
+    border-bottom:2px solid transparent; }
+  .tab[aria-current="page"] { color:var(--text); border-bottom-color:var(--accent); }
+  .avatar { width:28px; height:28px; border-radius:999px; background:#E8EDF3; color:var(--muted);
+    font:500 12px/28px inherit; text-align:center; }
+
+  .page-head { display:flex; align-items:flex-start; gap:24px; margin:32px 0 24px; }
+  .page-head h1 { font-size:20px; line-height:28px; }
+  .page-head p { margin:4px 0 0; color:var(--muted); font-size:14px; }
+  .page-head .actions { margin-left:auto; display:flex; gap:8px; }
+
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:24px; }
+  .stat { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:20px 24px; }
+  .stat .value { font-size:24px; line-height:32px; font-weight:600; margin-top:6px; }
+  .stat .hint { color:var(--muted); font-size:13px; margin-top:2px; }
+
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+  .card-head { display:flex; align-items:center; gap:16px; padding:20px 24px; border-bottom:1px solid var(--line); }
+  .card-head h2 { font-size:15px; line-height:22px; }
+  .card-head .actions { margin-left:auto; display:flex; gap:8px; }
+
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font:500 13px/20px inherit; color:var(--muted); padding:12px 16px;
+    border-bottom:1px solid var(--line); white-space:nowrap; }
+  td { padding:11px 16px; border-bottom:1px solid var(--line); }
+  tr:last-child td { border-bottom:0; }
+  tbody tr:hover { background:color-mix(in srgb, var(--accent) 3%, var(--surface)); }
+  .num { text-align:right; }
+  .strong { font-weight:600; }
+
+  .badge { display:inline-flex; align-items:center; height:22px; padding:0 10px; border-radius:999px;
+    font:500 12px/22px inherit; letter-spacing:.01em; }
+  .badge-paid, .badge-active { color:var(--success); background:color-mix(in srgb, var(--success) 10%, #fff); }
+  .badge-pending { color:var(--warn); background:color-mix(in srgb, var(--warn) 10%, #fff); }
+  .badge-failed, .badge-refunded { color:var(--danger); background:color-mix(in srgb, var(--danger) 10%, #fff); }
+
+  .btn { display:inline-flex; align-items:center; justify-content:center; height:40px; padding:0 16px;
+    border-radius:var(--radius); border:1px solid transparent; font:500 14px/1 inherit; cursor:pointer;
+    text-decoration:none; transition:background 140ms ease-out, border-color 140ms ease-out; }
+  .btn-primary { background:var(--accent); color:var(--on-accent); }
+  .btn-primary:hover { background:var(--accent-hover); }
+  .btn-secondary { background:var(--surface); border-color:var(--line-strong); color:var(--text); }
+  .btn-secondary:hover { background:#F7F8FA; }
+  .btn-ghost { background:transparent; color:var(--accent); padding:0 8px; }
+  .btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+  .empty { padding:56px 24px; text-align:center; }
+  .empty p { margin:0 0 20px; color:var(--muted); }
+
+  .plan-row { display:flex; align-items:center; gap:24px; padding:20px 24px; border-bottom:1px solid var(--line); }
+  .plan-row:last-child { border-bottom:0; }
+  .plan-row .price { font-size:17px; font-weight:600; }
+  .plan-row .meta { color:var(--muted); font-size:13px; }
+  .plan-row .grow { flex:1; }
+
+  @media (max-width:720px) {
+    .wrap { padding:24px 16px 48px; }
+    .stats { grid-template-columns:1fr 1fr; }
+    .topbar-inner { gap:16px; padding:0 16px; overflow-x:auto; scrollbar-width:none; }
+    .topbar-inner::-webkit-scrollbar { display:none; }
+    .tabs { margin-left:0; }
+    .page-head { flex-wrap:wrap; }
+    .page-head .actions { margin-left:0; width:100%; }
+    table, thead, tbody, tr, td, th { display:block; }
+    thead { display:none; }
+    tbody tr { padding:12px 16px; border-bottom:1px solid var(--line); }
+    td { padding:2px 0; border:0; }
+    td::before { content:attr(data-label) ": "; color:var(--muted); font-size:13px; }
+    td:not([data-label])::before { content:""; }
+    .num { text-align:left; }
+    .plan-row { flex-wrap:wrap; gap:8px 16px; }
+    .plan-row .grow { flex:1 1 100%; }
+    .plan-row .price { margin-right:auto; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 1. sign in -->
+<section class="signin">
+  <div class="signin-card">
+    <div class="wordmark"><span class="mark" aria-hidden="true"></span> Hummingbird</div>
+    <p>Sign in to manage plans, sellable items and orders. Creator access is provisioned by the operator.</p>
+    <a class="btn btn-primary" href="#">Sign in with Google</a>
+  </div>
+</section>
+
+<!-- 2. console: orders -->
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="wordmark"><span class="mark" aria-hidden="true"></span> Hummingbird</div>
+    <nav class="tabs">
+      <a class="tab" href="#">Plans</a>
+      <a class="tab" href="#">Items</a>
+      <a class="tab" href="#" aria-current="page">Orders</a>
+      <a class="tab" href="#">Entitlements</a>
+      <a class="tab" href="#">Alerts</a>
+      <a class="tab" href="#">Audit log</a>
+    </nav>
+    <div class="avatar" aria-hidden="true">I</div>
+  </div>
+</div>
+
+<main class="wrap">
+  <div class="page-head">
+    <div>
+      <h1>Orders</h1>
+      <p>Every payment that reached Hummingbird, newest first.</p>
+    </div>
+    <div class="actions"><a class="btn btn-secondary" href="#">Export CSV</a></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="caption">Paid today</div><div class="value">$35.00</div><div class="hint">7 orders</div></div>
+    <div class="stat"><div class="caption">Awaiting payment</div><div class="value">2</div><div class="hint">expire in 30 min</div></div>
+    <div class="stat"><div class="caption">Refunded (30d)</div><div class="value">$5.00</div><div class="hint">1 order</div></div>
+    <div class="stat"><div class="caption">Claim codes unused</div><div class="value">3</div><div class="hint">oldest 6 days</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Newest 50</h2>
+      <div class="actions"><a class="btn btn-ghost" href="#">Filter</a></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Order</th><th>Item</th><th>Status</th><th class="num">Total</th><th>Created</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td data-label="Order"><span class="mono">ord_7fa2c1</span></td>
+          <td data-label="Item">stg-paid-500</td>
+          <td data-label="Status"><span class="badge badge-paid">paid</span></td>
+          <td class="num strong" data-label="Total">$5.00</td>
+          <td data-label="Created" class="muted">2 minutes ago</td>
+          <td class="num"><a class="btn btn-ghost" href="#">Open</a></td>
+        </tr>
+        <tr>
+          <td data-label="Order"><span class="mono">ord_7fa2b0</span></td>
+          <td data-label="Item">stg-paid-500</td>
+          <td data-label="Status"><span class="badge badge-active">active</span></td>
+          <td class="num strong" data-label="Total">$5.00</td>
+          <td data-label="Created" class="muted">1 hour ago</td>
+          <td class="num"><a class="btn btn-ghost" href="#">Open</a></td>
+        </tr>
+        <tr>
+          <td data-label="Order"><span class="mono">ord_7fa29f</span></td>
+          <td data-label="Item">stg-paid-500</td>
+          <td data-label="Status"><span class="badge badge-pending">pending</span></td>
+          <td class="num strong" data-label="Total">$5.00</td>
+          <td data-label="Created" class="muted">1 hour ago</td>
+          <td class="num"><a class="btn btn-ghost" href="#">Open</a></td>
+        </tr>
+        <tr>
+          <td data-label="Order"><span class="mono">ord_7fa28c</span></td>
+          <td data-label="Item">stg-paid-500</td>
+          <td data-label="Status"><span class="badge badge-failed">failed</span></td>
+          <td class="num strong" data-label="Total">$5.00</td>
+          <td data-label="Created" class="muted">3 hours ago</td>
+          <td class="num"><a class="btn btn-ghost" href="#">Open</a></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- empty state -->
+  <div class="card" style="margin-top:24px">
+    <div class="card-head"><h2>Entitlements</h2><div class="actions"><a class="btn btn-ghost" href="#">Filter</a></div></div>
+    <div class="empty">
+      <p>No entitlement yet. One appears here as soon as an order is paid.</p>
+      <a class="btn btn-secondary" href="#">See how checkout works</a>
+    </div>
+  </div>
+
+  <!-- plans -->
+  <div class="page-head" style="margin-top:48px">
+    <div><h1>Plans</h1><p>What a buyer gets, and what it costs.</p></div>
+    <div class="actions"><a class="btn btn-primary" href="#">New plan</a></div>
+  </div>
+  <div class="card">
+    <div class="plan-row">
+      <div class="grow">
+        <div class="strong">stg paid order</div>
+        <div class="meta">100 requests · valid 30 days</div>
+      </div>
+      <div class="price">$5.00</div>
+      <a class="btn btn-secondary" href="#">Edit</a>
+    </div>
+    <div class="plan-row">
+      <div class="grow">
+        <div class="strong">Starter</div>
+        <div class="meta">1 000 requests · valid 30 days</div>
+      </div>
+      <div class="price">$19.00</div>
+      <a class="btn btn-secondary" href="#">Edit</a>
+    </div>
+  </div>
+</main>
+</body>
+</html>

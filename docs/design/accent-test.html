@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hummingbird — accent test</title>
+<style>
+  :root{--paper:#F5F3EC;--slip:#FCFAF3;--ink:#15130F;--ink2:#5F594C;--ink3:#8C8676;
+    --rule:#D6D0BE;--rule2:#E9E4D4;--red:#BB3018;--blue:#12587F;--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace}
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px;background:#0F1215;color:#E7ECF2;font:400 14px/20px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  h1{font:600 17px/23px inherit;margin:0 0 4px}
+  .lead{color:#8FA0B4;font-size:13px;max-width:94ch;margin:0 0 20px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  .card{background:var(--paper);color:var(--ink);border-radius:8px;overflow:hidden;position:relative}
+  .card .bar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--rule)}
+  .sw{width:34px;height:34px;border:1px solid rgb(21 19 15 /18%)}
+  .nm{font-weight:700;font-size:13px}
+  .hex{font:400 10px/14px var(--mono);color:var(--ink3);letter-spacing:.08em}
+  .metrics{display:flex;gap:14px;margin-left:auto;font:400 9.5px/14px var(--mono);color:var(--ink2);text-align:right}
+  .metrics b{display:block;font-size:12px;color:var(--ink)}
+  .body{padding:12px 16px 16px}
+  .k{font:600 9px/12px inherit;letter-spacing:.2em;text-transform:uppercase;color:var(--ink3);margin-bottom:6px}
+  .row{display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:5px 0;border-bottom:1px solid var(--rule2)}
+  .st{font:600 9px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+  .mk{display:inline-block;width:5px;height:5px;margin-right:6px;vertical-align:1px;background:var(--acc)}
+  .slip{background:var(--slip);border:1px solid #E3DCC8;padding:10px 14px;margin-top:10px;position:relative}
+  .slip .r{display:flex;justify-content:space-between;font:400 11px/18px var(--mono)}
+  .slip .dash{border-top:1px dashed #B9B2A0;margin:6px 0}
+  .stamp{display:inline-block;background:var(--acc);color:var(--ink);border:1.5px solid var(--ink);
+    padding:2px 9px;font:800 9.5px/14px var(--mono);letter-spacing:.2em;transform:rotate(-2deg);margin-top:7px}
+  .usage{position:relative;height:4px;background:#E3DECE;margin:5px 0 7px}
+  .usage i{position:absolute;left:0;top:0;bottom:0;background:var(--acc)}
+  .live{display:flex;align-items:center;gap:6px;font:600 9px/12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);margin-top:10px}
+  .live i{width:6px;height:6px;background:var(--acc);display:inline-block}
+  .hi{background:linear-gradient(transparent 55%,var(--acc) 55%);padding:0 2px}
+  .verdict{font-size:11.5px;line-height:17px;color:var(--ink2);margin-top:10px;border-top:1px solid var(--rule2);padding-top:8px}
+  .verdict b{color:var(--ink)}
+  .pick{outline:2px solid #7CF29B;outline-offset:2px}
+</style></head>
+<body>
+<h1>Accent test — bright, but paper-native</h1>
+<p class="lead">Same three moments in each card (a status mark, the PAID stamp, an entitlement bar, a live dot, and a highlighted word). Numbers are measured against the paper, not guessed. The question is not "is it bright" but "does it belong to this stock".</p>
+<div class="grid" id="g"></div>
+
+<script>
+const cards=[
+ ['A · highlighter','#E4F24B',1.11,15.11,
+  'Warm, print-native: this is a marker, a riso spot, a Swiss poster. Separates cleanly from both red (4.82) and blue (6.27). Only usable as a fill — which is exactly what a marker is.',
+  true],
+ ['A2 · highlighter, deeper','#CDE03A',1.32,12.65,
+  'Same idea, one step calmer. Slightly less shout, still unmistakably a highlighter.',''],
+ ['B · brass','#F2B705',1.64,10.20,
+  'Warm and expensive, sits beautifully with ink and terracotta. Risk: gold reads as "premium tier" rather than "live".',''],
+ ['C · emerald','#0F7B4F',4.77,3.50,
+  'The green done properly — muted, printable. But its luminance is 1.12 from the red, so failure and success become the same weight at a glance.',''],
+ ['D · olive','#6B7F2A',4.03,4.15,
+  'Earthier, agricultural. Honest, but it reads as "eco brand" and never as "bright".',''],
+ ['E · petrol','#0E6F6B',5.40,3.10,
+  'Cool teal that agrees with the blueprint blue. Fits the drawing surface, not the receipt.',''],
+ ['F · mint (current)','#2FE37F',1.52,10.97,
+  'The one you rejected. Cool and synthetic on warm stock; next to terracotta it becomes a traffic light.',''],
+];
+const g=document.getElementById('g');
+for(const [nm,hex,onPaper,inkOn,verdict,pick] of cards){
+  const c=document.createElement('div');
+  c.className='card'+(pick?' pick':'');
+  c.style.setProperty('--acc',hex);
+  c.innerHTML=`
+  <div class="bar"><div class="sw" style="background:${hex}"></div>
+    <div><div class="nm">${nm}</div><div class="hex">${hex}</div></div>
+    <div class="metrics">
+      <div>on paper<b>${onPaper}</b></div>
+      <div>ink on fill<b>${inkOn}</b></div>
+    </div></div>
+  <div class="body">
+    <div class="k">Status marks</div>
+    <div class="row"><span class="mono" style="font-family:var(--mono)">7fa2c1 · stg-paid-500</span>
+      <span class="st"><span class="mk"></span>paid</span></div>
+    <div class="row"><span class="mono" style="font-family:var(--mono)">7fa2b0 · stg-paid-500</span>
+      <span class="st"><span class="mk"></span>active</span></div>
+    <div class="row"><span class="mono" style="font-family:var(--mono)">7fa28c · stg-paid-500</span>
+      <span class="st" style="color:var(--red)">failed · retry</span></div>
+
+    <div class="slip">
+      <div class="r"><span>CLAIM</span><b>HB-9F2C-4471</b></div>
+      <div class="r"><span>ENTITLEMENT</span><b>34 / 100</b></div>
+      <div class="usage"><i style="width:34%"></i></div>
+      <div class="dash"></div>
+      <div class="r"><span>WEBHOOK</span><span>delivered · 41 ms</span></div>
+      <div class="stamp">PAID</div>
+    </div>
+
+    <div class="live"><i></i>live · 14:24 · 41 webhooks</div>
+    <div class="k" style="margin-top:12px">Highlighted word</div>
+    <div style="font-size:13px">Two new orders <span class="hi">since you last looked</span>.</div>
+    <div class="verdict">${verdict}</div>
+  </div>`;
+  g.appendChild(c);
+}
+</script>
+</body></html>
