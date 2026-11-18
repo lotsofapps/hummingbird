@@ -209,6 +209,8 @@ Deployed processes (`apps/creator-api`, `apps/usage-api`,
 | `OIDC_ISSUER` | unset | Issuer URL, set with the other two OIDC values | A partial set refuses at startup. A wrong issuer rejects every sign-in. |
 | `OIDC_CLIENT_ID` | unset | Client ID, set with the other two OIDC values | A partial set refuses at startup. A wrong ID fails the token exchange. |
 | `OIDC_CLIENT_SECRET` | unset | Client secret, set with the other two OIDC values | A partial set refuses at startup. A wrong secret fails the token exchange. |
+| `GITHUB_CLIENT_ID` | unset | GitHub OAuth app client ID, set with the secret | A partial set refuses at startup. A wrong ID fails every GitHub sign-in at the authorization request. |
+| `GITHUB_CLIENT_SECRET` | unset | GitHub OAuth app client secret, set with the ID | A partial set refuses at startup. A wrong secret fails the token exchange, so GitHub sign-in returns `signin_failed`. |
 | `SESSION_KEY` | 32-byte hex generated for staging | A different 32-byte hex | A partial six-variable sign-in group disables sign-in with a warning. A wrong key invalidates every session cookie. |
 | `CREATOR_API_PUBLIC_URL` | unset | `https://<api-host>` with the sign-in group | A wrong value registers the wrong OIDC redirect URI, so the callback fails. |
 | `DASHBOARD_URL` | unset | `https://<dashboard-host>` with the sign-in group | A wrong value sends a signed-in user to the wrong host. |
@@ -264,8 +266,9 @@ part of a promoted run and are not listed here.
 
 The Creator API refuses a mixed environment at startup: a sandbox Paddle key
 with the live API base, a live key with the sandbox base, a production
-`CREATOR_ENDPOINT_ALLOWLIST`, and a partial set of `OIDC_ISSUER`,
-`OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` each stop the process before an
+`CREATOR_ENDPOINT_ALLOWLIST`, a partial set of `OIDC_ISSUER`,
+`OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and a partial set of
+`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` each stop the process before an
 adapter is built. The error names the variable and the reason.
 
 Provisioning CLI (`bin/creator-provision`):

@@ -129,6 +129,26 @@ describe('env guards', () => {
       assertEnvironment({ SESSION_KEY: 'key', DASHBOARD_URL: 'https://dash' }),
     ).not.toThrow();
   });
+
+  it('refuses a partial GitHub credential set', () => {
+    for (const present of [
+      { GITHUB_CLIENT_ID: 'client' },
+      { GITHUB_CLIENT_SECRET: 'secret' },
+    ])
+      expect(() => assertEnvironment(present)).toThrow(
+        /GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET must be both set or both unset/,
+      );
+  });
+
+  it('accepts a complete or absent GitHub credential set', () => {
+    expect(() => assertEnvironment({})).not.toThrow();
+    expect(() =>
+      assertEnvironment({
+        GITHUB_CLIENT_ID: 'client',
+        GITHUB_CLIENT_SECRET: 'secret',
+      }),
+    ).not.toThrow();
+  });
 });
 
 const READ_PATTERNS = [

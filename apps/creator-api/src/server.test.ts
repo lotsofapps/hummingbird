@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { Ledger } from '@flea-market/application';
 import type {
@@ -927,6 +927,221 @@ describe('dashboard sign-in routes', () => {
     server = app(offers(), undefined, readStore());
     const response = await server.inject({ method: 'GET', url: '/auth/login' });
     expect(response.statusCode).toBe(404);
+  });
+});
+
+describe('creator-api server', () => {
+  const signer = createPayloadSigner('g'.repeat(32));
+  const oidcIdentity: IdentityProvider = {
+    authorizationUrl: vi.fn(
+      async () => 'https://issuer.example/authorize?state=generated',
+    ),
+    exchange: vi.fn(async () => ({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+    })),
+  };
+  const githubIdentity: IdentityProvider = {
+    authorizationUrl: vi.fn(
+      async () => 'https://github.com/login/oauth/authorize?state=generated',
+    ),
+    exchange: vi.fn(async () => ({
+      issuer: 'https://github.com',
+      subject: '1234567',
+    })),
+  };
+  const auth: DashboardAuth = {
+    identity: oidcIdentity,
+    signer,
+    redirectUri: 'https://api.example/auth/callback',
+    dashboardUrl: 'https://dash.example/',
+    github: {
+      identity: githubIdentity,
+      redirectUri: 'https://api.example/auth/github/callback',
+    },
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  function readStore(
+    provisioned: ReadonlyArray<{
+      issuer: string;
+      subject: string;
+      creatorId: string;
+    }>,
+  ): CreatorReadStore {
+    return {
+      ...emptyReads(),
+      findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
+        async (issuer, subject) =>
+          provisioned.find(
+            (entry) => entry.issuer === issuer && entry.subject === subject,
+          )?.creatorId ?? null,
+      ),
+    };
+  }
+
+  function cookies(response: { headers: Record<string, unknown> }): string[] {
+    const value = response.headers['set-cookie'];
+    if (Array.isArray(value)) return value.map(String);
+    return value ? [String(value)] : [];
+  }
+
+  function cookieValue(
+    response: { headers: Record<string, unknown> },
+    name: string,
+  ): string | undefined {
+    const cookie = cookies(response).find((value) =>
+      value.startsWith(`${name}=`),
+    );
+    if (!cookie) return undefined;
+    return decodeURIComponent(cookie.split(';')[0]!.slice(name.length + 1));
+  }
+
+  function pendingState(token: string): string {
+    const body = token.slice(0, token.lastIndexOf('.'));
+    return (
+      JSON.parse(Buffer.from(body, 'base64url').toString()) as {
+        state: string;
+      }
+    ).state;
+  }
+
+  it('signs a provisioned GitHub identity in and scopes the session to its tenant', async () => {
+    const reads = readStore([
+      {
+        issuer: 'https://github.com',
+        subject: '1234567',
+        creatorId: 'creator-github',
+      },
+      {
+        issuer: 'https://issuer.example',
+        subject: 'subject-1',
+        creatorId: 'creator-oidc',
+      },
+    ]);
+    server = app(offers(), undefined, reads, auth);
+
+    const login = await server.inject({
+      method: 'GET',
+      url: '/auth/login/github',
+    });
+    expect(login.statusCode).toBe(302);
+    expect(login.headers.location).toBe(
+      'https://github.com/login/oauth/authorize?state=generated',
+    );
+    const pending = cookieValue(login, 'fm_github');
+    expect(pending).toBeDefined();
+
+    const callback = await server.inject({
+      method: 'GET',
+      url: `/auth/github/callback?code=github-code&state=${encodeURIComponent(pendingState(pending!))}`,
+      headers: { cookie: `fm_github=${encodeURIComponent(pending!)}` },
+    });
+    expect(callback.statusCode).toBe(302);
+    expect(callback.headers.location).toBe('https://dash.example/');
+    expect(githubIdentity.exchange).toHaveBeenCalledWith({
+      code: 'github-code',
+      codeVerifier: expect.any(String),
+      nonce: expect.any(String),
+      redirectUri: 'https://api.example/auth/github/callback',
+    });
+    expect(oidcIdentity.exchange).not.toHaveBeenCalled();
+    expect(reads.findCreatorForSubject).toHaveBeenCalledWith(
+      'https://github.com',
+      '1234567',
+    );
+
+    const token = cookieValue(callback, 'fm_session');
+    expect(token).toBeDefined();
+    const orders = await server.inject({
+      method: 'GET',
+      url: '/v1/orders',
+      headers: { cookie: `fm_session=${encodeURIComponent(token!)}` },
+    });
+    expect(orders.statusCode).toBe(200);
+    expect(reads.listOrders).toHaveBeenCalledWith('creator-github', 50);
+
+    const me = await server.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { cookie: `fm_session=${encodeURIComponent(token!)}` },
+    });
+    expect(me.json()).toEqual({ creator_id: 'creator-github' });
+  });
+
+  it('refuses a subject provisioned under the other issuer and denies an unprovisioned GitHub user', async () => {
+    // The same subject string exists, but only under the OIDC issuer. The
+    // GitHub callback must not match it, because the platform user is keyed by
+    // (issuer, subject).
+    const reads = readStore([
+      {
+        issuer: 'https://issuer.example',
+        subject: '1234567',
+        creatorId: 'creator-oidc',
+      },
+    ]);
+    server = app(offers(), undefined, reads, auth);
+
+    const pending = signer.sign({
+      state: 'state-1',
+      nonce: 'nonce-1',
+      verifier: 'verifier-1',
+      exp: Date.now() + pendingLoginTtlMs,
+    });
+    const otherIssuer = await server.inject({
+      method: 'GET',
+      url: '/auth/github/callback?code=github-code&state=state-1',
+      headers: { cookie: `fm_github=${encodeURIComponent(pending)}` },
+    });
+    expect(otherIssuer.statusCode).toBe(302);
+    expect(otherIssuer.headers.location).toBe(
+      'https://dash.example/?error=unprovisioned',
+    );
+    expect(reads.findCreatorForSubject).toHaveBeenCalledWith(
+      'https://github.com',
+      '1234567',
+    );
+    expect(
+      cookies(otherIssuer).some((value) => value.startsWith('fm_session=')),
+    ).toBe(false);
+
+    // A GitHub user with no provisioned identity at all is denied the same way.
+    vi.mocked(githubIdentity.exchange).mockResolvedValueOnce({
+      issuer: 'https://github.com',
+      subject: '7654321',
+    });
+    const unprovisioned = await server.inject({
+      method: 'GET',
+      url: '/auth/github/callback?code=github-code&state=state-1',
+      headers: { cookie: `fm_github=${encodeURIComponent(pending)}` },
+    });
+    expect(unprovisioned.statusCode).toBe(302);
+    expect(unprovisioned.headers.location).toBe(
+      'https://dash.example/?error=unprovisioned',
+    );
+    expect(
+      cookies(unprovisioned).some((value) => value.startsWith('fm_session=')),
+    ).toBe(false);
+  });
+
+  it('leaves the GitHub routes closed when GitHub is not configured', async () => {
+    server = app(offers(), undefined, readStore([]), {
+      identity: oidcIdentity,
+      signer,
+      redirectUri: 'https://api.example/auth/callback',
+      dashboardUrl: 'https://dash.example/',
+    });
+    const login = await server.inject({
+      method: 'GET',
+      url: '/auth/login/github',
+    });
+    expect(login.statusCode).toBe(404);
+    const callback = await server.inject({
+      method: 'GET',
+      url: '/auth/github/callback?code=github-code&state=state-1',
+    });
+    expect(callback.statusCode).toBe(404);
   });
 });
 

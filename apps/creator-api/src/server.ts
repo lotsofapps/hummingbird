@@ -64,11 +64,17 @@ import { CommerceError, LedgerError } from '@flea-market/domain/errors';
 import { clearCookie, readCookie, serializeCookie } from './cookies.js';
 import { forwardedForIgnoredMetric, type TrustProxy } from './deployment.js';
 
+export type DashboardIdentity = {
+  identity: IdentityProvider;
+  redirectUri: string;
+};
+
 export type DashboardAuth = {
   identity: IdentityProvider;
   signer: PayloadSigner;
   redirectUri: string;
   dashboardUrl: string;
+  github?: DashboardIdentity | undefined;
 };
 
 export type CreatorApiDependencies = {
@@ -243,72 +249,105 @@ export function createServer({
     : null;
 
   if (auth && sessions) {
-    app.get('/auth/login', async (_request, reply) => {
-      try {
-        const { authorizationUrl, pendingToken } = await sessions.beginLogin(
-          auth.redirectUri,
-        );
-        return reply
-          .header(
-            'set-cookie',
-            serializeCookie('fm_oidc', pendingToken, {
-              path: '/auth',
-              maxAgeSeconds: pendingLoginTtlMs / 1000,
-            }),
-          )
-          .redirect(authorizationUrl, 302);
-      } catch (error) {
-        app.log.error(error, 'OIDC sign-in could not start');
-        return reply
-          .code(503)
-          .send({ code: 'unavailable', message: 'Sign-in unavailable' });
-      }
-    });
+    const signIn = (provider: {
+      session: ReturnType<typeof createSessionUseCases>;
+      redirectUri: string;
+      loginPath: string;
+      callbackPath: string;
+      pendingCookie: string;
+      label: string;
+    }) => {
+      app.get(provider.loginPath, async (_request, reply) => {
+        try {
+          const { authorizationUrl, pendingToken } =
+            await provider.session.beginLogin(provider.redirectUri);
+          return reply
+            .header(
+              'set-cookie',
+              serializeCookie(provider.pendingCookie, pendingToken, {
+                path: '/auth',
+                maxAgeSeconds: pendingLoginTtlMs / 1000,
+              }),
+            )
+            .redirect(authorizationUrl, 302);
+        } catch (error) {
+          app.log.error(error, `${provider.label} sign-in could not start`);
+          return reply
+            .code(503)
+            .send({ code: 'unavailable', message: 'Sign-in unavailable' });
+        }
+      });
 
-    app.get<{ Querystring: { code?: string; state?: string } }>(
-      '/auth/callback',
-      { logLevel: 'warn' },
-      async (request, reply) => {
-        const cookies = [clearCookie('fm_oidc', '/auth')];
-        const { code, state } = request.query;
-        if (!code || !state) {
-          reply.header('set-cookie', cookies);
-          return reply.redirect(
-            dashboardErrorUrl(auth.dashboardUrl, 'invalid_request'),
-            302,
+      app.get<{ Querystring: { code?: string; state?: string } }>(
+        provider.callbackPath,
+        { logLevel: 'warn' },
+        async (request, reply) => {
+          const cookies = [clearCookie(provider.pendingCookie, '/auth')];
+          const { code, state } = request.query;
+          if (!code || !state) {
+            reply.header('set-cookie', cookies);
+            return reply.redirect(
+              dashboardErrorUrl(auth.dashboardUrl, 'invalid_request'),
+              302,
+            );
+          }
+          const result = await provider.session.completeLogin({
+            code,
+            state,
+            pendingToken: readCookie(
+              request.headers.cookie,
+              provider.pendingCookie,
+            ),
+            redirectUri: provider.redirectUri,
+          });
+          if (!result) {
+            reply.header('set-cookie', cookies);
+            return reply.redirect(
+              dashboardErrorUrl(auth.dashboardUrl, 'signin_failed'),
+              302,
+            );
+          }
+          if (result.status === 'unprovisioned') {
+            reply.header('set-cookie', cookies);
+            return reply.redirect(
+              dashboardErrorUrl(auth.dashboardUrl, 'unprovisioned'),
+              302,
+            );
+          }
+          cookies.push(
+            serializeCookie('fm_session', result.token, {
+              path: '/',
+              maxAgeSeconds: sessionTtlMs / 1000,
+            }),
           );
-        }
-        const result = await sessions.completeLogin({
-          code,
-          state,
-          pendingToken: readCookie(request.headers.cookie, 'fm_oidc'),
-          redirectUri: auth.redirectUri,
-        });
-        if (!result) {
-          reply.header('set-cookie', cookies);
-          return reply.redirect(
-            dashboardErrorUrl(auth.dashboardUrl, 'signin_failed'),
-            302,
-          );
-        }
-        if (result.status === 'unprovisioned') {
-          reply.header('set-cookie', cookies);
-          return reply.redirect(
-            dashboardErrorUrl(auth.dashboardUrl, 'unprovisioned'),
-            302,
-          );
-        }
-        cookies.push(
-          serializeCookie('fm_session', result.token, {
-            path: '/',
-            maxAgeSeconds: sessionTtlMs / 1000,
-          }),
-        );
-        return reply
-          .header('set-cookie', cookies)
-          .redirect(auth.dashboardUrl, 302);
-      },
-    );
+          return reply
+            .header('set-cookie', cookies)
+            .redirect(auth.dashboardUrl, 302);
+        },
+      );
+    };
+
+    signIn({
+      redirectUri: auth.redirectUri,
+      session: sessions,
+      loginPath: '/auth/login',
+      callbackPath: '/auth/callback',
+      pendingCookie: 'fm_oidc',
+      label: 'OIDC',
+    });
+    if (auth.github)
+      signIn({
+        redirectUri: auth.github.redirectUri,
+        session: createSessionUseCases({
+          identity: auth.github.identity,
+          store: reads,
+          signer: auth.signer,
+        }),
+        loginPath: '/auth/login/github',
+        callbackPath: '/auth/github/callback',
+        pendingCookie: 'fm_github',
+        label: 'GitHub',
+      });
 
     app.get('/auth/me', async (request, reply) => {
       const creatorId = await sessions.sessionCreator(

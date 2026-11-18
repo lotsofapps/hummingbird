@@ -22,6 +22,7 @@ import type {
 } from '@flea-market/providers';
 import {
   createCreatorService,
+  createGithubProvider,
   createOidcProvider,
   createPaymentProviderReader,
   createSmtpEmailSender,
@@ -142,6 +143,9 @@ const oidc = {
 const configured = Object.values(oidc).filter((value) => value).length;
 let auth: DashboardAuth | undefined;
 if (configured === Object.keys(oidc).length) {
+  const publicUrl = oidc.publicUrl!.replace(/\/$/, '');
+  const githubClientId = process.env.GITHUB_CLIENT_ID;
+  const githubClientSecret = process.env.GITHUB_CLIENT_SECRET;
   auth = {
     identity: createOidcProvider({
       issuer: oidc.issuer!,
@@ -149,8 +153,19 @@ if (configured === Object.keys(oidc).length) {
       clientSecret: oidc.clientSecret!,
     }),
     signer: createPayloadSigner(oidc.sessionKey!),
-    redirectUri: `${oidc.publicUrl!.replace(/\/$/, '')}/auth/callback`,
+    redirectUri: `${publicUrl}/auth/callback`,
     dashboardUrl: oidc.dashboardUrl!,
+    ...(githubClientId && githubClientSecret
+      ? {
+          github: {
+            identity: createGithubProvider({
+              clientId: githubClientId,
+              clientSecret: githubClientSecret,
+            }),
+            redirectUri: `${publicUrl}/auth/github/callback`,
+          },
+        }
+      : {}),
   };
 } else if (configured > 0) {
   console.warn('OIDC is partially configured; dashboard sign-in is disabled');

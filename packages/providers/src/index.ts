@@ -48,6 +48,11 @@ export {
   createOidcProvider,
 } from './oidc.js';
 export {
+  type GithubConfig,
+  createGithubProvider,
+  githubIssuer,
+} from './github.js';
+export {
   type EmailSender,
   type MailTransport,
   type OutboundEmail,

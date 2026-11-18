@@ -1,4 +1,4 @@
-<!-- specs:locked:6461fd1 2026-11-18 type=spec -->
+<!-- specs:locked:4441383 2026-11-18 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -27,7 +27,7 @@
 
 ### In scope
 
-- `scope-creator` Creator identity. A person can create one platform user through the supported managed OIDC provider. User sign-up does not create a creator account or tenant. In V1, a platform operator provisions one creator tenant and links one registered user before that user can use creator dashboard functions. Each tenant has exactly one linked user; a user cannot access an unlinked tenant. A user without a provisioned tenant cannot create Plans, sellable items or provider connections, or read creator data. Creator-facing tenant creation, account management, invitations and team membership are out of scope. Creator server API keys remain separate, revocable credentials; several active keys per creator are allowed, with no forced rotation schedule.
+- `scope-creator` Creator identity. A person can create one platform user through one of the supported managed identity providers: OIDC, or GitHub as an OAuth 2.0 provider. A platform user is identified by `(issuer, subject)`. For GitHub the issuer is `https://github.com` and the subject is the numeric account id, never the email. User sign-up does not create a creator account or tenant. In V1, a platform operator provisions one creator tenant and links one registered identity before that user can use creator dashboard functions. Each tenant has exactly one linked identity, and one identity links to at most one tenant; a user cannot access an unlinked tenant. A user without a provisioned tenant cannot create Plans, sellable items or provider connections, or read creator data. Creator-facing tenant creation, account management, invitations and team membership are out of scope. Creator server API keys remain separate, revocable credentials; several active keys per creator are allowed, with no forced rotation schedule.
 - `scope-plan` Plan definition. A platform-managed, versioned offer containing price, currency, quota amount and unit, validity duration, and metering rules for each operation. Validity starts when the buyer redeems the claim code. Editing a Plan creates a new version; existing orders keep the version they purchased.
 - `scope-sellable-item` Sellable item. The creator creates an item on the platform and links one Plan version, one creator-controlled HTTPS metadata endpoint, and a stable creator product reference. Each item selects its own provider, following REQ-P1..P3. The creator endpoint supplies display metadata; it cannot change Plan price, quota, validity, metering rules, or provider.
 - `scope-metadata` Display metadata. The platform caches the buyer-facing name, description, and image URL for five minutes. On expiry, the platform refreshes it when the item is requested. If refresh fails or returns invalid data, the item is not purchasable. Availability is never taken from the cache.
@@ -39,7 +39,7 @@
 - `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption, and every usage decision presents it with the creator API key; the platform compares its stored hash. The platform does not recover or re-display it.
 - `scope-usage` Usage API. `authorize` (hold), `settle`, `release`. Idempotent on every call.
 - `scope-balance` Balance read. Remaining budget queryable by the creator and by the buyer through the creator's UI.
-- `scope-dashboard` Dashboard. OIDC sign-in for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, entitlements, balance, audit log. Read for history, write for offer setup.
+- `scope-dashboard` Dashboard. OIDC or GitHub sign-in for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, entitlements, balance, audit log. Read for history, write for offer setup.
 - `scope-audit` Audit log. Every state change recorded and queryable for support.
 - `scope-callbacks` Inbound provider callbacks. Signature verified before an order becomes paid.
 - `scope-provider` Provider adapters. Stripe, Paddle, PayPal. Any further provider is an adapter, not a core change.
@@ -220,10 +220,20 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-24-test: test Postgres creator read store > lists alerts newest first, scoped to the tenant, with delivery state passes
   ```
-- `ac-25` Given any dashboard page, when it is opened at phone width or desktop width, then its heading and API-backed content render, no uncaught console error is raised, and no request answers 5xx.
+- `ac-25` Given an operator provisions a platform user under issuer `https://github.com` with that user's numeric GitHub account id as the subject, when the user signs in with GitHub, then the server exchanges the code with the GitHub client, resolves the identity to the creator tenant linked to that identity, and the session reaches only that tenant.
 
   ```check
-  ac-25-test: test dashboard visual > every dashboard page renders at 390 and 1280 px without console error or 5xx passes
+  ac-25-test: test creator-api server > signs a provisioned GitHub identity in and scopes the session to its tenant passes
+  ```
+- `ac-26` Given a subject is provisioned under one issuer, when the same subject arrives under the other issuer, then sign-in is refused with no session and no tenant data; and a GitHub user with no provisioned identity is denied creator access the same way.
+
+  ```check
+  ac-26-test: test creator-api server > refuses a subject provisioned under the other issuer and denies an unprovisioned GitHub user passes
+  ```
+- `ac-27` Given any dashboard page, when it is opened at phone width or desktop width, then its heading and API-backed content render, no uncaught console error is raised, and no request answers 5xx.
+
+  ```check
+  ac-27-test: test dashboard visual > every dashboard page renders at 390 and 1280 px without console error or 5xx passes
   ```
 
 ## 5 · KPIs & failure signal
@@ -292,7 +302,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - `assume-a6` Quota is the unit of value. Usage matters more than time. If false: validity rules carry more weight than quota.
 - `assume-a7` Each creator connects their own provider account and pays provider fees directly. The platform stores that creator's provider key and callback secret, encrypted. The platform never holds buyer money. If false: the platform becomes merchant of record, which changes the business model.
 - `assume-a8` Creators can implement an HTTPS endpoint for metadata and atomic, idempotent fulfillment reservations with expiry and later confirmation. If false: the creator's item cannot be sold in V1. The platform does not scrape webpages or infer availability.
-- **Dependencies:** managed OIDC sign-in; a platform operator to provision creator tenants and link users; creator API-key issuance and rotation; creator metadata and reservation endpoints; a durable transactional store; email delivery for claim codes and optional purchase recovery; provider sandbox accounts. If OIDC is unavailable, new dashboard sign-ins fail closed. If a user has no provisioned tenant, creator dashboard access is denied. Creator endpoints must pass contract tests before an item can be published. Each dependency gets a health check and an alert before launch.
+- **Dependencies:** managed OIDC or GitHub sign-in; a platform operator to provision creator tenants and link users; creator API-key issuance and rotation; creator metadata and reservation endpoints; a durable transactional store; email delivery for claim codes and optional purchase recovery; provider sandbox accounts. If an identity provider is unavailable, new dashboard sign-ins through it fail closed. If a user has no provisioned tenant, creator dashboard access is denied. Creator endpoints must pass contract tests before an item can be published. Each dependency gets a health check and an alert before launch.
 - **Parked legal item:** PIPL applies if mainland buyers are served. Data residency is a legal question for counsel, not an engineering choice. Not resolved in this spec.
 
 ## 8 · Data requirements
@@ -329,7 +339,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - Access secrets and API keys stored hashed or encrypted. Never logged, never in URLs.
 - Only the platform operator revokes an entitlement, through an audited operator route that sets the revocation time and purges the secret hash.
 - Claim redemption rate-limited per code, per IP and per creator. A code locks after 10 failed attempts.
-- Creator dashboard sign-in uses managed OIDC. Only a verified, operator-provisioned user-to-creator mapping grants creator access. The browser session and server API keys are separate credentials.
+- Creator dashboard sign-in uses managed OIDC or GitHub OAuth 2.0. Only a verified, operator-provisioned `(issuer, subject)` mapping grants creator access. The browser session and server API keys are separate credentials.
 - Recovery requests return the same public response whether or not an email/order match exists. The recovery code expires after 15 minutes, is single-use, stored hashed, and limited to five attempts. Rate-limit by IP and keyed email hash. Handles and codes never appear in URLs or logs.
 - Provider callbacks verified by signature before an order becomes paid.
 - Card data never touches the platform. Checkout is provider-hosted. PCI scope stays at SAQ A.
@@ -372,14 +382,16 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-22` | `apps/dashboard/src/pages/BuyPage.test.tsx` › `is collapsed by default and shows the approved recovery-only text`; `apps/dashboard/src/api.test.ts` › `omits the recovery email from checkout when the buyer leaves it blank`; `packages/application/src/commerce.test.ts` › `does not email a claim when the buyer left no address` |
 | `ac-23` | `packages/application/src/notifications.test.ts` › `stores the address encrypted and never returns it in full`; `packages/application/src/notifications.test.ts` › `clears the address when the creator sets null`; `packages/db/src/reads.integration.test.ts` › `stores the notification email encrypted and clears it with an audit row`; `apps/creator-api/src/server.test.ts` › `rejects a malformed notification email without storing it` |
 | `ac-24` | `packages/db/src/reads.integration.test.ts` › `lists alerts newest first, scoped to the tenant, with delivery state` (inserts a second creator's alert and asserts it is not returned); `apps/creator-api/src/server.test.ts` › `lists the authenticated creator alerts newest first` |
-| `ac-25` | `apps/dashboard/src/dashboard.visual.test.ts` › `every dashboard page renders at 390 and 1280 px without console error or 5xx` (builds the dashboard, stubs the Creator API routes, and loads every page in Chromium at 390 px and 1280 px) |
+| `ac-25` | `apps/creator-api/src/server.test.ts` › `signs a provisioned GitHub identity in and scopes the session to its tenant` (provisions both issuers and asserts the GitHub session reads only its linked tenant); `packages/providers/src/github.test.ts` › `exchanges a code and uses the numeric account id as the subject`; `packages/providers/src/github.test.ts` › `never uses the email as the subject` |
+| `ac-26` | `apps/creator-api/src/server.test.ts` › `refuses a subject provisioned under the other issuer and denies an unprovisioned GitHub user`; `apps/creator-api/src/server.test.ts` › `denies a user without a provisioned creator tenant` |
+| `ac-27` | `apps/dashboard/src/dashboard.visual.test.ts` › `every dashboard page renders at 390 and 1280 px without console error or 5xx` (builds the dashboard, stubs the Creator API routes, and loads every page in Chromium at 390 px and 1280 px) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 
 - `ac-1` — "one claimable unit": the platform has no separate inventory table. The unit is the consumed fulfillment reservation. The test delivers the same provider callback three times and asserts one order, one claim code, and one consumed reservation.
 - `ac-9` — "client-sent cost is ignored": the `authorize` request carries no cost field, so a client cannot send one. The test asserts the configured cost of 3 units is held.
 - `ac-20` — "after day 30 automated email recovery is unavailable": the deletion test proves the email and its hash are cleared and a challenge after the deadline returns `missing`. No test states the unavailability separately; it follows from the deleted hash.
-- `ac-21` — "visible in the creator dashboard": the alert read is tested in the route and the store. The dashboard Alerts page has no component test; `ac-25` proves the page renders with its data, and the route and store tests prove the data and its tenant scope.
+- `ac-21` — "visible in the creator dashboard": the alert read is tested in the route and the store. The dashboard Alerts page has no component test; `ac-27` proves the page renders with its data, and the route and store tests prove the data and its tenant scope.
 - `ac-22` — "claim display still works without email": the component test covers the collapsed disclosure and its text, and the no-email path is tested for checkout and for claim email. Claim display does not depend on the email field, so there is no separate test.
 - `ac-23` — "order alerts do not use it" and "deleted when the creator tenant is removed": no test. The notification email is read only by the settings route and no order-alert path touches it. The ciphertext is a column on the creator row, so deleting the tenant deletes it.
 
@@ -388,7 +400,7 @@ Every criterion has at least one test. These sub-assertions have none, and why:
 - **Latency, availability:** load test at 2× expected peak. Synthetic probe every minute in staging and production.
 - **Provider adapters:** provider sandbox end-to-end run per adapter before launch.
 - **REQ-P1, REQ-P2, REQ-P3:** manual check of the dashboard. Two sellable items with two providers; fee shown in dollars; suggestion ordering matches the fee table.
-- **Dashboard:** manual check that an order and its entitlement are visible. `ac-25` proves every page renders at both widths; it does not judge whether the data is right.
+- **Dashboard:** manual check that an order and its entitlement are visible. `ac-27` proves every page renders at both widths; it does not judge whether the data is right.
 
 ## 12 · Link contract
 
