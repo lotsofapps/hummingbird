@@ -1,6 +1,6 @@
 # Hummingbird dashboard — design system
 
-<!-- design:locked:draft -->
+<!-- design:locked:1d6fda1 -->
 
 Sits under `docs/spec.md` (locked) and `docs/architecture.md`. Product name is
 **Hummingbird**; the repository stays `flea-market`. This document covers the creator
