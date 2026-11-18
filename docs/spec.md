@@ -1,4 +1,4 @@
-<!-- specs:locked:7a86772 2026-11-15 type=spec -->
+<!-- specs:locked:6461fd1 2026-11-18 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -220,6 +220,11 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-24-test: test Postgres creator read store > lists alerts newest first, scoped to the tenant, with delivery state passes
   ```
+- `ac-25` Given any dashboard page, when it is opened at phone width or desktop width, then its heading and API-backed content render, no uncaught console error is raised, and no request answers 5xx.
+
+  ```check
+  ac-25-test: test dashboard visual > every dashboard page renders at 390 and 1280 px without console error or 5xx passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -335,7 +340,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 
 ## 11 · Verification plan
 
-**Running the map:** `pnpm check` runs every unit, route and dashboard component test. The `*.integration.test.ts` files in `packages/db/src/` need `DATABASE_URL` and run with `pnpm --filter @flea-market/db test:integration`.
+**Running the map:** `pnpm check` runs every unit, route and dashboard component test, including the browser smoke test in `apps/dashboard/src/dashboard.visual.test.ts`. That test needs a Chromium: a system Chrome, a Playwright-downloaded Chromium, or the executable named in `DASHBOARD_TEST_CHROMIUM`; it fails rather than skips when none is found. The `*.integration.test.ts` files in `packages/db/src/` need `DATABASE_URL` and run with `pnpm --filter @flea-market/db test:integration`.
 
 ### Acceptance-criteria test map
 
@@ -367,13 +372,14 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-22` | `apps/dashboard/src/pages/BuyPage.test.tsx` › `is collapsed by default and shows the approved recovery-only text`; `apps/dashboard/src/api.test.ts` › `omits the recovery email from checkout when the buyer leaves it blank`; `packages/application/src/commerce.test.ts` › `does not email a claim when the buyer left no address` |
 | `ac-23` | `packages/application/src/notifications.test.ts` › `stores the address encrypted and never returns it in full`; `packages/application/src/notifications.test.ts` › `clears the address when the creator sets null`; `packages/db/src/reads.integration.test.ts` › `stores the notification email encrypted and clears it with an audit row`; `apps/creator-api/src/server.test.ts` › `rejects a malformed notification email without storing it` |
 | `ac-24` | `packages/db/src/reads.integration.test.ts` › `lists alerts newest first, scoped to the tenant, with delivery state` (inserts a second creator's alert and asserts it is not returned); `apps/creator-api/src/server.test.ts` › `lists the authenticated creator alerts newest first` |
+| `ac-25` | `apps/dashboard/src/dashboard.visual.test.ts` › `every dashboard page renders at 390 and 1280 px without console error or 5xx` (builds the dashboard, stubs the Creator API routes, and loads every page in Chromium at 390 px and 1280 px) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 
 - `ac-1` — "one claimable unit": the platform has no separate inventory table. The unit is the consumed fulfillment reservation. The test delivers the same provider callback three times and asserts one order, one claim code, and one consumed reservation.
 - `ac-9` — "client-sent cost is ignored": the `authorize` request carries no cost field, so a client cannot send one. The test asserts the configured cost of 3 units is held.
 - `ac-20` — "after day 30 automated email recovery is unavailable": the deletion test proves the email and its hash are cleared and a challenge after the deadline returns `missing`. No test states the unavailability separately; it follows from the deleted hash.
-- `ac-21` — "visible in the creator dashboard": the alert read is tested in the route and the store. The dashboard Alerts page has no component test; it is checked by hand.
+- `ac-21` — "visible in the creator dashboard": the alert read is tested in the route and the store. The dashboard Alerts page has no component test; `ac-25` proves the page renders with its data, and the route and store tests prove the data and its tenant scope.
 - `ac-22` — "claim display still works without email": the component test covers the collapsed disclosure and its text, and the no-email path is tested for checkout and for claim email. Claim display does not depend on the email field, so there is no separate test.
 - `ac-23` — "order alerts do not use it" and "deleted when the creator tenant is removed": no test. The notification email is read only by the settings route and no order-alert path touches it. The ciphertext is a column on the creator row, so deleting the tenant deletes it.
 
@@ -382,7 +388,7 @@ Every criterion has at least one test. These sub-assertions have none, and why:
 - **Latency, availability:** load test at 2× expected peak. Synthetic probe every minute in staging and production.
 - **Provider adapters:** provider sandbox end-to-end run per adapter before launch.
 - **REQ-P1, REQ-P2, REQ-P3:** manual check of the dashboard. Two sellable items with two providers; fee shown in dollars; suggestion ordering matches the fee table.
-- **Dashboard:** manual check that an order and its entitlement are visible.
+- **Dashboard:** manual check that an order and its entitlement are visible. `ac-25` proves every page renders at both widths; it does not judge whether the data is right.
 
 ## 12 · Link contract
 
