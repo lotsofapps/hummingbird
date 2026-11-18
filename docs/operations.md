@@ -220,7 +220,7 @@ Deployed processes (`apps/creator-api`, `apps/usage-api`,
 | `PORT` | `3000` Creator API, `3001` Usage API | `3000` Creator API, `3001` Usage API | A wrong port makes the edge and healthcheck call nothing; a non-numeric value fails to bind. |
 
 Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stg.sh`,
-`apps/dashboard/vite.config.ts`):
+`scripts/stg-paddle.mjs`, `apps/dashboard/vite.config.ts`):
 
 | Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
 | --- | --- | --- | --- |
@@ -231,8 +231,8 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stg.sh`,
 | `CREATOR_API_UPSTREAM` | `127.0.0.1:3000` | `creator-api:3000` | The edge proxies to nothing and `/readyz` fails. |
 | `USAGE_API_UPSTREAM` | `127.0.0.1:3001` | `usage-api:3001` | Usage and entitlement routes return 502. |
 | `DASHBOARD_ROOT` | `apps/dashboard/dist` in the checkout | `/srv/dashboard` in the edge image | The edge serves 404s instead of the dashboard. |
-| `FM_ENV_FILE` | `/tmp/fm-tunnel.env` | `/etc/flea-market/prd.env` | `up` reads the wrong file or refuses a missing one. |
-| `FM_STG_STATE` | `~/.local/state/flea-market/stg` | not used | `down` cannot find the pids of the previous `up`. |
+| `FM_ENV_FILE` | `/tmp/fm-tunnel.env` | `/etc/flea-market/prd.env` | `up` reads the wrong source file; while staging runs, the same variable names the derived runtime file in `FM_STG_STATE`. |
+| `FM_STG_STATE` | `~/.local/state/flea-market/stg` | not used | `down` cannot find the pids of the previous `up`, and the derived runtime environment file is left behind. |
 | `FM_PADDLE_CONNECTION_ID` | unset, chosen when one Paddle connection exists | not used | The printed callback URL names no connection or the wrong one. |
 | `VITE_CREATOR_API_URL` | unset, same origin | unset, same origin | The dashboard calls the wrong API origin or breaks same-origin routing. |
 | `CREATOR_API_PROXY` | unset, Vite dev server default | unset, not part of a deployment | The dev server proxies to the wrong port. |
@@ -565,9 +565,16 @@ check` does the same.
    It never prints a value.
 
 2. Build once, then start the stack. `up` needs `pnpm -r --if-present build`
-   to have run, and it refuses to start without it. `up` runs migrations, starts both APIs with
-   `NODE_ENV=production` and `TRUST_PROXY=127.0.0.1`, starts the edge on
-   `FM_EDGE_PORT` (default 8080), then opens the tunnel:
+   to have run, and it refuses to start without it. `up` runs migrations,
+   starts the tunnel first and waits for the
+   `https://<name>.trycloudflare.com` host in its log, then writes a runtime
+   environment file into `FM_STG_STATE` (mode 600), starts both APIs with
+   `NODE_ENV=production` and `TRUST_PROXY=127.0.0.1` from that file, and starts
+   the edge on `FM_EDGE_PORT` (default 8080). The runtime file is the source
+   file with `CHECKOUT_SUCCESS_URL` and `CHECKOUT_CANCEL_URL` rewritten to
+   `<tunnel>/purchase`. The source file is not modified, and no value from
+   either file is printed. A tunnel that exists before the edge listens is not
+   a failure; cloudflared retries until it is:
 
    ```bash
    nix run .#stg -- up
@@ -575,11 +582,17 @@ check` does the same.
 
    It prints the tunnel URL and the Paddle destination URL,
    `<tunnel>/v1/public/provider-callbacks/paddle/<connectionId>`. The connection
-   ID is found from `provider_connection` when one Paddle connection exists, or
-   you name it with `FM_PADDLE_CONNECTION_ID`.
+   ID is `FM_PADDLE_CONNECTION_ID` when you set it, else the only Paddle
+   connection in `provider_connection`, else none.
 
-3. Point Paddle at the printed destination URL. The webhook secret in Paddle
-   must equal `PADDLE_WEBHOOK_SECRET`.
+3. `up` re-points the Paddle notification destination at that URL. It calls
+   `PADDLE_API_BASE` with `PADDLE_API_KEY`, and prefers the destination that
+   already names `/v1/public/provider-callbacks/paddle/` when the account has
+   more than one webhook. This is best effort: on 401, 403 or any refusal it
+   prints the status and the Paddle error code, leaves staging running, and
+   still exits 0. Set the destination by hand only when `up` reports that it
+   could not. The webhook secret in Paddle must equal
+   `PADDLE_WEBHOOK_SECRET`.
 
 4. Stop the stack when finished:
 
@@ -589,8 +602,11 @@ check` does the same.
 
 Process IDs are recorded under `FM_STG_STATE` (default
 `~/.local/state/flea-market/stg`). Logs for each process are in the same
-directory. A quick tunnel gets a new hostname on every `up`, so update the
-Paddle destination URL each time.
+directory, and so is the runtime environment file that `up` derived; while
+staging runs, `FM_ENV_FILE` names that file. `down` stops the recorded processes
+and removes the derived file. A quick tunnel gets a new hostname on every `up`,
+so the checkout URLs and the Paddle destination are rewritten on every start
+and need no hand-patching.
 
 Two limits to know. The Creator and Usage APIs listen on every interface, as
 the code does today, so on a shared network a bound port is reachable from

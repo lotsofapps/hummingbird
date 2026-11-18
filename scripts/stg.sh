@@ -12,10 +12,13 @@
 #        run scripts/buyer-smoke.mjs through the edge, then tear down. Exits
 #        non-zero on the first failure.
 # up     Read FM_ENV_FILE (default /tmp/fm-tunnel.env, mode 600), start migrate,
-#        both APIs and the edge, then a cloudflared quick tunnel to the edge.
+#        open a cloudflared quick tunnel to the edge, wait for its hostname,
+#        then write a runtime environment file under FM_STG_STATE with the
+#        checkout URLs rewritten to that host, start both APIs and the edge
+#        from it, and point the Paddle notification destination at the tunnel.
 #        Prints the tunnel URL and the Paddle destination URL. Never prints a
 #        secret value.
-# down   Stop the processes that up recorded.
+# down   Stop the processes that up recorded and remove the runtime env file.
 set -euo pipefail
 
 usage() {
@@ -66,8 +69,8 @@ spawn() {
   printf '%s %s\n' "$name" "$!" >>"$STATE_DIR/pids"
 }
 
-# Stop the recorded processes, newest first, so the edge and tunnel go before
-# the APIs they reach. Each pid gets SIGTERM, then a wait, then SIGKILL.
+# Stop the recorded processes, newest first, so the edge goes before the APIs
+# it reaches. Each pid gets SIGTERM, then a wait, then SIGKILL.
 stop_all() {
   local pidfile="$STATE_DIR/pids"
   [[ -f "$pidfile" ]] || return 0
@@ -198,7 +201,8 @@ load_env_file() {
 require_built() {
   local path
   for path in apps/creator-api/dist/index.js apps/usage-api/dist/index.js \
-    packages/db/dist/migrate.js apps/dashboard/dist/index.html; do
+    packages/db/dist/migrate.js packages/config/dist/stg-runtime-cli.js \
+    apps/dashboard/dist/index.html; do
     [[ -f "$path" ]] || die "$path is missing; run: pnpm -r --if-present build"
   done
 }
@@ -222,6 +226,7 @@ on_exit() {
     rm -rf "$STATE_DIR"
   elif [[ "$MODE" == up && $status -ne 0 ]]; then
     stop_all
+    rm -f "$STATE_DIR/runtime.env" "$STATE_DIR/fm-env-file"
     printf 'stg: up failed; logs are in %s\n' "$STATE_DIR" >&2
   fi
   exit "$status"
@@ -339,7 +344,8 @@ cmd_up() {
   rm -f "$STATE_DIR/pids"
   : >"$STATE_DIR/pids"
 
-  load_env_file "${FM_ENV_FILE:-/tmp/fm-tunnel.env}"
+  local source_env=${FM_ENV_FILE:-/tmp/fm-tunnel.env}
+  load_env_file "$source_env"
 
   local name missing=()
   for name in DATABASE_URL PADDLE_API_KEY PADDLE_WEBHOOK_SECRET \
@@ -348,7 +354,7 @@ cmd_up() {
     [[ -n "${!name:-}" ]] || missing+=("$name")
   done
   if ((${#missing[@]} > 0)); then
-    die "missing required variables in ${FM_ENV_FILE:-/tmp/fm-tunnel.env}: ${missing[*]}"
+    die "missing required variables in $source_env: ${missing[*]}"
   fi
 
   require_built
@@ -358,25 +364,9 @@ cmd_up() {
   node packages/db/dist/migrate.js >"$STATE_DIR/migrate.log" 2>&1 ||
     die "migration failed; see $STATE_DIR/migrate.log"
 
-  echo "stg: starting the Creator API, the Usage API and the edge"
-  # NODE_ENV=production keeps every production guard on. The edge is loopback,
-  # so the Creator API trusts only 127.0.0.1 as its proxy.
-  spawn creator-api "$STATE_DIR/creator-api.log" env NODE_ENV=production \
-    TRUST_PROXY=127.0.0.1 PORT="$creator_port" node apps/creator-api/dist/index.js
-  spawn usage-api "$STATE_DIR/usage-api.log" env PORT="$usage_port" \
-    node apps/usage-api/dist/index.js
-  wait_ready "http://127.0.0.1:${creator_port}/readyz" "the Creator API"
-  wait_ready "http://127.0.0.1:${usage_port}/readyz" "the Usage API"
-
-  spawn caddy "$STATE_DIR/caddy.log" env FM_EDGE_PORT="$edge_port" \
-    CREATOR_API_UPSTREAM="127.0.0.1:${creator_port}" \
-    USAGE_API_UPSTREAM="127.0.0.1:${usage_port}" \
-    DASHBOARD_ROOT="$repo_root/apps/dashboard/dist" \
-    HOME="$STATE_DIR" XDG_DATA_HOME="$STATE_DIR/caddy-data" \
-    XDG_CONFIG_HOME="$STATE_DIR/caddy-config" \
-    caddy run --config "$repo_root/Caddyfile" --adapter caddyfile
-  wait_ready "http://127.0.0.1:${edge_port}/readyz" "the edge"
-
+  # The tunnel goes first: the hostname it mints is the configuration every
+  # later step needs. The edge is not listening yet, which cloudflared retries
+  # until it is; that is not a startup failure.
   echo "stg: starting the tunnel"
   spawn cloudflared "$STATE_DIR/cloudflared.log" \
     cloudflared tunnel --url "http://localhost:${edge_port}"
@@ -401,6 +391,50 @@ cmd_up() {
     fi
   fi
 
+  # Derive the runtime FM_ENV_FILE from the tunnel host and start the apps from
+  # it. The source file stays untouched; this copy carries only rewritten
+  # checkout URLs. Never echo anything from it.
+  echo "stg: deriving the runtime environment from the tunnel"
+  local runtime_env="$STATE_DIR/runtime.env"
+  (umask 077 && node packages/config/dist/stg-runtime-cli.js \
+    "$source_env" "$tunnel" "$connection_id" >"$runtime_env")
+  chmod 600 "$runtime_env"
+  printf '%s\n' "$runtime_env" >"$STATE_DIR/fm-env-file"
+  chmod 600 "$STATE_DIR/fm-env-file"
+  load_env_file "$runtime_env"
+  # From here on FM_ENV_FILE names the derived file, so the state directory
+  # holds the environment the running processes were started with.
+  export FM_ENV_FILE="$runtime_env"
+
+  echo "stg: starting the Creator API, the Usage API and the edge"
+  # NODE_ENV=production keeps every production guard on. The edge is loopback,
+  # so the Creator API trusts only 127.0.0.1 as its proxy.
+  spawn creator-api "$STATE_DIR/creator-api.log" env NODE_ENV=production \
+    TRUST_PROXY=127.0.0.1 PORT="$creator_port" node apps/creator-api/dist/index.js
+  spawn usage-api "$STATE_DIR/usage-api.log" env PORT="$usage_port" \
+    node apps/usage-api/dist/index.js
+  wait_ready "http://127.0.0.1:${creator_port}/readyz" "the Creator API"
+  wait_ready "http://127.0.0.1:${usage_port}/readyz" "the Usage API"
+
+  spawn caddy "$STATE_DIR/caddy.log" env FM_EDGE_PORT="$edge_port" \
+    CREATOR_API_UPSTREAM="127.0.0.1:${creator_port}" \
+    USAGE_API_UPSTREAM="127.0.0.1:${usage_port}" \
+    DASHBOARD_ROOT="$repo_root/apps/dashboard/dist" \
+    HOME="$STATE_DIR" XDG_DATA_HOME="$STATE_DIR/caddy-data" \
+    XDG_CONFIG_HOME="$STATE_DIR/caddy-config" \
+    caddy run --config "$repo_root/Caddyfile" --adapter caddyfile
+  wait_ready "http://127.0.0.1:${edge_port}/readyz" "the edge"
+
+  echo "stg: re-pointing the Paddle notification destination"
+  if [[ -n "$connection_id" ]]; then
+    # Best effort: the script prints the status and provider error code on any
+    # refusal and always exits 0, so staging stays up.
+    node scripts/stg-paddle.mjs \
+      "$tunnel/v1/public/provider-callbacks/paddle/$connection_id"
+  else
+    echo "stg: paddle destination not updated: no Paddle connection id"
+  fi
+
   printf '\nstg: up\n'
   printf '  edge      http://127.0.0.1:%s\n' "$edge_port"
   printf '  tunnel    %s\n' "$tunnel"
@@ -413,17 +447,23 @@ cmd_up() {
     printf '%s\n' '            FM_PADDLE_CONNECTION_ID, or list them with psql against DATABASE_URL:' \
       "            SELECT id, creator_id FROM provider_connection WHERE provider = 'paddle';"
   fi
+  printf '  runtime   %s\n' "$runtime_env"
   printf '  state     %s\n' "$STATE_DIR"
 }
 
 cmd_down() {
   MODE=down
   STATE_DIR=${FM_STG_STATE:-$HOME/.local/state/flea-market/stg}
-  if [[ ! -f "$STATE_DIR/pids" ]]; then
+  local recorded=0
+  if [[ -f "$STATE_DIR/pids" ]]; then
+    recorded=1
+  fi
+  stop_all
+  rm -f "$STATE_DIR/runtime.env" "$STATE_DIR/fm-env-file"
+  if [[ "$recorded" == 0 ]]; then
     echo "stg: nothing recorded in $STATE_DIR"
     return 0
   fi
-  stop_all
   echo "stg: down"
 }
 

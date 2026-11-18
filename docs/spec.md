@@ -260,6 +260,11 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-32-test: test creator-api server > refuses an unauthenticated attach, a plaintext endpoint and a duplicate connection passes
   ```
+- `ac-33` Given a staging `up` and the quick-tunnel host it just minted, when the stack starts, then the checkout URLs and the Paddle notification destination are derived from that host, a refusal from Paddle leaves staging running and is reported with its status and provider error code, and `down` removes the derived environment file.
+
+  ```check
+  ac-33-test: test stg runtime > derives the checkout URLs and the paddle destination from the tunnel host passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -415,6 +420,7 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-30` | `apps/creator-api/src/server.test.ts` › `records the issuer and subject of an unprovisioned sign-in` (asserts the refusal redirect, no session cookie, and one warn line naming issuer, subject and provider id) |
 | `ac-31` | `apps/creator-api/src/server.test.ts` › `attaches a provider connection and a creator endpoint without SQL` (attaches both through the operator routes, asserts neither response carries a secret, then reserves through the real creator service and reads the provider credentials the checkout path reads) |
 | `ac-32` | `apps/creator-api/src/server.test.ts` › `refuses an unauthenticated attach, a plaintext endpoint and a duplicate connection` (401 without the token, 400 for `http://`, 404 for a non-UUID creator, and 409 carrying the existing connection id) |
+| `ac-33` | `packages/config/src/stg-runtime.test.ts` › `derives the checkout URLs and the paddle destination from the tunnel host` (the pure derivation that `scripts/stg.sh up` writes to its runtime environment file; the shell path owns the Paddle refusal report and the `down` cleanup) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 
