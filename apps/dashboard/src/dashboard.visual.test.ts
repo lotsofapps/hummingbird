@@ -369,9 +369,11 @@ async function openPage(
   width: number,
   origin: string,
   path: string,
+  reducedMotion: 'reduce' | 'no-preference' = 'no-preference',
 ): Promise<{ page: Page; failures: string[] }> {
   const context = await browser.newContext({
     viewport: { width, height: width === 390 ? 844 : 900 },
+    reducedMotion,
   });
   await context.route('**/*', async (route) => {
     const pathname = new URL(route.request().url()).pathname;
@@ -491,6 +493,10 @@ describe('dashboard visual', () => {
               `${label}: page does not overflow horizontally`,
             ).toBeLessThanOrEqual(1);
 
+            // Let the 180 ms arrival finish so the screenshot shows the
+            // settled receipt rather than a mid-animation frame.
+            await page.waitForTimeout(300);
+
             await page.screenshot({
               path: join(screenshotDir, `${width}-${testCase.name}.png`),
               fullPage: true,
@@ -504,6 +510,158 @@ describe('dashboard visual', () => {
             await page.context().close();
           }
         }
+      }
+    },
+  );
+
+  it(
+    'carries the paper tokens, receipt rules, motion budget and AA gates',
+    { timeout: 180_000 },
+    async () => {
+      const { page, failures } = await openPage(browser!, 1280, origin, '/');
+      try {
+        await page.getByRole('button', { name: 'Orders' }).click();
+        await visible(page.locator('tr.ledger-row').first(), 'ledger row');
+
+        // §4 — every colour token is the measured value in the document.
+        const tokens = await page.evaluate(() => {
+          const sheet = getComputedStyle(document.documentElement);
+          const names = [
+            'paper',
+            'slip',
+            'band',
+            'sel',
+            'ink',
+            'ink2',
+            'ink3',
+            'red',
+            'blue',
+            'green',
+            'rule',
+            'rule2',
+          ];
+          return Object.fromEntries(
+            names.map((name) => [
+              name,
+              sheet.getPropertyValue(`--${name}`).trim(),
+            ]),
+          ) as Record<string, string>;
+        });
+        expect(tokens).toMatchObject({
+          paper: '#f5f3ec',
+          slip: '#fcfaf3',
+          band: '#efebde',
+          sel: '#fbf7e9',
+          ink: '#15130f',
+          ink2: '#5f594c',
+          ink3: '#706a5c',
+          red: '#9e2a14',
+          blue: '#12587f',
+          green: '#16714c',
+          rule: '#d6d0be',
+          rule2: '#e9e4d4',
+        });
+
+        // Paper is the page; ink is the data.
+        const body = await page.evaluate(() => {
+          const style = getComputedStyle(document.body);
+          return {
+            background: style.backgroundColor,
+            color: style.color,
+            radius: getComputedStyle(
+              document.querySelector('.card, .slip, button')!,
+            ).borderRadius,
+          };
+        });
+        expect(body.background).toBe('rgb(245, 243, 236)');
+        expect(body.color).toBe('rgb(21, 19, 15)');
+        expect(parseFloat(body.radius || '0')).toBeLessThanOrEqual(2);
+
+        // §8 — a receipt has day bands and one verifiable subtotal per band.
+        expect(await page.locator('tr.day').count()).toBeGreaterThanOrEqual(1);
+        expect(await page.locator('tr.sub').count()).toBeGreaterThanOrEqual(1);
+        expect(await page.locator('thead th').count()).toBeLessThanOrEqual(9);
+
+        // §5 — every number is mono and tabular; headings are lowercase.
+        const numeric = await page
+          .locator('td.num')
+          .first()
+          .evaluate((cell) => getComputedStyle(cell).fontFamily);
+        expect(numeric.toLowerCase()).toContain('mono');
+        const transform = await page
+          .getByRole('heading', { level: 1, name: 'Orders', exact: true })
+          .evaluate((heading) => getComputedStyle(heading).textTransform);
+        expect(transform).toBe('lowercase');
+
+        // §4/§9 — status is a word, never colour alone; one ghost wordmark.
+        const statusText = await page.locator('td .status').first().innerText();
+        expect(statusText.trim().length).toBeGreaterThan(0);
+        const ghost = page.locator('.ghost');
+        expect(await ghost.count()).toBe(1);
+        expect(await ghost.first().getAttribute('aria-hidden')).toBe('true');
+
+        // §11 — keyboard focus paints a 2 px blue outline with 2 px offset.
+        await page.keyboard.press('Tab');
+        const focus = await page.evaluate(() => {
+          const style = getComputedStyle(document.activeElement!);
+          return {
+            width: style.outlineWidth,
+            color: style.outlineColor,
+            offset: style.outlineOffset,
+          };
+        });
+        expect(focus.width).toBe('2px');
+        expect(focus.color).toBe('rgb(18, 88, 127)');
+        expect(focus.offset).toBe('2px');
+
+        expect(failures, 'tokens: no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+
+      // §10 — reduced motion stops presence and caps travel at a 120 ms crossfade.
+      const reduced = await openPage(browser!, 390, origin, '/', 'reduce');
+      try {
+        await reduced.page.getByRole('button', { name: 'Orders' }).click();
+        await visible(
+          reduced.page.locator('tr.ledger-row').first(),
+          'reduced-motion ledger row',
+        );
+        const motion = await reduced.page.evaluate(() => {
+          const dot = document.querySelector('.live-dot');
+          const row = document.querySelector('tr.ledger-row');
+          return {
+            dot: dot ? getComputedStyle(dot).animationName : '',
+            row: row ? getComputedStyle(row).animationDuration : '',
+          };
+        });
+        expect(motion.dot).toBe('none');
+        expect(parseFloat(motion.row)).toBeLessThanOrEqual(0.13);
+      } finally {
+        await reduced.page.context().close();
+      }
+
+      // §9/§7 — the one-order slip is paper, stamped, and as wide as a phone.
+      const slip = await openPage(browser!, 390, origin, '/purchase');
+      try {
+        await visible(slip.page.locator('.slip'), 'purchase slip');
+        expect(await slip.page.locator('.slip-barcode').count()).toBe(1);
+        expect(
+          (await slip.page.locator('.slip-stamp .stamp').innerText())
+            .trim()
+            .toLowerCase(),
+        ).toBe('paid');
+        const pinned = await slip.page
+          .locator('.slip-form .actions')
+          .evaluate((bar) => getComputedStyle(bar).position);
+        expect(pinned).toBe('fixed');
+        const overflow = await slip.page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth,
+        );
+        expect(overflow).toBeLessThanOrEqual(1);
+        expect(slip.failures, 'slip: no console error or 5xx').toEqual([]);
+      } finally {
+        await slip.page.context().close();
       }
     },
   );

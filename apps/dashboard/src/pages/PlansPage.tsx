@@ -4,7 +4,7 @@ import type {
   PlanView,
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
-import { Empty, ErrorBanner, Loading } from '../components';
+import { Empty, ErrorBanner, Loading, TableWrap } from '../components';
 import { formatMoney, majorToMinor, minorToMajor } from '../format';
 import { useRemote } from '../useRemote';
 
@@ -286,45 +286,51 @@ export function PlansPage() {
       ) : plans.data === null ? null : plans.data.length === 0 ? (
         <Empty>No plans yet.</Empty>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Version</th>
-              <th>Price</th>
-              <th>Quota</th>
-              <th>Validity</th>
-              <th>Operations</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {plans.data.map((plan) => (
-              <tr key={plan.id}>
-                <td>{plan.name}</td>
-                <td>v{plan.version}</td>
-                <td>{formatMoney(plan.price_minor, plan.currency)}</td>
-                <td>
-                  {plan.quota} {plan.quota_unit}
-                </td>
-                <td>{formatDuration(plan.validity_seconds)}</td>
-                <td>
-                  {Object.entries(plan.operations)
-                    .map(([operation, units]) => `${operation}: ${units}`)
-                    .join(', ') || '—'}
-                </td>
-                <td className="numeric">
-                  <button
-                    className="secondary"
-                    onClick={() => setForm({ base: plan })}
-                  >
-                    New version
-                  </button>
-                </td>
+        <TableWrap>
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Version</th>
+                <th>Price</th>
+                <th>Quota</th>
+                <th>Validity</th>
+                <th>Operations</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {plans.data.map((plan) => (
+                <tr key={plan.id}>
+                  <td>{plan.name}</td>
+                  <td>v{plan.version}</td>
+                  <td className="num">
+                    {formatMoney(plan.price_minor, plan.currency)}
+                  </td>
+                  <td className="num">
+                    {plan.quota} {plan.quota_unit}
+                  </td>
+                  <td className="num">
+                    {formatDuration(plan.validity_seconds)}
+                  </td>
+                  <td>
+                    {Object.entries(plan.operations)
+                      .map(([operation, units]) => `${operation}: ${units}`)
+                      .join(', ') || '—'}
+                  </td>
+                  <td className="numeric">
+                    <button
+                      className="secondary"
+                      onClick={() => setForm({ base: plan })}
+                    >
+                      New version
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
       )}
     </section>
   );

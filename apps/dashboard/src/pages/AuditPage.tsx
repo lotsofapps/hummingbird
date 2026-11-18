@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { api } from '../api';
-import { Empty, ErrorBanner, Loading } from '../components';
+import { Empty, ErrorBanner, Loading, TableWrap } from '../components';
 import { formatDate, formatJson } from '../format';
 import { useRemote } from '../useRemote';
 
@@ -36,40 +36,42 @@ export function AuditPage() {
       ) : entries.data === null ? null : entries.data.length === 0 ? (
         <Empty>No audit entries yet.</Empty>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Actor</th>
-              <th>Action</th>
-              <th>Entity</th>
-              <th>State</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.data.map((entry) => (
-              <tr key={entry.id}>
-                <td>{formatDate(entry.occurred_at)}</td>
-                <td>
-                  {entry.actor_type}
-                  <div className="muted mono">{entry.actor_id}</div>
-                </td>
-                <td>{entry.action}</td>
-                <td>
-                  {entry.entity_type}
-                  <div className="muted mono">{entry.entity_id}</div>
-                </td>
-                <td>
-                  <details>
-                    <summary>Before / after</summary>
-                    <pre>{formatJson(entry.before_state)}</pre>
-                    <pre>{formatJson(entry.after_state)}</pre>
-                  </details>
-                </td>
+        <TableWrap>
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Entity</th>
+                <th>State</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {entries.data.map((entry) => (
+                <tr key={entry.id}>
+                  <td className="num">{formatDate(entry.occurred_at)}</td>
+                  <td>
+                    {entry.actor_type}
+                    <div className="muted mono">{entry.actor_id}</div>
+                  </td>
+                  <td>{entry.action}</td>
+                  <td>
+                    {entry.entity_type}
+                    <div className="muted mono">{entry.entity_id}</div>
+                  </td>
+                  <td>
+                    <details>
+                      <summary>Before / after</summary>
+                      <pre>{formatJson(entry.before_state)}</pre>
+                      <pre>{formatJson(entry.after_state)}</pre>
+                    </details>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
       )}
     </section>
   );

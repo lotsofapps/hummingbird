@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { api, errorMessage } from '../api';
-import { Empty, ErrorBanner, Loading } from '../components';
+import { Empty, ErrorBanner, Loading, TableWrap } from '../components';
 import { formatDate, shortId } from '../format';
 import { useRemote } from '../useRemote';
 
@@ -86,33 +86,35 @@ export function AlertsPage() {
       ) : alerts.data === null ? null : alerts.data.alerts.length === 0 ? (
         <Empty>No alerts yet.</Empty>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Recorded</th>
-              <th>Type</th>
-              <th>Order</th>
-              <th>Delivery</th>
-            </tr>
-          </thead>
-          <tbody>
-            {alerts.data.alerts.map((alert) => (
-              <tr key={`${alert.order_id}:${alert.type}`}>
-                <td>{formatDate(alert.created_at)}</td>
-                <td className="mono">{alert.type}</td>
-                <td className="mono">{shortId(alert.order_id)}</td>
-                <td>
-                  {alert.delivered_at
-                    ? `Delivered ${formatDate(alert.delivered_at)}`
-                    : `Pending · ${alert.attempts} attempts`}
-                  {alert.last_error ? (
-                    <div className="muted">{alert.last_error}</div>
-                  ) : null}
-                </td>
+        <TableWrap>
+          <table>
+            <thead>
+              <tr>
+                <th>Recorded</th>
+                <th>Type</th>
+                <th>Order</th>
+                <th>Delivery</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {alerts.data.alerts.map((alert) => (
+                <tr key={`${alert.order_id}:${alert.type}`}>
+                  <td className="num">{formatDate(alert.created_at)}</td>
+                  <td className="mono">{alert.type}</td>
+                  <td className="mono">{shortId(alert.order_id)}</td>
+                  <td>
+                    {alert.delivered_at
+                      ? `Delivered ${formatDate(alert.delivered_at)}`
+                      : `Pending · ${alert.attempts} attempts`}
+                    {alert.last_error ? (
+                      <div className="muted">{alert.last_error}</div>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
       )}
     </section>
   );

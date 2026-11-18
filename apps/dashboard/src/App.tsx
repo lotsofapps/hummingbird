@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, errorMessage, type SignInProvider } from './api';
-import { ErrorBanner } from './components';
+import { ErrorBanner, Ghost, Loading } from './components';
 import { shortId } from './format';
 import { AuditPage } from './pages/AuditPage';
 import { AlertsPage } from './pages/AlertsPage';
@@ -45,14 +45,16 @@ export function SignInOptions({
   error?: string | null;
 }) {
   return (
-    <main className="auth">
-      <div className="card auth-card">
-        <h1>Flea Market</h1>
-        {error ? <ErrorBanner message={error} /> : null}
-        <p>
-          Sign in to manage plans, sellable items and orders. Creator access
-          requires an account provisioned by the platform operator.
+    <main className="identity">
+      <Ghost>hummingbird</Ghost>
+      <div className="identity-inner">
+        <p className="label">sell once, honour it forever</p>
+        <h1>sign in</h1>
+        <p className="lede">
+          Your items, orders and claim codes. Nothing here is a dashboard you
+          have to learn.
         </p>
+        {error ? <ErrorBanner message={error} /> : null}
         <div className="actions">
           {providers === null ? (
             <a className="button" href={api.loginUrl}>
@@ -74,6 +76,13 @@ export function SignInOptions({
             ))
           )}
         </div>
+      </div>
+      <div className="identity-foot">
+        <span>
+          <span className="live-dot" aria-hidden="true" />
+          live · creator console
+        </span>
+        <span>build · paper system</span>
       </div>
     </main>
   );
@@ -121,6 +130,14 @@ export function App() {
   return <CreatorApp />;
 }
 
+function creatorDate(): string {
+  return new Date().toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
 function CreatorApp() {
   const [creatorId, setCreatorId] = useState<string | null | undefined>(
     undefined,
@@ -146,10 +163,12 @@ function CreatorApp() {
   if (error) {
     return (
       <main className="auth">
-        <div className="card auth-card">
-          <h1>Flea Market</h1>
+        <div className="auth-card">
+          <h1>sign in</h1>
           <ErrorBanner message={error} />
-          <button onClick={() => window.location.reload()}>Retry</button>
+          <div className="actions">
+            <button onClick={() => window.location.reload()}>Retry</button>
+          </div>
         </div>
       </main>
     );
@@ -158,7 +177,7 @@ function CreatorApp() {
   if (creatorId === undefined) {
     return (
       <main className="auth">
-        <p className="muted">Loading…</p>
+        <Loading label="Opening the console…" />
       </main>
     );
   }
@@ -173,37 +192,64 @@ function CreatorApp() {
     }
   }
 
+  const activeLabel =
+    tabs.find((entry) => entry.id === tab)?.label ?? 'hummingbird';
+
   return (
-    <>
+    <div className="app">
       <header className="topbar">
-        <div className="brand">Flea Market</div>
-        <div className="who">
-          Creator <span className="mono">{shortId(creatorId)}</span>
-        </div>
+        <a className="brand" href="/">
+          Hummingbird
+        </a>
+        <span className="who">
+          console · <span className="mono">{shortId(creatorId)}</span>
+        </span>
         <button className="secondary" onClick={() => void signOut()}>
           Sign out
         </button>
       </header>
-      <nav className="tabs" aria-label="Sections">
-        {tabs.map((entry) => (
-          <button
-            key={entry.id}
-            className={entry.id === tab ? 'tab active' : 'tab'}
-            aria-current={entry.id === tab ? 'page' : undefined}
-            onClick={() => setTab(entry.id)}
-          >
-            {entry.label}
+      <aside className="rail">
+        <div className="rail-top">
+          <a className="brand" href="/">
+            Hummingbird
+          </a>
+          <p className="rail-tag">The money loop, at a glance.</p>
+          <p className="label">
+            <span className="live-dot" aria-hidden="true" />
+            live · {creatorDate()}
+          </p>
+        </div>
+        <nav className="tabs" aria-label="Sections">
+          {tabs.map((entry) => (
+            <button
+              key={entry.id}
+              className={entry.id === tab ? 'tab active' : 'tab'}
+              aria-current={entry.id === tab ? 'page' : undefined}
+              onClick={() => setTab(entry.id)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </nav>
+        <div className="rail-foot">
+          <span className="label">creator</span>
+          <span className="mono">{shortId(creatorId)}</span>
+          <button className="quiet" onClick={() => void signOut()}>
+            Sign out
           </button>
-        ))}
-      </nav>
-      <main className="content">
-        {tab === 'plans' ? <PlansPage /> : null}
-        {tab === 'items' ? <ItemsPage /> : null}
-        {tab === 'orders' ? <OrdersPage /> : null}
-        {tab === 'entitlements' ? <EntitlementsPage /> : null}
-        {tab === 'alerts' ? <AlertsPage /> : null}
-        {tab === 'audit' ? <AuditPage /> : null}
-      </main>
-    </>
+        </div>
+      </aside>
+      <div className="workspace">
+        <main className="content" id="main">
+          <Ghost>{activeLabel}</Ghost>
+          {tab === 'plans' ? <PlansPage /> : null}
+          {tab === 'items' ? <ItemsPage /> : null}
+          {tab === 'orders' ? <OrdersPage /> : null}
+          {tab === 'entitlements' ? <EntitlementsPage /> : null}
+          {tab === 'alerts' ? <AlertsPage /> : null}
+          {tab === 'audit' ? <AuditPage /> : null}
+        </main>
+      </div>
+    </div>
   );
 }

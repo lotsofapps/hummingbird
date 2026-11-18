@@ -5,7 +5,7 @@ import type {
   PlanView,
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
-import { Empty, ErrorBanner, Loading, Status } from '../components';
+import { Empty, ErrorBanner, Loading, Status, TableWrap } from '../components';
 import { formatMoney, shortId } from '../format';
 import { useRemote } from '../useRemote';
 import { FeePanel } from './FeePanel';
@@ -369,71 +369,75 @@ export function ItemsPage() {
       ) : data === null ? null : data.items.length === 0 ? (
         <Empty>No sellable items yet.</Empty>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Slug</th>
-              <th>Plan</th>
-              <th>Provider</th>
-              <th>Product ref</th>
-              <th>State</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((item) => {
-              const plan = data.plans.find(
-                (candidate) => candidate.id === item.plan_version_id,
-              );
-              return (
-                <tr key={item.id}>
-                  <td>
-                    {item.slug}
-                    <div className="muted mono">{shortId(item.id)}</div>
-                  </td>
-                  <td>
-                    {plan
-                      ? `${plan.name} v${plan.version}`
-                      : shortId(item.plan_version_id)}
-                  </td>
-                  <td>{item.provider}</td>
-                  <td className="mono">{item.product_ref}</td>
-                  <td>
-                    <Status value={item.published_at ? 'published' : 'draft'} />
-                  </td>
-                  <td className="numeric">
-                    <button
-                      className="secondary"
-                      onClick={() => setDraft(draftFromItem(item))}
-                    >
-                      Edit
-                    </button>{' '}
-                    <button
-                      className="secondary"
-                      onClick={() =>
-                        setDraft({
-                          ...draftFromItem(item),
-                          id: null,
-                          slug: '',
-                        })
-                      }
-                    >
-                      Duplicate
-                    </button>{' '}
-                    {!item.published_at ? (
+        <TableWrap>
+          <table>
+            <thead>
+              <tr>
+                <th>Slug</th>
+                <th>Plan</th>
+                <th>Provider</th>
+                <th>Product ref</th>
+                <th>State</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((item) => {
+                const plan = data.plans.find(
+                  (candidate) => candidate.id === item.plan_version_id,
+                );
+                return (
+                  <tr key={item.id}>
+                    <td>
+                      {item.slug}
+                      <div className="muted mono">{shortId(item.id)}</div>
+                    </td>
+                    <td>
+                      {plan
+                        ? `${plan.name} v${plan.version}`
+                        : shortId(item.plan_version_id)}
+                    </td>
+                    <td>{item.provider}</td>
+                    <td className="mono">{item.product_ref}</td>
+                    <td>
+                      <Status
+                        value={item.published_at ? 'published' : 'draft'}
+                      />
+                    </td>
+                    <td className="numeric">
                       <button
                         className="secondary"
-                        onClick={() => void publish(item)}
+                        onClick={() => setDraft(draftFromItem(item))}
                       >
-                        Publish
-                      </button>
-                    ) : null}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                        Edit
+                      </button>{' '}
+                      <button
+                        className="secondary"
+                        onClick={() =>
+                          setDraft({
+                            ...draftFromItem(item),
+                            id: null,
+                            slug: '',
+                          })
+                        }
+                      >
+                        Duplicate
+                      </button>{' '}
+                      {!item.published_at ? (
+                        <button
+                          className="secondary"
+                          onClick={() => void publish(item)}
+                        >
+                          Publish
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </TableWrap>
       )}
     </section>
   );

@@ -1,14 +1,19 @@
 import type { ReactNode } from 'react';
+import { Ghost } from '../components';
 
 export function BuyerShell({ children }: { children: ReactNode }) {
   return (
     <>
-      <header className="topbar">
+      <header className="topbar buyer-topbar">
         <a className="brand" href="/">
-          Flea Market
+          Hummingbird
         </a>
+        <span className="who">buying · paper receipt</span>
       </header>
-      <main className="buyer">{children}</main>
+      <main className="buyer">
+        <Ghost>hummingbird</Ghost>
+        {children}
+      </main>
     </>
   );
 }

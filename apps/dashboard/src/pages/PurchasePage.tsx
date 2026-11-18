@@ -19,9 +19,11 @@ const fulfillmentCopy: Record<string, string> = {
 function RedeemForm({
   prefilled,
   onRedeemed,
+  primary = false,
 }: {
   prefilled?: string | undefined;
   onRedeemed: (result: ClaimRedemptionResponse) => void;
+  primary?: boolean;
 }) {
   const [code, setCode] = useState(prefilled ?? '');
   const [redeeming, setRedeeming] = useState(false);
@@ -41,6 +43,7 @@ function RedeemForm({
 
   return (
     <form
+      className={primary ? 'slip-form' : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         void redeem();
@@ -58,7 +61,7 @@ function RedeemForm({
       </label>
       {error ? <ErrorBanner message={error} /> : null}
       <div className="actions">
-        <button type="submit" disabled={redeeming}>
+        <button type="submit" disabled={redeeming} aria-busy={redeeming}>
           {redeeming ? 'Redeeming…' : 'Redeem'}
         </button>
       </div>
@@ -72,74 +75,150 @@ export function PurchasePage() {
   const [secret, setSecret] = useState<ClaimRedemptionResponse | null>(null);
 
   const status = remote.data;
+  const paid = status?.payment_status === 'paid';
 
   return (
     <BuyerShell>
-      <section className="card">
+      <section className="page-head">
         <h1>Your purchase</h1>
+        <span className="label">one order · slip</span>
+      </section>
 
-        {secret ? (
-          <div className="secret">
-            <h2>Your access secret</h2>
-            <p className="mono secret-value">{secret.access_secret}</p>
-            <p>
-              Save this secret now. It cannot be shown again. It works until{' '}
-              {formatDate(secret.expires_at)}.
-            </p>
-          </div>
-        ) : null}
-
-        {remote.loading ? <Loading /> : null}
-        {remote.error ? <ErrorBanner message={remote.error} /> : null}
-
-        {status ? (
-          <div className="status-block">
-            <div className="row">
-              <span>
-                Payment <Status value={status.payment_status} />
-              </span>
-              <span>
-                Delivery <Status value={status.fulfillment_status} />
-              </span>
-              <button className="secondary" onClick={remote.reload}>
-                Refresh
-              </button>
+      <div className="ledger-layout">
+        <div>
+          <div className="slip">
+            <span className="slip-tear top" aria-hidden="true" />
+            <div className="slip-head">Hummingbird</div>
+            <div className="slip-sub">order · keep this slip</div>
+            <div className="slip-cut" />
+            <div className="slip-amount">{status?.claim_code ?? '—'}</div>
+            <div className={paid ? 'slip-status paid' : 'slip-status'}>
+              {status ? (
+                <>
+                  {status.payment_status} ·{' '}
+                  {status.fulfillment_status.replaceAll('_', ' ')}
+                </>
+              ) : (
+                'no purchase on this browser'
+              )}
             </div>
+            <div className="slip-cut" />
+            <div className="slip-row">
+              <span>PAYMENT</span>
+              {status ? (
+                <Status value={status.payment_status} />
+              ) : (
+                <span>—</span>
+              )}
+            </div>
+            <div className="slip-row">
+              <span>DELIVERY</span>
+              {status ? (
+                <Status value={status.fulfillment_status} />
+              ) : (
+                <span>—</span>
+              )}
+            </div>
+            <div className="slip-cut" />
+            <div className="slip-row">
+              <span>CLAIM</span>
+              <b>{status?.claim_code ?? '—'}</b>
+            </div>
+            <div className="slip-row">
+              <span>ACCESS</span>
+              <b>{secret ? 'issued' : 'not redeemed'}</b>
+            </div>
+            {secret ? (
+              <div className="slip-row">
+                <span>EXPIRES</span>
+                <span>{formatDate(secret.expires_at)}</span>
+              </div>
+            ) : null}
+            {paid ? (
+              <div className="slip-stamp">
+                <span className="stamp">Paid</span>
+              </div>
+            ) : null}
+            <div className="slip-barcode" aria-hidden="true" />
+            <div className="slip-fine">
+              {(status?.claim_code ?? 'no claim').replaceAll('-', ' ')} · keep
+              this slip
+            </div>
+            <span className="slip-tear bottom" aria-hidden="true" />
+          </div>
+
+          <div className="actions">
+            <button className="secondary" onClick={remote.reload}>
+              Refresh
+            </button>
+          </div>
+
+          {secret ? (
+            <div className="secret">
+              <h2>Your access secret</h2>
+              <p className="mono secret-value">{secret.access_secret}</p>
+              <p>
+                Save this secret now. It cannot be shown again. It works until{' '}
+                {formatDate(secret.expires_at)}.
+              </p>
+            </div>
+          ) : null}
+
+          {remote.loading ? <Loading /> : null}
+          {remote.error ? <ErrorBanner message={remote.error} /> : null}
+
+          {status?.claim_code && !secret ? (
+            <>
+              <h2>Claim code</h2>
+              <p className="mono secret-value">{status.claim_code}</p>
+              <RedeemForm
+                primary
+                prefilled={status.claim_code}
+                onRedeemed={setSecret}
+              />
+            </>
+          ) : null}
+
+          {!secret && !remote.loading && status === null ? (
+            <RedeemForm primary onRedeemed={setSecret} />
+          ) : null}
+
+          {!secret && status ? (
+            <details className="disclosure">
+              <summary>
+                {status.claim_code
+                  ? 'Have a different claim code?'
+                  : 'Have a claim code?'}
+              </summary>
+              <RedeemForm onRedeemed={setSecret} />
+            </details>
+          ) : null}
+
+          {status ? (
             <p className="muted">
               {fulfillmentCopy[status.fulfillment_status] ?? ''}
             </p>
-            {status.claim_code && !secret ? (
-              <>
-                <h2>Claim code</h2>
-                <p className="mono secret-value">{status.claim_code}</p>
-                <RedeemForm
-                  prefilled={status.claim_code}
-                  onRedeemed={setSecret}
-                />
-              </>
-            ) : null}
-          </div>
-        ) : null}
+          ) : null}
 
-        {!secret && !remote.loading && status === null ? (
-          <RedeemForm onRedeemed={setSecret} />
-        ) : null}
+          <p className="muted">
+            Lost your purchase link?{' '}
+            <a href="/recover">Recover your purchase</a>.
+          </p>
+        </div>
 
-        {!secret && status ? (
-          <details className="disclosure">
-            <summary>
-              {status.claim_code
-                ? 'Have a different claim code?'
-                : 'Have a claim code?'}
-            </summary>
-            <RedeemForm onRedeemed={setSecret} />
-          </details>
-        ) : null}
-
-        <p className="muted">
-          Lost your purchase link? <a href="/recover">Recover your purchase</a>.
-        </p>
-      </section>
+        <aside className="annotation" aria-label="Lifecycle notes">
+          <span className="tick" aria-hidden="true" />
+          <p>Figure 2 · lifecycle of one payment</p>
+          <p>
+            Every line on the slip is one fact: payment, delivery, the claim and
+            the access it buys.
+          </p>
+          <span className="label">Next</span>
+          <p>
+            Redeem the claim code to issue the access secret. It is shown once.
+          </p>
+        </aside>
+      </div>
     </BuyerShell>
   );
 }
