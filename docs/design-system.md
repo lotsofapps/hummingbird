@@ -178,7 +178,7 @@ active, disabled, loading, empty, error.** A component shipped with fewer is not
 | Subtotal row | mono, ink2 label, right-aligned sum |
 | Slip | the order artefact: header, amount, claim, entitlement bar, barcode, stamp |
 | Entitlement bar | 4 px track, green fill, always paired with `34 / 100` |
-| Ghost wordmark | watermark only, never information, never a link |
+| Ghost wordmark | watermark only, never information, never a link; the brand word, never the section name; in flow at the foot of the cover, never behind a heading or a toolbar |
 | Annotation column | blue mono, tick marks, revision stamp |
 | Empty state | punk surface: ghost wordmark, one sentence, one action |
 | Error state | red text in the one row that failed, plus the home "needs you" row |
@@ -239,6 +239,10 @@ motion               selection 120 ms tint · inspector 220 ms slide
 
 The inspector holds the before/after state as mono JSON, one block per side, labelled
 `before` and `after`.
+
+A column header must name what its cells contain. Where the cell is an action, the
+header carries an accessible name only (`sr-only`) and the button names its target.
+A header that says `State` over a button is a lie, even when nothing is broken.
 
 ## 10. Motion
 
