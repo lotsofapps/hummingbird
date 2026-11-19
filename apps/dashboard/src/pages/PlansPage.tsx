@@ -415,7 +415,7 @@ export function PlansPage({
                         <td>
                           v{version.version}
                           {version.current ? (
-                            <span className="status"> current</span>
+                            <span className="status">current</span>
                           ) : null}
                         </td>
                         <td className="num">

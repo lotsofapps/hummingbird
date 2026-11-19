@@ -862,6 +862,26 @@ describe('dashboard visual', () => {
               .count(),
           ).toBe(1);
 
+          // The confirm names both versions and the one thing it will not do.
+          await history
+            .nth(1)
+            .getByRole('button', { name: 'Roll back' })
+            .click();
+          const confirm = page.getByRole('group', {
+            name: 'Confirm rollback for Starter',
+          });
+          await visible(confirm, `rollback confirm at ${width}px`);
+          const words = (await confirm.innerText()).toLowerCase();
+          expect(words).toContain('v2 goes out');
+          expect(words).toContain('v1 comes back');
+          expect(words).toContain('items keep their version');
+          await page.waitForTimeout(200);
+          await page.screenshot({
+            path: join(screenshotDir, `${width}-plans-history.png`),
+            fullPage: true,
+          });
+          await page.getByRole('button', { name: 'Cancel' }).click();
+
           // Another plan is never a peer row of this one.
           expect(await starter.getByText('Team').count()).toBe(0);
           expect(

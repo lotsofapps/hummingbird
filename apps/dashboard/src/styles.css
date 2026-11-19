@@ -1206,6 +1206,12 @@ button.first-run-link:active:not(:disabled) {
   margin-top: 6px;
 }
 
+/* The current mark sits beside the version, not against it: `.status` is an
+   inline-flex box, so a leading space inside it is trimmed away. */
+.plan-history td .status {
+  margin-left: 7px;
+}
+
 .rollback-confirm {
   max-width: 60ch;
   margin-top: 12px;
