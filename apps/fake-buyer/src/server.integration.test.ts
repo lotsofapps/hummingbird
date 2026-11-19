@@ -307,6 +307,8 @@ suite('fake-buyer server', () => {
       'provider.callback.received',
       'claim.redeemed',
       'entitlement.created',
+      // The second redemption of the same claim: the step, refused.
+      'claim.redeemed',
     ]);
     expect(eventsFor(usageLines, result.runId, moneyEvents)).toEqual([
       'usage.authorized',
@@ -314,6 +316,21 @@ suite('fake-buyer server', () => {
       'usage.authorized',
       'usage.released',
     ]);
+    // A refusal the buyer caused is not a failed run. The healthy run's slice
+    // of the service log carries no run.failed line, and the second redemption
+    // appears as a refusal on the step it belongs to.
+    const serviceRun = parseLines(serviceLines).filter(
+      (entry) => entry.run_id === result.runId,
+    );
+    expect(serviceRun.filter((entry) => entry.event === 'run.failed')).toEqual(
+      [],
+    );
+    expect(
+      serviceRun.filter(
+        (entry) =>
+          entry.event === 'claim.redeemed' && entry.outcome === 'refused',
+      ),
+    ).toHaveLength(1);
     const creatorCalls = parseLines(fakeLines).filter(
       (line) => line.event === 'creator.request',
     );

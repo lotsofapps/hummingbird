@@ -1474,7 +1474,13 @@ export function createCommerceUseCases({
         ),
       };
       const error = refused[result.status]!;
-      run.event('run.failed', { cause: error.message });
+      // A refusal the caller caused is not a failed run: it logs the step it
+      // belongs to, with the cause, and leaves `run.failed` to a step that
+      // makes the run impossible. A successful run has no failure line.
+      run.event('claim.redeemed', {
+        outcome: 'refused',
+        cause: error.message,
+      });
       throw error;
     },
 
