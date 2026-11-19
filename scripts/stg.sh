@@ -10,7 +10,9 @@
 #
 # check  Temporary PostgreSQL 17, migrate, build, start both APIs and the edge,
 #        run scripts/buyer-smoke.mjs through the edge, then tear down. Exits
-#        non-zero on the first failure.
+#        non-zero on the first failure. The fake creator belongs to the smoke
+#        run and is started there with its fault face enabled; staging never
+#        serves it.
 # up     Read FM_ENV_FILE (default /tmp/fm-tunnel.env, mode 600), start migrate,
 #        open a cloudflared quick tunnel to the edge, wait for its hostname,
 #        then write a runtime environment file under FM_STG_STATE with the
@@ -284,11 +286,10 @@ cmd_check() {
   export CREATOR_ENDPOINT_ALLOWLIST=$fake_origin
   export PADDLE_API_BASE="${fake_origin}/paddle"
 
-  echo "stg: starting the fake creator, the Creator API, the Usage API and the edge"
-  spawn fake-creator "$STATE_DIR/fake-creator.log" env PORT="$fake_port" CREATOR_TOKEN=dev-creator-token \
-    RESERVATION_TTL_SECONDS=3600 node apps/fake-creator/dist/index.js
-  wait_ready "$fake_origin/fake/report" "the fake creator"
-
+  # The fake creator is the smoke run's to own: scripts/buyer-smoke.mjs starts
+  # it with its fault face enabled, which staging itself must never serve. This
+  # script needs only the fake origin, for the allowlist and the Paddle base URL.
+  echo "stg: starting the Creator API, the Usage API and the edge"
   spawn creator-api "$STATE_DIR/creator-api.log" env TRUST_PROXY=127.0.0.1 \
     PORT="$creator_port" node apps/creator-api/dist/index.js
   spawn usage-api "$STATE_DIR/usage-api.log" env PORT="$usage_port" \

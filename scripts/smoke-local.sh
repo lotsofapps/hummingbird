@@ -112,6 +112,7 @@ DATABASE_URL="$database_url" node packages/db/dist/migrate.js
 echo "smoke: starting the fake creator, the Creator API and the Usage API"
 PORT="$fake_port" CREATOR_TOKEN=dev-creator-token \
   RESERVATION_TTL_SECONDS=3600 \
+  FAKE_FAULTS=1 \
   node apps/fake-creator/dist/index.js >"$work/fake-creator.log" 2>&1 &
 children+=($!)
 
@@ -132,7 +133,7 @@ DATABASE_URL="$database_url" PORT="$usage_port" \
   node apps/usage-api/dist/index.js >"$work/usage-api.log" 2>&1 &
 children+=($!)
 
-wait_for "http://127.0.0.1:${fake_port}/fake/report" "the fake creator"
+wait_for "http://127.0.0.1:${fake_port}/health" "the fake creator"
 wait_for "http://127.0.0.1:${creator_port}/readyz" "the Creator API"
 wait_for "http://127.0.0.1:${usage_port}/readyz" "the Usage API"
 

@@ -128,6 +128,10 @@ async function fakeReport() {
   const response = await fetch(`${fakeUrl}/fake/report`, {
     signal: AbortSignal.timeout(5_000),
   });
+  if (response.status === 404)
+    throw new Error(
+      'fake creator report returned 404; start the fake with FAKE_FAULTS=1',
+    );
   if (!response.ok)
     throw new Error(`fake creator report returned ${response.status}`);
   return response.json();
@@ -135,7 +139,7 @@ async function fakeReport() {
 
 async function fakeIsRunning() {
   try {
-    const response = await fetch(`${fakeUrl}/fake/report`, {
+    const response = await fetch(`${fakeUrl}/health`, {
       signal: AbortSignal.timeout(1_000),
     });
     return response.ok;
@@ -153,6 +157,7 @@ function startFake() {
         PORT: String(fakePort),
         CREATOR_TOKEN: fakeToken,
         RESERVATION_TTL_SECONDS: '3600',
+        FAKE_FAULTS: '1',
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     });

@@ -13,11 +13,17 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 //   fault     POST   /fake/fault   {mode, count} arms the next creator calls
 //             DELETE /fake/fault   clears every armed fault
 //             GET    /fake/report  what the fake actually saw
+//   health    GET /health          200, no counters, always on
 //
 // The fault face is deterministic: one armed mode is consumed by the next
 // matching creator call (metadata for bad-metadata, reservations for
 // dup-reservation, any creator call for slow, 500 and 429). It is a test and
 // development tool only and is never imported by a production entrypoint.
+//
+// The fault face is opt-in. Unless the server is created with faults enabled,
+// every /fake route answers 404 exactly like an unknown route, so a fake
+// reachable through a public tunnel exposes no way to arm a fault or read what
+// it saw. The creator face, the Paddle face and /health stay unconditional.
 
 export const faultModes = [
   'slow',
@@ -42,6 +48,11 @@ export type FakeCreatorOptions = {
   item?: Partial<FakeCreatorItem>;
   /** How long a slow fault waits. Must exceed the client timeout. */
   slowDelayMs?: number;
+  /**
+   * Serve the fault face (POST and DELETE /fake/fault, GET /fake/report).
+   * Off by default: when off those routes answer 404 and no fault can apply.
+   */
+  faults?: boolean;
   now?: () => number;
 };
 
@@ -142,6 +153,7 @@ export function createFakeCreator(
   const capacity = options.capacity ?? 5;
   const reservationTtlSeconds = options.reservationTtlSeconds ?? 3600;
   const slowDelayMs = options.slowDelayMs ?? 6_000;
+  const faultsEnabled = options.faults ?? false;
   const now = options.now ?? Date.now;
   const item: FakeCreatorItem = { ...defaultItem, ...options.item };
 
@@ -170,7 +182,7 @@ export function createFakeCreator(
   }
 
   function takeFault(route: string): FaultMode | null {
-    if (!fault) return null;
+    if (!faultsEnabled || !fault) return null;
     if (fault.mode === 'bad-metadata' && route !== metadataRoute) return null;
     if (fault.mode === 'dup-reservation' && route !== reservationsRoute)
       return null;
@@ -325,19 +337,26 @@ export function createFakeCreator(
     const path = new URL(request.url ?? '/', 'http://fake').pathname;
     const route = `${method} ${path}`;
 
-    if (route === 'GET /fake/report') {
-      send(response, 200, report());
+    if (route === 'GET /health') {
+      send(response, 200, { status: 'ok' });
       return;
     }
-    if (route === 'POST /fake/fault') {
-      const result = armFault(await readJson(request));
-      send(response, result.status, result.body);
-      return;
-    }
-    if (route === 'DELETE /fake/fault') {
-      setFault(null);
-      send(response, 200, { mode: null, count: 0 });
-      return;
+
+    if (faultsEnabled) {
+      if (route === 'GET /fake/report') {
+        send(response, 200, report());
+        return;
+      }
+      if (route === 'POST /fake/fault') {
+        const result = armFault(await readJson(request));
+        send(response, result.status, result.body);
+        return;
+      }
+      if (route === 'DELETE /fake/fault') {
+        setFault(null);
+        send(response, 200, { mode: null, count: 0 });
+        return;
+      }
     }
 
     const known =
@@ -346,6 +365,9 @@ export function createFakeCreator(
       route === confirmRoute ||
       route === transactionRoute;
     if (!known) {
+      // Drain any body so a disabled or unknown route keeps the connection
+      // reusable and answers exactly like any other missing route.
+      request.resume();
       send(response, 404, { error: 'not found' });
       return;
     }

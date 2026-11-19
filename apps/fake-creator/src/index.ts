@@ -6,7 +6,8 @@
 //   node apps/fake-creator/dist/index.js
 //
 // Environment: PORT (4100), CREATOR_TOKEN (dev-creator-token), CAPACITY (5),
-// RESERVATION_TTL_SECONDS (3600), FAKE_ITEM_NAME, FAKE_ITEM_DESCRIPTION,
+// RESERVATION_TTL_SECONDS (3600), FAKE_FAULTS (unset: /fake/* answers 404;
+// 1: serve the fault and report face), FAKE_ITEM_NAME, FAKE_ITEM_DESCRIPTION,
 // FAKE_ITEM_IMAGE_URL.
 
 import { createFakeCreator } from './server.js';
@@ -22,10 +23,13 @@ function integer(name: string, fallback: number): number {
 const port = integer('PORT', 4100);
 if (port < 0 || port > 65535) throw new Error('PORT must be a port number');
 
+const faults = process.env.FAKE_FAULTS === '1';
+
 const fake = createFakeCreator({
   creatorToken: process.env.CREATOR_TOKEN ?? 'dev-creator-token',
   capacity: integer('CAPACITY', 5),
   reservationTtlSeconds: integer('RESERVATION_TTL_SECONDS', 3600),
+  faults,
   item: {
     ...(process.env.FAKE_ITEM_NAME ? { name: process.env.FAKE_ITEM_NAME } : {}),
     ...(process.env.FAKE_ITEM_DESCRIPTION
@@ -39,7 +43,13 @@ const fake = createFakeCreator({
 
 try {
   const { url } = await fake.listen(port);
-  process.stdout.write(`fake-creator listening on ${url}\n`);
+  process.stdout.write(
+    `fake-creator listening on ${url} (${
+      faults
+        ? 'faults enabled, /fake/* is served'
+        : 'faults disabled, /fake/* answers 404; set FAKE_FAULTS=1 to serve it'
+    })\n`,
+  );
 } catch (error) {
   process.stderr.write(
     `fake-creator failed to start: ${

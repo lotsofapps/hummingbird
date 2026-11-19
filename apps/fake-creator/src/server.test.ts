@@ -12,7 +12,12 @@ afterEach(async () => {
 });
 
 async function start(options: FakeCreatorOptions = {}): Promise<string> {
-  fake = createFakeCreator({ creatorToken: token, capacity: 2, ...options });
+  fake = createFakeCreator({
+    creatorToken: token,
+    capacity: 2,
+    faults: true,
+    ...options,
+  });
   const { url } = await fake.listen();
   return url;
 }
@@ -255,5 +260,65 @@ describe('fake creator', () => {
     expect(
       (await post(url, '/fake/fault', { mode: '500', count: 0 })).status,
     ).toBe(400);
+  });
+
+  it('serves the fault face when it is opted in', async () => {
+    const url = await start({ faults: true });
+
+    const armed = await post(url, '/fake/fault', { mode: '500', count: 1 });
+    expect(armed.status).toBe(200);
+    expect(armed.body).toEqual({ mode: '500', count: 1 });
+
+    const seen = await post(url, '/fake/report', undefined, { method: 'GET' });
+    expect(seen.status).toBe(200);
+    expect((seen.body as { fault: unknown }).fault).toEqual({
+      mode: '500',
+      remaining: 1,
+    });
+  });
+
+  it('answers 404 on the whole fault face and arms nothing when faults are off', async () => {
+    const url = await start({ faults: false });
+
+    const armed = await post(url, '/fake/fault', { mode: '500', count: 1 });
+    const cleared = await post(url, '/fake/fault', undefined, {
+      method: 'DELETE',
+    });
+    const seen = await post(url, '/fake/report', undefined, { method: 'GET' });
+    expect(armed.status).toBe(404);
+    expect(cleared.status).toBe(404);
+    expect(seen.status).toBe(404);
+    expect(seen.body).toEqual({ error: 'not found' });
+
+    const metadata = await post(url, '/creator/v1/metadata', {
+      product_ref: 'product-1',
+    });
+    expect(metadata.status).toBe(200);
+    expect((metadata.body as { name: string }).name).toBe('Local fake item');
+    const transaction = await post(url, '/paddle/transactions', {
+      custom_data: { order_id: 'order-1' },
+    });
+    expect(transaction.status).toBe(200);
+  });
+
+  it('keeps the fault face off and /health on by default', async () => {
+    fake = createFakeCreator({ creatorToken: token });
+    const { url } = await fake.listen();
+
+    expect((await post(url, '/fake/fault', { mode: '500' })).status).toBe(404);
+    expect(
+      (await post(url, '/fake/report', undefined, { method: 'GET' })).status,
+    ).toBe(404);
+    const health = await post(url, '/health', undefined, { method: 'GET' });
+    expect(health.status).toBe(200);
+    expect(health.body).toEqual({ status: 'ok' });
+  });
+
+  it('answers /health without touching the report counters', async () => {
+    const url = await start({ faults: true });
+    const health = await post(url, '/health', undefined, { method: 'GET' });
+    expect(health.status).toBe(200);
+    expect(health.body).toEqual({ status: 'ok' });
+    expect((await report(url)).calls).toEqual({});
   });
 });

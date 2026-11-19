@@ -111,7 +111,11 @@ suite('publish against the fake creator', () => {
     await pool.query('TRUNCATE creator CASCADE');
     await pool.query('DELETE FROM platform_user');
 
-    fake = createFakeCreator({ creatorToken: 'fake-token', capacity: 10 });
+    fake = createFakeCreator({
+      creatorToken: 'fake-token',
+      capacity: 10,
+      faults: true,
+    });
     const { url } = await fake.listen();
     fakeUrl = url;
     allowlist = parseCreatorEndpointAllowlist(url);

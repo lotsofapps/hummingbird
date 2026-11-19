@@ -248,6 +248,7 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `CREATOR_TOKEN` | Fake creator and contract-check bearer token | not used | The fake creator rejects the request with 401. |
 | `CAPACITY` | Fake creator capacity, default `5` | not used | The contract check reserves against a capacity the fake creator does not have. |
 | `RESERVATION_TTL_SECONDS` | Fake reservation lifetime, default `3600` | not used | Reservations expire before the smoke checkout completes. |
+| `FAKE_FAULTS` | `1` in the smoke wrappers; unset wherever the fake port is reachable | not used | Unset, the fault face answers 404, so a check that arms a fault or reads the report fails. |
 | `FAKE_ITEM_NAME` | Fake metadata name | not used | The smoke check sees metadata it does not expect. |
 | `FAKE_ITEM_DESCRIPTION` | Fake metadata description | not used | The smoke check sees metadata it does not expect. |
 | `FAKE_ITEM_IMAGE_URL` | Fake metadata image URL | not used | The smoke check sees metadata it does not expect. |
@@ -656,7 +657,7 @@ To drive the same phases by hand, start the pieces yourself.
 transaction endpoint on the loopback interface:
 
 ```bash
-PORT=4100 node apps/fake-creator/dist/index.js   # 127.0.0.1:4100, token dev-creator-token
+PORT=4100 FAKE_FAULTS=1 node apps/fake-creator/dist/index.js   # 127.0.0.1:4100, token dev-creator-token
 ```
 
 Start it in its own terminal; the environment below sets `PORT=3000` for the
@@ -722,6 +723,14 @@ that names the same transaction the buyer was sent to. `POST /fake/fault` arms
 deterministic `slow`, `500`, `bad-metadata`, `dup-reservation` and `429` faults
 for the next creator calls, and `DELETE /fake/fault` clears them. The smoke check
 reuses a fake that already answers on the port and starts one otherwise.
+
+The fault and report face is opt-in: start the fake with `FAKE_FAULTS=1` to
+serve it. Without that variable every `/fake/*` route answers 404 like any other
+unknown path, so a fake reachable through a public tunnel exposes no way to arm
+a fault or read what it saw; `scripts/stg.sh` leaves it unset for that reason,
+and the two smoke scripts set it because they need both routes. The creator
+face, the Paddle face and `GET /health` stay unconditional; readiness probes
+use `/health`, which returns 200 and nothing else.
 
 ## Support recovery
 
