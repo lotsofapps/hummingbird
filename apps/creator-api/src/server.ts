@@ -231,6 +231,9 @@ export function createServer({
       },
     },
     alert,
+    log: {
+      warn: (context, message) => app.log.warn(context, message),
+    },
   });
   const offersUseCases = createOfferUseCases({
     store: offers,

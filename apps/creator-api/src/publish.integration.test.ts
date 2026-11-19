@@ -9,10 +9,7 @@ import {
 } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { Ledger } from '@flea-market/application';
-import type {
-  CommerceStore,
-  PurchaseHandleSigner,
-} from '@flea-market/application/commerce';
+import type { PurchaseHandleSigner } from '@flea-market/application/commerce';
 import { createAesGcmEncryption } from '@flea-market/application/commerce';
 import type { OfferAudit } from '@flea-market/application/offers';
 import type { CreatorReadStore } from '@flea-market/application/reads';
@@ -28,6 +25,7 @@ import {
 import {
   createPool,
   hashCreatorKey,
+  PostgresCommerceStore,
   PostgresConnectionStore,
   PostgresOfferStore,
 } from '@flea-market/db';
@@ -94,12 +92,54 @@ function warnings(): Record<string, unknown>[] {
     );
 }
 
+function refreshWarnings(): Record<string, unknown>[] {
+  return lines
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter(
+      (entry) =>
+        entry.msg ===
+        'creator metadata refresh failed; serving cached metadata',
+    );
+}
+
 function publish() {
   return server!.inject({
     method: 'POST',
     url: `/v1/items/${itemId}/publish`,
     headers: { authorization: `Bearer ${rawKey}` },
   });
+}
+
+function publicItem() {
+  return server!.inject({ method: 'GET', url: '/v1/public/items/item-one' });
+}
+
+const lastGood = {
+  name: 'Last good name',
+  description: 'Cached before the creator went quiet.',
+  image_url: 'https://img.example/last-good.png',
+};
+
+async function primeCacheWithLastGoodMetadata(): Promise<void> {
+  const published = await publish();
+  expect(published.statusCode).toBe(200);
+  const primed = await publicItem();
+  expect(primed.statusCode).toBe(200);
+  await pool.query(
+    `UPDATE metadata_cache
+        SET name = $1, description = $2, image_url = $3,
+            fetched_at = now() - interval '6 minutes',
+            expires_at = now() - interval '1 minute'
+      WHERE creator_id = $4 AND sellable_item_id = $5`,
+    [
+      lastGood.name,
+      lastGood.description,
+      lastGood.image_url,
+      creatorId,
+      itemId,
+    ],
+  );
+  lines = [];
 }
 
 suite('publish against the fake creator', () => {
@@ -181,7 +221,7 @@ suite('publish against the fake creator', () => {
     const creator = createCreatorService(connections, { allowlist });
     lines = [];
     server = createServer({
-      store: {} as CommerceStore,
+      store: new PostgresCommerceStore(pool),
       offers,
       reads: {} as CreatorReadStore,
       ledger: { balance: async () => null } as unknown as Ledger,
@@ -271,6 +311,72 @@ suite('publish against the fake creator', () => {
     expect(logged).toHaveLength(1);
     expect(logged[0]!.cause).toContain('timed out');
     expect(logged[0]!.creator_connection_id).toBe(creatorConnectionId);
+  });
+
+  it('serves the last good metadata and warns once when a stale refresh gets a 500', async () => {
+    await primeCacheWithLastGoodMetadata();
+    await armFault('500');
+
+    const response = await publicItem();
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      slug: 'item-one',
+      ...lastGood,
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+    });
+    const logged = refreshWarnings();
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({
+      slug: 'item-one',
+      product_ref: 'product-1',
+      cause: 'creator request failed',
+    });
+  });
+
+  it('serves the last good metadata and warns once when a stale refresh times out', async () => {
+    await primeCacheWithLastGoodMetadata();
+    await armFault('slow');
+
+    const response = await publicItem();
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ slug: 'item-one', ...lastGood });
+    const logged = refreshWarnings();
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({
+      slug: 'item-one',
+      product_ref: 'product-1',
+    });
+    expect(logged[0]!.cause).toContain('timed out');
+  });
+
+  it('refuses when the creator never produced metadata', async () => {
+    await pool.query(
+      `UPDATE sellable_item
+          SET published_at = now(), display_metadata = '{}'::jsonb
+        WHERE id = $1`,
+      [itemId],
+    );
+    await armFault('500');
+
+    const response = await publicItem();
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({
+      code: 'unavailable',
+      message: 'item metadata unavailable',
+    });
+    expect(refreshWarnings()).toHaveLength(0);
+    const cached = await pool.query(
+      'SELECT 1 FROM metadata_cache WHERE sellable_item_id = $1',
+      [itemId],
+    );
+    expect(cached.rowCount).toBe(0);
   });
 
   it('reserves idempotently and confirms against the fake', async () => {

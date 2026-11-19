@@ -487,6 +487,10 @@ export type CommerceAlert = {
   orderId: string;
 };
 
+export type CommerceLog = {
+  warn(context: Record<string, unknown>, message: string): void;
+};
+
 export type CommerceDependencies = {
   store: CommerceStore;
   creator: CreatorService;
@@ -495,6 +499,7 @@ export type CommerceDependencies = {
   encryption: CommerceEncryption;
   email: EmailSender;
   alert?: ((event: CommerceAlert) => Promise<void>) | undefined;
+  log?: CommerceLog | undefined;
   now?: (() => Date) | undefined;
   random?: (() => string) | undefined;
 };
@@ -507,6 +512,7 @@ export function createCommerceUseCases({
   encryption,
   email,
   alert = async () => {},
+  log = { warn: () => undefined },
   now = () => new Date(),
   random = () => randomBytes(32).toString('base64url'),
 }: CommerceDependencies) {
@@ -858,13 +864,37 @@ export function createCommerceUseCases({
 
   const metadataTtlMs = 5 * 60_000;
 
-  async function itemMetadata(item: PublishedItem) {
+  type DisplayMetadata = {
+    name: string;
+    description: string;
+    image_url: string;
+  };
+
+  // A published item always carries display metadata from publish (the publish
+  // path refuses to store an item without a fetched name), so this check only
+  // rejects a row that somehow has none. It keeps the 503 for the case where
+  // nothing at all is known, which the findPublishedItem query makes
+  // practically unreachable.
+  function knownMetadata(value: object): DisplayMetadata | null {
+    const candidate = value as Partial<DisplayMetadata>;
+    if (typeof candidate.name !== 'string' || candidate.name.length === 0)
+      return null;
+    return {
+      name: candidate.name,
+      description:
+        typeof candidate.description === 'string' ? candidate.description : '',
+      image_url:
+        typeof candidate.image_url === 'string' ? candidate.image_url : '',
+    };
+  }
+
+  async function itemMetadata(item: PublishedItem): Promise<DisplayMetadata> {
     if (
       item.metadataExpiresAt !== null &&
       item.metadataExpiresAt.getTime() > now().getTime()
     )
-      return item.snapshot.metadata;
-    let metadata: { name: string; description: string; image_url: string };
+      return item.snapshot.metadata as DisplayMetadata;
+    let metadata: DisplayMetadata;
     try {
       const fetched = await creator.fetchMetadata({
         connectionId: item.snapshot.creatorConnectionId,
@@ -875,7 +905,21 @@ export function createCommerceUseCases({
         description: fetched.description,
         image_url: fetched.image_url,
       };
-    } catch {
+    } catch (error) {
+      const known = knownMetadata(item.snapshot.metadata);
+      if (known) {
+        // A failed refresh must not hide a published item: the buyer keeps the
+        // metadata already loaded from metadata_cache or display_metadata.
+        log.warn(
+          {
+            slug: item.snapshot.slug,
+            product_ref: item.snapshot.productRef,
+            cause: error instanceof Error ? error.message : 'unknown error',
+          },
+          'creator metadata refresh failed; serving cached metadata',
+        );
+        return known;
+      }
       throw new CommerceError('unavailable', 'item metadata unavailable');
     }
     const at = now();

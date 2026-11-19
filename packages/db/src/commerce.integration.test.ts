@@ -253,6 +253,35 @@ suite('Postgres commerce store', () => {
     });
   });
 
+  it('keeps the cached columns readable after the cache expires', async () => {
+    const fetchedAt = new Date('2026-10-29T11:54:00Z');
+    await store.saveItemMetadata({
+      creatorId,
+      sellableItemId: snapshot.sellableItemId,
+      productRef: 'product-1',
+      metadata: {
+        name: 'Stale Starter',
+        description: 'Fetched before the creator went quiet',
+        image_url: 'https://img.example/stale.png',
+      },
+      now: fetchedAt,
+      expiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
+    });
+
+    const item = await store.findPublishedItem('item-one');
+    expect(item).toEqual({
+      snapshot: {
+        ...snapshot,
+        metadata: {
+          name: 'Stale Starter',
+          description: 'Fetched before the creator went quiet',
+          image_url: 'https://img.example/stale.png',
+        },
+      },
+      metadataExpiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
+    });
+  });
+
   it('keeps the order snapshot after the source plan and metadata change', async () => {
     const order = await createCheckoutRecord();
     const newPlan = await pool.query<{ id: string }>(

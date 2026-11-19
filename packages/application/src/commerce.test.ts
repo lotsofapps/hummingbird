@@ -223,6 +223,7 @@ function fixture() {
   const encryption = createAesGcmEncryption('11'.repeat(32));
   const handles = createPurchaseHandleSigner('v1', '22'.repeat(32));
   const alert = vi.fn(async () => undefined);
+  const log = { warn: vi.fn() };
   const email = { send: vi.fn<EmailSender['send']>(async () => undefined) };
   const useCases = createCommerceUseCases({
     store,
@@ -232,6 +233,7 @@ function fixture() {
     encryption,
     email,
     alert,
+    log,
     now: () => new Date('2026-10-29T12:00:00Z'),
     random: (() => {
       let next = 0;
@@ -250,6 +252,7 @@ function fixture() {
     encryption,
     handles,
     alert,
+    log,
     email,
     useCases,
   };
@@ -863,10 +866,47 @@ describe('commerce use cases', () => {
     });
   });
 
-  it('makes the item unpurchasable when metadata refresh fails', async () => {
+  it('serves the metadata already loaded when the refresh fails and warns once', async () => {
     const f = fixture();
     vi.mocked(f.store.findPublishedItem).mockResolvedValue({
-      snapshot,
+      snapshot: { ...snapshot, metadata: cachedMetadata },
+      metadataExpiresAt: new Date('2026-10-29T11:59:00Z'),
+    });
+    f.fetchMetadata.mockRejectedValue(new Error('creator request failed'));
+
+    await expect(f.useCases.getPublicItem('starter')).resolves.toEqual({
+      slug: 'starter',
+      name: 'Starter',
+      description: 'A starter plan',
+      image_url: 'https://img.example/starter.png',
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86400,
+    });
+    await expect(
+      f.useCases.checkout({
+        sellable_item_slug: 'starter',
+        idempotency_key: 'key',
+      }),
+    ).resolves.toMatchObject({ order_id: 'order-1' });
+    expect(f.store.saveItemMetadata).not.toHaveBeenCalled();
+    expect(f.log.warn).toHaveBeenCalledTimes(2);
+    expect(f.log.warn).toHaveBeenCalledWith(
+      {
+        slug: 'starter',
+        product_ref: 'product-1',
+        cause: 'creator request failed',
+      },
+      'creator metadata refresh failed; serving cached metadata',
+    );
+  });
+
+  it('refuses when nothing is known and the refresh fails', async () => {
+    const f = fixture();
+    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      snapshot: { ...snapshot, metadata: {} },
       metadataExpiresAt: null,
     });
     f.fetchMetadata.mockRejectedValue(new Error('creator request failed'));
@@ -881,6 +921,7 @@ describe('commerce use cases', () => {
       }),
     ).rejects.toMatchObject({ code: 'unavailable' });
     expect(f.store.saveItemMetadata).not.toHaveBeenCalled();
+    expect(f.log.warn).not.toHaveBeenCalled();
   });
 
   it('redeems a claim with the code and client hashed', async () => {

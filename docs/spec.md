@@ -160,7 +160,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-12-test: test Postgres offer store > freezes the provider after the first order passes
   ```
-- `ac-13` Given an item viewed within five minutes of a successful metadata fetch, when the buyer opens it again, then the cached display metadata is used without another creator endpoint call. After five minutes, the platform refreshes on request. A failed or invalid refresh makes the item not purchasable.
+- `ac-13` Given an item viewed within five minutes of a successful metadata fetch, when the buyer opens it again, then the cached display metadata is used without another creator endpoint call. After five minutes, the platform refreshes on request. A failed refresh keeps the item purchasable with the metadata already loaded (see `ac-42`).
 
   ```check
   ac-13-test: test commerce use cases > serves cached item metadata while it is fresh passes
@@ -305,6 +305,14 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-41-test: test Postgres offer store > repoints an item to another version of its plan and refuses a version outside it passes
   ```
+- `ac-42` Given a published item whose cached display metadata is older than five minutes, when the creator endpoint answers with an error or misses the request deadline, then the public item and a new checkout are served with the metadata already loaded — the cached row, else the display metadata stored at publish — and exactly one warn line names the slug, the product reference and the cause; the refresh is still attempted, and only an item with no known metadata at all is refused as unavailable.
+
+  ```check
+  ac-42-test: test publish against the fake creator > serves the last good metadata and warns once when a stale refresh gets a 500 passes
+  ac-42-test: test publish against the fake creator > serves the last good metadata and warns once when a stale refresh times out passes
+  ac-42-test: test Postgres commerce store > keeps the cached columns readable after the cache expires passes
+  ac-42-test: test commerce use cases > refuses when nothing is known and the refresh fails passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -440,7 +448,7 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-10` | `packages/db/src/ledger.integration.test.ts` › `allows exactly the budget boundary and denies the next unit`; `packages/db/src/ledger.integration.test.ts` › `allows an exact one-unit request and denies a two-unit request` |
 | `ac-11` | `packages/application/src/commerce.test.ts` › `records actor, time, before and after for each state change`; `packages/db/src/ledger.integration.test.ts` › `records audit actor and state values and rejects mutation` |
 | `ac-12` | `packages/db/src/offers.integration.test.ts` › `freezes the provider after the first order` |
-| `ac-13` | `packages/application/src/commerce.test.ts` › `serves cached item metadata while it is fresh`; `packages/application/src/commerce.test.ts` › `refreshes expired item metadata and caches it`; `packages/application/src/commerce.test.ts` › `makes the item unpurchasable when metadata refresh fails`; `packages/db/src/commerce.integration.test.ts` › `serves cached metadata for the five-minute window` |
+| `ac-13` | `packages/application/src/commerce.test.ts` › `serves cached item metadata while it is fresh`; `packages/application/src/commerce.test.ts` › `refreshes expired item metadata and caches it`; `packages/application/src/commerce.test.ts` › `serves the metadata already loaded when the refresh fails and warns once`; `packages/db/src/commerce.integration.test.ts` › `serves cached metadata for the five-minute window` |
 | `ac-14` | `packages/application/src/commerce.test.ts` › `does not call the payment provider when reservation is unavailable`; `packages/application/src/commerce.test.ts` › `does not call the payment provider when reservation %s` (cases `times out` and `gets a malformed response`); `packages/providers/src/creator-http.test.ts` › `aborts a Creator request when the shared deadline expires` |
 | `ac-15` | `packages/providers/src/creator-contract-check.test.ts` › `passes an endpoint that rejects reservations beyond its capacity under concurrency`; `packages/providers/src/creator-contract-check.test.ts` › `fails an endpoint that grants capacity twice under concurrency`; `packages/db/src/commerce.integration.test.ts` › `serializes duplicate checkout creation and returns the saved idempotent record` |
 | `ac-16` | `packages/db/src/commerce.integration.test.ts` › `records verified payment, consumed fulfillment, and one claim atomically` (ten duplicate payment recordings and a duplicate confirmation) |
@@ -469,6 +477,7 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-39` | `apps/creator-api/src/server.test.ts` › `reveals the code once, writes one audit row, and the list never contains it`; `packages/db/src/reads.integration.test.ts` › `lists claims with one state word and the ledger budget, never the code` (the audit row names the claim and the creator, and neither it nor the list carries the code) |
 | `ac-40` | `packages/db/src/offers.integration.test.ts` › `records the previous values of exactly the columns an item update changed` (repoints the item and changes one product reference while resending the unchanged provider; asserts one `item_updated` row with only the old plan version and old product reference in `before_state`, and the requested changes in `after_state`) |
 | `ac-41` | `packages/db/src/offers.integration.test.ts` › `repoints an item to another version of its plan and refuses a version outside it` (repoints to version 2, asserts one `item_updated` audit row, then asserts the two refusals name the other plan and the other creator); `apps/dashboard/src/dashboard.visual.test.ts` › `repoints an item from the editor through a confirmed plan version change` (asserts the select lists the item's two versions newest first with price and quota, the confirmation spells price `20.00 USD -> 35.00 USD` and quota `100 -> 250` and notes open checkouts keep their price, and one save sends one update) |
+| `ac-42` | `apps/creator-api/src/publish.integration.test.ts` › `serves the last good metadata and warns once when a stale refresh gets a 500` and › `serves the last good metadata and warns once when a stale refresh times out` (publishes and primes the cache through the real creator client over loopback, ages the cached row, then asserts the public item keeps the last good name, description and image with exactly one warn naming slug, product reference and cause; the refusal test asserts an item with no known metadata answers 503); `packages/db/src/commerce.integration.test.ts` › `keeps the cached columns readable after the cache expires` (asserts the name, description, image and the expired timestamp all come back); `packages/application/src/commerce.test.ts` › `refuses when nothing is known and the refresh fails` |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 
