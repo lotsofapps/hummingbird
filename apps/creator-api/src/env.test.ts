@@ -63,6 +63,16 @@ describe('env guards', () => {
     expect(guard).toBeLessThan(entrypoint.indexOf('createAesGcmEncryption('));
   });
 
+  it('writes the boot line once at startup', () => {
+    const entrypoint = readFileSync(
+      join(repoRoot, 'apps/creator-api/src/index.ts'),
+      'utf8',
+    );
+    expect(entrypoint.match(/assertEnvironment\(process\.env\)/g)).toHaveLength(
+      1,
+    );
+  });
+
   it('refuses a sandbox Paddle key paired with the live API', () => {
     expect(() =>
       assertEnvironment({
@@ -87,21 +97,76 @@ describe('env guards', () => {
     ).toThrow(/live key \(pdl_live_\)/);
   });
 
-  it('refuses CREATOR_ENDPOINT_ALLOWLIST only in production', () => {
+  it('refuses CREATOR_ENDPOINT_ALLOWLIST unless the mode is exactly development or test', () => {
     const allowlist = 'http://127.0.0.1:4100';
+    for (const NODE_ENV of [undefined, '', 'Production', 'prd', 'production'])
+      expect(() =>
+        assertEnvironment({ NODE_ENV, CREATOR_ENDPOINT_ALLOWLIST: allowlist }),
+      ).toThrow(/CREATOR_ENDPOINT_ALLOWLIST.*NODE_ENV/);
+    for (const NODE_ENV of ['development', 'test'])
+      expect(() =>
+        assertEnvironment({ NODE_ENV, CREATOR_ENDPOINT_ALLOWLIST: allowlist }),
+      ).not.toThrow();
+    expect(() => assertEnvironment({ NODE_ENV: 'production' })).not.toThrow();
+  });
+
+  it('refuses a custom PADDLE_API_BASE outside development and test unless it matches the key', () => {
+    const sandbox = 'https://sandbox-api.paddle.com';
+    for (const NODE_ENV of [undefined, '', 'Production', 'prd', 'production'])
+      expect(() =>
+        assertEnvironment({ NODE_ENV, PADDLE_API_BASE: sandbox }),
+      ).toThrow(/PADDLE_API_BASE.*NODE_ENV/);
     expect(() =>
       assertEnvironment({
         NODE_ENV: 'production',
-        CREATOR_ENDPOINT_ALLOWLIST: allowlist,
+        PADDLE_API_BASE: 'https://checkout.example',
       }),
-    ).toThrow(/CREATOR_ENDPOINT_ALLOWLIST/);
+    ).toThrow(/PADDLE_API_BASE.*redirects checkout/);
+    for (const NODE_ENV of ['development', 'test'])
+      expect(() =>
+        assertEnvironment({ NODE_ENV, PADDLE_API_BASE: sandbox }),
+      ).not.toThrow();
+
+    // The two documented shapes survive the guard: a live key with the live
+    // base in production, and a sandbox key with the sandbox base in staging.
     expect(() =>
       assertEnvironment({
-        NODE_ENV: 'development',
-        CREATOR_ENDPOINT_ALLOWLIST: allowlist,
+        NODE_ENV: 'production',
+        PADDLE_API_KEY: 'pdl_live_apikey_test',
+        PADDLE_API_BASE: 'https://api.paddle.com',
       }),
     ).not.toThrow();
-    expect(() => assertEnvironment({ NODE_ENV: 'production' })).not.toThrow();
+    expect(() =>
+      assertEnvironment({
+        NODE_ENV: 'production',
+        PADDLE_API_KEY: 'pdl_sdbx_apikey_test',
+        PADDLE_API_BASE: 'https://sandbox-api.paddle.com',
+      }),
+    ).not.toThrow();
+  });
+
+  it('logs one boot line naming the mode and the active relaxations', () => {
+    const development: string[] = [];
+    assertEnvironment(
+      {
+        NODE_ENV: 'development',
+        CREATOR_ENDPOINT_ALLOWLIST: 'http://127.0.0.1:4100',
+        PADDLE_API_BASE: 'http://127.0.0.1:4100/paddle',
+      },
+      (line) => development.push(line),
+    );
+    expect(development).toHaveLength(1);
+    expect(development[0]).toMatch(/mode development/);
+    expect(development[0]).toMatch(/allowlist/);
+    expect(development[0]).toMatch(/paddle api base/);
+
+    const production: string[] = [];
+    assertEnvironment({ NODE_ENV: 'production' }, (line) =>
+      production.push(line),
+    );
+    expect(production).toHaveLength(1);
+    expect(production[0]).toMatch(/mode production/);
+    expect(production[0]).toMatch(/relaxations: none/);
   });
 
   it('refuses a partial OIDC credential set', () => {

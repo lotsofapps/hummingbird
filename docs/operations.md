@@ -189,7 +189,7 @@ Deployed processes (`apps/creator-api`, `apps/usage-api`,
 | `STRIPE_SUCCESS_URL` | unset | unset | Only read when the checkout URL is unset. A stale value silently changes the provider return URL. |
 | `STRIPE_CANCEL_URL` | unset | unset | Only read when the checkout URL is unset. A stale value silently changes the provider cancel URL. |
 | `PADDLE_API_KEY` | `pdl_sdbx_…` sandbox key | `pdl_live_…` live key | A prefix paired with the other environment's `PADDLE_API_BASE` refuses at startup. A key stored with the wrong base fails at the first buyer. Storing a staging key in production is a sandbox checkout in production. |
-| `PADDLE_API_BASE` | `https://sandbox-api.paddle.com` | `https://api.paddle.com` | Unset means the live API, so a sandbox key plus an unset base refuses at startup. A wrong base sends every checkout to the wrong environment. |
+| `PADDLE_API_BASE` | `https://sandbox-api.paddle.com` | `https://api.paddle.com` | Outside `NODE_ENV=development` and `NODE_ENV=test`, a set base must name the host its key belongs to: the live API with a live key, the sandbox API with a sandbox key. Any other base refuses at startup. Unset means the live API, so a sandbox key plus an unset base refuses. A wrong base sends every checkout to the wrong environment. |
 | `PADDLE_WEBHOOK_SECRET` | Sandbox notification-destination secret | Live notification-destination secret | Wrong: callbacks fail signature verification, so paid orders never become paid and no claim is issued. |
 | `PADDLE_TAX_CATEGORY` | unset, defaults to `standard` | unset, defaults to `standard` | An unknown category is rejected by Paddle at checkout. |
 | `PAYPAL_API_BASE` | unset | unset | A wrong base sends PayPal calls to the wrong environment. |
@@ -200,8 +200,8 @@ Deployed processes (`apps/creator-api`, `apps/usage-api`,
 | `STRIPE_WEBHOOK_SECRET` | unset unless a Stripe connection is provisioned | unset unless a Stripe connection is provisioned | Wrong: callbacks fail signature verification. |
 | `CREATOR_BEARER_TOKEN` | Per-creator token in the environment or on standard input | Per-creator token in the environment or on standard input | Empty: the provisioning CLI throws `creator bearer token is required`. Wrong: the creator endpoint rejects metadata and reservation calls. |
 | `TRUST_PROXY` | `127.0.0.1` | `127.0.0.1` for the tunnel | Unset in production: refuses to start. `true`: refused everywhere. Wrong: every client is seen as the proxy, so one rate-limit bucket is shared and the purchase cookie loses `Secure`. |
-| `NODE_ENV` | `production` under `up`; unset under `check` | `production` | Unset: the production proxy requirement and the allowlist refusal are off, so a development setting can reach production. |
-| `CREATOR_ENDPOINT_ALLOWLIST` | unset | unset | Set while `NODE_ENV=production`: refuses to start. A non-empty value permits plain HTTP and loopback or private creator endpoints. |
+| `NODE_ENV` | `production` under `up`; `development` under `check` | `production` | Anything other than exactly `development` or `test`, including unset, keeps the production rule for the allowlist and a custom `PADDLE_API_BASE`. The proxy requirement still keys off exactly `production`. |
+| `CREATOR_ENDPOINT_ALLOWLIST` | unset | unset | Set unless `NODE_ENV` is exactly `development` or `test`: refuses to start. A non-empty value permits plain HTTP and loopback or private creator endpoints. |
 | `DASHBOARD_ORIGIN` | unset, same origin | unset, same origin | Unset disables credentialed CORS; a wrong origin blocks the dashboard or allows the wrong one. |
 | `ALERT_WEBHOOK_URL` | unset | HTTPS operations webhook, or unset | Unset stores alerts but delivers none. A wrong or non-HTTPS URL drops deliveries with capped backoff. |
 | `SMTP_URL` | unset | SMTP URL, or unset | Recovery email is sent only when `SMTP_URL` and `SMTP_FROM` are both set. A wrong URL drops every recovery email. |
@@ -267,11 +267,14 @@ Variables read only by tests (for example `DASHBOARD_TEST_CHROMIUM`) are not
 part of a promoted run and are not listed here.
 
 The Creator API refuses a mixed environment at startup: a sandbox Paddle key
-with the live API base, a live key with the sandbox base, a production
-`CREATOR_ENDPOINT_ALLOWLIST`, a partial set of `OIDC_ISSUER`,
+with the live API base, a live key with the sandbox base, a
+`CREATOR_ENDPOINT_ALLOWLIST` outside `NODE_ENV=development` and
+`NODE_ENV=test`, a custom `PADDLE_API_BASE` that does not name the host of its
+key outside those modes, a partial set of `OIDC_ISSUER`,
 `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and a partial set of
 `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` each stop the process before an
-adapter is built. The error names the variable and the reason.
+adapter is built. The error names the variable, the stated mode and the reason.
+A successful start writes one line naming the mode and the active relaxations.
 
 Sign-in is a registry. Each provider is one entry with an id, a display label,
 its credential group and its adapter. A provider is offered exactly when its
@@ -481,10 +484,10 @@ Authorization: Bearer <OPERATOR_TOKEN>
 
 The response is `201 {"connection_id": "<id>"}`. The URL must be HTTPS with no
 embedded credentials; the only exception is an exact origin named in
-`CREATOR_ENDPOINT_ALLOWLIST`, which startup refuses in production. The
-unsafe-address guard still runs on every call to the endpoint, so a host that
-resolves to a loopback, private or link-local address is refused at checkout
-even when the row exists.
+`CREATOR_ENDPOINT_ALLOWLIST`, which startup refuses unless `NODE_ENV` is exactly
+`development` or `test`. The unsafe-address guard still runs on every call to
+the endpoint, so a host that resolves to a loopback, private or link-local
+address is refused at checkout even when the row exists.
 
 Both routes write the same `operator_connection_audit` row the provisioning CLI
 writes. On staging, with an operator token and the API reachable, provisioning a
@@ -610,9 +613,10 @@ and need no hand-patching.
 
 Two limits to know. The Creator and Usage APIs listen on every interface, as
 the code does today, so on a shared network a bound port is reachable from
-other hosts. Use a firewall or run on a trusted network. `check` does not run
-in `NODE_ENV=production`, because it needs the local fake creator allowlist
-that production refuses. `up` runs in production mode and sets no allowlist.
+other hosts. Use a firewall or run on a trusted network. `check` states
+`NODE_ENV=development` because it needs the local fake creator allowlist;
+every mode except `development` and `test` refuses that list. `up` runs in
+production mode and sets no allowlist.
 
 ## Local buyer and metering smoke check
 
@@ -665,13 +669,15 @@ Creator API and `PORT=3001` for the Usage API.
 
 Point the Creator API at it. `CREATOR_ENDPOINT_ALLOWLIST` names the exact origin
 the API may call over plain HTTP. It is empty by default, so the unsafe-address
-guard stays on, and startup refuses it when `NODE_ENV=production`. The database
+guard stays on. It is permitted only when `NODE_ENV` is exactly `development`
+or `test`, so the environment below states development. The database
 accepts a loopback `http://` endpoint for the creator connection and the item
 (migration `0016`) and still refuses every other plain-HTTP host.
 
 ```bash
 pnpm -r build
 cat > /tmp/local.env <<'ENV'
+NODE_ENV=development
 DATABASE_URL=postgresql://postgres@127.0.0.1:5432/flea
 COMMERCE_ENCRYPTION_KEY=<64 hex characters>
 PURCHASE_HANDLE_KEY_VERSION=1

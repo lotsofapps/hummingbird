@@ -289,8 +289,11 @@ cmd_check() {
   # The fake creator is the smoke run's to own: scripts/buyer-smoke.mjs starts
   # it with its fault face enabled, which staging itself must never serve. This
   # script needs only the fake origin, for the allowlist and the Paddle base URL.
+  # The allowlist and the loopback Paddle base are development relaxations, so
+  # this run states development. Every other environment refuses both.
   echo "stg: starting the Creator API, the Usage API and the edge"
-  spawn creator-api "$STATE_DIR/creator-api.log" env TRUST_PROXY=127.0.0.1 \
+  spawn creator-api "$STATE_DIR/creator-api.log" \
+    env NODE_ENV=development TRUST_PROXY=127.0.0.1 \
     PORT="$creator_port" node apps/creator-api/dist/index.js
   spawn usage-api "$STATE_DIR/usage-api.log" env PORT="$usage_port" \
     node apps/usage-api/dist/index.js

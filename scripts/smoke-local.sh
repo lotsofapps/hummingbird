@@ -117,6 +117,7 @@ PORT="$fake_port" CREATOR_TOKEN=dev-creator-token \
 children+=($!)
 
 DATABASE_URL="$database_url" \
+  NODE_ENV=development \
   COMMERCE_ENCRYPTION_KEY="$encryption_key" \
   PURCHASE_HANDLE_KEY_VERSION=1 \
   PURCHASE_HANDLE_KEY="$handle_key" \

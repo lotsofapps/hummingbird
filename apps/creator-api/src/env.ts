@@ -6,6 +6,10 @@
  * differ. A value that belongs to the other environment can start cleanly and
  * fail at the first buyer, so each inconsistent pair refuses here with the
  * variable name and the reason.
+ *
+ * A relaxation is permitted only when the process states a development mode.
+ * An unset or misspelled `NODE_ENV` is not permission to lower a guard, so the
+ * default is the production rule.
  */
 
 import { signInProviderDefinitions } from './sign-in.js';
@@ -20,6 +24,31 @@ function value(entry: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+/** The mode the process states, or undefined when it states none. */
+function statedMode(env: Environment): string | undefined {
+  return value(env.NODE_ENV);
+}
+
+/**
+ * A relaxation is permitted only when the process states development or test
+ * exactly. Every other value, including empty, keeps the production rule.
+ */
+function allowsRelaxations(env: Environment): boolean {
+  const mode = statedMode(env);
+  return mode === 'development' || mode === 'test';
+}
+
+/** Names the mode as the process stated it, for an operator reading the error. */
+function statedModeLabel(env: Environment): string {
+  return statedMode(env) ?? 'unset';
+}
+
+/** Names the mode as a guard clause, e.g. `NODE_ENV=production`. */
+function statedModeClause(env: Environment): string {
+  const mode = statedMode(env);
+  return mode === undefined ? 'NODE_ENV is unset' : `NODE_ENV=${mode}`;
+}
+
 function paddleHost(base: string | undefined): string | undefined {
   // The adapter defaults an unset base to the live API (packages/providers/
   // src/paddle.ts), so an unset base is the live API here too.
@@ -30,6 +59,14 @@ function paddleHost(base: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The Paddle host the configured key belongs to, or undefined without a key. */
+function keyPaddleHost(env: Environment): string | undefined {
+  const apiKey = value(env.PADDLE_API_KEY);
+  if (apiKey?.startsWith('pdl_sdbx_')) return SANDBOX_PADDLE_HOST;
+  if (apiKey?.startsWith('pdl_live_')) return LIVE_PADDLE_HOST;
+  return undefined;
 }
 
 function assertPaddleEnvironment(env: Environment): void {
@@ -47,11 +84,31 @@ function assertPaddleEnvironment(env: Environment): void {
     );
 }
 
-function assertNoProductionAllowlist(env: Environment): void {
-  if (value(env.NODE_ENV) !== 'production') return;
-  if (!value(env.CREATOR_ENDPOINT_ALLOWLIST)) return;
+/**
+ * A custom Paddle base redirects checkout to another host. Outside development
+ * and test it is permitted only when it names the host the configured key
+ * belongs to, so staging keeps its sandbox base and production keeps live.
+ */
+function assertStatedPaddleBase(env: Environment): void {
+  const base = value(env.PADDLE_API_BASE);
+  if (!base || allowsRelaxations(env)) return;
+  const expected = keyPaddleHost(env);
+  if (expected !== undefined && paddleHost(base) === expected) return;
   throw new Error(
-    'CREATOR_ENDPOINT_ALLOWLIST is set while NODE_ENV=production; the allowlist is development only because it permits plain HTTP and loopback or private creator endpoints',
+    `PADDLE_API_BASE is set while ${statedModeClause(env)}; outside NODE_ENV=development and NODE_ENV=test it must name the host PADDLE_API_KEY belongs to (${LIVE_PADDLE_HOST} for a live key, ${SANDBOX_PADDLE_HOST} for a sandbox key) because it redirects checkout to another host; unset PADDLE_API_BASE to use the live API`,
+  );
+}
+
+/**
+ * The allowlist lowers the HTTPS and unsafe-address guards, so it is a
+ * development relaxation. Any stated mode other than development or test,
+ * including none, refuses it.
+ */
+function assertStatedAllowlist(env: Environment): void {
+  if (!value(env.CREATOR_ENDPOINT_ALLOWLIST)) return;
+  if (allowsRelaxations(env)) return;
+  throw new Error(
+    `CREATOR_ENDPOINT_ALLOWLIST is set while ${statedModeClause(env)}; the allowlist is development and test only because it permits plain HTTP and loopback or private creator endpoints`,
   );
 }
 
@@ -75,12 +132,37 @@ function assertCompleteSignInCredentials(env: Environment): void {
   }
 }
 
+/** The non-production relaxations this process will actually run with. */
+export function activeRelaxations(env: Environment): string[] {
+  const relaxations: string[] = [];
+  if (value(env.CREATOR_ENDPOINT_ALLOWLIST) && allowsRelaxations(env))
+    relaxations.push('allowlist');
+  const base = value(env.PADDLE_API_BASE);
+  if (base && paddleHost(base) !== LIVE_PADDLE_HOST)
+    relaxations.push('paddle api base');
+  return relaxations;
+}
+
+/** The one boot line an operator reads to see the stated mode and relaxations. */
+export function runtimeModeLine(env: Environment): string {
+  const relaxations = activeRelaxations(env);
+  return `creator-api runtime mode ${statedModeLabel(env)}; relaxations: ${
+    relaxations.length > 0 ? relaxations.join(', ') : 'none'
+  }`;
+}
+
 /**
  * Refuse an environment whose values belong to two different deployments.
  * Call this before any adapter is built so the process never starts mixed.
+ * The successful call writes the one boot line that names the mode.
  */
-export function assertEnvironment(env: Environment): void {
+export function assertEnvironment(
+  env: Environment,
+  log: (line: string) => void = console.log,
+): void {
   assertPaddleEnvironment(env);
-  assertNoProductionAllowlist(env);
+  assertStatedPaddleBase(env);
+  assertStatedAllowlist(env);
   assertCompleteSignInCredentials(env);
+  log(runtimeModeLine(env));
 }
