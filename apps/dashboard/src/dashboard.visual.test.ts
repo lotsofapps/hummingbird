@@ -605,12 +605,22 @@ describe('dashboard visual', () => {
           .evaluate((heading) => getComputedStyle(heading).textTransform);
         expect(transform).toBe('lowercase');
 
-        // §4/§9 — status is a word, never colour alone; one ghost wordmark.
+        // §4/§9 — status is a word, never colour alone.
         const statusText = await page.locator('td .status').first().innerText();
         expect(statusText.trim().length).toBeGreaterThan(0);
-        const ghost = page.locator('.ghost');
+        // §1/§9 — punk owns the cover, never a data page: on the ledger the
+        // watermark collided with the toolbar and doubled the heading.
+        expect(await page.locator('.content > .ghost').count()).toBe(0);
+        await page.getByRole('button', { name: 'Plans' }).click();
+        const ghost = page.locator('.content > .ghost');
         expect(await ghost.count()).toBe(1);
-        expect(await ghost.first().getAttribute('aria-hidden')).toBe('true');
+        expect((await ghost.innerText()).trim()).toBe('hummingbird');
+        expect(await ghost.getAttribute('aria-hidden')).toBe('true');
+        expect(await ghost.getAttribute('aria-hidden')).toBe('true');
+        const ghostBox = await ghost.boundingBox();
+        expect(ghostBox?.y ?? -1).toBeGreaterThanOrEqual(0);
+        await page.getByRole('button', { name: 'Orders' }).click();
+        expect(await page.locator('.content > .ghost').count()).toBe(0);
 
         // §11 — keyboard focus paints a 2 px blue outline. Rail items are
         // inset by 2 px (§9.2); every other focusable keeps the 2 px offset.
@@ -1027,6 +1037,43 @@ describe('dashboard visual', () => {
         });
         expect(after.height).toBe(before.height);
         expect(after.scrollY).toBe(before.scrollY);
+
+        // §9.1/§9.3 — the header and the cell agree: the column that holds the
+        // Inspect action is not labelled "State", and the hidden name says what
+        // it opens. The list keeps no unfindable column.
+        const headers = await mobile.page
+          .locator('table.audit-table th')
+          .allInnerTexts();
+        expect(headers.map((header) => header.trim())).not.toContain('State');
+        const actionHeader = mobile.page.locator(
+          'table.audit-table th.cell-action',
+        );
+        // The label exists for a screen reader and takes no visible space.
+        expect(await actionHeader.locator('.sr-only').count()).toBe(1);
+        const hiddenLabel = await actionHeader
+          .locator('.sr-only')
+          .evaluate((element) => ({
+            width: element.getBoundingClientRect().width,
+            clip: getComputedStyle(element).clipPath,
+          }));
+        expect(hiddenLabel.width).toBeLessThanOrEqual(1);
+        expect(hiddenLabel.clip).toContain('inset');
+        expect(
+          await rows.first().locator('button').getAttribute('aria-label'),
+        ).toContain('before and after state');
+
+        // §9.3 — at 390 the table is wider than the screen, so its right edge is
+        // faded to say "there is more" instead of silently cutting a column.
+        const wrapFade = await mobile.page
+          .locator('.table-wrap')
+          .first()
+          .evaluate((element) => getComputedStyle(element).maskImage);
+        expect(wrapFade).toContain('linear-gradient');
+        const scrolls = await mobile.page
+          .locator('.table-wrap')
+          .first()
+          .evaluate((element) => element.scrollWidth > element.clientWidth);
+        expect(scrolls, 'the audit table is reachable by scroll').toBe(true);
         const sheet = await inspector.evaluate((element) => {
           const computed = getComputedStyle(element);
           return {
@@ -1048,6 +1095,59 @@ describe('dashboard visual', () => {
           mobile.failures,
           'mobile inspector: no console error or 5xx',
         ).toEqual([]);
+
+        // §9.2 — the strip scrolls the section you picked into view, and it owns
+        // that scroll: the page itself never moves.
+        const strip = mobile.page.locator('nav.tabs');
+        await strip.evaluate((nav) => {
+          nav.scrollLeft = 0;
+        });
+        const pageScrollBefore = await mobile.page.evaluate(
+          () => window.scrollY,
+        );
+        await mobile.page.getByRole('button', { name: 'Audit log' }).click();
+        await mobile.page.waitForTimeout(200);
+        const stripState = await strip.evaluate((nav) => {
+          const active = nav.querySelector('.tab.active')!;
+          const navBox = nav.getBoundingClientRect();
+          const item = active.getBoundingClientRect();
+          return {
+            inside:
+              item.left >= navBox.left - 1 && item.right <= navBox.right + 1,
+            scrolled: nav.scrollLeft > 0,
+            scrollable: nav.scrollWidth > nav.clientWidth,
+            fade: getComputedStyle(nav).maskImage,
+          };
+        });
+        expect(stripState.scrollable, 'the strip holds more than fits').toBe(
+          true,
+        );
+        expect(stripState.scrolled, 'the strip moved to the selection').toBe(
+          true,
+        );
+        expect(stripState.inside, 'the selection is fully visible').toBe(true);
+        expect(stripState.fade).toContain('linear-gradient');
+        expect(
+          await mobile.page.evaluate(() => window.scrollY),
+          'the strip scrolls itself, not the page',
+        ).toBe(pageScrollBefore);
+
+        // The header names the tenant; it clips with an ellipsis rather than
+        // cutting a word in half.
+        const who = await mobile.page.locator('.who').evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            textOverflow: computed.textOverflow,
+            whiteSpace: computed.whiteSpace,
+            insideBar:
+              element.getBoundingClientRect().right <= window.innerWidth,
+          };
+        });
+        expect(who.textOverflow).toBe('ellipsis');
+        expect(who.whiteSpace).toBe('nowrap');
+        expect(who.insideBar, 'the tenant label stays inside the screen').toBe(
+          true,
+        );
       } finally {
         await mobile.page.context().close();
       }

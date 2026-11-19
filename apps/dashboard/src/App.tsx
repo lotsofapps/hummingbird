@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, errorMessage, type SignInProvider } from './api';
 import { ErrorBanner, Ghost, Loading } from './components';
 import { shortId } from './format';
@@ -208,6 +208,20 @@ function CreatorApp() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('plans');
 
+  // At 390 the rail is a horizontal strip, so the section you pick can start
+  // off-screen. Move only the strip, never the page (§9.2).
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = tabsRef.current;
+    const active = nav?.querySelector<HTMLElement>('.tab.active');
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+    const strip = nav.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    if (item.left < strip.left) nav.scrollLeft += item.left - strip.left - 8;
+    else if (item.right > strip.right)
+      nav.scrollLeft += item.right - strip.right + 8;
+  }, [tab]);
+
   useEffect(() => {
     let current = true;
     api.session().then(
@@ -255,9 +269,6 @@ function CreatorApp() {
     }
   }
 
-  const activeLabel =
-    tabs.find((entry) => entry.id === tab)?.label ?? 'hummingbird';
-
   return (
     <div className="app">
       <header className="topbar">
@@ -282,7 +293,7 @@ function CreatorApp() {
             live · {creatorDate()}
           </p>
         </div>
-        <nav className="tabs" aria-label="Sections">
+        <nav className="tabs" aria-label="Sections" ref={tabsRef}>
           {tabs.map((entry) => (
             <button
               key={entry.id}
@@ -305,13 +316,16 @@ function CreatorApp() {
       </aside>
       <div className="workspace">
         <main className="content" id="main">
-          <Ghost>{activeLabel}</Ghost>
           {tab === 'plans' ? <PlansPage /> : null}
           {tab === 'items' ? <ItemsPage /> : null}
           {tab === 'orders' ? <OrdersPage /> : null}
           {tab === 'entitlements' ? <EntitlementsPage /> : null}
           {tab === 'alerts' ? <AlertsPage /> : null}
           {tab === 'audit' ? <AuditPage /> : null}
+          {/* §1/§9 — punk owns the cover and the empty state, never a data
+              page. In flow at the foot of the page it cannot collide with a
+              control, and it cannot be cut by an overlay's clipping. */}
+          {tab === 'plans' ? <Ghost>hummingbird</Ghost> : null}
         </main>
       </div>
     </div>

@@ -83,7 +83,9 @@ export function AuditPage() {
                     <th>Actor</th>
                     <th>Action</th>
                     <th>Entity</th>
-                    <th>State</th>
+                    <th className="cell-action">
+                      <span className="sr-only">Before and after state</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -111,10 +113,11 @@ export function AuditPage() {
                         {entry.entity_type}
                         <div className="muted mono">{entry.entity_id}</div>
                       </td>
-                      <td>
+                      <td className="cell-action">
                         <button
                           type="button"
                           className="quiet"
+                          aria-label={`Inspect ${entry.action} (before and after state)`}
                           onClick={(event) => {
                             event.stopPropagation();
                             setSelectedId(entry.id);
