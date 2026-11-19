@@ -970,8 +970,14 @@ button.first-run-link:active:not(:disabled) {
 
 /* The operator routes are long; the 188 px column wraps them rather than
    letting the page clip a path (the explanation stays readable). */
+/* A route wraps at its segment boundaries (the component inserts wbr), never
+   inside a segment: overflow-wrap would split :creatorId across two lines. */
 .first-run-anno p {
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+}
+
+.first-run-route {
+  white-space: normal;
 }
 
 .loading {
@@ -1970,6 +1976,12 @@ tbody tr.ledger-row {
     padding: 12px 0 0;
     border-top: 1px solid var(--rule);
     border-left: 0;
+  }
+
+  /* The corner mark belongs to a side column. Stacked, it hangs alone above
+     the notes and marks nothing. */
+  .annotation .tick {
+    display: none;
   }
 }
 

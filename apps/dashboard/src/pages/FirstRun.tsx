@@ -136,13 +136,38 @@ export function FirstRunBlock({
       </div>
       <aside className="annotation first-run-anno" aria-label="First-run notes">
         <span className="tick" aria-hidden="true" />
+        {/* The route breaks after a slash, never inside a segment: a column
+            188 px wide cannot hold the whole path, and a mid-token break reads
+            as a typo. */}
         <p>
-          01 · The operator attaches the creator endpoint with POST
-          /v1/operator/creators/:creatorId/endpoint.
+          01 · The operator attaches the creator endpoint with POST{' '}
+          <span className="first-run-route">
+            /v1
+            <wbr />
+            /operator
+            <wbr />
+            /creators
+            <wbr />
+            /:creatorId
+            <wbr />
+            /endpoint
+          </span>
+          .
         </p>
         <p>
-          02 · The operator attaches the payment provider with POST
-          /v1/operator/creators/:creatorId/connections.
+          02 · The operator attaches the payment provider with POST{' '}
+          <span className="first-run-route">
+            /v1
+            <wbr />
+            /operator
+            <wbr />
+            /creators
+            <wbr />
+            /:creatorId
+            <wbr />
+            /connections
+          </span>
+          .
         </p>
         <p>
           03 · A plan sets the price, quota and validity. The first order

@@ -1310,6 +1310,36 @@ describe('dashboard visual', () => {
             `the dashboard never calls the operator route at ${width}px`,
           ).toEqual([]);
 
+          // The route breaks at its segment boundaries: no annotation
+          // paragraph overflows its column, and no line ends inside a segment.
+          const notes = await block
+            .locator('.first-run-anno p')
+            .evaluateAll((nodes) =>
+              nodes.map((node) => ({
+                overflow: node.scrollWidth - node.clientWidth,
+                wrap: getComputedStyle(node).overflowWrap,
+                segments: Array.from(node.querySelectorAll('wbr')).length,
+              })),
+            );
+          expect(notes.length, 'four annotations').toBe(4);
+          for (const note of notes) {
+            expect(
+              note.overflow,
+              `the annotation fits its column at ${width}px`,
+            ).toBeLessThanOrEqual(1);
+            expect(note.wrap, 'no arbitrary mid-word break').toBe('normal');
+          }
+          expect(
+            notes.slice(0, 2).map((note) => note.segments),
+            'the two routes break after each segment',
+          ).toEqual([4, 4]);
+
+          // The corner mark belongs to a side column; stacked it marks nothing.
+          const corner = await block
+            .locator('.first-run-anno .tick')
+            .evaluate((node) => getComputedStyle(node).display);
+          expect(corner).toBe(width >= 900 ? 'block' : 'none');
+
           // §2 — numbered document steps with an ink rule between them.
           for (const number of await block
             .locator('.first-run-no')
