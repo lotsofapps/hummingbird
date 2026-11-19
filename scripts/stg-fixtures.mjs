@@ -1,0 +1,439 @@
+#!/usr/bin/env node
+// Money-path fixture for a running staging stack.
+//
+//   DATABASE_URL=<url> OPERATOR_TOKEN=<token> \
+//   PADDLE_API_KEY=<sandbox key> PADDLE_WEBHOOK_SECRET=<notification secret> \
+//   CREATOR_ENDPOINT=https://creator.example/api CREATOR_BEARER_TOKEN=<token> \
+//   [BASE_URL=https://<tunnel>] [PADDLE_BUSINESS_ID=biz_...] [PRODUCT_REF=...] \
+//   node scripts/stg-fixtures.mjs [--verify] [--creator <creator-id>]
+//
+// Staging holds paddle provider_connection rows made out of band: their
+// api_key_ciphertext and webhook_secret_ciphertext are NULL and the
+// immutability trigger refuses to repair them, so every callback answers 400
+// invalid_signature. The only legitimate route is a new connection with real
+// credentials, which is what this script creates through the operator routes.
+//
+// Everything goes through the public HTTP routes; the script never runs SQL.
+// DATABASE_URL is required so a run names the database it prepares, but the
+// script never connects to it.
+//
+// It provisions a creator (or reuses --creator), a Paddle connection, a
+// creator endpoint, a plan, a second plan version and a sellable item, then
+// publishes the item. A second run against the same creator is refused by the
+// connection route, which names the connection that already exists.
+//
+// --verify drives one buyer: it starts a checkout, posts one signed
+// transaction.completed notification to the callback URL of the new
+// connection, waits for the order to become paid and fulfilled, redeems the
+// claim and asserts the order produced one entitlement. The event is signed
+// with PADDLE_WEBHOOK_SECRET, the way Paddle signs one, and carries the values
+// the verifier compares: the checkout transaction id, the connection's
+// provider account id, the order id, the item amount and the currency.
+//
+// It prints the creator id, the connection id, the item slug, the callback URL
+// and, under --verify, the order id and the entitlement id. It never prints a
+// secret or a creator key.
+//
+// Staging only. scripts/stg.sh check already covers the same path locally.
+
+import { createHmac, randomUUID } from 'node:crypto';
+
+const required = [
+  'DATABASE_URL',
+  'OPERATOR_TOKEN',
+  'PADDLE_API_KEY',
+  'PADDLE_WEBHOOK_SECRET',
+  'CREATOR_ENDPOINT',
+  'CREATOR_BEARER_TOKEN',
+];
+const missing = required.filter((name) => !process.env[name]);
+if (missing.length > 0) {
+  console.error(`stg-fixtures: missing ${missing.join(', ')}`);
+  process.exit(1);
+}
+
+const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
+  /\/$/,
+  '',
+);
+const operatorToken = process.env.OPERATOR_TOKEN;
+const paddleApiKey = process.env.PADDLE_API_KEY;
+const paddleWebhookSecret = process.env.PADDLE_WEBHOOK_SECRET;
+const creatorEndpoint = process.env.CREATOR_ENDPOINT;
+const creatorBearerToken = process.env.CREATOR_BEARER_TOKEN;
+// The verifier compares the event's business_id with the connection's provider
+// account id. A real Paddle callback needs the real business id; the fixture
+// can only learn it from the operator, so it defaults to the placeholder the
+// earlier staging rows used.
+const businessId = process.env.PADDLE_BUSINESS_ID ?? 'biz_stgplaceholder';
+const productRef = process.env.PRODUCT_REF ?? 'stg-fixture';
+const priceMinor = 500;
+const currency = 'USD';
+const quota = 100;
+const operations = { answer: 1, maximum: quota, over_budget: quota + 1 };
+const runId = Date.now().toString(36);
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const usage = `usage: node scripts/stg-fixtures.mjs [--verify] [--creator <id>]
+
+  --verify         drive one buyer through checkout and a signed callback
+  --creator <id>   reuse a creator; a key is issued through the operator route
+
+Environment: DATABASE_URL, OPERATOR_TOKEN, PADDLE_API_KEY,
+PADDLE_WEBHOOK_SECRET, CREATOR_ENDPOINT, CREATOR_BEARER_TOKEN, BASE_URL
+(default http://127.0.0.1:3000), PADDLE_BUSINESS_ID, PRODUCT_REF.`;
+
+let verify = false;
+let reuseCreator = null;
+const args = process.argv.slice(2);
+for (let index = 0; index < args.length; index += 1) {
+  const arg = args[index];
+  if (arg === '--verify') {
+    verify = true;
+  } else if (arg === '--creator') {
+    reuseCreator = args[index + 1];
+    index += 1;
+    if (!reuseCreator || !uuidPattern.test(reuseCreator)) {
+      console.error('stg-fixtures: --creator needs a creator id');
+      process.exit(1);
+    }
+  } else {
+    console.error(`stg-fixtures: unknown argument ${arg}`);
+    console.error(usage);
+    process.exit(1);
+  }
+}
+
+const operatorAuth = { authorization: `Bearer ${operatorToken}` };
+
+async function send(method, path, options = {}) {
+  const { body, rawBody, headers = {} } = options;
+  const text =
+    rawBody ?? (body === undefined ? undefined : JSON.stringify(body));
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: {
+      ...(text === undefined ? {} : { 'content-type': 'application/json' }),
+      ...headers,
+    },
+    body: text,
+    signal: AbortSignal.timeout(30_000),
+  });
+  const responseText = await response.text();
+  let payload = null;
+  try {
+    payload = responseText ? JSON.parse(responseText) : null;
+  } catch {
+    payload = responseText;
+  }
+  return { status: response.status, payload, headers: response.headers };
+}
+
+async function call(method, path, body, headers = {}) {
+  const response = await send(method, path, { body, headers });
+  if (response.status >= 400) {
+    const detail =
+      typeof response.payload === 'object' && response.payload !== null
+        ? (response.payload.message ?? response.payload.code ?? '')
+        : String(response.payload ?? '').slice(0, 200);
+    throw new Error(
+      `${method} ${path} returned ${response.status}${
+        detail ? `: ${detail}` : ''
+      }`,
+    );
+  }
+  return response;
+}
+
+async function waitFor(name, read, accept, timeoutMs = 60_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await read();
+    if (accept(value)) return value;
+    if (Date.now() > deadline)
+      throw new Error(
+        `${name} did not settle within ${timeoutMs} ms: ${JSON.stringify(
+          value,
+        ).slice(0, 200)}`,
+      );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+function purchaseHandleFrom(headers) {
+  const cookie = headers.getSetCookie?.() ?? [headers.get('set-cookie') ?? ''];
+  for (const entry of cookie) {
+    const match = /(?:^|;\s*)fm_purchase=([^;]+)/.exec(entry);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+// The creator key is held in memory for the run and never printed.
+async function creatorIdentity() {
+  if (!reuseCreator) {
+    const created = (
+      await call(
+        'POST',
+        '/v1/operator/creators',
+        {
+          issuer: 'https://stg-fixtures.flea-market',
+          subject: `stg-fixture-${runId}`,
+        },
+        operatorAuth,
+      )
+    ).payload;
+    return { creatorId: created.creator_id, creatorKey: created.api_key };
+  }
+  // A reused creator keeps no key from the earlier run, so the operator route
+  // issues a fresh one. It is held in memory like the provisioned one.
+  const issued = (
+    await call(
+      'POST',
+      `/v1/operator/creators/${reuseCreator}/keys`,
+      undefined,
+      operatorAuth,
+    )
+  ).payload;
+  return { creatorId: reuseCreator, creatorKey: issued.api_key };
+}
+
+function transactionIdFrom(checkoutUrl) {
+  const url = new URL(checkoutUrl);
+  const ptxn = url.searchParams.get('_ptxn');
+  if (ptxn) return ptxn;
+  const segment = url.pathname
+    .split('/')
+    .filter(Boolean)
+    .find((part) => part.startsWith('txn_'));
+  return segment ?? null;
+}
+
+// Paddle signs `<timestamp>:<raw body>` with HMAC-SHA256 and sends both parts
+// in the paddle-signature header. The verifier allows five seconds of clock
+// difference, so the timestamp is the current one.
+function paddleSignature(rawBody) {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const digest = createHmac('sha256', paddleWebhookSecret)
+    .update(`${timestamp}:${rawBody}`)
+    .digest('hex');
+  return `ts=${timestamp};h1=${digest}`;
+}
+
+function completedEvent(input) {
+  return JSON.stringify({
+    event_id: input.eventId,
+    event_type: 'transaction.completed',
+    data: {
+      id: input.transactionId,
+      business_id: businessId,
+      custom_data: { order_id: input.orderId },
+      details: { totals: { subtotal: String(input.amountMinor) } },
+      currency_code: input.currency,
+    },
+  });
+}
+
+async function driveBuyer({ creatorAuth, connectionId, slug }) {
+  const publicItem = (
+    await call('GET', `/v1/public/items/${encodeURIComponent(slug)}`)
+  ).payload;
+  const checkoutResponse = await call('POST', '/v1/public/checkouts', {
+    sellable_item_slug: publicItem.slug,
+    idempotency_key: randomUUID(),
+  });
+  const checkout = checkoutResponse.payload;
+  const purchaseHandle = purchaseHandleFrom(checkoutResponse.headers);
+  if (!purchaseHandle) throw new Error('checkout returned no purchase handle');
+  const transactionId = transactionIdFrom(checkout.checkout_url);
+  if (!transactionId)
+    throw new Error(
+      'could not read the Paddle transaction id from the checkout URL',
+    );
+
+  const event = completedEvent({
+    eventId: `evt_${randomUUID()}`,
+    transactionId,
+    orderId: checkout.order_id,
+    amountMinor: publicItem.price_minor,
+    currency: publicItem.currency,
+  });
+  const callback = await send(
+    'POST',
+    `/v1/public/provider-callbacks/paddle/${connectionId}`,
+    { rawBody: event, headers: { 'paddle-signature': paddleSignature(event) } },
+  );
+  if (callback.status !== 200)
+    throw new Error(
+      `the signed callback returned ${callback.status}: ${JSON.stringify(
+        callback.payload,
+      ).slice(0, 200)}`,
+    );
+  if (callback.payload?.duplicate !== false)
+    throw new Error('the signed callback was treated as a duplicate');
+
+  const readPurchase = async () =>
+    (
+      await call('GET', '/v1/public/purchase', undefined, {
+        authorization: `Bearer ${purchaseHandle}`,
+      })
+    ).payload;
+  const paid = await waitFor(
+    'the purchase',
+    readPurchase,
+    (status) =>
+      status?.payment_status === 'paid' &&
+      status?.fulfillment_status === 'fulfilled' &&
+      Boolean(status?.claim_code),
+  );
+
+  const redemption = (
+    await call('POST', '/v1/public/claims/redeem', {
+      claim_code: paid.claim_code,
+    })
+  ).payload;
+  if (!redemption.entitlement_id)
+    throw new Error('the redemption returned no entitlement');
+
+  const entitlements = (
+    await call('GET', '/v1/entitlements?limit=100', undefined, creatorAuth)
+  ).payload;
+  const issued = entitlements.filter(
+    (entry) => entry.order_id === checkout.order_id,
+  );
+  if (issued.length !== 1)
+    throw new Error(
+      `the order produced ${issued.length} entitlements instead of one`,
+    );
+  if (issued[0].id !== redemption.entitlement_id)
+    throw new Error('the entitlement list does not show the redeemed claim');
+
+  return { orderId: checkout.order_id, entitlementId: issued[0].id };
+}
+
+let exitCode = 0;
+try {
+  const { creatorId, creatorKey } = await creatorIdentity();
+  const creatorAuth = { authorization: `Bearer ${creatorKey}` };
+
+  const connection = await send(
+    'POST',
+    `/v1/operator/creators/${creatorId}/connections`,
+    {
+      body: {
+        provider: 'paddle',
+        provider_account_id: businessId,
+        api_key: paddleApiKey,
+        webhook_secret: paddleWebhookSecret,
+      },
+      headers: operatorAuth,
+    },
+  );
+  if (
+    connection.status === 409 &&
+    typeof connection.payload?.connection_id === 'string'
+  )
+    throw new Error(
+      `creator ${creatorId} already has a paddle connection ${connection.payload.connection_id}; refusing to add a second one`,
+    );
+  if (connection.status >= 400)
+    throw new Error(
+      `the paddle connection route returned ${connection.status}: ${
+        connection.payload?.message ?? ''
+      }`,
+    );
+  const connectionId = connection.payload.connection_id;
+
+  const creatorConnection = (
+    await call(
+      'POST',
+      `/v1/operator/creators/${creatorId}/endpoint`,
+      { url: creatorEndpoint, bearer_token: creatorBearerToken },
+      operatorAuth,
+    )
+  ).payload;
+
+  const plan = (
+    await call(
+      'POST',
+      '/v1/plans',
+      {
+        name: `stg-fixture-${runId}`,
+        price_minor: priceMinor,
+        currency,
+        quota,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations,
+      },
+      creatorAuth,
+    )
+  ).payload;
+  const version = (
+    await call(
+      'POST',
+      `/v1/plans/${encodeURIComponent(plan.name)}/versions`,
+      {
+        price_minor: priceMinor,
+        currency,
+        quota,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations,
+      },
+      creatorAuth,
+    )
+  ).payload;
+
+  const item = (
+    await call(
+      'POST',
+      '/v1/items',
+      {
+        slug: `stg-fixture-${runId}`,
+        plan_version_id: version.id,
+        provider: 'paddle',
+        product_ref: productRef,
+        endpoint_url: creatorEndpoint,
+        creator_connection_id: creatorConnection.connection_id,
+        provider_connection_id: connectionId,
+        display_metadata: {
+          name: 'Staging fixture item',
+          description: 'Replaced by the creator endpoint on publish.',
+          image_url: 'https://img.example/stg-fixture.png',
+        },
+      },
+      creatorAuth,
+    )
+  ).payload;
+  const published = (
+    await call('POST', `/v1/items/${item.id}/publish`, undefined, creatorAuth)
+  ).payload;
+  if (!published.published_at)
+    throw new Error('publish returned no published_at');
+
+  const callbackUrl = `${baseUrl}/v1/public/provider-callbacks/paddle/${connectionId}`;
+  console.log(`creator    ${creatorId}`);
+  console.log(`connection ${connectionId}`);
+  console.log(`item       ${item.slug}`);
+  console.log(`callback   ${callbackUrl}`);
+
+  if (verify) {
+    const driven = await driveBuyer({
+      creatorAuth,
+      connectionId,
+      slug: item.slug,
+    });
+    console.log(`order      ${driven.orderId}`);
+    console.log(
+      `verified   payment paid, one entitlement ${driven.entitlementId}`,
+    );
+  }
+} catch (error) {
+  console.error(
+    `stg-fixtures: ${error instanceof Error ? error.message : error}`,
+  );
+  exitCode = 1;
+}
+process.exitCode = exitCode;

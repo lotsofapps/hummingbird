@@ -238,7 +238,7 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stg.sh`,
 | `CREATOR_API_PROXY` | unset, Vite dev server default | unset, not part of a deployment | The dev server proxies to the wrong port. |
 
 Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
-`apps/fake-creator`, `scripts/creator-contract.mjs`):
+`scripts/stg-fixtures.mjs`, `apps/fake-creator`, `scripts/creator-contract.mjs`):
 
 | Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
 | --- | --- | --- | --- |
@@ -260,6 +260,7 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `OPERATION` | Load-check operation, default `call` | not used | The plan may not price the named operation. |
 | `REQUESTS` | Load-check request count, default `200` | not used | The measurement is too small to mean anything. |
 | `CONCURRENCY` | Load-check concurrency, default `50` | not used | The measurement does not reach the intended load. |
+| `PADDLE_BUSINESS_ID` | Real Paddle business id, or unset for `biz_stgplaceholder` | not used | The fixture signs its event with this value; a real Paddle notification for the connection needs the true business id or the verifier refuses it as `account_mismatch`. |
 
 <!-- env-matrix:end -->
 
@@ -601,7 +602,12 @@ check` does the same.
    could not. The webhook secret in Paddle must equal
    `PADDLE_WEBHOOK_SECRET`.
 
-4. Stop the stack when finished:
+4. A connection that can verify a notification needs both credentials. Create
+   a fresh one through the operator routes with `scripts/stg-fixtures.mjs`, and
+   use the callback URL it prints as the destination; see [Staging money-path
+   fixture](#staging-money-path-fixture).
+
+5. Stop the stack when finished:
 
    ```bash
    nix run .#stg -- down
@@ -741,6 +747,60 @@ a fault or read what it saw; `scripts/stg.sh` leaves it unset for that reason,
 and the two smoke scripts set it because they need both routes. The creator
 face, the Paddle face and `GET /health` stay unconditional; readiness probes
 use `/health`, which returns 200 and nothing else.
+
+## Staging money-path fixture
+
+Staging needs a Paddle connection with real credentials before a notification
+can be verified. The rows made out of band cannot be repaired: the
+`provider_connection` immutability trigger refuses an update and the operator
+contract requires both credentials, so the only legitimate route is a new
+connection created through the operator routes. `scripts/stg-fixtures.mjs`
+creates one and, with `--verify`, drives one signed `transaction.completed`
+through it:
+
+```bash
+DATABASE_URL=<Neon URL> OPERATOR_TOKEN=<token> \
+PADDLE_API_KEY=<sandbox key> PADDLE_WEBHOOK_SECRET=<notification secret> \
+CREATOR_ENDPOINT=https://creator.example/api CREATOR_BEARER_TOKEN=<token> \
+BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --verify
+```
+
+The script uses only the public HTTP routes and no SQL. It provisions a
+creator, a Paddle connection, a creator endpoint, a plan, a second plan version
+and a sellable item, then publishes the item. `--verify` starts a checkout,
+posts one notification signed with `PADDLE_WEBHOOK_SECRET` (HMAC-SHA256 over
+`<ts>:<body>`, sent as `paddle-signature`), waits for the order to become `paid`
+and `fulfilled`, redeems the claim and asserts the order produced one
+entitlement.
+
+It prints the creator id, the connection id, the item slug and the callback URL,
+plus the order id and the entitlement id under `--verify`. It never prints a
+secret or a creator key. It refuses to start without `DATABASE_URL`,
+`OPERATOR_TOKEN`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `CREATOR_ENDPOINT`
+and `CREATOR_BEARER_TOKEN`, and names every missing variable in one line.
+
+`PADDLE_BUSINESS_ID` defaults to `biz_stgplaceholder`, because the fixture signs
+its event with the same value. Set it to the real Paddle business id when the
+connection must also accept live Paddle notifications. `PRODUCT_REF` defaults
+to `stg-fixture`. `CREATOR_ENDPOINT` and `CREATOR_BEARER_TOKEN` name the creator
+service the item calls for metadata, reservations and confirmations.
+
+To prove the duplicate guard, run again against the same creator:
+
+```bash
+BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs \
+  --creator <creator-id>
+```
+
+The second run issues a fresh creator key through the operator route and stops
+at the connection route, which names the Paddle connection that already exists.
+
+The callback URL the first run prints is what the Paddle notification
+destination must name.
+
+This fixture is for staging only. `scripts/stg.sh check` already covers the same
+path locally, against a temporary PostgreSQL cluster and `apps/fake-creator`, so
+do not point this script at production.
 
 ## Support recovery
 
