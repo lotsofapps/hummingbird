@@ -216,6 +216,11 @@ also states the problem in words.
 ## 9.2 Rail — selection and icons
 
 - Item height 30 px, full rail width, icon 14 px at 1.25 px stroke, 9 px gap, label 12 px.
+- **A rail row is left-aligned.** The icon sits in a fixed column and every label starts at
+  one inset, so the icon column is a straight vertical line from the first row to the last.
+  A centred row lets a longer label push its icon leftward, which reads as misalignment
+  even though each row is internally tidy — the eye follows the icon column, not the row.
+  The base button style centres its content; a rail row must override that.
 - Rest: icon and label in ink2. Hover: both ink. Focus-visible: 2 px blue outline inset.
 - **Selected: a 2 px ink rule at the left edge, label 700 in ink, icon ink, and a band
   tint behind the row.** Selection is never red — red means broken (§4).

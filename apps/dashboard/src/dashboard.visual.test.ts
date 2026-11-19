@@ -644,6 +644,38 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'aligns every rail row on one icon column and one label inset',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(browser!, 1280, origin, '/');
+      try {
+        // evaluateAll does not auto-wait; every click in these tests does.
+        await visible(
+          page.getByRole('navigation', { name: 'Sections' }),
+          'rail',
+        );
+        const icons = await page.locator('.tabs .tab-icon').evaluateAll((els) =>
+          els.map((el) => el.getBoundingClientRect().left),
+        );
+        const labels = await page
+          .locator('.tabs .tab-label')
+          .evaluateAll((els) =>
+            els.map((el) => el.getBoundingClientRect().left),
+          );
+        expect(icons.length).toBeGreaterThan(4);
+        // One column: a centred row would move its icon with its label's length.
+        expect(Math.max(...icons) - Math.min(...icons)).toBeLessThan(0.6);
+        expect(Math.max(...labels) - Math.min(...labels)).toBeLessThan(0.6);
+        expect(failures, 'no console error while measuring the rail').toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'repoints an item from the editor through a confirmed plan version change',
     { timeout: 120_000 },
     async () => {

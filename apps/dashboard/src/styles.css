@@ -342,6 +342,9 @@ b {
 .tabs .tab {
   display: flex;
   align-items: center;
+  /* Left-aligned against the base button's centring: each row would otherwise
+     centre its own content, so a longer label pulls its icon off the column. */
+  justify-content: flex-start;
   gap: 9px;
   width: 100%;
   height: 30px;
