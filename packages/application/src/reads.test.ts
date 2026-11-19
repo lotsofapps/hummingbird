@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type {
   AuditEntryRecord,
+  ClaimRecord,
   CreatorReadStore,
   EntitlementRecord,
   OrderRecord,
 } from './reads.js';
 import { createReadUseCases } from './reads.js';
+import { createAesGcmEncryption } from './commerce.js';
 
 const order: OrderRecord = {
   id: 'order-1',
@@ -51,6 +53,20 @@ function fixture() {
     after: { name: 'starter' },
     occurredAt: new Date('2026-03-01T00:00:00Z'),
   };
+  const claim: ClaimRecord = {
+    id: '66666666-6666-4666-8666-666666666666',
+    orderId: order.id,
+    slug: order.slug,
+    issuedAt: new Date('2026-03-01T00:00:00Z'),
+    redeemedAt: new Date('2026-03-02T00:00:00Z'),
+    validUntil: new Date('2030-04-01T00:00:00Z'),
+    remaining: 66,
+    total: 100,
+    paymentStatus: 'paid',
+    fulfillmentStatus: 'fulfilled',
+    revokedAt: null,
+  };
+  const encryption = createAesGcmEncryption('11'.repeat(32));
   const store: CreatorReadStore = {
     findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
       async () => 'creator-1',
@@ -79,8 +95,20 @@ function fixture() {
     })),
     listAudit: vi.fn<CreatorReadStore['listAudit']>(async () => [audit]),
     listAlerts: vi.fn<CreatorReadStore['listAlerts']>(async () => []),
+    listClaims: vi.fn<CreatorReadStore['listClaims']>(async () => [claim]),
+    findClaimCode: vi.fn<CreatorReadStore['findClaimCode']>(async () => ({
+      id: claim.id,
+      ciphertext: encryption.encrypt('HB-9F2C-4471'),
+    })),
+    recordClaimReveal: vi.fn<CreatorReadStore['recordClaimReveal']>(
+      async () => undefined,
+    ),
   };
-  return { useCases: createReadUseCases(store), store };
+  return {
+    useCases: createReadUseCases(store, encryption),
+    store,
+    claim,
+  };
 }
 
 describe('creator read use cases', () => {
@@ -180,6 +208,73 @@ describe('creator read use cases', () => {
         },
       ],
     });
+  });
+
+  it('maps claims with one state word and the ledger budget, never the code', async () => {
+    const { useCases, store, claim } = fixture();
+    vi.mocked(store.listClaims).mockResolvedValueOnce([
+      {
+        ...claim,
+        id: 'issue',
+        redeemedAt: null,
+        validUntil: null,
+        remaining: null,
+        total: null,
+      },
+      claim,
+      { ...claim, id: 'expire', validUntil: new Date('2020-01-01T00:00:00Z') },
+      {
+        ...claim,
+        id: 'void',
+        paymentStatus: 'failed',
+        fulfillmentStatus: 'awaiting_payment',
+        redeemedAt: null,
+      },
+    ]);
+
+    const views = await useCases.listClaims('creator-1', 10);
+    expect(views.map((view) => view.state)).toEqual([
+      'issued',
+      'redeemed',
+      'expired',
+      'void',
+    ]);
+    expect(views[0]).toMatchObject({
+      remaining: null,
+      total: null,
+      valid_until: null,
+    });
+    expect(views[1]).toMatchObject({
+      remaining: 66,
+      total: 100,
+      valid_until: '2030-04-01T00:00:00.000Z',
+    });
+    expect(store.listClaims).toHaveBeenCalledWith('creator-1', 10);
+    expect(JSON.stringify(views)).not.toContain('HB-9F2C');
+  });
+
+  it('reveals one claim and records exactly one audit row', async () => {
+    const { useCases, store, claim } = fixture();
+    expect(
+      await useCases.revealClaim('creator-1', claim.id, 'creator-1'),
+    ).toEqual({ id: claim.id, claim_code: 'HB-9F2C-4471' });
+    expect(store.recordClaimReveal).toHaveBeenCalledTimes(1);
+    expect(store.recordClaimReveal).toHaveBeenCalledWith(
+      'creator-1',
+      claim.id,
+      'creator-1',
+      expect.any(Date),
+    );
+  });
+
+  it('returns null instead of revealing a claim outside the tenant', async () => {
+    const { useCases, store, claim } = fixture();
+    vi.mocked(store.findClaimCode).mockResolvedValueOnce(null);
+    expect(
+      await useCases.revealClaim('other-creator', claim.id, 'other-creator'),
+    ).toBeNull();
+    expect(store.findClaimCode).toHaveBeenCalledWith('other-creator', claim.id);
+    expect(store.recordClaimReveal).not.toHaveBeenCalled();
   });
 
   it('maps an audit entry with its before and after state', async () => {

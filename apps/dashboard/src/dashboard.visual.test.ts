@@ -135,6 +135,56 @@ const auditEntry2 = {
   occurred_at: fixtureTime,
 };
 
+const issuedClaim = {
+  id: 'claim_1',
+  order_id: order.id,
+  slug: item.slug,
+  issued_at: fixtureTime,
+  redeemed_at: null,
+  valid_until: null,
+  remaining: null,
+  total: null,
+  state: 'issued',
+};
+
+const redeemedClaim = {
+  id: 'claim_2',
+  order_id: order.id,
+  slug: item.slug,
+  issued_at: fixtureTime,
+  redeemed_at: fixtureTime,
+  valid_until: '2026-12-18T08:00:00.000Z',
+  remaining: 34,
+  total: 100,
+  state: 'redeemed',
+};
+
+const expiredClaim = {
+  id: 'claim_3',
+  order_id: order.id,
+  slug: item.slug,
+  issued_at: fixtureTime,
+  redeemed_at: fixtureTime,
+  valid_until: '2026-01-01T08:00:00.000Z',
+  remaining: 0,
+  total: 100,
+  state: 'expired',
+};
+
+const voidClaim = {
+  id: 'claim_4',
+  order_id: order.id,
+  slug: item.slug,
+  issued_at: fixtureTime,
+  redeemed_at: null,
+  valid_until: null,
+  remaining: null,
+  total: null,
+  state: 'void',
+};
+
+const claims = [issuedClaim, redeemedClaim, expiredClaim, voidClaim];
+
 const alerts = {
   alerts: [
     {
@@ -173,6 +223,7 @@ const stubs: Record<string, unknown> = {
   '/v1/items': [item],
   '/v1/connections': connections,
   '/v1/orders': [order],
+  '/v1/claims': claims,
   '/v1/entitlements': [entitlement],
   '/v1/audit': [auditEntry, auditEntry2],
   '/v1/alerts': alerts,
@@ -238,6 +289,14 @@ const cases: Case[] = [
     level: 1,
     content: 'table tbody tr',
     tab: 'Orders',
+  },
+  {
+    name: 'claims',
+    path: '/',
+    heading: 'Claims',
+    level: 1,
+    content: 'table tbody tr.claim-row',
+    tab: 'Claims',
   },
   {
     name: 'entitlements',
@@ -775,7 +834,7 @@ describe('dashboard visual', () => {
         expect(style.borderLeftColor).not.toBe('rgb(158, 42, 20)');
 
         // Icons are inline SVG on the 14 px grid at 1.25 px stroke, decorative.
-        expect(await page.locator('.tab svg').count()).toBe(7);
+        expect(await page.locator('.tab svg').count()).toBe(8);
         const icons = await page.locator('.tab svg').evaluateAll((nodes) =>
           nodes.map((node) => ({
             width: node.getAttribute('width'),
@@ -1869,6 +1928,7 @@ describe('dashboard visual', () => {
             'Plans',
             'Items',
             'Orders',
+            'Claims',
             'Entitlements',
             'Alerts',
             'Audit log',
@@ -1882,7 +1942,7 @@ describe('dashboard visual', () => {
               hidden: node.getAttribute('aria-hidden'),
             })),
           );
-          expect(icons.length, `icon count at ${width}px`).toBe(7);
+          expect(icons.length, `icon count at ${width}px`).toBe(8);
           for (const icon of icons) {
             expect(icon.width).toBe('14');
             expect(icon.height).toBe('14');
@@ -2597,6 +2657,351 @@ describe('dashboard visual', () => {
         expect(clean.failures, 'clean: no console error or 5xx').toEqual([]);
       } finally {
         await clean.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows claim states and budget behind a mask, then reveals the code once',
+    { timeout: 240_000 },
+    async () => {
+      const code = 'HB-9F2C-4471';
+      const ids = [
+        '9f2c0000-1111-4222-8333-444444444444',
+        '7710a000-1111-4222-8333-444444444444',
+        '30d4b000-1111-4222-8333-444444444444',
+        '55a1c000-1111-4222-8333-444444444444',
+        '6b77d000-1111-4222-8333-444444444444',
+        '0c19e000-1111-4222-8333-444444444444',
+        '1111f000-1111-4222-8333-444444444444',
+        '2222a000-1111-4222-8333-444444444444',
+        '3333b000-1111-4222-8333-444444444444',
+        '4444c000-1111-4222-8333-444444444444',
+        '5555d000-1111-4222-8333-444444444444',
+        '6666e000-1111-4222-8333-444444444444',
+      ];
+      const band = ids.map((id, index) => ({
+        ...(index % 3 === 0
+          ? issuedClaim
+          : index % 3 === 1
+            ? redeemedClaim
+            : expiredClaim),
+        id,
+      }));
+      const revealPath = `/v1/claims/${ids[0]}/reveal`;
+
+      for (const width of [1280, 390]) {
+        const requests: string[] = [];
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/',
+          'no-preference',
+          {
+            requests,
+            overrides: {
+              '/v1/claims': band,
+              [revealPath]: { id: ids[0], claim_code: code },
+            },
+            delayed: { [revealPath]: 500 },
+          },
+        );
+        try {
+          await page.getByRole('button', { name: 'Claims' }).click();
+          await visible(
+            page.getByRole('heading', {
+              level: 1,
+              name: 'Claims',
+              exact: true,
+            }),
+            `claims heading at ${width}px`,
+          );
+          await visible(
+            page.locator('tr.claim-row').first(),
+            `claim rows at ${width}px`,
+          );
+
+          // Seven columns, receipt grammar at the ceiling (§8).
+          expect(
+            await page
+              .locator('.claims-section thead th')
+              .evaluateAll((headings) =>
+                headings.map((heading) => (heading.textContent ?? '').trim()),
+              ),
+            `column headers at ${width}px`,
+          ).toEqual([
+            'Claim',
+            'Order',
+            'Item',
+            'Issued',
+            'Expires',
+            'Budget',
+            'State',
+          ]);
+
+          // The mask is four characters of the claim id and a bullet run. The
+          // list response never carries the code, so the code is absent until
+          // Reveal asks for it.
+          const firstRow = page.locator('tr.claim-row').first();
+          expect(
+            (await firstRow.locator('td').first().innerText()).trim(),
+          ).toMatch(/^[0-9A-F]{4} ••••$/);
+          expect(await page.locator('.claim-code').count()).toBe(0);
+          const before = await page.locator('.content').innerText();
+          expect(before, 'no code before reveal').not.toContain(code);
+
+          // Every state word is present, and budget only exists once redeemed.
+          const states = (
+            await page.locator('tr.claim-row .status').allInnerTexts()
+          ).map((state) => state.trim().toLowerCase());
+          expect(new Set(states)).toEqual(
+            new Set(['issued', 'redeemed', 'expired']),
+          );
+          const redeemedRow = page.locator(
+            `tr.claim-row[data-claim-id="${ids[1]}"]`,
+          );
+          expect(
+            (await redeemedRow.locator('td').nth(5).innerText()).trim(),
+          ).toBe('34 / 100');
+          const issuedRow = page.locator(
+            `tr.claim-row[data-claim-id="${ids[0]}"]`,
+          );
+          expect(
+            (await issuedRow.locator('td').nth(5).innerText()).trim(),
+          ).toBe('—');
+          expect(
+            (await issuedRow.locator('td').nth(4).innerText()).trim(),
+          ).toBe('—');
+
+          // A subtotal band every band of rows: 12 rows → 10 then 2 (§8).
+          expect(
+            await page.locator('.claims-section tr.sub').count(),
+            `subtotal bands at ${width}px`,
+          ).toBe(2);
+          const bandSizes = await page
+            .locator('.claims-section tbody')
+            .evaluateAll((bodies) =>
+              bodies.map(
+                (body) => body.querySelectorAll('tr.claim-row').length,
+              ),
+            );
+          expect(bandSizes, `band sizes at ${width}px`).toEqual([10, 2]);
+
+          // Expand in place: the slip carries the Reveal action. While the
+          // request is in flight the button is disabled and says so.
+          await firstRow.locator('.row-toggle').click();
+          const slip = page.locator('.claim-slip');
+          await visible(slip, `claim slip at ${width}px`);
+          const reveal = slip.getByRole('button', { name: 'Reveal code' });
+          await visible(reveal, `reveal action at ${width}px`);
+          await reveal.click();
+          const busy = slip.getByRole('button', { name: 'Revealing…' });
+          await visible(busy, `reveal loading state at ${width}px`);
+          expect(await busy.isDisabled()).toBe(true);
+
+          await visible(
+            page.locator('.claim-code'),
+            `revealed code at ${width}px`,
+          );
+          expect((await page.locator('.claim-code').innerText()).trim()).toBe(
+            code,
+          );
+          expect(requests, `reveal requested once at ${width}px`).toContain(
+            revealPath,
+          );
+          expect(
+            await slip.getByRole('button', { name: 'Reveal code' }).count(),
+          ).toBe(0);
+
+          // Closing the row drops the code from the DOM, and opening it again
+          // offers Reveal rather than keeping the last answer.
+          await firstRow.locator('.row-toggle').click();
+          expect(await page.locator('.claim-code').count()).toBe(0);
+          await firstRow.locator('.row-toggle').click();
+          await visible(
+            slip.getByRole('button', { name: 'Reveal code' }),
+            `reveal offered again at ${width}px`,
+          );
+
+          // §4 — blue lives in the annotation column only, at most four notes.
+          const strayBlue = await page.evaluate((colour) => {
+            return Array.from(
+              document.querySelectorAll<HTMLElement>('.content *'),
+            )
+              .filter(
+                (element) =>
+                  getComputedStyle(element).color === colour &&
+                  !element.closest('.annotation'),
+              )
+              .map((element) => element.className || element.tagName);
+          }, blueToken);
+          expect(
+            strayBlue,
+            `blue outside the annotation column at ${width}px`,
+          ).toEqual([]);
+          const notes = page.locator('.claims-anno p');
+          expect(await notes.count()).toBeGreaterThanOrEqual(1);
+          expect(await notes.count()).toBeLessThanOrEqual(4);
+
+          // §11 — measured AA pairs: data ink, labels ink3.
+          expect(
+            await firstRow
+              .locator('td')
+              .first()
+              .evaluate((element) => getComputedStyle(element).color),
+          ).toBe('rgb(21, 19, 15)');
+          expect(
+            await page
+              .locator('.claims-section th')
+              .first()
+              .evaluate((element) => getComputedStyle(element).color),
+          ).toBe('rgb(112, 106, 92)');
+
+          if (width === 390) {
+            // One column of truth: no sideways scroll, every cell keeps the
+            // header its column named, and the state stays on screen.
+            const wrap = page.locator('.claims-section .table-wrap');
+            expect(
+              await wrap.evaluate(
+                (element) => element.scrollWidth - element.clientWidth,
+              ),
+              'the phone table does not scroll sideways',
+            ).toBeLessThanOrEqual(1);
+            const stateBox = await firstRow.locator('.status').boundingBox();
+            const viewport = page.viewportSize()!;
+            expect(stateBox).toBeTruthy();
+            expect(stateBox!.x + stateBox!.width).toBeLessThanOrEqual(
+              viewport.width,
+            );
+            expect(
+              await firstRow
+                .locator('td')
+                .evaluateAll((cells) =>
+                  cells.map((cell) => cell.getAttribute('data-label')),
+                ),
+            ).toEqual([
+              'claim',
+              'order',
+              'item',
+              'issued',
+              'expires',
+              'budget',
+              'state',
+            ]);
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth - window.innerWidth,
+              ),
+              'the page does not overflow sideways',
+            ).toBeLessThanOrEqual(1);
+          }
+
+          expect(
+            failures,
+            `claims at ${width}px: no console error or 5xx`,
+          ).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+
+      // Loading: the read is in flight, the control says so and is disabled.
+      const loading = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        { delayed: { '/v1/claims': 1_200 } },
+      );
+      try {
+        await loading.page.getByRole('button', { name: 'Claims' }).click();
+        const status = loading.page.locator('.content .loading');
+        await visible(status, 'claims loading state');
+        expect((await status.innerText()).trim().toLowerCase()).toContain(
+          'reading claims',
+        );
+        const refresh = loading.page.locator('.content button');
+        expect(await refresh.isDisabled()).toBe(true);
+        expect(
+          Number(
+            await refresh.evaluate(
+              (element) => getComputedStyle(element).opacity,
+            ),
+          ),
+        ).toBeLessThan(1);
+        expect(loading.failures, 'claims loading: no console error').toEqual(
+          [],
+        );
+      } finally {
+        await loading.page.context().close();
+      }
+
+      // Empty: one sentence, no table and no invented rows.
+      const empty = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        { overrides: { '/v1/claims': [] } },
+      );
+      try {
+        await empty.page.getByRole('button', { name: 'Claims' }).click();
+        const box = empty.page.locator('.content .empty');
+        await visible(box, 'claims empty state');
+        expect(await box.innerText()).toContain('No claims yet');
+        expect(await empty.page.locator('tr.claim-row').count()).toBe(0);
+        expect(empty.failures, 'claims empty: no console error').toEqual([]);
+      } finally {
+        await empty.page.context().close();
+      }
+
+      // Error: one banner in words, no table.
+      const failed = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        { notFound: ['/v1/claims'] },
+      );
+      try {
+        await failed.page.getByRole('button', { name: 'Claims' }).click();
+        const banner = failed.page.locator('.content .error');
+        await visible(banner, 'claims error state');
+        expect(await failed.page.locator('tr.claim-row').count()).toBe(0);
+        expect(
+          failed.failures.filter(
+            (failure) => !failure.includes('status of 404'),
+          ),
+          'claims error: no other console error or 5xx',
+        ).toEqual([]);
+      } finally {
+        await failed.page.context().close();
+      }
+
+      // §10 — reduced motion: the slip crossfades in 120 ms, it never travels.
+      const reduced = await openPage(browser!, 1280, origin, '/', 'reduce');
+      try {
+        await reduced.page.getByRole('button', { name: 'Claims' }).click();
+        await visible(
+          reduced.page.locator('tr.claim-row').first(),
+          'reduced-motion claim row',
+        );
+        await reduced.page.locator('tr.claim-row .row-toggle').first().click();
+        await visible(
+          reduced.page.locator('.claim-slip'),
+          'reduced-motion slip',
+        );
+        const duration = await reduced.page
+          .locator('.row-detail-inner')
+          .first()
+          .evaluate((element) => getComputedStyle(element).animationDuration);
+        expect(parseFloat(duration)).toBeLessThanOrEqual(0.13);
+      } finally {
+        await reduced.page.context().close();
       }
     },
   );

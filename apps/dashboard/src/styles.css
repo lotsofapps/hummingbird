@@ -1957,6 +1957,57 @@ tbody tr.ledger-row {
   }
 }
 
+/* ── Claims — the receipt at maximum density — §4, §7, §8 ──────────────── */
+
+.claims-main {
+  position: relative;
+  min-width: 0;
+}
+
+.claims-item {
+  color: var(--ink2);
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* The revealed code is the loudest thing on the page, and it is data: mono,
+   selectable, never bold. Its shell is the slip's own paper. */
+.claim-code {
+  display: block;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  background: var(--slip);
+  color: var(--ink);
+  font: 400 16px/22px var(--mono);
+  letter-spacing: 0.06em;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.claim-reveal {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--rule);
+}
+
+.claim-reveal-note {
+  margin: 6px 0 0;
+}
+
+/* One red line in the slip that failed, never a tinted row (§4). */
+.claim-reveal-error {
+  margin: 8px 0 0;
+  color: var(--red);
+  font: 400 10.5px/15px var(--ui);
+}
+
+.claim-detail-grid span.mono {
+  color: var(--ink);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
 /* ── Responsive ─────────────────────────────────────────────────────── */
 
 @media (max-width: 980px) {
@@ -2203,5 +2254,100 @@ tbody tr.ledger-row {
   .connections-section td:first-child::before,
   .connections-section td:last-child::before {
     min-width: 0;
+  }
+
+  /* Claims at phone width: the same one-column-of-truth rule. The receipt's
+     seven columns become key/value rows; nothing hides behind a sideways
+     scroll, and the state word stays on the first line (§7). */
+  .claims-section .table-wrap {
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .claims-section table {
+    display: block;
+    min-width: 0;
+  }
+
+  .claims-section thead {
+    display: none;
+  }
+
+  .claims-section tbody {
+    display: block;
+  }
+
+  .claims-section tbody tr.claim-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--rule2);
+  }
+
+  .claims-section tbody tr.claim-row td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .claims-section tbody tr.claim-row td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .claims-section tbody tr.claim-row td:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: baseline;
+  }
+
+  .claims-section tbody tr.claim-row td:not(:first-child):not(:last-child) {
+    grid-column: 1 / -1;
+  }
+
+  .claims-section tbody tr.claim-row td[data-label]::before {
+    content: attr(data-label);
+    display: inline-block;
+    min-width: 66px;
+    margin-right: 8px;
+    color: var(--ink3);
+    font: 600 8.5px/12px var(--mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  .claims-section tbody tr.claim-row td:first-child::before,
+  .claims-section tbody tr.claim-row td:last-child::before {
+    min-width: 0;
+  }
+
+  /* The subtotal band wraps rather than scrolls. */
+  .claims-section tbody tr.sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    padding: 6px 0;
+  }
+
+  .claims-section tbody tr.sub td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .claims-section tbody tr.sub td:empty {
+    display: none;
+  }
+
+  /* The expanded slip is a document, not a row: full width, own padding. */
+  .claims-section tbody tr.row-detail {
+    display: block;
+  }
+
+  .claims-section tbody tr.row-detail td {
+    display: block;
   }
 }

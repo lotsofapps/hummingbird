@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAesGcmEncryption } from '@flea-market/application/commerce';
 import { PostgresConnectionStore } from './connections.js';
@@ -359,6 +360,212 @@ suite('Postgres creator read store', () => {
     });
     expect(alerts[1]!.type).toBe('confirmation_pending');
     expect(await store.listAlerts(creatorId, 1)).toHaveLength(1);
+  });
+
+  it('lists claims with one state word and the ledger budget, never the code', async () => {
+    const encryption = createAesGcmEncryption('11'.repeat(32));
+    const code = 'HB-9F2C-4471';
+
+    async function insertOrder(input: {
+      createdAt: string;
+      paymentStatus: 'paid' | 'failed';
+      fulfillmentStatus: 'fulfilled' | 'awaiting_payment';
+    }): Promise<string> {
+      const inserted = await pool.query<{ id: string }>(
+        `INSERT INTO commerce_order
+          (creator_id, sellable_item_id, plan_version_id, snapshot,
+           payment_status, fulfillment_status, created_at)
+         VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7) RETURNING id`,
+        [
+          creatorId,
+          itemId,
+          planVersionId,
+          JSON.stringify(snapshot('item-one')),
+          input.paymentStatus,
+          input.fulfillmentStatus,
+          input.createdAt,
+        ],
+      );
+      return inserted.rows[0]!.id;
+    }
+
+    async function insertClaim(input: {
+      orderId: string;
+      code: string;
+      createdAt: string;
+      redeemedAt: string | null;
+    }): Promise<string> {
+      const inserted = await pool.query<{ id: string }>(
+        `INSERT INTO claim_code
+          (creator_id, order_id, code_hash, code_ciphertext, created_at,
+           redeemed_at)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [
+          creatorId,
+          input.orderId,
+          createHash('sha256').update(input.code).digest('hex'),
+          encryption.encrypt(input.code),
+          input.createdAt,
+          input.redeemedAt,
+        ],
+      );
+      return inserted.rows[0]!.id;
+    }
+
+    // Expired: redeemed, but the entitlement window (from the plan version)
+    // closed in April.
+    const expiredClaim = await insertClaim({
+      orderId,
+      code: 'HB-EXPIRED',
+      createdAt: '2026-03-03T00:00:00Z',
+      redeemedAt: '2026-03-03T00:00:00Z',
+    });
+
+    // Redeemed: an entitlement with 40 settled and 26 held leaves 34 of 100.
+    const redeemedOrder = await insertOrder({
+      createdAt: '2026-03-04T00:00:00Z',
+      paymentStatus: 'paid',
+      fulfillmentStatus: 'fulfilled',
+    });
+    const redeemedClaim = await insertClaim({
+      orderId: redeemedOrder,
+      code,
+      createdAt: '2026-03-05T00:00:00Z',
+      redeemedAt: '2026-03-05T00:00:00Z',
+    });
+    const redeemedEntitlement = await pool.query<{ id: string }>(
+      `INSERT INTO entitlement
+        (creator_id, quota, expires_at, order_id, plan_version_id, created_at)
+       VALUES ($1, 100, '2030-04-01T00:00:00Z', $2, $3,
+         '2026-03-05T00:00:00Z') RETURNING id`,
+      [creatorId, redeemedOrder, planVersionId],
+    );
+    const settledHold = await pool.query<{ id: string }>(
+      `INSERT INTO budget_hold
+        (creator_id, entitlement_id, units, expires_at, state)
+       VALUES ($1, $2, 40, '2026-03-05T00:01:00Z', 'settled') RETURNING id`,
+      [creatorId, redeemedEntitlement.rows[0]!.id],
+    );
+    await pool.query(
+      `INSERT INTO ledger_entry
+        (creator_id, entitlement_id, hold_id, kind, units)
+       VALUES ($1, $2, $3, 'settle', 40)`,
+      [creatorId, redeemedEntitlement.rows[0]!.id, settledHold.rows[0]!.id],
+    );
+    await pool.query(
+      `INSERT INTO budget_hold
+        (creator_id, entitlement_id, units, expires_at, state)
+       VALUES ($1, $2, 26, '2030-01-01T00:00:00Z', 'open')`,
+      [creatorId, redeemedEntitlement.rows[0]!.id],
+    );
+
+    // Issued: the code is out, nobody redeemed it, so there is no budget yet.
+    const issuedOrder = await insertOrder({
+      createdAt: '2026-03-06T00:00:00Z',
+      paymentStatus: 'paid',
+      fulfillmentStatus: 'fulfilled',
+    });
+    const issuedClaim = await insertClaim({
+      orderId: issuedOrder,
+      code: 'HB-ISSUED',
+      createdAt: '2026-03-06T00:00:00Z',
+      redeemedAt: null,
+    });
+
+    // Void: the order never completed.
+    const voidOrder = await insertOrder({
+      createdAt: '2026-03-07T00:00:00Z',
+      paymentStatus: 'failed',
+      fulfillmentStatus: 'awaiting_payment',
+    });
+    const voidClaim = await insertClaim({
+      orderId: voidOrder,
+      code: 'HB-VOID',
+      createdAt: '2026-03-07T00:00:00Z',
+      redeemedAt: null,
+    });
+
+    const claims = await store.listClaims(creatorId, 50);
+    expect(claims.map((claim) => claim.id)).toEqual([
+      voidClaim,
+      issuedClaim,
+      redeemedClaim,
+      expiredClaim,
+    ]);
+    expect(JSON.stringify(claims)).not.toContain(code);
+    expect(JSON.stringify(claims)).not.toContain('ciphertext');
+    expect(claims[0]).toMatchObject({
+      id: voidClaim,
+      orderId: voidOrder,
+      slug: 'item-one',
+      redeemedAt: null,
+      validUntil: null,
+      remaining: null,
+      total: null,
+      paymentStatus: 'failed',
+    });
+    expect(claims[1]).toMatchObject({
+      id: issuedClaim,
+      remaining: null,
+      total: null,
+      paymentStatus: 'paid',
+      fulfillmentStatus: 'fulfilled',
+    });
+    expect(claims[2]).toMatchObject({
+      id: redeemedClaim,
+      remaining: 34,
+      total: 100,
+      validUntil: new Date('2030-04-01T00:00:00Z'),
+      revokedAt: null,
+    });
+    expect(claims[3]).toMatchObject({
+      id: expiredClaim,
+      remaining: 100,
+      total: 100,
+      validUntil: new Date('2026-04-01T00:00:00Z'),
+    });
+
+    // Another tenant sees neither the claim nor its ciphertext.
+    const other = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    expect(await store.listClaims(other.rows[0]!.id, 50)).toEqual([]);
+    expect(
+      await store.findClaimCode(other.rows[0]!.id, redeemedClaim),
+    ).toBeNull();
+
+    const found = await store.findClaimCode(creatorId, redeemedClaim);
+    expect(found?.id).toBe(redeemedClaim);
+    expect(encryption.decrypt(found!.ciphertext)).toBe(code);
+
+    // One reveal writes one audit row that names the claim and the consumer,
+    // never the code.
+    await store.recordClaimReveal(
+      creatorId,
+      redeemedClaim,
+      creatorId,
+      new Date('2026-03-08T00:00:00Z'),
+    );
+    const audited = await pool.query<{
+      entity_type: string;
+      entity_id: string;
+      actor_id: string;
+      action: string;
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+    }>(
+      `SELECT entity_type, entity_id, actor_id, action, before_state,
+              after_state
+       FROM audit_log WHERE creator_id = $1 AND action = 'claim_code_revealed'`,
+      [creatorId],
+    );
+    expect(audited.rows).toHaveLength(1);
+    expect(audited.rows[0]).toMatchObject({
+      entity_type: 'claim',
+      entity_id: redeemedClaim,
+      actor_id: creatorId,
+    });
+    expect(JSON.stringify(audited.rows[0])).not.toContain(code);
   });
 
   it('stores the notification email encrypted and clears it with an audit row', async () => {

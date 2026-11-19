@@ -240,7 +240,7 @@ export function createServer({
       warn: (context, message) => app.log.warn(context, message),
     },
   });
-  const readUseCases = createReadUseCases(reads);
+  const readUseCases = createReadUseCases(reads, encryption);
   const balanceUseCase = createBalanceUseCase(ledger);
   const revocations = createEntitlementRevocationUseCase(ledger);
   const feeQuotes = createFeeQuoteUseCases(fees);
@@ -600,6 +600,53 @@ export function createServer({
           creatorId,
           parsed.data.limit,
         );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Querystring: { limit?: string } }>(
+    '/v1/claims',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      const parsed = listQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      try {
+        return await readUseCases.listClaims(creatorId, parsed.data.limit);
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  /**
+   * The one route that carries a code. The response is never cacheable, and
+   * every successful reveal appends one audit row naming the claim and the
+   * creator, never the code. A claim outside the tenant is a 404, the same
+   * answer as a claim that does not exist.
+   */
+  app.post<{ Params: { id: string } }>(
+    '/v1/claims/:id/reveal',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'claim');
+      try {
+        const revealed = await readUseCases.revealClaim(
+          creatorId,
+          request.params.id,
+          creatorId,
+        );
+        if (!revealed) return notFound(reply, 'claim');
+        return reply.header('cache-control', 'no-store').send(revealed);
       } catch (error) {
         return sendError(reply, error);
       }

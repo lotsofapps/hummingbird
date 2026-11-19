@@ -4,6 +4,8 @@ import type {
   BalanceView,
   CheckoutResponse,
   ClaimRedemptionResponse,
+  ClaimRevealView,
+  ClaimView,
   ConnectionsView,
   CreateItemRequest,
   CreatePlanRequest,
@@ -117,6 +119,10 @@ export const api = {
 
   listOrders: (limit = 50) =>
     request<OrderView[]>('GET', `/v1/orders?limit=${limit}`),
+  listClaims: (limit = 50) =>
+    request<ClaimView[]>('GET', `/v1/claims?limit=${limit}`),
+  revealClaim: (id: string) =>
+    request<ClaimRevealView>('POST', `/v1/claims/${id}/reveal`),
   listEntitlements: (limit = 50) =>
     request<EntitlementView[]>('GET', `/v1/entitlements?limit=${limit}`),
   balance: (id: string) =>

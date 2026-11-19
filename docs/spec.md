@@ -34,12 +34,12 @@
 - `scope-availability` Fulfillment reservation. When the buyer starts checkout, the platform asks the creator service to atomically reserve fulfillment capacity. A successful response includes a unique reservation ID and expiry. Unavailable, unknown, timeout, or invalid responses stop checkout. A valid reservation is tied to the order and is consumed after confirmed payment through an idempotent confirmation. An abandoned reservation expires.
 - `scope-inventory` Inventory and purchase links. Each paid order with confirmed fulfillment issues one claimable unit. A link names one sellable item.
 - `scope-orders` Orders. Created when checkout starts. Checkout accepts an optional buyer email for recovery. Beside the field, show a collapsed “Why add an email?” explanation. Expanded text: “We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.” Checkout works without an email. Keep the email only for recovery and delete it no later than 30 days after checkout. A verified provider callback records payment; fulfillment status records whether a valid reservation was consumed and a claim issued. Each order keeps the Plan version, sellable item, provider, price and currency, quota and validity, display-metadata snapshot, and reservation reference. The creator connects their own provider account.
-- `scope-claim` Claim codes. One-time, unguessable, rate-limited redemption. Once issued, the code is shown to the buyer on the purchase status page. A purchase handle allows the buyer to retrieve the claim until the claim is redeemed or the handle expires. The email recovery path can issue a replacement handle for the same order but cannot recover a redeemed access secret.
+- `scope-claim` Claim codes. One-time, unguessable, rate-limited redemption. Once issued, the code is shown to the buyer on the purchase status page. A purchase handle allows the buyer to retrieve the claim until the claim is redeemed or the handle expires. The email recovery path can issue a replacement handle for the same order but cannot recover a redeemed access secret. The creator reads claim state, never the code: a reveal returns the decrypted code once in that response, is never cacheable, and appends one audit row naming the claim and the creator.
 - `scope-entitlement` Entitlements. States: active, exhausted, expired, revoked. Created active at redemption. No creator confirmation step.
 - `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption, and every usage decision presents it with the creator API key; the platform compares its stored hash. The platform does not recover or re-display it.
 - `scope-usage` Usage API. `authorize` (hold), `settle`, `release`. Idempotent on every call.
 - `scope-balance` Balance read. Remaining budget queryable by the creator and by the buyer through the creator's UI.
-- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, entitlements, balance, audit log. Read for history, write for offer setup.
+- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, claims, entitlements, balance, audit log. Read for history, write for offer setup.
 - `scope-audit` Audit log. Every state change recorded and queryable for support.
 - `scope-callbacks` Inbound provider callbacks. Signature verified before an order becomes paid.
 - `scope-provider` Provider adapters. Stripe, Paddle, PayPal. Any further provider is an adapter, not a core change.
@@ -285,6 +285,16 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-37-test: test dashboard visual > warns once about items on an older connection and explains the rotation passes
   ```
+- `ac-38` Given a creator with claim codes, when the Claims page reads `GET /v1/claims`, then each row shows a claim reference, the order short id, the item slug, the issue time, the access window end once redeemed, the remaining and total budget from the entitlement, and exactly one state word — `issued`, `redeemed`, `expired` or `void`, where `void` means the order never completed; the response and the page never carry the code in any form, so the first column is a mask derived from the claim id; and another creator's claim is refused 404 on reveal.
+
+  ```check
+  ac-38-test: test creator-api server > lists claims with state and budget, never the code, and hides another tenant claim passes
+  ```
+- `ac-39` Given one of the creator's claims, when reveal is requested, then the decrypted code is returned once in that response with `Cache-Control: no-store`, exactly one append-only `audit_log` row names the claim and the consumer and never the code, the code is absent from every `GET /v1/claims` response, and closing the expanded row removes the code from the page.
+
+  ```check
+  ac-39-test: test creator-api server > reveals the code once, writes one audit row, and the list never contains it passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -445,6 +455,8 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-35` | `apps/dashboard/src/dashboard.visual.test.ts` › `shows the first-run block only while plans, items and orders are empty` (asserts the block with every read empty; one item, one plan or one order retires it; one connection reads `ready` while the rest read `open`; a delayed read reads `reading`; a failed read reads `unknown` with one red line) |
 | `ac-36` | `apps/dashboard/src/dashboard.visual.test.ts` › `shows both connection kinds with their fields, their items and no probe` (loads the page at 390 px and 1280 px; asserts the two sections and every field, the per-connection item count and slugs, `in use`/`unused`, the no-probe line, no form or in-place edit, one refresh control with its states, no operator request, no token or key, blue confined to the annotation column, the AA pairs, the phone's single-column rows, and the reduced-motion loading state) |
 | `ac-37` | `apps/dashboard/src/dashboard.visual.test.ts` › `warns once about items on an older connection and explains the rotation` (puts the newest row first in the read to prove `created_at` ordering; asserts exactly one red line naming the stale slugs, the four numbered rotation steps, no rotate control, and no red line when the old row is unused) |
+| `ac-38` | `apps/creator-api/src/server.test.ts` › `lists claims with state and budget, never the code, and hides another tenant claim`; `packages/db/src/reads.integration.test.ts` › `lists claims with one state word and the ledger budget, never the code` (all four states, newest first, 34/100 from a settlement and an open hold, another tenant's claim absent, the ciphertext never selected) |
+| `ac-39` | `apps/creator-api/src/server.test.ts` › `reveals the code once, writes one audit row, and the list never contains it`; `packages/db/src/reads.integration.test.ts` › `lists claims with one state word and the ledger budget, never the code` (the audit row names the claim and the creator, and neither it nor the list carries the code) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 

@@ -109,6 +109,35 @@ export type ConnectionsView = {
   provider_connections: ProviderConnectionView[];
 };
 
+/**
+ * The four words a claim can read. `void` means the order never completed;
+ * `expired` means the access the claim bought has ended, never that the code
+ * itself was invalidated (V1 does not expire codes).
+ */
+export type ClaimState = 'issued' | 'redeemed' | 'expired' | 'void';
+
+/**
+ * One claim code, without the code. Budget is `null` until a buyer redeems:
+ * the entitlement, and its window, start at redemption.
+ */
+export type ClaimView = {
+  id: string;
+  order_id: string;
+  slug: string;
+  issued_at: string;
+  redeemed_at: string | null;
+  valid_until: string | null;
+  remaining: number | null;
+  total: number | null;
+  state: ClaimState;
+};
+
+/** The one response that carries a code. It is never written to a cache. */
+export type ClaimRevealView = {
+  id: string;
+  claim_code: string;
+};
+
 export type AuditEntryView = {
   id: string;
   actor_type: string;

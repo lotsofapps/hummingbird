@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import type {
   AlertRecord,
   AuditEntryRecord,
+  ClaimCodeRecord,
+  ClaimRecord,
   ConnectionsRecord,
   CreatorReadStore,
   EntitlementRecord,
@@ -224,5 +227,125 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       deliveredAt: row.delivered_at,
       lastError: row.last_error,
     }));
+  }
+
+  /**
+   * One row per claim code, newest first, scoped to the tenant. The code is
+   * never selected: only facts a receipt can print. `remaining` mirrors the
+   * ledger balance (settles and open holds) and is null until redemption has
+   * created the entitlement.
+   */
+  async listClaims(creatorId: string, limit: number): Promise<ClaimRecord[]> {
+    const result = await this.pool.query<{
+      id: string;
+      order_id: string;
+      slug: string;
+      issued_at: Date;
+      redeemed_at: Date | null;
+      valid_until: Date | null;
+      remaining: string | null;
+      total: string | null;
+      revoked_at: Date | null;
+      payment_status: ClaimRecord['paymentStatus'];
+      fulfillment_status: ClaimRecord['fulfillmentStatus'];
+    }>(
+      `SELECT claim.id, claim.order_id, item.slug, claim.created_at AS issued_at,
+              claim.redeemed_at, entitlement.expires_at AS valid_until,
+              CASE WHEN entitlement.id IS NULL THEN NULL
+                ELSE GREATEST(
+                  entitlement.quota
+                    - COALESCE(settled.units, 0)
+                    - COALESCE(held.units, 0),
+                  0
+                )::bigint
+              END AS remaining,
+              entitlement.quota AS total,
+              entitlement.revoked_at,
+              order_row.payment_status, order_row.fulfillment_status
+       FROM claim_code AS claim
+       JOIN commerce_order AS order_row
+         ON order_row.creator_id = claim.creator_id
+        AND order_row.id = claim.order_id
+       JOIN sellable_item AS item
+         ON item.creator_id = order_row.creator_id
+        AND item.id = order_row.sellable_item_id
+       LEFT JOIN entitlement
+         ON entitlement.creator_id = claim.creator_id
+        AND entitlement.order_id = claim.order_id
+       LEFT JOIN LATERAL (
+         SELECT SUM(units) AS units FROM ledger_entry
+         WHERE creator_id = claim.creator_id
+           AND entitlement_id = entitlement.id
+           AND kind = 'settle'
+       ) AS settled ON true
+       LEFT JOIN LATERAL (
+         SELECT SUM(units) AS units FROM budget_hold
+         WHERE creator_id = claim.creator_id
+           AND entitlement_id = entitlement.id
+           AND state = 'open'
+       ) AS held ON true
+       WHERE claim.creator_id = $1
+       ORDER BY claim.created_at DESC, claim.id DESC
+       LIMIT $2`,
+      [creatorId, limit],
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      orderId: row.order_id,
+      slug: row.slug,
+      issuedAt: row.issued_at,
+      redeemedAt: row.redeemed_at,
+      validUntil: row.valid_until,
+      remaining: row.remaining === null ? null : Number(row.remaining),
+      total: row.total === null ? null : Number(row.total),
+      paymentStatus: row.payment_status,
+      fulfillmentStatus: row.fulfillment_status,
+      revokedAt: row.revoked_at,
+    }));
+  }
+
+  /**
+   * The ciphertext for one claim, only inside the creator's tenant. Decryption
+   * belongs to the application, which holds the commerce key.
+   */
+  async findClaimCode(
+    creatorId: string,
+    claimId: string,
+  ): Promise<ClaimCodeRecord | null> {
+    const result = await this.pool.query<{
+      id: string;
+      code_ciphertext: string;
+    }>(
+      `SELECT id, code_ciphertext FROM claim_code
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, claimId],
+    );
+    const row = result.rows[0];
+    return row ? { id: row.id, ciphertext: row.code_ciphertext } : null;
+  }
+
+  /**
+   * A reveal is a state change, so it lands in the append-only audit log. The
+   * row names the claim and the consumer; the code is not a value it may hold.
+   */
+  async recordClaimReveal(
+    creatorId: string,
+    claimId: string,
+    actorId: string,
+    now: Date,
+  ): Promise<void> {
+    const digest = createHash('sha256')
+      .update(`claim-reveal:${creatorId}:${claimId}:${now.toISOString()}`)
+      .digest('hex');
+    await this.pool.query(
+      `INSERT INTO audit_log
+        (creator_id, entitlement_id, actor_type, actor_id, entity_type,
+         entity_id, action, before_state, after_state, payload_hash,
+         idempotency_key_hash, occurred_at)
+       VALUES ($1, NULL, 'creator_service', $2, 'claim', $3,
+         'claim_code_revealed', '{}'::jsonb, '{"revealed":true}'::jsonb,
+         $4, $4, $5)`,
+      [creatorId, actorId, claimId, digest, now],
+    );
   }
 }

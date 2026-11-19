@@ -20,6 +20,8 @@ import type { OfferStore } from '@flea-market/application/offers';
 import type {
   AlertRecord,
   AuditEntryRecord,
+  ClaimCodeRecord,
+  ClaimRecord,
   ConnectionsRecord,
   CreatorReadStore,
   EntitlementRecord,
@@ -58,6 +60,8 @@ const plan = {
   operations: {},
   createdAt: new Date('2026-01-01T00:00:00Z'),
 };
+
+const claimEncryption = createAesGcmEncryption('11'.repeat(32));
 
 function offers(): OfferStore {
   return {
@@ -100,6 +104,11 @@ function emptyReads(): CreatorReadStore {
     })),
     listAudit: vi.fn<CreatorReadStore['listAudit']>(async () => []),
     listAlerts: vi.fn<CreatorReadStore['listAlerts']>(async () => []),
+    listClaims: vi.fn<CreatorReadStore['listClaims']>(async () => []),
+    findClaimCode: vi.fn<CreatorReadStore['findClaimCode']>(async () => null),
+    recordClaimReveal: vi.fn<CreatorReadStore['recordClaimReveal']>(
+      async () => undefined,
+    ),
   };
 }
 
@@ -264,7 +273,7 @@ function app(
     connections: inMemoryConnections(),
     providers: {} as PaymentProviderReader,
     handles: {} as PurchaseHandleSigner,
-    encryption: {} as CommerceEncryption,
+    encryption: claimEncryption,
     hashKey: (raw) => `hashed:${raw}`,
     operatorToken,
     auth,
@@ -468,6 +477,19 @@ describe('creator read routes', () => {
     revokedAt: null,
     createdAt: new Date('2026-03-01T00:00:00Z'),
   };
+  const claim: ClaimRecord = {
+    id: '66666666-6666-4666-8666-666666666666',
+    orderId: order.id,
+    slug: 'item-one',
+    issuedAt: new Date('2026-03-01T00:00:00Z'),
+    redeemedAt: new Date('2026-03-02T00:00:00Z'),
+    validUntil: new Date('2030-04-01T00:00:00Z'),
+    remaining: 34,
+    total: 100,
+    paymentStatus: 'paid',
+    fulfillmentStatus: 'fulfilled',
+    revokedAt: null,
+  };
 
   function reads(records: {
     orders?: OrderRecord[];
@@ -476,6 +498,8 @@ describe('creator read routes', () => {
     connections?: ConnectionsRecord;
     audit?: AuditEntryRecord[];
     alerts?: AlertRecord[];
+    claims?: ClaimRecord[];
+    claimCode?: ClaimCodeRecord | null;
   }): CreatorReadStore {
     return {
       findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
@@ -503,6 +527,16 @@ describe('creator read routes', () => {
       listAlerts: vi.fn<CreatorReadStore['listAlerts']>(
         async () => records.alerts ?? [],
       ),
+      listClaims: vi.fn<CreatorReadStore['listClaims']>(
+        async () => records.claims ?? [],
+      ),
+      findClaimCode: vi.fn<CreatorReadStore['findClaimCode']>(
+        async (_creatorId, id) =>
+          records.claimCode?.id === id ? records.claimCode : null,
+      ),
+      recordClaimReveal: vi.fn<CreatorReadStore['recordClaimReveal']>(
+        async () => undefined,
+      ),
     };
   }
 
@@ -510,6 +544,7 @@ describe('creator read routes', () => {
     server = app(offers(), undefined, reads({}));
     for (const url of [
       '/v1/orders',
+      '/v1/claims',
       '/v1/entitlements',
       '/v1/entitlements/44444444-4444-4444-4444-444444444444/balance',
       '/v1/connections',
@@ -520,6 +555,11 @@ describe('creator read routes', () => {
       const response = await server.inject({ method: 'GET', url });
       expect(response.statusCode).toBe(401);
     }
+    const reveal = await server.inject({
+      method: 'POST',
+      url: '/v1/claims/66666666-6666-4666-8666-666666666666/reveal',
+    });
+    expect(reveal.statusCode).toBe(401);
   });
 
   it('lists orders with a bounded limit', async () => {
@@ -575,6 +615,104 @@ describe('creator read routes', () => {
     const malformed = await server.inject({
       method: 'GET',
       url: '/v1/orders/not-a-uuid',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(malformed.statusCode).toBe(404);
+  });
+
+  it('lists claims with state and budget, never the code, and hides another tenant claim', async () => {
+    const store = reads({
+      claims: [
+        claim,
+        {
+          ...claim,
+          id: '77777777-7777-4777-8777-777777777777',
+          redeemedAt: null,
+          validUntil: null,
+          remaining: null,
+          total: null,
+        },
+      ],
+    });
+    server = app(offers(), undefined, store);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/claims?limit=10',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body).toEqual([
+      {
+        id: claim.id,
+        order_id: order.id,
+        slug: 'item-one',
+        issued_at: '2026-03-01T00:00:00.000Z',
+        redeemed_at: '2026-03-02T00:00:00.000Z',
+        valid_until: '2030-04-01T00:00:00.000Z',
+        remaining: 34,
+        total: 100,
+        state: 'redeemed',
+      },
+      expect.objectContaining({
+        id: '77777777-7777-4777-8777-777777777777',
+        state: 'issued',
+        remaining: null,
+        total: null,
+      }),
+    ]);
+    expect(JSON.stringify(body)).not.toContain('HB-9F2C');
+    expect(JSON.stringify(body)).not.toContain('ciphertext');
+    expect(store.listClaims).toHaveBeenCalledWith('creator-1', 10);
+
+    // The same id in another tenant is not found, never revealed.
+    const hidden = await server.inject({
+      method: 'POST',
+      url: `/v1/claims/${claim.id}/reveal`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(hidden.statusCode).toBe(404);
+    expect(store.recordClaimReveal).not.toHaveBeenCalled();
+  });
+
+  it('reveals the code once, writes one audit row, and the list never contains it', async () => {
+    const store = reads({
+      claims: [claim],
+      claimCode: {
+        id: claim.id,
+        ciphertext: claimEncryption.encrypt('HB-9F2C-4471'),
+      },
+    });
+    server = app(offers(), undefined, store);
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/claims/${claim.id}/reveal`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.json()).toEqual({
+      id: claim.id,
+      claim_code: 'HB-9F2C-4471',
+    });
+    expect(store.recordClaimReveal).toHaveBeenCalledTimes(1);
+    expect(store.recordClaimReveal).toHaveBeenCalledWith(
+      'creator-1',
+      claim.id,
+      'creator-1',
+      expect.any(Date),
+    );
+
+    const list = await server.inject({
+      method: 'GET',
+      url: '/v1/claims',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(JSON.stringify(list.json())).not.toContain('HB-9F2C-4471');
+
+    const malformed = await server.inject({
+      method: 'POST',
+      url: '/v1/claims/not-a-uuid/reveal',
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(malformed.statusCode).toBe(404);

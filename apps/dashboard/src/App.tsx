@@ -5,6 +5,7 @@ import { shortId } from './format';
 import { AuditPage } from './pages/AuditPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { BuyPage } from './pages/BuyPage';
+import { ClaimsPage } from './pages/ClaimsPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { EntitlementsPage } from './pages/EntitlementsPage';
 import { ItemsPage } from './pages/ItemsPage';
@@ -17,6 +18,7 @@ type Tab =
   | 'plans'
   | 'items'
   | 'orders'
+  | 'claims'
   | 'entitlements'
   | 'alerts'
   | 'audit'
@@ -26,6 +28,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'plans', label: 'Plans' },
   { id: 'items', label: 'Items' },
   { id: 'orders', label: 'Orders' },
+  { id: 'claims', label: 'Claims' },
   { id: 'entitlements', label: 'Entitlements' },
   { id: 'alerts', label: 'Alerts' },
   { id: 'audit', label: 'Audit log' },
@@ -54,6 +57,13 @@ function TabIcon({ id }: { id: Tab }) {
       <>
         <path d="M3 1.5h8v11l-2-1.5-2 1.5-2-1.5-2 1.5z" />
         <path d="M5 4.5h4M5 7h4" />
+      </>
+    ),
+    claims: (
+      <>
+        <path d="M3.5 1.5h7v11h-7z" />
+        <path d="M5 4.5h4M5 7h4M5 9.5h2.5" />
+        <path d="M9 9.5h1.5v2H9z" />
       </>
     ),
     entitlements: (
@@ -335,6 +345,7 @@ function CreatorApp() {
           {tab === 'plans' ? <PlansPage onOpenTab={setTab} /> : null}
           {tab === 'items' ? <ItemsPage /> : null}
           {tab === 'orders' ? <OrdersPage /> : null}
+          {tab === 'claims' ? <ClaimsPage /> : null}
           {tab === 'entitlements' ? <EntitlementsPage /> : null}
           {tab === 'alerts' ? <AlertsPage /> : null}
           {tab === 'audit' ? <AuditPage /> : null}

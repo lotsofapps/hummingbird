@@ -1,11 +1,14 @@
 import type {
   AlertView,
   AuditEntryView,
+  ClaimState,
+  ClaimView,
   ConnectionsView,
   EntitlementView,
   OrderView,
   ProviderConnectionView,
 } from '@flea-market/contracts';
+import type { CommerceEncryption } from './commerce.js';
 
 export type OrderRecord = {
   id: string;
@@ -74,6 +77,25 @@ export type AuditEntryRecord = {
   occurredAt: Date;
 };
 
+export type ClaimRecord = {
+  id: string;
+  orderId: string;
+  slug: string;
+  issuedAt: Date;
+  redeemedAt: Date | null;
+  validUntil: Date | null;
+  remaining: number | null;
+  total: number | null;
+  paymentStatus: OrderView['payment_status'];
+  fulfillmentStatus: OrderView['fulfillment_status'];
+  revokedAt: Date | null;
+};
+
+export type ClaimCodeRecord = {
+  id: string;
+  ciphertext: string;
+};
+
 export type CreatorReadStore = {
   findCreatorForSubject(
     issuer: string,
@@ -88,6 +110,18 @@ export type CreatorReadStore = {
   listConnections(creatorId: string): Promise<ConnectionsRecord>;
   listAudit(creatorId: string, limit: number): Promise<AuditEntryRecord[]>;
   listAlerts(creatorId: string, limit: number): Promise<AlertRecord[]>;
+  listClaims(creatorId: string, limit: number): Promise<ClaimRecord[]>;
+  findClaimCode(
+    creatorId: string,
+    claimId: string,
+  ): Promise<ClaimCodeRecord | null>;
+  /** Append exactly one audit row for one reveal, never the code itself. */
+  recordClaimReveal(
+    creatorId: string,
+    claimId: string,
+    actorId: string,
+    now: Date,
+  ): Promise<void>;
 };
 
 function orderView(order: OrderRecord): OrderView {
@@ -163,7 +197,51 @@ function auditView(entry: AuditEntryRecord): AuditEntryView {
   };
 }
 
-export function createReadUseCases(store: CreatorReadStore) {
+/**
+ * The claim's current standing, from facts the platform already stores.
+ *
+ * `void` — the order never completed, so the code is not a promise.
+ * `issued` — the code is out and no buyer has redeemed it.
+ * `redeemed` — a buyer redeemed it and the access window is still open.
+ * `expired` — the access window closed or was revoked. V1 does not expire a
+ * code, so this never describes an unredeemed claim.
+ */
+function claimState(record: ClaimRecord, now: Date): ClaimState {
+  if (
+    record.paymentStatus !== 'paid' ||
+    record.fulfillmentStatus !== 'fulfilled'
+  )
+    return 'void';
+  if (record.redeemedAt === null) return 'issued';
+  if (record.revokedAt !== null) return 'expired';
+  if (
+    record.validUntil !== null &&
+    record.validUntil.getTime() <= now.getTime()
+  )
+    return 'expired';
+  return 'redeemed';
+}
+
+function claimView(record: ClaimRecord, now: Date): ClaimView {
+  return {
+    id: record.id,
+    order_id: record.orderId,
+    slug: record.slug,
+    issued_at: record.issuedAt.toISOString(),
+    redeemed_at: record.redeemedAt?.toISOString() ?? null,
+    // The window starts at redemption (§3 scope-plan), so its end is the
+    // entitlement's expiry, computed from the order's plan-version validity.
+    valid_until: record.validUntil?.toISOString() ?? null,
+    remaining: record.remaining,
+    total: record.total,
+    state: claimState(record, now),
+  };
+}
+
+export function createReadUseCases(
+  store: CreatorReadStore,
+  encryption: CommerceEncryption,
+) {
   return {
     async listOrders(creatorId: string, limit: number): Promise<OrderView[]> {
       return (await store.listOrders(creatorId, limit)).map(orderView);
@@ -199,6 +277,30 @@ export function createReadUseCases(store: CreatorReadStore) {
 
     async listAlerts(creatorId: string, limit: number): Promise<AlertView[]> {
       return (await store.listAlerts(creatorId, limit)).map(alertView);
+    },
+
+    async listClaims(creatorId: string, limit: number): Promise<ClaimView[]> {
+      const now = new Date();
+      return (await store.listClaims(creatorId, limit)).map((claim) =>
+        claimView(claim, now),
+      );
+    },
+
+    /**
+     * One claim, one decrypted code, one audit row. The audit row is written
+     * only after decryption succeeds, so the log never claims a reveal that
+     * did not happen, and it never contains the code.
+     */
+    async revealClaim(
+      creatorId: string,
+      claimId: string,
+      actorId: string,
+    ): Promise<{ id: string; claim_code: string } | null> {
+      const record = await store.findClaimCode(creatorId, claimId);
+      if (!record) return null;
+      const claimCode = encryption.decrypt(record.ciphertext);
+      await store.recordClaimReveal(creatorId, claimId, actorId, new Date());
+      return { id: record.id, claim_code: claimCode };
     },
   };
 }
