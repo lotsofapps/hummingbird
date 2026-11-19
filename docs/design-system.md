@@ -249,6 +249,30 @@ A column header must name what its cells contain. Where the cell is an action, t
 header carries an accessible name only (`sr-only`) and the button names its target.
 A header that says `State` over a button is a lie, even when nothing is broken.
 
+## 9.4 Versioned objects — one current row, history behind it
+
+A plan has versions the way a document has revisions, not the way a list has items.
+A flat list of every version of every plan says the opposite: it makes v1 and v3 look
+like peers, when one is current and the other is history.
+
+```
+row              one per plan: the current version, its price, quota, item count
+history          behind that row, newest first: every version, one marked CURRENT,
+                 each carrying the number of items that still hold it
+new version      creates the next version and makes it current in one act
+rollback         moves the current mark to an older version; nothing else changes
+```
+
+- **Nothing is edited in place.** A change is a new version. An old version keeps the
+  numbers a buyer saw when it was current, which is what makes a rollback honest.
+- **A rollback is a pointer move, not a copy.** It never rewrites a version and never
+  repoints an item. Items move only through the item editor's explicit repoint (§9.3),
+  so an open checkout keeps the price it started with.
+- **Blind rollback is forbidden.** Every version in the history shows how many items
+  hold it, because "which items would stay behind" is the question a rollback asks.
+- Rollback is a write, so it takes the confirm step: name the version going out and the
+  one coming back, and say that items keep their version.
+
 ## 10. Motion
 
 Five behaviours, a fixed budget, and no exception for delight.

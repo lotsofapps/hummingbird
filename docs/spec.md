@@ -323,6 +323,28 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-44-test: test dashboard visual > keeps spent rows red with the word and sums the footer from the rows passes
   ```
+- `ac-45` Given a creator whose plan has a current version, when the creator creates a new version, then exactly one version of that plan is current — the new one — and the version it replaced stops being current without being edited or deleted; every version stays readable with the numbers it was created with; one audit row names the new version and the version it superseded; and the plan list marks exactly one version per plan as current.
+
+  ```check
+  ac-45-test: test db offers integration > makes a new plan version current and supersedes exactly one passes
+  ac-45-test2: test creator-api server > records the version a new plan version superseded passes
+  ```
+- `ac-46` Given a plan with several versions, when the creator rolls back to an older one, then that version becomes current and the audit row names both it and the version it replaced; no `plan_version` row is updated or deleted; sellable items keep the version they hold until an item update repoints them; and a checkout already open keeps the price it started with.
+
+  ```check
+  ac-46-test: test db offers integration > rolls a plan back to an older version without editing versions or items passes
+  ```
+- `ac-47` Given a creator with plans, when the Plans page renders, then each plan appears once, showing its current version with price, quota and the number of items using that version; that plan's other versions sit behind its own history, which marks which one is current and how many items use each; and a version of another plan is never a peer row of this plan.
+
+  ```check
+  ac-47-test: test dashboard visual > shows each plan once with its current version and its history behind it passes
+  ```
+- `ac-48` Given the rollback control, when the target is the current version, a version that does not exist, or a version of another creator, then the request is refused with a named reason and no audit row is written; the page shows the refusal as one message and leaves the current version unchanged.
+
+  ```check
+  ac-48-test: test db offers integration > refuses a rollback to the current, an unknown or another creator's version passes
+  ac-48-test2: test creator-api server > refuses a rollback to the current version with a named reason passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -490,6 +512,10 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-42` | `apps/creator-api/src/publish.integration.test.ts` › `serves the last good metadata and warns once when a stale refresh gets a 500` and › `serves the last good metadata and warns once when a stale refresh times out` (publishes and primes the cache through the real creator client over loopback, ages the cached row, then asserts the public item keeps the last good name, description and image with exactly one warn naming slug, product reference and cause; the refusal test asserts an item with no known metadata answers 503); `packages/db/src/commerce.integration.test.ts` › `keeps the cached columns readable after the cache expires` (asserts the name, description, image and the expired timestamp all come back); `packages/application/src/commerce.test.ts` › `refuses when nothing is known and the refresh fails` |
 | `ac-43` | `apps/dashboard/src/dashboard.visual.test.ts` › `fills every entitlement row from one list read and asks for no balance` (loads three entitlements at 1280 px and 390 px, asserts the five drawn columns, every row's masked buyer, item, `34 / 100 · 60 left` and state word, the list path and no per-row `/v1/entitlements/:id` or `/balance` request, no `@` in the page, and the phone row with no sideways scroll) |
 | `ac-44` | `apps/dashboard/src/dashboard.visual.test.ts` › `keeps spent rows red with the word and sums the footer from the rows` (asserts the spent row's bar and its one red text mark are red with the word `spent` and no green background, every other row's bar is green with no red, the footer reads `Across 4 entitlements`, `141 / 325 spent` and `43%`, and the footer is absent for an empty read; a failed read shows one error banner and no rows) |
+| `ac-45` | `packages/db/src/offers.integration.test.ts` › `makes a new plan version current and supersedes exactly one`; `apps/creator-api/src/server.test.ts` › `records the version a new plan version superseded` (one current version per plan, the replaced version unedited and still readable, one audit row naming both) |
+| `ac-46` | `packages/db/src/offers.integration.test.ts` › `rolls a plan back to an older version without editing versions or items` (the pointer moves, both audit refs are named, no `plan_version` row changes, the item still holds its version) |
+| `ac-47` | `apps/dashboard/src/dashboard.visual.test.ts` › `shows each plan once with its current version and its history behind it` (one row per plan at 390 px and 1280 px, the current version's price, quota and item count, the history marking current and per-version item counts, no peer row from another plan) |
+| `ac-48` | `packages/db/src/offers.integration.test.ts` › `refuses a rollback to the current, an unknown or another creator's version`; `apps/creator-api/src/server.test.ts` › `refuses a rollback to the current version with a named reason` (three named refusals, no audit row, the current version unchanged, one message on the page) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 
