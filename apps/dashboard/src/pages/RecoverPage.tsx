@@ -104,6 +104,7 @@ export function RecoverPage() {
             <label>
               6-digit code
               <input
+                className="mono"
                 value={code}
                 onChange={(event) => setCode(event.target.value)}
                 inputMode="numeric"

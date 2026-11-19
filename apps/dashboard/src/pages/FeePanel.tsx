@@ -95,6 +95,7 @@ export function FeePanel({
         <label>
           Creator country (optional)
           <input
+            className="mono"
             value={country}
             onChange={(event) => {
               setCountry(event.target.value);
@@ -107,6 +108,7 @@ export function FeePanel({
         <label>
           Buyer region, if known (optional)
           <input
+            className="mono"
             value={buyerRegion}
             onChange={(event) => setBuyerRegion(event.target.value)}
             maxLength={2}

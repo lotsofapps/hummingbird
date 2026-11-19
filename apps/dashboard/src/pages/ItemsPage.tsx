@@ -152,6 +152,7 @@ function ItemForm({
         <label>
           Slug
           <input
+            className="mono"
             value={value.slug}
             onChange={(event) => update({ slug: event.target.value })}
             pattern="[a-z0-9][a-z0-9-]{0,127}"
@@ -192,6 +193,7 @@ function ItemForm({
         <label>
           Product reference
           <input
+            className="mono"
             value={value.product_ref}
             onChange={(event) => update({ product_ref: event.target.value })}
             maxLength={255}
@@ -268,6 +270,7 @@ function ItemForm({
         <label>
           Image URL
           <input
+            className="mono"
             type="url"
             value={value.image_url}
             onChange={(event) => update({ image_url: event.target.value })}

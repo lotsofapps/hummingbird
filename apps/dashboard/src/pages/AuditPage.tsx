@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { Empty, ErrorBanner, Loading, TableWrap } from '../components';
 import { formatDate, formatJson } from '../format';
@@ -8,6 +8,38 @@ export function AuditPage() {
   const [limit, setLimit] = useState(50);
   const load = useCallback(() => api.listAudit(limit), [limit]);
   const entries = useRemote(load);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const selected = useMemo(
+    () => entries.data?.find((entry) => entry.id === selectedId) ?? null,
+    [entries.data, selectedId],
+  );
+
+  // Escape closes; ArrowUp/Down moves the selection (§9.3). A focused form
+  // control keeps its own arrow-key behaviour.
+  useEffect(() => {
+    if (!selectedId) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setSelectedId(null);
+        return;
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, select, textarea, option')) return;
+      event.preventDefault();
+      const list = entries.data ?? [];
+      const index = list.findIndex((entry) => entry.id === selectedId);
+      if (index < 0) return;
+      const next =
+        event.key === 'ArrowDown'
+          ? Math.min(index + 1, list.length - 1)
+          : Math.max(index - 1, 0);
+      setSelectedId(list[next]?.id ?? null);
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [entries.data, selectedId]);
 
   return (
     <section>
@@ -16,6 +48,7 @@ export function AuditPage() {
         <label className="inline">
           Show
           <select
+            className="mono"
             value={limit}
             onChange={(event) => setLimit(Number(event.target.value))}
           >
@@ -36,42 +69,118 @@ export function AuditPage() {
       ) : entries.data === null ? null : entries.data.length === 0 ? (
         <Empty>No audit entries yet.</Empty>
       ) : (
-        <TableWrap>
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Actor</th>
-                <th>Action</th>
-                <th>Entity</th>
-                <th>State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.data.map((entry) => (
-                <tr key={entry.id}>
-                  <td className="num">{formatDate(entry.occurred_at)}</td>
-                  <td>
-                    {entry.actor_type}
-                    <div className="muted mono">{entry.actor_id}</div>
-                  </td>
-                  <td>{entry.action}</td>
-                  <td>
-                    {entry.entity_type}
-                    <div className="muted mono">{entry.entity_id}</div>
-                  </td>
-                  <td>
-                    <details>
-                      <summary>Before / after</summary>
-                      <pre>{formatJson(entry.before_state)}</pre>
-                      <pre>{formatJson(entry.after_state)}</pre>
-                    </details>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
+        <div
+          className={
+            selected ? 'audit-layout audit-layout-open' : 'audit-layout'
+          }
+        >
+          <div className="audit-table-col">
+            <TableWrap>
+              <table className="audit-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Actor</th>
+                    <th>Action</th>
+                    <th>Entity</th>
+                    <th>State</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {entries.data.map((entry) => (
+                    <tr
+                      key={entry.id}
+                      className={entry.id === selectedId ? 'is-selected' : ''}
+                      data-audit-row={entry.id}
+                      tabIndex={0}
+                      onClick={() => setSelectedId(entry.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setSelectedId(entry.id);
+                        }
+                      }}
+                    >
+                      <td className="num">{formatDate(entry.occurred_at)}</td>
+                      <td>
+                        {entry.actor_type}
+                        <div className="muted mono">{entry.actor_id}</div>
+                      </td>
+                      <td>{entry.action}</td>
+                      <td>
+                        {entry.entity_type}
+                        <div className="muted mono">{entry.entity_id}</div>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="quiet"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedId(entry.id);
+                          }}
+                        >
+                          Inspect
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          </div>
+
+          {selected ? (
+            <aside
+              className="audit-inspector"
+              aria-label="Audit entry"
+              data-audit-inspector
+            >
+              <div className="audit-inspector-head">
+                <span className="label">audit entry</span>
+                <button
+                  type="button"
+                  className="quiet"
+                  onClick={() => setSelectedId(null)}
+                >
+                  Close
+                </button>
+              </div>
+              <dl className="audit-meta">
+                <div>
+                  <dt>Time</dt>
+                  <dd className="num">{formatDate(selected.occurred_at)}</dd>
+                </div>
+                <div>
+                  <dt>Actor</dt>
+                  <dd>
+                    {selected.actor_type} ·{' '}
+                    <span className="mono">{selected.actor_id}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Action</dt>
+                  <dd>{selected.action}</dd>
+                </div>
+                <div>
+                  <dt>Entity</dt>
+                  <dd>
+                    {selected.entity_type} ·{' '}
+                    <span className="mono">{selected.entity_id}</span>
+                  </dd>
+                </div>
+              </dl>
+              <p className="label audit-side-label">before</p>
+              <pre className="audit-json" data-audit-side="before">
+                {formatJson(selected.before_state)}
+              </pre>
+              <p className="label audit-side-label">after</p>
+              <pre className="audit-json" data-audit-side="after">
+                {formatJson(selected.after_state)}
+              </pre>
+            </aside>
+          ) : null}
+        </div>
       )}
     </section>
   );

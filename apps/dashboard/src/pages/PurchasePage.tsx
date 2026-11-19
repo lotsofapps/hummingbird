@@ -52,6 +52,7 @@ function RedeemForm({
       <label>
         Claim code
         <input
+          className="mono"
           value={code}
           onChange={(event) => setCode(event.target.value)}
           maxLength={255}

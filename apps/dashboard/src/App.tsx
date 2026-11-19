@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api, errorMessage, type SignInProvider } from './api';
 import { ErrorBanner, Ghost, Loading } from './components';
 import { shortId } from './format';
@@ -22,6 +22,69 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'alerts', label: 'Alerts' },
   { id: 'audit', label: 'Audit log' },
 ];
+
+/**
+ * Hand-drawn inline icons on the 14 px grid at 1.25 px stroke
+ * (docs/design-system.md §9.2). Decorative: the label carries the name.
+ */
+function TabIcon({ id }: { id: Tab }) {
+  const paths: Record<Tab, ReactNode> = {
+    plans: (
+      <>
+        <path d="M3 1.75h8v10.5H3z" />
+        <path d="M5 4.5h4M5 7h4M5 9.5h2.5" />
+      </>
+    ),
+    items: (
+      <>
+        <path d="M2.5 4.5 7 2l4.5 2.5v5L7 12 2.5 9.5z" />
+        <path d="M2.5 4.5 7 7l4.5-2.5M7 7v5" />
+      </>
+    ),
+    orders: (
+      <>
+        <path d="M3 1.5h8v11l-2-1.5-2 1.5-2-1.5-2 1.5z" />
+        <path d="M5 4.5h4M5 7h4" />
+      </>
+    ),
+    entitlements: (
+      <>
+        <circle cx="4.5" cy="9.5" r="2.5" />
+        <path d="M6.5 7.5 11 3M9 5l1.5 1.5M10.5 3.5 12 5" />
+      </>
+    ),
+    alerts: (
+      <>
+        <path d="M3.5 9.5V6.5a3.5 3.5 0 0 1 7 0v3" />
+        <path d="M2.5 9.5h9M6 11.5h2" />
+      </>
+    ),
+    audit: (
+      <>
+        <path d="M2 7a5 5 0 1 1 1.5 3.6" />
+        <path d="M2 3.5V7h3.5" />
+        <path d="M7 4.5V7l1.8 1.2" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      className="tab-icon"
+      width="14"
+      height="14"
+      viewBox="0 0 14 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.25"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {paths[id]}
+    </svg>
+  );
+}
 
 const signInErrors: Record<string, string> = {
   invalid_request:
@@ -227,7 +290,8 @@ function CreatorApp() {
               aria-current={entry.id === tab ? 'page' : undefined}
               onClick={() => setTab(entry.id)}
             >
-              {entry.label}
+              <TabIcon id={entry.id} />
+              <span className="tab-label">{entry.label}</span>
             </button>
           ))}
         </nav>

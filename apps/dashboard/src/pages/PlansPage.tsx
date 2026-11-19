@@ -135,6 +135,7 @@ function PlanForm({
         <label>
           Price ({currency.trim().toUpperCase() || 'currency'})
           <input
+            className="mono"
             type="number"
             min="0"
             step="any"
@@ -146,6 +147,7 @@ function PlanForm({
         <label>
           Currency
           <input
+            className="mono"
             value={currency}
             onChange={(event) => setCurrency(event.target.value)}
             maxLength={3}
@@ -155,6 +157,7 @@ function PlanForm({
         <label>
           Quota
           <input
+            className="mono"
             type="number"
             min="1"
             step="1"
@@ -175,6 +178,7 @@ function PlanForm({
         <label>
           Validity (days)
           <input
+            className="mono"
             type="number"
             min="0.01"
             step="any"
@@ -194,6 +198,7 @@ function PlanForm({
         {operations.map((row, index) => (
           <div className="row" key={index}>
             <input
+              className="mono"
               placeholder="operation, for example generate"
               value={row.name}
               maxLength={64}
@@ -202,6 +207,7 @@ function PlanForm({
               }
             />
             <input
+              className="mono"
               type="number"
               min="1"
               step="1"

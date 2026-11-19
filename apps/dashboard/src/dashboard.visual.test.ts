@@ -123,6 +123,18 @@ const auditEntry = {
   occurred_at: fixtureTime,
 };
 
+const auditEntry2 = {
+  id: 'audit_2',
+  actor_type: 'buyer',
+  actor_id: 'buyer_1',
+  entity_type: 'order',
+  entity_id: order.id,
+  action: 'order.paid',
+  before_state: { payment_status: 'pending' },
+  after_state: { payment_status: 'paid', quota: 100 },
+  occurred_at: fixtureTime,
+};
+
 const alerts = {
   alerts: [
     {
@@ -162,7 +174,7 @@ const stubs: Record<string, unknown> = {
   '/v1/connections': connections,
   '/v1/orders': [order],
   '/v1/entitlements': [entitlement],
-  '/v1/audit': [auditEntry],
+  '/v1/audit': [auditEntry, auditEntry2],
   '/v1/alerts': alerts,
   '/v1/provider-fees': providerFees,
   [`/v1/public/items/${item.slug}`]: {
@@ -600,7 +612,8 @@ describe('dashboard visual', () => {
         expect(await ghost.count()).toBe(1);
         expect(await ghost.first().getAttribute('aria-hidden')).toBe('true');
 
-        // §11 — keyboard focus paints a 2 px blue outline with 2 px offset.
+        // §11 — keyboard focus paints a 2 px blue outline. Rail items are
+        // inset by 2 px (§9.2); every other focusable keeps the 2 px offset.
         await page.keyboard.press('Tab');
         const focus = await page.evaluate(() => {
           const style = getComputedStyle(document.activeElement!);
@@ -608,11 +621,12 @@ describe('dashboard visual', () => {
             width: style.outlineWidth,
             color: style.outlineColor,
             offset: style.outlineOffset,
+            onRail: document.activeElement?.classList.contains('tab') ?? false,
           };
         });
         expect(focus.width).toBe('2px');
         expect(focus.color).toBe('rgb(18, 88, 127)');
-        expect(focus.offset).toBe('2px');
+        expect(focus.offset).toBe(focus.onRail ? '-2px' : '2px');
 
         expect(failures, 'tokens: no console error or 5xx').toEqual([]);
       } finally {
@@ -662,6 +676,404 @@ describe('dashboard visual', () => {
         expect(slip.failures, 'slip: no console error or 5xx').toEqual([]);
       } finally {
         await slip.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'rail selection is an ink rule, band tint, 700 label and 14 px icons',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(browser!, 1280, origin, '/');
+      try {
+        await page.getByRole('button', { name: 'Orders' }).click();
+        const active = page.locator('.tab.active');
+        await visible(active, 'selected rail item');
+        // Let the 120 ms tint settle before reading the computed colour.
+        await page.waitForTimeout(200);
+
+        expect(await active.getAttribute('aria-current')).toBe('page');
+        const style = await active.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            borderLeftWidth: computed.borderLeftWidth,
+            borderLeftColor: computed.borderLeftColor,
+            background: computed.backgroundColor,
+            color: computed.color,
+            fontWeight: computed.fontWeight,
+            height: computed.height,
+          };
+        });
+        // §9.2 — 2 px ink rule, band tint, ink label at 700. Never red.
+        expect(style.borderLeftWidth).toBe('2px');
+        expect(style.borderLeftColor).toBe('rgb(21, 19, 15)');
+        expect(style.background).toBe('rgb(239, 235, 222)');
+        expect(style.color).toBe('rgb(21, 19, 15)');
+        expect(Number(style.fontWeight)).toBeGreaterThanOrEqual(700);
+        expect(style.height).toBe('30px');
+        expect(style.borderLeftColor).not.toBe('rgb(158, 42, 20)');
+
+        // Icons are inline SVG on the 14 px grid at 1.25 px stroke, decorative.
+        expect(await page.locator('.tab svg').count()).toBe(6);
+        const icons = await page.locator('.tab svg').evaluateAll((nodes) =>
+          nodes.map((node) => ({
+            width: node.getAttribute('width'),
+            height: node.getAttribute('height'),
+            stroke: node.getAttribute('stroke-width'),
+            hidden: node.getAttribute('aria-hidden'),
+          })),
+        );
+        for (const icon of icons) {
+          expect(icon.width).toBe('14');
+          expect(icon.height).toBe('14');
+          expect(icon.stroke).toBe('1.25');
+          expect(icon.hidden).toBe('true');
+        }
+
+        expect(failures, 'rail: no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'every control renders the §9.1 shell and its states',
+    { timeout: 180_000 },
+    async () => {
+      const { page, failures } = await openPage(browser!, 1280, origin, '/');
+      try {
+        await page.getByRole('button', { name: 'New plan' }).click();
+        const name = page.locator('form.card input').first();
+        await visible(name, 'plan name input');
+
+        const rest = await name.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            height: computed.height,
+            borderTopWidth: computed.borderTopWidth,
+            borderTopColor: computed.borderTopColor,
+            radius: computed.borderTopLeftRadius,
+            background: computed.backgroundColor,
+          };
+        });
+        expect(rest.height).toBe('36px');
+        // Chrome reports a 1.5 px border as 1 px at an integer device pixel;
+        // the declaration is 1.5 px and the ink boundary is drawn.
+        expect(parseFloat(rest.borderTopWidth)).toBeGreaterThanOrEqual(1);
+        expect(rest.borderTopColor).toBe('rgb(21, 19, 15)');
+        expect(rest.radius).toBe('0px');
+        expect(rest.background).toBe('rgb(252, 250, 243)');
+
+        // Focus is a 2 px blue outline with a 1 px offset, never a border swap.
+        await name.focus();
+        const focus = await name.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            width: computed.outlineWidth,
+            color: computed.outlineColor,
+            offset: computed.outlineOffset,
+          };
+        });
+        expect(focus.width).toBe('2px');
+        expect(focus.color).toBe('rgb(18, 88, 127)');
+        expect(focus.offset).toBe('1px');
+
+        // Disabled: rule border, ink3 text, paper fill, not-allowed.
+        await page.getByRole('button', { name: 'Cancel' }).click();
+        await page.getByRole('button', { name: 'New version' }).click();
+        const disabled = page.locator('form.card input').first();
+        await visible(disabled, 'disabled plan name input');
+        expect(await disabled.isDisabled()).toBe(true);
+        const disabledStyle = await disabled.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            border: computed.borderTopColor,
+            background: computed.backgroundColor,
+            color: computed.color,
+            cursor: computed.cursor,
+          };
+        });
+        expect(disabledStyle.border).toBe('rgb(214, 208, 190)');
+        expect(disabledStyle.background).toBe('rgb(245, 243, 236)');
+        expect(disabledStyle.color).toBe('rgb(112, 106, 92)');
+        expect(disabledStyle.cursor).toBe('not-allowed');
+
+        // Invalid: red border; the message stays in words below the field.
+        await page.getByRole('button', { name: 'Cancel' }).click();
+        await page.getByRole('button', { name: 'New plan' }).click();
+        const invalid = page.locator('form.card input').first();
+        await visible(invalid, 'plan name input for invalid state');
+        await invalid.evaluate((element) =>
+          element.setAttribute('aria-invalid', 'true'),
+        );
+        expect(
+          await invalid.evaluate(
+            (element) => getComputedStyle(element).borderTopColor,
+          ),
+        ).toBe('rgb(158, 42, 20)');
+
+        // Checkbox and radio share the shell; radio is the only round case.
+        const atoms = await page.evaluate(() => {
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          const radio = document.createElement('input');
+          radio.type = 'radio';
+          document.body.append(checkbox, radio);
+          const box = getComputedStyle(checkbox);
+          const dot = getComputedStyle(radio);
+          const result = {
+            width: box.width,
+            height: box.height,
+            border: box.borderTopWidth,
+            appearance: box.appearance,
+            checkboxRadius: box.borderTopLeftRadius,
+            radioRadius: dot.borderTopLeftRadius,
+          };
+          checkbox.remove();
+          radio.remove();
+          return result;
+        });
+        expect(atoms.width).toBe('16px');
+        expect(atoms.height).toBe('16px');
+        expect(parseFloat(atoms.border)).toBeGreaterThanOrEqual(1);
+        expect(atoms.appearance).toBe('none');
+        expect(atoms.checkboxRadius).toBe('0px');
+        expect(atoms.radioRadius).toBe('50%');
+
+        // Compact select: 32 px, appearance none, our 12 px chevron.
+        await page.getByRole('button', { name: 'Audit log' }).click();
+        const select = page.locator('.section-head select');
+        await visible(select, 'audit show selector');
+        const selectStyle = await select.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            height: computed.height,
+            appearance: computed.appearance,
+            backgroundImage: computed.backgroundImage,
+            borderTopWidth: computed.borderTopWidth,
+            radius: computed.borderTopLeftRadius,
+            background: computed.backgroundColor,
+          };
+        });
+        expect(selectStyle.height).toBe('32px');
+        expect(selectStyle.appearance).toBe('none');
+        expect(selectStyle.backgroundImage).toContain('svg');
+        expect(parseFloat(selectStyle.borderTopWidth)).toBeGreaterThanOrEqual(
+          1,
+        );
+        expect(selectStyle.radius).toBe('0px');
+        expect(selectStyle.background).toBe('rgb(252, 250, 243)');
+
+        await page.getByRole('button', { name: 'Items' }).click();
+        await page.getByRole('button', { name: 'New item' }).click();
+        const textarea = page.locator('form.card textarea');
+        await visible(textarea, 'item description textarea');
+        const areaStyle = await textarea.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            minHeight: computed.minHeight,
+            resize: computed.resize,
+            borderTopWidth: computed.borderTopWidth,
+            background: computed.backgroundColor,
+          };
+        });
+        expect(areaStyle.minHeight).toBe('96px');
+        expect(areaStyle.resize).toBe('vertical');
+        expect(parseFloat(areaStyle.borderTopWidth)).toBeGreaterThanOrEqual(1);
+        expect(areaStyle.background).toBe('rgb(252, 250, 243)');
+
+        // Read-only is a paper fill with a bottom rule and a mono value.
+        const readonly = page.locator('form.card input[readonly]').first();
+        await visible(readonly, 'endpoint URL read-only control');
+        const readonlyStyle = await readonly.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            top: computed.borderTopWidth,
+            bottom: computed.borderBottomWidth,
+            background: computed.backgroundColor,
+            font: computed.fontFamily,
+          };
+        });
+        expect(readonlyStyle.top).toBe('0px');
+        expect(parseFloat(readonlyStyle.bottom)).toBeGreaterThanOrEqual(1);
+        expect(readonlyStyle.background).toBe('rgb(245, 243, 236)');
+        expect(readonlyStyle.font.toLowerCase()).toContain('mono');
+
+        expect(failures, 'controls: no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'the audit inspector never moves the page and keeps its keyboard contract',
+    { timeout: 180_000 },
+    async () => {
+      const { page, failures } = await openPage(browser!, 1280, origin, '/');
+      try {
+        await page.getByRole('button', { name: 'Audit log' }).click();
+        const rows = page.locator('tr[data-audit-row]');
+        await visible(rows.first(), 'audit row');
+
+        const before = await page.evaluate(() => ({
+          height: document.documentElement.scrollHeight,
+          width: document.documentElement.scrollWidth,
+          scrollY: window.scrollY,
+        }));
+
+        await rows.first().click();
+        const inspector = page.locator('[data-audit-inspector]');
+        await visible(inspector, 'audit inspector');
+
+        const after = await page.evaluate(() => ({
+          height: document.documentElement.scrollHeight,
+          width: document.documentElement.scrollWidth,
+          scrollY: window.scrollY,
+        }));
+        // §9.3 — opening the inspector does not change list height or scroll.
+        expect(after.height).toBe(before.height);
+        expect(after.width).toBe(before.width);
+        expect(after.scrollY).toBe(before.scrollY);
+        expect(
+          await inspector.evaluate(
+            (element) => getComputedStyle(element).position,
+          ),
+        ).toBe('fixed');
+
+        // The selected row takes the band tint; let the 120 ms tint settle.
+        await page.waitForTimeout(200);
+        await page.screenshot({
+          path: join(screenshotDir, '1280-audit-inspector.png'),
+          fullPage: true,
+        });
+        expect(await rows.first().getAttribute('class')).toContain(
+          'is-selected',
+        );
+        expect(
+          await rows
+            .first()
+            .locator('td')
+            .first()
+            .evaluate((cell) => getComputedStyle(cell).backgroundColor),
+        ).toBe('rgb(239, 235, 222)');
+
+        // Before and after are mono JSON blocks, one per side.
+        expect(
+          await inspector.locator('[data-audit-side="before"]').innerText(),
+        ).toContain('{}');
+        expect(
+          await inspector.locator('[data-audit-side="after"]').innerText(),
+        ).toContain('"name"');
+
+        // ArrowDown moves the selection and the inspector follows.
+        await page.keyboard.press('ArrowDown');
+        expect(await rows.nth(1).getAttribute('class')).toContain(
+          'is-selected',
+        );
+        expect(
+          await inspector.locator('[data-audit-side="after"]').innerText(),
+        ).toContain('"quota"');
+        await page.keyboard.press('ArrowUp');
+        expect(await rows.first().getAttribute('class')).toContain(
+          'is-selected',
+        );
+
+        // Escape closes without moving the page.
+        await page.keyboard.press('Escape');
+        expect(await page.locator('[data-audit-inspector]').count()).toBe(0);
+        const closed = await page.evaluate(() => ({
+          height: document.documentElement.scrollHeight,
+          scrollY: window.scrollY,
+        }));
+        expect(closed.height).toBe(before.height);
+        expect(closed.scrollY).toBe(before.scrollY);
+
+        // Enter on a focused row opens it again.
+        await rows.nth(1).focus();
+        await page.keyboard.press('Enter');
+        await visible(inspector, 'audit inspector after Enter');
+        expect(await rows.nth(1).getAttribute('class')).toContain(
+          'is-selected',
+        );
+
+        expect(failures, 'inspector: no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+
+      // Below 900 px the inspector is a fixed bottom sheet, still out of flow.
+      const mobile = await openPage(browser!, 390, origin, '/');
+      try {
+        await mobile.page.getByRole('button', { name: 'Audit log' }).click();
+        const rows = mobile.page.locator('tr[data-audit-row]');
+        await visible(rows.first(), 'mobile audit row');
+        const before = await mobile.page.evaluate(() => ({
+          height: document.documentElement.scrollHeight,
+          scrollY: window.scrollY,
+        }));
+        await rows.first().click();
+        const inspector = mobile.page.locator('[data-audit-inspector]');
+        await visible(inspector, 'mobile audit inspector');
+        const after = await mobile.page.evaluate(() => ({
+          height: document.documentElement.scrollHeight,
+          scrollY: window.scrollY,
+        }));
+        await mobile.page.waitForTimeout(300);
+        await mobile.page.screenshot({
+          path: join(screenshotDir, '390-audit-inspector.png'),
+          fullPage: true,
+        });
+        expect(after.height).toBe(before.height);
+        expect(after.scrollY).toBe(before.scrollY);
+        const sheet = await inspector.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            position: computed.position,
+            left: computed.left,
+            right: computed.right,
+            bottom: computed.bottom,
+            maxHeight: computed.maxHeight,
+            overflow: computed.overflowY,
+          };
+        });
+        expect(sheet.position).toBe('fixed');
+        expect(sheet.left).toBe('0px');
+        expect(sheet.right).toBe('0px');
+        expect(sheet.bottom).toBe('0px');
+        expect(parseFloat(sheet.maxHeight)).toBeGreaterThan(0);
+        expect(sheet.overflow).toBe('auto');
+        expect(
+          mobile.failures,
+          'mobile inspector: no console error or 5xx',
+        ).toEqual([]);
+      } finally {
+        await mobile.page.context().close();
+      }
+
+      // Reduced motion crossfades the inspector instead of sliding it.
+      const reduced = await openPage(browser!, 1280, origin, '/', 'reduce');
+      try {
+        await reduced.page.getByRole('button', { name: 'Audit log' }).click();
+        await visible(
+          reduced.page.locator('tr[data-audit-row]').first(),
+          'reduced-motion audit row',
+        );
+        await reduced.page.locator('tr[data-audit-row]').first().click();
+        const inspector = reduced.page.locator('[data-audit-inspector]');
+        await visible(inspector, 'reduced-motion inspector');
+        expect(
+          await inspector.evaluate(
+            (element) => getComputedStyle(element).animationName,
+          ),
+        ).toBe('inspector-fade');
+        expect(
+          reduced.failures,
+          'reduced inspector: no console error or 5xx',
+        ).toEqual([]);
+      } finally {
+        await reduced.page.context().close();
       }
     },
   );
