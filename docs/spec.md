@@ -295,6 +295,16 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-39-test: test creator-api server > reveals the code once, writes one audit row, and the list never contains it passes
   ```
+- `ac-40` Given an item update, when the audit log is read, then its one row records as `before_state` only the previous values of the columns the update actually changed, including the old plan version when the item is repointed, and `after_state` remains the requested changes.
+
+  ```check
+  ac-40-test: test Postgres offer store > records the previous values of exactly the columns an item update changed passes
+  ```
+- `ac-41` Given an item in the editor, when the creator selects another version of the same plan, then the editor lists that plan's versions newest first with each version's price and quota, asks for confirmation that spells the price and quota change and notes that open checkouts keep their price, and saves with exactly one `item_updated` audit row; a version that belongs to another plan is refused as not the item's plan, and a version that belongs to another creator is refused as not the creator's.
+
+  ```check
+  ac-41-test: test Postgres offer store > repoints an item to another version of its plan and refuses a version outside it passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -457,6 +467,8 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-37` | `apps/dashboard/src/dashboard.visual.test.ts` › `warns once about items on an older connection and explains the rotation` (puts the newest row first in the read to prove `created_at` ordering; asserts exactly one red line naming the stale slugs, the four numbered rotation steps, no rotate control, and no red line when the old row is unused) |
 | `ac-38` | `apps/creator-api/src/server.test.ts` › `lists claims with state and budget, never the code, and hides another tenant claim`; `packages/db/src/reads.integration.test.ts` › `lists claims with one state word and the ledger budget, never the code` (all four states, newest first, 34/100 from a settlement and an open hold, another tenant's claim absent, the ciphertext never selected) |
 | `ac-39` | `apps/creator-api/src/server.test.ts` › `reveals the code once, writes one audit row, and the list never contains it`; `packages/db/src/reads.integration.test.ts` › `lists claims with one state word and the ledger budget, never the code` (the audit row names the claim and the creator, and neither it nor the list carries the code) |
+| `ac-40` | `packages/db/src/offers.integration.test.ts` › `records the previous values of exactly the columns an item update changed` (repoints the item and changes one product reference while resending the unchanged provider; asserts one `item_updated` row with only the old plan version and old product reference in `before_state`, and the requested changes in `after_state`) |
+| `ac-41` | `packages/db/src/offers.integration.test.ts` › `repoints an item to another version of its plan and refuses a version outside it` (repoints to version 2, asserts one `item_updated` audit row, then asserts the two refusals name the other plan and the other creator); `apps/dashboard/src/dashboard.visual.test.ts` › `repoints an item from the editor through a confirmed plan version change` (asserts the select lists the item's two versions newest first with price and quota, the confirmation spells price `20.00 USD -> 35.00 USD` and quota `100 -> 250` and notes open checkouts keep their price, and one save sends one update) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Pool, PoolClient } from 'pg';
 import type {
   ItemRecord,
@@ -135,6 +136,30 @@ function itemRecord(row: ItemRow): ItemRecord {
 const itemColumns = `id, slug, plan_version_id, provider, product_ref,
   endpoint_url, creator_connection_id, provider_connection_id,
   display_metadata, published_at, created_at`;
+
+function itemColumnValue(
+  row: ItemRow,
+  requestKey: string,
+): string | null | ItemView['display_metadata'] {
+  switch (requestKey) {
+    case 'plan_version_id':
+      return row.plan_version_id;
+    case 'provider':
+      return row.provider;
+    case 'product_ref':
+      return row.product_ref;
+    case 'endpoint_url':
+      return row.endpoint_url;
+    case 'creator_connection_id':
+      return row.creator_connection_id;
+    case 'provider_connection_id':
+      return row.provider_connection_id;
+    case 'display_metadata':
+      return row.display_metadata;
+    default:
+      return null;
+  }
+}
 
 async function requireConnectionEndpoint(
   client: PoolClient,
@@ -316,6 +341,31 @@ export class PostgresOfferStore implements OfferStore {
         const row = current.rows[0];
         if (!row) throw new CommerceError('not_found', 'item not found');
         if (
+          changes.plan_version_id !== undefined &&
+          changes.plan_version_id !== row.plan_version_id
+        ) {
+          const target = await client.query<{ name: string }>(
+            `SELECT name FROM plan_version
+             WHERE creator_id = $1 AND id = $2`,
+            [creatorId, changes.plan_version_id],
+          );
+          if (!target.rows[0])
+            throw new CommerceError(
+              'invalid_request',
+              "plan version is not the creator's",
+            );
+          const currentPlan = await client.query<{ name: string }>(
+            `SELECT name FROM plan_version
+             WHERE creator_id = $1 AND id = $2`,
+            [creatorId, row.plan_version_id],
+          );
+          if (currentPlan.rows[0]?.name !== target.rows[0].name)
+            throw new CommerceError(
+              'invalid_request',
+              "plan version is not the item's plan",
+            );
+        }
+        if (
           changes.endpoint_url !== undefined ||
           changes.creator_connection_id !== undefined
         ) {
@@ -356,11 +406,14 @@ export class PostgresOfferStore implements OfferStore {
         ];
         const values: unknown[] = [creatorId, itemId];
         const assignments: string[] = [];
+        const previous: Record<string, unknown> = {};
         for (const [requestKey, column] of columns) {
           const value = changes[requestKey as keyof typeof changes];
           if (value === undefined) continue;
           values.push(value);
           assignments.push(`${column} = $${values.length}`);
+          const before = itemColumnValue(row, requestKey);
+          if (!isDeepStrictEqual(value, before)) previous[requestKey] = before;
         }
         if (!assignments.length) return itemRecord(row);
         const updated = await client.query<ItemRow>(
@@ -369,7 +422,7 @@ export class PostgresOfferStore implements OfferStore {
            RETURNING ${itemColumns}`,
           values,
         );
-        await appendAudit(client, creatorId, audit);
+        await appendAudit(client, creatorId, { ...audit, before: previous });
         return itemRecord(updated.rows[0]!);
       });
     } catch (error) {

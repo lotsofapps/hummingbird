@@ -637,6 +637,82 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'repoints an item from the editor through a confirmed plan version change',
+    { timeout: 120_000 },
+    async () => {
+      const newerPlan = {
+        ...plan,
+        id: 'plan_version_2',
+        version: 2,
+        price_minor: 3500,
+        quota: 250,
+      };
+      const requests: string[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/plans': [newerPlan, plan],
+            '/v1/items': [item],
+            [`/v1/items/${item.id}`]: item,
+          },
+          requests,
+        },
+      );
+      try {
+        await page.getByRole('button', { name: 'Items' }).click();
+        await page.getByRole('button', { name: 'Edit' }).click();
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'Edit demo-item' }),
+          'item editor',
+        );
+
+        const select = page.getByLabel('Plan version');
+        const options = await select.locator('option').allTextContents();
+        expect(options).toHaveLength(2);
+        expect(options[0]).toContain('Starter v2');
+        expect(options[0]).toContain('35.00');
+        expect(options[0]).toContain('250');
+        expect(options[1]).toContain('Starter v1');
+        expect(options[1]).toContain('20.00');
+        expect(options[1]).toContain('100');
+
+        await select.selectOption(newerPlan.id);
+        await page.getByRole('button', { name: 'Save changes' }).click();
+
+        await visible(
+          page.getByText('price 20.00 USD -> 35.00 USD, quota 100 -> 250', {
+            exact: true,
+          }),
+          'plan version confirmation',
+        );
+        await visible(
+          page.getByText(
+            'Checkouts already open keep the price they started with.',
+            { exact: true },
+          ),
+          'open checkout note',
+        );
+
+        await page.getByRole('button', { name: 'Confirm repoint' }).click();
+        await page
+          .getByRole('heading', { name: 'Edit demo-item' })
+          .waitFor({ state: 'hidden' });
+        expect(
+          requests.filter((path) => path === `/v1/items/${item.id}`),
+        ).toHaveLength(1);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'carries the paper tokens, receipt rules, motion budget and AA gates',
     { timeout: 180_000 },
     async () => {

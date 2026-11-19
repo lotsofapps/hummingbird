@@ -406,6 +406,128 @@ suite('Postgres offer store', () => {
     ).rejects.toMatchObject({ code: 'invalid_request' });
   });
 
+  it('records the previous values of exactly the columns an item update changed', async () => {
+    const first = await createPlan();
+    const second = await store.addPlanVersion({
+      creatorId,
+      name: 'starter',
+      plan: { ...plan(), priceMinor: 900, quota: 250 },
+      now,
+      audit: audit('plan_version_created', 'plan_version', 'starter'),
+    });
+    const created = await store.createItem({
+      creatorId,
+      item: item(first.id),
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+
+    const changes = {
+      plan_version_id: second.id,
+      product_ref: 'product-2',
+      provider: 'stripe' as const,
+    };
+    await store.updateItem({
+      creatorId,
+      itemId: created.id,
+      changes,
+      now,
+      audit: {
+        ...audit('item_updated', 'sellable_item', created.id),
+        after: changes,
+      },
+    });
+
+    const rows = await pool.query<{
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+    }>(
+      `SELECT before_state, after_state FROM audit_log
+       WHERE creator_id = $1 AND action = 'item_updated' ORDER BY id`,
+      [creatorId],
+    );
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0]!.before_state).toEqual({
+      plan_version_id: first.id,
+      product_ref: 'product-1',
+    });
+    expect(rows.rows[0]!.after_state).toEqual({
+      plan_version_id: second.id,
+      product_ref: 'product-2',
+      provider: 'stripe',
+    });
+  });
+
+  it('repoints an item to another version of its plan and refuses a version outside it', async () => {
+    const first = await createPlan();
+    const second = await store.addPlanVersion({
+      creatorId,
+      name: 'starter',
+      plan: { ...plan(), priceMinor: 900, quota: 250 },
+      now,
+      audit: audit('plan_version_created', 'plan_version', 'starter'),
+    });
+    const otherPlan = await createPlan('other');
+    const created = await store.createItem({
+      creatorId,
+      item: item(first.id),
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+
+    const repointed = await store.updateItem({
+      creatorId,
+      itemId: created.id,
+      changes: { plan_version_id: second.id },
+      now,
+      audit: audit('item_updated', 'sellable_item', created.id),
+    });
+    expect(repointed.planVersionId).toBe(second.id);
+
+    const audits = await pool.query<{ count: string }>(
+      `SELECT COUNT(*) AS count FROM audit_log
+       WHERE creator_id = $1 AND action = 'item_updated'`,
+      [creatorId],
+    );
+    expect(audits.rows[0]!.count).toBe('1');
+
+    await expect(
+      store.updateItem({
+        creatorId,
+        itemId: created.id,
+        changes: { plan_version_id: otherPlan.id },
+        now,
+        audit: audit('item_updated', 'sellable_item', created.id),
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: "plan version is not the item's plan",
+    });
+
+    const otherCreator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const foreignPlan = await store.createPlan({
+      creatorId: otherCreator.rows[0]!.id,
+      name: 'foreign',
+      plan: plan(),
+      now,
+      audit: audit('plan_created', 'plan_version', 'foreign'),
+    });
+    await expect(
+      store.updateItem({
+        creatorId,
+        itemId: created.id,
+        changes: { plan_version_id: foreignPlan.id },
+        now,
+        audit: audit('item_updated', 'sellable_item', created.id),
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: "plan version is not the creator's",
+    });
+  });
+
   it('appends audit rows for plan, item and key writes', async () => {
     const planVersion = await createPlan();
     const created = await store.createItem({

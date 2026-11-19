@@ -6,7 +6,7 @@ import type {
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
 import { Empty, ErrorBanner, Loading, Status, TableWrap } from '../components';
-import { formatMoney, shortId } from '../format';
+import { currencyDigits, formatMoney, minorToMajor, shortId } from '../format';
 import { useRemote } from '../useRemote';
 import { FeePanel } from './FeePanel';
 
@@ -65,6 +65,13 @@ function draftFromItem(item: ItemView): Draft {
   };
 }
 
+function priceWords(plan: PlanView): string {
+  const amount = minorToMajor(plan.price_minor, plan.currency).toFixed(
+    currencyDigits(plan.currency),
+  );
+  return `${amount} ${plan.currency}`;
+}
+
 function ItemForm({
   draft,
   plans,
@@ -81,6 +88,10 @@ function ItemForm({
   const [value, setValue] = useState(draft);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirming, setConfirming] = useState<{
+    from: PlanView;
+    to: PlanView;
+  } | null>(null);
 
   function update(patch: Partial<Draft>) {
     setValue((current) => ({ ...current, ...patch }));
@@ -106,9 +117,10 @@ function ItemForm({
     });
   }
 
-  async function submit() {
+  async function save() {
     setSaving(true);
     setError(null);
+    setConfirming(null);
     try {
       const body = {
         plan_version_id: value.plan_version_id,
@@ -133,11 +145,29 @@ function ItemForm({
     }
   }
 
+  function submit() {
+    const from = plans.find((plan) => plan.id === draft.plan_version_id);
+    const to = plans.find((plan) => plan.id === value.plan_version_id);
+    if (value.id && from && to && from.id !== to.id) {
+      setConfirming({ from, to });
+      return;
+    }
+    void save();
+  }
+
   const providerConnections = connections.provider_connections.filter(
     (connection) => connection.provider === value.provider,
   );
   const creatorConnections = connections.creator_connections;
   const selectedPlan = plans.find((plan) => plan.id === value.plan_version_id);
+  const itemPlan = plans.find((plan) => plan.id === draft.plan_version_id);
+  const planChoices = value.id
+    ? [
+        ...(itemPlan
+          ? plans.filter((plan) => plan.name === itemPlan.name)
+          : plans),
+      ].sort((left, right) => right.version - left.version)
+    : plans;
 
   return (
     <form
@@ -171,10 +201,11 @@ function ItemForm({
             }
             required
           >
-            {plans.map((plan) => (
+            {planChoices.map((plan) => (
               <option key={plan.id} value={plan.id}>
                 {plan.name} v{plan.version} ·{' '}
-                {formatMoney(plan.price_minor, plan.currency)}
+                {formatMoney(plan.price_minor, plan.currency)} · {plan.quota}{' '}
+                {plan.quota_unit}
               </option>
             ))}
           </select>
@@ -288,6 +319,32 @@ function ItemForm({
           rows={3}
         />
       </label>
+
+      {confirming ? (
+        <div className="card">
+          <h3>Confirm plan version change</h3>
+          <p>
+            price {priceWords(confirming.from)} -&gt;{' '}
+            {priceWords(confirming.to)}, quota {confirming.from.quota} -&gt;{' '}
+            {confirming.to.quota}
+          </p>
+          <p className="muted">
+            Checkouts already open keep the price they started with.
+          </p>
+          <div className="actions">
+            <button type="button" onClick={() => void save()}>
+              Confirm repoint
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setConfirming(null)}
+            >
+              Keep current version
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {error ? <ErrorBanner message={error} /> : null}
       <div className="actions">
