@@ -108,6 +108,12 @@ export const api = {
       `/v1/plans/${encodeURIComponent(name)}/versions`,
       input,
     ),
+  rollbackPlan: (name: string, version: number) =>
+    request<PlanView>(
+      'POST',
+      `/v1/plans/${encodeURIComponent(name)}/rollback`,
+      { version },
+    ),
 
   listItems: () => request<ItemView[]>('GET', '/v1/items'),
   createItem: (input: CreateItemRequest) =>

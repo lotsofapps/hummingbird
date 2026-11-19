@@ -45,6 +45,8 @@ const plan = {
   validity_seconds: 2_592_000,
   operations: { generate: 1 },
   created_at: fixtureTime,
+  current: true,
+  items: 1,
 };
 
 const item = {
@@ -266,7 +268,7 @@ const cases: Case[] = [
     path: '/',
     heading: 'Plans',
     level: 1,
-    content: 'table tbody tr',
+    content: '[data-plan-row]',
     tab: 'Plans',
   },
   {
@@ -654,9 +656,11 @@ describe('dashboard visual', () => {
           page.getByRole('navigation', { name: 'Sections' }),
           'rail',
         );
-        const icons = await page.locator('.tabs .tab-icon').evaluateAll((els) =>
-          els.map((el) => el.getBoundingClientRect().left),
-        );
+        const icons = await page
+          .locator('.tabs .tab-icon')
+          .evaluateAll((els) =>
+            els.map((el) => el.getBoundingClientRect().left),
+          );
         const labels = await page
           .locator('.tabs .tab-label')
           .evaluateAll((els) =>
@@ -685,7 +689,9 @@ describe('dashboard visual', () => {
         version: 2,
         price_minor: 3500,
         quota: 250,
+        items: 0,
       };
+      const olderPlan = { ...plan, current: false, items: 1 };
       const requests: string[] = [];
       const { page, failures } = await openPage(
         browser!,
@@ -695,7 +701,7 @@ describe('dashboard visual', () => {
         'no-preference',
         {
           overrides: {
-            '/v1/plans': [newerPlan, plan],
+            '/v1/plans': [newerPlan, olderPlan],
             '/v1/items': [item],
             [`/v1/items/${item.id}`]: item,
           },
@@ -747,6 +753,134 @@ describe('dashboard visual', () => {
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows each plan once with its current version and its history behind it',
+    { timeout: 180_000 },
+    async () => {
+      const starterV1 = {
+        ...plan,
+        id: 'plan_version_1',
+        version: 1,
+        price_minor: 2000,
+        quota: 100,
+        current: false,
+        items: 1,
+      };
+      const starterV2 = {
+        ...plan,
+        id: 'plan_version_2',
+        version: 2,
+        price_minor: 3500,
+        quota: 250,
+        current: true,
+        items: 2,
+      };
+      const teamV1 = {
+        ...plan,
+        id: 'plan_version_3',
+        name: 'Team',
+        version: 1,
+        price_minor: 9000,
+        quota: 1000,
+        current: true,
+        items: 0,
+      };
+
+      for (const width of [390, 1280]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/',
+          'no-preference',
+          { overrides: { '/v1/plans': [starterV2, starterV1, teamV1] } },
+        );
+        try {
+          await page.getByRole('button', { name: 'Plans' }).click();
+          await visible(
+            page.locator('[data-plan-row]').first(),
+            `plan rows at ${width}px`,
+          );
+
+          // One row per plan, not one per version.
+          expect(
+            await page.locator('[data-plan-row]').count(),
+            `one row per plan at ${width}px`,
+          ).toBe(2);
+
+          const starter = page.locator('[data-plan="Starter"]');
+          expect(await starter.locator('[data-plan-row]').count()).toBe(1);
+          const summary = (
+            await starter.locator('[data-plan-row]').innerText()
+          ).toLowerCase();
+          expect(summary).toContain('current v2');
+          expect(summary).toContain('35.00');
+          expect(summary).toContain('250 requests');
+          expect(summary).toContain('2');
+
+          // History is behind the plan, closed until asked for.
+          expect(
+            await starter.locator('details.plan-history').getAttribute('open'),
+          ).toBeNull();
+          await starter.locator('summary').click();
+          const history = starter.locator('.plan-history tbody tr');
+          await visible(history.first(), `starter history at ${width}px`);
+          expect(
+            await history.count(),
+            `every version of one plan at ${width}px`,
+          ).toBe(2);
+
+          // Newest first, current marked, each with its item count.
+          const newest = (await history.nth(0).innerText()).toLowerCase();
+          const oldest = (await history.nth(1).innerText()).toLowerCase();
+          expect(newest).toContain('v2');
+          expect(newest).toContain('current');
+          expect(await history.nth(0).locator('td').nth(3).innerText()).toBe(
+            '2',
+          );
+          expect(oldest).toContain('v1');
+          expect(oldest).not.toContain('current');
+          expect(await history.nth(1).locator('td').nth(3).innerText()).toBe(
+            '1',
+          );
+
+          // Rollback only on a version that is not current.
+          expect(
+            await history
+              .nth(0)
+              .getByRole('button', { name: 'Roll back' })
+              .count(),
+          ).toBe(0);
+          expect(
+            await history
+              .nth(1)
+              .getByRole('button', { name: 'Roll back' })
+              .count(),
+          ).toBe(1);
+
+          // Another plan is never a peer row of this one.
+          expect(await starter.getByText('Team').count()).toBe(0);
+          expect(
+            await page.locator('[data-plan="Team"] [data-plan-row]').count(),
+          ).toBe(1);
+
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `no horizontal overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+          expect(
+            failures,
+            `plans at ${width}px: no console error or 5xx`,
+          ).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
       }
     },
   );
@@ -1825,7 +1959,7 @@ describe('dashboard visual', () => {
       );
       try {
         await visible(
-          withPlan.page.locator('table tbody tr').first(),
+          withPlan.page.locator('[data-plan-row]').first(),
           'plan row when a plan exists',
         );
         expect(await withPlan.page.locator('.first-run').count()).toBe(0);

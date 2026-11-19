@@ -4,7 +4,7 @@ import type {
   PlanView,
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
-import { ErrorBanner, Loading, TableWrap } from '../components';
+import { ErrorBanner, Loading } from '../components';
 import { formatMoney, majorToMinor, minorToMajor } from '../format';
 import { useRemote } from '../useRemote';
 import { CoverFirstRun, type FirstRunTab } from './FirstRun';
@@ -253,6 +253,25 @@ function PlanForm({
   );
 }
 
+type PlanGroup = {
+  name: string;
+  versions: PlanView[];
+  current: PlanView;
+};
+
+type Rollback = { name: string; target: PlanView; current: PlanView };
+
+function groupPlans(plans: PlanView[]): PlanGroup[] {
+  const names = [...new Set(plans.map((plan) => plan.name))].sort();
+  return names.map((name) => {
+    const versions = plans
+      .filter((plan) => plan.name === name)
+      .sort((left, right) => right.version - left.version);
+    const current = versions.find((version) => version.current) ?? versions[0]!;
+    return { name, versions, current };
+  });
+}
+
 export function PlansPage({
   onOpenTab,
 }: {
@@ -261,12 +280,30 @@ export function PlansPage({
   const load = useCallback(() => api.listPlans(), []);
   const plans = useRemote(load);
   const [form, setForm] = useState<{ base: PlanView | null } | null>(null);
+  const [rollback, setRollback] = useState<Rollback | null>(null);
+  const [rollbackError, setRollbackError] = useState<string | null>(null);
+  const [rolling, setRolling] = useState(false);
 
   async function submit(input: PlanInput) {
     if (form?.base) await api.addPlanVersion(form.base.name, input.plan);
     else await api.createPlan({ name: input.name, ...input.plan });
     setForm(null);
     plans.reload();
+  }
+
+  async function confirmRollback() {
+    if (!rollback) return;
+    setRolling(true);
+    setRollbackError(null);
+    try {
+      await api.rollbackPlan(rollback.name, rollback.target.version);
+      setRollback(null);
+      plans.reload();
+    } catch (failure) {
+      setRollbackError(errorMessage(failure));
+    } finally {
+      setRolling(false);
+    }
   }
 
   return (
@@ -279,7 +316,9 @@ export function PlansPage({
       </div>
       <p className="muted">
         A plan is immutable once created. Editing creates a new version; past
-        orders keep the version they bought.
+        orders keep the version they bought. Each plan has one current version;
+        a rollback moves the current mark and leaves every version and item as
+        it was.
       </p>
 
       {form ? (
@@ -291,6 +330,7 @@ export function PlansPage({
         />
       ) : null}
 
+      {rollbackError ? <ErrorBanner message={rollbackError} /> : null}
       {plans.error ? <ErrorBanner message={plans.error} /> : null}
       {plans.loading ? (
         <Loading />
@@ -299,51 +339,154 @@ export function PlansPage({
         // other two reads before it makes a claim (ac-34, ac-35).
         <CoverFirstRun onOpenTab={onOpenTab} />
       ) : (
-        <TableWrap>
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Version</th>
-                <th>Price</th>
-                <th>Quota</th>
-                <th>Validity</th>
-                <th>Operations</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {plans.data.map((plan) => (
-                <tr key={plan.id}>
-                  <td>{plan.name}</td>
-                  <td>v{plan.version}</td>
-                  <td className="num">
-                    {formatMoney(plan.price_minor, plan.currency)}
-                  </td>
-                  <td className="num">
-                    {plan.quota} {plan.quota_unit}
-                  </td>
-                  <td className="num">
-                    {formatDuration(plan.validity_seconds)}
-                  </td>
-                  <td>
-                    {Object.entries(plan.operations)
-                      .map(([operation, units]) => `${operation}: ${units}`)
-                      .join(', ') || '—'}
-                  </td>
-                  <td className="numeric">
+        <div className="plan-list">
+          {groupPlans(plans.data).map((group) => (
+            <article
+              className="plan-block"
+              data-plan={group.name}
+              key={group.name}
+            >
+              <div className="plan-row" data-plan-row={group.name}>
+                <div className="plan-who">
+                  <h2>{group.name}</h2>
+                  <span className="status">
+                    current v{group.current.version}
+                  </span>
+                </div>
+                <dl className="plan-figures">
+                  <div>
+                    <dt>Price</dt>
+                    <dd className="num">
+                      {formatMoney(
+                        group.current.price_minor,
+                        group.current.currency,
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Quota</dt>
+                    <dd className="num">
+                      {group.current.quota} {group.current.quota_unit}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Items</dt>
+                    <dd className="num">{group.current.items}</dd>
+                  </div>
+                  <div>
+                    <dt>Validity</dt>
+                    <dd className="num">
+                      {formatDuration(group.current.validity_seconds)}
+                    </dd>
+                  </div>
+                </dl>
+                <div className="actions">
+                  <button
+                    className="secondary"
+                    onClick={() => setForm({ base: group.current })}
+                  >
+                    New version
+                  </button>
+                </div>
+              </div>
+              <details className="plan-history">
+                <summary>
+                  History · {group.versions.length} version
+                  {group.versions.length === 1 ? '' : 's'}
+                </summary>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Version</th>
+                      <th>Price</th>
+                      <th>Quota</th>
+                      <th>Items</th>
+                      <th>Operations</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.versions.map((version) => (
+                      <tr
+                        key={version.id}
+                        data-version={version.version}
+                        aria-current={version.current ? 'true' : undefined}
+                      >
+                        <td>
+                          v{version.version}
+                          {version.current ? (
+                            <span className="status"> current</span>
+                          ) : null}
+                        </td>
+                        <td className="num">
+                          {formatMoney(version.price_minor, version.currency)}
+                        </td>
+                        <td className="num">
+                          {version.quota} {version.quota_unit}
+                        </td>
+                        <td className="num">{version.items}</td>
+                        <td>
+                          {Object.entries(version.operations)
+                            .map(
+                              ([operation, units]) => `${operation}: ${units}`,
+                            )
+                            .join(', ') || '—'}
+                        </td>
+                        <td className="numeric">
+                          {version.current ? null : (
+                            <button
+                              className="secondary"
+                              onClick={() => {
+                                setRollbackError(null);
+                                setRollback({
+                                  name: group.name,
+                                  target: version,
+                                  current: group.current,
+                                });
+                              }}
+                            >
+                              Roll back
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+              {rollback?.name === group.name ? (
+                <div
+                  className="rollback-confirm card"
+                  role="group"
+                  aria-label={`Confirm rollback for ${group.name}`}
+                >
+                  <h3>
+                    Roll {group.name} back to v{rollback.target.version}?
+                  </h3>
+                  <p>
+                    v{rollback.current.version} goes out and v
+                    {rollback.target.version} comes back as the current version.
+                    Items keep their version.
+                  </p>
+                  <div className="actions">
+                    <button
+                      onClick={() => void confirmRollback()}
+                      disabled={rolling}
+                    >
+                      {rolling ? 'Rolling back…' : 'Confirm rollback'}
+                    </button>
                     <button
                       className="secondary"
-                      onClick={() => setForm({ base: plan })}
+                      onClick={() => setRollback(null)}
                     >
-                      New version
+                      Cancel
                     </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
+                  </div>
+                </div>
+              ) : null}
+            </article>
+          ))}
+        </div>
       )}
     </section>
   );

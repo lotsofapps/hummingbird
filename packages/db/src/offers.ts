@@ -85,7 +85,7 @@ type PlanRow = {
   created_at: Date;
 };
 
-function planRecord(row: PlanRow): PlanRecord {
+function planRecord(row: PlanRow, current: boolean, items: number): PlanRecord {
   return {
     id: row.id,
     name: row.name,
@@ -97,11 +97,17 @@ function planRecord(row: PlanRow): PlanRecord {
     validitySeconds: Number(row.validity_seconds),
     operations: row.operation_costs,
     createdAt: row.created_at,
+    current,
+    items,
   };
 }
 
 const planColumns = `id, name, version, price_minor, currency, quota,
   quota_unit, validity_seconds, operation_costs, created_at`;
+
+const qualifiedPlanColumns = `plan.id, plan.name, plan.version,
+  plan.price_minor, plan.currency, plan.quota, plan.quota_unit,
+  plan.validity_seconds, plan.operation_costs, plan.created_at`;
 
 type ItemRow = {
   id: string;
@@ -221,7 +227,12 @@ export class PostgresOfferStore implements OfferStore {
             now,
           ],
         );
-        const record = planRecord(inserted.rows[0]!);
+        const record = planRecord(inserted.rows[0]!, true, 0);
+        await client.query(
+          `INSERT INTO plan_current (creator_id, name, plan_version_id, updated_at)
+           VALUES ($1, $2, $3, $4)`,
+          [creatorId, name, record.id, now],
+        );
         await appendAudit(client, creatorId, { ...audit, entityId: record.id });
         return record;
       });
@@ -241,6 +252,19 @@ export class PostgresOfferStore implements OfferStore {
         );
         const latest = next.rows[0]?.version;
         if (!latest) throw new CommerceError('not_found', 'plan not found');
+        const previous = await client.query<{
+          plan_version_id: string;
+          version: number;
+        }>(
+          `SELECT pointer.plan_version_id, plan.version
+           FROM plan_current AS pointer
+           JOIN plan_version AS plan
+             ON plan.creator_id = pointer.creator_id
+            AND plan.id = pointer.plan_version_id
+           WHERE pointer.creator_id = $1 AND pointer.name = $2
+           FOR UPDATE OF pointer`,
+          [creatorId, name],
+        );
         const inserted = await client.query<PlanRow>(
           `INSERT INTO plan_version
             (creator_id, version, name, price_minor, currency, quota,
@@ -260,8 +284,31 @@ export class PostgresOfferStore implements OfferStore {
             now,
           ],
         );
-        const record = planRecord(inserted.rows[0]!);
-        await appendAudit(client, creatorId, { ...audit, entityId: record.id });
+        const record = planRecord(inserted.rows[0]!, true, 0);
+        const replaced = previous.rows[0];
+        await client.query(
+          `INSERT INTO plan_current (creator_id, name, plan_version_id, updated_at)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (creator_id, name) DO UPDATE
+             SET plan_version_id = EXCLUDED.plan_version_id,
+                 updated_at = EXCLUDED.updated_at`,
+          [creatorId, name, record.id, now],
+        );
+        await appendAudit(client, creatorId, {
+          ...audit,
+          entityId: record.id,
+          before: {
+            version: replaced?.version,
+            plan_version_id: replaced?.plan_version_id,
+          },
+          after: {
+            ...audit.after,
+            name,
+            version: record.version,
+            superseded_version: replaced?.version,
+            superseded_plan_version_id: replaced?.plan_version_id,
+          },
+        });
         return record;
       });
     } catch (error) {
@@ -269,13 +316,86 @@ export class PostgresOfferStore implements OfferStore {
     }
   }
 
+  async rollbackPlan(input: Parameters<OfferStore['rollbackPlan']>[0]) {
+    const { creatorId, name, version, now, audit } = input;
+    return transaction(this.pool, async (client) => {
+      const current = await client.query<{
+        plan_version_id: string;
+        version: number;
+      }>(
+        `SELECT pointer.plan_version_id, plan.version
+         FROM plan_current AS pointer
+         JOIN plan_version AS plan
+           ON plan.creator_id = pointer.creator_id
+          AND plan.id = pointer.plan_version_id
+         WHERE pointer.creator_id = $1 AND pointer.name = $2
+         FOR UPDATE OF pointer`,
+        [creatorId, name],
+      );
+      const replaced = current.rows[0];
+      if (!replaced) throw new CommerceError('not_found', 'plan not found');
+      const target = await client.query<PlanRow>(
+        `SELECT ${planColumns} FROM plan_version
+         WHERE creator_id = $1 AND name = $2 AND version = $3`,
+        [creatorId, name, version],
+      );
+      const row = target.rows[0];
+      if (!row) throw new CommerceError('not_found', 'plan version not found');
+      if (row.id === replaced.plan_version_id)
+        throw new CommerceError(
+          'invalid_request',
+          'version is already current',
+        );
+      await client.query(
+        `UPDATE plan_current SET plan_version_id = $3, updated_at = $4
+         WHERE creator_id = $1 AND name = $2`,
+        [creatorId, name, row.id, now],
+      );
+      const held = await client.query<{ items: string }>(
+        `SELECT COUNT(*) AS items FROM sellable_item
+         WHERE creator_id = $1 AND plan_version_id = $2`,
+        [creatorId, row.id],
+      );
+      const record = planRecord(row, true, Number(held.rows[0]!.items));
+      await appendAudit(client, creatorId, {
+        ...audit,
+        entityId: record.id,
+        before: {
+          version: replaced.version,
+          plan_version_id: replaced.plan_version_id,
+        },
+        after: {
+          ...audit.after,
+          name,
+          version: record.version,
+          plan_version_id: record.id,
+          replaced_version: replaced.version,
+          replaced_plan_version_id: replaced.plan_version_id,
+        },
+      });
+      return record;
+    });
+  }
+
   async listPlans(creatorId: string): Promise<PlanRecord[]> {
-    const result = await this.pool.query<PlanRow>(
-      `SELECT ${planColumns} FROM plan_version
-       WHERE creator_id = $1 ORDER BY name, version DESC`,
+    const result = await this.pool.query<
+      PlanRow & { current: boolean; items: string }
+    >(
+      `SELECT ${qualifiedPlanColumns},
+         COALESCE(pointer.plan_version_id = plan.id, false) AS current,
+         (SELECT COUNT(*) FROM sellable_item AS item
+          WHERE item.creator_id = plan.creator_id
+            AND item.plan_version_id = plan.id) AS items
+       FROM plan_version AS plan
+       LEFT JOIN plan_current AS pointer
+         ON pointer.creator_id = plan.creator_id AND pointer.name = plan.name
+       WHERE plan.creator_id = $1
+       ORDER BY plan.name, plan.version DESC`,
       [creatorId],
     );
-    return result.rows.map(planRecord);
+    return result.rows.map((row) =>
+      planRecord(row, row.current, Number(row.items)),
+    );
   }
 
   async createItem(input: Parameters<OfferStore['createItem']>[0]) {

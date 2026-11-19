@@ -32,6 +32,8 @@ export type PlanRecord = {
   validitySeconds: number;
   operations: Record<string, number>;
   createdAt: Date;
+  current: boolean;
+  items: number;
 };
 
 export type ItemRecord = {
@@ -72,6 +74,13 @@ export type OfferStore = {
     creatorId: string;
     name: string;
     plan: PlanInput;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<PlanRecord>;
+  rollbackPlan(input: {
+    creatorId: string;
+    name: string;
+    version: number;
     now: Date;
     audit: OfferAudit;
   }): Promise<PlanRecord>;
@@ -144,6 +153,8 @@ function planView(plan: PlanRecord): PlanView {
     validity_seconds: plan.validitySeconds,
     operations: plan.operations,
     created_at: plan.createdAt.toISOString(),
+    current: plan.current,
+    items: plan.items,
   };
 }
 
@@ -246,6 +257,15 @@ export function createOfferUseCases({
       request: CreatePlanVersionRequest,
     ): Promise<PlanView> {
       const at = now();
+      const versions = (await store.listPlans(creatorId)).filter(
+        (version) => version.name === name,
+      );
+      const current = versions.find((version) => version.current);
+      const nextVersion =
+        versions.reduce(
+          (latest, version) => Math.max(latest, version.version),
+          0,
+        ) + 1;
       const plan = await store.addPlanVersion({
         creatorId,
         name,
@@ -257,8 +277,60 @@ export function createOfferUseCases({
           'plan_version',
           name,
           'plan_version_created',
-          {},
-          { name },
+          { version: current?.version, plan_version_id: current?.id },
+          {
+            name,
+            version: nextVersion,
+            superseded_version: current?.version,
+            superseded_plan_version_id: current?.id,
+          },
+          at,
+        ),
+      });
+      return planView(plan);
+    },
+
+    async rollbackPlan(
+      creatorId: string,
+      name: string,
+      version: number,
+    ): Promise<PlanView> {
+      const at = now();
+      const versions = (await store.listPlans(creatorId)).filter(
+        (candidate) => candidate.name === name,
+      );
+      if (!versions.length)
+        throw new CommerceError('not_found', 'plan not found');
+      const target = versions.find(
+        (candidate) => candidate.version === version,
+      );
+      if (!target)
+        throw new CommerceError('not_found', 'plan version not found');
+      const current = versions.find((candidate) => candidate.current);
+      if (current?.id === target.id)
+        throw new CommerceError(
+          'invalid_request',
+          'version is already current',
+        );
+      const plan = await store.rollbackPlan({
+        creatorId,
+        name,
+        version,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'plan_version',
+          target.id,
+          'plan_rolled_back',
+          { version: current?.version, plan_version_id: current?.id },
+          {
+            name,
+            version: target.version,
+            plan_version_id: target.id,
+            replaced_version: current?.version,
+            replaced_plan_version_id: current?.id,
+          },
           at,
         ),
       });

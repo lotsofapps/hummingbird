@@ -59,6 +59,8 @@ const plan = {
   validitySeconds: 86_400,
   operations: {},
   createdAt: new Date('2026-01-01T00:00:00Z'),
+  current: true,
+  items: 0,
 };
 
 const claimEncryption = createAesGcmEncryption('11'.repeat(32));
@@ -70,6 +72,7 @@ function offers(): OfferStore {
     ),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
+    rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
     listPlans: vi.fn<OfferStore['listPlans']>(async () => []),
     createItem: vi.fn<OfferStore['createItem']>(),
     findItem: vi.fn<OfferStore['findItem']>(async () => null),
@@ -1939,6 +1942,77 @@ describe('creator-api server', () => {
       connection_id: connectionId,
     });
     expect(duplicate.body).not.toContain('pdl_live_fixture');
+  });
+
+  it('records the version a new plan version superseded', async () => {
+    const store = offers();
+    const next = {
+      ...plan,
+      id: 'plan-2',
+      version: 2,
+      priceMinor: 900,
+    };
+    vi.mocked(store.listPlans).mockResolvedValue([plan]);
+    vi.mocked(store.addPlanVersion).mockResolvedValue(next);
+    server = app(store);
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/plans/starter/versions',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        price_minor: 900,
+        currency: 'USD',
+        quota: 100,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: {},
+      },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(store.addPlanVersion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        name: 'starter',
+        audit: expect.objectContaining({
+          action: 'plan_version_created',
+          before: { version: 1, plan_version_id: 'plan-1' },
+          after: expect.objectContaining({
+            version: 2,
+            superseded_version: 1,
+            superseded_plan_version_id: 'plan-1',
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('refuses a rollback to the current version with a named reason', async () => {
+    const store = offers();
+    const current = {
+      ...plan,
+      id: 'plan-2',
+      version: 2,
+    };
+    const older = {
+      ...plan,
+      id: 'plan-1',
+      version: 1,
+      current: false,
+    };
+    vi.mocked(store.listPlans).mockResolvedValue([current, older]);
+    server = app(store);
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/plans/starter/rollback',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { version: 2 },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: 'invalid_request',
+      message: 'version is already current',
+    });
+    expect(store.rollbackPlan).not.toHaveBeenCalled();
   });
 });
 

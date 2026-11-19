@@ -18,6 +18,10 @@ export const createPlanRequest = z.object({
 
 export const createPlanVersionRequest = z.object(planFields);
 
+export const rollbackPlanRequest = z.object({
+  version: z.number().int().positive().safe(),
+});
+
 const displayMetadata = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(4000),
@@ -87,6 +91,7 @@ export const attachCreatorEndpointRequest = z.object({
 
 export type CreatePlanRequest = z.infer<typeof createPlanRequest>;
 export type CreatePlanVersionRequest = z.infer<typeof createPlanVersionRequest>;
+export type RollbackPlanRequest = z.infer<typeof rollbackPlanRequest>;
 export type CreateItemRequest = z.infer<typeof createItemRequest>;
 export type UpdateItemRequest = z.infer<typeof updateItemRequest>;
 export type ProvisionCreatorRequest = z.infer<typeof provisionCreatorRequest>;
@@ -108,6 +113,8 @@ export type PlanView = {
   validity_seconds: number;
   operations: Record<string, number>;
   created_at: string;
+  current: boolean;
+  items: number;
 };
 
 export type ItemView = {

@@ -69,6 +69,7 @@ export {
   createPlanRequest,
   createPlanVersionRequest,
   provisionCreatorRequest,
+  rollbackPlanRequest,
   updateItemRequest,
 } from './offers.js';
 export type {
@@ -82,6 +83,7 @@ export type {
   PlanView,
   ProvisionedCreator,
   ProvisionCreatorRequest,
+  RollbackPlanRequest,
   UpdateItemRequest,
 } from './offers.js';
 export type {

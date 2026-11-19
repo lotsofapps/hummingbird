@@ -15,6 +15,8 @@ const plan: PlanRecord = {
   validitySeconds: 86_400,
   operations: { call: 3 },
   createdAt: new Date('2026-01-01T00:00:00Z'),
+  current: true,
+  items: 0,
 };
 
 const item: ItemRecord = {
@@ -55,6 +57,7 @@ function fixture(log?: {
     ),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
+    rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
     listPlans: vi.fn<OfferStore['listPlans']>(async () => [plan]),
     createItem: vi.fn<OfferStore['createItem']>(async () => item),
     findItem: vi.fn<OfferStore['findItem']>(async () => item),

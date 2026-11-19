@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAesGcmEncryption } from '@flea-market/application/commerce';
 import type { OfferAudit } from '@flea-market/application/offers';
+import { createOfferUseCases } from '@flea-market/application/offers';
 import { PostgresCreatorKeyReader, hashCreatorKey } from './auth.js';
 import { PostgresConnectionStore } from './connections.js';
 import { PostgresOfferStore } from './offers.js';
@@ -72,41 +73,41 @@ function item(planVersionId: string, slug = 'item-one') {
   };
 }
 
+beforeAll(async () => {
+  await applyMigrations(pool);
+});
+
+beforeEach(async () => {
+  await pool.query('TRUNCATE creator CASCADE');
+  await pool.query('DELETE FROM platform_user');
+  const creator = await pool.query<{ id: string }>(
+    'INSERT INTO creator DEFAULT VALUES RETURNING id',
+  );
+  creatorId = creator.rows[0]!.id;
+  const connections = new PostgresConnectionStore(
+    pool,
+    createAesGcmEncryption('11'.repeat(32)),
+  );
+  creatorConnectionId = await connections.provisionCreator({
+    creatorId,
+    endpointUrl: 'https://creator.example/api',
+    bearerToken: 'creator-secret-fixture',
+    actorId: 'operator-test',
+  });
+  providerConnectionId = await connections.provisionStripe({
+    creatorId,
+    providerAccountId: 'acct_test',
+    apiKey: 'sk_test_fixture',
+    webhookSecret: 'whsec_fixture',
+    actorId: 'operator-test',
+  });
+});
+
+afterAll(async () => {
+  await pool.end();
+});
+
 suite('Postgres offer store', () => {
-  beforeAll(async () => {
-    await applyMigrations(pool);
-  });
-
-  beforeEach(async () => {
-    await pool.query('TRUNCATE creator CASCADE');
-    await pool.query('DELETE FROM platform_user');
-    const creator = await pool.query<{ id: string }>(
-      'INSERT INTO creator DEFAULT VALUES RETURNING id',
-    );
-    creatorId = creator.rows[0]!.id;
-    const connections = new PostgresConnectionStore(
-      pool,
-      createAesGcmEncryption('11'.repeat(32)),
-    );
-    creatorConnectionId = await connections.provisionCreator({
-      creatorId,
-      endpointUrl: 'https://creator.example/api',
-      bearerToken: 'creator-secret-fixture',
-      actorId: 'operator-test',
-    });
-    providerConnectionId = await connections.provisionStripe({
-      creatorId,
-      providerAccountId: 'acct_test',
-      apiKey: 'sk_test_fixture',
-      webhookSecret: 'whsec_fixture',
-      actorId: 'operator-test',
-    });
-  });
-
-  afterAll(async () => {
-    await pool.end();
-  });
-
   it('provisions a tenant, user mapping and key in one audited transaction', async () => {
     const provisioned = await store.provisionCreator({
       issuer: 'https://issuer.example',
@@ -553,5 +554,231 @@ suite('Postgres offer store', () => {
       { entity_type: 'sellable_item', action: 'item_created' },
       { entity_type: 'sellable_item', action: 'item_published' },
     ]);
+  });
+});
+
+suite('db offers integration', () => {
+  function offersUseCases() {
+    return createOfferUseCases({
+      store,
+      creator: {
+        reserve: async () => ({ status: 'unavailable' }),
+        confirm: async () => 'unknown',
+        fetchMetadata: async () => ({
+          product_ref: 'product-1',
+          name: 'Starter',
+          description: 'A starter item',
+          image_url: 'https://creator.example/image.png',
+        }),
+      },
+      hashKey: (raw: string) => `hashed:${raw}`,
+      now: () => now,
+    });
+  }
+
+  const planBody = {
+    price_minor: 500,
+    currency: 'USD',
+    quota: 100,
+    quota_unit: 'credits',
+    validity_seconds: 86_400,
+    operations: { call: 3 },
+  };
+
+  it('makes a new plan version current and supersedes exactly one', async () => {
+    const useCases = offersUseCases();
+    const first = await useCases.createPlan(creatorId, {
+      name: 'starter',
+      ...planBody,
+    });
+    const second = await useCases.addPlanVersion(creatorId, 'starter', {
+      price_minor: 900,
+      currency: 'USD',
+      quota: 250,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { call: 3 },
+    });
+
+    const versions = await store.listPlans(creatorId);
+    expect(
+      versions.map(({ version, current }) => ({ version, current })),
+    ).toEqual([
+      { version: 2, current: true },
+      { version: 1, current: false },
+    ]);
+    expect(versions.filter((version) => version.current)).toHaveLength(1);
+
+    // Every version keeps the numbers it was created with.
+    const original = versions.find((version) => version.version === 1)!;
+    expect(original.priceMinor).toBe(500);
+    expect(original.quota).toBe(100);
+
+    const pointer = await pool.query<{ plan_version_id: string }>(
+      `SELECT plan_version_id FROM plan_current
+       WHERE creator_id = $1 AND name = 'starter'`,
+      [creatorId],
+    );
+    expect(pointer.rows).toEqual([{ plan_version_id: second.id }]);
+
+    const audits = await pool.query<{
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+    }>(
+      `SELECT before_state, after_state FROM audit_log
+       WHERE creator_id = $1 AND action = 'plan_version_created'`,
+      [creatorId],
+    );
+    expect(audits.rows).toHaveLength(1);
+    expect(audits.rows[0]!.before_state).toEqual({
+      version: 1,
+      plan_version_id: first.id,
+    });
+    expect(audits.rows[0]!.after_state).toMatchObject({
+      name: 'starter',
+      version: 2,
+      superseded_version: 1,
+      superseded_plan_version_id: first.id,
+    });
+  });
+
+  it('rolls a plan back to an older version without editing versions or items', async () => {
+    const useCases = offersUseCases();
+    await useCases.createPlan(creatorId, {
+      name: 'starter',
+      ...planBody,
+    });
+    const second = await useCases.addPlanVersion(creatorId, 'starter', {
+      price_minor: 900,
+      currency: 'USD',
+      quota: 250,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { call: 3 },
+    });
+    const created = await store.createItem({
+      creatorId,
+      item: item(second.id),
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+    const versionsBefore = await pool.query(
+      `SELECT * FROM plan_version WHERE creator_id = $1 ORDER BY version`,
+      [creatorId],
+    );
+
+    const rolled = await useCases.rollbackPlan(creatorId, 'starter', 1);
+    expect(rolled).toMatchObject({ version: 1, current: true, items: 0 });
+
+    const pointer = await pool.query<{ plan_version_id: string }>(
+      `SELECT plan_version_id FROM plan_current
+       WHERE creator_id = $1 AND name = 'starter'`,
+      [creatorId],
+    );
+    expect(pointer.rows[0]!.plan_version_id).toBe(rolled.id);
+
+    const versionsAfter = await pool.query(
+      `SELECT * FROM plan_version WHERE creator_id = $1 ORDER BY version`,
+      [creatorId],
+    );
+    expect(versionsAfter.rows).toEqual(versionsBefore.rows);
+
+    const heldItem = await store.findItem(creatorId, created.id);
+    expect(heldItem?.planVersionId).toBe(second.id);
+
+    const audits = await pool.query<{
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+    }>(
+      `SELECT before_state, after_state FROM audit_log
+       WHERE creator_id = $1 AND action = 'plan_rolled_back'`,
+      [creatorId],
+    );
+    expect(audits.rows).toHaveLength(1);
+    expect(audits.rows[0]!.before_state).toEqual({
+      version: 2,
+      plan_version_id: second.id,
+    });
+    expect(audits.rows[0]!.after_state).toMatchObject({
+      name: 'starter',
+      version: 1,
+      replaced_version: 2,
+      replaced_plan_version_id: second.id,
+    });
+  });
+
+  it("refuses a rollback to the current, an unknown or another creator's version", async () => {
+    const useCases = offersUseCases();
+    const first = await useCases.createPlan(creatorId, {
+      name: 'starter',
+      ...planBody,
+    });
+    const second = await useCases.addPlanVersion(creatorId, 'starter', {
+      price_minor: 900,
+      currency: 'USD',
+      quota: 250,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { call: 3 },
+    });
+
+    await expect(
+      useCases.rollbackPlan(creatorId, 'starter', second.version),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'version is already current',
+    });
+    await expect(
+      useCases.rollbackPlan(creatorId, 'starter', 99),
+    ).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'plan version not found',
+    });
+
+    const other = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    await store.createPlan({
+      creatorId: other.rows[0]!.id,
+      name: 'starter',
+      plan: plan(),
+      now,
+      audit: audit('plan_created', 'plan_version', 'starter'),
+    });
+    const foreignVersion = await store.addPlanVersion({
+      creatorId: other.rows[0]!.id,
+      name: 'starter',
+      plan: { ...plan(), priceMinor: 1500 },
+      now,
+      audit: audit('plan_version_created', 'plan_version', 'starter'),
+    });
+    await store.addPlanVersion({
+      creatorId: other.rows[0]!.id,
+      name: 'starter',
+      plan: { ...plan(), priceMinor: 2000 },
+      now,
+      audit: audit('plan_version_created', 'plan_version', 'starter'),
+    });
+    expect(foreignVersion.version).toBe(2);
+    await expect(
+      useCases.rollbackPlan(creatorId, 'starter', 3),
+    ).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'plan version not found',
+    });
+
+    const pointer = await pool.query<{ plan_version_id: string }>(
+      `SELECT plan_version_id FROM plan_current
+       WHERE creator_id = $1 AND name = 'starter'`,
+      [creatorId],
+    );
+    expect(pointer.rows[0]!.plan_version_id).toBe(second.id);
+    expect(pointer.rows[0]!.plan_version_id).not.toBe(first.id);
+    const audits = await pool.query(
+      `SELECT 1 FROM audit_log
+       WHERE creator_id = $1 AND action = 'plan_rolled_back'`,
+      [creatorId],
+    );
+    expect(audits.rowCount).toBe(0);
   });
 });

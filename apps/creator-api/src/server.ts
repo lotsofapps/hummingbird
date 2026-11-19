@@ -49,6 +49,7 @@ import {
   recoveryHandleRequest,
   recoveryRequest,
   recoveryVerify,
+  rollbackPlanRequest,
   supportHandleRequest,
   updateItemRequest,
   updateNotificationRequest,
@@ -475,6 +476,29 @@ export function createServer({
               parsed.data,
             ),
           );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { name: string } }>(
+    '/v1/plans/:name/rollback',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      const parsed = rollbackPlanRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      if (request.params.name.length > 200) return invalid(reply);
+      try {
+        return await offersUseCases.rollbackPlan(
+          creatorId,
+          request.params.name,
+          parsed.data.version,
+        );
       } catch (error) {
         return sendError(reply, error);
       }
