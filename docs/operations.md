@@ -231,7 +231,7 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stg.sh`,
 | `CREATOR_API_UPSTREAM` | `127.0.0.1:3000` | `creator-api:3000` | The edge proxies to nothing and `/readyz` fails. |
 | `USAGE_API_UPSTREAM` | `127.0.0.1:3001` | `usage-api:3001` | Usage and entitlement routes return 502. |
 | `DASHBOARD_ROOT` | `apps/dashboard/dist` in the checkout | `/srv/dashboard` in the edge image | The edge serves 404s instead of the dashboard. |
-| `FM_ENV_FILE` | `/tmp/fm-tunnel.env` | `/etc/flea-market/prd.env` | `up` reads the wrong source file; while staging runs, the same variable names the derived runtime file in `FM_STG_STATE`. |
+| `FM_ENV_FILE` | `~/.local/state/flea-market/stg.env` | `/etc/flea-market/prd.env` | `up` reads the wrong source file; while staging runs, the same variable names the derived runtime file in `FM_STG_STATE`. |
 | `FM_STG_STATE` | `~/.local/state/flea-market/stg` | not used | `down` cannot find the pids of the previous `up`, and the derived runtime environment file is left behind. |
 | `FM_PADDLE_CONNECTION_ID` | unset, chosen when one Paddle connection exists | not used | The printed callback URL names no connection or the wrong one. |
 | `VITE_CREATOR_API_URL` | unset, same origin | unset, same origin | The dashboard calls the wrong API origin or breaks same-origin routing. |
@@ -556,16 +556,20 @@ check` does the same.
 1. Write the environment file. Keep it outside the repository and set its mode:
 
    ```bash
-   install -m 600 /dev/null /tmp/fm-tunnel.env
+   mkdir -p ~/.local/state/flea-market
+   install -m 600 /dev/null ~/.local/state/flea-market/stg.env
    # then edit it with these keys (values come from Neon, Paddle and your own generators):
    #   DATABASE_URL, PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET,
    #   COMMERCE_ENCRYPTION_KEY, PURCHASE_HANDLE_KEY, PURCHASE_HANDLE_KEY_VERSION,
    #   SESSION_KEY, OPERATOR_TOKEN, CHECKOUT_SUCCESS_URL, CHECKOUT_CANCEL_URL
    ```
 
-   `up` reads `FM_ENV_FILE` (default `/tmp/fm-tunnel.env`). It refuses a file
-   that is readable by group or others, and it names every missing variable.
-   It never prints a value.
+   The default path is not under `/tmp`: the OS empties that directory, and a
+   missing environment file is a stack that cannot start after a reboot.
+
+   `up` reads `FM_ENV_FILE` (default `~/.local/state/flea-market/stg.env`). It
+   refuses a file that is readable by group or others, and it names every
+   missing variable. It never prints a value.
 
 2. Build once, then start the stack. `up` needs `pnpm -r --if-present build`
    to have run, and it refuses to start without it. `up` runs migrations,

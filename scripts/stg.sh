@@ -13,8 +13,9 @@
 #        non-zero on the first failure. The fake creator belongs to the smoke
 #        run and is started there with its fault face enabled; staging never
 #        serves it.
-# up     Read FM_ENV_FILE (default /tmp/fm-tunnel.env, mode 600), start migrate,
-#        open a cloudflared quick tunnel to the edge, wait for its hostname,
+# up     Read FM_ENV_FILE (default ~/.local/state/flea-market/stg.env, mode
+#        600), start migrate, open a cloudflared quick tunnel to the edge, wait
+#        for its hostname,
 #        then write a runtime environment file under FM_STG_STATE with the
 #        checkout URLs rewritten to that host, start both APIs and the edge
 #        from it, and point the Paddle notification destination at the tunnel.
@@ -173,7 +174,8 @@ require_free_ports() {
 # Read KEY=VALUE lines without executing the file. Values are never printed.
 load_env_file() {
   local file=$1 mode line key value lineno=0
-  [[ -f "$file" ]] || die "$file does not exist (set FM_ENV_FILE)"
+  [[ -f "$file" ]] ||
+    die "$file does not exist (set FM_ENV_FILE; the staging default is $HOME/.local/state/flea-market/stg.env)"
   # GNU stat (the devShell's coreutils) first, then BSD stat (macOS). Either
   # way the answer must be an octal mode, or the file is refused.
   mode=$(stat -c '%a' "$file" 2>/dev/null || stat -f '%Lp' "$file" 2>/dev/null || true)
@@ -350,7 +352,7 @@ cmd_up() {
   rm -f "$STATE_DIR/pids"
   : >"$STATE_DIR/pids"
 
-  local source_env=${FM_ENV_FILE:-/tmp/fm-tunnel.env}
+  local source_env=${FM_ENV_FILE:-$HOME/.local/state/flea-market/stg.env}
   load_env_file "$source_env"
 
   local name missing=()
