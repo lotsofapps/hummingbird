@@ -12,3 +12,4 @@ coverage/
 .claude/worktrees/
 .claude/settings.local.json
 test-results/
+var/

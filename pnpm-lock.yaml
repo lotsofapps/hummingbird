@@ -98,6 +98,27 @@ importers:
         specifier: ^1.65.1
         version: 1.65.1
 
+  apps/fake-buyer:
+    devDependencies:
+      '@flea-market/application':
+        specifier: workspace:*
+        version: link:../../packages/application
+      '@flea-market/creator-api':
+        specifier: workspace:*
+        version: link:../creator-api
+      '@flea-market/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@flea-market/fake-creator':
+        specifier: workspace:*
+        version: link:../fake-creator
+      '@flea-market/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
+      '@flea-market/usage-api':
+        specifier: workspace:*
+        version: link:../usage-api
+
   apps/fake-creator: {}
 
   apps/usage-api:

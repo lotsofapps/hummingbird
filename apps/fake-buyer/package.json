@@ -1,0 +1,28 @@
+{
+  "name": "@flea-market/fake-buyer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "test": "vitest run --passWithNoTests",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "devDependencies": {
+    "@flea-market/application": "workspace:*",
+    "@flea-market/creator-api": "workspace:*",
+    "@flea-market/db": "workspace:*",
+    "@flea-market/fake-creator": "workspace:*",
+    "@flea-market/providers": "workspace:*",
+    "@flea-market/usage-api": "workspace:*"
+  }
+}

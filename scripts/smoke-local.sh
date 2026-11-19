@@ -1,14 +1,29 @@
 #!/usr/bin/env bash
 # One-command local smoke check for the buyer path and the usage ledger.
 #
-#   nix develop -c bash scripts/smoke-local.sh
+#   nix develop -c bash scripts/smoke-local.sh          # smoke check
+#   nix develop -c bash scripts/smoke-local.sh demo     # one fake buyer run
 #
 # Creates a temporary PostgreSQL cluster, applies the migrations, builds the
 # workspace, starts the fake creator, the Creator API and the Usage API, runs
 # scripts/buyer-smoke.mjs against them, and tears everything down again. The
 # dashboard is static files and no smoke step reads it, so it is not started.
 # Exits non-zero on the first failure and leaves no process or port behind.
+#
+# `demo` runs apps/fake-buyer once instead: it starts the same stack in
+# development mode, lets the buyer print one line per money-path step, then
+# prints the run journal and the service lines that carry its run id.
+# scripts/demo.sh is the documented entry point for that mode.
 set -euo pipefail
+
+mode=${1:-smoke}
+case "$mode" in
+  smoke | demo) ;;
+  *)
+    echo "usage: smoke-local.sh [smoke|demo]" >&2
+    exit 2
+    ;;
+esac
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
@@ -137,6 +152,40 @@ children+=($!)
 wait_for "http://127.0.0.1:${fake_port}/health" "the fake creator"
 wait_for "http://127.0.0.1:${creator_port}/readyz" "the Creator API"
 wait_for "http://127.0.0.1:${usage_port}/readyz" "the Usage API"
+
+if [[ "$mode" == demo ]]; then
+  mkdir -p "$repo_root/var/runs"
+  touch "$work/run-started"
+  echo "demo: running the fake buyer once"
+  demo_status=0
+  BASE_URL="http://127.0.0.1:${creator_port}" \
+    USAGE_BASE_URL="http://127.0.0.1:${usage_port}" \
+    OPERATOR_TOKEN="$operator_token" \
+    CREATOR_ENDPOINT="http://127.0.0.1:${fake_port}/creator" \
+    CREATOR_BEARER_TOKEN=dev-creator-token \
+    PADDLE_API_KEY=pdl_local_smoke \
+    PADDLE_WEBHOOK_SECRET="$paddle_webhook_secret" \
+    PADDLE_BUSINESS_ID=seller_local_demo \
+    JOURNAL_DIR="$repo_root/var/runs" \
+    node apps/fake-buyer/dist/index.js || demo_status=$?
+
+  # Take the journal this run wrote: the only one newer than the start mark.
+  journal=$(find "$repo_root/var/runs" -name '*.jsonl' -newer "$work/run-started" -print | head -n 1 || true)
+  if [[ -z "$journal" ]]; then
+    echo "demo: the fake buyer wrote no journal under $repo_root/var/runs" >&2
+    exit 1
+  fi
+  run_id=$(basename "$journal" .jsonl)
+  printf '\ndemo: run %s\n' "$run_id"
+  printf 'demo: journal %s\n\n' "$journal"
+  cat "$journal"
+  printf '\ndemo: service lines for run %s\n' "$run_id"
+  for name in fake-creator creator-api usage-api; do
+    printf -- '--- %s ---\n' "$name"
+    grep -F "\"run_id\":\"$run_id\"" "$work/$name.log" || true
+  done
+  exit "$demo_status"
+fi
 
 echo "smoke: running the buyer and metering phases"
 BASE_URL="http://127.0.0.1:${creator_port}" \

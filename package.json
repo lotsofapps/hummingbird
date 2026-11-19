@@ -13,7 +13,7 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,yaml,yml}\"",
     "lint": "eslint .",
     "test": "pnpm -r --if-present test",
-    "test:integration": "pnpm --filter @flea-market/db test:integration && pnpm --filter @flea-market/creator-api test:integration",
+    "test:integration": "pnpm --filter @flea-market/db test:integration && pnpm --filter @flea-market/creator-api test:integration && pnpm --filter @flea-market/fake-buyer test:integration",
     "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {

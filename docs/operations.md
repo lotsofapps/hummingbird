@@ -238,7 +238,8 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stg.sh`,
 | `CREATOR_API_PROXY` | unset, Vite dev server default | unset, not part of a deployment | The dev server proxies to the wrong port. |
 
 Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
-`scripts/stg-fixtures.mjs`, `apps/fake-creator`, `scripts/creator-contract.mjs`):
+`scripts/stg-fixtures.mjs`, `apps/fake-creator`, `apps/fake-buyer`,
+`scripts/creator-contract.mjs`):
 
 | Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
 | --- | --- | --- | --- |
@@ -261,6 +262,7 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `REQUESTS` | Load-check request count, default `200` | not used | The measurement is too small to mean anything. |
 | `CONCURRENCY` | Load-check concurrency, default `50` | not used | The measurement does not reach the intended load. |
 | `PADDLE_BUSINESS_ID` | Real Paddle business id, or unset for `biz_stgplaceholder` | not used | The fixture signs its event with this value; a real Paddle notification for the connection needs the true business id or the verifier refuses it as `account_mismatch`. |
+| `JOURNAL_DIR` | `var/runs` for the demo | not used | The fake buyer writes its journal somewhere the demo does not print. |
 
 <!-- env-matrix:end -->
 
@@ -747,6 +749,36 @@ a fault or read what it saw; `scripts/stg.sh` leaves it unset for that reason,
 and the two smoke scripts set it because they need both routes. The creator
 face, the Paddle face and `GET /health` stay unconditional; readiness probes
 use `/health`, which returns 200 and nothing else.
+
+## Watching one purchase end to end
+
+`scripts/demo.sh` starts the same development stack as the smoke check, runs
+`apps/fake-buyer` once and prints the story of that one run:
+
+```bash
+nix develop -c bash scripts/demo.sh
+```
+
+The fake buyer walks the whole money path against the real Creator API and
+Usage API: it provisions a creator, a Paddle connection, a creator endpoint,
+a plan, a plan version and an item through the operator routes, publishes the
+item, reads it as a buyer, starts checkout, posts a signed Paddle callback
+twice, redeems the claim twice (the second must be refused) and drives usage
+authorize, settle and release. It carries one run id on every request, prints
+one line per step and writes the same lines to `var/runs/<run-id>.jsonl`.
+
+After the run the wrapper prints that journal, then the lines from the fake
+creator, Creator API and Usage API logs whose `run_id` is the same, so one
+filter answers what happened to the purchase. It tears its processes down on
+exit and on failure; the journal stays for inspection. A failing step exits
+non-zero and names the step and its cause; the buyer itself never stops the
+stack, so a hand-run fake buyer leaves the stack up.
+
+The fake buyer reads `BASE_URL`, `USAGE_BASE_URL`, `OPERATOR_TOKEN`,
+`CREATOR_ENDPOINT`, `CREATOR_BEARER_TOKEN`, `PADDLE_API_KEY`,
+`PADDLE_WEBHOOK_SECRET`, optional `PADDLE_BUSINESS_ID` and optional
+`JOURNAL_DIR` (default `var/runs`). It refuses to run with
+`NODE_ENV=production`, and no production entrypoint imports it.
 
 ## Staging money-path fixture
 

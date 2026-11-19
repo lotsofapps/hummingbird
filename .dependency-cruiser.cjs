@@ -39,6 +39,14 @@ module.exports = {
       to: { path: '^apps/fake-creator/' },
     },
     {
+      name: 'fake-buyer-is-not-imported-by-production-code',
+      severity: 'error',
+      from: {
+        path: '^apps/(?:creator-api|usage-api|dashboard)/src/(?!.*\\.test\\.ts$)',
+      },
+      to: { path: '^apps/fake-buyer/' },
+    },
+    {
       name: 'no-circular-dependencies',
       severity: 'error',
       from: {},
