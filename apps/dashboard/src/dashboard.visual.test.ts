@@ -136,7 +136,7 @@ const auditEntry2 = {
 };
 
 const issuedClaim = {
-  id: 'claim_1',
+  id: '9f2c0000-1111-4222-8333-444444444444',
   order_id: order.id,
   slug: item.slug,
   issued_at: fixtureTime,
@@ -148,7 +148,7 @@ const issuedClaim = {
 };
 
 const redeemedClaim = {
-  id: 'claim_2',
+  id: '7710a000-1111-4222-8333-444444444444',
   order_id: order.id,
   slug: item.slug,
   issued_at: fixtureTime,
@@ -160,7 +160,7 @@ const redeemedClaim = {
 };
 
 const expiredClaim = {
-  id: 'claim_3',
+  id: '30d4b000-1111-4222-8333-444444444444',
   order_id: order.id,
   slug: item.slug,
   issued_at: fixtureTime,
@@ -172,7 +172,7 @@ const expiredClaim = {
 };
 
 const voidClaim = {
-  id: 'claim_4',
+  id: '55a1c000-1111-4222-8333-444444444444',
   order_id: order.id,
   slug: item.slug,
   issued_at: fixtureTime,
@@ -2744,9 +2744,18 @@ describe('dashboard visual', () => {
           // list response never carries the code, so the code is absent until
           // Reveal asks for it.
           const firstRow = page.locator('tr.claim-row').first();
-          expect(
-            (await firstRow.locator('td').first().innerText()).trim(),
-          ).toMatch(/^[0-9A-F]{4} ••••$/);
+          const masks = (
+            await page.locator('tr.claim-row td:first-child').allInnerTexts()
+          ).map((mask) => mask.trim());
+          for (const mask of masks) expect(mask).toMatch(/^[0-9A-F]{4} ••••$/);
+          // Four characters of the claim id, so two claims never share a mask.
+          // Derived from the code instead, every row would read the same four
+          // characters and the column would say nothing.
+          expect(new Set(masks).size, 'masks are distinct').toBe(masks.length);
+          expect(masks[0], 'mask is the id prefix').toBe('9F2C ••••');
+          expect(masks[0], 'mask is not the code prefix').not.toContain(
+            code.slice(0, 4),
+          );
           expect(await page.locator('.claim-code').count()).toBe(0);
           const before = await page.locator('.content').innerText();
           expect(before, 'no code before reveal').not.toContain(code);
