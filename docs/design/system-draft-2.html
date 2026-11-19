@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hummingbird — the four remaining screens</title>
+<style>
+  :root{
+    --paper:#F5F3EC; --slip:#FCFAF3; --band:#EFEBDE; --sel:#FBF7E9;
+    --ink:#15130F; --ink2:#5F594C; --ink3:#706A5C;
+    --red:#9E2A14; --blue:#12587F; --green:#16714C;
+    --rule:#D6D0BE; --rule2:#E9E4D4;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#0F1215;color:#E7ECF2;font:400 14px/20px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:26px}
+  h1{font:600 17px/23px inherit;margin:0 0 4px}
+  .lead{color:#8FA0B4;font-size:13px;max-width:96ch;margin:0 0 4px}
+  h2.sec{font:650 11px/16px inherit;letter-spacing:.2em;text-transform:uppercase;color:#7E8B99;
+    margin:30px 0 10px;border-top:1px solid #232A31;padding-top:15px}
+  .cap{font:400 11.5px/17px inherit;color:#8FA0B4;margin-top:7px;max-width:120ch}
+  .cap b{color:#D8E3EF}
+  .frame{width:1280px;max-width:100%}
+
+  /* tokens */
+  .paper{background:var(--paper);color:var(--ink);position:relative;overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .ghost{position:absolute;font-weight:800;letter-spacing:-.05em;text-transform:lowercase;
+    color:rgb(21 19 15 /5.5%);white-space:nowrap;pointer-events:none;user-select:none}
+  .k{font-size:9px;line-height:12px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--ink3)}
+  .h1{font-weight:800;letter-spacing:-.035em;text-transform:lowercase;line-height:.92}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .hair{height:1px;background:var(--rule)}
+  .inkrule{height:1.5px;background:var(--ink)}
+  .cut{border-top:1.5px dashed var(--rule);height:0}
+  .red{color:var(--red)} .blue{color:var(--blue)} .green{color:var(--green)}
+  .anno{font:600 8.5px/11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--blue)}
+  .tick{display:block;width:7px;height:7px;border-top:1px solid var(--blue);border-left:1px solid var(--blue);margin-bottom:6px}
+  .livedot{display:inline-block;width:6px;height:6px;background:var(--green);margin-right:6px;vertical-align:1px}
+  .btn{display:inline-block;border:1.5px solid var(--ink);padding:5px 11px;font-size:11.5px;font-weight:600;
+    background:var(--slip);box-shadow:2px 2px 0 var(--ink3)}
+  .btn.quiet{border:1px solid var(--rule);box-shadow:none;background:transparent;color:var(--ink2);font-weight:400}
+
+  /* shell */
+  .shell{display:grid;grid-template-columns:206px 1fr 188px}
+  .rail{border-right:1px solid var(--rule);padding:20px 0 0 24px}
+  .rail .wm{font:700 11px/14px inherit;letter-spacing:.28em;text-transform:uppercase;margin-bottom:20px}
+  .rail a{display:block;font-size:12px;padding:6px 0;color:var(--ink2);text-decoration:none}
+  .rail a.on{color:var(--ink);font-weight:700;border-left:2px solid var(--red);padding-left:9px;margin-left:-11px}
+  .rail .grp{margin-top:20px}
+  .main{padding:20px 22px;position:relative;overflow:hidden}
+  .main .ghost{font-size:96px;right:-8px;top:-16px}
+  .hd{display:flex;justify-content:space-between;align-items:baseline;position:relative;z-index:2;margin-bottom:8px}
+  .hd h2{margin:0;font-size:30px}
+  .hd .tot{font:400 24px/26px var(--mono)}
+  .hd .tot span{font:600 8.5px/11px var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--ink3)}
+  table{width:100%;border-collapse:collapse;table-layout:fixed;position:relative;z-index:2}
+  th{font:600 8.5px/11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);
+    text-align:left;padding:0 8px 5px;border-bottom:1.5px solid var(--ink)}
+  th.r,td.r{text-align:right}
+  td{font-size:11.5px;padding:6px 8px;border-bottom:1px solid var(--rule2);border-left:1px solid #EDEAE0;vertical-align:middle}
+  td:first-child{border-left:0}
+  td.id,td.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  td.by{color:var(--ink2)}
+  tr.day td{background:var(--band);font:700 8.5px/11px var(--mono);letter-spacing:.18em;text-transform:uppercase;
+    color:var(--ink2);padding:4px 8px;border-left:0;border-bottom:1px solid var(--rule)}
+  tr.sub td{background:#F7F4EA;font-family:var(--mono);font-size:11px;border-bottom:1px solid var(--rule)}
+  tr.sub td:first-child{font:600 8.5px/11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3)}
+  tr.sel td{background:var(--sel)}
+  tr.bad td{color:var(--red)}
+  .st{font:600 9px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+  tr.bad .st{color:var(--red)}
+  .anno-col{border-left:1px solid var(--rule);padding:20px 14px}
+  .anno-col p{font:400 9.5px/14px var(--mono);letter-spacing:.03em;color:var(--blue);margin:0 0 10px}
+  .anno-col .sec2{font:600 8.5px/12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);margin:16px 0 6px}
+
+  /* entitlements: green has area here */
+  .usage{position:relative;height:5px;background:#E3DECE;width:100%}
+  .usage i{position:absolute;left:0;top:0;bottom:0;background:var(--green)}
+  .usage.low i{background:var(--red)}
+  .bar-cell{width:100%}
+  .barnum{font:400 9.5px/12px var(--mono);color:var(--ink3);letter-spacing:.04em}
+
+  /* connections: two panels */
+  .pairs{display:grid;grid-template-columns:1fr 1fr;gap:18px;position:relative;z-index:2}
+  .card{border:1px solid var(--rule);background:var(--slip)}
+  .card .ch{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--rule);background:var(--band)}
+  .card .ch .t{font:700 8.5px/12px var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--ink2)}
+  .card .cb{padding:10px 12px}
+  .kv{display:flex;justify-content:space-between;font-size:11.5px;padding:4px 0;border-bottom:1px solid var(--rule2)}
+  .kv:last-child{border:0}
+  .kv span:first-child{color:var(--ink3);font:600 8.5px/14px var(--mono);letter-spacing:.14em;text-transform:uppercase}
+  .kv span:last-child{font-family:var(--mono)}
+  .note-row{display:flex;gap:10px;align-items:flex-start;border:1px dashed var(--rule);padding:9px 12px;margin-top:12px;
+    font-size:11.5px;color:var(--ink2);position:relative;z-index:2}
+  .note-row b{color:var(--ink)}
+  .pill{display:inline-block;border:1px solid var(--ink);padding:0 6px;font:600 8.5px/15px var(--mono);letter-spacing:.14em;text-transform:uppercase}
+</style></head>
+<body>
+<h1>The four remaining screens — drawn against the ceilings</h1>
+<p class="lead">Items, claims, entitlements and connections. Each one is denser than the ledger, which is exactly what §8 of the design system is for. Every frame below states which ceiling it hit and how it was resolved.</p>
+
+<h2 class="sec">F · Items — the lot book. Where the missing "repoint" action finally lives.</h2>
+<div class="frame paper shell" style="height:404px">
+  <div class="rail">
+    <div class="wm">Hummingbird</div>
+    <a href="#">Orders</a><a class="on" href="#">Items</a><a href="#">Claims</a>
+    <a href="#">Entitlements</a><a href="#">Webhooks</a>
+    <div class="grp"><div class="k" style="margin-bottom:4px">Settings</div>
+      <a href="#">Connections</a><a href="#">Keys</a><a href="#">Sign-in</a></div>
+  </div>
+  <div class="main">
+    <div class="ghost">items</div>
+    <div class="hd"><h2 class="h1">items</h2><div class="tot">4 <span>on sale</span></div></div>
+    <table>
+      <colgroup><col style="width:170px"><col><col style="width:74px"><col style="width:150px"><col style="width:56px"><col style="width:86px"></colgroup>
+      <thead><tr><th>Item</th><th>Plan</th><th class="r">Price</th><th>Endpoint</th><th class="r">Sold</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr class="sel"><td class="id">stg-paid-500</td><td>100 requests · 30 days</td><td class="r num">5.00</td>
+          <td class="mono">815e2193…f86816</td><td class="r num">41</td><td class="st green">on sale</td></tr>
+        <tr><td class="id">stg-starter</td><td>25 requests · 30 days</td><td class="r num">3.00</td>
+          <td class="mono">815e2193…f86816</td><td class="r num">12</td><td class="st">on sale</td></tr>
+        <tr><td class="id">stg-team</td><td>500 requests · 90 days</td><td class="r num">9.00</td>
+          <td class="mono">a4b1c0d2…9e11</td><td class="r num">3</td><td class="st">on sale</td></tr>
+        <tr class="bad"><td class="id">stg-trial</td><td>10 requests · 7 days</td><td class="r num">0.00</td>
+          <td class="mono">— none —</td><td class="r num">0</td><td class="st">no endpoint</td></tr>
+        <tr class="sub"><td>Sold</td><td colspan="3">56 lifetime · 7 today</td><td class="r">56</td><td></td></tr>
+      </tbody>
+    </table>
+    <div class="note-row">
+      <div style="flex:1"><b>Repoint stg-paid-500 at a new connection</b> — the provider connection was replaced, so the item must name the new row. This is the operation that currently needs SQL.</div>
+      <div class="btn">Repoint</div>
+      <div class="btn quiet">Pause</div>
+    </div>
+  </div>
+  <div class="anno-col">
+    <div class="tick"></div>
+    <div class="anno" style="margin-bottom:8px">Sheet 2 of 3 · rev 04</div>
+    <p>Item, plan, price, endpoint, sold, status = 6 columns. Under the ceiling, so buyer stays out and status keeps its word.</p>
+    <div class="sec2">Ceiling met</div>
+    <p>9 columns. Adding "provider" would make 7; adding "last event" would make 8 — both fit, but the row would stop being scannable, so they belong in the item's slip.</p>
+    <div class="sec2">Immutability</div>
+    <p>A connection cannot be edited once written. Repoint is a real action, not a form.</p>
+  </div>
+</div>
+<div class="cap"><b>Ceiling: 9 columns, 6 used.</b> The bottom action row is the one place a "repoint" can live — it is the queue item that was blocked because `provider_connection` is immutable by trigger.</div>
+
+<h2 class="sec">G · Claims — the receipt at maximum density. This is the ceiling test.</h2>
+<div class="frame paper shell" style="height:470px">
+  <div class="rail">
+    <div class="wm">Hummingbird</div>
+    <a href="#">Orders</a><a href="#">Items</a><a class="on" href="#">Claims</a>
+    <a href="#">Entitlements</a><a href="#">Webhooks</a>
+    <div class="grp"><div class="k" style="margin-bottom:4px">Settings</div>
+      <a href="#">Connections</a><a href="#">Keys</a><a href="#">Sign-in</a></div>
+  </div>
+  <div class="main">
+    <div class="ghost">claims</div>
+    <div class="hd"><h2 class="h1">claims</h2><div class="tot">12 <span>issued · 3 unused</span></div></div>
+    <table>
+      <colgroup><col style="width:140px"><col style="width:96px"><col><col style="width:74px"><col style="width:78px"><col style="width:88px"><col style="width:70px"></colgroup>
+      <thead><tr><th>Code</th><th>Order</th><th>Item</th><th>Issued</th><th>Expires</th><th>Budget</th><th>State</th></tr></thead>
+      <tbody>
+        <tr class="sel"><td class="id">HB-9F2C-4471</td><td class="id">7fa2c1</td><td>stg-paid-500</td><td class="num">14:22</td><td class="num">18 sep</td><td class="num">34 / 100</td><td class="st green">redeemed</td></tr>
+        <tr><td class="id">HB-7710-C3A9</td><td class="id">7fa2b0</td><td>stg-paid-500</td><td class="num">14:18</td><td class="num">18 sep</td><td class="num">0 / 100</td><td class="st">issued</td></tr>
+        <tr class="bad"><td class="id">HB-30D4-8E12</td><td class="id">7fa28c</td><td>stg-paid-500</td><td class="num">11:05</td><td class="num">—</td><td class="num">—</td><td class="st">void · order failed</td></tr>
+        <tr><td class="id">HB-55A1-2C08</td><td class="id">7fa2be</td><td>stg-paid-500</td><td class="num">09:12</td><td class="num">18 sep</td><td class="num">12 / 100</td><td class="st green">redeemed</td></tr>
+        <tr><td class="id">HB-6B77-90FE</td><td class="id">7fa291</td><td>stg-starter</td><td class="num">08:44</td><td class="num">18 sep</td><td class="num">25 / 25</td><td class="st">issued</td></tr>
+        <tr><td class="id">HB-0C19-4DA7</td><td class="id">7fa243</td><td>stg-paid-500</td><td class="num">09:55</td><td class="num">17 sep</td><td class="num">98 / 100</td><td class="st">redeemed</td></tr>
+        <tr class="sub"><td>Issued</td><td colspan="4">9 in the last 7 days · 3 never redeemed</td><td class="r">169</td><td></td></tr>
+      </tbody>
+    </table>
+    <div class="note-row">
+      <div style="flex:1"><b>Claim HB-7710-C3A9 unused for 6 days</b> — budget untouched, buyer never redeemed. Revoking returns nothing; it only stops a future redemption.</div>
+      <div class="btn">Revoke</div>
+      <div class="btn quiet">Copy code</div>
+    </div>
+  </div>
+  <div class="anno-col">
+    <div class="tick"></div>
+    <div class="anno" style="margin-bottom:8px">Sheet 3 of 3 · rev 04</div>
+    <p>Seven columns, and this is where the receipt grammar is at its limit: a code, an order, a window and a budget.</p>
+    <div class="sec2">Ceiling met</div>
+    <p>Buyer and connection are <em>not</em> columns. They go into the claim's slip — otherwise eight mono columns of letters make a texture, not a list.</p>
+    <div class="sec2">Never colour-only</div>
+    <p>State is a word. The green word marks redeemed, the red word marks void by a failed order — and no row carries both.</p>
+  </div>
+</div>
+<div class="cap"><b>Ceiling: 9 columns, 7 used.</b> Codes are fixed-width and prefix-identical, which is what makes the first column scannable. Anything longer than <code>HB-XXXX-XXXX</code> belongs in the slip.</div>
+
+<h2 class="sec">H · Entitlements — the one screen where green gets area.</h2>
+<div class="frame paper shell" style="height:428px">
+  <div class="rail">
+    <div class="wm">Hummingbird</div>
+    <a href="#">Orders</a><a href="#">Items</a><a href="#">Claims</a>
+    <a class="on" href="#">Entitlements</a><a href="#">Webhooks</a>
+    <div class="grp"><div class="k" style="margin-bottom:4px">Settings</div>
+      <a href="#">Connections</a><a href="#">Keys</a><a href="#">Sign-in</a></div>
+  </div>
+  <div class="main">
+    <div class="ghost">budget</div>
+    <div class="hd"><h2 class="h1">entitlements</h2><div class="tot">318 <span>requests left</span></div></div>
+    <table>
+      <colgroup><col style="width:200px"><col style="width:150px"><col><col style="width:92px"><col style="width:78px"></colgroup>
+      <thead><tr><th>Buyer</th><th>Item</th><th>Budget used</th><th>Window ends</th><th>State</th></tr></thead>
+      <tbody>
+        <tr class="sel"><td class="by">buyer@example.test</td><td>stg-paid-500</td>
+          <td><div class="bar-cell"><div class="usage"><i style="width:34%"></i></div><div class="barnum">34 / 100 · 66 left</div></div></td>
+          <td class="num">18 sep</td><td class="st green">active</td></tr>
+        <tr><td class="by">m.okafor@example.test</td><td>stg-paid-500</td>
+          <td><div class="bar-cell"><div class="usage"><i style="width:82%"></i></div><div class="barnum">82 / 100 · 18 left</div></div></td>
+          <td class="num">18 sep</td><td class="st green">active</td></tr>
+        <tr><td class="by">j.lin@example.test</td><td>stg-team</td>
+          <td><div class="bar-cell"><div class="usage"><i style="width:96%"></i></div><div class="barnum">480 / 500 · 20 left</div></div></td>
+          <td class="num">14 nov</td><td class="st">nearly spent</td></tr>
+        <tr class="bad"><td class="by">a.reyes@example.test</td><td>stg-starter</td>
+          <td><div class="bar-cell"><div class="usage low"><i style="width:100%"></i></div><div class="barnum">25 / 25 · 0 left</div></div></td>
+          <td class="num">2 sep</td><td class="st">spent</td></tr>
+        <tr><td class="by">t.novak@example.test</td><td>stg-paid-500</td>
+          <td><div class="bar-cell"><div class="usage"><i style="width:0%"></i></div><div class="barnum">0 / 100 · 100 left</div></div></td>
+          <td class="num">18 sep</td><td class="st">issued</td></tr>
+        <tr class="sub"><td colspan="2">Across 5 entitlements</td><td colspan="2">181 / 400 spent</td><td class="r">45%</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="anno-col">
+    <div class="tick"></div>
+    <div class="anno" style="margin-bottom:8px">Figure 3 · budget consumed, 30-day windows</div>
+    <p>This is the only screen where green is allowed area. Everywhere else it is a mark, a stamp or a hairline bar.</p>
+    <div class="sec2">Ceiling met</div>
+    <p>Green: one filled bar per row, and a row is not a screen. Red appears once, on the bar that is exhausted — never beside a green bar in the same row.</p>
+    <div class="sec2">Why a bar</div>
+    <p>A number alone hides "nearly out". The bar is a warning device that reads before the digits do.</p>
+  </div>
+</div>
+<div class="cap"><b>Green with area, used once.</b> An exhausted budget turns the bar red and the state word to <code>spent</code> — the tint repeats the word, it does not replace it.</div>
+
+<h2 class="sec">I · Connections — two kinds, both immutable, explained by the drawing.</h2>
+<div class="frame paper" style="height:546px;padding:22px 30px">
+  <div class="ghost" style="font-size:120px;right:-14px;top:-26px">connections</div>
+  <div class="hd" style="margin-bottom:14px"><h2 class="h1" style="font-size:30px">connections</h2>
+    <div class="k"><span class="livedot"></span>2 providers · 2 endpoints</div></div>
+  <div class="pairs">
+    <div class="card">
+      <div class="ch"><span class="t">Provider · paddle</span><span class="anno">4a285ea8…302ae</span></div>
+      <div class="cb">
+        <div class="kv"><span>Account</span><span>biz_stgplaceholder</span></div>
+        <div class="kv"><span>Webhook secret</span><span>•••• 4f2c</span></div>
+        <div class="kv"><span>Last event</span><span>14:22:07 · 41 ms</span></div>
+        <div class="kv"><span>Items using it</span><span>3</span></div>
+        <div class="kv"><span>State</span><span class="green" style="font-family:inherit;font-weight:600">verified</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="t">Endpoint · creator API</span><span class="anno">815e2193…f86816</span></div>
+      <div class="cb">
+        <div class="kv"><span>Host</span><span>bottom-holder…trycloudflare.com</span></div>
+        <div class="kv"><span>Auth</span><span>bearer ·••••</span></div>
+        <div class="kv"><span>Last call</span><span>200 · 118 ms</span></div>
+        <div class="kv"><span>Items using it</span><span>2</span></div>
+        <div class="kv"><span>State</span><span class="green" style="font-family:inherit;font-weight:600">reachable</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="note-row" style="margin-top:14px">
+    <div style="flex:1"><b>Connections are immutable.</b> A secret cannot be rotated in place — a write to an existing row is refused by the database. To rotate, add a new connection and repoint the items that used the old one.</div>
+    <div class="btn">Add connection</div>
+    <div class="btn quiet">Repoint items</div>
+  </div>
+  <div class="note-row" style="border-style:solid;background:var(--band);margin-top:10px">
+    <div style="flex:1"><b>Two items still point at the old Paddle connection</b> — stg-starter and stg-team. They will stop resolving when it is removed.</div>
+    <div class="btn quiet">Show items</div>
+  </div>
+  <div style="display:flex;gap:26px;margin-top:14px">
+    <div style="flex:1">
+      <div class="anno" style="margin-bottom:4px">Figure 4 · what a rotation actually is</div>
+      <div style="font-size:11.5px;color:var(--ink2);max-width:74ch">A rotation is three rows, not one edit: create the new connection, repoint every item, then retire the old one. The screen has to say so, because a "rotate" button would be a lie the database refuses.</div>
+    </div>
+    <div style="width:250px">
+      <div class="cut" style="margin-bottom:8px"></div>
+      <div class="k" style="margin-bottom:5px">Rotation, in order</div>
+      <div class="mono" style="font-size:10px;line-height:17px;color:var(--ink2)">
+        01 add connection<br>02 repoint items<br>03 verify one event<br>04 retire old row
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>The blueprint earns its place here.</b> The numbered rotation is the one thing a seller cannot infer from a table, and it is exactly the operation the review flagged as missing.</div>
+
+</body></html>
