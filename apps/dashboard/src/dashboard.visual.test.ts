@@ -109,6 +109,12 @@ const entitlement = {
   expires_at: '2026-12-18T08:00:00.000Z',
   revoked_at: null,
   created_at: fixtureTime,
+  slug: item.slug,
+  buyer_ref: 'buyer ••••9f2c1a2b',
+  used: 34,
+  held: 6,
+  remaining: 60,
+  state: 'active',
 };
 
 const auditEntry = {
@@ -445,6 +451,7 @@ async function visible(locator: Locator, label: string): Promise<void> {
 
 const redToken = 'rgb(158, 42, 20)';
 const blueToken = 'rgb(18, 88, 127)';
+const greenToken = 'rgb(22, 113, 76)';
 
 /** Every element whose text paints in a token colour, by class or tag name. */
 async function textIn(page: Page, token: string): Promise<string[]> {
@@ -3117,6 +3124,344 @@ describe('dashboard visual', () => {
         expect(parseFloat(duration)).toBeLessThanOrEqual(0.13);
       } finally {
         await reduced.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'fills every entitlement row from one list read and asks for no balance',
+    { timeout: 240_000 },
+    async () => {
+      const rows = [
+        {
+          ...entitlement,
+          id: 'entitlement_active',
+          buyer_ref: 'buyer ••••9f2c1a2b',
+          slug: 'stg-paid-500',
+          used: 34,
+          held: 6,
+          remaining: 60,
+          state: 'active',
+        },
+        {
+          ...entitlement,
+          id: 'entitlement_nearly',
+          buyer_ref: 'buyer ••••7710a000',
+          slug: 'stg-team',
+          used: 82,
+          held: 0,
+          remaining: 18,
+          state: 'nearly_spent',
+        },
+        {
+          ...entitlement,
+          id: 'entitlement_issued',
+          buyer_ref: 'buyer ••••30d4b000',
+          slug: 'stg-starter',
+          used: 0,
+          held: 0,
+          remaining: 100,
+          state: 'issued',
+        },
+      ];
+
+      for (const width of [1280, 390]) {
+        const requests: string[] = [];
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/',
+          'no-preference',
+          {
+            requests,
+            overrides: { '/v1/entitlements': rows },
+            delayed: { '/v1/entitlements': 400 },
+          },
+        );
+        try {
+          await page.getByRole('button', { name: 'Entitlements' }).click();
+
+          // Loading reads as itself while the one read is in flight.
+          await visible(
+            page.getByText('Reading entitlements…'),
+            `entitlements loading state at ${width}px`,
+          );
+          await visible(
+            page.getByRole('heading', {
+              level: 1,
+              name: 'Entitlements',
+              exact: true,
+            }),
+            `entitlements heading at ${width}px`,
+          );
+          await visible(
+            page.locator('tr.entitlement-row').first(),
+            `entitlement rows at ${width}px`,
+          );
+
+          // The drawn five columns, in order.
+          expect(
+            await page
+              .locator('.entitlements-section thead th')
+              .evaluateAll((headings) =>
+                headings.map((heading) => (heading.textContent ?? '').trim()),
+              ),
+            `column headers at ${width}px`,
+          ).toEqual(['Buyer', 'Item', 'Budget used', 'Window ends', 'State']);
+
+          // Every row is filled from the same list response: masked buyer,
+          // item, used / quota · left, window and one state word.
+          expect(await page.locator('tr.entitlement-row').count()).toBe(3);
+          const first = page.locator('tr.entitlement-row').first();
+          expect((await first.locator('td').nth(0).innerText()).trim()).toBe(
+            'buyer ••••9f2c1a2b',
+          );
+          expect((await first.locator('td').nth(1).innerText()).trim()).toBe(
+            'stg-paid-500',
+          );
+          expect((await first.locator('td').nth(2).innerText()).trim()).toBe(
+            '34 / 100 · 60 left',
+          );
+          expect(
+            (await first.locator('td').nth(3).innerText()).trim(),
+          ).not.toBe('—');
+          expect((await first.locator('td').nth(3).innerText()).trim()).toMatch(
+            /\d/,
+          );
+          const states = (
+            await page.locator('tr.entitlement-row .status').allInnerTexts()
+          ).map((state) => state.trim().toLowerCase());
+          expect(states).toEqual(['active', 'nearly spent', 'issued']);
+
+          // The list answers everything; no row asks for its own balance.
+          // StrictMode mounts the page twice in the test build, so the one
+          // list path may be requested twice; no per-row path may appear.
+          expect(requests, `list read at ${width}px`).toContain(
+            '/v1/entitlements',
+          );
+          expect(
+            requests.filter((path) => path.startsWith('/v1/entitlements/')),
+            `no per-row entitlement request at ${width}px`,
+          ).toEqual([]);
+
+          // The buyer column is a reference, never an address.
+          expect(
+            await page.locator('.entitlements-section').innerText(),
+          ).not.toContain('@');
+
+          if (width === 390) {
+            const wrap = page.locator('.entitlements-section .table-wrap');
+            expect(
+              await wrap.evaluate(
+                (element) => element.scrollWidth - element.clientWidth,
+              ),
+              'the phone table does not scroll sideways',
+            ).toBeLessThanOrEqual(1);
+            // Key and value stack, and the state word stays on the first line.
+            const buyerRow = await first.boundingBox();
+            const stateBox = await first.locator('.status').boundingBox();
+            const viewport = page.viewportSize()!;
+            expect(buyerRow).toBeTruthy();
+            expect(stateBox).toBeTruthy();
+            expect(stateBox!.x + stateBox!.width).toBeLessThanOrEqual(
+              viewport.width,
+            );
+            expect((await first.locator('td').nth(0).innerText()).trim()).toBe(
+              'buyer ••••9f2c1a2b',
+            );
+          }
+
+          expect(failures, `entitlements: no console error or 5xx`).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'keeps spent rows red with the word and sums the footer from the rows',
+    { timeout: 240_000 },
+    async () => {
+      const rows = [
+        {
+          ...entitlement,
+          id: 'entitlement_active',
+          buyer_ref: 'buyer ••••9f2c1a2b',
+          slug: 'stg-paid-500',
+          used: 34,
+          held: 6,
+          remaining: 60,
+          state: 'active',
+        },
+        {
+          ...entitlement,
+          id: 'entitlement_nearly',
+          buyer_ref: 'buyer ••••7710a000',
+          slug: 'stg-team',
+          used: 82,
+          held: 0,
+          remaining: 18,
+          state: 'nearly_spent',
+        },
+        {
+          ...entitlement,
+          id: 'entitlement_spent',
+          buyer_ref: 'buyer ••••55a1c000',
+          slug: 'stg-starter',
+          used: 25,
+          held: 0,
+          remaining: 0,
+          state: 'spent',
+          quota: 25,
+        },
+        {
+          ...entitlement,
+          id: 'entitlement_issued',
+          buyer_ref: 'buyer ••••30d4b000',
+          slug: 'stg-unused',
+          used: 0,
+          held: 0,
+          remaining: 100,
+          state: 'issued',
+        },
+      ];
+
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/',
+          'no-preference',
+          { overrides: { '/v1/entitlements': rows } },
+        );
+        try {
+          await page.getByRole('button', { name: 'Entitlements' }).click();
+          await visible(
+            page.locator('tr.entitlement-row').first(),
+            `entitlement rows at ${width}px`,
+          );
+
+          const spentRow = page.locator(
+            'tr.entitlement-row[data-state="spent"]',
+          );
+          await visible(spentRow, `spent row at ${width}px`);
+
+          // The exhausted row is red exactly once as text — the state word —
+          // and its bar is red. The tint repeats the word, it does not
+          // replace it, and no green area shares the row.
+          expect(
+            (await spentRow.locator('.status').innerText())
+              .trim()
+              .toLowerCase(),
+            `spent word at ${width}px`,
+          ).toBe('spent');
+          const redTexts = await spentRow.evaluate((row, colour) => {
+            return Array.from(row.querySelectorAll<HTMLElement>('*'))
+              .filter((element) => getComputedStyle(element).color === colour)
+              .map((element) => (element.textContent ?? '').trim());
+          }, redToken);
+          expect(redTexts, `red marks in the spent row at ${width}px`).toEqual([
+            'spent',
+          ]);
+          const barColour = await spentRow
+            .locator('.meter > i')
+            .evaluate((element) => getComputedStyle(element).backgroundColor);
+          expect(barColour, `spent bar at ${width}px`).toBe(redToken);
+          const greenInSpent = await spentRow.evaluate((row, colour) => {
+            return Array.from(row.querySelectorAll<HTMLElement>('*')).filter(
+              (element) => getComputedStyle(element).backgroundColor === colour,
+            ).length;
+          }, greenToken);
+          expect(greenInSpent, `no green in the spent row at ${width}px`).toBe(
+            0,
+          );
+
+          // Every other row keeps a green bar and no red mark.
+          for (const state of ['active', 'nearly_spent', 'issued']) {
+            const row = page.locator(
+              `tr.entitlement-row[data-state="${state}"]`,
+            );
+            const colour = await row
+              .locator('.meter > i')
+              .evaluate((element) => getComputedStyle(element).backgroundColor);
+            expect(colour, `${state} bar at ${width}px`).toBe(greenToken);
+            const redInRow = await row.evaluate((element, token) => {
+              return Array.from(
+                element.querySelectorAll<HTMLElement>('*'),
+              ).filter((child) => getComputedStyle(child).color === token)
+                .length;
+            }, redToken);
+            expect(redInRow, `no red in the ${state} row at ${width}px`).toBe(
+              0,
+            );
+          }
+
+          // The footer equals the sum of the rows: 34 + 82 + 25 + 0 = 141 of
+          // 100 + 100 + 25 + 100 = 325, rounded to 43%.
+          const footer = page.locator('.entitlements-section tr.sub');
+          await visible(footer, `footer band at ${width}px`);
+          const footerText = (await footer.innerText()).replace(/\s+/g, ' ');
+          expect(footerText.toLowerCase(), `footer at ${width}px`).toContain(
+            'across 4 entitlements',
+          );
+          expect(footerText, `footer at ${width}px`).toContain(
+            '141 / 325 spent',
+          );
+          expect(footerText, `footer at ${width}px`).toContain('43%');
+
+          expect(failures, `entitlements: no console error or 5xx`).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+
+      // An empty read keeps the footer absent and says so in words.
+      const empty = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: { '/v1/entitlements': [] },
+        },
+      );
+      try {
+        await empty.page.getByRole('button', { name: 'Entitlements' }).click();
+        await visible(
+          empty.page.getByText('No entitlements yet.'),
+          'entitlements empty state',
+        );
+        expect(await empty.page.locator('tr.sub').count()).toBe(0);
+        expect(await empty.page.locator('tr.entitlement-row').count()).toBe(0);
+      } finally {
+        await empty.page.context().close();
+      }
+
+      // A failed read reads as itself: one error banner, no rows, no footer.
+      const failed = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          notFound: ['/v1/entitlements'],
+        },
+      );
+      try {
+        await failed.page.getByRole('button', { name: 'Entitlements' }).click();
+        await visible(
+          failed.page.locator('.content .error'),
+          'entitlements error state',
+        );
+        expect(await failed.page.locator('tr.entitlement-row').count()).toBe(0);
+        expect(await failed.page.locator('tr.sub').count()).toBe(0);
+      } finally {
+        await failed.page.context().close();
       }
     },
   );

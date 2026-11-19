@@ -156,6 +156,20 @@ export type BalanceView = {
   state: 'active' | 'exhausted' | 'expired' | 'revoked';
 };
 
+/**
+ * The six words the entitlements screen prints. `issued` means the buyer
+ * redeemed nothing and no hold is open; `nearly spent` means at most 20
+ * percent remains; `spent` means none remains. `revoked` wins over expiry.
+ */
+export type EntitlementState =
+  'active' | 'nearly_spent' | 'spent' | 'issued' | 'expired' | 'revoked';
+
+/**
+ * A masked buyer reference, not an email. The platform never keeps a buyer
+ * email in the clear, so the reference comes from the purchase-handle hash
+ * (`buyer ••••` plus eight characters). It is null when the order has no
+ * checkout session.
+ */
 export type EntitlementView = {
   id: string;
   order_id: string | null;
@@ -164,4 +178,10 @@ export type EntitlementView = {
   expires_at: string;
   revoked_at: string | null;
   created_at: string | null;
+  slug: string | null;
+  buyer_ref: string | null;
+  used: number;
+  held: number;
+  remaining: number;
+  state: EntitlementState;
 };

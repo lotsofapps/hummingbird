@@ -1094,7 +1094,8 @@ button.first-run-link:active:not(:disabled) {
 }
 
 .status-failed,
-.status-resolution-required {
+.status-resolution-required,
+.status-spent {
   color: var(--red);
 }
 
@@ -1524,6 +1525,30 @@ tr.row-detail td {
   position: absolute;
   inset: 0 auto 0 0;
   background: var(--green);
+}
+
+/* An exhausted budget turns the bar red. It never shares a row with green. */
+.meter.is-spent > i {
+  background: var(--red);
+}
+
+.entitlement-budget {
+  min-width: 170px;
+}
+
+.entitlement-budget .meter {
+  margin: 2px 0 5px;
+}
+
+/* The digits always sit beside the bar, so the bar can never speak alone. */
+.barnum {
+  color: var(--ink3);
+  font: 400 9.5px/12px var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.entitlement-buyer {
+  color: var(--ink2);
 }
 
 .meter-row {
@@ -2351,5 +2376,94 @@ tbody tr.ledger-row {
 
   .claims-section tbody tr.row-detail td {
     display: block;
+  }
+
+  /* Entitlements at phone width: the same one-column-of-truth rule. The five
+     columns become key/value rows with no sideways scroll, and the state word
+     stays on the first line beside the buyer (§7). */
+  .entitlements-section .table-wrap {
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .entitlements-section table {
+    display: block;
+    min-width: 0;
+  }
+
+  .entitlements-section thead {
+    display: none;
+  }
+
+  .entitlements-section tbody {
+    display: block;
+  }
+
+  .entitlements-section tbody tr.entitlement-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--rule2);
+  }
+
+  .entitlements-section tbody tr.entitlement-row td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .entitlements-section tbody tr.entitlement-row td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .entitlements-section tbody tr.entitlement-row td:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: baseline;
+  }
+
+  .entitlements-section
+    tbody
+    tr.entitlement-row
+    td:not(:first-child):not(:last-child) {
+    grid-column: 1 / -1;
+  }
+
+  .entitlements-section tbody tr.entitlement-row td[data-label]::before {
+    content: attr(data-label);
+    display: inline-block;
+    min-width: 66px;
+    margin-right: 8px;
+    color: var(--ink3);
+    font: 600 8.5px/12px var(--mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  .entitlements-section tbody tr.entitlement-row td:first-child::before,
+  .entitlements-section tbody tr.entitlement-row td:last-child::before {
+    min-width: 0;
+  }
+
+  .entitlements-section tbody tr.entitlement-row .entitlement-budget {
+    min-width: 0;
+  }
+
+  /* The footer band wraps rather than scrolls, and it is absent when empty. */
+  .entitlements-section tbody tr.sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    padding: 6px 0;
+  }
+
+  .entitlements-section tbody tr.sub td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
   }
 }

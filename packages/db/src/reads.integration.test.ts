@@ -174,12 +174,68 @@ suite('Postgres creator read store', () => {
         expiresAt: new Date('2026-04-01T00:00:00Z'),
         revokedAt: null,
         createdAt: new Date('2026-03-01T00:00:00Z'),
+        slug: 'item-one',
+        buyerHandleHash: null,
+        used: 0,
+        held: 0,
       },
     ]);
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     expect(await store.listEntitlements(other.rows[0]!.id, 50)).toEqual([]);
+  });
+
+  it('lists entitlement budget, item and buyer reference in one read', async () => {
+    const checkout = await pool.query(
+      `INSERT INTO checkout_session
+        (creator_id, sellable_item_id, order_id, idempotency_key_hash,
+         payload_hash, purchase_handle_hash,
+         purchase_handle_nonce_ciphertext, purchase_handle_key_version,
+         provider_idempotency_key, reservation_attempt_key, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'cipher', 'v1', 'provider-key',
+         'attempt-key', '2026-03-02T00:00:00Z')`,
+      [
+        creatorId,
+        itemId,
+        orderId,
+        createHash('sha256').update('checkout-key').digest('hex'),
+        createHash('sha256').update('payload').digest('hex'),
+        createHash('sha256').update('handle').digest('hex'),
+      ],
+    );
+    expect(checkout.rowCount).toBe(1);
+
+    const settledHold = await pool.query<{ id: string }>(
+      `INSERT INTO budget_hold
+        (creator_id, entitlement_id, units, expires_at, state)
+       VALUES ($1, $2, 40, '2026-03-01T00:01:00Z', 'settled') RETURNING id`,
+      [creatorId, entitlementId],
+    );
+    await pool.query(
+      `INSERT INTO ledger_entry
+        (creator_id, entitlement_id, hold_id, kind, units)
+       VALUES ($1, $2, $3, 'settle', 40)`,
+      [creatorId, entitlementId, settledHold.rows[0]!.id],
+    );
+    await pool.query(
+      `INSERT INTO budget_hold
+        (creator_id, entitlement_id, units, expires_at, state)
+       VALUES ($1, $2, 26, '2030-01-01T00:00:00Z', 'open'),
+              ($1, $2, 9, '2021-01-01T00:00:00Z', 'released')`,
+      [creatorId, entitlementId],
+    );
+
+    const [row] = await store.listEntitlements(creatorId, 50);
+    expect(row).toMatchObject({
+      id: entitlementId,
+      slug: 'item-one',
+      buyerHandleHash: createHash('sha256').update('handle').digest('hex'),
+      quota: 100,
+      used: 40,
+      held: 26,
+    });
+    expect(JSON.stringify(row)).not.toContain('cipher');
   });
 
   it('lists tenant connections without stored credentials', async () => {

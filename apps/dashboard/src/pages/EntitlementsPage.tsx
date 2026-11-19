@@ -1,144 +1,130 @@
-import { useCallback, useState } from 'react';
-import type { BalanceView } from '@flea-market/contracts';
-import { api, errorMessage } from '../api';
+import { useCallback } from 'react';
+import type { EntitlementView } from '@flea-market/contracts';
+import { api } from '../api';
 import { Empty, ErrorBanner, Loading, Status, TableWrap } from '../components';
-import { formatDate, shortId } from '../format';
+import { formatDate } from '../format';
 import { useRemote } from '../useRemote';
 
-type BalanceState =
-  | { kind: 'loading' }
-  | { kind: 'ready'; balance: BalanceView }
-  | { kind: 'error'; message: string };
+function budget(entitlement: EntitlementView): string {
+  return `${entitlement.used} / ${entitlement.quota} · ${entitlement.remaining} left`;
+}
+
+function barWidth(entitlement: EntitlementView): number {
+  if (entitlement.quota <= 0) return 0;
+  return Math.min(
+    100,
+    Math.max(0, (entitlement.used / entitlement.quota) * 100),
+  );
+}
+
+/** One verifiable sum per band keeps a long receipt honest (§8). */
+function footer(rows: readonly EntitlementView[]): {
+  used: number;
+  quota: number;
+  percent: number;
+} {
+  const used = rows.reduce((sum, row) => sum + row.used, 0);
+  const quota = rows.reduce((sum, row) => sum + row.quota, 0);
+  return {
+    used,
+    quota,
+    percent: quota > 0 ? Math.round((used / quota) * 100) : 0,
+  };
+}
 
 export function EntitlementsPage() {
   const load = useCallback(() => api.listEntitlements(100), []);
   const entitlements = useRemote(load);
-  const [balances, setBalances] = useState<Record<string, BalanceState>>({});
-
-  async function checkBalance(id: string) {
-    setBalances((current) => ({ ...current, [id]: { kind: 'loading' } }));
-    try {
-      const balance = await api.balance(id);
-      setBalances((current) => ({
-        ...current,
-        [id]: { kind: 'ready', balance },
-      }));
-    } catch (failure) {
-      setBalances((current) => ({
-        ...current,
-        [id]: { kind: 'error', message: errorMessage(failure) },
-      }));
-    }
-  }
+  const rows = entitlements.data ?? [];
+  const totals = footer(rows);
 
   return (
-    <section>
+    <section className="entitlements-section" data-entitlements="list">
       <div className="section-head">
         <h1>Entitlements</h1>
-        <button className="secondary" onClick={entitlements.reload}>
-          Refresh
+        <button
+          className="secondary"
+          onClick={entitlements.reload}
+          disabled={entitlements.loading}
+          aria-busy={entitlements.loading}
+        >
+          {entitlements.loading ? 'Reading…' : 'Refresh'}
         </button>
       </div>
-      <p className="muted">
-        Balance is read from the budget ledger. Held units are open
-        authorizations that are not settled yet.
+      <p className="lede">
+        One request fills every row: budget used, what is left, and one state
+        word. Green has area on this screen only. The buyer column is a masked
+        reference, never an email.
       </p>
 
       {entitlements.error ? <ErrorBanner message={entitlements.error} /> : null}
       {entitlements.loading ? (
-        <Loading />
-      ) : entitlements.data === null ? null : entitlements.data.length === 0 ? (
+        <Loading label="Reading entitlements…" />
+      ) : entitlements.data === null ? null : rows.length === 0 ? (
         <Empty>No entitlements yet.</Empty>
       ) : (
         <TableWrap>
           <table>
             <thead>
               <tr>
-                <th>Entitlement</th>
-                <th>Order</th>
-                <th>Quota</th>
-                <th>Expires</th>
-                <th>Revoked</th>
-                <th>Balance</th>
-                <th />
+                <th>Buyer</th>
+                <th>Item</th>
+                <th>Budget used</th>
+                <th>Window ends</th>
+                <th>State</th>
               </tr>
             </thead>
             <tbody>
-              {entitlements.data.map((entitlement) => {
-                const state = balances[entitlement.id];
-                return (
-                  <tr key={entitlement.id}>
-                    <td className="mono">{shortId(entitlement.id)}</td>
-                    <td className="mono">
-                      {entitlement.order_id
-                        ? shortId(entitlement.order_id)
-                        : '—'}
-                    </td>
-                    <td className="num">{entitlement.quota}</td>
-                    <td className="num">
-                      {formatDate(entitlement.expires_at)}
-                    </td>
-                    <td className="num">
-                      {formatDate(entitlement.revoked_at)}
-                    </td>
-                    <td>
-                      {!state ? (
-                        '—'
-                      ) : state.kind === 'loading' ? (
-                        'Loading…'
-                      ) : state.kind === 'error' ? (
-                        <span className="negative">{state.message}</span>
-                      ) : (
-                        <div className="balance">
-                          <div className="meter-row">
-                            <span className="mono">
-                              {state.balance.remaining} / {entitlement.quota}
-                            </span>
-                            <span>
-                              {state.balance.held} held ·{' '}
-                              <Status value={state.balance.state} />
-                            </span>
-                          </div>
-                          <div
-                            className="meter"
-                            role="progressbar"
-                            aria-label="Entitlement balance"
-                            aria-valuemin={0}
-                            aria-valuemax={entitlement.quota}
-                            aria-valuenow={state.balance.remaining}
-                          >
-                            <i
-                              style={{
-                                width: `${
-                                  entitlement.quota > 0
-                                    ? Math.min(
-                                        100,
-                                        Math.max(
-                                          0,
-                                          (state.balance.remaining /
-                                            entitlement.quota) *
-                                            100,
-                                        ),
-                                      )
-                                    : 0
-                                }%`,
-                              }}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </td>
-                    <td className="numeric">
-                      <button
-                        className="secondary"
-                        onClick={() => void checkBalance(entitlement.id)}
+              {rows.map((entitlement) => (
+                <tr
+                  key={entitlement.id}
+                  className="entitlement-row"
+                  data-entitlement-id={entitlement.id}
+                  data-state={entitlement.state}
+                >
+                  <td className="entitlement-buyer" data-label="buyer">
+                    {entitlement.buyer_ref ?? '—'}
+                  </td>
+                  <td className="entitlement-item" data-label="item">
+                    {entitlement.slug ?? '—'}
+                  </td>
+                  <td data-label="budget used">
+                    <div className="entitlement-budget">
+                      <div
+                        className={
+                          entitlement.state === 'spent'
+                            ? 'meter is-spent'
+                            : 'meter'
+                        }
+                        role="progressbar"
+                        aria-label="Budget used"
+                        aria-valuemin={0}
+                        aria-valuemax={entitlement.quota}
+                        aria-valuenow={entitlement.used}
                       >
-                        Check balance
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+                        <i style={{ width: `${barWidth(entitlement)}%` }} />
+                      </div>
+                      <div className="barnum">{budget(entitlement)}</div>
+                    </div>
+                  </td>
+                  <td className="num" data-label="window ends">
+                    {formatDate(entitlement.expires_at)}
+                  </td>
+                  <td data-label="state">
+                    <Status value={entitlement.state} />
+                  </td>
+                </tr>
+              ))}
+              <tr className="sub">
+                <td colSpan={2}>
+                  Across {rows.length}{' '}
+                  {rows.length === 1 ? 'entitlement' : 'entitlements'}
+                </td>
+                <td colSpan={2}>
+                  {totals.used} / {totals.quota} spent
+                </td>
+                <td className="r num">{totals.percent}%</td>
+              </tr>
             </tbody>
           </table>
         </TableWrap>

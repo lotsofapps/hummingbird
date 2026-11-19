@@ -4,6 +4,7 @@ import type {
   ClaimState,
   ClaimView,
   ConnectionsView,
+  EntitlementState,
   EntitlementView,
   OrderView,
   ProviderConnectionView,
@@ -36,6 +37,10 @@ export type EntitlementRecord = {
   expiresAt: Date;
   revokedAt: Date | null;
   createdAt: Date | null;
+  slug: string | null;
+  buyerHandleHash: string | null;
+  used: number;
+  held: number;
 };
 
 export type CreatorConnectionRecord = {
@@ -144,7 +149,36 @@ function orderView(order: OrderRecord): OrderView {
   };
 }
 
-function entitlementView(entitlement: EntitlementRecord): EntitlementView {
+/**
+ * The list never carries a buyer email. It prints a stable pseudonym derived
+ * from the purchase-handle hash instead, masked to read as a reference and
+ * never as an address. A handle hash is the only buyer identifier the order
+ * keeps; the optional recovery email is encrypted and deleted within 30 days.
+ */
+function buyerReference(handleHash: string | null): string | null {
+  return handleHash === null ? null : `buyer ••••${handleHash.slice(0, 8)}`;
+}
+
+function entitlementState(
+  entitlement: EntitlementRecord,
+  now: Date,
+): EntitlementState {
+  if (entitlement.revokedAt !== null) return 'revoked';
+  if (entitlement.expiresAt.getTime() <= now.getTime()) return 'expired';
+  if (entitlement.used === 0 && entitlement.held === 0) return 'issued';
+  const remaining = Math.max(
+    entitlement.quota - entitlement.used - entitlement.held,
+    0,
+  );
+  if (remaining === 0) return 'spent';
+  if (remaining <= entitlement.quota * 0.2) return 'nearly_spent';
+  return 'active';
+}
+
+function entitlementView(
+  entitlement: EntitlementRecord,
+  now: Date,
+): EntitlementView {
   return {
     id: entitlement.id,
     order_id: entitlement.orderId,
@@ -153,6 +187,15 @@ function entitlementView(entitlement: EntitlementRecord): EntitlementView {
     expires_at: entitlement.expiresAt.toISOString(),
     revoked_at: entitlement.revokedAt?.toISOString() ?? null,
     created_at: entitlement.createdAt?.toISOString() ?? null,
+    slug: entitlement.slug,
+    buyer_ref: buyerReference(entitlement.buyerHandleHash),
+    used: entitlement.used,
+    held: entitlement.held,
+    remaining: Math.max(
+      entitlement.quota - entitlement.used - entitlement.held,
+      0,
+    ),
+    state: entitlementState(entitlement, now),
   };
 }
 
@@ -259,8 +302,9 @@ export function createReadUseCases(
       creatorId: string,
       limit: number,
     ): Promise<EntitlementView[]> {
+      const now = new Date();
       return (await store.listEntitlements(creatorId, limit)).map(
-        entitlementView,
+        (entitlement) => entitlementView(entitlement, now),
       );
     },
 

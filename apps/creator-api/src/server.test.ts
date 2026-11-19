@@ -473,9 +473,13 @@ describe('creator read routes', () => {
     orderId: order.id,
     planVersionId: 'plan-1',
     quota: 100,
-    expiresAt: new Date('2026-04-01T00:00:00Z'),
+    expiresAt: new Date('2030-04-01T00:00:00Z'),
     revokedAt: null,
     createdAt: new Date('2026-03-01T00:00:00Z'),
+    slug: 'item-one',
+    buyerHandleHash: '9f2c1a2b3c4d5e6f'.padEnd(64, '0'),
+    used: 34,
+    held: 6,
   };
   const claim: ClaimRecord = {
     id: '66666666-6666-4666-8666-666666666666',
@@ -733,9 +737,15 @@ describe('creator read routes', () => {
         order_id: order.id,
         plan_version_id: 'plan-1',
         quota: 100,
-        expires_at: '2026-04-01T00:00:00.000Z',
+        expires_at: '2030-04-01T00:00:00.000Z',
         revoked_at: null,
         created_at: '2026-03-01T00:00:00.000Z',
+        slug: 'item-one',
+        buyer_ref: 'buyer ••••9f2c1a2b',
+        used: 34,
+        held: 6,
+        remaining: 60,
+        state: 'active',
       },
     ]);
     expect(store.listEntitlements).toHaveBeenCalledWith('creator-1', 50);

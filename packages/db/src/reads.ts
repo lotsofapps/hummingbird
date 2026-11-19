@@ -100,6 +100,13 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
     return row ? orderRecord(row) : null;
   }
 
+  /**
+   * One row per entitlement with the facts the entitlements screen prints.
+   * The budget is two aggregates in this one statement — settled units from
+   * the ledger and open holds — so no row asks a second question. The buyer
+   * reference is the checkout's handle hash; the raw handle and any email are
+   * never selected.
+   */
   async listEntitlements(
     creatorId: string,
     limit: number,
@@ -112,12 +119,43 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       expires_at: Date;
       revoked_at: Date | null;
       created_at: Date | null;
+      slug: string | null;
+      buyer_handle_hash: string | null;
+      used: string;
+      held: string;
     }>(
-      `SELECT id, order_id, plan_version_id, quota, expires_at,
-              revoked_at, created_at
+      `SELECT entitlement.id, entitlement.order_id,
+              entitlement.plan_version_id, entitlement.quota,
+              entitlement.expires_at, entitlement.revoked_at,
+              entitlement.created_at, item.slug,
+              session.purchase_handle_hash AS buyer_handle_hash,
+              COALESCE(settled.units, 0)::bigint AS used,
+              COALESCE(held.units, 0)::bigint AS held
        FROM entitlement
-       WHERE creator_id = $1
-       ORDER BY created_at DESC NULLS LAST, id DESC LIMIT $2`,
+       LEFT JOIN commerce_order AS order_row
+         ON order_row.creator_id = entitlement.creator_id
+        AND order_row.id = entitlement.order_id
+       LEFT JOIN sellable_item AS item
+         ON item.creator_id = order_row.creator_id
+        AND item.id = order_row.sellable_item_id
+       LEFT JOIN checkout_session AS session
+         ON session.creator_id = entitlement.creator_id
+        AND session.order_id = entitlement.order_id
+       LEFT JOIN LATERAL (
+         SELECT SUM(units) AS units FROM ledger_entry
+         WHERE creator_id = entitlement.creator_id
+           AND entitlement_id = entitlement.id
+           AND kind = 'settle'
+       ) AS settled ON true
+       LEFT JOIN LATERAL (
+         SELECT SUM(units) AS units FROM budget_hold
+         WHERE creator_id = entitlement.creator_id
+           AND entitlement_id = entitlement.id
+           AND state = 'open'
+       ) AS held ON true
+       WHERE entitlement.creator_id = $1
+       ORDER BY entitlement.created_at DESC NULLS LAST, entitlement.id DESC
+       LIMIT $2`,
       [creatorId, limit],
     );
     return result.rows.map((row) => ({
@@ -128,6 +166,10 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       expiresAt: row.expires_at,
       revokedAt: row.revoked_at,
       createdAt: row.created_at,
+      slug: row.slug,
+      buyerHandleHash: row.buyer_handle_hash,
+      used: Number(row.used),
+      held: Number(row.held),
     }));
   }
 

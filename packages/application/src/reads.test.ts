@@ -36,9 +36,13 @@ const entitlement: EntitlementRecord = {
   orderId: 'order-1',
   planVersionId: 'plan-1',
   quota: 100,
-  expiresAt: new Date('2026-04-01T00:00:00Z'),
+  expiresAt: new Date('2030-04-01T00:00:00Z'),
   revokedAt: null,
   createdAt: new Date('2026-03-01T00:00:00Z'),
+  slug: 'item-one',
+  buyerHandleHash: '9f2c1a2b3c4d5e6f'.padEnd(64, '0'),
+  used: 34,
+  held: 6,
 };
 
 function fixture() {
@@ -155,7 +159,7 @@ describe('creator read use cases', () => {
     expect(await useCases.getOrder('creator-1', 'other-order')).toBeNull();
   });
 
-  it('maps entitlement timestamps and nullable links', async () => {
+  it('maps entitlement timestamps, budget and the masked buyer reference', async () => {
     const { useCases, store } = fixture();
     vi.mocked(store.listEntitlements).mockResolvedValueOnce([
       { ...entitlement, revokedAt: new Date('2026-03-02T00:00:00Z') },
@@ -165,6 +169,10 @@ describe('creator read use cases', () => {
         orderId: null,
         planVersionId: null,
         createdAt: null,
+        slug: null,
+        buyerHandleHash: null,
+        used: 0,
+        held: 0,
       },
     ]);
     expect(await useCases.listEntitlements('creator-1', 10)).toEqual([
@@ -173,19 +181,77 @@ describe('creator read use cases', () => {
         order_id: 'order-1',
         plan_version_id: 'plan-1',
         quota: 100,
-        expires_at: '2026-04-01T00:00:00.000Z',
+        expires_at: '2030-04-01T00:00:00.000Z',
         revoked_at: '2026-03-02T00:00:00.000Z',
         created_at: '2026-03-01T00:00:00.000Z',
+        slug: 'item-one',
+        buyer_ref: 'buyer ••••9f2c1a2b',
+        used: 34,
+        held: 6,
+        remaining: 60,
+        state: 'revoked',
       },
       {
         id: 'entitlement-2',
         order_id: null,
         plan_version_id: null,
         quota: 100,
-        expires_at: '2026-04-01T00:00:00.000Z',
+        expires_at: '2030-04-01T00:00:00.000Z',
         revoked_at: null,
         created_at: null,
+        slug: null,
+        buyer_ref: null,
+        used: 0,
+        held: 0,
+        remaining: 100,
+        state: 'issued',
       },
+    ]);
+  });
+
+  it('reads one state word from the ledger, with revoked over expiry', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.listEntitlements).mockResolvedValueOnce([
+      entitlement,
+      { ...entitlement, id: 'nearly', used: 82, held: 0 },
+      { ...entitlement, id: 'exactly-nearly', used: 80, held: 0 },
+      { ...entitlement, id: 'spent', used: 100 },
+      { ...entitlement, id: 'held-spent', used: 90, held: 10 },
+      {
+        ...entitlement,
+        id: 'issued',
+        used: 0,
+        held: 0,
+        expiresAt: new Date('2030-04-01T00:00:00Z'),
+      },
+      {
+        ...entitlement,
+        id: 'expired',
+        used: 0,
+        held: 0,
+        expiresAt: new Date('2020-04-01T00:00:00Z'),
+      },
+      {
+        ...entitlement,
+        id: 'revoked-expired',
+        expiresAt: new Date('2020-04-01T00:00:00Z'),
+        revokedAt: new Date('2026-03-02T00:00:00Z'),
+      },
+    ]);
+
+    const views = await useCases.listEntitlements('creator-1', 10);
+    expect(views.map((view) => view.state)).toEqual([
+      'active',
+      'nearly_spent',
+      'nearly_spent',
+      'spent',
+      'spent',
+      'issued',
+      'expired',
+      'revoked',
+    ]);
+    expect(views.map((view) => view.remaining)).toEqual([
+      60, 18, 20, 0, 0, 100, 100, 60,
     ]);
   });
 

@@ -95,6 +95,7 @@ export type {
   ConnectionsView,
   CreatorAlertType,
   CreatorConnectionView,
+  EntitlementState,
   EntitlementView,
   NotificationView,
   OrderView,
