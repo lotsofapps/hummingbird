@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Buyer and metering smoke check against a live Creator API, a live Usage API
-// and the local stub.
+// and the fake creator.
 //
 //   OPERATOR_TOKEN=<token> DATABASE_URL=<url> COMMERCE_ENCRYPTION_KEY=<hex> \
 //   node scripts/buyer-smoke.mjs
@@ -11,13 +11,13 @@
 // transaction.completed callback and repeats it. It redeems the claim code for
 // an entitlement, repeats the redemption to prove the refusal, and drives the
 // Usage API through authorize, settle and release. The Creator API must run
-// with CREATOR_ENDPOINT_ALLOWLIST naming the stub origin and PADDLE_API_BASE
-// pointing at the stub; the Usage API must run against the same database. See
+// with CREATOR_ENDPOINT_ALLOWLIST naming the fake origin and PADDLE_API_BASE
+// pointing at the fake; the Usage API must run against the same database. See
 // docs/operations.md. scripts/smoke-local.sh brings both up in one command.
 // Exits non-zero on any failure.
 //
 // Environment: BASE_URL (http://127.0.0.1:3000), USAGE_BASE_URL
-// (http://127.0.0.1:3001), OPERATOR_TOKEN (required), STUB_PORT (4100),
+// (http://127.0.0.1:3001), OPERATOR_TOKEN (required), FAKE_PORT (4100),
 // PADDLE_WEBHOOK_SECRET (pdl_ntfset_local_smoke), DATABASE_URL and
 // COMMERCE_ENCRYPTION_KEY (required by the provisioning CLI).
 
@@ -33,8 +33,8 @@ const usageBaseUrl = (
   process.env.USAGE_BASE_URL ?? 'http://127.0.0.1:3001'
 ).replace(/\/$/, '');
 const operatorToken = process.env.OPERATOR_TOKEN;
-const stubPort = Number(process.env.STUB_PORT ?? 4100);
-const stubToken = 'dev-creator-token';
+const fakePort = Number(process.env.FAKE_PORT ?? 4100);
+const fakeToken = 'dev-creator-token';
 const paddleAccountId = 'seller_local_smoke';
 const paddleApiKey = 'pdl_local_smoke';
 const paddleWebhookSecret =
@@ -49,11 +49,11 @@ if (!process.env.COMMERCE_ENCRYPTION_KEY)
   throw new Error(
     'COMMERCE_ENCRYPTION_KEY is required by the provisioning CLI',
   );
-if (!Number.isInteger(stubPort) || stubPort < 1 || stubPort > 65535)
-  throw new Error('STUB_PORT must be a port number');
+if (!Number.isInteger(fakePort) || fakePort < 1 || fakePort > 65535)
+  throw new Error('FAKE_PORT must be a port number');
 
-const stubUrl = `http://127.0.0.1:${stubPort}`;
-const creatorEndpoint = `${stubUrl}/creator`;
+const fakeUrl = `http://127.0.0.1:${fakePort}`;
+const creatorEndpoint = `${fakeUrl}/creator`;
 const runId = Date.now().toString(36);
 const failures = [];
 
@@ -124,17 +124,18 @@ async function waitFor(name, read, accept, timeoutMs = 15_000) {
   }
 }
 
-async function stubReport() {
-  const response = await fetch(`${stubUrl}/stub/report`, {
+async function fakeReport() {
+  const response = await fetch(`${fakeUrl}/fake/report`, {
     signal: AbortSignal.timeout(5_000),
   });
-  if (!response.ok) throw new Error(`stub report returned ${response.status}`);
+  if (!response.ok)
+    throw new Error(`fake creator report returned ${response.status}`);
   return response.json();
 }
 
-async function stubIsRunning() {
+async function fakeIsRunning() {
   try {
-    const response = await fetch(`${stubUrl}/stub/report`, {
+    const response = await fetch(`${fakeUrl}/fake/report`, {
       signal: AbortSignal.timeout(1_000),
     });
     return response.ok;
@@ -143,14 +144,14 @@ async function stubIsRunning() {
   }
 }
 
-function startStub() {
+function startFake() {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['scripts/dev-stub.mjs'], {
+    const child = spawn(process.execPath, ['apps/fake-creator/dist/index.js'], {
       cwd: repoRoot,
       env: {
         ...process.env,
-        PORT: String(stubPort),
-        CREATOR_TOKEN: stubToken,
+        PORT: String(fakePort),
+        CREATOR_TOKEN: fakeToken,
         RESERVATION_TTL_SECONDS: '3600',
       },
       stdio: ['ignore', 'pipe', 'inherit'],
@@ -158,14 +159,14 @@ function startStub() {
     let started = false;
     const timer = setTimeout(() => {
       child.kill();
-      reject(new Error('the stub did not start'));
+      reject(new Error('the fake creator did not start'));
     }, 10_000);
     child.once('exit', (code) => {
       if (started) return;
       clearTimeout(timer);
       reject(
         new Error(
-          `the stub exited with ${code}; is port ${stubPort} already in use by something else?`,
+          `the fake creator exited with ${code}; is port ${fakePort} already in use by something else?`,
         ),
       );
     });
@@ -238,13 +239,13 @@ function purchaseHandleFrom(headers) {
   return null;
 }
 
-let stubChild = null;
+let fakeChild = null;
 try {
-  if (await stubIsRunning()) {
-    pass('stub', `reusing the stub at ${stubUrl}`);
+  if (await fakeIsRunning()) {
+    pass('fake creator', `reusing the fake creator at ${fakeUrl}`);
   } else {
-    stubChild = await startStub();
-    pass('stub', `started the stub at ${stubUrl}`);
+    fakeChild = await startFake();
+    pass('fake creator', `started the fake creator at ${fakeUrl}`);
   }
 
   const creator = (
@@ -260,7 +261,7 @@ try {
 
   const creatorConnectionId = provision(
     ['creator', creator.creator_id, 'smoke', creatorEndpoint],
-    { CREATOR_BEARER_TOKEN: stubToken },
+    { CREATOR_BEARER_TOKEN: fakeToken },
   );
   pass('creator connection', creatorConnectionId);
 
@@ -330,7 +331,7 @@ try {
     throw new Error('the public item does not show the published metadata');
   pass('public item', `${publicItem.name} at ${publicItem.price_minor} USD`);
 
-  const before = await stubReport();
+  const before = await fakeReport();
   const checkoutResponse = await call('POST', '/v1/public/checkouts', {
     sellable_item_slug: item.slug,
     idempotency_key: randomUUID(),
@@ -344,30 +345,31 @@ try {
     throw new Error(`checkout URL is not HTTPS: ${checkout.checkout_url}`);
   pass('checkout', `order ${checkout.order_id} at ${checkout.checkout_url}`);
 
-  // Counters accumulate across runs when the stub is reused, so compare with
+  // Counters accumulate across runs when the fake is reused, so compare with
   // the report taken before this checkout.
-  const after = await stubReport();
-  const since = (name) => after[name] - before[name];
-  if (since('reservation_requests') !== 1)
+  const after = await fakeReport();
+  const since = (route) =>
+    (after.calls?.[route] ?? 0) - (before.calls?.[route] ?? 0);
+  if (since('POST /creator/v1/reservations') !== 1)
     throw new Error(
-      `the creator stub received ${since('reservation_requests')} reservation requests`,
+      `the fake creator received ${since('POST /creator/v1/reservations')} reservation requests`,
     );
-  if (since('granted') !== 1)
+  const grantedSince =
+    (after.reservations?.granted ?? 0) - (before.reservations?.granted ?? 0);
+  if (grantedSince !== 1)
+    throw new Error(`the fake creator granted ${grantedSince} reservations`);
+  if (since('POST /paddle/transactions') !== 1)
     throw new Error(
-      `the creator stub granted ${since('granted')} reservations`,
-    );
-  if (since('transactions') !== 1)
-    throw new Error(
-      `the Paddle stub received ${since('transactions')} transactions`,
+      `the fake Paddle boundary received ${since('POST /paddle/transactions')} transactions`,
     );
   pass('provider boundary', 'one reservation, one Paddle transaction');
 
-  // Phase: signed provider callback. The stub reports the transaction the way a
-  // provider dashboard does, so the event names the same transaction the buyer
-  // was sent to.
+  // Phase: signed provider callback. The fake reports the transaction the way
+  // a provider dashboard does, so the event names the same transaction the
+  // buyer was sent to.
   const transaction = after.last_transaction;
   if (!transaction?.id)
-    throw new Error('the stub reported no Paddle transaction');
+    throw new Error('the fake reported no Paddle transaction');
   if (transaction.custom_data?.order_id !== checkout.order_id)
     throw new Error(
       'the Paddle transaction does not carry this order in custom_data',
@@ -430,7 +432,7 @@ try {
   pass('fulfillment', 'no entitlement exists until the claim is redeemed');
 
   // Phase: the same callback again changes nothing.
-  const beforeRepeat = await stubReport();
+  const beforeRepeat = await fakeReport();
   const repeat = await sendCallback(providerConnectionId, event);
   if (repeat.status !== 200)
     throw new Error(
@@ -447,10 +449,15 @@ try {
     repeated.fulfillment_status !== paid.fulfillment_status
   )
     throw new Error('the repeated callback changed the purchase status');
-  const afterRepeat = await stubReport();
-  for (const counter of ['reservation_requests', 'confirmations']) {
-    if (afterRepeat[counter] !== beforeRepeat[counter])
-      throw new Error(`the repeated callback sent another ${counter}`);
+  const afterRepeat = await fakeReport();
+  for (const route of [
+    'POST /creator/v1/reservations',
+    'POST /creator/v1/reservations/confirm',
+  ]) {
+    if (
+      (afterRepeat.calls?.[route] ?? 0) !== (beforeRepeat.calls?.[route] ?? 0)
+    )
+      throw new Error(`the repeated callback sent another ${route}`);
   }
   pass('idempotent callback', 'same status, no second confirmation');
 
@@ -638,7 +645,7 @@ try {
 } catch (error) {
   fail('smoke', error.message);
 } finally {
-  if (stubChild) stubChild.kill();
+  if (fakeChild) fakeChild.kill();
 }
 
 if (failures.length > 0) {

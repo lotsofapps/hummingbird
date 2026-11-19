@@ -11,6 +11,13 @@
 // reserves and consumes real capacity: use a product whose reservations
 // expire, and use a CAPACITY that the product can afford during the run.
 // Exits non-zero when the endpoint breaks the contract.
+//
+// apps/fake-creator answers the same contract on the loopback interface:
+//
+//   PORT=4100 node apps/fake-creator/dist/index.js
+//   CREATOR_ENDPOINT=http://127.0.0.1:4100/creator \
+//   CREATOR_TOKEN=dev-creator-token PRODUCT_REF=product-1 CAPACITY=5 \
+//   node scripts/creator-contract.mjs
 
 const endpoint = (process.env.CREATOR_ENDPOINT ?? '').replace(/\/$/, '');
 const token = process.env.CREATOR_TOKEN;

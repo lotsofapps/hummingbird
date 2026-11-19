@@ -8,6 +8,7 @@
     { "path": "../../packages/db" },
     { "path": "../../packages/domain" },
     { "path": "../../packages/observability" },
-    { "path": "../../packages/providers" }
+    { "path": "../../packages/providers" },
+    { "path": "../fake-creator" }
   ]
 }

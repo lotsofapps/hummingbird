@@ -35,7 +35,9 @@ const item: ItemRecord = {
   createdAt: new Date('2026-01-01T00:00:00Z'),
 };
 
-function fixture() {
+function fixture(log?: {
+  warn: (context: Record<string, unknown>, message: string) => void;
+}) {
   const fetchMetadata = vi.fn<CreatorService['fetchMetadata']>(async () => ({
     product_ref: 'product-1',
     name: 'Fetched',
@@ -78,6 +80,7 @@ function fixture() {
     hashKey: (raw) => `hashed:${raw}`,
     now: () => new Date('2026-01-01T00:00:00Z'),
     newKey: () => 'raw-key',
+    ...(log ? { log } : {}),
   });
   return { useCases, store, fetchMetadata };
 }
@@ -204,6 +207,26 @@ describe('offer use cases', () => {
     });
     await expect(useCases.publishItem('creator-1', 'item-1')).rejects.toThrow(
       'item metadata unavailable',
+    );
+    expect(store.publishItem).not.toHaveBeenCalled();
+  });
+
+  it('warns once with the connection and cause when metadata fails', async () => {
+    const warn = vi.fn();
+    const { useCases, store, fetchMetadata } = fixture({ warn });
+    fetchMetadata.mockRejectedValueOnce(
+      new Error('invalid creator metadata response'),
+    );
+    await expect(useCases.publishItem('creator-1', 'item-1')).rejects.toThrow(
+      'item metadata unavailable',
+    );
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      {
+        creator_connection_id: 'creator-connection-1',
+        cause: 'invalid creator metadata response',
+      },
+      'creator metadata fetch failed during publish',
     );
     expect(store.publishItem).not.toHaveBeenCalled();
   });

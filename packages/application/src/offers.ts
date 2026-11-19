@@ -119,12 +119,17 @@ export type OfferStore = {
   }): Promise<boolean>;
 };
 
+export type OfferLog = {
+  warn(context: Record<string, unknown>, message: string): void;
+};
+
 export type OfferDependencies = {
   store: OfferStore;
   creator: CreatorService;
   hashKey: (rawKey: string) => string;
   now?: (() => Date) | undefined;
   newKey?: (() => string) | undefined;
+  log?: OfferLog | undefined;
 };
 
 function planView(plan: PlanRecord): PlanView {
@@ -182,6 +187,7 @@ export function createOfferUseCases({
   hashKey,
   now = () => new Date(),
   newKey = () => randomBytes(32).toString('base64url'),
+  log = { warn: () => undefined },
 }: OfferDependencies) {
   function audit(
     actorType: OfferAudit['actorType'],
@@ -334,7 +340,14 @@ export function createOfferUseCases({
           description: fetched.description,
           image_url: fetched.image_url,
         };
-      } catch {
+      } catch (error) {
+        log.warn(
+          {
+            creator_connection_id: item.creatorConnectionId,
+            cause: error instanceof Error ? error.message : 'unknown error',
+          },
+          'creator metadata fetch failed during publish',
+        );
         throw new CommerceError('unavailable', 'item metadata unavailable');
       }
       const at = now();

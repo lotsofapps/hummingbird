@@ -236,6 +236,9 @@ export function createServer({
     store: offers,
     creator,
     hashKey,
+    log: {
+      warn: (context, message) => app.log.warn(context, message),
+    },
   });
   const readUseCases = createReadUseCases(reads);
   const balanceUseCase = createBalanceUseCase(ledger);

@@ -4,7 +4,7 @@
 #   nix develop -c bash scripts/smoke-local.sh
 #
 # Creates a temporary PostgreSQL cluster, applies the migrations, builds the
-# workspace, starts the local stub, the Creator API and the Usage API, runs
+# workspace, starts the fake creator, the Creator API and the Usage API, runs
 # scripts/buyer-smoke.mjs against them, and tears everything down again. The
 # dashboard is static files and no smoke step reads it, so it is not started.
 # Exits non-zero on the first failure and leaves no process or port behind.
@@ -84,7 +84,7 @@ random_hex() {
 pg_port=$(free_port)
 creator_port=$(free_port)
 usage_port=$(free_port)
-stub_port=$(free_port)
+fake_port=$(free_port)
 database_url="postgresql://postgres@127.0.0.1:${pg_port}/flea"
 operator_token="smoke-operator"
 paddle_webhook_secret="pdl_ntfset_local_smoke"
@@ -92,7 +92,7 @@ encryption_key=$(random_hex)
 handle_key=$(random_hex)
 # The provisioning CLI and the Creator API both read the allowlist; the smoke
 # script keeps the rest of its environment, so export it once.
-creator_endpoint_allowlist="http://127.0.0.1:$stub_port"
+creator_endpoint_allowlist="http://127.0.0.1:$fake_port"
 export CREATOR_ENDPOINT_ALLOWLIST="$creator_endpoint_allowlist"
 
 echo "smoke: temp cluster in $work (postgres $pg_port)"
@@ -109,10 +109,10 @@ pnpm -r --if-present build >"$work/build.log" 2>&1
 echo "smoke: applying migrations"
 DATABASE_URL="$database_url" node packages/db/dist/migrate.js
 
-echo "smoke: starting the stub, the Creator API and the Usage API"
-PORT="$stub_port" CREATOR_TOKEN=dev-creator-token \
+echo "smoke: starting the fake creator, the Creator API and the Usage API"
+PORT="$fake_port" CREATOR_TOKEN=dev-creator-token \
   RESERVATION_TTL_SECONDS=3600 \
-  node scripts/dev-stub.mjs >"$work/stub.log" 2>&1 &
+  node apps/fake-creator/dist/index.js >"$work/fake-creator.log" 2>&1 &
 children+=($!)
 
 DATABASE_URL="$database_url" \
@@ -123,7 +123,7 @@ DATABASE_URL="$database_url" \
   CHECKOUT_CANCEL_URL=https://dashboard.local/purchase \
   OPERATOR_TOKEN="$operator_token" \
   CREATOR_ENDPOINT_ALLOWLIST="$creator_endpoint_allowlist" \
-  PADDLE_API_BASE="http://127.0.0.1:$stub_port/paddle" \
+  PADDLE_API_BASE="http://127.0.0.1:$fake_port/paddle" \
   PORT="$creator_port" \
   node apps/creator-api/dist/index.js >"$work/creator-api.log" 2>&1 &
 children+=($!)
@@ -132,14 +132,14 @@ DATABASE_URL="$database_url" PORT="$usage_port" \
   node apps/usage-api/dist/index.js >"$work/usage-api.log" 2>&1 &
 children+=($!)
 
-wait_for "http://127.0.0.1:${stub_port}/stub/report" "the stub"
+wait_for "http://127.0.0.1:${fake_port}/fake/report" "the fake creator"
 wait_for "http://127.0.0.1:${creator_port}/readyz" "the Creator API"
 wait_for "http://127.0.0.1:${usage_port}/readyz" "the Usage API"
 
 echo "smoke: running the buyer and metering phases"
 BASE_URL="http://127.0.0.1:${creator_port}" \
   USAGE_BASE_URL="http://127.0.0.1:${usage_port}" \
-  STUB_PORT="$stub_port" \
+  FAKE_PORT="$fake_port" \
   OPERATOR_TOKEN="$operator_token" \
   DATABASE_URL="$database_url" \
   COMMERCE_ENCRYPTION_KEY="$encryption_key" \

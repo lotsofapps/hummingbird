@@ -169,7 +169,15 @@ const requestJson: Requester = async (url, options, body): Promise<unknown> =>
     const req = send(url, options, (response) => {
       void readJsonResponse(response, req).then(resolve, reject);
     });
-    req.on('error', reject);
+    req.on('error', (error) => {
+      // The shared deadline aborts the request; keep the cause nameable as a
+      // timeout so the publish log can say what happened.
+      reject(
+        options.signal?.aborted
+          ? new Error('creator request timed out')
+          : error,
+      );
+    });
     const timeout = options.timeout ?? timeoutMs;
     req.setTimeout(timeout, () =>
       req.destroy(new Error('creator request timed out')),

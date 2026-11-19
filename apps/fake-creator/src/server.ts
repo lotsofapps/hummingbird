@@ -1,0 +1,426 @@
+import { createServer as createHttpServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+
+// A loopback stand-in for the two outbound dependencies the buyer path calls.
+// One process carries three faces:
+//
+//   creator   POST /creator/v1/metadata
+//             POST /creator/v1/reservations
+//             POST /creator/v1/reservations/confirm
+//             The contract the real client expects, with the bearer token,
+//             idempotent reservations, CAPACITY and RESERVATION_TTL_SECONDS.
+//   provider  POST /paddle/transactions
+//   fault     POST   /fake/fault   {mode, count} arms the next creator calls
+//             DELETE /fake/fault   clears every armed fault
+//             GET    /fake/report  what the fake actually saw
+//
+// The fault face is deterministic: one armed mode is consumed by the next
+// matching creator call (metadata for bad-metadata, reservations for
+// dup-reservation, any creator call for slow, 500 and 429). It is a test and
+// development tool only and is never imported by a production entrypoint.
+
+export const faultModes = [
+  'slow',
+  '500',
+  'bad-metadata',
+  'dup-reservation',
+  '429',
+] as const;
+
+export type FaultMode = (typeof faultModes)[number];
+
+export type FakeCreatorItem = {
+  name: string;
+  description: string;
+  image_url: string;
+};
+
+export type FakeCreatorOptions = {
+  creatorToken?: string;
+  capacity?: number;
+  reservationTtlSeconds?: number;
+  item?: Partial<FakeCreatorItem>;
+  /** How long a slow fault waits. Must exceed the client timeout. */
+  slowDelayMs?: number;
+  now?: () => number;
+};
+
+export type FakeCreatorReport = {
+  calls: Record<string, number>;
+  last_request: {
+    method: string;
+    path: string;
+    received_at: string;
+  } | null;
+  last_transaction: {
+    id: string;
+    custom_data: unknown;
+    checkout_url: string;
+  } | null;
+  reservations: {
+    granted: number;
+    capacity: number;
+    open: number;
+  };
+  fault: { mode: FaultMode; remaining: number } | null;
+};
+
+export type FakeCreatorServer = {
+  listen(port?: number, host?: string): Promise<{ url: string; port: number }>;
+  close(): Promise<void>;
+  report(): FakeCreatorReport;
+  setFault(mode: FaultMode | null, count?: number): void;
+};
+
+type Body = Record<string, unknown>;
+type Result = { status: number; body?: unknown };
+
+type Reservation = {
+  reservationId: string;
+  expiresAt: string;
+  confirmed: boolean;
+};
+
+const maxBodyBytes = 64 * 1024;
+const metadataRoute = 'POST /creator/v1/metadata';
+const reservationsRoute = 'POST /creator/v1/reservations';
+const confirmRoute = 'POST /creator/v1/reservations/confirm';
+const transactionRoute = 'POST /paddle/transactions';
+
+const defaultItem: FakeCreatorItem = {
+  name: 'Local fake item',
+  description: 'Served by apps/fake-creator on the loopback interface.',
+  image_url: 'https://img.example/fake-creator.png',
+};
+
+function send(response: ServerResponse, status: number, body?: unknown): void {
+  if (response.writableEnded || response.destroyed) return;
+  const text = body === undefined ? '' : JSON.stringify(body);
+  response.writeHead(status, { 'content-type': 'application/json' });
+  response.end(text);
+}
+
+async function readJson(request: IncomingMessage): Promise<Body | null> {
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of request) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    length += bytes.length;
+    if (length > maxBodyBytes) throw new Error('body too large');
+    chunks.push(bytes);
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  if (!text) return null;
+  const parsed: unknown = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new Error('body must be a JSON object');
+  return parsed as Body;
+}
+
+function stringField(body: Body | null, name: string): string | null {
+  const value = body?.[name];
+  return typeof value === 'string' && value ? value : null;
+}
+
+// Wait for the delay or for the client to give up, whichever comes first.
+function wait(ms: number, request: IncomingMessage): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done(): void {
+      clearTimeout(timer);
+      request.off('close', done);
+      resolve();
+    }
+    request.once('close', done);
+  });
+}
+
+export function createFakeCreator(
+  options: FakeCreatorOptions = {},
+): FakeCreatorServer {
+  const creatorToken = options.creatorToken ?? 'dev-creator-token';
+  const capacity = options.capacity ?? 5;
+  const reservationTtlSeconds = options.reservationTtlSeconds ?? 3600;
+  const slowDelayMs = options.slowDelayMs ?? 6_000;
+  const now = options.now ?? Date.now;
+  const item: FakeCreatorItem = { ...defaultItem, ...options.item };
+
+  if (!Number.isInteger(capacity) || capacity < 1)
+    throw new Error('capacity must be a positive integer');
+  if (!Number.isInteger(reservationTtlSeconds) || reservationTtlSeconds < 1)
+    throw new Error('reservationTtlSeconds must be a positive integer');
+  if (!Number.isInteger(slowDelayMs) || slowDelayMs < 1)
+    throw new Error('slowDelayMs must be a positive integer');
+
+  const reservations = new Map<string, Reservation>();
+  const counters = new Map<string, number>();
+  let granted = 0;
+  let lastRequest: FakeCreatorReport['last_request'] = null;
+  let lastTransaction: FakeCreatorReport['last_transaction'] = null;
+  let fault: { mode: FaultMode; remaining: number } | null = null;
+
+  function record(method: string, path: string): void {
+    const route = `${method} ${path}`;
+    counters.set(route, (counters.get(route) ?? 0) + 1);
+    lastRequest = {
+      method,
+      path,
+      received_at: new Date(now()).toISOString(),
+    };
+  }
+
+  function takeFault(route: string): FaultMode | null {
+    if (!fault) return null;
+    if (fault.mode === 'bad-metadata' && route !== metadataRoute) return null;
+    if (fault.mode === 'dup-reservation' && route !== reservationsRoute)
+      return null;
+    const mode = fault.mode;
+    fault.remaining -= 1;
+    if (fault.remaining <= 0) fault = null;
+    return mode;
+  }
+
+  function expiresIn(): string {
+    return new Date(now() + reservationTtlSeconds * 1000).toISOString();
+  }
+
+  function reserved(reservation: Reservation, duplicate: boolean): Result {
+    return {
+      status: 200,
+      body: {
+        status: 'reserved',
+        reservation_id: duplicate
+          ? `${reservation.reservationId}-dup`
+          : reservation.reservationId,
+        expires_at: reservation.expiresAt,
+      },
+    };
+  }
+
+  function reserve(body: Body | null, duplicate: boolean): Result {
+    const productRef = stringField(body, 'product_ref');
+    const attemptKey = stringField(body, 'attempt_key');
+    if (productRef === null)
+      return { status: 400, body: { error: 'product_ref is required' } };
+    if (attemptKey === null)
+      return { status: 400, body: { error: 'attempt_key is required' } };
+    const recorded = reservations.get(attemptKey);
+    if (recorded) return reserved(recorded, duplicate);
+    if (granted >= capacity)
+      return { status: 200, body: { status: 'unavailable' } };
+    granted += 1;
+    const reservation: Reservation = {
+      reservationId: `reservation-${granted}`,
+      expiresAt: expiresIn(),
+      confirmed: false,
+    };
+    reservations.set(attemptKey, reservation);
+    return reserved(reservation, false);
+  }
+
+  function confirm(body: Body | null): Result {
+    const reservationId = stringField(body, 'reservation_id');
+    if (reservationId === null)
+      return { status: 400, body: { error: 'reservation_id is required' } };
+    const reservation = [...reservations.values()].find(
+      (candidate) => candidate.reservationId === reservationId,
+    );
+    if (!reservation) return { status: 200, body: { status: 'unknown' } };
+    if (Date.parse(reservation.expiresAt) <= now())
+      return { status: 200, body: { status: 'expired' } };
+    reservation.confirmed = true;
+    return { status: 200, body: { status: 'consumed' } };
+  }
+
+  function metadata(body: Body | null, invalid: boolean): Result {
+    const productRef = stringField(body, 'product_ref');
+    if (productRef === null)
+      return { status: 400, body: { error: 'product_ref is required' } };
+    return {
+      status: 200,
+      body: {
+        product_ref: productRef,
+        name: invalid ? '' : item.name,
+        description: item.description,
+        image_url: item.image_url,
+      },
+    };
+  }
+
+  function transaction(body: Body | null): Result {
+    const number = counters.get(transactionRoute) ?? 1;
+    const id = `txn_fake_${number}`;
+    const checkoutUrl = `https://sandbox-checkout.invalid/${id}`;
+    lastTransaction = {
+      id,
+      custom_data: body?.custom_data ?? null,
+      checkout_url: checkoutUrl,
+    };
+    return {
+      status: 200,
+      body: { data: { id, checkout: { url: checkoutUrl } } },
+    };
+  }
+
+  function unauthorized(request: IncomingMessage): boolean {
+    return (request.headers.authorization ?? '') !== `Bearer ${creatorToken}`;
+  }
+
+  function report(): FakeCreatorReport {
+    return {
+      calls: Object.fromEntries(counters),
+      last_request: lastRequest,
+      last_transaction: lastTransaction,
+      reservations: {
+        granted,
+        capacity,
+        open: [...reservations.values()].filter(
+          (reservation) => !reservation.confirmed,
+        ).length,
+      },
+      fault: fault ? { ...fault } : null,
+    };
+  }
+
+  function setFault(mode: FaultMode | null, count = 1): void {
+    if (mode === null) {
+      fault = null;
+      return;
+    }
+    if (!faultModes.includes(mode))
+      throw new Error(`unknown fault mode: ${String(mode)}`);
+    if (!Number.isInteger(count) || count < 1 || count > 1_000)
+      throw new Error('count must be an integer between 1 and 1000');
+    fault = { mode, remaining: count };
+  }
+
+  function armFault(body: Body | null): Result {
+    const mode = body?.mode;
+    if (mode === undefined || mode === null || mode === 'reset') {
+      setFault(null);
+      return { status: 200, body: { mode: null, count: 0 } };
+    }
+    if (typeof mode !== 'string' || !faultModes.includes(mode as FaultMode))
+      return {
+        status: 400,
+        body: {
+          error: `mode must be one of ${faultModes.join(', ')}, reset`,
+        },
+      };
+    const count = body?.count ?? 1;
+    if (!Number.isInteger(count) || (count as number) < 1)
+      return {
+        status: 400,
+        body: { error: 'count must be a positive integer' },
+      };
+    setFault(mode as FaultMode, count as number);
+    return { status: 200, body: { mode, count } };
+  }
+
+  async function dispatch(
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> {
+    const method = request.method ?? 'GET';
+    const path = new URL(request.url ?? '/', 'http://fake').pathname;
+    const route = `${method} ${path}`;
+
+    if (route === 'GET /fake/report') {
+      send(response, 200, report());
+      return;
+    }
+    if (route === 'POST /fake/fault') {
+      const result = armFault(await readJson(request));
+      send(response, result.status, result.body);
+      return;
+    }
+    if (route === 'DELETE /fake/fault') {
+      setFault(null);
+      send(response, 200, { mode: null, count: 0 });
+      return;
+    }
+
+    const known =
+      route === metadataRoute ||
+      route === reservationsRoute ||
+      route === confirmRoute ||
+      route === transactionRoute;
+    if (!known) {
+      send(response, 404, { error: 'not found' });
+      return;
+    }
+
+    record(method, path);
+
+    const creatorCall = path.startsWith('/creator/');
+    if (creatorCall && unauthorized(request)) {
+      send(response, 401, { error: 'unauthorized' });
+      return;
+    }
+
+    const mode = creatorCall ? takeFault(route) : null;
+    if (mode === '500') {
+      send(response, 500, { error: 'injected 500' });
+      return;
+    }
+    if (mode === '429') {
+      send(response, 429, { error: 'rate limited' });
+      return;
+    }
+    if (mode === 'slow') {
+      await wait(slowDelayMs, request);
+      if (request.destroyed || response.destroyed) return;
+    }
+
+    const body = await readJson(request);
+    let result: Result;
+    if (route === metadataRoute)
+      result = metadata(body, mode === 'bad-metadata');
+    else if (route === reservationsRoute)
+      result = reserve(body, mode === 'dup-reservation');
+    else if (route === confirmRoute) result = confirm(body);
+    else result = transaction(body);
+    send(response, result.status, result.body);
+  }
+
+  const server: Server = createHttpServer((request, response) => {
+    void dispatch(request, response).catch((error: unknown) => {
+      const message =
+        error instanceof Error ? error.message : 'unexpected fake error';
+      if (!response.headersSent) send(response, 400, { error: message });
+      else response.destroy();
+    });
+  });
+
+  return {
+    async listen(port = 0, host = '127.0.0.1') {
+      await new Promise<void>((resolve, reject) => {
+        const onError = (error: Error): void => {
+          server.off('listening', onListening);
+          reject(error);
+        };
+        const onListening = (): void => {
+          server.off('error', onError);
+          resolve();
+        };
+        server.once('error', onError);
+        server.once('listening', onListening);
+        server.listen(port, host);
+      });
+      const address = server.address();
+      if (!address || typeof address === 'string')
+        throw new Error('fake creator did not bind a TCP port');
+      return { url: `http://${host}:${address.port}`, port: address.port };
+    },
+
+    async close() {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+        server.closeAllConnections();
+      });
+    },
+
+    report,
+    setFault,
+  };
+}

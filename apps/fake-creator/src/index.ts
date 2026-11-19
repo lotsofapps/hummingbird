@@ -1,0 +1,56 @@
+#!/usr/bin/env node
+// Loopback fake for local development and the integration suite. See
+// server.ts for the three faces. This entrypoint only reads the environment,
+// starts one process and stops it on a signal.
+//
+//   node apps/fake-creator/dist/index.js
+//
+// Environment: PORT (4100), CREATOR_TOKEN (dev-creator-token), CAPACITY (5),
+// RESERVATION_TTL_SECONDS (3600), FAKE_ITEM_NAME, FAKE_ITEM_DESCRIPTION,
+// FAKE_ITEM_IMAGE_URL.
+
+import { createFakeCreator } from './server.js';
+
+function integer(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value)) throw new Error(`${name} must be an integer`);
+  return value;
+}
+
+const port = integer('PORT', 4100);
+if (port < 0 || port > 65535) throw new Error('PORT must be a port number');
+
+const fake = createFakeCreator({
+  creatorToken: process.env.CREATOR_TOKEN ?? 'dev-creator-token',
+  capacity: integer('CAPACITY', 5),
+  reservationTtlSeconds: integer('RESERVATION_TTL_SECONDS', 3600),
+  item: {
+    ...(process.env.FAKE_ITEM_NAME ? { name: process.env.FAKE_ITEM_NAME } : {}),
+    ...(process.env.FAKE_ITEM_DESCRIPTION
+      ? { description: process.env.FAKE_ITEM_DESCRIPTION }
+      : {}),
+    ...(process.env.FAKE_ITEM_IMAGE_URL
+      ? { image_url: process.env.FAKE_ITEM_IMAGE_URL }
+      : {}),
+  },
+});
+
+try {
+  const { url } = await fake.listen(port);
+  process.stdout.write(`fake-creator listening on ${url}\n`);
+} catch (error) {
+  process.stderr.write(
+    `fake-creator failed to start: ${
+      error instanceof Error ? error.message : String(error)
+    }\n`,
+  );
+  process.exitCode = 1;
+}
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    void fake.close().finally(() => process.exit(0));
+  });
+}

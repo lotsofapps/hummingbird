@@ -10,6 +10,7 @@
     { "path": "./packages/providers" },
     { "path": "./apps/creator-api" },
     { "path": "./apps/usage-api" },
+    { "path": "./apps/fake-creator" },
     { "path": "./apps/dashboard" }
   ]
 }

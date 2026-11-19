@@ -239,9 +239,9 @@ cmd_check() {
   pg_started=0
   trap on_exit EXIT
 
-  local pg_port stub_port
+  local pg_port fake_port
   pg_port=$(free_port)
-  stub_port=$(free_port)
+  fake_port=$(free_port)
   # The edge port is free for check; the APIs keep their documented ports.
   if [[ -z "${FM_EDGE_PORT:-}" ]]; then
     edge_port=$(free_port)
@@ -251,9 +251,9 @@ cmd_check() {
   local database_url="postgresql://postgres@127.0.0.1:${pg_port}/flea"
   local operator_token="stg-check-operator"
   local paddle_webhook_secret="pdl_ntfset_stg_check"
-  local stub_origin="http://127.0.0.1:${stub_port}"
+  local fake_origin="http://127.0.0.1:${fake_port}"
 
-  echo "stg: check, temp cluster in $STATE_DIR (postgres $pg_port, stub $stub_port, edge $edge_port)"
+  echo "stg: check, temp cluster in $STATE_DIR (postgres $pg_port, fake $fake_port, edge $edge_port)"
 
   initdb -D "$pgdata" -U postgres --auth=trust >"$STATE_DIR/initdb.log" 2>&1
   pg_ctl -D "$pgdata" -l "$STATE_DIR/postgres.log" -w \
@@ -264,6 +264,8 @@ cmd_check() {
   echo "stg: building the workspace"
   pnpm -r --if-present build >"$STATE_DIR/build.log" 2>&1
   require_built
+  [[ -f apps/fake-creator/dist/index.js ]] ||
+    die "apps/fake-creator/dist/index.js is missing; run: pnpm -r --if-present build"
 
   echo "stg: applying migrations"
   DATABASE_URL="$database_url" node packages/db/dist/migrate.js \
@@ -279,13 +281,13 @@ cmd_check() {
   export CHECKOUT_SUCCESS_URL=https://dashboard.local/purchase
   export CHECKOUT_CANCEL_URL=https://dashboard.local/purchase
   export OPERATOR_TOKEN=$operator_token
-  export CREATOR_ENDPOINT_ALLOWLIST=$stub_origin
-  export PADDLE_API_BASE="${stub_origin}/paddle"
+  export CREATOR_ENDPOINT_ALLOWLIST=$fake_origin
+  export PADDLE_API_BASE="${fake_origin}/paddle"
 
-  echo "stg: starting the stub, the Creator API, the Usage API and the edge"
-  spawn stub "$STATE_DIR/stub.log" env PORT="$stub_port" CREATOR_TOKEN=dev-creator-token \
-    RESERVATION_TTL_SECONDS=3600 node scripts/dev-stub.mjs
-  wait_ready "$stub_origin/stub/report" "the stub"
+  echo "stg: starting the fake creator, the Creator API, the Usage API and the edge"
+  spawn fake-creator "$STATE_DIR/fake-creator.log" env PORT="$fake_port" CREATOR_TOKEN=dev-creator-token \
+    RESERVATION_TTL_SECONDS=3600 node apps/fake-creator/dist/index.js
+  wait_ready "$fake_origin/fake/report" "the fake creator"
 
   spawn creator-api "$STATE_DIR/creator-api.log" env TRUST_PROXY=127.0.0.1 \
     PORT="$creator_port" node apps/creator-api/dist/index.js
@@ -322,7 +324,7 @@ cmd_check() {
   echo "stg: running the buyer and metering smoke through the edge"
   BASE_URL="$edge" \
     USAGE_BASE_URL="$edge" \
-    STUB_PORT="$stub_port" \
+    FAKE_PORT="$fake_port" \
     OPERATOR_TOKEN="$operator_token" \
     DATABASE_URL="$database_url" \
     COMMERCE_ENCRYPTION_KEY="$COMMERCE_ENCRYPTION_KEY" \

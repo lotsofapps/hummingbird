@@ -238,19 +238,19 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stg.sh`,
 | `CREATOR_API_PROXY` | unset, Vite dev server default | unset, not part of a deployment | The dev server proxies to the wrong port. |
 
 Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
-`scripts/dev-stub.mjs`, `scripts/creator-contract.mjs`):
+`apps/fake-creator`, `scripts/creator-contract.mjs`):
 
 | Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
 | --- | --- | --- | --- |
 | `BASE_URL` | Set to the edge URL for a run | not used | The smoke or load check targets the wrong host. |
 | `USAGE_BASE_URL` | Set to the edge URL for a run | not used | The metering phase targets the wrong host. |
-| `STUB_PORT` | Stub port, default `4100` | not used | The smoke check reaches nothing or the wrong process. |
-| `CREATOR_TOKEN` | Stub and contract-check bearer token | not used | The stub rejects the request with 401. |
-| `CAPACITY` | Stub capacity, default `5` | not used | The contract check reserves against a capacity the stub does not have. |
-| `RESERVATION_TTL_SECONDS` | Stub reservation lifetime, default `3600` | not used | Reservations expire before the smoke checkout completes. |
-| `STUB_ITEM_NAME` | Stub metadata name | not used | The smoke check sees metadata it does not expect. |
-| `STUB_ITEM_DESCRIPTION` | Stub metadata description | not used | The smoke check sees metadata it does not expect. |
-| `STUB_ITEM_IMAGE_URL` | Stub metadata image URL | not used | The smoke check sees metadata it does not expect. |
+| `FAKE_PORT` | Fake creator port, default `4100` | not used | The smoke check reaches nothing or the wrong process. |
+| `CREATOR_TOKEN` | Fake creator and contract-check bearer token | not used | The fake creator rejects the request with 401. |
+| `CAPACITY` | Fake creator capacity, default `5` | not used | The contract check reserves against a capacity the fake creator does not have. |
+| `RESERVATION_TTL_SECONDS` | Fake reservation lifetime, default `3600` | not used | Reservations expire before the smoke checkout completes. |
+| `FAKE_ITEM_NAME` | Fake metadata name | not used | The smoke check sees metadata it does not expect. |
+| `FAKE_ITEM_DESCRIPTION` | Fake metadata description | not used | The smoke check sees metadata it does not expect. |
+| `FAKE_ITEM_IMAGE_URL` | Fake metadata image URL | not used | The smoke check sees metadata it does not expect. |
 | `CREATOR_ENDPOINT` | Contract-check creator origin | not used | The contract check calls the wrong endpoint. |
 | `PRODUCT_REF` | Contract-check product reference | not used | The contract check reserves an unknown product. |
 | `CREATOR_KEY` | Load-check creator API key | not used | The load check receives 401. |
@@ -524,9 +524,8 @@ non-zero on any contract breach, including over-allocation under concurrency.
 The check itself is covered by
 `packages/providers/src/creator-contract-check.test.ts`, which runs in
 `pnpm check`: a reference endpoint that reserves atomically must pass, and one
-that over-allocates under concurrency must fail. The local stub in
-`scripts/dev-stub.mjs` passes the same check; the local smoke check below uses
-it for the whole buyer path.
+that over-allocates under concurrency must fail. `apps/fake-creator` passes the
+same check; the local smoke check below uses it for the whole buyer path.
 
 ## Staging on a Mac (Neon, Paddle and a tunnel)
 
@@ -611,8 +610,8 @@ and need no hand-patching.
 Two limits to know. The Creator and Usage APIs listen on every interface, as
 the code does today, so on a shared network a bound port is reachable from
 other hosts. Use a firewall or run on a trusted network. `check` does not run
-in `NODE_ENV=production`, because it needs the local stub allowlist that
-production refuses. `up` runs in production mode and sets no allowlist.
+in `NODE_ENV=production`, because it needs the local fake creator allowlist
+that production refuses. `up` runs in production mode and sets no allowlist.
 
 ## Local buyer and metering smoke check
 
@@ -624,8 +623,8 @@ nix develop -c bash scripts/smoke-local.sh
 ```
 
 The wrapper creates a temporary PostgreSQL cluster on free loopback ports,
-applies the migrations, builds the workspace, starts `scripts/dev-stub.mjs`,
-the Creator API and the Usage API, runs `scripts/buyer-smoke.mjs` against them,
+applies the migrations, builds the workspace, starts `apps/fake-creator`, the
+Creator API and the Usage API, runs `scripts/buyer-smoke.mjs` against them,
 and tears everything down. It exits non-zero on the first failure and prints
 the tail of each process log when it fails. The dashboard is static files and
 no smoke step reads it, so the wrapper does not start it.
@@ -648,16 +647,16 @@ A green run proves:
   a fresh hold on release.
 
 No real creator endpoint or provider account is needed for this. The wrapper
-sets `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY` and the stub's Paddle webhook
-secret `pdl_ntfset_local_smoke`, and the run provisions through the same
+sets `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY` and the fake creator's Paddle
+webhook secret `pdl_ntfset_local_smoke`, and the run provisions through the same
 `creator-provision` CLI the deployment uses.
 
 To drive the same phases by hand, start the pieces yourself.
-`scripts/dev-stub.mjs` answers the creator endpoint contract and the Paddle
+`apps/fake-creator` answers the creator endpoint contract and the Paddle
 transaction endpoint on the loopback interface:
 
 ```bash
-PORT=4100 node scripts/dev-stub.mjs   # 127.0.0.1:4100, token dev-creator-token
+PORT=4100 node apps/fake-creator/dist/index.js   # 127.0.0.1:4100, token dev-creator-token
 ```
 
 Start it in its own terminal; the environment below sets `PORT=3000` for the
@@ -714,13 +713,15 @@ run provisions through the same `creator-provision` CLI the deployment uses, so
 `USAGE_BASE_URL` select the two APIs (defaults `http://127.0.0.1:3000` and
 `http://127.0.0.1:3001`).
 
-The stub grants five reservations by default, expires them after an hour (longer
+The fake grants five reservations by default, expires them after an hour (longer
 than the 30-minute provider checkout), and enforces the bearer token, so a
-credential mistake fails the same way a real endpoint would. Its `/stub/report`
-route also reports the last Paddle transaction, the way a provider dashboard
-would, so the check can sign an event that names the same transaction the buyer
-was sent to. The smoke check reuses a stub that already answers on the port and
-starts one otherwise.
+credential mistake fails the same way a real endpoint would. Its `/fake/report`
+route reports call counts per route, the last request and the last Paddle
+transaction, the way a provider dashboard would, so the check can sign an event
+that names the same transaction the buyer was sent to. `POST /fake/fault` arms
+deterministic `slow`, `500`, `bad-metadata`, `dup-reservation` and `429` faults
+for the next creator calls, and `DELETE /fake/fault` clears them. The smoke check
+reuses a fake that already answers on the port and starts one otherwise.
 
 ## Support recovery
 

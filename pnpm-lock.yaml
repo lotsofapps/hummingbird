@@ -65,6 +65,10 @@ importers:
       fastify:
         specifier: ^5.6.2
         version: 5.12.7
+    devDependencies:
+      '@flea-market/fake-creator':
+        specifier: workspace:*
+        version: link:../fake-creator
 
   apps/dashboard:
     dependencies:
@@ -93,6 +97,8 @@ importers:
       playwright-core:
         specifier: ^1.65.1
         version: 1.65.1
+
+  apps/fake-creator: {}
 
   apps/usage-api:
     dependencies:
