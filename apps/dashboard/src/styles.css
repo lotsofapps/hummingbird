@@ -280,7 +280,9 @@ b {
   padding-bottom: 10px;
 }
 
-.section-head > :last-child {
+/* The trailing action sits right. `:last-child` alone would also match a
+   header whose only child is its title, and push the title to the right. */
+.section-head > :not(h1):last-child {
   margin-left: auto;
 }
 

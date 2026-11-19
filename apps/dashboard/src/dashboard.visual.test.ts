@@ -1062,7 +1062,37 @@ describe('dashboard visual', () => {
         expect(selectStyle.background).toBe('rgb(252, 250, 243)');
 
         await page.getByRole('button', { name: 'Items' }).click();
+
+        // The trailing action sits right: a header with an action and a title
+        // spreads, and the action ends where the header ends.
+        const actionBox = await page
+          .locator('.section-head > button')
+          .last()
+          .boundingBox();
+        const headBox = await page
+          .locator('.section-head')
+          .first()
+          .boundingBox();
+        expect(
+          Math.abs(
+            headBox!.x + headBox!.width - (actionBox!.x + actionBox!.width),
+          ),
+          'trailing action ends at the header edge',
+        ).toBeLessThanOrEqual(2);
+
         await page.getByRole('button', { name: 'New item' }).click();
+
+        // With the draft open the title is the header's only child. A
+        // `:last-child` rule would match it and push the title right, so the
+        // rule must skip the title and the title must stay flush left.
+        const titleBox = await page
+          .locator('.section-head h1')
+          .first()
+          .boundingBox();
+        expect(
+          titleBox!.x - headBox!.x,
+          'title stays flush left with no action beside it',
+        ).toBeLessThanOrEqual(1);
         const textarea = page.locator('form.card textarea');
         await visible(textarea, 'item description textarea');
         const areaStyle = await textarea.evaluate((element) => {
