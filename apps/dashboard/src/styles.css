@@ -855,6 +855,125 @@ legend {
   margin: 0;
 }
 
+/* ── First run — the cover's four numbered steps — §2, §7, §9 ────────── */
+
+.first-run {
+  margin: 16px 0;
+}
+
+.first-run-main {
+  position: relative;
+  min-width: 0;
+}
+
+.first-run-title {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 19px;
+  line-height: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-transform: lowercase;
+}
+
+.first-run-steps {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A numbered document step: number, name and owner, then one state word.
+   The ink rule is the section boundary between steps, never a checklist
+   box that would imply progress the reads do not show. */
+.first-run-step {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 9px 0;
+}
+
+.first-run-step + .first-run-step {
+  border-top: 1.5px solid var(--ink);
+}
+
+.first-run-no {
+  color: var(--ink2);
+  font: 400 11px/18px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.first-run-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.first-run-name {
+  color: var(--ink);
+  font: 400 12.5px/19px var(--ui);
+}
+
+.first-run-owner {
+  color: var(--ink3);
+  font: 600 8.5px/12px var(--mono);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.first-run-state {
+  color: var(--ink);
+  font: 400 11px/18px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* The step name is the link to its tab. Quiet until hover: the loud mark on
+   this cover is the ghost wordmark, not four buttons. */
+button.first-run-link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  font: 400 12.5px/19px var(--ui);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+button.first-run-link:hover:not(:disabled) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink);
+  text-decoration-thickness: 2px;
+}
+
+button.first-run-link:active:not(:disabled) {
+  background: transparent;
+  color: var(--ink2);
+  transform: none;
+}
+
+/* Error state: one red line, in words, under the steps. It never colours a
+   state word, and it never adds a fifth annotation. */
+.first-run-error {
+  margin: 12px 0 0;
+  color: var(--red);
+  font: 400 10.5px/15px var(--ui);
+}
+
+/* The operator routes are long; the 188 px column wraps them rather than
+   letting the page clip a path (the explanation stays readable). */
+.first-run-anno p {
+  overflow-wrap: anywhere;
+}
+
 .loading {
   display: flex;
   align-items: center;

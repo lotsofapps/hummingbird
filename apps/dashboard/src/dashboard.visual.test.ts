@@ -376,12 +376,24 @@ async function visible(locator: Locator, label: string): Promise<void> {
   }
 }
 
+type PageOptions = {
+  /** Replaces a global stub for one path; looked up on every request. */
+  overrides?: Record<string, unknown>;
+  /** Paths that answer 404, to exercise an error state without a 5xx. */
+  notFound?: string[];
+  /** Paths held back by this many milliseconds, to observe a loading state. */
+  delayed?: Record<string, number>;
+  /** Every /v1 and /auth path the page requests, in order. */
+  requests?: string[];
+};
+
 async function openPage(
   browser: Browser,
   width: number,
   origin: string,
   path: string,
   reducedMotion: 'reduce' | 'no-preference' = 'no-preference',
+  options: PageOptions = {},
 ): Promise<{ page: Page; failures: string[] }> {
   const context = await browser.newContext({
     viewport: { width, height: width === 390 ? 844 : 900 },
@@ -393,7 +405,26 @@ async function openPage(
       await route.continue();
       return;
     }
-    if (!(pathname in stubs)) {
+    options.requests?.push(pathname);
+    const delay = options.delayed?.[pathname];
+    if (delay) await new Promise((done) => setTimeout(done, delay));
+    if (options.notFound?.includes(pathname)) {
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'not_found',
+          message: `No stub for ${pathname}`,
+        }),
+      });
+      return;
+    }
+    const overridden = options.overrides;
+    const body =
+      overridden && pathname in overridden
+        ? overridden[pathname]
+        : stubs[pathname];
+    if (body === undefined) {
       await route.fulfill({
         status: 404,
         contentType: 'application/json',
@@ -407,7 +438,7 @@ async function openPage(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(stubs[pathname]),
+      body: JSON.stringify(body),
     });
   });
   const page = await context.newPage();
@@ -1174,6 +1205,543 @@ describe('dashboard visual', () => {
         ).toEqual([]);
       } finally {
         await reduced.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'names the four first-run steps, their owners and their live state',
+    { timeout: 180_000 },
+    async () => {
+      for (const width of [1280, 390]) {
+        const requests: string[] = [];
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/',
+          'no-preference',
+          {
+            requests,
+            overrides: {
+              '/v1/plans': [],
+              '/v1/items': [],
+              '/v1/orders': [],
+              '/v1/connections': {
+                creator_connections: [],
+                provider_connections: [],
+              },
+            },
+          },
+        );
+        try {
+          const block = page.locator('.first-run');
+          await visible(block, `first-run block at ${width}px`);
+          await visible(
+            block.locator('.first-run-state').first(),
+            `first-run state word at ${width}px`,
+          );
+          // Let the connections read answer before reading the state words.
+          await page.waitForFunction(
+            () =>
+              Array.from(document.querySelectorAll('.first-run-state')).every(
+                (node) => node.textContent?.trim() !== 'reading',
+              ),
+            undefined,
+            { timeout: 10_000 },
+          );
+
+          // ac-34 — four steps in order, with an owner and one state word.
+          const names = (
+            await block.locator('.first-run-name').allInnerTexts()
+          ).map((name) => name.trim());
+          expect(names, `step order at ${width}px`).toEqual([
+            'Creator endpoint',
+            'Payment provider',
+            'First plan',
+            'First sellable item',
+          ]);
+          const numbers = (
+            await block.locator('.first-run-no').allInnerTexts()
+          ).map((number) => number.trim());
+          expect(numbers, `step numbers at ${width}px`).toEqual([
+            '01',
+            '02',
+            '03',
+            '04',
+          ]);
+          const owners = (
+            await block.locator('.first-run-owner').allInnerTexts()
+          ).map((owner) => owner.trim());
+          expect(owners, `step owners at ${width}px`).toEqual([
+            'OPERATOR',
+            'OPERATOR',
+            'YOU',
+            'YOU',
+          ]);
+          const states = (
+            await block.locator('.first-run-state').allInnerTexts()
+          ).map((state) => state.trim());
+          expect(states, `empty reads at ${width}px`).toEqual([
+            'open',
+            'open',
+            'open',
+            'open',
+          ]);
+          for (const state of states) {
+            // One state word, never a sentence or a checklist percentage.
+            expect(state).toMatch(/^[a-z]+$/);
+          }
+
+          // The two connection steps name the operator route in prose, send
+          // no operator request, and carry no token or key.
+          const text = await block.innerText();
+          expect(text).toContain(
+            'POST /v1/operator/creators/:creatorId/endpoint',
+          );
+          expect(text).toContain(
+            'POST /v1/operator/creators/:creatorId/connections',
+          );
+          expect(text).not.toMatch(
+            /\b(token|api[_ ]?key|bearer|authorization)\b/i,
+          );
+          expect(
+            requests.filter((path) => path.startsWith('/v1/operator')),
+            `the dashboard never calls the operator route at ${width}px`,
+          ).toEqual([]);
+
+          // §2 — numbered document steps with an ink rule between them.
+          for (const number of await block
+            .locator('.first-run-no')
+            .evaluateAll((nodes) =>
+              nodes.map((node) => getComputedStyle(node).fontFamily),
+            )) {
+            expect(number.toLowerCase()).toContain('mono');
+          }
+          const rules = await block
+            .locator('.first-run-step')
+            .evaluateAll((nodes) =>
+              nodes.slice(1).map((node) => {
+                const style = getComputedStyle(node);
+                return {
+                  width: parseFloat(style.borderTopWidth),
+                  color: style.borderTopColor,
+                };
+              }),
+            );
+          expect(rules.length, `three rules between four steps`).toBe(3);
+          for (const rule of rules) {
+            expect(rule.width).toBeGreaterThanOrEqual(1);
+            expect(rule.color).toBe('rgb(21, 19, 15)');
+          }
+
+          // §4 — blue lives in the annotation column only, and at most four
+          // annotations explain the four steps.
+          const blue = 'rgb(18, 88, 127)';
+          const strayBlue = await block.evaluate((root, token) => {
+            const hits: string[] = [];
+            for (const element of root.querySelectorAll<HTMLElement>('*')) {
+              if (
+                getComputedStyle(element).color === token &&
+                !element.closest('.annotation')
+              ) {
+                hits.push(element.className || element.tagName);
+              }
+            }
+            return hits;
+          }, blue);
+          expect(
+            strayBlue,
+            `blue outside the annotation column at ${width}px`,
+          ).toEqual([]);
+          const annotations = block.locator('.annotation p');
+          expect(await annotations.count()).toBeLessThanOrEqual(4);
+          expect(await annotations.count()).toBeGreaterThanOrEqual(1);
+
+          // §11 — the measured AA pairs: data ink, labels ink3, notes blue.
+          expect(
+            await block
+              .locator('.first-run-state')
+              .first()
+              .evaluate((element) => getComputedStyle(element).color),
+          ).toBe('rgb(21, 19, 15)');
+          expect(
+            await block
+              .locator('.first-run-owner')
+              .first()
+              .evaluate((element) => getComputedStyle(element).color),
+          ).toBe('rgb(112, 106, 92)');
+          expect(
+            await annotations
+              .first()
+              .evaluate((element) => getComputedStyle(element).color),
+          ).toBe(blue);
+
+          // Evidence before any focus ring or tab change: the settled cover.
+          await page.screenshot({
+            path: join(screenshotDir, `${width}-first-run.png`),
+            fullPage: true,
+          });
+
+          // No checklist chrome and no disabled form: the block reads, it
+          // does not imply progress it cannot measure.
+          expect(
+            await block
+              .locator(
+                'input[type="checkbox"], input[type="radio"], progress, [role="progressbar"], [aria-checked]',
+              )
+              .count(),
+          ).toBe(0);
+          expect(await block.locator(':disabled').count()).toBe(0);
+
+          // The step links carry rest, hover, focus-visible and active.
+          const itemLink = block.getByRole('button', {
+            name: 'First sellable item',
+          });
+          await visible(itemLink, `item step link at ${width}px`);
+          expect(
+            await itemLink.evaluate(
+              (element) => getComputedStyle(element).textDecorationThickness,
+            ),
+          ).toBe('1px');
+          await itemLink.hover();
+          expect(
+            await itemLink.evaluate(
+              (element) => getComputedStyle(element).textDecorationThickness,
+            ),
+          ).toBe('2px');
+          await page.mouse.down();
+          // The colour transition is 100 ms; read the settled active state.
+          await page.waitForTimeout(150);
+          const active = await itemLink.evaluate(
+            (element) => getComputedStyle(element).color,
+          );
+          // Release off the button so the step does not navigate yet.
+          await page.mouse.move(1, 1);
+          await page.mouse.up();
+          expect(active).toBe('rgb(95, 89, 76)');
+
+          let onLink = false;
+          for (let press = 0; press < 30 && !onLink; press += 1) {
+            await page.keyboard.press('Tab');
+            onLink = await page.evaluate(
+              () =>
+                document.activeElement?.classList.contains('first-run-link') ??
+                false,
+            );
+          }
+          expect(onLink, `a step link takes keyboard focus`).toBe(true);
+          const focus = await page.evaluate(() => {
+            const style = getComputedStyle(document.activeElement!);
+            return {
+              width: style.outlineWidth,
+              color: style.outlineColor,
+              offset: style.outlineOffset,
+            };
+          });
+          expect(focus.width).toBe('2px');
+          expect(focus.color).toBe('rgb(18, 88, 127)');
+          expect(focus.offset).toBe('2px');
+
+          // §7 — 1280 puts the annotation beside the steps; 390 puts it below.
+          const main = await block.locator('.first-run-main').boundingBox();
+          const note = await block.locator('.annotation').boundingBox();
+          expect(main && note, `first-run geometry at ${width}px`).toBeTruthy();
+          if (width === 1280) {
+            expect(note!.x).toBeGreaterThan(main!.x + main!.width - 1);
+          } else {
+            expect(note!.y).toBeGreaterThan(main!.y + main!.height - 1);
+          }
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `no horizontal overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+
+          // The plan and item steps link to their tabs.
+          await itemLink.click();
+          await visible(
+            page.getByRole('heading', {
+              level: 1,
+              name: 'Sellable items',
+              exact: true,
+            }),
+            `item step reaches the Items tab at ${width}px`,
+          );
+          await page.getByRole('button', { name: 'Plans' }).click();
+          await visible(
+            page.locator('.first-run'),
+            `first-run block after returning at ${width}px`,
+          );
+          await page
+            .locator('.first-run')
+            .getByRole('button', { name: 'First plan' })
+            .click();
+          await visible(
+            page.getByRole('heading', {
+              level: 1,
+              name: 'Plans',
+              exact: true,
+            }),
+            `plan step reaches the Plans tab at ${width}px`,
+          );
+
+          expect(
+            failures,
+            `first-run at ${width}px: no console error or 5xx`,
+          ).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'shows the first-run block only while plans, items and orders are empty',
+    { timeout: 180_000 },
+    async () => {
+      const emptyConnections = {
+        creator_connections: [],
+        provider_connections: [],
+      };
+
+      // The item step links to its tab, and one item is enough to retire the
+      // block on the next read of the cover.
+      const overrides: Record<string, unknown> = {
+        '/v1/plans': [],
+        '/v1/items': [],
+        '/v1/orders': [],
+        '/v1/connections': emptyConnections,
+      };
+      const empty = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        { overrides },
+      );
+      try {
+        const block = empty.page.locator('.first-run');
+        await visible(block, 'first-run block for an empty tenant');
+        await empty.page
+          .locator('.first-run')
+          .getByRole('button', { name: 'First sellable item' })
+          .click();
+        await visible(
+          empty.page.getByRole('heading', {
+            level: 1,
+            name: 'Sellable items',
+            exact: true,
+          }),
+          'item step reaches the Items tab',
+        );
+        overrides['/v1/items'] = [item];
+        await empty.page.getByRole('button', { name: 'Plans' }).click();
+        await visible(
+          empty.page.locator('.empty'),
+          'plans empty state after one item exists',
+        );
+        expect(await empty.page.locator('.first-run').count()).toBe(0);
+        expect(await empty.page.locator('.empty').innerText()).toContain(
+          'No plans yet.',
+        );
+        expect(empty.failures, 'gate: no console error or 5xx').toEqual([]);
+      } finally {
+        await empty.page.context().close();
+      }
+
+      // A plan on its own retires the block.
+      const withPlan = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/plans': [plan],
+            '/v1/items': [],
+            '/v1/orders': [],
+            '/v1/connections': emptyConnections,
+          },
+        },
+      );
+      try {
+        await visible(
+          withPlan.page.locator('table tbody tr').first(),
+          'plan row when a plan exists',
+        );
+        expect(await withPlan.page.locator('.first-run').count()).toBe(0);
+        expect(withPlan.failures, 'plan gate: no console error or 5xx').toEqual(
+          [],
+        );
+      } finally {
+        await withPlan.page.context().close();
+      }
+
+      // Orders on their own retire it too: a tenant with trade is not a
+      // first run, whatever the plan read says.
+      const withOrder = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/plans': [],
+            '/v1/items': [],
+            '/v1/orders': [order],
+            '/v1/connections': emptyConnections,
+          },
+        },
+      );
+      try {
+        await visible(
+          withOrder.page.locator('.empty'),
+          'plans empty state when an order exists',
+        );
+        expect(await withOrder.page.locator('.first-run').count()).toBe(0);
+        expect(
+          withOrder.failures,
+          'order gate: no console error or 5xx',
+        ).toEqual([]);
+      } finally {
+        await withOrder.page.context().close();
+      }
+
+      // The connection steps read the real answer: one attached endpoint
+      // says ready while the provider step still says open.
+      const oneConnection = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/plans': [],
+            '/v1/items': [],
+            '/v1/orders': [],
+            '/v1/connections': {
+              creator_connections: connections.creator_connections,
+              provider_connections: [],
+            },
+          },
+        },
+      );
+      try {
+        await visible(oneConnection.page.locator('.first-run'), 'block');
+        await oneConnection.page.waitForFunction(
+          () =>
+            document
+              .querySelector(
+                '.first-run-step[data-step="endpoint"] .first-run-state',
+              )
+              ?.textContent?.trim() !== 'reading',
+          undefined,
+          { timeout: 10_000 },
+        );
+        const states = (
+          await oneConnection.page.locator('.first-run-state').allInnerTexts()
+        ).map((state) => state.trim());
+        expect(states).toEqual(['ready', 'open', 'open', 'open']);
+        expect(
+          oneConnection.failures,
+          'connection state: no console error or 5xx',
+        ).toEqual([]);
+      } finally {
+        await oneConnection.page.context().close();
+      }
+
+      // Loading: the gate is proven, the connection read is still in flight,
+      // so the step says so in one word instead of guessing.
+      const loading = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/plans': [],
+            '/v1/items': [],
+            '/v1/orders': [],
+            '/v1/connections': emptyConnections,
+          },
+          delayed: { '/v1/connections': 1_500 },
+        },
+      );
+      try {
+        const block = loading.page.locator('.first-run');
+        await visible(block, 'first-run block while connections load');
+        expect(
+          (
+            await block
+              .locator('.first-run-step[data-step="endpoint"] .first-run-state')
+              .innerText()
+          ).trim(),
+        ).toBe('reading');
+        await loading.page.waitForFunction(
+          () =>
+            document
+              .querySelector(
+                '.first-run-step[data-step="endpoint"] .first-run-state',
+              )
+              ?.textContent?.trim() === 'open',
+          undefined,
+          { timeout: 10_000 },
+        );
+        expect(
+          loading.failures,
+          'loading state: no console error or 5xx',
+        ).toEqual([]);
+      } finally {
+        await loading.page.context().close();
+      }
+
+      // Error: the connection read fails, so the two operator steps say
+      // unknown in one word and one red line explains it. The plan step keeps
+      // its own answer, and the annotation column keeps four notes.
+      const failed = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/plans': [],
+            '/v1/items': [],
+            '/v1/orders': [],
+            '/v1/connections': emptyConnections,
+          },
+          notFound: ['/v1/connections'],
+        },
+      );
+      try {
+        const block = failed.page.locator('.first-run');
+        await visible(block, 'first-run block after a failed read');
+        const line = block.locator('.first-run-error');
+        await visible(line, 'connection read error line');
+        expect(await line.innerText()).toContain('connection read');
+        const states = (
+          await block.locator('.first-run-state').allInnerTexts()
+        ).map((state) => state.trim());
+        expect(states).toEqual(['unknown', 'unknown', 'open', 'open']);
+        expect(await block.locator('.annotation p').count()).toBe(4);
+        // A 404 fetch logs one browser console line; nothing else may fail.
+        expect(
+          failed.failures.filter(
+            (failure) => !failure.includes('status of 404'),
+          ),
+          'error state: no other console error or 5xx',
+        ).toEqual([]);
+      } finally {
+        await failed.page.context().close();
       }
     },
   );

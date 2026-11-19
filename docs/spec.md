@@ -265,6 +265,16 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-33-test: test stg runtime > derives the checkout URLs and the paddle destination from the tunnel host passes
   ```
+- `ac-34` Given a creator whose plans, items and orders are all empty, when the cover renders, then it names four first-run steps in order — creator endpoint, payment provider, first plan, first sellable item — each with its owner and one state word read from `GET /v1/connections` (`creator_connections` and `provider_connections`), `GET /v1/plans` or `GET /v1/items`; the two operator-owned connection steps say so in words and name the operator route in prose; no operator token or key appears, the dashboard sends no operator request on the creator's behalf, and the plan and item steps link to their tabs.
+
+  ```check
+  ac-34-test: test dashboard visual > names the four first-run steps, their owners and their live state passes
+  ```
+- `ac-35` Given the first-run cover, when the plan, item and order reads are all empty, then the block is shown and each connection step states what `GET /v1/connections` actually answered — `ready`, `open`, `reading` while the read is in flight, or `unknown` with one red line in words when it fails; when a plan, an order or an item exists, the block is absent, and an item retires it on the next read of the cover. The block carries no checklist chrome and no disabled form.
+
+  ```check
+  ac-35-test: test dashboard visual > shows the first-run block only while plans, items and orders are empty passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -421,6 +431,8 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-31` | `apps/creator-api/src/server.test.ts` › `attaches a provider connection and a creator endpoint without SQL` (attaches both through the operator routes, asserts neither response carries a secret, then reserves through the real creator service and reads the provider credentials the checkout path reads) |
 | `ac-32` | `apps/creator-api/src/server.test.ts` › `refuses an unauthenticated attach, a plaintext endpoint and a duplicate connection` (401 without the token, 400 for `http://`, 404 for a non-UUID creator, and 409 carrying the existing connection id) |
 | `ac-33` | `packages/config/src/stg-runtime.test.ts` › `derives the checkout URLs and the paddle destination from the tunnel host` (the pure derivation that `scripts/stg.sh up` writes to its runtime environment file; the shell path owns the Paddle refusal report and the `down` cleanup) |
+| `ac-34` | `apps/dashboard/src/dashboard.visual.test.ts` › `names the four first-run steps, their owners and their live state` (loads the empty cover at 390 px and 1280 px; asserts the four numbered steps in order, each owner and one state word, the two operator routes in prose, no token or key and no `/v1/operator` request, the ink rule between steps, blue confined to at most four annotations, the AA token pairs, rest/hover/focus-visible/active, no checklist chrome or disabled form, and the plan and item tab links) |
+| `ac-35` | `apps/dashboard/src/dashboard.visual.test.ts` › `shows the first-run block only while plans, items and orders are empty` (asserts the block with every read empty; one item, one plan or one order retires it; one connection reads `ready` while the rest read `open`; a delayed read reads `reading`; a failed read reads `unknown` with one red line) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 

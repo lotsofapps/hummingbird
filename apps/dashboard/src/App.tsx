@@ -316,7 +316,7 @@ function CreatorApp() {
       </aside>
       <div className="workspace">
         <main className="content" id="main">
-          {tab === 'plans' ? <PlansPage /> : null}
+          {tab === 'plans' ? <PlansPage onOpenTab={setTab} /> : null}
           {tab === 'items' ? <ItemsPage /> : null}
           {tab === 'orders' ? <OrdersPage /> : null}
           {tab === 'entitlements' ? <EntitlementsPage /> : null}

@@ -4,9 +4,10 @@ import type {
   PlanView,
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
-import { Empty, ErrorBanner, Loading, TableWrap } from '../components';
+import { ErrorBanner, Loading, TableWrap } from '../components';
 import { formatMoney, majorToMinor, minorToMajor } from '../format';
 import { useRemote } from '../useRemote';
+import { CoverFirstRun, type FirstRunTab } from './FirstRun';
 
 type OperationRow = { name: string; units: string };
 
@@ -252,7 +253,11 @@ function PlanForm({
   );
 }
 
-export function PlansPage() {
+export function PlansPage({
+  onOpenTab,
+}: {
+  onOpenTab: (tab: FirstRunTab) => void;
+}) {
   const load = useCallback(() => api.listPlans(), []);
   const plans = useRemote(load);
   const [form, setForm] = useState<{ base: PlanView | null } | null>(null);
@@ -290,7 +295,9 @@ export function PlansPage() {
       {plans.loading ? (
         <Loading />
       ) : plans.data === null ? null : plans.data.length === 0 ? (
-        <Empty>No plans yet.</Empty>
+        // The cover's first-run block holds the empty state. It proves the
+        // other two reads before it makes a claim (ac-34, ac-35).
+        <CoverFirstRun onOpenTab={onOpenTab} />
       ) : (
         <TableWrap>
           <table>
