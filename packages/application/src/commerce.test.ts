@@ -119,7 +119,8 @@ function fixture() {
       duplicate: false,
       confirmationKey: 'confirm:order-1',
     })),
-    completeFulfillment: vi.fn(async () => undefined),
+    completeFulfillment: vi.fn(async () => ({ claimId: 'claim-1' })),
+    findOrderRunId: vi.fn(async () => null),
     startReplacementReservation: vi.fn(async (input) => ({
       attemptKey: input.attemptKey,
       confirmationKey: input.confirmationKey,

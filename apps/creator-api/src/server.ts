@@ -28,7 +28,9 @@ import type { NotificationUseCases } from '@flea-market/application/notification
 import {
   createHttpMetrics,
   createMetricsRegistry,
+  createRunLog,
   type Gauge,
+  type RunLog,
 } from '@flea-market/observability';
 import {
   createSessionUseCases,
@@ -73,6 +75,13 @@ import type { DashboardAuth } from './sign-in.js';
 
 export type { DashboardAuth } from './sign-in.js';
 
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** The buyer run this request belongs to. */
+    runId: string;
+  }
+}
+
 export type CreatorApiDependencies = {
   store: CommerceStore;
   offers: OfferStore;
@@ -102,6 +111,21 @@ export type CreatorApiDependencies = {
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const runIdPattern = /^[A-Za-z0-9._:-]{1,200}$/;
+
+function suppliedRunId(
+  value: string | string[] | undefined,
+): string | undefined {
+  return typeof value === 'string' && runIdPattern.test(value)
+    ? value
+    : undefined;
+}
+
+export type CreatorRequest = {
+  runId: string;
+  log: { info: (context: object, message: string) => void };
+};
+
 export function createServer({
   store,
   offers,
@@ -130,6 +154,30 @@ export function createServer({
   const app = Fastify({ logger: logger ?? true, trustProxy });
   const metrics = createMetricsRegistry();
   const httpMetrics = createHttpMetrics(metrics);
+
+  // One id travels with every line a request causes and crosses services on
+  // the outbound creator request. A caller that sends X-Run-Id keeps its own;
+  // otherwise the request id becomes the run id.
+  app.decorateRequest('runId', '');
+  app.addHook('onRequest', async (request, reply) => {
+    const runId = suppliedRunId(request.headers['x-run-id']) ?? request.id;
+    request.runId = runId;
+    reply.header('x-run-id', runId);
+    request.log = request.log.child({ run_id: runId });
+  });
+
+  function runLogFor(request: CreatorRequest): RunLog {
+    return createRunLog({
+      runId: request.runId,
+      write: (line) => request.log.info(line, String(line.event)),
+    });
+  }
+
+  const systemRun = (runId: string): RunLog =>
+    createRunLog({
+      runId,
+      write: (line) => app.log.info(line, String(line.event)),
+    });
 
   app.addHook('onRequest', async (request) => httpMetrics.onRequest(request));
   app.addHook('onResponse', async (request, reply) =>
@@ -232,6 +280,7 @@ export function createServer({
       },
     },
     alert,
+    runFor: systemRun,
     log: {
       warn: (context, message) => app.log.warn(context, message),
     },
@@ -980,7 +1029,7 @@ export function createServer({
     const parsed = checkoutRequest.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
     try {
-      const checkout = await commerce.checkout(parsed.data);
+      const checkout = await commerce.checkout(parsed.data, runLogFor(request));
       return reply
         .header(
           'set-cookie',
@@ -1003,7 +1052,10 @@ export function createServer({
     '/v1/public/items/:slug',
     async (request, reply) => {
       try {
-        const item = await commerce.getPublicItem(request.params.slug);
+        const item = await commerce.getPublicItem(
+          request.params.slug,
+          runLogFor(request),
+        );
         if (!item) return notFound(reply, 'item');
         return item;
       } catch (error) {
@@ -1016,7 +1068,11 @@ export function createServer({
     const parsed = claimRedemption.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
     try {
-      return await commerce.redeemClaim(parsed.data, request.ip);
+      return await commerce.redeemClaim(
+        parsed.data,
+        request.ip,
+        runLogFor(request),
+      );
     } catch (error) {
       return sendError(reply, error);
     }
@@ -1128,6 +1184,9 @@ export function createServer({
                   ),
                 },
               },
+              suppliedRunId(request.headers['x-run-id'])
+                ? runLogFor(request)
+                : undefined,
             );
             return reply.code(200).send(result);
           } catch (error) {

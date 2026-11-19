@@ -41,6 +41,7 @@
   "dependencies": {
     "@flea-market/contracts": "workspace:*",
     "@flea-market/domain": "workspace:*",
+    "@flea-market/observability": "workspace:*",
     "@flea-market/providers": "workspace:*"
   },
   "devDependencies": {

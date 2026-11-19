@@ -125,12 +125,15 @@ export type ReserveInput = {
   connectionId: string;
   productRef: string;
   attemptKey: string;
+  /** The buyer run this reservation answers; sent to the creator service. */
+  runId?: string | undefined;
 };
 
 export type ConfirmInput = {
   connectionId: string;
   reservationId: string;
   confirmationKey: string;
+  runId?: string | undefined;
 };
 
 export type ReservationService = {
@@ -147,5 +150,6 @@ export type CreatorService = ReservationService & {
   fetchMetadata(input: {
     connectionId: string;
     productRef: string;
+    runId?: string | undefined;
   }): Promise<CreatorMetadata>;
 };

@@ -189,6 +189,7 @@ async function resolveAndRequest(
   url: URL,
   token: string,
   body: object,
+  runId: string | undefined,
   resolveHost: Resolver,
   request: Requester,
   allowPrivate: boolean,
@@ -240,6 +241,7 @@ async function resolveAndRequest(
           authorization: `Bearer ${token}`,
           'content-type': 'application/json',
           accept: 'application/json',
+          ...(runId ? { 'x-run-id': runId } : {}),
         },
       },
       body,
@@ -249,11 +251,15 @@ async function resolveAndRequest(
   }
 }
 
+export type CreatorAnswerLog = (line: Record<string, unknown>) => void;
+
 export type CreatorServiceOptions = {
   /** Origins that may use a non-HTTPS scheme and a private address. */
   allowlist?: CreatorEndpointAllowlist;
   resolveHost?: Resolver;
   request?: Requester;
+  /** Records the answer the creator gave, with the run id that asked. */
+  log?: CreatorAnswerLog;
 };
 
 export function createCreatorService(
@@ -263,6 +269,20 @@ export function createCreatorService(
   const allowlist = options.allowlist ?? noCreatorEndpoints;
   const resolveHost = options.resolveHost ?? resolvePublicAddresses;
   const request = options.request ?? requestJson;
+
+  function logAnswer(
+    runId: string | undefined,
+    operation: string,
+    outcome: string,
+  ): void {
+    if (!runId) return;
+    options.log?.({
+      event: 'creator.request',
+      run_id: runId,
+      operation,
+      outcome,
+    });
+  }
 
   async function connection(id: string): Promise<Connection> {
     const found = await connections.forCreatorConnection(id);
@@ -277,7 +297,12 @@ export function createCreatorService(
     return found;
   }
 
-  async function post(id: string, path: string, body: object) {
+  async function post(
+    id: string,
+    path: string,
+    body: object,
+    runId: string | undefined,
+  ) {
     const found = await connection(id);
     const url = new URL(
       path,
@@ -289,6 +314,7 @@ export function createCreatorService(
       url,
       found.bearerToken,
       body,
+      runId,
       resolveHost,
       request,
       allowlist.allows(url.origin),
@@ -297,20 +323,28 @@ export function createCreatorService(
 
   return {
     async reserve(input) {
-      const json = await post(input.connectionId, 'v1/reservations', {
-        product_ref: input.productRef,
-        attempt_key: input.attemptKey,
-      });
+      const json = await post(
+        input.connectionId,
+        'v1/reservations',
+        {
+          product_ref: input.productRef,
+          attempt_key: input.attemptKey,
+        },
+        input.runId,
+      );
       const parsed = reservationResult.safeParse(json);
       if (!parsed.success)
         throw new Error('invalid creator reservation response');
-      return parsed.data.status === 'reserved'
-        ? {
-            status: 'reserved' as const,
-            reservationId: parsed.data.reservation_id,
-            expiresAt: parsed.data.expires_at,
-          }
-        : { status: 'unavailable' as const };
+      if (parsed.data.status === 'reserved') {
+        logAnswer(input.runId, 'reserve', 'reserved');
+        return {
+          status: 'reserved' as const,
+          reservationId: parsed.data.reservation_id,
+          expiresAt: parsed.data.expires_at,
+        };
+      }
+      logAnswer(input.runId, 'reserve', 'unavailable');
+      return { status: 'unavailable' as const };
     },
     async confirm(input) {
       const response = await post(
@@ -320,6 +354,7 @@ export function createCreatorService(
           reservation_id: input.reservationId,
           confirmation_key: input.confirmationKey,
         },
+        input.runId,
       );
       if (
         typeof response !== 'object' ||
@@ -328,15 +363,22 @@ export function createCreatorService(
         !['consumed', 'expired', 'unknown'].includes(String(response.status))
       )
         throw new Error('invalid creator confirmation response');
+      logAnswer(input.runId, 'confirm', String(response.status));
       return response.status as 'consumed' | 'expired' | 'unknown';
     },
     async fetchMetadata(input) {
-      const json = await post(input.connectionId, 'v1/metadata', {
-        product_ref: input.productRef,
-      });
+      const json = await post(
+        input.connectionId,
+        'v1/metadata',
+        {
+          product_ref: input.productRef,
+        },
+        input.runId,
+      );
       const parsed = creatorMetadata.safeParse(json);
       if (!parsed.success || parsed.data.product_ref !== input.productRef)
         throw new Error('invalid creator metadata response');
+      logAnswer(input.runId, 'metadata', 'ok');
       return parsed.data;
     },
   };

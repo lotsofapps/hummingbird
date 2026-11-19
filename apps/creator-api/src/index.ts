@@ -89,8 +89,12 @@ const connections = new PostgresConnectionStore(
   encryption,
   creatorEndpoints,
 );
+// The creator client is built before the server; bind its run log to the
+// server's logger once the server exists.
+let logCreatorAnswer: (line: Record<string, unknown>) => void = () => {};
 const creator: CreatorService = createCreatorService(connections, {
   allowlist: creatorEndpoints,
+  log: (line) => logCreatorAnswer(line),
 });
 const successUrl =
   process.env.CHECKOUT_SUCCESS_URL ?? requiredEnv('STRIPE_SUCCESS_URL');
@@ -183,6 +187,8 @@ const app = createServer({
     ];
   },
 });
+logCreatorAnswer = (line) => app.log.info(line, String(line.event));
+
 const port = Number(process.env.PORT ?? 3000);
 
 try {

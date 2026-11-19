@@ -54,6 +54,8 @@ export type FakeCreatorOptions = {
    */
   faults?: boolean;
   now?: () => number;
+  /** Records the run id and the answer for every creator request. */
+  log?: (line: Record<string, unknown>) => void;
 };
 
 export type FakeCreatorReport = {
@@ -402,6 +404,21 @@ export function createFakeCreator(
       result = reserve(body, mode === 'dup-reservation');
     else if (route === confirmRoute) result = confirm(body);
     else result = transaction(body);
+    if (creatorCall) {
+      const answer = result.body as { status?: unknown } | undefined;
+      options.log?.({
+        time: new Date(now()).toISOString(),
+        event: 'creator.request',
+        run_id: request.headers['x-run-id'] ?? null,
+        route,
+        outcome:
+          typeof answer?.status === 'string'
+            ? answer.status
+            : result.status < 300
+              ? 'ok'
+              : 'refused',
+      });
+    }
     send(response, result.status, result.body);
   }
 

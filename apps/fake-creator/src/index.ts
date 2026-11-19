@@ -30,6 +30,7 @@ const fake = createFakeCreator({
   capacity: integer('CAPACITY', 5),
   reservationTtlSeconds: integer('RESERVATION_TTL_SECONDS', 3600),
   faults,
+  log: (line) => process.stdout.write(`${JSON.stringify(line)}\n`),
   item: {
     ...(process.env.FAKE_ITEM_NAME ? { name: process.env.FAKE_ITEM_NAME } : {}),
     ...(process.env.FAKE_ITEM_DESCRIPTION

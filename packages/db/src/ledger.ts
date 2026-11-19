@@ -50,8 +50,9 @@ async function appendAudit(
   await client.query(
     `INSERT INTO audit_log
       (creator_id, entitlement_id, actor_type, actor_id, entity_type, entity_id,
-       action, before_state, after_state, payload_hash, idempotency_key_hash, occurred_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+       action, before_state, after_state, payload_hash, idempotency_key_hash,
+       occurred_at, correlation_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
     [
       creatorId,
       entitlementId,
@@ -65,6 +66,7 @@ async function appendAudit(
       audit.payloadHash,
       audit.idempotencyKeyHash,
       audit.occurredAt,
+      audit.correlationId ?? null,
     ],
   );
 }

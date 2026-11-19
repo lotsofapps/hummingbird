@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import type { FastifyServerOptions } from 'fastify';
 import {
   createLedgerUseCases,
   type CreatorKeyReader,
@@ -15,18 +16,38 @@ import { LedgerError } from '@flea-market/domain';
 import {
   createHttpMetrics,
   createMetricsRegistry,
+  createRunLog,
+  type RunLog,
 } from '@flea-market/observability';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** The buyer run this usage call belongs to. */
+    runId: string;
+  }
+}
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const runIdPattern = /^[A-Za-z0-9._:-]{1,200}$/;
+
+function suppliedRunId(
+  value: string | string[] | undefined,
+): string | undefined {
+  return typeof value === 'string' && runIdPattern.test(value)
+    ? value
+    : undefined;
+}
 
 export function createServer(
   ledger: Ledger,
   creatorKeys: CreatorKeyReader,
   operationPolicies: OperationPolicyReader,
   readiness?: () => Promise<void>,
+  logger?: FastifyServerOptions['logger'],
 ) {
-  const app = Fastify({ logger: true });
+  const app = Fastify({ logger: logger ?? true });
   const useCases = createLedgerUseCases(ledger, operationPolicies);
   const metrics = createMetricsRegistry();
   const httpMetrics = createHttpMetrics(metrics);
@@ -34,6 +55,23 @@ export function createServer(
     'usage_authorize_decisions_total',
     'Usage authorize decisions by outcome.',
   );
+
+  app.decorateRequest('runId', '');
+  app.addHook('onRequest', async (request, reply) => {
+    const runId = suppliedRunId(request.headers['x-run-id']) ?? request.id;
+    request.runId = runId;
+    reply.header('x-run-id', runId);
+    request.log = request.log.child({ run_id: runId });
+  });
+
+  const runLogFor = (request: {
+    runId: string;
+    log: { info: (context: object, message: string) => void };
+  }): RunLog =>
+    createRunLog({
+      runId: request.runId,
+      write: (line) => request.log.info(line, String(line.event)),
+    });
 
   app.addHook('onRequest', async (request) => httpMetrics.onRequest(request));
   app.addHook('onResponse', async (request, reply) =>
@@ -73,7 +111,11 @@ export function createServer(
         .code(401)
         .send({ code: 'unauthorized', message: 'Unauthorized' });
     try {
-      const result = await useCases.authorize(creator, parsed.data);
+      const result = await useCases.authorize(
+        creator,
+        parsed.data,
+        runLogFor(request),
+      );
       decisions.inc({ decision: result.decision });
       return {
         decision: result.decision,
@@ -102,7 +144,11 @@ export function createServer(
         .code(401)
         .send({ code: 'unauthorized', message: 'Unauthorized' });
     try {
-      const result = await useCases.settle(creator, parsed.data);
+      const result = await useCases.settle(
+        creator,
+        parsed.data,
+        runLogFor(request),
+      );
       return {
         settled: result.settled,
         units_returned: result.unitsReturned,
@@ -128,7 +174,11 @@ export function createServer(
         .code(401)
         .send({ code: 'unauthorized', message: 'Unauthorized' });
     try {
-      const result = await useCases.release(creator, parsed.data);
+      const result = await useCases.release(
+        creator,
+        parsed.data,
+        runLogFor(request),
+      );
       return result;
     } catch (error) {
       return sendError(reply, error);

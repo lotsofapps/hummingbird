@@ -1060,6 +1060,8 @@ suite('Postgres commerce store', () => {
     });
     expect(result).toEqual({
       status: 'redeemed',
+      claimId: expect.any(String),
+      orderId: order.orderId,
       entitlementId: expect.any(String),
       expiresAt: new Date(now.getTime() + 86_400_000),
     });

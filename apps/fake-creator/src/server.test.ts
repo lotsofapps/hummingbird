@@ -54,6 +54,30 @@ async function report(url: string) {
 }
 
 describe('fake creator', () => {
+  it('logs the run id with the answer it gives', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const url = await start({ log: (line) => lines.push(line) });
+
+    const response = await fetch(`${url}/creator/v1/reservations`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'x-run-id': 'run-41',
+      },
+      body: JSON.stringify({ product_ref: 'product-1', attempt_key: 'a-1' }),
+    });
+    expect(response.status).toBe(200);
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      event: 'creator.request',
+      run_id: 'run-41',
+      route: 'POST /creator/v1/reservations',
+      outcome: 'reserved',
+    });
+  });
+
   it('enforces the bearer token and serves the creator contract', async () => {
     const url = await start();
 

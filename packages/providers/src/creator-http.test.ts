@@ -428,6 +428,69 @@ describe('Creator HTTP adapter', () => {
     });
   });
 
+  it('sends the run id to the creator service and logs it with the answer', async () => {
+    let received: string | undefined;
+    const server = createServer((request, response) => {
+      received = request.headers['x-run-id'] as string | undefined;
+      request.resume();
+      request.on('end', () => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            status: 'reserved',
+            reservation_id: 'reservation-1',
+            expires_at: '2026-02-01T00:10:00Z',
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const { port } = server.address() as AddressInfo;
+    const lines: Record<string, unknown>[] = [];
+    try {
+      const service = createCreatorService(
+        {
+          forCreatorConnection: vi.fn(async () => ({
+            endpointUrl: `http://127.0.0.1:${port}/creator`,
+            bearerToken: 'secret-token',
+          })),
+        },
+        {
+          allowlist: parseCreatorEndpointAllowlist(`http://127.0.0.1:${port}`),
+          log: (line) => lines.push(line),
+        },
+      );
+
+      await expect(
+        service.reserve({
+          connectionId: 'connection-1',
+          productRef: 'product-1',
+          attemptKey: 'attempt-1',
+          runId: 'run-52',
+        }),
+      ).resolves.toEqual({
+        status: 'reserved',
+        reservationId: 'reservation-1',
+        expiresAt: new Date('2026-02-01T00:10:00Z'),
+      });
+      expect(received).toBe('run-52');
+      expect(lines).toEqual([
+        {
+          event: 'creator.request',
+          run_id: 'run-52',
+          operation: 'reserve',
+          outcome: 'reserved',
+        },
+      ]);
+      expect(JSON.stringify(lines)).not.toContain('secret-token');
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it('reaches a live allowlisted stub over HTTP', async () => {
     const server = createServer((request, response) => {
       request.resume();

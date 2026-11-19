@@ -386,4 +386,74 @@ describe('usage API operational routes', () => {
     );
     await app.close();
   });
+
+  it('logs usage steps under the run id the caller sent', async () => {
+    const lines: string[] = [];
+    const app = createServer(
+      ledger,
+      creatorKeys,
+      operationPolicies,
+      undefined,
+      {
+        level: 'info',
+        stream: {
+          write: (line: string) => {
+            lines.push(line);
+          },
+        },
+      },
+    );
+    const headers = {
+      authorization: 'Bearer secret',
+      'x-run-id': 'run-usage-1',
+    };
+    const authorize = await app.inject({
+      method: 'POST',
+      url: '/v1/usage/authorize',
+      headers,
+      payload: {
+        entitlement_id: entitlementId,
+        access_secret: 'secret',
+        operation: 'call',
+        idempotency_key: 'key-1',
+      },
+    });
+    expect(authorize.statusCode).toBe(200);
+    expect(authorize.headers['x-run-id']).toBe('run-usage-1');
+    const settle = await app.inject({
+      method: 'POST',
+      url: '/v1/usage/settle',
+      headers,
+      payload: {
+        hold_id: holdId,
+        actual_units: 1,
+        idempotency_key: 'key-2',
+      },
+    });
+    expect(settle.statusCode).toBe(200);
+    const release = await app.inject({
+      method: 'POST',
+      url: '/v1/usage/release',
+      headers,
+      payload: { hold_id: holdId, idempotency_key: 'key-3' },
+    });
+    expect(release.statusCode).toBe(200);
+
+    const events = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.run_id === 'run-usage-1');
+    expect(events.map((entry) => entry.event)).toEqual([
+      'usage.authorized',
+      'usage.settled',
+      'usage.released',
+    ]);
+    expect(events[0]).toMatchObject({
+      run_id: 'run-usage-1',
+      entitlement_id: entitlementId,
+      hold_id: holdId,
+      outcome: 'allowed',
+    });
+    expect(JSON.stringify(events)).not.toContain('access_secret');
+    await app.close();
+  });
 });

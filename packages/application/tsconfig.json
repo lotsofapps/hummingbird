@@ -5,6 +5,7 @@
   "references": [
     { "path": "../domain" },
     { "path": "../contracts" },
+    { "path": "../observability" },
     { "path": "../providers" }
   ]
 }

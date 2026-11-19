@@ -129,6 +129,9 @@ importers:
       '@flea-market/domain':
         specifier: workspace:*
         version: link:../domain
+      '@flea-market/observability':
+        specifier: workspace:*
+        version: link:../observability
       '@flea-market/providers':
         specifier: workspace:*
         version: link:../providers

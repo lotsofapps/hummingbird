@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   createHttpMetrics,
   createMetricsRegistry,
+  createRunLog,
   type Gauge,
+  type RunEventFields,
 } from './index.js';
 
 describe('metrics registry', () => {
@@ -111,5 +113,62 @@ describe('http metrics', () => {
     const rendered = metrics.render();
     expect(rendered).toContain('route="unmatched",status="404"} 1');
     expect(rendered).not.toContain('/healthz');
+  });
+});
+
+describe('run log', () => {
+  it('writes one structured line with the event name and the run id', () => {
+    const lines: Record<string, unknown>[] = [];
+    const run = createRunLog({
+      runId: 'run-1',
+      now: () => new Date('2026-02-01T00:00:00Z'),
+      write: (line) => lines.push(line),
+    });
+
+    run.event('checkout.started', {
+      order_id: 'order-1',
+      item_id: 'item-1',
+      connection_id: 'connection-1',
+    });
+
+    expect(lines).toEqual([
+      {
+        time: '2026-02-01T00:00:00.000Z',
+        event: 'checkout.started',
+        run_id: 'run-1',
+        order_id: 'order-1',
+        item_id: 'item-1',
+        connection_id: 'connection-1',
+      },
+    ]);
+  });
+
+  it('drops secret-shaped fields and email-shaped values', () => {
+    const lines: Record<string, unknown>[] = [];
+    const run = createRunLog({
+      runId: 'run-1',
+      write: (line) => lines.push(line),
+    });
+    const forbidden = {
+      claim_code: 'ABC-123',
+      access_secret: 'secret-value',
+      creator_key: 'fm_live_key',
+      api_key: 'pdl_live_key',
+      webhook_secret: 'webhook-value',
+      oidc_secret: 'oidc-value',
+      buyer_email: 'buyer@example.com',
+      order_id: 'buyer@example.com',
+      cause: 'ok',
+    } as unknown as RunEventFields;
+
+    run.event('claim.redeemed', forbidden);
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toEqual({
+      time: expect.any(String),
+      event: 'claim.redeemed',
+      run_id: 'run-1',
+      cause: 'ok',
+    });
   });
 });

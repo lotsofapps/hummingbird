@@ -5,6 +5,8 @@ import type {
   SettleRequest,
 } from '@flea-market/contracts';
 import { LedgerError } from '@flea-market/domain/errors';
+import type { RunLog } from '@flea-market/observability';
+import { noRunLog } from '@flea-market/observability';
 
 export type TrustedCreator = { creatorId: string };
 export type OperationCost =
@@ -38,6 +40,8 @@ export type AuditContext = {
   idempotencyKeyHash: string;
   payloadHash: string;
   occurredAt: Date;
+  /** The caller's run id, so the audit row joins the run log line. */
+  correlationId?: string | null;
 };
 
 export type Ledger = {
@@ -119,6 +123,7 @@ function auditContext(
   keyHash: string,
   payloadHash: string,
   at: Date,
+  run: RunLog,
 ): AuditContext {
   return {
     action,
@@ -131,6 +136,7 @@ function auditContext(
     idempotencyKeyHash: keyHash,
     payloadHash,
     occurredAt: at,
+    ...(run.runId ? { correlationId: run.runId } : {}),
   };
 }
 
@@ -186,7 +192,11 @@ export function createLedgerUseCases(
   return {
     ...createBalanceUseCase(ledger, now),
 
-    async authorize(creator: TrustedCreator, request: AuthorizeRequest) {
+    async authorize(
+      creator: TrustedCreator,
+      request: AuthorizeRequest,
+      run: RunLog = noRunLog,
+    ) {
       const cost = await operationPolicies.operationCost({
         creatorId: creator.creatorId,
         entitlementId: request.entitlement_id,
@@ -211,6 +221,7 @@ export function createLedgerUseCases(
         idempotencyKeyHash,
         payloadHash,
         at,
+        run,
       );
       // The ledger decides, and records, the refusal in one transaction. It
       // compares the access secret before it uses the cost, so a bad secret is
@@ -228,60 +239,108 @@ export function createLedgerUseCases(
         audit,
       });
       const error = result.reason ? refusalError(result.reason) : null;
-      if (error) throw error;
+      if (error) {
+        run.event('run.failed', {
+          cause: error.message,
+          entitlement_id: request.entitlement_id,
+        });
+        throw error;
+      }
+      run.event('usage.authorized', {
+        outcome: result.decision,
+        entitlement_id: request.entitlement_id,
+        hold_id: result.holdId,
+        operation: request.operation,
+      });
       return result;
     },
 
-    settle(creator: TrustedCreator, request: SettleRequest) {
+    async settle(
+      creator: TrustedCreator,
+      request: SettleRequest,
+      run: RunLog = noRunLog,
+    ) {
       const at = now();
       const idempotencyKeyHash = hashIdempotencyKey(request.idempotency_key);
       const payloadHash = hashPayload({
         holdId: request.hold_id,
         actualUnits: request.actual_units,
       });
-      return ledger.settle({
-        creatorId: creator.creatorId,
-        holdId: request.hold_id,
-        actualUnits: request.actual_units,
-        idempotencyKeyHash,
-        payloadHash,
-        now: at,
-        audit: auditContext(
-          creator.creatorId,
-          'settle',
-          'budget_hold',
-          request.hold_id,
-          { state: 'open' },
-          { state: 'settled', actualUnits: request.actual_units },
+      const result = await ledger
+        .settle({
+          creatorId: creator.creatorId,
+          holdId: request.hold_id,
+          actualUnits: request.actual_units,
           idempotencyKeyHash,
           payloadHash,
-          at,
-        ),
+          now: at,
+          audit: auditContext(
+            creator.creatorId,
+            'settle',
+            'budget_hold',
+            request.hold_id,
+            { state: 'open' },
+            { state: 'settled', actualUnits: request.actual_units },
+            idempotencyKeyHash,
+            payloadHash,
+            at,
+            run,
+          ),
+        })
+        .catch((error: unknown) => {
+          run.event('run.failed', {
+            cause: error instanceof Error ? error.message : 'settle failed',
+            hold_id: request.hold_id,
+          });
+          throw error;
+        });
+      run.event('usage.settled', {
+        outcome: 'settled',
+        hold_id: request.hold_id,
       });
+      return result;
     },
 
-    release(creator: TrustedCreator, request: ReleaseRequest) {
+    async release(
+      creator: TrustedCreator,
+      request: ReleaseRequest,
+      run: RunLog = noRunLog,
+    ) {
       const at = now();
       const idempotencyKeyHash = hashIdempotencyKey(request.idempotency_key);
       const payloadHash = hashPayload({ holdId: request.hold_id });
-      return ledger.release({
-        creatorId: creator.creatorId,
-        holdId: request.hold_id,
-        idempotencyKeyHash,
-        payloadHash,
-        now: at,
-        audit: auditContext(
-          creator.creatorId,
-          'release',
-          'budget_hold',
-          request.hold_id,
-          { state: 'open' },
-          { state: 'released' },
+      const result = await ledger
+        .release({
+          creatorId: creator.creatorId,
+          holdId: request.hold_id,
           idempotencyKeyHash,
           payloadHash,
-          at,
-        ),
+          now: at,
+          audit: auditContext(
+            creator.creatorId,
+            'release',
+            'budget_hold',
+            request.hold_id,
+            { state: 'open' },
+            { state: 'released' },
+            idempotencyKeyHash,
+            payloadHash,
+            at,
+            run,
+          ),
+        })
+        .catch((error: unknown) => {
+          run.event('run.failed', {
+            cause: error instanceof Error ? error.message : 'release failed',
+            hold_id: request.hold_id,
+          });
+          throw error;
+        });
+      run.event('usage.released', {
+        outcome: result.released ? 'released' : 'already_released',
+        hold_id: request.hold_id,
       });
+      return result;
     },
   };
 }

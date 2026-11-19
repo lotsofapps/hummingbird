@@ -59,8 +59,9 @@ async function appendAudit(
   await client.query(
     `INSERT INTO audit_log
       (creator_id, entitlement_id, actor_type, actor_id, entity_type, entity_id,
-       action, before_state, after_state, payload_hash, idempotency_key_hash, occurred_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+       action, before_state, after_state, payload_hash, idempotency_key_hash,
+       occurred_at, correlation_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
     [
       creatorId,
       entitlementId,
@@ -74,6 +75,7 @@ async function appendAudit(
       audit.payloadHash,
       audit.idempotencyKeyHash,
       audit.occurredAt,
+      audit.correlationId ?? null,
     ],
   );
 }
@@ -1126,7 +1128,7 @@ export class PostgresCommerceStore implements CommerceStore {
     codeCiphertext: string;
     now: Date;
     audit: CommerceAudit;
-  }): Promise<void> {
+  }): Promise<{ claimId: string }> {
     return transaction(this.pool, async (client) => {
       const result = await client.query<{
         payment_status: PaymentStatus;
@@ -1170,7 +1172,7 @@ export class PostgresCommerceStore implements CommerceStore {
         );
         await appendAudit(client, input.creatorId, input.audit);
       }
-      if (order.claim_id) return;
+      if (order.claim_id) return { claimId: order.claim_id };
       const claim = await client.query<{ id: string }>(
         `INSERT INTO claim_code (creator_id, order_id, code_hash, code_ciphertext, created_at)
          VALUES ($1, $2, $3, $4, $5) RETURNING id`,
@@ -1195,7 +1197,22 @@ export class PostgresCommerceStore implements CommerceStore {
         before: {},
         after: { state: 'claimable' },
       });
+      return { claimId };
     });
+  }
+
+  /**
+   * The run id is persisted on the order's first audit row. A provider callback
+   * arrives without one, so it reads the buyer's run back from here.
+   */
+  async findOrderRunId(orderId: string): Promise<string | null> {
+    const result = await this.pool.query<{ correlation_id: string | null }>(
+      `SELECT correlation_id FROM audit_log
+       WHERE entity_id = $1 AND correlation_id IS NOT NULL
+       ORDER BY id LIMIT 1`,
+      [orderId],
+    );
+    return result.rows[0]?.correlation_id ?? null;
   }
 
   async redeemClaim(input: {
@@ -1309,6 +1326,7 @@ export class PostgresCommerceStore implements CommerceStore {
         payloadHash: input.audit.payloadHash,
         idempotencyKeyHash: input.audit.idempotencyKeyHash,
         occurredAt: input.now,
+        correlationId: input.audit.correlationId ?? null,
       });
       await appendAudit(
         client,
@@ -1324,10 +1342,17 @@ export class PostgresCommerceStore implements CommerceStore {
           payloadHash: input.audit.payloadHash,
           idempotencyKeyHash: input.audit.idempotencyKeyHash,
           occurredAt: input.now,
+          correlationId: input.audit.correlationId ?? null,
         },
         entitlementId,
       );
-      return { status: 'redeemed', entitlementId, expiresAt };
+      return {
+        status: 'redeemed',
+        claimId: row.id,
+        orderId: row.order_id,
+        entitlementId,
+        expiresAt,
+      };
     });
   }
 

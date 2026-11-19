@@ -1,5 +1,105 @@
 export type MetricLabels = Readonly<Record<string, string>>;
 
+/**
+ * The money path has one story per run. Every step writes exactly one of these
+ * events, and every line carries the run id that ties the steps together.
+ */
+export const runEventNames = [
+  'checkout.started',
+  'reservation.created',
+  'provider.checkout.created',
+  'provider.callback.received',
+  'order.paid',
+  'claim.issued',
+  'claim.redeemed',
+  'entitlement.created',
+  'usage.authorized',
+  'usage.settled',
+  'usage.released',
+  'run.failed',
+] as const;
+
+export type RunEventName = (typeof runEventNames)[number];
+
+/**
+ * The only fields a run event may carry: ids that locate the thing, an outcome,
+ * and a cause for a refusal. Never a value.
+ */
+export type RunEventFields = {
+  outcome?: string;
+  cause?: string;
+  order_id?: string | null;
+  item_id?: string | null;
+  connection_id?: string | null;
+  claim_id?: string | null;
+  entitlement_id?: string | null;
+  hold_id?: string | null;
+  reservation_id?: string | null;
+  provider_session_id?: string | null;
+  operation?: string | null;
+};
+
+export type RunLogWriter = (line: Record<string, unknown>) => void;
+
+export type RunLog = {
+  runId: string;
+  event(name: RunEventName, fields?: RunEventFields): void;
+};
+
+export const noRunLog: RunLog = { runId: '', event: () => undefined };
+
+const allowedRunFields = new Set([
+  'outcome',
+  'cause',
+  'order_id',
+  'item_id',
+  'connection_id',
+  'claim_id',
+  'entitlement_id',
+  'hold_id',
+  'reservation_id',
+  'provider_session_id',
+  'operation',
+]);
+
+// A defence in depth beside the field allowlist: a secret-shaped key is never
+// copied, whatever a future caller passes.
+const secretFieldPattern =
+  /(claim.?code|access.?secret|api.?key|creator.?key|provider.?key|webhook.?secret|oidc.?secret|buyer.?email|recovery.?email|password|token|authorization)/i;
+
+const emailValuePattern = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+
+/**
+ * Create the writer for one run. The line always names the event and the run
+ * id; only the locating ids, the outcome and a cause survive. A denied field, a
+ * secret-shaped key or an email-shaped value is dropped, never printed.
+ */
+export function createRunLog(options: {
+  runId: string;
+  write: RunLogWriter;
+  now?: (() => Date) | undefined;
+}): RunLog {
+  const now = options.now ?? (() => new Date());
+  return {
+    runId: options.runId,
+    event(name, fields = {}) {
+      const line: Record<string, unknown> = {
+        time: now().toISOString(),
+        event: name,
+        run_id: options.runId,
+      };
+      for (const [field, value] of Object.entries(fields)) {
+        if (!allowedRunFields.has(field)) continue;
+        if (secretFieldPattern.test(field)) continue;
+        if (typeof value !== 'string' || value.length === 0) continue;
+        if (emailValuePattern.test(value)) continue;
+        line[field] = value;
+      }
+      options.write(line);
+    },
+  };
+}
+
 export type Gauge = { name: string; help: string; value: number };
 
 export type Counter = {
