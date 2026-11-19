@@ -3220,8 +3220,17 @@ describe('dashboard visual', () => {
           expect((await first.locator('td').nth(1).innerText()).trim()).toBe(
             'stg-paid-500',
           );
-          expect((await first.locator('td').nth(2).innerText()).trim()).toBe(
-            '34 / 100 · 60 left',
+          const budgetLine = (
+            await first.locator('td').nth(2).innerText()
+          ).trim();
+          expect(budgetLine).toBe('34 / 100 · 60 left · 6 held');
+          // The three numbers must close on the quota: used and held are not
+          // part of "left", so a line without the hold reads as 94 of 100.
+          const [used, quota, left, held] = (
+            budgetLine.match(/\d+/g) ?? []
+          ).map(Number);
+          expect(used! + held! + left!, 'used + held + left = quota').toBe(
+            quota,
           );
           expect(
             (await first.locator('td').nth(3).innerText()).trim(),

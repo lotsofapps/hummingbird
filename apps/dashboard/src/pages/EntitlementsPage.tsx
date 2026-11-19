@@ -6,7 +6,10 @@ import { formatDate } from '../format';
 import { useRemote } from '../useRemote';
 
 function budget(entitlement: EntitlementView): string {
-  return `${entitlement.used} / ${entitlement.quota} · ${entitlement.remaining} left`;
+  const line = `${entitlement.used} / ${entitlement.quota} · ${entitlement.remaining} left`;
+  // A hold is neither used nor left, so without it the three numbers do not
+  // add up to the quota and the row looks wrong to anyone who checks.
+  return entitlement.held > 0 ? `${line} · ${entitlement.held} held` : line;
 }
 
 function barWidth(entitlement: EntitlementView): number {
