@@ -275,6 +275,16 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-35-test: test dashboard visual > shows the first-run block only while plans, items and orders are empty passes
   ```
+- `ac-36` Given a creator with provider connections and creator endpoints, when the Connections page renders, then each provider connection shows its id, provider, provider account id and creation time and each creator endpoint shows its id, endpoint-url host and creation time, all read from `GET /v1/connections`; each row shows the count and slugs of the sellable items that name it, computed from `GET /v1/items`, with one state word, `in use` or `unused`; one line states that reachability is not probed; and the page offers no in-place edit and no add form, sends no operator request, shows no token or key, and names the operator route in prose.
+
+  ```check
+  ac-36-test: test dashboard visual > shows both connection kinds with their fields, their items and no probe passes
+  ```
+- `ac-37` Given two provider connections of the same provider and sellable items that still name the older one, when the Connections page renders, then exactly one red line names those item slugs and says they stop resolving when the older row is retired; the annotation column explains a rotation as the four numbered steps — add connection, repoint items, verify one event, retire old row — because a rotate control would be a lie the database refuses (`provider_connection` is immutable by trigger); when no item names an older connection, no red line is shown.
+
+  ```check
+  ac-37-test: test dashboard visual > warns once about items on an older connection and explains the rotation passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -433,6 +443,8 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-33` | `packages/config/src/stg-runtime.test.ts` › `derives the checkout URLs and the paddle destination from the tunnel host` (the pure derivation that `scripts/stg.sh up` writes to its runtime environment file; the shell path owns the Paddle refusal report and the `down` cleanup) |
 | `ac-34` | `apps/dashboard/src/dashboard.visual.test.ts` › `names the four first-run steps, their owners and their live state` (loads the empty cover at 390 px and 1280 px; asserts the four numbered steps in order, each owner and one state word, the two operator routes in prose, no token or key and no `/v1/operator` request, the ink rule between steps, blue confined to at most four annotations, the AA token pairs, rest/hover/focus-visible/active, no checklist chrome or disabled form, and the plan and item tab links) |
 | `ac-35` | `apps/dashboard/src/dashboard.visual.test.ts` › `shows the first-run block only while plans, items and orders are empty` (asserts the block with every read empty; one item, one plan or one order retires it; one connection reads `ready` while the rest read `open`; a delayed read reads `reading`; a failed read reads `unknown` with one red line) |
+| `ac-36` | `apps/dashboard/src/dashboard.visual.test.ts` › `shows both connection kinds with their fields, their items and no probe` (loads the page at 390 px and 1280 px; asserts the two sections and every field, the per-connection item count and slugs, `in use`/`unused`, the no-probe line, no form or in-place edit, one refresh control with its states, no operator request, no token or key, blue confined to the annotation column, the AA pairs, the phone's single-column rows, and the reduced-motion loading state) |
+| `ac-37` | `apps/dashboard/src/dashboard.visual.test.ts` › `warns once about items on an older connection and explains the rotation` (puts the newest row first in the read to prove `created_at` ordering; asserts exactly one red line naming the stale slugs, the four numbered rotation steps, no rotate control, and no red line when the old row is unused) |
 
 Every criterion has at least one test. These sub-assertions have none, and why:
 

@@ -5,6 +5,7 @@ import { shortId } from './format';
 import { AuditPage } from './pages/AuditPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { BuyPage } from './pages/BuyPage';
+import { ConnectionsPage } from './pages/ConnectionsPage';
 import { EntitlementsPage } from './pages/EntitlementsPage';
 import { ItemsPage } from './pages/ItemsPage';
 import { OrdersPage } from './pages/OrdersPage';
@@ -12,7 +13,14 @@ import { PlansPage } from './pages/PlansPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { RecoverPage } from './pages/RecoverPage';
 
-type Tab = 'plans' | 'items' | 'orders' | 'entitlements' | 'alerts' | 'audit';
+type Tab =
+  | 'plans'
+  | 'items'
+  | 'orders'
+  | 'entitlements'
+  | 'alerts'
+  | 'audit'
+  | 'connections';
 
 const tabs: { id: Tab; label: string }[] = [
   { id: 'plans', label: 'Plans' },
@@ -21,6 +29,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'entitlements', label: 'Entitlements' },
   { id: 'alerts', label: 'Alerts' },
   { id: 'audit', label: 'Audit log' },
+  { id: 'connections', label: 'Connections' },
 ];
 
 /**
@@ -64,6 +73,13 @@ function TabIcon({ id }: { id: Tab }) {
         <path d="M2 7a5 5 0 1 1 1.5 3.6" />
         <path d="M2 3.5V7h3.5" />
         <path d="M7 4.5V7l1.8 1.2" />
+      </>
+    ),
+    connections: (
+      <>
+        <path d="M5 2.5v2.5M9 2.5v2.5" />
+        <path d="M3.5 5h7v1.5A3.5 3.5 0 0 1 7 10 3.5 3.5 0 0 1 3.5 6.5z" />
+        <path d="M7 10v1.5" />
       </>
     ),
   };
@@ -322,6 +338,7 @@ function CreatorApp() {
           {tab === 'entitlements' ? <EntitlementsPage /> : null}
           {tab === 'alerts' ? <AlertsPage /> : null}
           {tab === 'audit' ? <AuditPage /> : null}
+          {tab === 'connections' ? <ConnectionsPage /> : null}
           {/* §1/§9 — punk owns the cover and the empty state, never a data
               page. In flow at the foot of the page it cannot collide with a
               control, and it cannot be cut by an overlay's clipping. */}

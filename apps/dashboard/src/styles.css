@@ -980,6 +980,68 @@ button.first-run-link:active:not(:disabled) {
   white-space: normal;
 }
 
+/* ── Connections — two kinds, both immutable — §4, §7, §8 ─────────────── */
+
+.connections-main {
+  position: relative;
+  min-width: 0;
+}
+
+.connections-section + .connections-section {
+  margin-top: 22px;
+}
+
+/* A 1.5 px ink rule is a section boundary; the two tables are sections of one
+   read, not two cards (§6). */
+.connections-section h2 {
+  margin-top: 16px;
+  padding-bottom: 6px;
+  border-bottom: 1.5px solid var(--ink);
+}
+
+.connections-none {
+  margin: 8px 0 0;
+}
+
+/* The count and the slugs are data: mono, tabular, secondary ink. */
+.connections-items {
+  color: var(--ink2);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* One red line, once per screen: what breaks when the older row is retired.
+   The words carry the meaning; red only repeats that it is broken (§4). */
+.connections-stale {
+  margin: 12px 0 0;
+  padding: 9px 0 0;
+  border-top: 1px solid var(--rule);
+  color: var(--red);
+  font: 400 11.5px/17px var(--ui);
+}
+
+/* A route wraps at its segment boundaries, never inside a segment. */
+.connections-route {
+  overflow-wrap: normal;
+}
+
+/* Rotation is a figure, not a ledger: ink2 steps with mono numerals. */
+.rotation {
+  margin: 6px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--rule);
+  color: var(--ink2);
+  font: 400 10px/17px var(--mono);
+  list-style: none;
+}
+
+.rotation-no {
+  margin-right: 8px;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+
 .loading {
   display: flex;
   align-items: center;
@@ -1024,7 +1086,8 @@ button.first-run-link:active:not(:disabled) {
 .status-paid,
 .status-fulfilled,
 .status-active,
-.status-published {
+.status-published,
+.status-in-use {
   color: var(--ink);
 }
 
@@ -1043,7 +1106,8 @@ button.first-run-link:active:not(:disabled) {
 .status-expired,
 .status-exhausted,
 .status-revoked,
-.status-unavailable {
+.status-unavailable,
+.status-unused {
   color: var(--ink2);
 }
 
@@ -2070,5 +2134,74 @@ tbody tr.ledger-row {
 
   body {
     padding-bottom: 56px;
+  }
+
+  /* Connections at phone width: one column of truth per row rather than a
+     wide receipt. Each cell keeps its header as a label; the state word stays
+     on the first line with the id (§7). */
+  .connections-section .table-wrap {
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .connections-section table {
+    display: block;
+    min-width: 0;
+  }
+
+  .connections-section thead {
+    display: none;
+  }
+
+  .connections-section tbody {
+    display: block;
+  }
+
+  .connections-section tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--rule2);
+  }
+
+  .connections-section td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .connections-section td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .connections-section td:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: baseline;
+  }
+
+  .connections-section td:not(:first-child):not(:last-child) {
+    grid-column: 1 / -1;
+  }
+
+  /* The header names the cell, so the label can never lie about its value. */
+  .connections-section td[data-label]::before {
+    content: attr(data-label);
+    display: inline-block;
+    min-width: 66px;
+    margin-right: 8px;
+    color: var(--ink3);
+    font: 600 8.5px/12px var(--mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  /* The id and the state share the first line; neither label needs a gutter. */
+  .connections-section td:first-child::before,
+  .connections-section td:last-child::before {
+    min-width: 0;
   }
 }
