@@ -184,6 +184,62 @@ active, disabled, loading, empty, error.** A component shipped with fewer is not
 | Error state | red text in the one row that failed, plus the home "needs you" row |
 | Toast / undo | paper card with a rule, 6 s, bottom-left on desktop, above the thumb bar on mobile |
 
+## 9.1 Controls — one language for every interactive element
+
+Every input, select, checkbox, radio, textarea and button is built from the same
+geometry. A native widget with browser default styling is a defect, not a baseline.
+
+```
+height       32 px (compact rows) · 36 px (forms)
+radius       0
+border       1.5 px ink at rest · rule at disabled
+background   slip · paper at disabled
+padding      0 10 px
+font         12.5 px body · mono only for values that are data (price, url, id)
+focus        2 px blue outline, 1 px offset — never a border colour change alone
+invalid      1.5 px red border, label stays ink, message 10.5 px red below
+```
+
+| Element | Rule |
+|---|---|
+| Text input | ink border, slip fill; a unit suffix (`/ mo`, `requests`) sits inside the shell in mono ink3 |
+| Select | `appearance: none` plus a 12 px ink chevron drawn as a background SVG; the closed shape is fully ours, the popup stays native so keyboard, type-ahead and the iOS picker keep working |
+| Checkbox, radio | 16 px, 1.5 px ink border, ink glyph; radio is the only round case — 0 radius elsewhere |
+| Textarea | same shell, `min-height: 96px`, resize vertical only |
+| Disabled | rule border, ink3 text, paper fill, no shadow, `cursor: not-allowed` |
+| Read-only | paper fill, bottom rule only, mono value |
+| Button | primary ink; secondary rule border; quiet text only. 3 px hard shadow on identity surfaces only |
+
+All eight states apply (§9). No control carries meaning by colour alone: an invalid field
+also states the problem in words.
+
+## 9.2 Rail — selection and icons
+
+- Item height 30 px, full rail width, icon 14 px at 1.25 px stroke, 9 px gap, label 12 px.
+- Rest: icon and label in ink2. Hover: both ink. Focus-visible: 2 px blue outline inset.
+- **Selected: a 2 px ink rule at the left edge, label 700 in ink, icon ink, and a band
+  tint behind the row.** Selection is never red — red means broken (§4).
+- `aria-current="page"` on the selected item; icons are decorative and `aria-hidden`.
+- Icons are inline SVG, drawn to the 14 px grid, never a dependency.
+
+## 9.3 Inspector — never move the page
+
+Inspecting an entry's state must not change the height of the list. A `<details>` inside
+a row does exactly that and is forbidden for structured data.
+
+```
+row click or Enter   selects the row (band tint), opens the inspector
+inspector            fixed-width right column at ≥900 px,
+                     bottom sheet below it; own scroll inside
+page                 scroll position and list height never change
+Escape               closes · ArrowUp/Down moves selection
+motion               selection 120 ms tint · inspector 220 ms slide
+                     reduced-motion: 120 ms crossfade, no slide
+```
+
+The inspector holds the before/after state as mono JSON, one block per side, labelled
+`before` and `after`.
+
 ## 10. Motion
 
 Five behaviours, a fixed budget, and no exception for delight.
