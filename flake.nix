@@ -25,6 +25,9 @@
               caddy
               cloudflared
               git
+              # The compose provider for `podman compose`. Podman itself comes
+              # from the host; this makes the provider the same on every host.
+              podman-compose
             ];
             shellHook = ''
               export PATH="${pkgs.nodejs_24}/bin:${pkgs.pnpm_11}/bin:$PATH"
@@ -121,6 +124,10 @@
           usage-api = service "usage-api" "apps/usage-api/dist/index.js";
           db-migrate = service "db-migrate" "packages/db/dist/migrate.js";
           expire-holds = service "expire-holds" "packages/db/dist/expire-holds.js";
+          # The creator-side service is its own deployable: one image, started
+          # only by deploy/creator-test/compose.yaml. It shares the repository
+          # and the test gate, and is in no platform image or the default set.
+          fake-creator = service "fake-creator" "apps/fake-creator/dist/index.js";
           dashboard = pkgs.runCommand "flea-market-dashboard" { } ''
             mkdir -p $out
             cp -a ${workspace}/lib/flea-market/apps/dashboard/dist/. $out/
@@ -176,6 +183,17 @@
             ];
             entrypoint = [ "/bin/usage-api" ];
             ports = [ 3001 ];
+          };
+          # The creator-side deployable. Deliberately absent from `default` and
+          # from the platform compose file: deploy/creator-test starts it.
+          fake-creator-image = image {
+            name = "fake-creator";
+            contents = [
+              fake-creator
+              nodejs
+            ];
+            entrypoint = [ "/bin/fake-creator" ];
+            ports = [ 4100 ];
           };
           # One image holds both run-to-completion jobs; the deploy order picks
           # the binary with `command:`. No entrypoint, so an override is a
@@ -236,9 +254,11 @@
             db-migrate
             expire-holds
             dashboard
+            fake-creator
             default
             creator-api-image
             usage-api-image
+            fake-creator-image
             jobs-image
             edge-image
             ;

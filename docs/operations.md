@@ -239,13 +239,14 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stg.sh`,
 
 Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 `scripts/stg-fixtures.mjs`, `apps/fake-creator`, `apps/fake-buyer`,
-`scripts/creator-contract.mjs`):
+`scripts/creator-contract.mjs`, `deploy/creator-test/compose.yaml`):
 
 | Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
 | --- | --- | --- | --- |
 | `BASE_URL` | Set to the edge URL for a run | not used | The smoke or load check targets the wrong host. |
 | `USAGE_BASE_URL` | Set to the edge URL for a run | not used | The metering phase targets the wrong host. |
 | `FAKE_PORT` | Fake creator port, default `4100` | not used | The smoke check reaches nothing or the wrong process. |
+| `HOST` | Fake creator bind address; unset means `127.0.0.1`, and `deploy/creator-test/compose.yaml` sets `0.0.0.0` | not used | The loopback default answers only inside the container, so a published port reaches nothing. |
 | `CREATOR_TOKEN` | Fake creator and contract-check bearer token | not used | The fake creator rejects the request with 401. |
 | `CAPACITY` | Fake creator capacity, default `5` | not used | The contract check reserves against a capacity the fake creator does not have. |
 | `RESERVATION_TTL_SECONDS` | Fake reservation lifetime, default `3600` | not used | Reservations expire before the smoke checkout completes. |
@@ -675,6 +676,9 @@ transaction endpoint on the loopback interface:
 ```bash
 PORT=4100 FAKE_FAULTS=1 node apps/fake-creator/dist/index.js   # 127.0.0.1:4100, token dev-creator-token
 ```
+
+To run it as its own container instead, with its own project name, image and
+log, see [`deploy/creator-test/README.md`](../deploy/creator-test/README.md).
 
 Start it in its own terminal; the environment below sets `PORT=3000` for the
 Creator API and `PORT=3001` for the Usage API.

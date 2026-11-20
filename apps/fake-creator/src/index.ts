@@ -5,10 +5,11 @@
 //
 //   node apps/fake-creator/dist/index.js
 //
-// Environment: PORT (4100), CREATOR_TOKEN (dev-creator-token), CAPACITY (5),
-// RESERVATION_TTL_SECONDS (3600), FAKE_FAULTS (unset: /fake/* answers 404;
-// 1: serve the fault and report face), FAKE_ITEM_NAME, FAKE_ITEM_DESCRIPTION,
-// FAKE_ITEM_IMAGE_URL.
+// Environment: PORT (4100), HOST (127.0.0.1; set 0.0.0.0 in a container so a
+// published port can reach it), CREATOR_TOKEN (dev-creator-token), CAPACITY
+// (5), RESERVATION_TTL_SECONDS (3600), FAKE_FAULTS (unset: /fake/* answers
+// 404; 1: serve the fault and report face), FAKE_ITEM_NAME,
+// FAKE_ITEM_DESCRIPTION, FAKE_ITEM_IMAGE_URL.
 
 import { createFakeCreator } from './server.js';
 
@@ -22,6 +23,10 @@ function integer(name: string, fallback: number): number {
 
 const port = integer('PORT', 4100);
 if (port < 0 || port > 65535) throw new Error('PORT must be a port number');
+
+// Loopback by default, as the dev scripts expect. A container sets 0.0.0.0 so
+// the published port reaches the process instead of the container's loopback.
+const host = process.env.HOST ?? '127.0.0.1';
 
 const faults = process.env.FAKE_FAULTS === '1';
 
@@ -43,7 +48,7 @@ const fake = createFakeCreator({
 });
 
 try {
-  const { url } = await fake.listen(port);
+  const { url } = await fake.listen(port, host);
   process.stdout.write(
     `fake-creator listening on ${url} (${
       faults

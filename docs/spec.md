@@ -375,7 +375,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-54-test: test stack contract > starts the same services from one compose file for every environment passes
   ```
-- `ac-55` Given the creator-side service, when it is deployed, then it is a separate deployable with its own compose file, project name, image and port, outside the platform's build and deploy surface; it is reachable by the platform only over the network through the endpoint allowlist, and it can be started, marked unavailable, made slow or made to serve bad metadata on its own, while its log is read on its own.
+- `ac-55` Given the creator-side service, when it is deployed, then it is a separate deployable with its own compose file, project name, image and port, outside the platform compose file and images, while sharing the repository and its test gate; it is reachable by the platform only over the network through the endpoint allowlist, and it can be started, marked unavailable, made slow or made to serve bad metadata on its own, while its log is read on its own.
 
   ```check
   ac-55-test: test stack contract > keeps the creator-side service out of the platform compose file passes

@@ -1,0 +1,153 @@
+# The creator-side service, on its own
+
+`apps/fake-creator` stands in for the creator's own service: the process that
+owns capacity and hands out reservations. This directory deploys it as one
+container under the compose project `creator-test`, so a person can start it,
+mark it unavailable, make it slow, make it serve bad metadata and read its log
+without the platform running.
+
+It is not part of the platform stack: it is not in the root `compose.yaml`, it
+is not in any platform image, and the platform reaches it only over the network
+through the creator endpoint allowlist.
+
+## Start and stop
+
+The image is a flake output, built from the same workspace the platform builds:
+
+```bash
+nix build 'path:.#fake-creator-image'
+podman load -i result
+cp deploy/creator-test/.env.example deploy/creator-test/.env   # then edit
+podman compose -f deploy/creator-test/compose.yaml up -d
+```
+
+`GET /health` answers 200 once the container is up, and the fault face is
+closed because `FAKE_FAULTS` is unset:
+
+```bash
+curl -fsS http://127.0.0.1:4100/health
+curl -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4100/fake/report   # 404
+```
+
+The image is a Linux image. `nix build` builds for the host it runs on, so build
+it on a Linux host, or from a Linux container, and load that archive; a build on
+a Mac produces a Darwin image that fails with `Exec format error`. The platform
+images in `docs/operations.md` have the same property.
+
+On macOS the published port is forwarded from the podman machine, so the host
+sees it on `127.0.0.1:4100`; the podman machine must already be running. Inside
+the container the service listens on `HOST=0.0.0.0`, which is what lets a
+published port reach it; the service's own default is loopback, and `.env` can
+change it. The port is published on every interface of the host, so change
+`CREATOR_TOKEN` before anything but a trusted network can reach it.
+
+To stop it and remove the container:
+
+```bash
+podman compose -f deploy/creator-test/compose.yaml down
+```
+
+`stop` without `down` keeps the container and brings it back with `start`, which
+is how you mark the creator side unavailable for a while.
+
+After loading a new image for the same tag, run `down` before `up -d`: a
+container that already exists keeps the image it was created from, so `up`
+alone can leave the old build running.
+
+## The three faces
+
+| face | routes | when |
+| --- | --- | --- |
+| creator | `POST /creator/v1/metadata`, `POST /creator/v1/reservations`, `POST /creator/v1/reservations/confirm` | always; bearer `CREATOR_TOKEN` required |
+| paddle | `POST /paddle/transactions` | always; no bearer token |
+| fault | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report` | only when `FAKE_FAULTS=1` |
+| health | `GET /health` | always; no counters, no auth |
+
+The fault face is off by default. With it off, every `/fake` route answers 404
+exactly like an unknown route, so a released service exposes no way to arm a
+fault or read what it saw.
+
+To serve it, set `FAKE_FAULTS=1` in `deploy/creator-test/.env` and run `up -d`
+again, or start this one service with the variable in the shell:
+
+```bash
+FAKE_FAULTS=1 podman compose -f deploy/creator-test/compose.yaml up -d
+```
+
+Arm one fault, then read what the service saw. A mode is consumed by the next
+matching creator call. Modes are `slow`, `500`, `bad-metadata`,
+`dup-reservation` and `429`; `reset` clears every armed fault.
+
+```bash
+curl -fsS -X POST http://127.0.0.1:4100/fake/fault \
+  -H 'content-type: application/json' -d '{"mode":"slow","count":1}'
+curl -fsS http://127.0.0.1:4100/fake/report
+curl -fsS -X DELETE http://127.0.0.1:4100/fake/fault
+```
+
+Every creator call writes one JSON line in the shape `docs/logging.md` states,
+carrying the run id the platform sent and the answer it gave.
+
+## Point the platform at it
+
+The platform must be allowed to call the exact origin over plain HTTP. The
+allowlist entry is honoured only when `NODE_ENV` is exactly `development` or
+`test`; in production mode the endpoint must be HTTPS.
+
+```bash
+NODE_ENV=development
+CREATOR_ENDPOINT_ALLOWLIST=http://127.0.0.1:4100
+```
+
+Register the creator endpoint on the creator's connection. The endpoint URL is
+the fake's creator face, and the bearer token is the container's
+`CREATOR_TOKEN`. The command reads the platform's `DATABASE_URL`,
+`COMMERCE_ENCRYPTION_KEY` and `CREATOR_ENDPOINT_ALLOWLIST` like any other
+provisioning call:
+
+```bash
+CREATOR_BEARER_TOKEN=<the CREATOR_TOKEN in .env> \
+  pnpm --filter @flea-market/creator-api provision-connection \
+  creator <creator-id> <actor-id> http://127.0.0.1:4100/creator
+```
+
+The command prints the connection id. The endpoint contract is
+`POST <endpoint>/v1/metadata`, `POST <endpoint>/v1/reservations` and
+`POST <endpoint>/v1/reservations/confirm`, which is why the URL ends in
+`/creator`. The unsafe-address guard still runs on every call, so a published
+name that resolves to a loopback or private address is refused at checkout even
+with the allowlist entry.
+
+To make the platform's checkouts use the fake's Paddle face, point the base at
+it. Outside `development` and `test` a custom base must name the host its key
+belongs to, so this is a development-only setting:
+
+```bash
+PADDLE_API_BASE=http://127.0.0.1:4100/paddle
+```
+
+Register the Paddle connection the platform receives callbacks on. Its callback
+URL is `<platform>/v1/public/provider-callbacks/paddle/<connection-id>`. When
+more than one Paddle connection exists, set `FM_PADDLE_CONNECTION_ID` to the one
+this service stands behind, so `scripts/stg.sh` prints that connection's
+destination instead of guessing.
+
+## Read the log
+
+```bash
+podman compose -f deploy/creator-test/compose.yaml logs -f fake-creator
+podman compose -f deploy/creator-test/compose.yaml logs fake-creator | grep '<run-id>'
+```
+
+The container log is the operator log for this service: one JSON object per
+line with `ts`, `level`, `service`, `event`, and `run_id` when the work belongs
+to a buyer's run. The `json-file` driver caps it at 10 MB per file and keeps
+five files, so it rotates on its own; ship it to durable storage if you need
+the 14-day retention `docs/logging.md` states.
+
+One creator call looks like this, with the identifiers of the run you started
+(the service writes no `req_id`, and no line carries a request body):
+
+```json
+{"ts":"2026-11-20T05:56:00.000Z","level":"info","service":"fake-creator","event":"creator.request","run_id":"<run-id>","route":"POST /creator/v1/metadata","outcome":"ok"}
+```

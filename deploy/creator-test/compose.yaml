@@ -1,0 +1,58 @@
+# The creator-side service, on its own.
+#
+# This is not the platform stack. The platform is the compose file at the
+# repository root; this file starts `apps/fake-creator` alone, under its own
+# project name, so a person can run it, fault it and read its log without the
+# platform running. See README.md beside this file.
+#
+# Build the image from the flake output, load it, then start it:
+#
+#   nix build 'path:.#fake-creator-image'
+#   podman load -i result
+#   cp deploy/creator-test/.env.example deploy/creator-test/.env   # then edit
+#   podman compose -f deploy/creator-test/compose.yaml up -d
+name: creator-test
+
+services:
+  fake-creator:
+    image: flea-market-fake-creator:0.1.0
+    restart: unless-stopped
+    ports:
+      - '${PORT:-4100}:${PORT:-4100}'
+    # Values come from the .env file beside this file, which compose reads for
+    # interpolation. A variable set in the shell wins. Without a .env file the
+    # defaults below apply, so the service starts with the fault face closed.
+    environment:
+      PORT: '${PORT:-4100}'
+      # A container publishes the port on the host, so the service must listen
+      # on every interface of the container; the host publishes it further.
+      HOST: '${HOST:-0.0.0.0}'
+      # The token the platform sends as a bearer token. The default is the one
+      # the service itself uses when the variable is unset.
+      CREATOR_TOKEN: '${CREATOR_TOKEN:-dev-creator-token}'
+      CAPACITY: '${CAPACITY:-5}'
+      RESERVATION_TTL_SECONDS: '${RESERVATION_TTL_SECONDS:-3600}'
+      # Empty means the fault face answers 404; 1 serves it.
+      FAKE_FAULTS: '${FAKE_FAULTS:-}'
+      FAKE_ITEM_NAME: '${FAKE_ITEM_NAME:-Local fake item}'
+      FAKE_ITEM_DESCRIPTION: '${FAKE_ITEM_DESCRIPTION:-Served by apps/fake-creator on the loopback interface.}'
+      FAKE_ITEM_IMAGE_URL: '${FAKE_ITEM_IMAGE_URL:-https://img.example/fake-creator.png}'
+    # /health is unconditional: it answers 200 with the fault face closed. The
+    # probe follows PORT; the interpreter is the image's own node.
+    healthcheck:
+      test:
+        - CMD
+        - /bin/node
+        - -e
+        - 'fetch("http://127.0.0.1:" + (process.env.PORT || 4100) + "/health").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    # One JSON line per event, rotated on disk as docs/logging.md requires.
+    # Ship the rotation to durable storage to keep the stated 14 days.
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
