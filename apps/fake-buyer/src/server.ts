@@ -1,6 +1,8 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import type { LogEventName } from '@flea-market/observability';
+import { createServiceLog } from '@flea-market/observability';
 
 // A fake buyer for one run of the money path. It talks to a running Creator
 // API and Usage API over public HTTP only, never SQL, and drives the loopback
@@ -36,7 +38,7 @@ export const buyerSteps = [
   'usage.authorized',
   'usage.settled',
   'usage.released',
-] as const;
+] as const satisfies readonly LogEventName[];
 
 export type BuyerStep = (typeof buyerSteps)[number] | 'run.failed';
 
@@ -230,21 +232,32 @@ export async function runFakeBuyer(
   let stepCount = 0;
   let failure: FakeBuyerFailure | null = null;
 
+  // The journal is a service log written to a file: one JSON object per step,
+  // in the same shape every service writes, carrying this run's id.
+  const journal = createServiceLog({
+    service: 'fake-buyer',
+    now,
+    write: (line) => {
+      const text = JSON.stringify(line);
+      appendFileSync(journalPath, `${text}\n`);
+      write(`${text}\n`);
+    },
+  });
+
   function record(event: BuyerStep, fields: BuyerFields): void {
-    const line: Json = {
-      time: now().toISOString(),
-      event,
-      run_id: runId,
-    };
+    const allowed: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(fields)) {
       if (!allowedFields.has(key)) continue;
       if (value === null || value === undefined || value === '') continue;
       if (typeof value === 'string' && emailValuePattern.test(value)) continue;
-      line[key] = value;
+      allowed[key] = value;
     }
-    const text = JSON.stringify(line);
-    appendFileSync(journalPath, `${text}\n`);
-    write(`${text}\n`);
+    journal.write({
+      event,
+      level: event === 'run.failed' ? 'error' : 'info',
+      run_id: runId,
+      ...allowed,
+    });
   }
 
   async function request(

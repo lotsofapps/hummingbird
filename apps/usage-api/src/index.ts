@@ -4,6 +4,7 @@ import {
   PostgresLedger,
   PostgresOperationPolicies,
 } from '@flea-market/db';
+import { createServiceLog, serviceSink } from '@flea-market/observability';
 import { createServer } from './server.js';
 
 const pool = createPool();
@@ -20,7 +21,13 @@ const port = Number(process.env.PORT ?? 3001);
 try {
   await app.listen({ host: '0.0.0.0', port });
 } catch (error) {
-  app.log.error(error);
+  createServiceLog({ service: 'usage-api', write: serviceSink(app.log) }).write(
+    {
+      event: 'service.start.failed',
+      level: 'error',
+      cause: error instanceof Error ? error.message : String(error),
+    },
+  );
   await pool.end();
   process.exitCode = 1;
 }

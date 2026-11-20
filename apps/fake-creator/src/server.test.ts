@@ -70,7 +70,12 @@ describe('fake creator', () => {
     expect(response.status).toBe(200);
 
     expect(lines).toHaveLength(1);
+    // The same shape as every service line: the standard frame, the run that
+    // asked and the answer it got.
     expect(lines[0]).toMatchObject({
+      ts: expect.any(String),
+      level: 'info',
+      service: 'fake-creator',
       event: 'creator.request',
       run_id: 'run-41',
       route: 'POST /creator/v1/reservations',

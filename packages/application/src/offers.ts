@@ -9,6 +9,7 @@ import type {
 } from '@flea-market/contracts';
 import type { CreatorService } from '@flea-market/providers/commerce';
 import { CommerceError } from '@flea-market/domain/errors';
+import type { LogWrite } from '@flea-market/observability';
 
 export type OfferAudit = {
   actorType: 'operator' | 'creator_service';
@@ -129,7 +130,7 @@ export type OfferStore = {
 };
 
 export type OfferLog = {
-  warn(context: Record<string, unknown>, message: string): void;
+  warn(context: LogWrite, message: string): void;
 };
 
 export type OfferDependencies = {
@@ -415,6 +416,7 @@ export function createOfferUseCases({
       } catch (error) {
         log.warn(
           {
+            event: 'metadata.fetch.failed',
             creator_connection_id: item.creatorConnectionId,
             cause: error instanceof Error ? error.message : 'unknown error',
           },

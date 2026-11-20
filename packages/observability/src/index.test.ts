@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assertLogLine,
   createHttpMetrics,
   createMetricsRegistry,
   createRunLog,
+  createServiceLog,
+  logEventNames,
+  LogLineRefused,
   type Gauge,
   type RunEventFields,
 } from './index.js';
@@ -121,6 +125,7 @@ describe('run log', () => {
     const lines: Record<string, unknown>[] = [];
     const run = createRunLog({
       runId: 'run-1',
+      service: 'creator-api',
       now: () => new Date('2026-02-01T00:00:00Z'),
       write: (line) => lines.push(line),
     });
@@ -133,7 +138,9 @@ describe('run log', () => {
 
     expect(lines).toEqual([
       {
-        time: '2026-02-01T00:00:00.000Z',
+        ts: '2026-02-01T00:00:00.000Z',
+        level: 'info',
+        service: 'creator-api',
         event: 'checkout.started',
         run_id: 'run-1',
         order_id: 'order-1',
@@ -147,6 +154,7 @@ describe('run log', () => {
     const lines: Record<string, unknown>[] = [];
     const run = createRunLog({
       runId: 'run-1',
+      service: 'usage-api',
       write: (line) => lines.push(line),
     });
     const forbidden = {
@@ -165,10 +173,98 @@ describe('run log', () => {
 
     expect(lines).toHaveLength(1);
     expect(lines[0]).toEqual({
-      time: expect.any(String),
+      ts: expect.any(String),
+      level: 'info',
+      service: 'usage-api',
       event: 'claim.redeemed',
       run_id: 'run-1',
       cause: 'ok',
     });
+  });
+});
+
+function validLine(): Record<string, unknown> {
+  return {
+    ts: '2026-11-19T16:16:01.296Z',
+    level: 'info',
+    service: 'creator-api',
+    event: 'order.paid',
+    req_id: 'req-e',
+    run_id: 'fb-run-1',
+    order_id: '02235166-159d-4c68-8254-da80e142429c',
+    outcome: 'paid',
+  };
+}
+
+describe('observability log standard', () => {
+  it('refuses a line that is missing a required field or invents an event', () => {
+    expect(() => assertLogLine(validLine())).not.toThrow();
+
+    const missingService = validLine();
+    delete missingService.service;
+    expect(() => assertLogLine(missingService)).toThrow(
+      'log line refused: missing_field: service',
+    );
+
+    expect(() =>
+      assertLogLine({ ...validLine(), event: 'order.piad' }),
+    ).toThrow('log line refused: unknown_event: order.piad');
+
+    const withClaimCode = { ...validLine(), claim_code: 'FM-CODE-1234' };
+    expect(() => assertLogLine(withClaimCode)).toThrow(
+      'log line refused: secret_field: claim_code',
+    );
+    // The reason names the field; the value it refused is never printed.
+    try {
+      assertLogLine(withClaimCode);
+    } catch (error) {
+      expect(error).toBeInstanceOf(LogLineRefused);
+      expect(String(error)).not.toContain('FM-CODE-1234');
+    }
+  });
+
+  it('refuses an email value and an unknown level with a named reason', () => {
+    expect(() =>
+      assertLogLine({ ...validLine(), cause: 'sent to buyer@example.com' }),
+    ).toThrow('log line refused: email_value: cause');
+    expect(() => assertLogLine({ ...validLine(), level: 'verbose' })).toThrow(
+      'log line refused: invalid_field: level',
+    );
+  });
+
+  it('holds one catalogue with no repeated name', () => {
+    expect(new Set(logEventNames).size).toBe(logEventNames.length);
+    for (const name of logEventNames)
+      expect(name).toMatch(/^[a-z][a-z_]*(\.[a-z_]+)+$/);
+  });
+
+  it('writes a service line with every required field and the service', () => {
+    const lines: Record<string, unknown>[] = [];
+    const log = createServiceLog({
+      service: 'jobs',
+      now: () => new Date('2026-02-01T00:00:00Z'),
+      write: (line) => lines.push(line),
+    });
+
+    log.write({
+      event: 'holds.expired',
+      expired: 3,
+      batches: 2,
+      capped: false,
+      buyer_email: 'buyer@example.com',
+      cause: 'sent to buyer@example.com',
+    });
+
+    expect(lines).toEqual([
+      {
+        ts: '2026-02-01T00:00:00.000Z',
+        level: 'info',
+        service: 'jobs',
+        event: 'holds.expired',
+        expired: 3,
+        batches: 2,
+        capped: false,
+      },
+    ]);
   });
 });

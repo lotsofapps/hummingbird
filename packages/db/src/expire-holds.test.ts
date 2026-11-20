@@ -66,8 +66,10 @@ describe('expireHolds', () => {
     expect(stdout.lines).toEqual(['3\n']);
     expect(stderr.lines).toHaveLength(1);
     expect(JSON.parse(stderr.lines[0]!)).toMatchObject({
-      level: 30,
-      msg: 'expired holds swept',
+      ts: expect.any(String),
+      level: 'info',
+      service: 'jobs',
+      event: 'holds.expired',
       expired: 3,
       batches: 2,
       capped: false,
@@ -89,9 +91,11 @@ describe('expireHolds', () => {
     expect(stdout.lines).toEqual([]);
     expect(stderr.lines).toHaveLength(1);
     expect(JSON.parse(stderr.lines[0]!)).toMatchObject({
-      level: 50,
-      msg: 'expired holds sweep failed',
-      error: 'connection refused',
+      ts: expect.any(String),
+      level: 'error',
+      service: 'jobs',
+      event: 'holds.sweep.failed',
+      cause: 'connection refused',
     });
   });
 });

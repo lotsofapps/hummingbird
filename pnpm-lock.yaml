@@ -99,6 +99,10 @@ importers:
         version: 1.65.1
 
   apps/fake-buyer:
+    dependencies:
+      '@flea-market/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
     devDependencies:
       '@flea-market/application':
         specifier: workspace:*
@@ -119,7 +123,11 @@ importers:
         specifier: workspace:*
         version: link:../usage-api
 
-  apps/fake-creator: {}
+  apps/fake-creator:
+    dependencies:
+      '@flea-market/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
 
   apps/usage-api:
     dependencies:
@@ -180,6 +188,9 @@ importers:
       '@flea-market/domain':
         specifier: workspace:*
         version: link:../domain
+      '@flea-market/observability':
+        specifier: workspace:*
+        version: link:../observability
       '@flea-market/providers':
         specifier: workspace:*
         version: link:../providers

@@ -1,8 +1,87 @@
 export type MetricLabels = Readonly<Record<string, string>>;
 
+/** The four levels `docs/logging.md` allows, from quietest to loudest. */
+export const logLevels = ['debug', 'info', 'warn', 'error'] as const;
+
+export type LogLevel = (typeof logLevels)[number];
+
+/** Every process that writes a line names itself from this list. */
+export const logServices = [
+  'creator-api',
+  'usage-api',
+  'edge',
+  'jobs',
+  'fake-creator',
+  'fake-buyer',
+] as const;
+
+export type LogService = (typeof logServices)[number];
+
+/**
+ * The one catalogue of event names. A name is added here once and used
+ * everywhere, so a misspelling cannot invent a second, quieter vocabulary: a
+ * line carrying a name this list does not hold is refused. Names are
+ * `subject.past_participle` for something that happened and `subject.verb` only
+ * for a request the platform makes.
+ */
+export const logEventNames = [
+  // A buyer's money path, in the order a healthy run meets it.
+  'checkout.started',
+  'reservation.created',
+  'provider.checkout.created',
+  'provider.callback.received',
+  'order.paid',
+  'claim.issued',
+  'claim.redeemed',
+  'entitlement.created',
+  'usage.authorized',
+  'usage.settled',
+  'usage.released',
+  'run.failed',
+  // The platform's outbound request to a creator service.
+  'creator.request',
+  // A fake buyer's run steps. The journal and the service log share them.
+  'creator.provisioned',
+  'provider.connection.created',
+  'creator.endpoint.attached',
+  'plan.created',
+  'plan.version.created',
+  'item.created',
+  'item.published',
+  'buyer.item.read',
+  'buyer.checkout.started',
+  'provider.callback.paid',
+  'buyer.purchase.paid',
+  'provider.callback.duplicate',
+  'claim.redeem.refused',
+  // One line per inbound request, and the ways it ends badly.
+  'request.completed',
+  'request.failed',
+  'readiness.failed',
+  'metrics.scrape.refused',
+  'forwarded_for.ignored',
+  'signin.failed',
+  'signin.refused',
+  // Degraded but served, and work that runs outside a request.
+  'metadata.refresh.failed',
+  'metadata.fetch.failed',
+  'gauges.failed',
+  'commerce.sweep.failed',
+  'config.disabled',
+  'holds.expired',
+  'holds.sweep.failed',
+  'service.start.failed',
+] as const;
+
+export type LogEventName = (typeof logEventNames)[number];
+
+const catalogue: ReadonlySet<string> = new Set(logEventNames);
+
 /**
  * The money path has one story per run. Every step writes exactly one of these
- * events, and every line carries the run id that ties the steps together.
+ * events, and every line carries the run id that ties the steps together. Each
+ * name is also in `logEventNames`, which is the catalogue a written line is
+ * checked against.
  */
 export const runEventNames = [
   'checkout.started',
@@ -17,7 +96,7 @@ export const runEventNames = [
   'usage.settled',
   'usage.released',
   'run.failed',
-] as const;
+] as const satisfies readonly LogEventName[];
 
 export type RunEventName = (typeof runEventNames)[number];
 
@@ -39,7 +118,23 @@ export type RunEventFields = {
   operation?: string | null;
 };
 
-export type RunLogWriter = (line: Record<string, unknown>) => void;
+export type LogLine = Record<string, unknown>;
+
+/** Every finished line this package hands to a writer. */
+export type LogSink = (line: LogLine) => void;
+
+/** A finished line, before it reaches the sink that stamps what it omits. */
+export type LogWrite = {
+  event: LogEventName;
+  level?: LogLevel;
+  msg?: string;
+  run_id?: string;
+  req_id?: string;
+  outcome?: string;
+  cause?: string;
+} & Record<string, unknown>;
+
+export type RunLogWriter = LogSink;
 
 export type RunLog = {
   runId: string;
@@ -69,34 +164,194 @@ const secretFieldPattern =
 
 const emailValuePattern = /[\w.+-]+@[\w-]+\.[\w.-]+/;
 
+/** The fields `docs/logging.md` requires of every line, in this order. */
+const requiredFields = ['ts', 'level', 'service', 'event'] as const;
+
+const levels: ReadonlySet<string> = new Set(logLevels);
+const services: ReadonlySet<string> = new Set(logServices);
+
+export type LogLineRefusal =
+  | 'not_an_object'
+  | 'missing_field'
+  | 'invalid_field'
+  | 'unknown_event'
+  | 'secret_field'
+  | 'email_value';
+
+/** A named reason a candidate line was refused, never the value that caused it. */
+export class LogLineRefused extends Error {
+  readonly reason: LogLineRefusal;
+
+  constructor(reason: LogLineRefusal, detail: string) {
+    super(`log line refused: ${reason}: ${detail}`);
+    this.name = 'LogLineRefused';
+    this.reason = reason;
+  }
+}
+
 /**
- * Create the writer for one run. The line always names the event and the run
- * id; only the locating ids, the outcome and a cause survive. A denied field, a
+ * Accept a candidate line or refuse it. Required: `ts`, `level`, `service` and
+ * `event`, with a level and service the standard names and an event in the
+ * catalogue. Refused, with the field named but never its value: a secret-shaped
+ * key, a claim code, an access secret or an email-shaped value.
+ */
+export function assertLogLine(line: LogLine): void {
+  if (!line || typeof line !== 'object' || Array.isArray(line))
+    throw new LogLineRefused('not_an_object', 'a line is one JSON object');
+  for (const field of requiredFields) {
+    const value = line[field];
+    if (typeof value !== 'string' || value.length === 0)
+      throw new LogLineRefused('missing_field', field);
+  }
+  if (!levels.has(line.level as string))
+    throw new LogLineRefused('invalid_field', 'level');
+  if (!services.has(line.service as string))
+    throw new LogLineRefused('invalid_field', 'service');
+  if (Number.isNaN(Date.parse(line.ts as string)))
+    throw new LogLineRefused('invalid_field', 'ts');
+  if (!catalogue.has(line.event as string))
+    throw new LogLineRefused('unknown_event', String(line.event));
+  for (const [field, value] of Object.entries(line)) {
+    if (secretFieldPattern.test(field))
+      throw new LogLineRefused('secret_field', field);
+    if (typeof value === 'string' && emailValuePattern.test(value))
+      throw new LogLineRefused('email_value', field);
+  }
+}
+
+/** A field that may be copied: not secret-shaped, and not an email value. */
+function printable(field: string, value: unknown): boolean {
+  if (secretFieldPattern.test(field)) return false;
+  if (typeof value === 'string' && emailValuePattern.test(value)) return false;
+  return true;
+}
+
+/**
+ * The frame every line starts from: the instant, the level, the service and the
+ * event. Callers add the fields their event carries.
+ */
+function lineFor(
+  service: LogService,
+  write: LogWrite,
+  now: () => Date,
+): LogLine {
+  const line: LogLine = {
+    ts: now().toISOString(),
+    level: write.level ?? 'info',
+    service,
+    event: write.event,
+  };
+  for (const [field, value] of Object.entries(write)) {
+    if (field === 'event' || field === 'level') continue;
+    if (value === undefined || value === null || value === '') continue;
+    if (!printable(field, value)) continue;
+    line[field] = value;
+  }
+  return line;
+}
+
+export type ServiceLog = {
+  write(line: LogWrite): void;
+};
+
+/**
+ * The writer every service uses. One call, one JSON object, one event: the line
+ * names its service and an event from the catalogue, and a secret-shaped or
+ * email-shaped field is left out rather than printed. A line that still breaks
+ * the standard is refused before it is written.
+ */
+export function createServiceLog(options: {
+  service: LogService;
+  write: LogSink;
+  now?: (() => Date) | undefined;
+}): ServiceLog {
+  const now = options.now ?? (() => new Date());
+  return {
+    write(write) {
+      const line = lineFor(options.service, write, now);
+      assertLogLine(line);
+      options.write(line);
+    },
+  };
+}
+
+/**
+ * Create the writer for one run. The line carries the same frame as every other
+ * service line plus the run id every process that touches the purchase shares;
+ * only the locating ids, the outcome and a cause survive. A denied field, a
  * secret-shaped key or an email-shaped value is dropped, never printed.
  */
 export function createRunLog(options: {
   runId: string;
+  service: LogService;
   write: RunLogWriter;
   now?: (() => Date) | undefined;
 }): RunLog {
   const now = options.now ?? (() => new Date());
+  const frame = createServiceLog({
+    service: options.service,
+    now,
+    write: options.write,
+  });
   return {
     runId: options.runId,
     event(name, fields = {}) {
-      const line: Record<string, unknown> = {
-        time: now().toISOString(),
-        event: name,
-        run_id: options.runId,
-      };
+      const line: LogWrite = { event: name, run_id: options.runId };
       for (const [field, value] of Object.entries(fields)) {
         if (!allowedRunFields.has(field)) continue;
-        if (secretFieldPattern.test(field)) continue;
         if (typeof value !== 'string' || value.length === 0) continue;
-        if (emailValuePattern.test(value)) continue;
+        if (!printable(field, value)) continue;
         line[field] = value;
       }
-      options.write(line);
+      frame.write(line);
     },
+  };
+}
+
+/** The part of a pino logger this package writes through. */
+export type LeveledLogger = {
+  debug(line: object): void;
+  info(line: object): void;
+  warn(line: object): void;
+  error(line: object): void;
+};
+
+/**
+ * Send a finished line through pino. The level is stamped by the logger that
+ * filtered on it and the service by the logger's base, so the sink strips both
+ * from the line rather than print each twice.
+ */
+export function serviceSink(log: LeveledLogger): LogSink {
+  return (line) => {
+    const level = (line.level as LogLevel | undefined) ?? 'info';
+    const body: LogLine = { ...line };
+    delete body.level;
+    delete body.service;
+    log[level](body);
+  };
+}
+
+export type ServiceLoggerOptions = {
+  level: LogLevel;
+  base: { service: LogService };
+  timestamp: false;
+  formatters: { level: (label: string) => { level: string } };
+};
+
+/**
+ * The pino options every API passes to Fastify: no pid or hostname, no second
+ * timestamp, a string level and the service on every line. A line written
+ * through `serviceSink` then carries exactly the frame the standard asks for.
+ */
+export function serviceLoggerOptions(
+  service: LogService,
+  level: LogLevel = 'info',
+): ServiceLoggerOptions {
+  return {
+    level,
+    base: { service },
+    timestamp: false,
+    formatters: { level: (label) => ({ level: label }) },
   };
 }
 

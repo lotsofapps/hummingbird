@@ -39,7 +39,7 @@ import {
   type PaymentStatus,
 } from '@flea-market/domain';
 import { CommerceError } from '@flea-market/domain/errors';
-import type { RunLog } from '@flea-market/observability';
+import type { LogWrite, RunLog } from '@flea-market/observability';
 import { noRunLog } from '@flea-market/observability';
 
 type CheckoutResult = CheckoutResponse & { purchase_handle: string };
@@ -510,7 +510,7 @@ export type CommerceAlert = {
 };
 
 export type CommerceLog = {
-  warn(context: Record<string, unknown>, message: string): void;
+  warn(context: LogWrite, message: string): void;
 };
 
 export type CommerceDependencies = {
@@ -1017,6 +1017,7 @@ export function createCommerceUseCases({
         // metadata already loaded from metadata_cache or display_metadata.
         log.warn(
           {
+            event: 'metadata.refresh.failed',
             slug: item.snapshot.slug,
             product_ref: item.snapshot.productRef,
             cause: error instanceof Error ? error.message : 'unknown error',

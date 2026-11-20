@@ -24,5 +24,8 @@
     "@flea-market/fake-creator": "workspace:*",
     "@flea-market/providers": "workspace:*",
     "@flea-market/usage-api": "workspace:*"
+  },
+  "dependencies": {
+    "@flea-market/observability": "workspace:*"
   }
 }

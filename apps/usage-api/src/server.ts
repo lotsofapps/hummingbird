@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, { LogController } from 'fastify';
 import type { FastifyServerOptions } from 'fastify';
 import {
   createLedgerUseCases,
@@ -17,6 +17,12 @@ import {
   createHttpMetrics,
   createMetricsRegistry,
   createRunLog,
+  createServiceLog,
+  serviceLoggerOptions,
+  serviceSink,
+  type LeveledLogger,
+  type LogService,
+  type ServiceLog,
   type RunLog,
 } from '@flea-market/observability';
 
@@ -40,6 +46,26 @@ function suppliedRunId(
     : undefined;
 }
 
+/**
+ * Keep the level, stream and destination a caller chose, and add the standard
+ * frame: a string level, no pid or hostname, no second timestamp, and the
+ * service on every line pino writes.
+ */
+function loggerFor(
+  logger: FastifyServerOptions['logger'] | undefined,
+  service: LogService,
+): NonNullable<FastifyServerOptions['logger']> {
+  const standard = serviceLoggerOptions(service);
+  if (logger === undefined || logger === true) return standard;
+  if (logger === false) return false;
+  if (typeof logger === 'object' && 'child' in logger) return logger;
+  return { ...standard, ...logger };
+}
+
+function causeOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function createServer(
   ledger: Ledger,
   creatorKeys: CreatorKeyReader,
@@ -47,7 +73,16 @@ export function createServer(
   readiness?: () => Promise<void>,
   logger?: FastifyServerOptions['logger'],
 ) {
-  const app = Fastify({ logger: logger ?? true });
+  const app = Fastify({
+    logger: loggerFor(logger, 'usage-api'),
+    // One line per request, written below in the standard shape, under the
+    // field name the standard uses. Fastify's own pair of request lines would
+    // break the one-line-one-event rule.
+    logController: new LogController({
+      disableRequestLogging: true,
+      requestIdLogLabel: 'req_id',
+    }),
+  });
   const useCases = createLedgerUseCases(ledger, operationPolicies);
   const metrics = createMetricsRegistry();
   const httpMetrics = createHttpMetrics(metrics);
@@ -61,22 +96,35 @@ export function createServer(
     const runId = suppliedRunId(request.headers['x-run-id']) ?? request.id;
     request.runId = runId;
     reply.header('x-run-id', runId);
-    request.log = request.log.child({ run_id: runId });
   });
 
-  const runLogFor = (request: {
-    runId: string;
-    log: { info: (context: object, message: string) => void };
-  }): RunLog =>
+  /** The writer for a line caused by an inbound request: pino adds req_id. */
+  function serviceLogFor(log: LeveledLogger): ServiceLog {
+    return createServiceLog({ service: 'usage-api', write: serviceSink(log) });
+  }
+
+  const runLogFor = (request: { runId: string; log: LeveledLogger }): RunLog =>
     createRunLog({
       runId: request.runId,
-      write: (line) => request.log.info(line, String(line.event)),
+      service: 'usage-api',
+      write: serviceSink(request.log),
     });
 
   app.addHook('onRequest', async (request) => httpMetrics.onRequest(request));
-  app.addHook('onResponse', async (request, reply) =>
-    httpMetrics.onResponse(request, reply),
-  );
+  app.addHook('onResponse', async (request, reply) => {
+    httpMetrics.onResponse(request, reply);
+    const status = reply.statusCode;
+    serviceLogFor(request.log).write({
+      event: 'request.completed',
+      level: status >= 500 ? 'error' : 'info',
+      run_id: request.runId,
+      method: request.method,
+      route: request.routeOptions?.url ?? 'unmatched',
+      status,
+      duration_ms: Math.round(reply.elapsedTime),
+      outcome: status >= 500 ? 'failed' : status >= 400 ? 'refused' : 'ok',
+    });
+  });
 
   app.get('/healthz', async () => ({ status: 'ok' }));
 
@@ -85,7 +133,12 @@ export function createServer(
       await readiness?.();
       return { status: 'ok' };
     } catch (error) {
-      request.log.error(error, 'readiness check failed');
+      serviceLogFor(request.log).write({
+        event: 'readiness.failed',
+        level: 'error',
+        cause: causeOf(error),
+        msg: 'readiness check failed',
+      });
       return reply.code(503).send({ status: 'unavailable' });
     }
   });
@@ -227,7 +280,6 @@ export function createServer(
   });
 
   app.setErrorHandler((error, request, reply) => {
-    request.log.error(error, 'request failed');
     const status =
       typeof error === 'object' &&
       error !== null &&
@@ -237,6 +289,13 @@ export function createServer(
       error.statusCode < 500
         ? error.statusCode
         : 503;
+    serviceLogFor(request.log).write({
+      event: 'request.failed',
+      level: status >= 500 ? 'error' : 'info',
+      run_id: request.runId,
+      status,
+      cause: causeOf(error),
+    });
     return reply
       .code(status)
       .send(

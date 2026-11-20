@@ -896,6 +896,7 @@ describe('commerce use cases', () => {
     expect(f.log.warn).toHaveBeenCalledTimes(2);
     expect(f.log.warn).toHaveBeenCalledWith(
       {
+        event: 'metadata.refresh.failed',
         slug: 'starter',
         product_ref: 'product-1',
         cause: 'creator request failed',

@@ -226,6 +226,7 @@ describe('offer use cases', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
       {
+        event: 'metadata.fetch.failed',
         creator_connection_id: 'creator-connection-1',
         cause: 'invalid creator metadata response',
       },

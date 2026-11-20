@@ -6,6 +6,7 @@
     { "path": "../domain" },
     { "path": "../application" },
     { "path": "../contracts" },
-    { "path": "../providers" }
+    { "path": "../providers" },
+    { "path": "../observability" }
   ]
 }

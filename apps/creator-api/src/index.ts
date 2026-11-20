@@ -4,6 +4,11 @@ import {
 } from '@flea-market/application/commerce';
 import { createNotificationUseCases } from '@flea-market/application/notifications';
 import {
+  createServiceLog,
+  serviceSink,
+  type LogWrite,
+} from '@flea-market/observability';
+import {
   createPool,
   hashCreatorKey,
   PostgresCommerceStore,
@@ -134,7 +139,6 @@ const email =
   smtpUrl && smtpFrom ? createSmtpEmailSender(smtpUrl, smtpFrom) : undefined;
 
 const signIn = createSignInAuth(process.env);
-for (const warning of signIn.warnings) console.warn(warning);
 const auth = signIn.auth;
 
 const app = createServer({
@@ -187,14 +191,29 @@ const app = createServer({
     ];
   },
 });
-logCreatorAnswer = (line) => app.log.info(line, String(line.event));
+const systemLog = createServiceLog({
+  service: 'creator-api',
+  write: serviceSink(app.log),
+});
+logCreatorAnswer = (line) => systemLog.write(line as LogWrite);
+for (const warning of signIn.warnings)
+  systemLog.write({
+    event: 'config.disabled',
+    level: 'warn',
+    capability: 'signin',
+    msg: warning,
+  });
 
 const port = Number(process.env.PORT ?? 3000);
 
 try {
   await app.listen({ host: '0.0.0.0', port });
 } catch (error) {
-  app.log.error(error);
+  systemLog.write({
+    event: 'service.start.failed',
+    level: 'error',
+    cause: error instanceof Error ? error.message : String(error),
+  });
   await pool.end();
   process.exitCode = 1;
 }

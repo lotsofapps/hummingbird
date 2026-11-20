@@ -6,6 +6,7 @@
     { "path": "../../packages/application" },
     { "path": "../../packages/db" },
     { "path": "../../packages/providers" },
+    { "path": "../../packages/observability" },
     { "path": "../creator-api" },
     { "path": "../fake-creator" },
     { "path": "../usage-api" }

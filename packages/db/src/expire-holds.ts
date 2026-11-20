@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { createServiceLog } from '@flea-market/observability';
 import { PostgresLedger } from './ledger.js';
 import { createPool } from './pool.js';
 
@@ -54,20 +55,15 @@ export type ExpireHoldsOptions = SweepOptions & {
   stderr: (line: string) => void;
 };
 
-// Same field shape as the API logs: pino writes a numeric level and epoch ms.
-const levelNumbers = { info: 30, error: 50 } as const;
-
-function logLine(
-  level: keyof typeof levelNumbers,
-  msg: string,
-  fields: Record<string, boolean | number | string>,
-): string {
-  return `${JSON.stringify({
-    level: levelNumbers[level],
-    time: Date.now(),
-    msg,
-    ...fields,
-  })}\n`;
+/**
+ * The job writes the same line as every service: one JSON object with `ts`,
+ * `level`, `service` and an event from the one catalogue.
+ */
+function jobLog(stderr: (line: string) => void) {
+  return createServiceLog({
+    service: 'jobs',
+    write: (line) => stderr(`${JSON.stringify(line)}\n`),
+  });
 }
 
 /**
@@ -77,23 +73,23 @@ function logLine(
 export async function expireHolds(
   options: ExpireHoldsOptions,
 ): Promise<number> {
+  const log = jobLog(options.stderr);
   try {
     const result = await sweepExpiredHolds(options);
     options.stdout(`${result.expired}\n`);
-    options.stderr(
-      logLine('info', 'expired holds swept', {
-        expired: result.expired,
-        batches: result.batches,
-        capped: result.capped,
-      }),
-    );
+    log.write({
+      event: 'holds.expired',
+      expired: result.expired,
+      batches: result.batches,
+      capped: result.capped,
+    });
     return 0;
   } catch (error) {
-    options.stderr(
-      logLine('error', 'expired holds sweep failed', {
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
+    log.write({
+      event: 'holds.sweep.failed',
+      level: 'error',
+      cause: error instanceof Error ? error.message : String(error),
+    });
     return 1;
   }
 }

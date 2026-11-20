@@ -439,21 +439,44 @@ describe('usage API operational routes', () => {
     });
     expect(release.statusCode).toBe(200);
 
-    const events = lines
+    const runLines = lines
       .map((line) => JSON.parse(line) as Record<string, unknown>)
       .filter((entry) => entry.run_id === 'run-usage-1');
-    expect(events.map((entry) => entry.event)).toEqual([
+    // Every line this run caused carries the standard frame, the request id and
+    // the run id, whichever process wrote it.
+    expect(runLines.map((entry) => entry.event)).toEqual(
+      expect.arrayContaining([
+        'usage.authorized',
+        'usage.settled',
+        'usage.released',
+        'request.completed',
+      ]),
+    );
+    for (const entry of runLines) {
+      expect(entry).toMatchObject({
+        ts: expect.any(String),
+        level: expect.any(String),
+        service: 'usage-api',
+        event: expect.any(String),
+        req_id: expect.any(String),
+        run_id: 'run-usage-1',
+      });
+    }
+    const steps = runLines.filter(
+      (entry) => entry.event !== 'request.completed',
+    );
+    expect(steps.map((entry) => entry.event)).toEqual([
       'usage.authorized',
       'usage.settled',
       'usage.released',
     ]);
-    expect(events[0]).toMatchObject({
+    expect(steps[0]).toMatchObject({
       run_id: 'run-usage-1',
       entitlement_id: entitlementId,
       hold_id: holdId,
       outcome: 'allowed',
     });
-    expect(JSON.stringify(events)).not.toContain('access_secret');
+    expect(JSON.stringify(runLines)).not.toContain('access_secret');
     await app.close();
   });
 });

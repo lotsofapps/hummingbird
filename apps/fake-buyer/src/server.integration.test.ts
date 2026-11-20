@@ -263,6 +263,16 @@ suite('fake-buyer server', () => {
     const lines = await journalLines(result.journalPath);
     expect(lines.map((line) => line.event)).toEqual(expectedEvents);
     expect(lines.every((line) => line.run_id === result.runId)).toBe(true);
+    // The journal has the same shape as the service log it is greppable beside.
+    expect(
+      lines.every(
+        (line) =>
+          typeof line.ts === 'string' &&
+          line.level === 'info' &&
+          line.service === 'fake-buyer' &&
+          typeof line.event === 'string',
+      ),
+    ).toBe(true);
     expect(result.steps).toBe(expectedEvents.length);
 
     const byEvent = (name: string) =>
@@ -344,10 +354,12 @@ suite('fake-buyer server', () => {
         'POST /creator/v1/reservations/confirm',
       ]),
     );
-    // No other run's id reached the creator service.
+    // No other run's id reached the creator service. A call with no run id at
+    // all is a call outside a buyer's run.
     expect(
       creatorCalls.filter(
-        (line) => line.run_id !== null && line.run_id !== result.runId,
+        (line) =>
+          typeof line.run_id === 'string' && line.run_id !== result.runId,
       ),
     ).toEqual([]);
   });
@@ -367,6 +379,9 @@ suite('fake-buyer server', () => {
     expect(failed.failure?.step).toBe('item.published');
     const failedLines = await journalLines(failed.journalPath);
     expect(failedLines.at(-1)).toMatchObject({
+      ts: expect.any(String),
+      level: 'error',
+      service: 'fake-buyer',
       event: 'run.failed',
       outcome: 'failed',
       failed_step: 'item.published',

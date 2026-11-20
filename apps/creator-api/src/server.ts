@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import Fastify from 'fastify';
+import Fastify, { LogController } from 'fastify';
 import type { FastifyServerOptions } from 'fastify';
 import cors from '@fastify/cors';
 import type {
@@ -29,8 +29,14 @@ import {
   createHttpMetrics,
   createMetricsRegistry,
   createRunLog,
+  createServiceLog,
+  serviceLoggerOptions,
+  serviceSink,
   type Gauge,
+  type LeveledLogger,
+  type LogService,
   type RunLog,
+  type ServiceLog,
 } from '@flea-market/observability';
 import {
   createSessionUseCases,
@@ -123,8 +129,28 @@ function suppliedRunId(
 
 export type CreatorRequest = {
   runId: string;
-  log: { info: (context: object, message: string) => void };
+  log: LeveledLogger;
 };
+
+/**
+ * Keep the level, stream and destination a caller chose, and add the standard
+ * frame: a string level, no pid or hostname, no second timestamp, and the
+ * service on every line pino writes.
+ */
+function loggerFor(
+  logger: FastifyServerOptions['logger'] | undefined,
+  service: LogService,
+): NonNullable<FastifyServerOptions['logger']> {
+  const standard = serviceLoggerOptions(service);
+  if (logger === undefined || logger === true) return standard;
+  if (logger === false) return false;
+  if (typeof logger === 'object' && 'child' in logger) return logger;
+  return { ...standard, ...logger };
+}
+
+function causeOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export function createServer({
   store,
@@ -151,7 +177,17 @@ export function createServer({
   readiness,
   gauges,
 }: CreatorApiDependencies) {
-  const app = Fastify({ logger: logger ?? true, trustProxy });
+  const app = Fastify({
+    logger: loggerFor(logger, 'creator-api'),
+    trustProxy,
+    // One line per request, written below in the standard shape, under the
+    // field name the standard uses. Fastify's own pair of request lines would
+    // break the one-line-one-event rule.
+    logController: new LogController({
+      disableRequestLogging: true,
+      requestIdLogLabel: 'req_id',
+    }),
+  });
   const metrics = createMetricsRegistry();
   const httpMetrics = createHttpMetrics(metrics);
 
@@ -163,26 +199,51 @@ export function createServer({
     const runId = suppliedRunId(request.headers['x-run-id']) ?? request.id;
     request.runId = runId;
     reply.header('x-run-id', runId);
-    request.log = request.log.child({ run_id: runId });
   });
+
+  /** The writer for a line caused by an inbound request: pino adds req_id. */
+  function serviceLogFor(log: LeveledLogger): ServiceLog {
+    return createServiceLog({
+      service: 'creator-api',
+      write: serviceSink(log),
+    });
+  }
 
   function runLogFor(request: CreatorRequest): RunLog {
     return createRunLog({
       runId: request.runId,
-      write: (line) => request.log.info(line, String(line.event)),
+      service: 'creator-api',
+      write: serviceSink(request.log),
     });
   }
+
+  const systemLog = createServiceLog({
+    service: 'creator-api',
+    write: serviceSink(app.log),
+  });
 
   const systemRun = (runId: string): RunLog =>
     createRunLog({
       runId,
-      write: (line) => app.log.info(line, String(line.event)),
+      service: 'creator-api',
+      write: serviceSink(app.log),
     });
 
   app.addHook('onRequest', async (request) => httpMetrics.onRequest(request));
-  app.addHook('onResponse', async (request, reply) =>
-    httpMetrics.onResponse(request, reply),
-  );
+  app.addHook('onResponse', async (request, reply) => {
+    httpMetrics.onResponse(request, reply);
+    const status = reply.statusCode;
+    serviceLogFor(request.log).write({
+      event: 'request.completed',
+      level: status >= 500 ? 'error' : 'info',
+      run_id: request.runId,
+      method: request.method,
+      route: request.routeOptions?.url ?? 'unmatched',
+      status,
+      duration_ms: Math.round(reply.elapsedTime),
+      outcome: status >= 500 ? 'failed' : status >= 400 ? 'refused' : 'ok',
+    });
+  });
   app.addHook('onRequest', async (request, reply) => {
     if (isStatefulApiPath(request.url))
       reply.header('cache-control', 'no-store');
@@ -201,10 +262,12 @@ export function createServer({
       ignored.inc();
       if (warned) return;
       warned = true;
-      request.log.warn(
-        { metric: forwardedForIgnoredMetric },
-        'X-Forwarded-For arrived with no trusted proxy; the socket address is used. Set TRUST_PROXY to the proxy addresses.',
-      );
+      serviceLogFor(request.log).write({
+        event: 'forwarded_for.ignored',
+        level: 'warn',
+        metric: forwardedForIgnoredMetric,
+        msg: 'X-Forwarded-For arrived with no trusted proxy; the socket address is used. Set TRUST_PROXY to the proxy addresses.',
+      });
     });
   }
 
@@ -215,16 +278,23 @@ export function createServer({
       await readiness?.();
       return { status: 'ok' };
     } catch (error) {
-      request.log.error(error, 'readiness check failed');
+      serviceLogFor(request.log).write({
+        event: 'readiness.failed',
+        level: 'error',
+        cause: causeOf(error),
+        msg: 'readiness check failed',
+      });
       return reply.code(503).send({ status: 'unavailable' });
     }
   });
 
   app.get('/metrics', async (request, reply) => {
     if (request.headers['x-forwarded-for'] !== undefined) {
-      request.log.warn(
-        'metrics scrape refused: the request arrived with a forwarded client address',
-      );
+      serviceLogFor(request.log).write({
+        event: 'metrics.scrape.refused',
+        level: 'warn',
+        msg: 'metrics scrape refused: the request arrived with a forwarded client address',
+      });
       return reply.code(404).send({ code: 'not_found', message: 'Not found' });
     }
     let businessGauges: readonly Gauge[] = [];
@@ -232,7 +302,12 @@ export function createServer({
       try {
         businessGauges = await gauges();
       } catch (error) {
-        request.log.error(error, 'gauge collection failed');
+        serviceLogFor(request.log).write({
+          event: 'gauges.failed',
+          level: 'error',
+          cause: causeOf(error),
+          msg: 'gauge collection failed',
+        });
       }
     }
     return reply
@@ -258,16 +333,33 @@ export function createServer({
       .send({ code: 'forbidden', message: 'cross-origin request rejected' });
   });
   if (!alert)
-    app.log.warn(
-      'ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered',
-    );
-  if (!email) app.log.warn('SMTP_URL is not set; email delivery is disabled');
+    systemLog.write({
+      event: 'config.disabled',
+      level: 'warn',
+      capability: 'alerts',
+      msg: 'ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered',
+    });
+  if (!email)
+    systemLog.write({
+      event: 'config.disabled',
+      level: 'warn',
+      capability: 'email',
+      msg: 'SMTP_URL is not set; email delivery is disabled',
+    });
   if (!operatorToken)
-    app.log.warn('OPERATOR_TOKEN is not set; operator routes are disabled');
+    systemLog.write({
+      event: 'config.disabled',
+      level: 'warn',
+      capability: 'operator',
+      msg: 'OPERATOR_TOKEN is not set; operator routes are disabled',
+    });
   if (!auth)
-    app.log.warn(
-      'No dashboard sign-in provider is complete; dashboard sign-in is disabled',
-    );
+    systemLog.write({
+      event: 'config.disabled',
+      level: 'warn',
+      capability: 'signin',
+      msg: 'No dashboard sign-in provider is complete; dashboard sign-in is disabled',
+    });
   const commerce = createCommerceUseCases({
     store,
     creator,
@@ -282,7 +374,8 @@ export function createServer({
     alert,
     runFor: systemRun,
     log: {
-      warn: (context, message) => app.log.warn(context, message),
+      warn: (context, message) =>
+        systemLog.write({ ...context, level: 'warn', msg: message }),
     },
   });
   const offersUseCases = createOfferUseCases({
@@ -290,7 +383,8 @@ export function createServer({
     creator,
     hashKey,
     log: {
-      warn: (context, message) => app.log.warn(context, message),
+      warn: (context, message) =>
+        systemLog.write({ ...context, level: 'warn', msg: message }),
     },
   });
   const readUseCases = createReadUseCases(reads, encryption);
@@ -341,7 +435,13 @@ export function createServer({
               )
               .redirect(authorizationUrl, 302);
           } catch (error) {
-            app.log.error(error, `${provider.label} sign-in could not start`);
+            systemLog.write({
+              event: 'signin.failed',
+              level: 'error',
+              cause: causeOf(error),
+              provider: provider.id,
+              msg: `${provider.label} sign-in could not start`,
+            });
             return reply
               .code(503)
               .send({ code: 'unavailable', message: 'Sign-in unavailable' });
@@ -380,14 +480,14 @@ export function createServer({
               );
             }
             if (result.status === 'unprovisioned') {
-              request.log.warn(
-                {
-                  issuer: result.issuer,
-                  subject: result.subject,
-                  provider: provider.id,
-                },
-                'dashboard sign-in refused: the verified identity is not provisioned',
-              );
+              serviceLogFor(request.log).write({
+                event: 'signin.refused',
+                level: 'warn',
+                issuer: result.issuer,
+                subject: result.subject,
+                provider: provider.id,
+                msg: 'dashboard sign-in refused: the verified identity is not provisioned',
+              });
               reply.header('set-cookie', cookies);
               return reply.redirect(
                 dashboardErrorUrl(dashboard.dashboardUrl, 'unprovisioned'),
@@ -457,7 +557,12 @@ export function createServer({
       if (alert) await commerce.deliverAlerts();
       await commerce.purgeRecoveryData();
     } catch (error) {
-      app.log.error(error, 'commerce retry sweep failed');
+      systemLog.write({
+        event: 'commerce.sweep.failed',
+        level: 'error',
+        cause: causeOf(error),
+        msg: 'commerce retry sweep failed',
+      });
     }
   };
   const confirmationTimer = setInterval(() => void sweep(), 30_000);
@@ -1251,7 +1356,6 @@ export function createServer({
   });
 
   app.setErrorHandler((error, request, reply) => {
-    request.log.error(error, 'request failed');
     const status =
       typeof error === 'object' &&
       error !== null &&
@@ -1261,6 +1365,13 @@ export function createServer({
       error.statusCode < 500
         ? error.statusCode
         : 503;
+    serviceLogFor(request.log).write({
+      event: 'request.failed',
+      level: status >= 500 ? 'error' : 'info',
+      run_id: request.runId,
+      status,
+      cause: causeOf(error),
+    });
     return reply
       .code(status)
       .send(

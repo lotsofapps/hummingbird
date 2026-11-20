@@ -1,5 +1,6 @@
 import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { createServiceLog } from '@flea-market/observability';
 
 // A loopback stand-in for the two outbound dependencies the buyer path calls.
 // One process carries three faces:
@@ -165,6 +166,14 @@ export function createFakeCreator(
     throw new Error('reservationTtlSeconds must be a positive integer');
   if (!Number.isInteger(slowDelayMs) || slowDelayMs < 1)
     throw new Error('slowDelayMs must be a positive integer');
+
+  // Every creator request writes one line in the same shape as the service
+  // log: the run id that asked, the route and the answer it gave.
+  const log = createServiceLog({
+    service: 'fake-creator',
+    now: () => new Date(now()),
+    write: options.log ?? (() => undefined),
+  });
 
   const reservations = new Map<string, Reservation>();
   const counters = new Map<string, number>();
@@ -406,10 +415,10 @@ export function createFakeCreator(
     else result = transaction(body);
     if (creatorCall) {
       const answer = result.body as { status?: unknown } | undefined;
-      options.log?.({
-        time: new Date(now()).toISOString(),
+      const runId = request.headers['x-run-id'];
+      log.write({
         event: 'creator.request',
-        run_id: request.headers['x-run-id'] ?? null,
+        ...(typeof runId === 'string' ? { run_id: runId } : {}),
         route,
         outcome:
           typeof answer?.status === 'string'
