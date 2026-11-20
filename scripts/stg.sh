@@ -1,39 +1,34 @@
 #!/usr/bin/env bash
-# Staging topology for the V1 stack: Creator API, Usage API and the Caddy edge.
+# Staging on the same stack as production, with a tunnel in front of it.
 #
-#   nix develop -c bash scripts/stg.sh check      # offline, no secrets
-#   nix develop -c bash scripts/stg.sh up         # Neon + Paddle + tunnel
-#   nix develop -c bash scripts/stg.sh down       # stop what up started
+#   nix run .#stg -- check      # offline gate against the real stack
+#   nix run .#stg -- up         # the stack with the tunnel profile, against Neon
+#   nix run .#stg -- down       # stop it
 #
-# `nix run .#stg -- check` runs the same script without entering the shell.
-# Run from inside the checkout. See docs/operations.md, "Staging on a Mac".
+# This wrapper adds nothing to how the stack runs: `up` and `down` call
+# scripts/stack.sh, the one command on every host. What is left here is the
+# staging-only work: read the env file, derive the checkout URLs and the Paddle
+# destination from the public hostname, and print them. There is no process to
+# spawn and no PID to record: the containers are podman's.
 #
-# check  Temporary PostgreSQL 17, migrate, build, start both APIs and the edge,
-#        run scripts/buyer-smoke.mjs through the edge, then tear down. Exits
-#        non-zero on the first failure. The fake creator belongs to the smoke
-#        run and is started there with its fault face enabled; staging never
-#        serves it.
-# up     Read FM_ENV_FILE (default ~/.local/state/flea-market/stg.env, mode
-#        600), start migrate, open a cloudflared quick tunnel to the edge, wait
-#        for its hostname,
-#        then write a runtime environment file under FM_STG_STATE with the
-#        checkout URLs rewritten to that host, start both APIs and the edge
-#        from it, and point the Paddle notification destination at the tunnel.
-#        Prints the tunnel URL and the Paddle destination URL. Never prints a
-#        secret value.
-# down   Stop the processes that up recorded and remove the runtime env file.
+# `check` needs no secret. It builds the images, starts the stack with a
+# throwaway env file and its own postgres volume, and proves the edge contract:
+# /readyz 200, /metrics 404, /v1 carries Cache-Control: no-store. The money-path
+# smoke stays scripts/smoke-local.sh and `scripts/demo.sh`; it is a test
+# fixture on the host, not a deploy path.
 set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
 usage: stg.sh <check|up|down>
 
-  check   offline smoke through the edge; needs no secrets
-  up      start staging against Neon with a tunnel; reads FM_ENV_FILE
-  down    stop what up started
+  check   offline gate against the real stack; needs no secrets
+  up      start the stack with the tunnel profile; reads FM_ENV_FILE
+  down    stop the stack
 
-Environment: FM_ENV_FILE (up), FM_EDGE_PORT (8080), FM_STG_STATE (up state dir),
-FM_PADDLE_CONNECTION_ID (up; optional, chooses the Paddle connection in the URL).
+Environment: FM_ENV_FILE (up/down; default ~/.local/state/flea-market/stg.env),
+FM_STG_STATE (derived runtime env; default ~/.local/state/flea-market/stg),
+FM_EDGE_PORT (check; default 8080), FM_PADDLE_CONNECTION_ID (up; optional).
 EOF
 }
 
@@ -58,117 +53,12 @@ repo_root=$(find_repo_root) ||
   die "run from inside the flea-market checkout (no pnpm-workspace.yaml above $PWD)"
 cd "$repo_root"
 
-MODE=""
-STATE_DIR=""
-edge_port=${FM_EDGE_PORT:-8080}
-creator_port=3000
-usage_port=3001
-
-# Start a process in the background and record "name pid" in the state dir.
-spawn() {
-  local name=$1 log=$2
-  shift 2
-  "$@" >"$log" 2>&1 &
-  printf '%s %s\n' "$name" "$!" >>"$STATE_DIR/pids"
-}
-
-# Stop the recorded processes, newest first, so the edge goes before the APIs
-# it reaches. Each pid gets SIGTERM, then a wait, then SIGKILL.
-stop_all() {
-  local pidfile="$STATE_DIR/pids"
-  [[ -f "$pidfile" ]] || return 0
-  # Newest first. The array is empty when nothing was recorded, so the
-  # expansion guards against bash 3.2's unbound-variable error under set -u.
-  local -a pids=()
-  local name pid
-  while read -r name pid; do
-    pids=("$pid" ${pids[@]+"${pids[@]}"})
-  done <"$pidfile"
-  local count=${#pids[@]} i=0
-  while ((i < count)); do
-    kill "${pids[$i]}" 2>/dev/null || true
-    i=$((i + 1))
-  done
-  i=0
-  while ((i < count)); do
-    pid=${pids[$i]}
-    wait "$pid" 2>/dev/null || true
-    local tick=0
-    while ((tick < 50)) && kill -0 "$pid" 2>/dev/null; do
-      sleep 0.1
-      tick=$((tick + 1))
-    done
-    if kill -0 "$pid" 2>/dev/null; then
-      kill -9 "$pid" 2>/dev/null || true
-    fi
-    i=$((i + 1))
-  done
-  rm -f "$pidfile"
-}
-
-any_recorded_alive() {
-  local pidfile="$STATE_DIR/pids" name pid
-  [[ -f "$pidfile" ]] || return 1
-  while read -r name pid; do
-    kill -0 "$pid" 2>/dev/null && return 0
-  done <"$pidfile"
-  return 1
-}
-
-# Print "<status> <cache-control>" for one GET. Status 0 means no answer.
-probe() {
-  node -e '
-    const url = process.argv[1];
-    fetch(url, { redirect: "manual", signal: AbortSignal.timeout(5_000) })
-      .then(async (response) => {
-        await response.arrayBuffer();
-        console.log(response.status, response.headers.get("cache-control") ?? "-");
-      })
-      .catch(() => console.log("0 -"));
-  ' "$1"
-}
-
-wait_ready() {
-  local url=$1 name=$2 i status=0
-  for i in $(seq 1 150); do
-    read -r status _ < <(probe "$url")
-    if [[ "$status" == 200 ]]; then
-      return 0
-    fi
-    sleep 0.2
-  done
-  die "$name did not answer 200 at $url (last status $status)"
-}
-
-# Exit 0 when nothing accepts a connection on the loopback port. A bind test is
-# not enough: a listener on 127.0.0.1 only does not stop a bind on 0.0.0.0.
-port_free() {
-  node -e '
-    const socket = require("node:net").connect({ host: "127.0.0.1", port: Number(process.argv[1]) });
-    socket.once("connect", () => process.exit(1));
-    socket.once("error", () => process.exit(0));
-  ' "$1"
-}
-
-free_port() {
-  node -e '
-    const server = require("node:net").createServer();
-    server.listen(0, "127.0.0.1", () => {
-      console.log(server.address().port);
-      server.close();
-    });
-  '
+stack() {
+  bash "$repo_root/scripts/stack.sh" "$@"
 }
 
 random_hex() {
   node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))'
-}
-
-require_free_ports() {
-  local port
-  for port in "$creator_port" "$usage_port" "$edge_port"; do
-    port_free "$port" || die "port $port is busy; stop the process that holds it"
-  done
 }
 
 # Read KEY=VALUE lines without executing the file. Values are never printed.
@@ -194,244 +84,159 @@ load_env_file() {
     value=${line#*=}
     if ((${#value} >= 2)); then
       case "$value" in
-        \"*\") value=${value:1:${#value}-2} ;;
-        \'*\') value=${value:1:${#value}-2} ;;
+        \"*\") value=${value:1:$((${#value} - 2))} ;;
+        \'*\') value=${value:1:$((${#value} - 2))} ;;
       esac
     fi
     export "$key=$value"
   done <"$file"
 }
 
-require_built() {
-  local path
-  for path in apps/creator-api/dist/index.js apps/usage-api/dist/index.js \
-    packages/db/dist/migrate.js packages/config/dist/stg-runtime-cli.js \
-    apps/dashboard/dist/index.html; do
-    [[ -f "$path" ]] || die "$path is missing; run: pnpm -r --if-present build"
-  done
-}
-
-on_exit() {
-  local status=$?
-  trap - EXIT
-  if [[ "$MODE" == check ]]; then
-    stop_all
-    if [[ "${pg_started:-0}" == 1 ]]; then
-      pg_ctl -D "$pgdata" -m immediate stop >/dev/null 2>&1 || true
-    fi
-    if [[ $status -ne 0 ]]; then
-      local log
-      for log in "$STATE_DIR"/*.log; do
-        [[ -f "$log" ]] || continue
-        printf '\n--- %s (last 30 lines) ---\n' "$(basename "$log")" >&2
-        tail -n 30 "$log" >&2 || true
-      done
-    fi
-    rm -rf "$STATE_DIR"
-  elif [[ "$MODE" == up && $status -ne 0 ]]; then
-    stop_all
-    rm -f "$STATE_DIR/runtime.env" "$STATE_DIR/fm-env-file"
-    printf 'stg: up failed; logs are in %s\n' "$STATE_DIR" >&2
-  fi
-  exit "$status"
-}
+# The EXIT trap in cmd_check outlives that function's frame, so what the trap
+# reads and removes is script-level: a `local` would be unbound there under
+# `set -u`, and the cleanup would fail instead of the check.
+work=""
+started=0
 
 cmd_check() {
-  MODE=check
-  STATE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/fm-stg-check.XXXXXX")
-  pgdata="$STATE_DIR/pgdata"
-  pg_started=0
-  trap on_exit EXIT
+  local env_file edge_port status cache_control
+  work=$(mktemp -d "${TMPDIR:-/tmp}/fm-stg-check.XXXXXX")
+  env_file=$work/check.env
+  edge_port=${FM_EDGE_PORT:-8080}
 
-  local pg_port fake_port
-  pg_port=$(free_port)
-  fake_port=$(free_port)
-  # The edge port is free for check; the APIs keep their documented ports.
-  if [[ -z "${FM_EDGE_PORT:-}" ]]; then
-    edge_port=$(free_port)
+  cleanup() {
+    local code=$?
+    trap - EXIT
+    if [[ "$started" == 1 ]]; then
+      stack down --env-file "$env_file" --volumes >/dev/null 2>&1 || true
+    fi
+    rm -rf "$work"
+    exit "$code"
+  }
+  trap cleanup EXIT
+
+  # A throwaway environment: the stack's own postgres, fake keys, development
+  # mode. The file is mode 600 and lives only as long as this run.
+  (
+    umask 077
+    cat >"$env_file" <<EOF
+POSTGRES_DB=flea
+POSTGRES_USER=flea
+POSTGRES_PASSWORD=stg-check-only
+DATABASE_URL=postgresql://flea:stg-check-only@postgres:5432/flea
+FM_IMAGE_TAG=0.1.0
+FM_IMAGE_PLATFORM=
+FM_PROFILE=
+FM_EDGE_PORT=${edge_port}
+NODE_ENV=development
+COMMERCE_ENCRYPTION_KEY=$(random_hex)
+PURCHASE_HANDLE_KEY_VERSION=1
+PURCHASE_HANDLE_KEY=$(random_hex)
+PURCHASE_HANDLE_PREVIOUS_KEYS=
+TRUST_PROXY=10.231.7.10
+CHECKOUT_SUCCESS_URL=http://127.0.0.1:${edge_port}/purchase
+CHECKOUT_CANCEL_URL=http://127.0.0.1:${edge_port}/purchase
+DASHBOARD_ORIGIN=http://127.0.0.1:${edge_port}
+DASHBOARD_URL=http://127.0.0.1:${edge_port}
+CREATOR_API_PUBLIC_URL=http://127.0.0.1:${edge_port}
+OPERATOR_TOKEN=stg-check-operator
+OPERATOR_ID=operator
+ALERT_WEBHOOK_URL=
+SMTP_URL=
+SMTP_FROM=
+OIDC_ISSUER=
+OIDC_CLIENT_ID=
+OIDC_CLIENT_SECRET=
+SESSION_KEY=
+PADDLE_API_BASE=
+PADDLE_TAX_CATEGORY=
+PAYPAL_API_BASE=
+CREATOR_ENDPOINT_ALLOWLIST=
+CLOUDFLARE_TUNNEL_TOKEN=
+EOF
+  )
+
+  echo "stg: check, env $env_file (edge port $edge_port)"
+  # The same project name means `up` here would replace the containers a running
+  # deployment is serving from. Refuse instead of taking it over.
+  if [[ $(stack status 2>/dev/null | grep -vc '^stack: ') -gt 1 ]]; then
+    die "a flea-market stack is already running; stop it first: scripts/stack.sh down (or nix run .#stg -- down)"
   fi
-  require_free_ports
+  stack build --env-file "$env_file"
+  stack up --env-file "$env_file"
+  started=1
 
-  local database_url="postgresql://postgres@127.0.0.1:${pg_port}/flea"
-  local operator_token="stg-check-operator"
-  local paddle_webhook_secret="pdl_ntfset_stg_check"
-  local fake_origin="http://127.0.0.1:${fake_port}"
-
-  echo "stg: check, temp cluster in $STATE_DIR (postgres $pg_port, fake $fake_port, edge $edge_port)"
-
-  initdb -D "$pgdata" -U postgres --auth=trust >"$STATE_DIR/initdb.log" 2>&1
-  pg_ctl -D "$pgdata" -l "$STATE_DIR/postgres.log" -w \
-    -o "-p $pg_port -k $STATE_DIR -h 127.0.0.1" start >/dev/null
-  pg_started=1
-  createdb -h 127.0.0.1 -p "$pg_port" -U postgres flea
-
-  echo "stg: building the workspace"
-  pnpm -r --if-present build >"$STATE_DIR/build.log" 2>&1
-  require_built
-  [[ -f apps/fake-creator/dist/index.js ]] ||
-    die "apps/fake-creator/dist/index.js is missing; run: pnpm -r --if-present build"
-
-  echo "stg: applying migrations"
-  DATABASE_URL="$database_url" node packages/db/dist/migrate.js \
-    >"$STATE_DIR/migrate.log" 2>&1
-
-  # The APIs run behind the edge, so they see the edge as their only proxy.
-  export DATABASE_URL="$database_url"
-  export COMMERCE_ENCRYPTION_KEY
-  COMMERCE_ENCRYPTION_KEY=$(random_hex)
-  export PURCHASE_HANDLE_KEY_VERSION=1
-  export PURCHASE_HANDLE_KEY
-  PURCHASE_HANDLE_KEY=$(random_hex)
-  export CHECKOUT_SUCCESS_URL=https://dashboard.local/purchase
-  export CHECKOUT_CANCEL_URL=https://dashboard.local/purchase
-  export OPERATOR_TOKEN=$operator_token
-  export CREATOR_ENDPOINT_ALLOWLIST=$fake_origin
-  export PADDLE_API_BASE="${fake_origin}/paddle"
-
-  # The fake creator is the smoke run's to own: scripts/buyer-smoke.mjs starts
-  # it with its fault face enabled, which staging itself must never serve. This
-  # script needs only the fake origin, for the allowlist and the Paddle base URL.
-  # The allowlist and the loopback Paddle base are development relaxations, so
-  # this run states development. Every other environment refuses both.
-  echo "stg: starting the Creator API, the Usage API and the edge"
-  spawn creator-api "$STATE_DIR/creator-api.log" \
-    env NODE_ENV=development TRUST_PROXY=127.0.0.1 \
-    PORT="$creator_port" node apps/creator-api/dist/index.js
-  spawn usage-api "$STATE_DIR/usage-api.log" env PORT="$usage_port" \
-    node apps/usage-api/dist/index.js
-  wait_ready "http://127.0.0.1:${creator_port}/readyz" "the Creator API"
-  wait_ready "http://127.0.0.1:${usage_port}/readyz" "the Usage API"
-
-  spawn caddy "$STATE_DIR/caddy.log" env FM_EDGE_PORT="$edge_port" \
-    CREATOR_API_UPSTREAM="127.0.0.1:${creator_port}" \
-    USAGE_API_UPSTREAM="127.0.0.1:${usage_port}" \
-    DASHBOARD_ROOT="$repo_root/apps/dashboard/dist" \
-    HOME="$STATE_DIR" XDG_DATA_HOME="$STATE_DIR/caddy-data" \
-    XDG_CONFIG_HOME="$STATE_DIR/caddy-config" \
-    caddy run --config "$repo_root/Caddyfile" --adapter caddyfile
   local edge="http://127.0.0.1:${edge_port}"
-  wait_ready "$edge/readyz" "the edge"
-
   echo "stg: checking the edge"
-  local status cache_control
-  read -r status cache_control < <(probe "$edge/readyz")
+  # Compose starts the edge after both /readyz probes pass; this waits for
+  # Caddy itself to accept the connection.
+  status=$(curl -sS -o /dev/null -w '%{http_code}' \
+    --retry 30 --retry-delay 2 --retry-connrefused "$edge/readyz") ||
+    die "/readyz through the edge did not answer at $edge"
   [[ "$status" == 200 ]] || die "/readyz through the edge returned $status, want 200"
-  echo "stg: PASS /readyz through the edge: 200"
+  echo "stg: PASS /readyz through the edge: $status"
 
-  read -r status _ < <(probe "$edge/metrics")
+  status=$(curl -sS -o /dev/null -w '%{http_code}' "$edge/metrics")
   [[ "$status" == 404 ]] || die "/metrics through the edge returned $status, want 404"
-  echo "stg: PASS /metrics through the edge: 404"
+  echo "stg: PASS /metrics through the edge: $status"
 
-  read -r status cache_control < <(probe "$edge/v1/public/items/stg-probe")
+  cache_control=$(curl -sS -o /dev/null -D - "$edge/v1/public/items/stg-probe" |
+    tr -d '\r' | awk -F': ' 'tolower($1) == "cache-control" { print $2; exit }')
   [[ "$cache_control" == no-store ]] ||
     die "/v1 response through the edge has Cache-Control '$cache_control', want no-store"
-  echo "stg: PASS /v1 through the edge: Cache-Control no-store"
+  echo "stg: PASS /v1 through the edge: Cache-Control $cache_control"
 
-  echo "stg: running the buyer and metering smoke through the edge"
-  BASE_URL="$edge" \
-    USAGE_BASE_URL="$edge" \
-    FAKE_PORT="$fake_port" \
-    OPERATOR_TOKEN="$operator_token" \
-    DATABASE_URL="$database_url" \
-    COMMERCE_ENCRYPTION_KEY="$COMMERCE_ENCRYPTION_KEY" \
-    PADDLE_WEBHOOK_SECRET="$paddle_webhook_secret" \
-    node scripts/buyer-smoke.mjs
-
+  stack down --env-file "$env_file" --volumes
+  started=0
+  rm -rf "$work"
+  trap - EXIT
   echo "stg: check passed"
 }
 
-cmd_up() {
-  MODE=up
-  STATE_DIR=${FM_STG_STATE:-$HOME/.local/state/flea-market/stg}
-  mkdir -p "$STATE_DIR"
-  trap on_exit EXIT
-
-  if any_recorded_alive; then
-    die "stg is already up (state in $STATE_DIR); run down first"
-  fi
-  rm -f "$STATE_DIR/pids"
-  : >"$STATE_DIR/pids"
-
-  local source_env=${FM_ENV_FILE:-$HOME/.local/state/flea-market/stg.env}
+run_up() {
+  local state_dir source_env runtime_env connection_id tunnel missing=() name
+  state_dir=${FM_STG_STATE:-$HOME/.local/state/flea-market/stg}
+  mkdir -p "$state_dir"
+  source_env=${FM_ENV_FILE:-$HOME/.local/state/flea-market/stg.env}
   load_env_file "$source_env"
 
-  local name missing=()
-  for name in DATABASE_URL PADDLE_API_KEY PADDLE_WEBHOOK_SECRET \
-    COMMERCE_ENCRYPTION_KEY PURCHASE_HANDLE_KEY PURCHASE_HANDLE_KEY_VERSION \
-    SESSION_KEY OPERATOR_TOKEN CHECKOUT_SUCCESS_URL CHECKOUT_CANCEL_URL; do
+  for name in DATABASE_URL CREATOR_API_PUBLIC_URL CLOUDFLARE_TUNNEL_TOKEN \
+    PADDLE_API_KEY PADDLE_WEBHOOK_SECRET COMMERCE_ENCRYPTION_KEY \
+    PURCHASE_HANDLE_KEY PURCHASE_HANDLE_KEY_VERSION SESSION_KEY \
+    OPERATOR_TOKEN TRUST_PROXY CHECKOUT_SUCCESS_URL CHECKOUT_CANCEL_URL; do
     [[ -n "${!name:-}" ]] || missing+=("$name")
   done
   if ((${#missing[@]} > 0)); then
     die "missing required variables in $source_env: ${missing[*]}"
   fi
+  [[ "${FM_PROFILE:-}" == tunnel ]] ||
+    die "$source_env must set FM_PROFILE=tunnel for staging"
+  [[ -f packages/config/dist/stg-runtime-cli.js ]] ||
+    die "packages/config/dist/stg-runtime-cli.js is missing; run: pnpm -r --if-present build"
 
-  require_built
-  require_free_ports
+  tunnel=${CREATOR_API_PUBLIC_URL%/}
 
-  echo "stg: running migrations"
-  node packages/db/dist/migrate.js >"$STATE_DIR/migrate.log" 2>&1 ||
-    die "migration failed; see $STATE_DIR/migrate.log"
-
-  # The tunnel goes first: the hostname it mints is the configuration every
-  # later step needs. The edge is not listening yet, which cloudflared retries
-  # until it is; that is not a startup failure.
-  echo "stg: starting the tunnel"
-  spawn cloudflared "$STATE_DIR/cloudflared.log" \
-    cloudflared tunnel --url "http://localhost:${edge_port}"
-  local tunnel="" i
-  for i in $(seq 1 120); do
-    tunnel=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$STATE_DIR/cloudflared.log" | head -n 1 || true)
-    [[ -n "$tunnel" ]] && break
-    sleep 1
-  done
-  [[ -n "$tunnel" ]] || die "no tunnel URL in $STATE_DIR/cloudflared.log after 120 s"
-
-  local connection_id=${FM_PADDLE_CONNECTION_ID:-}
+  connection_id=${FM_PADDLE_CONNECTION_ID:-}
   if [[ -z "$connection_id" ]]; then
-    local ids
+    local ids count
     ids=$(psql "$DATABASE_URL" -X -A -t -c \
       "SELECT id FROM provider_connection WHERE provider = 'paddle' ORDER BY created_at" \
-      2>>"$STATE_DIR/migrate.log" || true)
-    local count
+      2>/dev/null || true)
     count=$(printf '%s' "$ids" | grep -c . || true)
     if [[ "$count" == 1 ]]; then
       connection_id=$ids
     fi
   fi
 
-  # Derive the runtime FM_ENV_FILE from the tunnel host and start the apps from
-  # it. The source file stays untouched; this copy carries only rewritten
-  # checkout URLs. Never echo anything from it.
-  echo "stg: deriving the runtime environment from the tunnel"
-  local runtime_env="$STATE_DIR/runtime.env"
+  # The source file stays untouched; the runtime copy carries only the two
+  # checkout lines rewritten to the public host. Never echo either file.
+  echo "stg: deriving the runtime environment from $tunnel"
+  runtime_env="$state_dir/runtime.env"
   (umask 077 && node packages/config/dist/stg-runtime-cli.js \
     "$source_env" "$tunnel" "$connection_id" >"$runtime_env")
   chmod 600 "$runtime_env"
-  printf '%s\n' "$runtime_env" >"$STATE_DIR/fm-env-file"
-  chmod 600 "$STATE_DIR/fm-env-file"
-  load_env_file "$runtime_env"
-  # From here on FM_ENV_FILE names the derived file, so the state directory
-  # holds the environment the running processes were started with.
-  export FM_ENV_FILE="$runtime_env"
 
-  echo "stg: starting the Creator API, the Usage API and the edge"
-  # NODE_ENV=production keeps every production guard on. The edge is loopback,
-  # so the Creator API trusts only 127.0.0.1 as its proxy.
-  spawn creator-api "$STATE_DIR/creator-api.log" env NODE_ENV=production \
-    TRUST_PROXY=127.0.0.1 PORT="$creator_port" node apps/creator-api/dist/index.js
-  spawn usage-api "$STATE_DIR/usage-api.log" env PORT="$usage_port" \
-    node apps/usage-api/dist/index.js
-  wait_ready "http://127.0.0.1:${creator_port}/readyz" "the Creator API"
-  wait_ready "http://127.0.0.1:${usage_port}/readyz" "the Usage API"
-
-  spawn caddy "$STATE_DIR/caddy.log" env FM_EDGE_PORT="$edge_port" \
-    CREATOR_API_UPSTREAM="127.0.0.1:${creator_port}" \
-    USAGE_API_UPSTREAM="127.0.0.1:${usage_port}" \
-    DASHBOARD_ROOT="$repo_root/apps/dashboard/dist" \
-    HOME="$STATE_DIR" XDG_DATA_HOME="$STATE_DIR/caddy-data" \
-    XDG_CONFIG_HOME="$STATE_DIR/caddy-config" \
-    caddy run --config "$repo_root/Caddyfile" --adapter caddyfile
-  wait_ready "http://127.0.0.1:${edge_port}/readyz" "the edge"
+  stack up --env-file "$runtime_env"
 
   echo "stg: re-pointing the Paddle notification destination"
   if [[ -n "$connection_id" ]]; then
@@ -444,7 +249,7 @@ cmd_up() {
   fi
 
   printf '\nstg: up\n'
-  printf '  edge      http://127.0.0.1:%s\n' "$edge_port"
+  printf '  edge      http://127.0.0.1:%s\n' "${FM_EDGE_PORT:-8080}"
   printf '  tunnel    %s\n' "$tunnel"
   if [[ -n "$connection_id" ]]; then
     printf '  paddle    %s/v1/public/provider-callbacks/paddle/%s\n' "$tunnel" "$connection_id"
@@ -456,29 +261,26 @@ cmd_up() {
       "            SELECT id, creator_id FROM provider_connection WHERE provider = 'paddle';"
   fi
   printf '  runtime   %s\n' "$runtime_env"
-  printf '  state     %s\n' "$STATE_DIR"
 }
 
-cmd_down() {
-  MODE=down
-  STATE_DIR=${FM_STG_STATE:-$HOME/.local/state/flea-market/stg}
-  local recorded=0
-  if [[ -f "$STATE_DIR/pids" ]]; then
-    recorded=1
-  fi
-  stop_all
-  rm -f "$STATE_DIR/runtime.env" "$STATE_DIR/fm-env-file"
-  if [[ "$recorded" == 0 ]]; then
-    echo "stg: nothing recorded in $STATE_DIR"
+run_down() {
+  local state_dir source_env runtime_env
+  state_dir=${FM_STG_STATE:-$HOME/.local/state/flea-market/stg}
+  runtime_env="$state_dir/runtime.env"
+  if [[ -f "$runtime_env" ]]; then
+    stack down --env-file "$runtime_env"
+    rm -f "$runtime_env"
     return 0
   fi
-  echo "stg: down"
+  source_env=${FM_ENV_FILE:-$HOME/.local/state/flea-market/stg.env}
+  [[ -f "$source_env" ]] || die "nothing to stop and no env file at $source_env"
+  stack down --env-file "$source_env"
 }
 
 case "${1:-}" in
   check) cmd_check ;;
-  up) cmd_up ;;
-  down) cmd_down ;;
+  up) run_up ;;
+  down) run_down ;;
   -h | --help | help) usage ;;
   *)
     usage

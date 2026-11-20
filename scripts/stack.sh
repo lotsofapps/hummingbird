@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# The one command that starts the platform, on every host.
+#
+#   scripts/stack.sh build --env-file deploy/env/local.example.env
+#   scripts/stack.sh up    --env-file deploy/env/local.example.env
+#   scripts/stack.sh logs  --env-file deploy/env/local.example.env creator-api
+#   scripts/stack.sh status --env-file deploy/env/local.example.env
+#   scripts/stack.sh down  --env-file deploy/env/local.example.env
+#
+# Every verb goes through the one compose file at the repository root. The env
+# file is the only difference between a laptop and the cloud: it carries the
+# hostname, ports, DATABASE_URL, NODE_ENV, secrets, image tag, the tunnel
+# profile and the image platform. This script reads that file only for the
+# profile and the platform; compose reads the rest. It prints the env file PATH
+# it was given and never a value from inside it.
+#
+# build builds the four platform images from the flake, for the platform named
+# by FM_IMAGE_PLATFORM (default: the engine's platform), inside a Linux nix
+# container, then loads the archives into podman. A local arm64 image and a
+# cloud amd64 image are different artifacts, built by this same command with a
+# different FM_IMAGE_PLATFORM value.
+#
+# There is no process supervision here: no record of a process, no
+# per-process log and no free-port probe. podman owns the containers, `podman
+# compose logs` owns the output, and the edge port is a value in the env file.
+# See docs/operations.md.
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'EOF'
+usage: stack.sh <build|up|down|logs|status> [--env-file FILE] [options] [service...]
+
+  build   build the four platform images for FM_IMAGE_PLATFORM and load them
+  up      create and start the stack, detached
+  down    stop the stack and remove its containers (--volumes too)
+  logs    print the last 200 lines of each service (--follow to keep reading)
+  status  list the stack's containers
+
+Options:
+  --env-file FILE   the environment file to read (default: FM_ENV_FILE, else
+                    deploy/env/local.example.env)
+  -f, --follow      logs only: keep reading
+  -v, --volumes     down only: remove the named volumes as well
+
+Environment: FM_ENV_FILE (default env file), FM_PROFILE (tunnel selects the
+cloudflared profile), FM_IMAGE_PLATFORM (linux/arm64 or linux/amd64; default
+the engine's platform). Everything else lives in the env file.
+EOF
+}
+
+die() {
+  printf 'stack: %s\n' "$*" >&2
+  exit 1
+}
+
+find_repo_root() {
+  local dir=$PWD
+  while [[ "$dir" != / ]]; do
+    if [[ -f "$dir/pnpm-workspace.yaml" ]]; then
+      printf '%s\n' "$dir"
+      return 0
+    fi
+    dir=$(dirname "$dir")
+  done
+  return 1
+}
+
+# Print one value from the env file without executing anything in it. Values
+# are never printed for any other purpose.
+env_value() {
+  local key=$1 file=$2 line value
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" == "$key="* ]] || continue
+    value=${line#*=}
+    if ((${#value} >= 2)); then
+      case "$value" in
+        \"*\") value=${value:1:$((${#value} - 2))} ;;
+        \'*\') value=${value:1:$((${#value} - 2))} ;;
+      esac
+    fi
+    printf '%s' "$value"
+    return 0
+  done <"$file"
+  return 0
+}
+
+# Map a Linux image platform to the nix system that builds it.
+nix_system() {
+  case "$1" in
+    linux/amd64 | linux/x86_64) printf 'x86_64-linux' ;;
+    linux/arm64 | linux/arm64/v8 | linux/aarch64) printf 'aarch64-linux' ;;
+    *)
+      die "FM_IMAGE_PLATFORM '$1' is not a Linux image platform; use linux/arm64 or linux/amd64"
+      ;;
+  esac
+}
+
+verb=${1:-}
+case "$verb" in
+  build | up | down | logs | status) shift ;;
+  help | -h | --help)
+    usage
+    exit 0
+    ;;
+  *)
+    usage
+    exit 2
+    ;;
+esac
+
+repo_root=$(find_repo_root) ||
+  die "run from inside the flea-market checkout (no pnpm-workspace.yaml above $PWD)"
+cd "$repo_root"
+
+env_file=""
+follow=""
+volumes=""
+services=()
+while (($# > 0)); do
+  case "$1" in
+    --env-file)
+      (($# >= 2)) || die "--env-file needs a path"
+      env_file=$2
+      shift 2
+      ;;
+    --env-file=*)
+      env_file=${1#*=}
+      shift
+      ;;
+    -f | --follow)
+      [[ "$verb" == logs ]] || die "$1 is only valid with logs"
+      follow=1
+      shift
+      ;;
+    -v | --volumes)
+      [[ "$verb" == down ]] || die "$1 is only valid with down"
+      volumes=1
+      shift
+      ;;
+    --)
+      shift
+      services+=("$@")
+      break
+      ;;
+    -*)
+      die "unknown option $1"
+      ;;
+    *)
+      services+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if [[ -z "$env_file" ]]; then
+  env_file=${FM_ENV_FILE:-deploy/env/local.example.env}
+fi
+[[ -f "$env_file" ]] ||
+  die "$env_file does not exist; pass --env-file with the file for this host"
+printf 'stack: env %s\n' "$env_file"
+
+require_engine() {
+  command -v podman >/dev/null 2>&1 ||
+    die "podman is not installed; install podman, then run: podman machine start"
+  podman info >/dev/null 2>&1 ||
+    die "the podman machine is not running; run: podman machine start"
+  podman compose version >/dev/null 2>&1 ||
+    die "the podman compose provider is not installed; install podman-compose (it is in nix develop)"
+}
+
+# The profile and the platform are the only two values this script reads from
+# the env file; compose derives everything else from the same file.
+profile=$(env_value FM_PROFILE "$env_file")
+platform=$(env_value FM_IMAGE_PLATFORM "$env_file")
+
+compose() {
+  local -a args=(compose -p flea-market --env-file "$env_file")
+  if [[ "$profile" == tunnel ]]; then
+    args+=(--profile tunnel)
+  fi
+  podman "${args[@]}" "$@"
+}
+
+cmd_build() {
+  [[ -n "$platform" ]] ||
+    platform="linux/$(podman info --format '{{.Host.Arch}}')"
+  local system
+  system=$(nix_system "$platform")
+
+  local out
+  out=$(mktemp -d "${TMPDIR:-/tmp}/flea-market-images.XXXXXX")
+  # shellcheck disable=SC2064 # $out is meant as it is now, not when the trap runs
+  trap "rm -rf '$out'" EXIT
+
+  # One builder store per target system: the container is disposable, its nix
+  # store is not, so a second build reuses the first build's downloads.
+  local store="flea-market-nix-builder-${system}"
+  podman volume create --ignore "$store" >/dev/null
+
+  echo "stack: building the $system images in a Linux container (platform $platform)"
+  podman run --rm --platform "$platform" \
+    --volume "$store:/nix" \
+    --volume "$repo_root:/src:ro" \
+    --volume "$out:/out" \
+    --workdir /src \
+    docker.io/nixos/nix:latest \
+    bash -euo pipefail -c "
+      nix --extra-experimental-features 'nix-command flakes' build \
+        --no-link --print-out-paths \
+        --option filter-syscalls false \
+        --option http-connections 8 \
+        --option extra-platforms '$system' \
+        'path:/src#packages.$system.creator-api-image' \
+        'path:/src#packages.$system.usage-api-image' \
+        'path:/src#packages.$system.jobs-image' \
+        'path:/src#packages.$system.edge-image' |
+      while read -r path; do
+        # buildLayeredImage puts the archive at the store path itself; a
+        # directory of archives is accepted too, so either layout loads.
+        if [ -d \"\$path\" ]; then cp \"\$path\"/*.tar.gz /out/; else cp \"\$path\" /out/; fi
+      done
+    "
+
+  local -a archives=()
+  shopt -s nullglob
+  archives=("$out"/*.tar.gz)
+  shopt -u nullglob
+  ((${#archives[@]} > 0)) || die "the image build produced no archives in $out"
+
+  local archive
+  for archive in "${archives[@]}"; do
+    echo "stack: loading $(basename "$archive")"
+    podman load -i "$archive"
+  done
+  rm -rf "$out"
+  trap - EXIT
+  echo "stack: built and loaded the $system images (tag from the image, not this script)"
+}
+
+# The one container a service has. Compose labels every container with the
+# project and the service name, so this does not depend on the container's name
+# or on the order the containers were made.
+container_id() {
+  podman ps -aq \
+    --filter 'label=io.podman.compose.project=flea-market' \
+    --filter "label=io.podman.compose.service=$1" | head -n 1
+}
+
+# Wait for one service to report healthy. The budget matches the healthcheck's
+# own (postgres retries 20 times at 5 s); past it, the container is not coming
+# up and the operator needs the log, not a longer wait.
+wait_healthy() {
+  local service=$1 id status tries=0
+  while :; do
+    id=$(container_id "$service" || true)
+    status=""
+    if [[ -n "$id" ]]; then
+      status=$(podman inspect --format '{{.State.Health.Status}}' "$id" 2>/dev/null || true)
+    fi
+    if [[ "$status" == healthy ]]; then
+      return 0
+    fi
+    tries=$((tries + 1))
+    if ((tries >= 120)); then
+      die "$service did not become healthy after 120s (status: ${status:-no container}); see scripts/stack.sh logs $service"
+    fi
+    sleep 1
+  done
+}
+
+# The one-shot migration job is not started with the rest: every `depends_on`
+# becomes a podman `--requires`, and podman cannot start a container that
+# requires one which has already exited. So `migrate` runs alone, its exit code
+# is read, and only then do the long-running services start. The container stays
+# behind, exited 0, so `down` removes it like any other member of the stack.
+cmd_up() {
+  local id code
+  compose up -d postgres
+  wait_healthy postgres
+  compose up -d migrate
+  id=$(container_id migrate || true)
+  [[ -n "$id" ]] ||
+    die "the migration container is missing; see scripts/stack.sh logs migrate"
+  code=$(podman wait "$id")
+  [[ "$code" == 0 ]] ||
+    die "migrate exited $code; the stack is not started. Read: scripts/stack.sh logs migrate"
+
+  # `migrate` already ran above; start everything else the compose file
+  # defines, which is the profile's service set for this env file.
+  local -a start=()
+  if ((${#services[@]} > 0)); then
+    start=("${services[@]}")
+  else
+    local name
+    while IFS= read -r name; do
+      [[ "$name" == migrate ]] || start+=("$name")
+    done < <(compose config --services)
+  fi
+  compose up -d --remove-orphans "${start[@]}"
+  echo "stack: up"
+}
+
+cmd_down() {
+  local -a args=(down)
+  if [[ -n "$volumes" ]]; then
+    args+=(--volumes)
+  fi
+  compose "${args[@]}" "${services[@]+"${services[@]}"}"
+  echo "stack: down"
+}
+
+cmd_logs() {
+  local -a args=(logs --tail 200)
+  if [[ -n "$follow" ]]; then
+    args+=(--follow)
+  fi
+  compose "${args[@]}" "${services[@]+"${services[@]}"}"
+}
+
+cmd_status() {
+  compose ps "${services[@]+"${services[@]}"}"
+}
+
+require_engine
+
+case "$verb" in
+  build) cmd_build ;;
+  up) cmd_up ;;
+  down) cmd_down ;;
+  logs) cmd_logs ;;
+  status) cmd_status ;;
+esac

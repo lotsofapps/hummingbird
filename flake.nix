@@ -7,7 +7,11 @@
     { self, nixpkgs }:
     let
       lib = nixpkgs.lib;
-      systems = [ "aarch64-darwin" "x86_64-linux" ];
+      # Two Linux systems because a container image is a Linux artifact: an arm
+      # laptop runs arm64 and the cloud runs amd64. aarch64-darwin stays for the
+      # dev shell and the binary outputs. `scripts/stack.sh build` picks the
+      # system from FM_IMAGE_PLATFORM and builds it in a Linux container.
+      systems = [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ];
       forAllSystems = lib.genAttrs systems;
       pkgsFor = forAllSystems (system: import nixpkgs { inherit system; });
     in
@@ -41,19 +45,20 @@
           pkgs = pkgsFor.${system};
         in
         {
-          # `nix run .#stg -- check` runs the staging script without the shell.
-          # The script finds the checkout from the working directory.
+          # `nix run .#stg -- up` runs the staging wrapper without the shell.
+          # The wrapper starts the stack through scripts/stack.sh, so it needs
+          # node (the runtime environment helper), psql (the Paddle connection
+          # lookup) and curl (the check gate). podman and podman compose come
+          # from the host: a container engine is host state, not a package.
           stg = {
             type = "app";
             program = "${pkgs.writeShellApplication {
               name = "stg";
               runtimeInputs = with pkgs; [
                 nodejs_24
-                pnpm_11
                 postgresql_17
-                caddy
-                cloudflared
                 coreutils
+                curl
                 gnugrep
               ];
               text = ''
@@ -94,6 +99,14 @@
               inherit (finalAttrs) pname version src;
               fetcherVersion = 3;
               hash = "sha256-Wb/bAijr2wDjo3FsgNfdVSxEEN5WhyrW+bl6SpWrV4c=";
+              # The fetch runs in a builder, often in a container network, with
+              # a default of 16 parallel connections. A network that drops a few
+              # turns that into a failed build, so fetch with fewer connections
+              # and retry more. The store it produces is unchanged.
+              prePnpmInstall = ''
+                pnpm config set network-concurrency 4
+                pnpm config set fetch-retries 5
+              '';
             };
             nativeBuildInputs = [
               nodejs

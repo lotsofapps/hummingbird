@@ -15,6 +15,7 @@ through the creator endpoint allowlist.
 The image is a flake output, built from the same workspace the platform builds:
 
 ```bash
+# on a Linux host, or in a Linux container for the podman machine's architecture
 nix build 'path:.#fake-creator-image'
 podman load -i result
 cp deploy/creator-test/.env.example deploy/creator-test/.env   # then edit
@@ -29,10 +30,12 @@ curl -fsS http://127.0.0.1:4100/health
 curl -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4100/fake/report   # 404
 ```
 
-The image is a Linux image. `nix build` builds for the host it runs on, so build
-it on a Linux host, or from a Linux container, and load that archive; a build on
-a Mac produces a Darwin image that fails with `Exec format error`. The platform
-images in `docs/operations.md` have the same property.
+The image is a Linux image. The flake declares the two Linux systems
+(`aarch64-linux`, `x86_64-linux`) for container outputs, so build it on a Linux
+host or in a Linux container and load that archive, for the architecture of the
+podman machine that will run it. `scripts/stack.sh build` shows the builder
+container the platform images use. The platform images in `docs/operations.md`
+have the same property.
 
 On macOS the published port is forwarded from the podman machine, so the host
 sees it on `127.0.0.1:4100`; the podman machine must already be running. Inside
@@ -93,6 +96,13 @@ carrying the run id the platform sent and the answer it gave.
 The platform must be allowed to call the exact origin over plain HTTP. The
 allowlist entry is honoured only when `NODE_ENV` is exactly `development` or
 `test`; in production mode the endpoint must be HTTPS.
+
+This is a host-process path, not the container stack. Inside the platform's
+containers `127.0.0.1` is the container itself, and the address that reaches
+the host from a container falls in a private range, which the endpoint guard
+refuses with or without an allowlist entry. Run the platform APIs on the host
+(`scripts/smoke-local.sh` does exactly that) when the creator under test is this
+fake.
 
 ```bash
 NODE_ENV=development

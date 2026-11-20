@@ -34,7 +34,7 @@
 // and, under --verify, the order id and the entitlement id. It never prints a
 // secret or a creator key.
 //
-// Staging only. scripts/stg.sh check already covers the same path locally.
+// Staging only. scripts/smoke-local.sh already covers the same path locally.
 
 import { createHmac, randomUUID } from 'node:crypto';
 

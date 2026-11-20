@@ -1,6 +1,6 @@
-// Pure derivation of the staging runtime environment from a quick-tunnel host.
-// scripts/stg.sh calls this through stg-runtime-cli, and the unit test proves
-// the URLs without a network, a tunnel or a secret.
+// Pure derivation of the staging runtime environment from the public tunnel
+// host. scripts/stg.sh calls this through stg-runtime-cli, and the unit test
+// proves the URLs without a network, a tunnel or a secret.
 
 export interface StgRuntime {
   checkoutSuccessUrl: string;

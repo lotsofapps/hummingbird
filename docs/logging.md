@@ -91,7 +91,8 @@ So one grep answers "what happened to this purchase", in order, with no other
 run's lines mixed in:
 
 ```bash
-grep 'fb-mwnr58rt-15c858' var/runs/*.jsonl ~/.local/state/flea-market/stg/*.log
+grep 'fb-mwnr58rt-15c858' var/runs/*.jsonl
+scripts/stack.sh logs | grep 'fb-mwnr58rt-15c858'
 ```
 
 ## 5 · Kept, not printed
@@ -115,5 +116,5 @@ log is evidence; the file on disk is a cache of it.
 | did the platform pay this order | `run_event` where `order_id = …`, then `audit_log` |
 | why was this request refused | the line with `outcome` and `cause` |
 | is the stack healthy | `/readyz` per API, edge `/healthz` |
-| staging services | `~/.local/state/flea-market/stg/*.log` |
+| staging services | `scripts/stack.sh logs [service...]` |
 | containers | `podman compose logs -f creator-api` |

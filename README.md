@@ -44,4 +44,6 @@ Provider adapters support Stripe, Paddle and PayPal. `CHECKOUT_SUCCESS_URL` and 
 
 ## Operations
 
-Build deployables with `nix build 'path:.#creator-api' 'path:.#usage-api' 'path:.#db-migrate' 'path:.#creator-provision' 'path:.#dashboard'`, run `bin/db-migrate` before the new build takes traffic, and point the load balancer at `/healthz` and `/readyz`. Both APIs serve Prometheus metrics at `/metrics`. See the [operations guide](docs/operations.md) for the environment matrix, reverse-proxy routing, alerting, and the HTTP load check.
+Run the platform with one command on every host: `scripts/stack.sh build|up|logs|down --env-file <file>`. There is one `compose.yaml`; the env file is the only difference between a laptop and the cloud. See the [operations guide](docs/operations.md) for the runbook, the environment matrix, the image-platform rule, reverse-proxy routing, alerting, and the HTTP load check.
+
+Build deployables with `nix build 'path:.#creator-api' 'path:.#usage-api' 'path:.#db-migrate' 'path:.#creator-provision' 'path:.#dashboard'`, run `bin/db-migrate` before the new build takes traffic, and point the load balancer at `/healthz` and `/readyz`. Both APIs serve Prometheus metrics at `/metrics`.

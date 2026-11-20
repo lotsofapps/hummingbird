@@ -1,17 +1,34 @@
-# The deploy order in docs/operations.md, in executable form.
+# The one stack, on every host. docs/operations.md is the runbook.
 #
-# Build the images from the same flake outputs CI builds, then load them:
+#   scripts/stack.sh build --env-file deploy/env/local.example.env
+#   scripts/stack.sh up --env-file deploy/env/local.example.env
 #
-#   nix build 'path:.#creator-api-image' 'path:.#usage-api-image' \
-#     'path:.#jobs-image' 'path:.#edge-image'
-#   for image in result-*; do podman load -i "$image"; done
-#   cp .env.example .env    # then fill in the required values
-#   podman compose up
+# Every value that differs between a laptop and the cloud lives in the env file
+# this command is given: hostname, ports, DATABASE_URL, NODE_ENV, secrets, image
+# tag, the tunnel profile and the image platform. Nothing host-specific lives
+# here, and there is no second compose file for a laptop.
 #
 # Order: postgres, then `migrate` runs to completion, then `expire-holds` and
 # both APIs, then the edge once both /readyz probes pass. The edge is the only
-# published port; everything else is reachable on the compose network only.
+# published port; everything else is reachable on the compose network only. The
+# tunnel is a profile: staging sets FM_PROFILE=tunnel and cloudflared joins.
+#
+# `migrate` is that order's one step a compose `depends_on` cannot carry here:
+# podman-compose renders every dependency as `podman --requires`, and podman
+# refuses to start a container that requires one which has already exited. So
+# `scripts/stack.sh up` starts `migrate` alone, waits for its exit code, and
+# starts the long-running services after it. Nothing depends on `migrate`.
 name: flea-market
+
+x-logging: &logging
+  # One JSON line per event, rotated on disk (docs/logging.md). Five 10 MB files
+  # per service is a bounded local buffer, not the 14 days that
+  # nfr-log-retention states: ship the lines to durable storage. Money-path rows
+  # live in run_event for 400 days.
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
 
 services:
   postgres:
@@ -28,11 +45,13 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    logging: *logging
 
   # Step 1 of the deploy order: apply the additive migrations. One run, then
-  # exit 0. The APIs wait for `service_completed_successfully`.
+  # exit 0. `scripts/stack.sh up` runs it as a one-off container before the
+  # long-running services start; see the header for why it is not a dependency.
   migrate:
-    image: flea-market-jobs:0.1.0
+    image: 'flea-market-jobs:${FM_IMAGE_TAG:-0.1.0}'
     command: ['/bin/db-migrate']
     restart: 'no'
     environment:
@@ -40,12 +59,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    logging: *logging
 
   # Step 2: release expired budget holds. docs/operations.md runs one sweep per
   # minute on a systemd timer; this is the same schedule inside compose.
   # `podman compose run --rm expire-holds` runs a single sweep by hand.
   expire-holds:
-    image: flea-market-jobs:0.1.0
+    image: 'flea-market-jobs:${FM_IMAGE_TAG:-0.1.0}'
     command:
       - /bin/sh
       - -c
@@ -54,23 +74,28 @@ services:
     environment:
       DATABASE_URL: '${DATABASE_URL:?set DATABASE_URL}'
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    logging: *logging
 
   # Step 3: the two APIs, each on its own port and readiness probe.
   creator-api:
-    image: flea-market-creator-api:0.1.0
+    image: 'flea-market-creator-api:${FM_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
     environment:
       PORT: '3000'
       DATABASE_URL: '${DATABASE_URL:?set DATABASE_URL}'
-      COMMERCE_ENCRYPTION_KEY: '${COMMERCE_ENCRYPTION_KEY:?set COMMERCE_ENCRYPTION_KEY (32-byte hex); see .env.example}'
-      PURCHASE_HANDLE_KEY_VERSION: '${PURCHASE_HANDLE_KEY_VERSION:?set PURCHASE_HANDLE_KEY_VERSION; see .env.example}'
-      PURCHASE_HANDLE_KEY: '${PURCHASE_HANDLE_KEY:?set PURCHASE_HANDLE_KEY (hex); see .env.example}'
+      # The mode is a value in the env file: development relaxes the local fake
+      # creator allowlist, production keeps every guard on.
+      NODE_ENV: '${NODE_ENV:-production}'
+      COMMERCE_ENCRYPTION_KEY: '${COMMERCE_ENCRYPTION_KEY:?set COMMERCE_ENCRYPTION_KEY (32-byte hex); see deploy/env/local.example.env}'
+      PURCHASE_HANDLE_KEY_VERSION: '${PURCHASE_HANDLE_KEY_VERSION:?set PURCHASE_HANDLE_KEY_VERSION; see deploy/env/local.example.env}'
+      PURCHASE_HANDLE_KEY: '${PURCHASE_HANDLE_KEY:?set PURCHASE_HANDLE_KEY (hex); see deploy/env/local.example.env}'
       PURCHASE_HANDLE_PREVIOUS_KEYS: '${PURCHASE_HANDLE_PREVIOUS_KEYS:-}'
-      # The edge is another container, so no fixed proxy address is trusted
-      # here and the buyer returns over plain HTTP on this host. Behind TLS,
-      # set the tunnel address (docs/operations.md) and NODE_ENV=production.
+      # The edge is the only proxy in front of this API. The env file names its
+      # pinned address (compose.yaml sets it), so a request from anywhere else
+      # cannot set X-Forwarded-*. NODE_ENV=production refuses an empty value;
+      # docs/operations.md states the contract.
       TRUST_PROXY: '${TRUST_PROXY:-none}'
       CHECKOUT_SUCCESS_URL: '${CHECKOUT_SUCCESS_URL:-http://localhost:8080/purchase}'
       CHECKOUT_CANCEL_URL: '${CHECKOUT_CANCEL_URL:-http://localhost:8080/purchase}'
@@ -100,11 +125,12 @@ services:
       timeout: 5s
       retries: 20
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    logging: *logging
 
   usage-api:
-    image: flea-market-usage-api:0.1.0
+    image: 'flea-market-usage-api:${FM_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
     environment:
       PORT: '3001'
@@ -119,21 +145,57 @@ services:
       timeout: 5s
       retries: 20
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    logging: *logging
 
   # Step 4: move traffic. Caddy holds the routing rules and the dashboard
   # build; docs/operations.md explains the TLS tunnel in front of it.
   edge:
-    image: flea-market-edge:0.1.0
+    image: 'flea-market-edge:${FM_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
     ports:
       - '${FM_EDGE_PORT:-8080}:8080'
+    # Pinned so the Creator API can trust exactly this address as its proxy
+    # (TRUST_PROXY in the env file) instead of a whole subnet. Caddy itself
+    # trusts only the tunnel, at its pinned address below.
+    networks:
+      default:
+        ipv4_address: 10.231.7.10
     depends_on:
       creator-api:
         condition: service_healthy
       usage-api:
         condition: service_healthy
+    logging: *logging
+
+  # The tunnel is part of the stack, not a step a laptop script performs. It is
+  # off unless the env file sets FM_PROFILE=tunnel (staging does). The token is
+  # the only tunnel secret; it never appears in the compose file.
+  cloudflared:
+    image: docker.io/cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: ['tunnel']
+    command: ['tunnel', '--no-autoupdate', 'run']
+    environment:
+      TUNNEL_TOKEN: '${CLOUDFLARE_TUNNEL_TOKEN:-}'
+    # The only peer the edge trusts to state the client's protocol and address.
+    networks:
+      default:
+        ipv4_address: 10.231.7.11
+    depends_on:
+      edge:
+        condition: service_started
+    logging: *logging
 
 volumes:
   postgres-data:
+
+# A fixed subnet is host-independent: it is part of the one stack, not a value
+# for one machine. The two pinned addresses above are the proxy chain, and the
+# env file's TRUST_PROXY names the edge.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.231.7.0/24

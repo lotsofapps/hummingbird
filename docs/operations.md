@@ -18,15 +18,46 @@ builds with `nix build .#creator-api`.
 `nix build .#default` produces one directory with all binaries in `bin/` and the
 dashboard at its root.
 
+The four container images (`creator-api-image`, `usage-api-image`, `jobs-image`,
+`edge-image`) are Linux artifacts. The flake declares `aarch64-linux` and
+`x86_64-linux` for them, so `nix build .#creator-api-image` on a Mac reports a
+missing Linux builder rather than producing a Darwin image that cannot run.
+Build them the way the stack does:
+
+```bash
+scripts/stack.sh build --env-file deploy/env/local.example.env
+```
+
+That runs the flake build inside a Linux nix container for the platform named by
+`FM_IMAGE_PLATFORM`, then loads the archives into podman. CI builds the same
+outputs on `x86_64-linux`.
+
+The container is disposable; its nix store is not. The build keeps one volume
+per target system (`flea-market-nix-builder-<system>`), so a second build reuses
+the toolchain instead of downloading it again. `podman volume rm
+flea-market-nix-builder-aarch64-linux` reclaims the space.
+
+**Image platform.** A container image is built for one architecture. A local
+arm64 image and a cloud amd64 image are different artifacts: the same command
+produces them with a different `FM_IMAGE_PLATFORM` value (`linux/arm64` or
+`linux/amd64`), and the env file on each host carries the right one. Never let
+the build inherit whatever builder happens to exist.
+
 ## Deploy order
 
-1. Run `<db-migrate>` against the target database with `DATABASE_URL`. The
-   packaged migration binary reads the SQL files from its own package.
-2. Enable the `<expire-holds>` timer, or update the package path it runs. It is
-   safe to start before or after the APIs; see *Expiring open holds*.
-3. Start the new Creator API and Usage API builds.
-4. Move traffic after `/readyz` returns 200 on both.
-5. Serve the dashboard build from static hosting.
+The compose file is this order in executable form, and `scripts/stack.sh up`
+runs it:
+
+1. `postgres` becomes healthy.
+2. `migrate` runs `<db-migrate>` against `DATABASE_URL` to completion, in its own
+   one-off container, and `up` reads its exit code before starting anything
+   else. The packaged migration binary reads the SQL files from its own package.
+3. `expire-holds` starts its one-sweep-per-minute loop; it is safe to start
+   before or after the APIs, see *Expiring open holds*.
+4. The Creator API and Usage API start and answer `/readyz`.
+5. The edge starts once both `/readyz` probes pass, and the tunnel joins if the
+   env file selects its profile.
+6. Move traffic to the edge.
 
 Migrations are additive and tracked in `schema_migration`; a second run is a
 no-op.
@@ -36,16 +67,22 @@ no-op.
 TLS terminates at the edge and the origin is reached over a tunnel. The origin
 never listens on a public address.
 
-- **Cloudflare Tunnel.** Run `cloudflared` beside the origin and point it at the
-  Creator API on `127.0.0.1:3000` and the Usage API on `127.0.0.1:3001`. Publish
-  the hostname through the tunnel; open no origin port at the firewall.
+- **Cloudflare Tunnel.** The tunnel is a service in the stack, not a step a
+  laptop script performs: `cloudflared` sits in `compose.yaml` under the
+  `tunnel` profile and forwards every request to the edge over the compose
+  network. The env file selects it with `FM_PROFILE=tunnel` and supplies
+  `CLOUDFLARE_TUNNEL_TOKEN`.
 - **TLS mode.** Set the zone's SSL/TLS mode to **Full (strict)**. Cloudflare
   verifies the connection to the origin; the origin never terminates TLS itself.
-- **Proxy contract.** Set `TRUST_PROXY=127.0.0.1` on the Creator API, which is
-  the address the tunnel forwards from. `NODE_ENV=production` with `TRUST_PROXY`
-  unset refuses to start. Use `TRUST_PROXY=none` only when nothing in front of
-  the API sets `X-Forwarded-*`; `TRUST_PROXY=true` is refused in every
-  environment.
+- **Proxy contract.** Set `TRUST_PROXY` to the *edge's* address, which
+  `compose.yaml` pins for every host (`10.231.7.10`). The edge is the one proxy
+  the Creator API trusts, and the edge trusts only the tunnel, pinned at
+  `10.231.7.11` in `Caddyfile`. That chain is what carries the client address
+  and the real protocol from the tunnel to the API. Every example env file sets
+  the same value; it is not a per-host difference. `NODE_ENV=production` with
+  `TRUST_PROXY` unset refuses to start. `TRUST_PROXY=none` is the explicit
+  no-proxy answer and is wrong behind the edge; `TRUST_PROXY=true` is refused in
+  every environment.
 
   A wrong value is silent. Every request shares one rate-limit bucket, claim
   redemption and purchase recovery record the proxy as the client, and the
@@ -153,16 +190,20 @@ concurrency; measure the deployment before launch.
 
 A promotion is a file swap. The same code, image, Caddyfile and migrations run
 in staging and production; only the values in the environment file differ.
-`scripts/stg.sh up` reads the file named by `FM_ENV_FILE`, so both environments
-run the same command:
+`scripts/stack.sh up --env-file <file>` starts the stack on any host, and for
+staging `scripts/stg.sh up` wraps it with the tunnel work. Production runs the
+same command:
 
 ```bash
-FM_ENV_FILE=/etc/flea-market/prd.env nix run .#stg -- up
+scripts/stack.sh up --env-file /etc/flea-market/prd.env
 ```
 
-[`.env.prd.example`](../.env.prd.example) has the same shape as `.env.stg`.
-Filling its FILL lines and changing the values in the matrix below is the whole
-promotion.
+The two committed examples are
+[`deploy/env/local.example.env`](../deploy/env/local.example.env) and
+[`deploy/env/staging.example.env`](../deploy/env/staging.example.env); they name
+the same variables. A real file is a copy of one of them with the values for
+that host, named by `--env-file` or `FM_ENV_FILE`. Copying the staging file and
+filling in its values is the whole promotion.
 
 The matrix is the complete list of variables the code reads. A test reads the
 source for `process.env`, `requiredEnv` and `import.meta.env` and fails when a
@@ -177,15 +218,15 @@ pnpm --filter @flea-market/creator-api test
 Deployed processes (`apps/creator-api`, `apps/usage-api`,
 `packages/db`, `apps/dashboard`) and the provisioning CLI:
 
-| Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
+| Variable | Staging (`deploy/env/staging.env`) | Production (`/etc/flea-market/prd.env`) | If wrong |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | Neon pooled URL, secret | Production PostgreSQL URL, secret | Unset: `createPool` throws `DATABASE_URL is required`. Wrong: `/readyz` fails and migrations write the wrong database. |
 | `COMMERCE_ENCRYPTION_KEY` | 32-byte hex generated for staging | A different 32-byte hex from the production secret store | Unset: startup throws `COMMERCE_ENCRYPTION_KEY is required`. Wrong: stored provider credentials and recovery emails cannot be decrypted. Reusing the staging key exposes staging ciphertext to production. |
 | `PURCHASE_HANDLE_KEY_VERSION` | `1` | `1` | Unset: startup throws. A different label stops existing purchase handles from verifying during rotation. |
 | `PURCHASE_HANDLE_KEY` | 32-byte hex generated for staging | A different 32-byte hex | Unset: startup throws. Wrong: every purchase handle is unverifiable, so buyers cannot recover a purchase. |
 | `PURCHASE_HANDLE_PREVIOUS_KEYS` | unset | unset | Invalid JSON or a non-string value throws at startup. A missing previous key makes handles signed by that version unverifiable during rotation. |
-| `CHECKOUT_SUCCESS_URL` | `https://<tunnel>.trycloudflare.com/purchase` | `https://<production-host>/purchase` | Unset: falls back to `STRIPE_SUCCESS_URL`; both unset throws `STRIPE_SUCCESS_URL is required`. Wrong: the buyer lands on a dead page after payment. |
-| `CHECKOUT_CANCEL_URL` | `https://<tunnel>.trycloudflare.com/purchase` | `https://<production-host>/purchase` | Unset: falls back to `STRIPE_CANCEL_URL`; both unset throws. Wrong: the buyer cannot return to the purchase page after cancelling. |
+| `CHECKOUT_SUCCESS_URL` | `https://<public-host>/purchase` | `https://<production-host>/purchase` | Unset: falls back to `STRIPE_SUCCESS_URL`; both unset throws `STRIPE_SUCCESS_URL is required`. Wrong: the buyer lands on a dead page after payment. |
+| `CHECKOUT_CANCEL_URL` | `https://<public-host>/purchase` | `https://<production-host>/purchase` | Unset: falls back to `STRIPE_CANCEL_URL`; both unset throws. Wrong: the buyer cannot return to the purchase page after cancelling. |
 | `STRIPE_SUCCESS_URL` | unset | unset | Only read when the checkout URL is unset. A stale value silently changes the provider return URL. |
 | `STRIPE_CANCEL_URL` | unset | unset | Only read when the checkout URL is unset. A stale value silently changes the provider cancel URL. |
 | `PADDLE_API_KEY` | `pdl_sdbx_…` sandbox key | `pdl_live_…` live key | A prefix paired with the other environment's `PADDLE_API_BASE` refuses at startup. A key stored with the wrong base fails at the first buyer. Storing a staging key in production is a sandbox checkout in production. |
@@ -199,7 +240,7 @@ Deployed processes (`apps/creator-api`, `apps/usage-api`,
 | `STRIPE_API_KEY` | unset unless a Stripe connection is provisioned | unset unless a Stripe connection is provisioned | Wrong: provisioning stores a key that fails every checkout. |
 | `STRIPE_WEBHOOK_SECRET` | unset unless a Stripe connection is provisioned | unset unless a Stripe connection is provisioned | Wrong: callbacks fail signature verification. |
 | `CREATOR_BEARER_TOKEN` | Per-creator token in the environment or on standard input | Per-creator token in the environment or on standard input | Empty: the provisioning CLI throws `creator bearer token is required`. Wrong: the creator endpoint rejects metadata and reservation calls. |
-| `TRUST_PROXY` | `127.0.0.1` | `127.0.0.1` for the tunnel | Unset in production: refuses to start. `true`: refused everywhere. Wrong: every client is seen as the proxy, so one rate-limit bucket is shared and the purchase cookie loses `Secure`. |
+| `TRUST_PROXY` | `10.231.7.10`, the edge's pinned address | `10.231.7.10`, same | Unset in production: refuses to start. `true`: refused everywhere. `none`: every client is seen as the edge, so one rate-limit bucket is shared and the purchase cookie loses `Secure`. |
 | `NODE_ENV` | `production` under `up`; `development` under `check` | `production` | Anything other than exactly `development` or `test`, including unset, keeps the production rule for the allowlist and a custom `PADDLE_API_BASE`. The proxy requirement still keys off exactly `production`. |
 | `CREATOR_ENDPOINT_ALLOWLIST` | unset | unset | Set unless `NODE_ENV` is exactly `development` or `test`: refuses to start. A non-empty value permits plain HTTP and loopback or private creator endpoints. |
 | `DASHBOARD_ORIGIN` | unset, same origin | unset, same origin | Unset disables credentialed CORS; a wrong origin blocks the dashboard or allows the wrong one. |
@@ -219,20 +260,24 @@ Deployed processes (`apps/creator-api`, `apps/usage-api`,
 | `OPERATOR_ID` | `stg-operator` | `prd-operator` or the named operator | Audit rows name the wrong actor. |
 | `PORT` | `3000` Creator API, `3001` Usage API | `3000` Creator API, `3001` Usage API | A wrong port makes the edge and healthcheck call nothing; a non-numeric value fails to bind. |
 
-Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stg.sh`,
-`scripts/stg-paddle.mjs`, `apps/dashboard/vite.config.ts`):
+Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
+`scripts/stg.sh`, `scripts/stg-paddle.mjs`, `apps/dashboard/vite.config.ts`):
 
-| Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
+| Variable | Staging (`deploy/env/staging.env`) | Production (`/etc/flea-market/prd.env`) | If wrong |
 | --- | --- | --- | --- |
 | `POSTGRES_DB` | not used, staging uses Neon | `flea` | compose creates or connects to a different database. |
 | `POSTGRES_USER` | not used, staging uses Neon | `flea` | The bundled PostgreSQL starts with a different owner and the migrations fail. |
 | `POSTGRES_PASSWORD` | not used, staging uses Neon | A secret that matches `DATABASE_URL` | A mismatch fails the healthcheck and `/readyz`, so the stack never starts. |
+| `FM_IMAGE_TAG` | `0.1.0` | `0.1.0` | The stack asks for an image tag that was not loaded. |
+| `FM_IMAGE_PLATFORM` | `linux/amd64` | `linux/amd64` | `build` produces an artifact for the wrong architecture; it fails to start or runs emulated. |
+| `FM_PROFILE` | `tunnel` | `tunnel` | Empty, the tunnel service never starts and the public hostname answers nothing. |
+| `CLOUDFLARE_TUNNEL_TOKEN` | The named tunnel's token | The production tunnel's token | Empty: cloudflared exits and the stack is unreachable from outside the host. |
 | `FM_EDGE_PORT` | `8080` | `8080` | The edge publishes a port the tunnel or firewall does not expect. |
-| `CREATOR_API_UPSTREAM` | `127.0.0.1:3000` | `creator-api:3000` | The edge proxies to nothing and `/readyz` fails. |
-| `USAGE_API_UPSTREAM` | `127.0.0.1:3001` | `usage-api:3001` | Usage and entitlement routes return 502. |
-| `DASHBOARD_ROOT` | `apps/dashboard/dist` in the checkout | `/srv/dashboard` in the edge image | The edge serves 404s instead of the dashboard. |
-| `FM_ENV_FILE` | `~/.local/state/flea-market/stg.env` | `/etc/flea-market/prd.env` | `up` reads the wrong source file; while staging runs, the same variable names the derived runtime file in `FM_STG_STATE`. |
-| `FM_STG_STATE` | `~/.local/state/flea-market/stg` | not used | `down` cannot find the pids of the previous `up`, and the derived runtime environment file is left behind. |
+| `CREATOR_API_UPSTREAM` | unset, the edge uses the compose service name | unset, same | A wrong upstream makes the edge proxy to nothing and `/readyz` fails. |
+| `USAGE_API_UPSTREAM` | unset, the edge uses the compose service name | unset, same | Usage and entitlement routes return 502. |
+| `DASHBOARD_ROOT` | unset, the edge image serves `/srv/dashboard` | unset, same | The edge serves 404s instead of the dashboard. |
+| `FM_ENV_FILE` | `~/.local/state/flea-market/stg.env` | `/etc/flea-market/prd.env` | `up` reads the wrong source file. `stack.sh` falls back to `deploy/env/local.example.env` when neither the flag nor this variable is set. |
+| `FM_STG_STATE` | `~/.local/state/flea-market/stg` | not used | `down` cannot find the derived runtime environment file, so it is left behind. |
 | `FM_PADDLE_CONNECTION_ID` | unset, chosen when one Paddle connection exists | not used | The printed callback URL names no connection or the wrong one. |
 | `VITE_CREATOR_API_URL` | unset, same origin | unset, same origin | The dashboard calls the wrong API origin or breaks same-origin routing. |
 | `CREATOR_API_PROXY` | unset, Vite dev server default | unset, not part of a deployment | The dev server proxies to the wrong port. |
@@ -241,7 +286,7 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 `scripts/stg-fixtures.mjs`, `apps/fake-creator`, `apps/fake-buyer`,
 `scripts/creator-contract.mjs`, `deploy/creator-test/compose.yaml`):
 
-| Variable | Staging (`.env.stg`) | Production (`.env.prd`) | If wrong |
+| Variable | Staging (`deploy/env/staging.env`) | Production (`/etc/flea-market/prd.env`) | If wrong |
 | --- | --- | --- | --- |
 | `BASE_URL` | Set to the edge URL for a run | not used | The smoke or load check targets the wrong host. |
 | `USAGE_BASE_URL` | Set to the edge URL for a run | not used | The metering phase targets the wrong host. |
@@ -535,68 +580,136 @@ The check itself is covered by
 that over-allocates under concurrency must fail. `apps/fake-creator` passes the
 same check; the local smoke check below uses it for the whole buyer path.
 
-## Staging on a Mac (Neon, Paddle and a tunnel)
+## Run the stack (local, staging, cloud)
 
-`scripts/stg.sh` runs the same topology as production on one Mac: the Creator
-API, the Usage API and the Caddy edge, with the database on Neon and the edge
-reached through a Cloudflare quick tunnel. It holds no secret. Each secret
-comes from a file you write outside the repo.
+`scripts/stack.sh` is the one command on every host. There is one compose file
+at the repository root, and the env file it is given is the only thing that
+differs between a laptop, staging and production:
 
 ```bash
-nix run .#stg -- check      # offline; needs no secrets; exits non-zero on failure
-nix run .#stg -- up         # staging against Neon, with a tunnel
-nix run .#stg -- down       # stop what up started
+scripts/stack.sh build  --env-file deploy/env/local.example.env
+scripts/stack.sh up     --env-file deploy/env/local.example.env
+scripts/stack.sh logs   --env-file deploy/env/local.example.env creator-api
+scripts/stack.sh status --env-file deploy/env/local.example.env
+scripts/stack.sh down   --env-file deploy/env/local.example.env
 ```
 
-`check` starts a temporary PostgreSQL 17, applies the migrations, builds, starts
-both APIs and the edge, runs `scripts/buyer-smoke.mjs` through the edge, then
-tears everything down. It also asserts that `/readyz` answers 200 through the
-edge, that `/metrics` answers 404, and that a `/v1` response carries
-`Cache-Control: no-store`. Inside a checkout, `nix develop -c bash scripts/stg.sh
-check` does the same.
+- `build` builds the four platform images from the flake for
+  `FM_IMAGE_PLATFORM` (default: the engine's platform) inside a Linux nix
+  container, then loads them into podman. See *Build* for the platform rule.
+- `up` starts postgres and waits for it to report healthy, runs the one-shot
+  `migrate` job in its own container, and then starts the long-running services
+  through `podman compose` and detaches. The migration is not a compose
+  dependency: podman-compose renders every `depends_on` as `podman --requires`,
+  and podman refuses to start a container that requires one which already
+  exited. Waiting for the job's exit code is what keeps it in the deploy order.
+- `logs` prints the last 200 lines from the named services, or all of them.
+  Add `--follow` to keep reading.
+- `status` lists the containers. `down` stops and removes them; `down
+  --volumes` also removes the postgres volume.
+- Every verb prints the env file path it read and never a value from inside it.
+- Without `--env-file` the script reads `FM_ENV_FILE`, then
+  `deploy/env/local.example.env`.
+- It refuses with one line when podman, the podman machine or the compose
+  provider is missing, and names what to install.
 
-### Runbook
+The script holds no PID file, no per-process log and no free-port probe. Podman
+owns the containers, `podman compose logs` owns their output, and the edge port
+is a value in the env file. Nothing in it asks which operating system is
+running.
+
+### What differs between the env files
+
+[`deploy/env/local.example.env`](../deploy/env/local.example.env) and
+[`deploy/env/staging.example.env`](../deploy/env/staging.example.env) name the
+same variables. Only values differ:
+
+| Value | Local | Staging |
+| --- | --- | --- |
+| `DATABASE_URL` | the compose `postgres` service | the external database (Neon) |
+| `POSTGRES_PASSWORD` | the local postgres password | unused; the local postgres starts idle |
+| `NODE_ENV` | `development` | `production` |
+| `FM_PROFILE` | empty | `tunnel` |
+| `FM_IMAGE_PLATFORM` | the laptop's architecture, `linux/arm64` | the cloud host's, `linux/amd64` |
+| Public hostname, checkout URLs | `127.0.0.1` | the tunnel hostname |
+| Secrets | clearly fake placeholders | real values from the secret store |
+| `CLOUDFLARE_TUNNEL_TOKEN` | empty; the profile is off | the named tunnel's token |
+
+A real file is `deploy/env/local.env` or the file `FM_ENV_FILE` names; both are
+git-ignored. A promotion is a file swap: same compose file, same command, same
+images, a different env file.
+
+Some values are identical in both files: `FM_IMAGE_TAG`, `FM_EDGE_PORT`,
+`TRUST_PROXY`, `POSTGRES_DB` and `POSTGRES_USER`. They are in the env file
+because the compose file carries no host-specific default for them, not because
+a host must change them.
+
+If the database is external, the compose `postgres` service still starts and
+stays idle. That waste is accepted for V1: a second compose file or a mode
+switch would be a second deploy path, which is the defect this rule exists to
+prevent.
+
+### Staging runbook
+
+`scripts/stg.sh` is the staging wrapper. It adds nothing to how the stack runs:
+`up` and `down` call `scripts/stack.sh`. Its only jobs are to read the staging
+env file, derive the checkout URLs and the Paddle destination from the public
+hostname, and print them.
+
+```bash
+nix run .#stg -- check      # offline gate against the real stack; no secrets
+nix run .#stg -- up         # the stack with the tunnel profile, against Neon
+nix run .#stg -- down       # stop it
+```
+
+`check` builds the images, starts the stack with a throwaway env file (fake
+keys, `NODE_ENV=development`, the stack's own postgres), then proves the edge
+contract: `/readyz` answers 200, `/metrics` answers 404, and a `/v1` response
+carries `Cache-Control: no-store`. It removes the containers and the volume
+afterwards. It refuses while another stack of this project is running, because
+that stack shares the compose project name and the check would replace it. The
+money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
 
 1. Write the environment file. Keep it outside the repository and set its mode:
 
    ```bash
    mkdir -p ~/.local/state/flea-market
-   install -m 600 /dev/null ~/.local/state/flea-market/stg.env
-   # then edit it with these keys (values come from Neon, Paddle and your own generators):
-   #   DATABASE_URL, PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET,
-   #   COMMERCE_ENCRYPTION_KEY, PURCHASE_HANDLE_KEY, PURCHASE_HANDLE_KEY_VERSION,
-   #   SESSION_KEY, OPERATOR_TOKEN, CHECKOUT_SUCCESS_URL, CHECKOUT_CANCEL_URL
+   install -m 600 deploy/env/staging.example.env ~/.local/state/flea-market/stg.env
+   # then replace the values: DATABASE_URL, CREATOR_API_PUBLIC_URL,
+   # CLOUDFLARE_TUNNEL_TOKEN, PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET,
+   # COMMERCE_ENCRYPTION_KEY, PURCHASE_HANDLE_KEY, SESSION_KEY, OPERATOR_TOKEN
    ```
 
    The default path is not under `/tmp`: the OS empties that directory, and a
    missing environment file is a stack that cannot start after a reboot.
 
    `up` reads `FM_ENV_FILE` (default `~/.local/state/flea-market/stg.env`). It
-   refuses a file that is readable by group or others, and it names every
-   missing variable. It never prints a value.
+   refuses a file that is readable by group or others, a line that is not
+   `KEY=VALUE`, a file that does not set `FM_PROFILE=tunnel`, and it names
+   every missing variable. It never prints a value.
 
-2. Build once, then start the stack. `up` needs `pnpm -r --if-present build`
-   to have run, and it refuses to start without it. `up` runs migrations,
-   starts the tunnel first and waits for the
-   `https://<name>.trycloudflare.com` host in its log, then writes a runtime
-   environment file into `FM_STG_STATE` (mode 600), starts both APIs with
-   `NODE_ENV=production` and `TRUST_PROXY=127.0.0.1` from that file, and starts
-   the edge on `FM_EDGE_PORT` (default 8080). The runtime file is the source
-   file with `CHECKOUT_SUCCESS_URL` and `CHECKOUT_CANCEL_URL` rewritten to
-   `<tunnel>/purchase`. The source file is not modified, and no value from
-   either file is printed. A tunnel that exists before the edge listens is not
-   a failure; cloudflared retries until it is:
+2. Create the named tunnel in the Cloudflare dashboard, point its public
+   hostname at `http://edge:8080` (the compose service name, reachable on the
+   compose network), and put the tunnel token in `CLOUDFLARE_TUNNEL_TOKEN`.
+   The tunnel is a container in the stack, so there is nothing to start beside
+   it. Set `CREATOR_API_PUBLIC_URL` to that public hostname.
+
+3. Build and start. `up` derives a runtime environment file under
+   `FM_STG_STATE` (mode 600): the source file with `CHECKOUT_SUCCESS_URL` and
+   `CHECKOUT_CANCEL_URL` rewritten to `<public>/purchase`, then starts the stack
+   with that file. The source file is not modified, and no value from either
+   file is printed:
 
    ```bash
    nix run .#stg -- up
    ```
 
-   It prints the tunnel URL and the Paddle destination URL,
-   `<tunnel>/v1/public/provider-callbacks/paddle/<connectionId>`. The connection
+   It prints the public hostname and the Paddle destination URL,
+   `<public>/v1/public/provider-callbacks/paddle/<connectionId>`. The connection
    ID is `FM_PADDLE_CONNECTION_ID` when you set it, else the only Paddle
    connection in `provider_connection`, else none.
 
-3. `up` re-points the Paddle notification destination at that URL. It calls
+4. `up` re-points the Paddle notification destination at that URL. It calls
    `PADDLE_API_BASE` with `PADDLE_API_KEY`, and prefers the destination that
    already names `/v1/public/provider-callbacks/paddle/` when the account has
    more than one webhook. This is best effort: on 401, 403 or any refusal it
@@ -605,31 +718,43 @@ check` does the same.
    could not. The webhook secret in Paddle must equal
    `PADDLE_WEBHOOK_SECRET`.
 
-4. A connection that can verify a notification needs both credentials. Create
+5. A connection that can verify a notification needs both credentials. Create
    a fresh one through the operator routes with `scripts/stg-fixtures.mjs`, and
    use the callback URL it prints as the destination; see [Staging money-path
    fixture](#staging-money-path-fixture).
 
-5. Stop the stack when finished:
+6. Stop the stack when finished:
 
    ```bash
    nix run .#stg -- down
    ```
 
-Process IDs are recorded under `FM_STG_STATE` (default
-`~/.local/state/flea-market/stg`). Logs for each process are in the same
-directory, and so is the runtime environment file that `up` derived; while
-staging runs, `FM_ENV_FILE` names that file. `down` stops the recorded processes
-and removes the derived file. A quick tunnel gets a new hostname on every `up`,
-so the checkout URLs and the Paddle destination are rewritten on every start
-and need no hand-patching.
+   `down` runs `scripts/stack.sh down` and removes the derived runtime
+   environment file.
 
-Two limits to know. The Creator and Usage APIs listen on every interface, as
-the code does today, so on a shared network a bound port is reachable from
-other hosts. Use a firewall or run on a trusted network. `check` states
-`NODE_ENV=development` because it needs the local fake creator allowlist;
-every mode except `development` and `test` refuses that list. `up` runs in
-production mode and sets no allowlist.
+Two limits to know. The edge publishes its port on the host, so on a shared
+network it is reachable from other hosts; use a firewall or a trusted network.
+The APIs themselves publish nothing. `check` states `NODE_ENV=development`
+because it uses the stack's compose postgres and the dashboard origin on
+loopback; every mode except `development` and `test` refuses the creator
+endpoint allowlist and a plain-HTTP Paddle base. `up` runs in production mode
+and sets no allowlist.
+
+### Logs
+
+`scripts/stack.sh logs [--follow] [service...]` reads the containers' output;
+that is the only place a service writes now. There are no per-process log files
+beside a checkout.
+
+Compose gives every service the `json-file` driver with `max-size: 10m` and
+`max-file: 5`, so a container rotates its own output and holds at most five
+10 MB files. That bound is smaller than the 14 days `nfr-log-retention` states,
+so ship the lines to durable storage; a container removal also takes its own
+logs with it. Money-path events do not depend on the log: they are `run_event`
+rows in PostgreSQL, kept 400 days, alongside the 7-year financial records in
+`audit_log` and the orders they describe. `podman compose logs` and `podman
+inspect <container>` are the two views an operator needs; container state,
+restart counts and health status are podman's.
 
 ## Local buyer and metering smoke check
 
@@ -646,6 +771,11 @@ Creator API and the Usage API, runs `scripts/buyer-smoke.mjs` against them,
 and tears everything down. It exits non-zero on the first failure and prints
 the tail of each process log when it fails. The dashboard is static files and
 no smoke step reads it, so the wrapper does not start it.
+
+This is a test fixture on the host, not a deploy path. It runs the built
+binaries directly so the money path can be driven without a container build.
+What a host deploys is `scripts/stack.sh`; the fixture and the stack share the
+same code, images and env file shape.
 
 A green run proves:
 
@@ -749,8 +879,9 @@ reuses a fake that already answers on the port and starts one otherwise.
 The fault and report face is opt-in: start the fake with `FAKE_FAULTS=1` to
 serve it. Without that variable every `/fake/*` route answers 404 like any other
 unknown path, so a fake reachable through a public tunnel exposes no way to arm
-a fault or read what it saw; `scripts/stg.sh` leaves it unset for that reason,
-and the two smoke scripts set it because they need both routes. The creator
+a fault or read what it saw; the platform stack never starts the fake at all
+(both sides assert that in `stack.test.ts`), and the two smoke scripts set the
+variable because they need both routes. The creator
 face, the Paddle face and `GET /health` stay unconditional; readiness probes
 use `/health`, which returns 200 and nothing else.
 
@@ -834,9 +965,9 @@ at the connection route, which names the Paddle connection that already exists.
 The callback URL the first run prints is what the Paddle notification
 destination must name.
 
-This fixture is for staging only. `scripts/stg.sh check` already covers the same
-path locally, against a temporary PostgreSQL cluster and `apps/fake-creator`, so
-do not point this script at production.
+This fixture is for staging only. `scripts/smoke-local.sh` already covers the
+same money path locally, against a temporary PostgreSQL cluster and
+`apps/fake-creator`, so do not point this script at production.
 
 ## Support recovery
 

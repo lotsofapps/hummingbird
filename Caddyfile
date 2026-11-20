@@ -7,6 +7,18 @@
 {
 	admin off
 	auto_https off
+
+	# The tunnel is the one peer allowed to state the client's protocol and
+	# address. It reaches Caddy over plain HTTP from inside the stack, at the
+	# address compose.yaml pins for it; without this line every tunnel request
+	# would look like HTTP to the Creator API and the purchase cookie would lose
+	# `Secure`. Caddy passes the tunnel's headers to the API, which trusts only
+	# the edge (TRUST_PROXY in the env file). No other peer can spoof them: a
+	# request from the host arrives from the bridge gateway, not from this
+	# address.
+	servers {
+		trusted_proxies static 10.231.7.11
+	}
 }
 
 :{$FM_EDGE_PORT:8080} {
