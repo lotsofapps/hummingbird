@@ -30,9 +30,20 @@ Identifiers allowed in a line: `order_id`, `item_id`, `claim_id`,
 
 Never written: claim codes, access secrets, API keys, creator keys, provider
 keys, webhook secrets, OIDC secrets, passwords, tokens, authorization headers,
-buyer or recovery email addresses. A line carrying one is refused, not
-redacted — three independent refusals guard it (field-name pattern, allowed
-set, value pattern). Refusing the line is cheaper than trusting a redactor.
+buyer or recovery email addresses. Two layers guard it, and they act
+differently on purpose:
+
+- **The writer drops the field and keeps the event.** A caller who passes a
+  claim code loses the field, never the story: `order.paid` is still logged.
+  Refusing the whole line here would throw inside a purchase because of a log
+  field.
+- **The validator refuses the whole line.** `assertLogLine` is what a
+  hand-built line goes through, and it refuses rather than drops, so nobody can
+  assemble a line that carries a secret by bypassing the writer.
+
+Three refusals plus one catalogue back this: the allowed-field set, the
+secret-shaped field pattern, the email-shaped value pattern, and the event
+catalogue.
 
 ## 2 · Naming
 
