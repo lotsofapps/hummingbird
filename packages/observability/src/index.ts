@@ -70,6 +70,9 @@ export const logEventNames = [
   'config.disabled',
   'holds.expired',
   'holds.sweep.failed',
+  'run.event.failed',
+  'run.events.purged',
+  'run.events.purge.failed',
   'service.start.failed',
 ] as const;
 

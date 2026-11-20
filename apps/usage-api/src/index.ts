@@ -3,6 +3,7 @@ import {
   PostgresCreatorKeyReader,
   PostgresLedger,
   PostgresOperationPolicies,
+  PostgresRunEvents,
 } from '@flea-market/db';
 import { createServiceLog, serviceSink } from '@flea-market/observability';
 import { createServer } from './server.js';
@@ -15,6 +16,8 @@ const app = createServer(
   async () => {
     await pool.query('SELECT 1');
   },
+  undefined,
+  new PostgresRunEvents(pool),
 );
 const port = Number(process.env.PORT ?? 3001);
 

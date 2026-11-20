@@ -25,6 +25,8 @@ import { createOfferUseCases } from '@flea-market/application/offers';
 import type { CreatorReadStore } from '@flea-market/application/reads';
 import { createReadUseCases } from '@flea-market/application/reads';
 import type { NotificationUseCases } from '@flea-market/application/notifications';
+import type { RunEventPort } from '@flea-market/application/run-events';
+import { createRunEventLog } from '@flea-market/application/run-events';
 import {
   createHttpMetrics,
   createMetricsRegistry,
@@ -112,6 +114,7 @@ export type CreatorApiDependencies = {
   logger?: FastifyServerOptions['logger'] | undefined;
   readiness?: (() => Promise<void>) | undefined;
   gauges?: (() => Promise<readonly Gauge[]>) | undefined;
+  runEvents?: RunEventPort | undefined;
 };
 
 const uuidPattern =
@@ -176,6 +179,7 @@ export function createServer({
   logger,
   readiness,
   gauges,
+  runEvents,
 }: CreatorApiDependencies) {
   const app = Fastify({
     logger: loggerFor(logger, 'creator-api'),
@@ -210,10 +214,26 @@ export function createServer({
   }
 
   function runLogFor(request: CreatorRequest): RunLog {
-    return createRunLog({
-      runId: request.runId,
+    return newRunLog(request.runId, request.log);
+  }
+
+  /**
+   * The durable variant of the same run log: the line is written and, from the
+   * same call, the row that outlives the process. Without a port (unit tests),
+   * the plain run log is all there is.
+   */
+  function newRunLog(runId: string, log: LeveledLogger): RunLog {
+    if (!runEvents)
+      return createRunLog({
+        runId,
+        service: 'creator-api',
+        write: serviceSink(log),
+      });
+    return createRunEventLog({
+      runId,
       service: 'creator-api',
-      write: serviceSink(request.log),
+      write: serviceSink(log),
+      port: runEvents,
     });
   }
 
@@ -222,12 +242,7 @@ export function createServer({
     write: serviceSink(app.log),
   });
 
-  const systemRun = (runId: string): RunLog =>
-    createRunLog({
-      runId,
-      service: 'creator-api',
-      write: serviceSink(app.log),
-    });
+  const systemRun = (runId: string): RunLog => newRunLog(runId, app.log);
 
   app.addHook('onRequest', async (request) => httpMetrics.onRequest(request));
   app.addHook('onResponse', async (request, reply) => {

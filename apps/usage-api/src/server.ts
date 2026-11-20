@@ -6,6 +6,8 @@ import {
   type Ledger,
   type OperationPolicyReader,
 } from '@flea-market/application';
+import type { RunEventPort } from '@flea-market/application/run-events';
+import { createRunEventLog } from '@flea-market/application/run-events';
 import {
   authorizeRequest,
   releaseRequest,
@@ -72,6 +74,7 @@ export function createServer(
   operationPolicies: OperationPolicyReader,
   readiness?: () => Promise<void>,
   logger?: FastifyServerOptions['logger'],
+  runEvents?: RunEventPort,
 ) {
   const app = Fastify({
     logger: loggerFor(logger, 'usage-api'),
@@ -104,11 +107,18 @@ export function createServer(
   }
 
   const runLogFor = (request: { runId: string; log: LeveledLogger }): RunLog =>
-    createRunLog({
-      runId: request.runId,
-      service: 'usage-api',
-      write: serviceSink(request.log),
-    });
+    runEvents
+      ? createRunEventLog({
+          runId: request.runId,
+          service: 'usage-api',
+          write: serviceSink(request.log),
+          port: runEvents,
+        })
+      : createRunLog({
+          runId: request.runId,
+          service: 'usage-api',
+          write: serviceSink(request.log),
+        });
 
   app.addHook('onRequest', async (request) => httpMetrics.onRequest(request));
   app.addHook('onResponse', async (request, reply) => {

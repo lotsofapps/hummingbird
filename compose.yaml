@@ -61,18 +61,21 @@ services:
         condition: service_healthy
     logging: *logging
 
-  # Step 2: release expired budget holds. docs/operations.md runs one sweep per
-  # minute on a systemd timer; this is the same schedule inside compose.
+  # Step 2: release expired budget holds, then delete run events past their
+  # retention period. docs/operations.md runs one sweep per minute on a systemd
+  # timer; this is the same schedule inside compose. The retention is an env
+  # value so the purge keeps one statement and one stated period.
   # `podman compose run --rm expire-holds` runs a single sweep by hand.
   expire-holds:
     image: 'flea-market-jobs:${FM_IMAGE_TAG:-0.1.0}'
     command:
       - /bin/sh
       - -c
-      - while :; do /bin/expire-holds || exit 1; sleep 60; done
+      - while :; do /bin/expire-holds || exit 1; /bin/purge-run-events || exit 1; sleep 60; done
     restart: unless-stopped
     environment:
       DATABASE_URL: '${DATABASE_URL:?set DATABASE_URL}'
+      RETENTION_RUN_EVENT_DAYS: '${RETENTION_RUN_EVENT_DAYS:-400}'
     depends_on:
       postgres:
         condition: service_healthy

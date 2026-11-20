@@ -137,6 +137,7 @@
           usage-api = service "usage-api" "apps/usage-api/dist/index.js";
           db-migrate = service "db-migrate" "packages/db/dist/migrate.js";
           expire-holds = service "expire-holds" "packages/db/dist/expire-holds.js";
+          purge-run-events = service "purge-run-events" "packages/db/dist/purge-run-events.js";
           # The creator-side service is its own deployable: one image, started
           # only by deploy/creator-test/compose.yaml. It shares the repository
           # and the test gate, and is in no platform image or the default set.
@@ -208,7 +209,7 @@
             entrypoint = [ "/bin/fake-creator" ];
             ports = [ 4100 ];
           };
-          # One image holds both run-to-completion jobs; the deploy order picks
+          # One image holds the run-to-completion jobs; the deploy order picks
           # the binary with `command:`. No entrypoint, so an override is a
           # plain command rather than an argument to the first job.
           jobs-image = image {
@@ -216,6 +217,7 @@
             contents = [
               db-migrate
               expire-holds
+              purge-run-events
               pkgs.bash
             ];
             cmd = [ "/bin/db-migrate" ];
@@ -255,6 +257,7 @@
               usage-api
               db-migrate
               expire-holds
+              purge-run-events
               dashboard
             ];
           };
@@ -266,6 +269,7 @@
             usage-api
             db-migrate
             expire-holds
+            purge-run-events
             dashboard
             fake-creator
             default

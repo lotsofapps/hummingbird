@@ -97,22 +97,46 @@ scripts/stack.sh logs | grep 'fb-mwnr58rt-15c858'
 
 ## 5 · Kept, not printed
 
-- Operational logs: JSON lines, rotated on disk, **14 days**.
-- `run_event`: one row per money-path step, **400 days**, joinable to
-  `audit_log` by run id and to `orders` by `order_id`.
+- Container logs: the `json-file` driver, **10 MB × 5 files per container**
+  (`compose.yaml`). That is a bounded local buffer, not the 14-day operational
+  policy: a redeployed container starts a new file and the old one goes with
+  the old container. Ship the lines to durable storage to keep them 14 days.
+- `run_event`: one row per money-path step, **400 days**
+  (`RETENTION_RUN_EVENT_DAYS`, default 400). The row is written by the same call
+  that writes the line, so it survives a restart, a redeploy or a lost host.
+  It joins to `audit_log` by run id and to `orders` by `order_id`.
 - `audit_log` and financial records: **7 years**, as the spec's retention rule
   says.
-- A scheduled purge deletes only rows past its stated period, and never a row a
-  financial record references.
+- A scheduled purge deletes only `run_event` rows past 400 days, and never a
+  row a financial record references. `audit_log` and `orders` are not purged
+  here.
+
+One purchase, read across both stores:
+
+```bash
+# The durable steps, in the order the run met them.
+psql "$DATABASE_URL" -c \
+  "SELECT at, service, event, outcome, order_id, claim_id
+     FROM run_event WHERE run_id = 'fb-mwnr58rt-15c858' ORDER BY id"
+
+# The financial rows for the same run.
+psql "$DATABASE_URL" -c \
+  "SELECT occurred_at, action, entity_type, entity_id
+     FROM audit_log WHERE correlation_id = 'fb-mwnr58rt-15c858'
+     ORDER BY occurred_at"
+
+# The live lines, if the container still has them.
+scripts/stack.sh logs | grep 'fb-mwnr58rt-15c858'
+```
 
 A restart, a redeploy or a lost host must not lose the story of a purchase. The
-log is evidence; the file on disk is a cache of it.
+container log is a cache; `run_event` is the record of the money path.
 
 ## 6 · Where to look
 
 | question | where |
 | --- | --- |
-| what happened in this run, in order | `var/runs/<run-id>.jsonl`, `grep <run-id>` over service logs |
+| what happened in this run, in order | `run_event` where `run_id = …`, then `var/runs/<run-id>.jsonl` and `grep <run-id>` over service logs |
 | did the platform pay this order | `run_event` where `order_id = …`, then `audit_log` |
 | why was this request refused | the line with `outcome` and `cause` |
 | is the stack healthy | `/readyz` per API, edge `/healthz` |

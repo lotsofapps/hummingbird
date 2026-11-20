@@ -18,6 +18,7 @@ import {
   PostgresFeeModelStore,
   PostgresLedger,
   PostgresOfferStore,
+  PostgresRunEvents,
   readOperationalCounts,
 } from '@flea-market/db';
 import type {
@@ -94,6 +95,7 @@ const connections = new PostgresConnectionStore(
   encryption,
   creatorEndpoints,
 );
+const runEvents = new PostgresRunEvents(pool);
 // The creator client is built before the server; bind its run log to the
 // server's logger once the server exists.
 let logCreatorAnswer: (line: Record<string, unknown>) => void = () => {};
@@ -162,6 +164,7 @@ const app = createServer({
   creatorEndpoints,
   dashboardOrigin: process.env.DASHBOARD_ORIGIN,
   trustProxy,
+  runEvents,
   readiness: async () => {
     await pool.query('SELECT 1');
   },

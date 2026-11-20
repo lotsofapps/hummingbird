@@ -27,7 +27,8 @@
     "test": "vitest run --passWithNoTests",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "migrate": "tsx src/migrate.ts",
-    "expire-holds": "tsx src/expire-holds.ts"
+    "expire-holds": "tsx src/expire-holds.ts",
+    "purge-run-events": "tsx src/purge-run-events.ts"
   },
   "dependencies": {
     "@flea-market/application": "workspace:*",

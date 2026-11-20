@@ -363,7 +363,8 @@ retries, alert delivery, and deletion of recovery data older than 30 days. The
 sweep is idempotent, so several replicas may run it. The Usage API has no
 in-process scheduler. Open holds also expire inside every ledger transaction,
 which covers all normal traffic; the scheduled sweep below releases budget on
-entitlements that get no traffic.
+entitlements that get no traffic, and deletes `run_event` rows past their
+retention period.
 
 ### Expiring open holds
 
@@ -428,6 +429,23 @@ Exit code 0 means the sweep finished; 1 means a database error, reported in a
 `level` 50 line. Alert on both a missing log line (the timer is not
 running) and `"capped":true` (the sweep did not finish; holds are piling up). A
 steady `expired` above zero is normal traffic and needs no action.
+
+### Purging run events
+
+`<purge-run-events>` deletes `run_event` rows older than
+`RETENTION_RUN_EVENT_DAYS` (default 400), in one statement, with no cascade. It
+runs after the hold sweep in the same 60-second loop, so one timer covers both
+jobs. Output is the deleted count on standard output and one JSON line on
+standard error:
+
+```json
+{"ts":"2026-11-20T10:00:00.000Z","level":"info","service":"jobs","event":"run.events.purged","purged":3,"retention_days":400}
+```
+
+Exit code 0 means the purge finished; 1 means a database or configuration
+error. A non-positive or non-integer `RETENTION_RUN_EVENT_DAYS` is refused
+rather than treated as a purge-everything. `audit_log` and `orders` are not
+touched: they are kept 7 years.
 
 ## Alerts and creator notifications
 
