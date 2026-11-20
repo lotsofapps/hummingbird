@@ -187,8 +187,14 @@ cmd_build() {
   local system
   system=$(nix_system "$platform")
 
+  # The builder container reads the archives back through a bind mount, and a
+  # podman VM mounts only its configured directories (/Users, /private,
+  # /var/folders on a Mac) - not $TMPDIR, which inside a nix shell is
+  # /tmp/nix-shell.*. Building the output directory under the repository keeps
+  # it on a path the VM can see on every host.
   local out
-  out=$(mktemp -d "${TMPDIR:-/tmp}/flea-market-images.XXXXXX")
+  mkdir -p "$repo_root/var"
+  out=$(mktemp -d "$repo_root/var/image-build.XXXXXX")
   # shellcheck disable=SC2064 # $out is meant as it is now, not when the trap runs
   trap "rm -rf '$out'" EXIT
 
