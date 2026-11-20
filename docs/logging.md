@@ -1,0 +1,108 @@
+# Logging standard
+
+One line, one JSON object, one event. The point is not that we log; the point is
+that a question asked weeks later can be answered from the logs alone, across
+every process, without guessing.
+
+## 1 · The line
+
+Every service writes the same shape. Nothing else is written to stdout.
+
+| field | required | meaning |
+| --- | --- | --- |
+| `ts` | yes | instant, RFC 3339 in UTC with milliseconds |
+| `level` | yes | `debug`, `info`, `warn`, `error` |
+| `service` | yes | `creator-api`, `usage-api`, `edge`, `jobs`, `fake-creator`, `fake-buyer` |
+| `event` | yes | stable name from the catalogue, `subject.past_participle` |
+| `req_id` | inside a request | one per inbound request, echoed on the response |
+| `run_id` | when the work belongs to a buyer's run | same value in every process that touches that run |
+| `outcome` | when the event has one | `ok`, `paid`, `duplicate`, `refused`, `failed`, … |
+| `cause` | with `refused` and `failed` | short reason, never a secret or an email |
+| `msg` | no | human fallback only; it is never the only field that carries meaning |
+
+Identifiers allowed in a line: `order_id`, `item_id`, `claim_id`,
+`entitlement_id`, `hold_id`, `reservation_id`, `connection_id`,
+`provider_session_id`, `operation`, `actor`.
+
+```json
+{"ts":"2026-11-19T16:16:01.296Z","level":"info","service":"creator-api","event":"order.paid","req_id":"req-e","run_id":"fb-mwnr58rt-15c858","order_id":"02235166-159d-4c68-8254-da80e142429c","outcome":"paid"}
+```
+
+Never written: claim codes, access secrets, API keys, creator keys, provider
+keys, webhook secrets, OIDC secrets, passwords, tokens, authorization headers,
+buyer or recovery email addresses. A line carrying one is refused, not
+redacted — three independent refusals guard it (field-name pattern, allowed
+set, value pattern). Refusing the line is cheaper than trusting a redactor.
+
+## 2 · Naming
+
+`subject.past_participle` for something that happened, `subject.verb` only for a
+request the platform makes.
+
+```
+order.paid            claim.redeemed        usage.authorized
+provider.callback.received                   checkout.started
+entitlement.created   reservation.created   run.failed
+```
+
+A name is added to the catalogue in one place and used everywhere. A misspelled
+name fails the build instead of creating a second, quieter vocabulary.
+
+## 3 · Levels
+
+- `info` — a state transition happened. The default, and the only level a
+  successful run needs.
+- `warn` — degraded but served: last-good metadata, a retried alert, a
+  forwarded header with no trusted proxy.
+- `error` — a request was refused or a step is impossible. One line, with
+  `cause`.
+- `debug` — development only; never enabled in production.
+
+A refusal the caller caused is not an error of ours: it logs the step it belongs
+to with `outcome: refused` and its `cause`, and the run carries no `run.failed`
+line.
+
+## 4 · One run, one id
+
+A buyer's run gets an id at the edge. It is accepted from `X-Run-Id` when
+present, generated when not, and echoed on the response. Every process that
+touches that purchase writes the same value: the creator API, the usage API, the
+creator-side service on its outbound call, the fake buyer in its journal.
+
+```
+buyer  ──X-Run-Id──> creator-api ──x-run-id──> creator service
+                          │
+                          ├──> usage-api
+                          └──> run_event row + audit_log.correlation_id
+```
+
+So one grep answers "what happened to this purchase", in order, with no other
+run's lines mixed in:
+
+```bash
+grep 'fb-mwnr58rt-15c858' var/runs/*.jsonl ~/.local/state/flea-market/stg/*.log
+```
+
+## 5 · Kept, not printed
+
+- Operational logs: JSON lines, rotated on disk, **14 days**.
+- `run_event`: one row per money-path step, **400 days**, joinable to
+  `audit_log` by run id and to `orders` by `order_id`.
+- `audit_log` and financial records: **7 years**, as the spec's retention rule
+  says.
+- A scheduled purge deletes only rows past its stated period, and never a row a
+  financial record references.
+
+A restart, a redeploy or a lost host must not lose the story of a purchase. The
+log is evidence; the file on disk is a cache of it.
+
+## 6 · Where to look
+
+| question | where |
+| --- | --- |
+| what happened in this run, in order | `var/runs/<run-id>.jsonl`, `grep <run-id>` over service logs |
+| did the platform pay this order | `run_event` where `order_id = …`, then `audit_log` |
+| why was this request refused | the line with `outcome` and `cause` |
+| is the stack healthy | `/readyz` per API, edge `/healthz` |
+| staging services | `~/.local/state/flea-market/stg/*.log` |
+| containers | `podman compose logs -f creator-api` |

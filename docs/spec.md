@@ -370,6 +370,27 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```check
   ac-53-test: test fake-buyer server > reports a failing step with its cause and leaves the stack up passes
   ```
+- `ac-54` Given the platform on any host, when it is deployed, then local and cloud run the same compose file with the same command and differ only in the environment file they are given — host name, port, database URL, mode and secrets — so a stack that works locally is the stack that runs in production; the platform's compose file contains no creator-side service, and the edge is its only published port.
+
+  ```check
+  ac-54-test: test stack contract > starts the same services from one compose file for every environment passes
+  ```
+- `ac-55` Given the creator-side service, when it is deployed, then it is a separate deployable with its own compose file, project name, image and port, outside the platform's build and deploy surface; it is reachable by the platform only over the network through the endpoint allowlist, and it can be started, marked unavailable, made slow or made to serve bad metadata on its own, while its log is read on its own.
+
+  ```check
+  ac-55-test: test stack contract > keeps the creator-side service out of the platform compose file passes
+  ac-55-test2: test fake-creator server > serves each fault face and logs it under one run id passes
+  ```
+- `ac-56` Given any service that writes a log line, when the line is written, then it is one JSON object on one line carrying `ts`, `level`, `service` and `event` from one shared catalogue, plus `req_id` inside a request and `run_id` for work that belongs to a buyer's run; the event name is checked against the catalogue so a misspelling cannot invent an event, and a line that carries a secret-shaped field, a claim code, an access secret or an email address is refused rather than written.
+
+  ```check
+  ac-56-test: test observability log standard > refuses a line that is missing a required field or invents an event passes
+  ```
+- `ac-57` Given a money-path step, when it happens, then it writes one `run_event` row carrying the run id, the event name, the ids it touched, the outcome and the instant, so the story of one purchase outlives the process that logged it; the row joins to `audit_log` and to `orders` on the same id, is readable months later, and is purged by a scheduled job only after the stated retention period.
+
+  ```check
+  ac-57-test: test db run events integration > keeps one durable row per money-path step under the run id passes
+  ```
 
 ## 5 · KPIs & failure signal
 
@@ -426,6 +447,16 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 
   ```check
   nfr-metrics-private-test: test deployment contract > refuses a metrics scrape that arrived through the edge passes
+  ```
+- `nfr-deploy-parity` **One way to deploy, on every host.** Local and cloud run the same compose file and the same command; the environment file is the only difference, and nothing environment-specific lives in a script. A path that exists only to make a laptop work is not a deploy path. 10× worse = a bug that reproduces on one host and not the other.
+
+  ```check
+  nfr-deploy-parity-test: test stack contract > differing only in the env file starts the same stack passes
+  ```
+- `nfr-log-retention` **A log line outlives the process that wrote it.** Operational logs rotate on disk and are kept for 14 days; money-path run events are kept 400 days in `run_event`, alongside the 7-year financial records in `audit_log` and the orders they describe; a scheduled job deletes only what is past its stated period, and a purge never touches a row a financial record references. 10× worse = an incident that cannot be reconstructed after a restart.
+
+  ```check
+  nfr-log-retention-test: test db run events integration > purges only rows past the retention period passes
   ```
 
 ## 7 · Assumptions & dependencies
