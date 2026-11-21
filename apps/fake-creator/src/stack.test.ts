@@ -240,4 +240,32 @@ describe('stack contract', () => {
     expect(script).toMatch(/--env-file "\$env_file"/);
     expect(script).not.toMatch(/\bsource\b|\beval\b|\.\s+"\$env_file"/);
   });
+
+  it('releases one image per architecture, then one manifest list', () => {
+    const workflow = read('.github/workflows/release.yml');
+
+    // A release artifact is built on a runner of its own architecture, never
+    // under emulation, so both Linux systems need a native runner.
+    expect(workflow).toMatch(/runner: ubuntu-24\.04$/m);
+    expect(workflow).toMatch(/runner: ubuntu-24\.04-arm$/m);
+    expect(workflow).toMatch(/system: x86_64-linux/);
+    expect(workflow).toMatch(/system: aarch64-linux/);
+
+    // One immutable tag per architecture, and the bare tag is the list a host
+    // pulls. `:<tag>-<arch>` is the scheme `FM_IMAGE_TAG=<tag>` relies on.
+    expect(workflow).toMatch(/:\$\{TAG\}-\$\{ARCH\}/);
+    expect(workflow).toMatch(/docker buildx imagetools create/);
+    expect(workflow).toMatch(/\"\$\{image\}:\$\{TAG\}-amd64\"/);
+    expect(workflow).toMatch(/\"\$\{image\}:\$\{TAG\}-arm64\"/);
+
+    // Pushing needs the one permission; reading the repository is all else.
+    expect(workflow).toMatch(/packages: write/);
+
+    // The four names the compose file asks for, built from the flake rather
+    // than from a Dockerfile that could drift from it.
+    expect(workflow).toMatch(/for name in creator-api usage-api jobs edge/);
+    expect(workflow).toMatch(
+      /path:\.#packages\.\$\{SYSTEM\}\.\$\{name\}-image/,
+    );
+  });
 });

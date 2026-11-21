@@ -53,6 +53,31 @@ produces them with a different `FM_IMAGE_PLATFORM` value (`linux/arm64` or
 `linux/amd64`), and the env file on each host carries the right one. Never let
 the build inherit whatever builder happens to exist.
 
+## Release
+
+A tag is a release. `.github/workflows/release.yml` builds the same flake
+outputs on a runner of each architecture, pushes them, and writes one manifest
+list per image:
+
+```bash
+git tag v1.4.0 && git push origin v1.4.0
+```
+
+```text
+ghcr.io/<owner>/flea-market-creator-api:v1.4.0-amd64   built on x86_64-linux
+ghcr.io/<owner>/flea-market-creator-api:v1.4.0-arm64   built on aarch64-linux
+ghcr.io/<owner>/flea-market-creator-api:v1.4.0         manifest list
+```
+
+A host asks for the tag alone and the manifest resolves its own architecture:
+`FM_IMAGE_TAG=v1.4.0` in the env file, then `scripts/stack.sh pull`. Nothing is
+built under emulation in a release, and an image tag is never overwritten, so a
+rollback is the previous tag.
+
+The four names are `creator-api`, `usage-api`, `jobs` and `edge`. The jobs image
+runs `migrate`, `expire-holds` and `purge-run-events`; compose selects the
+binary with `command:`.
+
 ## Deploy order
 
 The compose file is this order in executable form, and `scripts/stack.sh up`

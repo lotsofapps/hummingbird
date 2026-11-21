@@ -1,0 +1,144 @@
+name: Release
+
+# One tag, four images, two architectures. The artifacts are built on a runner
+# of the architecture they run on, never under emulation, and pushed once. A
+# host pulls; it never builds. See docs/operations.md, "Release".
+#
+#   git tag v1.4.0 && git push origin v1.4.0
+
+on:
+  push:
+    tags: ['v*']
+  # A retry of a tag whose build failed, without moving the tag.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag to build again
+        required: true
+        type: string
+
+# The gate is ci.yml on the commit the tag names. This workflow only packages
+# that commit, so it reads the repository and writes packages.
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  # The owner of the repository is not necessarily lowercase; a registry path
+  # must be. Resolve both values once so every other job uses the same strings.
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      owner: ${{ steps.meta.outputs.owner }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=${{ github.event.inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+  # Four images per architecture. The image the flake builds *is* the image that
+  # ships: no rebuild between test and release.
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # A native runner per system: a release artifact is never produced by
+          # emulation. ubuntu-24.04-arm needs arm runners enabled on the repo.
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            arch: amd64
+            system: x86_64-linux
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+            system: aarch64-linux
+    runs-on: ${{ matrix.runner }}
+    env:
+      OWNER: ${{ needs.prepare.outputs.owner }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      ARCH: ${{ matrix.arch }}
+      SYSTEM: ${{ matrix.system }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@v16
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the four images for $SYSTEM
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in creator-api usage-api jobs edge; do
+            archive=$(nix build --print-out-paths \
+              --option filter-syscalls false \
+              "path:.#packages.${SYSTEM}.${name}-image")
+
+            # The archive carries the flake's own tag (the package version), so
+            # read back what loaded rather than repeating a version here.
+            docker load -i "$archive"
+            local_tag=$(docker image ls --format '{{.Tag}}' \
+              "flea-market-${name}" | head -n 1)
+            [[ -n "$local_tag" ]] || { echo "no local tag for $name" >&2; exit 1; }
+
+            reference="${REGISTRY}/${OWNER}/flea-market-${name}:${TAG}-${ARCH}"
+            docker tag "flea-market-${name}:${local_tag}" "$reference"
+            docker push "$reference"
+            echo "pushed $reference"
+          done
+
+  # One manifest list per image. A host then asks for the tag alone and gets the
+  # variant its own architecture needs.
+  manifest:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    env:
+      OWNER: ${{ needs.prepare.outputs.owner }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write the manifest lists
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "### Released \`${TAG}\`"
+            echo
+            echo '| image | manifest |'
+            echo '| --- | --- |'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for name in creator-api usage-api jobs edge; do
+            image="${REGISTRY}/${OWNER}/flea-market-${name}"
+            # Registry to registry: the per-arch images are already pushed.
+            docker buildx imagetools create \
+              --tag "${image}:${TAG}" \
+              "${image}:${TAG}-amd64" \
+              "${image}:${TAG}-arm64"
+            digest=$(docker buildx imagetools inspect \
+              "${image}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            echo "| \`flea-market-${name}:${TAG}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
+            echo "wrote ${image}:${TAG} ${digest}"
+          done
