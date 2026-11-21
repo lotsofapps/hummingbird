@@ -32,6 +32,16 @@ That runs the flake build inside a Linux nix container for the platform named by
 `FM_IMAGE_PLATFORM`, then loads the archives into podman. CI builds the same
 outputs on `x86_64-linux`.
 
+A host that does not build pulls instead. It names the registry prefix in
+`FM_IMAGE_REGISTRY` and asks for a tag:
+
+```bash
+scripts/stack.sh pull --env-file /etc/flea-market/prd.env
+```
+
+Nothing else differs between a host that builds and a host that pulls: the
+compose file, the deploy order and the env file keys are the same.
+
 The container is disposable; its nix store is not. The build keeps one volume
 per target system (`flea-market-nix-builder-<system>`), so a second build reuses
 the toolchain instead of downloading it again. `podman volume rm
@@ -48,7 +58,9 @@ the build inherit whatever builder happens to exist.
 The compose file is this order in executable form, and `scripts/stack.sh up`
 runs it:
 
-1. `postgres` becomes healthy.
+1. `postgres` becomes healthy — only when the env file selects the `local`
+   profile. A host that names a managed `DATABASE_URL` leaves the profile off,
+   starts no database, and skips this step.
 2. `migrate` runs `<db-migrate>` against `DATABASE_URL` to completion, in its own
    one-off container, and `up` reads its exit code before starting anything
    else. The packaged migration binary reads the SQL files from its own package.
@@ -265,12 +277,13 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
 
 | Variable | Staging (`deploy/env/staging.env`) | Production (`/etc/flea-market/prd.env`) | If wrong |
 | --- | --- | --- | --- |
-| `POSTGRES_DB` | not used, staging uses Neon | `flea` | compose creates or connects to a different database. |
-| `POSTGRES_USER` | not used, staging uses Neon | `flea` | The bundled PostgreSQL starts with a different owner and the migrations fail. |
-| `POSTGRES_PASSWORD` | not used, staging uses Neon | A secret that matches `DATABASE_URL` | A mismatch fails the healthcheck and `/readyz`, so the stack never starts. |
-| `FM_IMAGE_TAG` | `0.1.0` | `0.1.0` | The stack asks for an image tag that was not loaded. |
+| `POSTGRES_DB` | not used, staging uses Neon | not used, production uses a managed server | Only the `local` profile reads it. With the profile off, compose runs no database. |
+| `POSTGRES_USER` | not used, staging uses Neon | not used, production uses a managed server | Only the `local` profile reads it. |
+| `POSTGRES_PASSWORD` | not used, staging uses Neon | not used, production uses a managed server | Only the `local` profile reads it; the healthcheck fails without it. |
+| `FM_IMAGE_TAG` | `0.1.0` | `0.1.0` | The stack asks for an image tag that was not built or pulled. |
+| `FM_IMAGE_REGISTRY` | unset, the host builds its own images | The registry prefix with a trailing slash, for example `ghcr.io/org/` | Empty: `pull` refuses, because compose would look for the image under `docker.io/library/`. |
 | `FM_IMAGE_PLATFORM` | `linux/amd64` | `linux/amd64` | `build` produces an artifact for the wrong architecture; it fails to start or runs emulated. |
-| `FM_PROFILE` | `tunnel` | `tunnel` | Empty, the tunnel service never starts and the public hostname answers nothing. |
+| `FM_PROFILE` | `tunnel` | `tunnel` | Empty, the tunnel service never starts and the public hostname answers nothing. It is a space-separated list: `local` selects the bundled database, `tunnel` selects cloudflared. |
 | `CLOUDFLARE_TUNNEL_TOKEN` | The named tunnel's token | The production tunnel's token | Empty: cloudflared exits and the stack is unreachable from outside the host. |
 | `FM_EDGE_PORT` | `8080` | `8080` | The edge publishes a port the tunnel or firewall does not expect. |
 | `CREATOR_API_UPSTREAM` | unset, the edge uses the compose service name | unset, same | A wrong upstream makes the edge proxy to nothing and `/readyz` fails. |

@@ -13,6 +13,12 @@
 # published port; everything else is reachable on the compose network only. The
 # tunnel is a profile: staging sets FM_PROFILE=tunnel and cloudflared joins.
 #
+# The bundled database is the `local` profile: a laptop runs it, a fleet host
+# points DATABASE_URL at a managed server and the profile stays off. No service
+# declares `depends_on: postgres` because compose refuses to start a service
+# whose dependency an inactive profile leaves out. The order is stack.sh's
+# alone, and it starts the database first only when this profile is on.
+#
 # `migrate` is that order's one step a compose `depends_on` cannot carry here:
 # podman-compose renders every dependency as `podman --requires`, and podman
 # refuses to start a container that requires one which has already exited. So
@@ -33,6 +39,9 @@ x-logging: &logging
 services:
   postgres:
     image: docker.io/library/postgres:17
+    # A laptop's database. A host that names a managed DATABASE_URL leaves this
+    # profile off and runs no database at all.
+    profiles: ['local']
     restart: unless-stopped
     environment:
       POSTGRES_DB: '${POSTGRES_DB:-flea}'
@@ -51,14 +60,11 @@ services:
   # exit 0. `scripts/stack.sh up` runs it as a one-off container before the
   # long-running services start; see the header for why it is not a dependency.
   migrate:
-    image: 'flea-market-jobs:${FM_IMAGE_TAG:-0.1.0}'
+    image: '${FM_IMAGE_REGISTRY:-}flea-market-jobs:${FM_IMAGE_TAG:-0.1.0}'
     command: ['/bin/db-migrate']
     restart: 'no'
     environment:
       DATABASE_URL: '${DATABASE_URL:?set DATABASE_URL}'
-    depends_on:
-      postgres:
-        condition: service_healthy
     logging: *logging
 
   # Step 2: release expired budget holds, then delete run events past their
@@ -67,7 +73,7 @@ services:
   # value so the purge keeps one statement and one stated period.
   # `podman compose run --rm expire-holds` runs a single sweep by hand.
   expire-holds:
-    image: 'flea-market-jobs:${FM_IMAGE_TAG:-0.1.0}'
+    image: '${FM_IMAGE_REGISTRY:-}flea-market-jobs:${FM_IMAGE_TAG:-0.1.0}'
     command:
       - /bin/sh
       - -c
@@ -76,14 +82,11 @@ services:
     environment:
       DATABASE_URL: '${DATABASE_URL:?set DATABASE_URL}'
       RETENTION_RUN_EVENT_DAYS: '${RETENTION_RUN_EVENT_DAYS:-400}'
-    depends_on:
-      postgres:
-        condition: service_healthy
     logging: *logging
 
   # Step 3: the two APIs, each on its own port and readiness probe.
   creator-api:
-    image: 'flea-market-creator-api:${FM_IMAGE_TAG:-0.1.0}'
+    image: '${FM_IMAGE_REGISTRY:-}flea-market-creator-api:${FM_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
     environment:
       PORT: '3000'
@@ -127,13 +130,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    depends_on:
-      postgres:
-        condition: service_healthy
     logging: *logging
 
   usage-api:
-    image: 'flea-market-usage-api:${FM_IMAGE_TAG:-0.1.0}'
+    image: '${FM_IMAGE_REGISTRY:-}flea-market-usage-api:${FM_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
     environment:
       PORT: '3001'
@@ -147,15 +147,12 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    depends_on:
-      postgres:
-        condition: service_healthy
     logging: *logging
 
   # Step 4: move traffic. Caddy holds the routing rules and the dashboard
   # build; docs/operations.md explains the TLS tunnel in front of it.
   edge:
-    image: 'flea-market-edge:${FM_IMAGE_TAG:-0.1.0}'
+    image: '${FM_IMAGE_REGISTRY:-}flea-market-edge:${FM_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
     ports:
       - '${FM_EDGE_PORT:-8080}:8080'

@@ -28,9 +28,10 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-usage: stack.sh <build|up|down|logs|status> [--env-file FILE] [options] [service...]
+usage: stack.sh <build|pull|up|down|logs|status> [--env-file FILE] [options] [service...]
 
   build   build the four platform images for FM_IMAGE_PLATFORM and load them
+  pull    pull the platform images from FM_IMAGE_REGISTRY (a host that does not build)
   up      create and start the stack, detached
   down    stop the stack and remove its containers (--volumes too)
   logs    print the last 200 lines of each service (--follow to keep reading)
@@ -97,7 +98,7 @@ nix_system() {
 
 verb=${1:-}
 case "$verb" in
-  build | up | down | logs | status) shift ;;
+  build | pull | up | down | logs | status) shift ;;
   help | -h | --help)
     usage
     exit 0
@@ -168,17 +169,31 @@ require_engine() {
     die "the podman compose provider is not installed; install podman-compose (it is in nix develop)"
 }
 
-# The profile and the platform are the only two values this script reads from
-# the env file; compose derives everything else from the same file.
+# The profiles and the platform are the only values this script reads from the
+# env file for the run; compose derives everything else from the same file.
+# FM_IMAGE_REGISTRY is read too, and only so `pull` can refuse clearly.
 profile=$(env_value FM_PROFILE "$env_file")
 platform=$(env_value FM_IMAGE_PLATFORM "$env_file")
+registry=$(env_value FM_IMAGE_REGISTRY "$env_file")
 
+# One profile per word, so an env file can ask for the laptop database and the
+# tunnel at once without a second compose file.
 compose() {
   local -a args=(compose -p flea-market --env-file "$env_file")
-  if [[ "$profile" == tunnel ]]; then
-    args+=(--profile tunnel)
-  fi
+  local p
+  for p in $profile; do
+    args+=(--profile "$p")
+  done
   podman "${args[@]}" "$@"
+}
+
+# Does the env file ask for this profile?
+has_profile() {
+  local want=$1 p
+  for p in $profile; do
+    [[ "$p" == "$want" ]] && return 0
+  done
+  return 1
 }
 
 cmd_build() {
@@ -243,6 +258,15 @@ cmd_build() {
   echo "stack: built and loaded the $system images (tag from the image, not this script)"
 }
 
+# A host that receives its images. The registry and the tag are the only
+# inputs, so a fleet host needs network and no nix; a host that builds its own
+# images runs `build` instead.
+cmd_pull() {
+  [[ -n "$registry" ]] ||
+    die "pull needs FM_IMAGE_REGISTRY in $env_file; run scripts/stack.sh build on a host that makes its own images"
+  compose pull
+}
+
 # The one container a service has. Compose labels every container with the
 # project and the service name, so this does not depend on the container's name
 # or on the order the containers were made.
@@ -281,8 +305,12 @@ wait_healthy() {
 # behind, exited 0, so `down` removes it like any other member of the stack.
 cmd_up() {
   local id code
-  compose up -d postgres
-  wait_healthy postgres
+  # The bundled database is the `local` profile. A host pointed at a managed
+  # server starts no database and waits for nothing here.
+  if has_profile local; then
+    compose up -d postgres
+    wait_healthy postgres
+  fi
   compose up -d migrate
   id=$(container_id migrate || true)
   [[ -n "$id" ]] ||
@@ -331,6 +359,7 @@ require_engine
 
 case "$verb" in
   build) cmd_build ;;
+  pull) cmd_pull ;;
   up) cmd_up ;;
   down) cmd_down ;;
   logs) cmd_logs ;;

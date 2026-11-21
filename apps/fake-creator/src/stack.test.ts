@@ -95,12 +95,17 @@ describe('stack contract', () => {
     expect(services).toEqual(platformServices);
     for (const name of services) expect(name).not.toContain('$');
 
-    // Only the tunnel joins behind a profile; the rest of the stack is the
-    // same on a laptop and in the cloud.
+    // Two services are optional and each is behind a named profile: the
+    // bundled database (a laptop) and the tunnel (a cloud host). Everything
+    // else is the same stack in both places, selected by the env file.
     const profileLines = compose
       .split('\n')
-      .filter((line) => line.trim().startsWith('profiles:'));
-    expect(profileLines).toEqual([`    profiles: ['tunnel']`]);
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('profiles:'));
+    expect(profileLines).toEqual([
+      `profiles: ['local']`,
+      `profiles: ['tunnel']`,
+    ]);
 
     // The edge is the only published port. Every other service is reachable on
     // the compose network only, which is what makes one compose file safe on a
@@ -145,6 +150,63 @@ describe('stack contract', () => {
     expect(local).toContain('FM_IMAGE_TAG');
   });
 
+  it('leaves the bundled database to a laptop', () => {
+    const compose = read('compose.yaml');
+    const blocks = serviceBlocks(compose);
+
+    // The one service a fleet does not run: DATABASE_URL names a managed
+    // server there. A profile is how one compose file serves both.
+    expect(blocks.get('postgres')!.join('\n')).toMatch(/profiles: \['local'\]/);
+
+    // Nothing may wait on a service an inactive profile leaves out - compose
+    // refuses to start such a service. The order belongs to stack.sh, which
+    // starts the database alone and reads its health first.
+    for (const [name, lines] of blocks) {
+      expect({
+        name,
+        waits: /^\s+postgres:\s*$/m.test(lines.join('\n')),
+      }).toEqual({ name, waits: false });
+    }
+
+    // The script keeps that order: the wait happens only when the env file
+    // asked for the profile, so a fleet host starts straight into `migrate`.
+    const script = read('scripts/stack.sh');
+    expect(script).toMatch(
+      /if has_profile local; then\n\s+compose up -d postgres\n\s+wait_healthy postgres/,
+    );
+  });
+
+  it('pulls the platform images from the registry the env names', () => {
+    const compose = read('compose.yaml');
+    const platformImages = compose
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(
+        (line) => line.startsWith('image:') && line.includes('flea-market-'),
+      );
+
+    // Four services, five image lines: the jobs image runs two commands.
+    expect(platformImages).toHaveLength(5);
+    for (const line of platformImages) {
+      // The registry is a value in the env file, empty on a laptop that
+      // builds its own images and named on a host that pulls them.
+      expect(line).toMatch(
+        /^image: '\$\{FM_IMAGE_REGISTRY:-\}flea-market-[a-z-]+:\$\{FM_IMAGE_TAG/,
+      );
+    }
+  });
+
+  it('pulls on a host that does not build', () => {
+    const script = read('scripts/stack.sh');
+
+    // A fleet host receives its images; it never runs `build`. The verb is in
+    // the usage text and goes through compose like every other verb.
+    expect(script).toMatch(/^ {2}pull {4}/m);
+    expect(script).toMatch(/build \| pull \| up \| down \| logs \| status\)/);
+    expect(script).toMatch(/cmd_pull\(\) \{/);
+    expect(script).toMatch(/compose pull/);
+  });
+
   it('differing only in the env file starts the same stack', () => {
     const script = read('scripts/stack.sh');
 
@@ -160,14 +222,16 @@ describe('stack contract', () => {
     expect(script).not.toMatch(/free_port|port_free|\blsof\b|\bpgrep\b/);
     expect(script).not.toMatch(/\bkill\b/);
 
-    // The only two things it takes from the environment are the profile and
-    // the platform. Every other value reaches compose through --env-file.
+    // Three values are read from the env file: the profiles to enable, the
+    // platform to build, and the registry to pull from. Every other value
+    // reaches compose through --env-file.
     expect(fmVariables(script)).toEqual([
       'FM_ENV_FILE',
       'FM_IMAGE_PLATFORM',
+      'FM_IMAGE_REGISTRY',
       'FM_PROFILE',
     ]);
-    expect(script).toMatch(/\$profile" == tunnel/);
+    expect(script).toMatch(/--profile "\$p"/);
     expect(script).toMatch(/nix_system "\$platform"/);
 
     // Both verbs that touch the stack go through podman compose, and the env
