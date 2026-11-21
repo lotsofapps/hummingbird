@@ -143,8 +143,13 @@ The last row is the one the pipeline could not have told us: it is the `sleep`
 that was missing from the jobs image, exercised in the artifact that ships.
 
 The arm64 half came from an `ubuntu-24.04-arm` runner, so this repository does
-have one and `RELEASE_ARM64` stays `true`. The `amd64` half is built and
-pullable but has never executed — the first Render deploy is its first run.
+have one and `RELEASE_ARM64` stays `true`.
+
+Since `v0.0.4` the release starts each architecture it builds before publishing
+it, and that run printed `migrations applied: 19`, `3000/readyz 200` and
+`3001/readyz 200` on the amd64 runner. So this manual pass is no longer the only
+evidence that an image executes; it is the evidence for what a container smoke
+cannot see: the edge's routing and the sweep's cadence.
 
 ### Pull access
 
