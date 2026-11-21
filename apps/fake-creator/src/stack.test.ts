@@ -1,4 +1,14 @@
-import { readFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -278,8 +288,8 @@ describe('stack contract', () => {
     // pulls. `:<tag>-<arch>` is the scheme `FM_IMAGE_TAG=<tag>` relies on.
     expect(workflow).toMatch(/:\$\{TAG\}-\$\{ARCH\}/);
     expect(workflow).toMatch(/docker buildx imagetools create/);
-    expect(workflow).toMatch(/\"\$\{image\}:\$\{TAG\}-amd64\"/);
-    expect(workflow).toMatch(/\"\$\{image\}:\$\{TAG\}-arm64\"/);
+    expect(workflow).toMatch(/"\$\{image\}:\$\{TAG\}-amd64"/);
+    expect(workflow).toMatch(/"\$\{image\}:\$\{TAG\}-arm64"/);
 
     // Pushing needs the one permission; reading the repository is all else.
     expect(workflow).toMatch(/packages: write/);
@@ -290,5 +300,154 @@ describe('stack contract', () => {
     expect(workflow).toMatch(
       /path:\.#packages\.\$\{SYSTEM\}\.\$\{name\}-image/,
     );
+  });
+});
+
+describe('a deployment target', () => {
+  // A fleet's env file is not edited by hand on each host. Three sources feed
+  // it: the committed target, the deployment's secret store, and the tag this
+  // run deploys. The renderer below is the one path, and these tests run it.
+
+  const knobs = [
+    'FM_IMAGE_REGISTRY',
+    'FM_IMAGE_PLATFORM',
+    'FM_PROFILE',
+    'FM_EDGE_PORT',
+    'NODE_ENV',
+    'TRUST_PROXY',
+    'OPERATOR_ID',
+  ];
+
+  const inventory = read('deploy/env/staging.example.env')
+    .split('\n')
+    .map((line) => /^([A-Z][A-Z0-9_]*)=/.exec(line)?.[1])
+    .filter((key): key is string => key !== undefined)
+    .filter((key) => !key.startsWith('POSTGRES_'));
+  const secrets = inventory.filter(
+    (key) => !knobs.includes(key) && key !== 'FM_IMAGE_TAG',
+  );
+
+  function render(
+    args: string[],
+    extraEnv: Record<string, string> = {},
+  ): { status: number | null; stderr: string; stdout: string } {
+    // A clean environment: a key that happens to be set in the shell running
+    // the tests must not stand in for a secret the deployment forgot.
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined && !inventory.includes(key)) env[key] = value;
+    }
+    return spawnSync('bash', ['scripts/render-env.sh', ...args], {
+      cwd: repoRoot,
+      env: { ...env, ...extraEnv },
+      encoding: 'utf8',
+    });
+  }
+
+  function secretsFile(dir: string, omit: string[] = []): string {
+    const path = `${dir}/secrets.env`;
+    writeFileSync(
+      path,
+      secrets
+        .filter((key) => !omit.includes(key))
+        .map((key) => `${key}=dummy-${key.toLowerCase()}`)
+        .join('\n'),
+    );
+    return path;
+  }
+
+  it('names stg and prd, and carries knobs and nothing else', () => {
+    const targets = readdirSync(`${repoRoot}deploy/targets`).sort();
+    expect(targets).toEqual(['prd', 'stg']);
+
+    for (const target of targets) {
+      const keys = read(`deploy/targets/${target}/target.conf`)
+        .split('\n')
+        .filter((line) => /^[A-Z]/.test(line))
+        .map((line) => line.slice(0, line.indexOf('=')));
+      // The knob list is exact: a secret added here fails this test before the
+      // renderer has to refuse it.
+      expect(keys.sort()).toEqual([...knobs].sort());
+    }
+  });
+
+  it('renders the env file a host runs, from three sources', () => {
+    const dir = mkdtempSync(`${tmpdir()}/fm-render-`);
+    try {
+      const out = `${dir}/prd.env`;
+      const result = render(
+        ['prd', '--secrets', secretsFile(dir), '--out', out],
+        { FM_IMAGE_TAG: 'v9.9.9' },
+      );
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+
+      const written = readFileSync(out, 'utf8');
+      const writtenKeys = written
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => line.slice(0, line.indexOf('=')));
+
+      // Every key the stack reads, no more and no fewer: the examples are the
+      // inventory, minus the bundled database a fleet never runs.
+      expect(writtenKeys.sort()).toEqual([...inventory].sort());
+      expect(written).not.toMatch(/^POSTGRES_/m);
+
+      // Each source lands where it belongs.
+      expect(written).toContain('FM_IMAGE_TAG=v9.9.9'); // from the run
+      expect(written).toContain('FM_PROFILE=tunnel'); // from the target
+      expect(written).toContain('DATABASE_URL=dummy-database_url'); // secret
+      expect(written).toContain('TRUST_PROXY=10.231.7.10');
+
+      // The file a host holds is readable by root alone.
+      expect(statSync(out).mode & 0o777).toBe(0o600);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('names every key that came from nowhere', () => {
+    const dir = mkdtempSync(`${tmpdir()}/fm-render-`);
+    try {
+      const out = `${dir}/prd.env`;
+      const result = render(
+        [
+          'prd',
+          '--secrets',
+          secretsFile(dir, ['DATABASE_URL', 'SESSION_KEY']),
+          '--out',
+          out,
+        ],
+        { FM_IMAGE_TAG: 'v9.9.9' },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('DATABASE_URL');
+      expect(result.stderr).toContain('SESSION_KEY');
+      // A half-rendered file is never left behind for a host to start on.
+      expect(existsSync(out)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a run with no tag, and a target that has no directory', () => {
+    const dir = mkdtempSync(`${tmpdir()}/fm-render-`);
+    try {
+      const noTag = render([
+        'prd',
+        '--secrets',
+        secretsFile(dir),
+        '--out',
+        `${dir}/prd.env`,
+      ]);
+      expect(noTag.status).not.toBe(0);
+      expect(noTag.stderr).toContain('FM_IMAGE_TAG');
+
+      const noTarget = render(['nope', '--out', `${dir}/nope.env`]);
+      expect(noTarget.status).not.toBe(0);
+      expect(noTarget.stderr).toContain("no target 'nope'");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

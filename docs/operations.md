@@ -730,6 +730,32 @@ owns the containers, `podman compose logs` owns their output, and the edge port
 is a value in the env file. Nothing in it asks which operating system is
 running.
 
+### The env file a fleet host runs
+
+A laptop edits its env file. A fleet host does not: its env file is rendered on
+the host by `scripts/render-env.sh <target>`, from three sources and no fourth.
+
+| source                                | holds                                                                                   |
+| ------------------------------------- | --------------------------------------------------------------------------------------- |
+| `deploy/targets/<target>/target.conf` | knobs: registry, platform, profile, edge port, `NODE_ENV`, `TRUST_PROXY`, `OPERATOR_ID` |
+| the deployment's secret store         | every secret the inventory names, read from `--secrets FILE` or the process environment |
+| the run's `FM_IMAGE_TAG`              | the tag this deploy puts live                                                           |
+
+```bash
+FM_IMAGE_TAG=v1.4.0 scripts/render-env.sh prd --secrets /run/secrets/prd.env
+# renders /etc/flea-market/prd.env, mode 0600)
+```
+
+Two rules make this safe rather than merely convenient. A target file is
+committed, so the renderer refuses any key that is not a knob: a secret cannot
+be added to one, and a test pins the knob list exactly. And the output is
+written whole or not at all: a key that came from nowhere exits non-zero and
+names every missing key, so a host never starts on half an env file.
+
+The inventory is [`deploy/env/staging.example.env`](../deploy/env/staging.example.env),
+minus the `POSTGRES_*` block a fleet never runs. That keeps one list of what the
+stack reads; the matrix below stays the place that explains each value.
+
 ### What differs between the env files
 
 [`deploy/env/local.example.env`](../deploy/env/local.example.env) and
