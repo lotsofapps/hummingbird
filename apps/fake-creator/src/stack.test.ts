@@ -287,6 +287,33 @@ describe('stack contract', () => {
     expect(script).not.toMatch(/\bsource\b|\beval\b|\.\s+"\$env_file"/);
   });
 
+  it('promotes a release by moving a tag, and builds nothing', () => {
+    const workflow = read('.github/workflows/promote.yml');
+
+    // A pull-based fleet has nothing to push to: the hosts watch one tag, so
+    // moving that tag is the deploy.
+    expect(workflow).toMatch(/gh workflow run promote\.yml/);
+    expect(workflow).toMatch(
+      /concurrency:\n {2}group: promote-\$\{\{ inputs\.environment \}\}/,
+    );
+
+    // The environment is what carries the approval rule, so the job names it
+    // instead of encoding a flag here.
+    expect(workflow).toMatch(/environment: \$\{\{ inputs\.environment \}\}/);
+    expect(workflow).toMatch(/options: \[stg, prd\]/);
+
+    // A tag that was never released is refused before anything moves.
+    expect(workflow).toMatch(/imagetools inspect "\$probe"/);
+    expect(workflow).toMatch(/is not a release/);
+
+    // Re-pointing a manifest is registry to registry: no build, no push, and
+    // the four images the contract names.
+    expect(workflow).not.toMatch(/nix build|docker push/);
+    expect(workflow).toMatch(/for name in creator-api usage-api jobs edge; do/);
+    expect(workflow).toMatch(/--tag "\$\{image\}:\$\{ENVIRONMENT\}"/);
+    expect(workflow).toMatch(/"\$\{image\}:\$\{TAG\}"/);
+  });
+
   it('names exactly the roles the contract names', () => {
     // The contract is what a target implements. It is data, so a target can be
     // checked against it instead of against a README, and the rule it enforces

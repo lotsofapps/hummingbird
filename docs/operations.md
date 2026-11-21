@@ -80,6 +80,25 @@ alone; unset means both. The manifest list then names only the architectures
 that were pushed, so an amd64-only release still produces a tag a host pulls —
 an arm64 host finds nothing under that tag and says so at pull time.
 
+### Promote
+
+A release is cut once and promoted per environment. A host watches one tag, so
+moving that tag is the deploy:
+
+```bash
+gh workflow run promote.yml -f tag=v1.4.0 -f environment=stg
+```
+
+`promote.yml` re-points `:stg` or `:prd` at the release manifest in the registry.
+Nothing is built and no image is copied, so a promotion takes seconds, and a
+rollback is the same command with the tag that ran before. A tag that was never
+released is refused before anything moves.
+
+The workflow job names a GitHub Environment (`stg`, `prd`), which is where an
+approval rule lives if production needs one — a repository setting, not a flag in
+the file. Two promotions of one environment cannot overlap: the concurrency group
+is the environment, so the tag lands where the last request put it.
+
 ### Pull access
 
 A pushed package starts private. Two ways to let a host pull it, and the first

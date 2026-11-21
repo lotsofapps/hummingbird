@@ -1,0 +1,93 @@
+name: Promote
+
+# Point an environment at a release that already exists. A pull-based deploy has
+# nothing to push to: the hosts watch this tag, and moving it is the deploy.
+# Nothing is built here and no image is copied - a manifest tag is re-pointed in
+# the registry, so a rollback is the same command with an older tag.
+#
+#   gh workflow run promote.yml -f tag=v1.4.0 -f environment=stg
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: A release tag that already exists, for example v1.4.0
+        required: true
+        type: string
+      environment:
+        description: Which fleet moves to it
+        required: true
+        type: choice
+        options: [stg, prd]
+
+# The tag is read from here and written to packages.
+permissions:
+  contents: read
+  packages: write
+
+# Two promotions of one environment at once would leave the tag wherever the
+# slower request finished.
+concurrency:
+  group: promote-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    # An environment carries its own protection rules, so requiring an approval
+    # for prd is a repository setting rather than a flag in this file.
+    environment: ${{ inputs.environment }}
+    env:
+      OWNER: ${{ github.repository_owner }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refuse a tag that was never released
+        shell: bash
+        env:
+          OWNER_LOWER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          owner="${OWNER_LOWER,,}"
+          probe="${REGISTRY}/${owner}/flea-market-jobs:${TAG}"
+          if ! docker buildx imagetools inspect "$probe" >/dev/null 2>&1; then
+            echo "::error::${TAG} is not a release: ${probe} does not exist"
+            exit 1
+          fi
+          echo "release ${TAG} exists"
+
+      - name: Point ${{ inputs.environment }} at ${{ inputs.tag }}
+        shell: bash
+        env:
+          OWNER_LOWER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          owner="${OWNER_LOWER,,}"
+          {
+            echo "### \`${ENVIRONMENT}\` → \`${TAG}\`"
+            echo
+            echo '| image | tag | manifest |'
+            echo '| --- | --- | --- |'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for name in creator-api usage-api jobs edge; do
+            image="${REGISTRY}/${owner}/flea-market-${name}"
+            # Registry to registry: the per-arch images and the release manifest
+            # already exist, and nothing is rebuilt or re-uploaded.
+            docker buildx imagetools create \
+              --tag "${image}:${ENVIRONMENT}" \
+              "${image}:${TAG}"
+            digest=$(docker buildx imagetools inspect \
+              "${image}:${ENVIRONMENT}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            echo "| \`flea-market-${name}\` | \`${ENVIRONMENT}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
+            echo "${image}:${ENVIRONMENT} -> ${TAG} ${digest}"
+          done
