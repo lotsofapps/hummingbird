@@ -562,6 +562,37 @@ describe('stack contract', () => {
     );
   });
 
+  it('starts the image it just pushed before it publishes the tag', () => {
+    const workflow = read('.github/workflows/release.yml');
+    const start = workflow.indexOf('\n  smoke:');
+    const end = workflow.indexOf('\n  manifest:');
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const smoke = workflow.slice(start, end);
+
+    // A release publishes an architecture nothing has executed unless something
+    // runs it first, so the manifest waits for the smoke.
+    expect(workflow).toMatch(/manifest:\n {4}needs: \[prepare, build, smoke\]/);
+
+    // It runs the artifact: the per-architecture tag the build job pushed, on a
+    // runner of that architecture. Not a local build, and not `nix build`.
+    expect(smoke).toMatch(/:\$\{TAG\}-\$\{ARCH\}/);
+    expect(smoke).toMatch(
+      /matrix: \$\{\{ fromJSON\(needs\.prepare\.outputs\.matrix\) \}\}/,
+    );
+    expect(smoke).not.toMatch(/nix build/);
+
+    // Against a real database, through the command that runs first on a host,
+    // and it reads the schema back rather than trusting the exit code.
+    expect(smoke).toMatch(/docker\.io\/library\/postgres:17/);
+    expect(smoke).toMatch(/\/bin\/db-migrate/);
+    expect(smoke).toMatch(/select count\(\*\) from schema_migration/);
+
+    // Readiness, not liveness, for both web roles: /readyz queries the database.
+    expect(smoke).toMatch(/for port in 3000 3001; do/);
+    expect(smoke).toMatch(/\/readyz/);
+  });
+
   it('assembles a matrix the platform reads as a map', () => {
     // The first release failed in six seconds with no build job at all: the
     // prepare job emitted a bare array, and a matrix must be a map. So run the

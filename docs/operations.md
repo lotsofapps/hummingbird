@@ -80,6 +80,13 @@ alone; unset means both. The manifest list then names only the architectures
 that were pushed, so an amd64-only release still produces a tag a host pulls —
 an arm64 host finds nothing under that tag and says so at pull time.
 
+Every architecture that is built is then **started**, on a runner of that same
+architecture, before the manifest list is written: a Postgres container, the
+migrations through the jobs image, then both APIs probed on `/readyz`. The
+manifest job waits for that, so a tag that cannot run is never a tag a host can
+pull. It is the cheapest way to close the gap between "the build exited 0" and
+"the image serves" without a deployment.
+
 ### Promote
 
 A release is cut once and promoted per environment. A host watches one tag, so

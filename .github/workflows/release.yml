@@ -112,8 +112,110 @@ jobs:
 
   # One manifest list per image. A host then asks for the tag alone and gets the
   # variant its own architecture needs.
-  manifest:
+  # Nothing else in this pipeline starts an image, so a release could publish an
+  # architecture that has never run. This starts the one it just pushed, against
+  # a real Postgres, on a runner of the same architecture - and the manifest is
+  # written only after that passes, so a broken image never gets a pullable tag.
+  smoke:
     needs: [prepare, build]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      OWNER: ${{ needs.prepare.outputs.owner }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      ARCH: ${{ matrix.arch }}
+      DATABASE_URL: postgresql://flea:smoke@postgres:5432/flea
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start a database the images can reach
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create smoke
+          docker run --detach --name postgres --network smoke \
+            --network-alias postgres \
+            --env POSTGRES_DB=flea --env POSTGRES_USER=flea \
+            --env POSTGRES_PASSWORD=smoke \
+            docker.io/library/postgres:17
+          for _ in $(seq 1 60); do
+            if docker exec postgres pg_isready --username flea --dbname flea; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::the database never accepted a connection"
+          docker logs postgres
+          exit 1
+
+      - name: Apply the migrations the same way a host does
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The task role is one image and several commands; a release has to
+          # prove the command that runs first against a schema-less database.
+          docker run --rm --network smoke --env DATABASE_URL="${DATABASE_URL}" \
+            "${REGISTRY}/${OWNER}/flea-market-jobs:${TAG}-${ARCH}" /bin/db-migrate
+          applied=$(docker exec postgres psql --username flea --dbname flea \
+            --tuples-only --no-align --command 'select count(*) from schema_migration')
+          echo "migrations applied: ${applied}"
+          [[ "${applied}" -gt 0 ]] || { echo "::error::the schema is still empty" >&2; exit 1; }
+
+      - name: Start the two web roles and wait for readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker run --detach --name creator-api --network smoke --publish 3000:3000 \
+            --env PORT=3000 \
+            --env DATABASE_URL="${DATABASE_URL}" \
+            --env NODE_ENV=development \
+            --env COMMERCE_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 \
+            --env PURCHASE_HANDLE_KEY_VERSION=1 \
+            --env PURCHASE_HANDLE_KEY=1111111111111111111111111111111111111111111111111111111111111111 \
+            "${REGISTRY}/${OWNER}/flea-market-creator-api:${TAG}-${ARCH}"
+
+          docker run --detach --name usage-api --network smoke --publish 3001:3001 \
+            --env PORT=3001 \
+            --env DATABASE_URL="${DATABASE_URL}" \
+            "${REGISTRY}/${OWNER}/flea-market-usage-api:${TAG}-${ARCH}"
+
+          # Readiness, not liveness: /readyz queries the database on every call,
+          # so a 200 here means the image, its configuration and its schema all
+          # agree.
+          for port in 3000 3001; do
+            for _ in $(seq 1 30); do
+              code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+                --max-time 5 "http://127.0.0.1:${port}/readyz" || true)
+              if [[ "$code" == "200" ]]; then
+                echo "${port}/readyz 200"
+                break
+              fi
+              sleep 2
+            done
+            if [[ "${code:-}" != "200" ]]; then
+              echo "::error::${port}/readyz did not answer 200; last was ${code:-no answer}"
+              docker logs "$(docker ps --format '{{.Names}}' --filter name=api | head -n 1)" || true
+              exit 1
+            fi
+          done
+
+      - name: Show the logs if anything above failed
+        if: failure()
+        shell: bash
+        run: |
+          docker logs postgres || true
+          docker logs creator-api || true
+          docker logs usage-api || true
+
+  manifest:
+    needs: [prepare, build, smoke]
     runs-on: ubuntu-24.04
     env:
       OWNER: ${{ needs.prepare.outputs.owner }}
