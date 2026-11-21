@@ -823,6 +823,11 @@ target to decide:
 | the purge               | a cron once a day                              | the period is an env value, the schedule is the target's  |
 | TLS, routing, the proxy | absent; the platform terminates and routes     | `edge` is optional in the contract                        |
 
+The sweep keeps its cadence: `* * * * *` is the documented every-minute
+expression, and a cron service runs one instance at a time, so a slow sweep
+cannot overlap the next tick. That is the same guarantee the compose loop gets
+from its shell, bought from the platform instead.
+
 `TRUST_PROXY=none` is the consequence of that last row. Render's proxy
 addresses are not fixed, so there is no address to trust and no way to bound the
 list; leaving the forwarded headers unread means every buyer shares one
