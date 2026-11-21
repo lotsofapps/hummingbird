@@ -312,6 +312,24 @@ describe('stack contract', () => {
     expect(workflow).toMatch(/for name in creator-api usage-api jobs edge; do/);
     expect(workflow).toMatch(/--tag "\$\{image\}:\$\{ENVIRONMENT\}"/);
     expect(workflow).toMatch(/"\$\{image\}:\$\{TAG\}"/);
+
+    // Moving the tag is not the same as the fleet running it. The target says
+    // which second step it needs, so one command is enough for a human.
+    expect(workflow).toMatch(
+      /file="deploy\/targets\/\$\{ENVIRONMENT\}\/adapter"/,
+    );
+    expect(workflow).toMatch(
+      /adapter: \$\{\{ steps\.adapter\.outputs\.adapter \}\}/,
+    );
+    expect(workflow).toMatch(
+      /if: needs\.promote\.outputs\.adapter == 'render'/,
+    );
+    expect(workflow).toMatch(
+      /uses: \.\/\.github\/workflows\/deploy-render\.yml/,
+    );
+    // A compose target has no control plane to call, so the summary gives the
+    // two commands instead of pretending to deploy.
+    expect(workflow).toMatch(/scripts\/stack\.sh up --env-file/);
   });
 
   it("implements the contract where traffic and TLS are the platform's job", () => {

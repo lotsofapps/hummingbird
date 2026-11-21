@@ -40,11 +40,33 @@ jobs:
     # An environment carries its own protection rules, so requiring an approval
     # for prd is a repository setting rather than a flag in this file.
     environment: ${{ inputs.environment }}
+    outputs:
+      # The target says how it deploys: a compose target needs a host and takes
+      # two commands, a target with a control plane needs a request.
+      adapter: ${{ steps.adapter.outputs.adapter }}
     env:
       OWNER: ${{ github.repository_owner }}
       ENVIRONMENT: ${{ inputs.environment }}
       TAG: ${{ inputs.tag }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy/targets
+
+      - name: Read the target's adapter
+        id: adapter
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="deploy/targets/${ENVIRONMENT}/adapter"
+          if [[ ! -f "$file" ]]; then
+            echo "::error::no such target: ${ENVIRONMENT} has no ${file}"
+            exit 1
+          fi
+          adapter=$(tr -d '[:space:]' <"$file")
+          echo "adapter=${adapter}" >>"$GITHUB_OUTPUT"
+          echo "${ENVIRONMENT} is implemented by the ${adapter} adapter"
+
       - uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -91,3 +113,29 @@ jobs:
             echo "| \`flea-market-${name}\` | \`${ENVIRONMENT}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
             echo "${image}:${ENVIRONMENT} -> ${TAG} ${digest}"
           done
+
+      - name: Say what still has to happen on a target without a control plane
+        if: steps.adapter.outputs.adapter == 'compose'
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo
+            echo "This target runs on a host. Take the tag there:"
+            echo
+            echo '```sh'
+            echo "FM_IMAGE_TAG=${TAG} scripts/render-env.sh ${ENVIRONMENT} --secrets /run/secrets/${ENVIRONMENT}.env"
+            echo "scripts/stack.sh pull --env-file /etc/flea-market/${ENVIRONMENT}.env"
+            echo "scripts/stack.sh up --env-file /etc/flea-market/${ENVIRONMENT}.env"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  # The tag is what the fleet should run; this is what makes it run it.
+  deploy:
+    needs: promote
+    if: needs.promote.outputs.adapter == 'render'
+    uses: ./.github/workflows/deploy-render.yml
+    with:
+      tag: ${{ inputs.tag }}
+      environment: ${{ inputs.environment }}
+    secrets: inherit

@@ -16,8 +16,17 @@ on:
       environment:
         description: Which fleet to move
         required: true
-        type: choice
-        options: [stg]
+        type: string
+  # Promotion calls this once the tag has moved, so one command deploys staging
+  # and nobody has to remember that two steps exist.
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      environment:
+        required: true
+        type: string
 
 # The images are read to prove the tag exists; Render holds the write credential.
 permissions:

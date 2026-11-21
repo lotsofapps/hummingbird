@@ -99,6 +99,16 @@ approval rule lives if production needs one — a repository setting, not a flag
 the file. Two promotions of one environment cannot overlap: the concurrency group
 is the environment, so the tag lands where the last request put it.
 
+Moving the tag is what the fleet should run, not what makes it run: the target
+decides the second half. `deploy/targets/<environment>/adapter` names it, so
+promotion reads the adapter and either calls the platform's deploy or prints the
+two commands a host needs. One command from a human either way:
+
+| adapter   | what happens after the tag moves                            |
+| --------- | ----------------------------------------------------------- |
+| `render`  | `deploy-render.yml` runs: the platform pulls each image     |
+| `compose` | the summary prints `render-env`, `pull` and `up` for a host |
+
 ### Pull access
 
 A pushed package starts private. Two ways to let a host pull it, and the first
@@ -803,7 +813,12 @@ scripts/render-env.sh  ← only for a compose target; a render target keeps its
   Render pulls the image with the workspace credential and swaps the container
 ```
 
+Normally nobody runs this directly: `promote.yml` reads the target's adapter and
+calls it once the tag has moved. Run it alone to re-deploy a tag that is already
+promoted, for example after a dashboard change:
+
 ```bash
+gh workflow run promote.yml  -f tag=v1.4.0 -f environment=stg   # move the tag, then deploy
 gh workflow run deploy-render.yml -f tag=v1.4.0 -f environment=stg
 ```
 
