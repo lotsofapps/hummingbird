@@ -109,6 +109,36 @@ two commands a host needs. One command from a human either way:
 | `render`  | `deploy-render.yml` runs: the platform pulls each image     |
 | `compose` | the summary prints `render-env`, `pull` and `up` for a host |
 
+### Proving a release runs
+
+Nothing in the pipeline ever starts an image: the runners build, the registry
+stores, a target pulls. So the last check is by hand, from the published tag and
+nothing else, on a host of the release's own architecture:
+
+```bash
+podman pull --platform linux/arm64 ghcr.io/ianluo/flea-market-jobs:v0.0.2
+FM_IMAGE_REGISTRY=ghcr.io/ianluo/ FM_IMAGE_TAG=v0.0.2 \
+  scripts/stack.sh up --env-file fm-test.env
+```
+
+`v0.0.2` was checked that way on 2026-11-21, and each line is something the run
+showed rather than something the pipeline claims:
+
+| check                        | evidence                                                         |
+| ---------------------------- | ---------------------------------------------------------------- |
+| the pulled bytes are the tag | per-image digest equals the one GHCR publishes under `v0.0.2`    |
+| migrations apply             | `schema_migration` holds 19 rows, last `0019_run_event.sql`      |
+| the APIs serve               | both containers `healthy`, `/readyz` 200 through the edge        |
+| the edge contract            | `/metrics` 404, a `/v1` miss 404 with `Cache-Control: no-store`  |
+| the sweep keeps its cadence  | `holds.expired` at 12:58:32 and again at 12:59:32, once a minute |
+
+The last row is the one the pipeline could not have told us: it is the `sleep`
+that was missing from the jobs image, exercised in the artifact that ships.
+
+The arm64 half came from an `ubuntu-24.04-arm` runner, so this repository does
+have one and `RELEASE_ARM64` stays `true`. The `amd64` half is built and
+pullable but has never executed — the first Render deploy is its first run.
+
 ### Pull access
 
 A pushed package starts private. Two ways to let a host pull it, and the first
