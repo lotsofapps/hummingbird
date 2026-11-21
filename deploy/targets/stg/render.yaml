@@ -38,30 +38,53 @@ services:
       # address; the cost is that every buyer shares one rate-limit bucket.
       - key: TRUST_PROXY
         value: none
+      # Secrets: the value is entered once in the dashboard and never synced from
+      # this file, so a committed file cannot carry one.
       - key: COMMERCE_ENCRYPTION_KEY
-        sync: false
-      - key: PURCHASE_HANDLE_KEY_VERSION
         sync: false
       - key: PURCHASE_HANDLE_KEY
         sync: false
+      - key: PURCHASE_HANDLE_KEY_VERSION
+        value: '1'
       - key: PURCHASE_HANDLE_PREVIOUS_KEYS
-        sync: false
-      # The provider bases and the rest of the creator-side settings stay in the
-      # dashboard: they are values, not structure, and `sync: false` keeps Render
-      # from overwriting one a sync does not know about.
-      - key: PADDLE_API_BASE
-        sync: false
-      - key: PADDLE_TAX_CATEGORY
-        sync: false
-      - key: PAYPAL_API_BASE
-        sync: false
-      - key: CREATOR_ENDPOINT_ALLOWLIST
+        value: ''
+      - key: SESSION_KEY
         sync: false
       - key: OPERATOR_TOKEN
         sync: false
       - key: OPERATOR_ID
+        value: operator
+      - key: PADDLE_API_BASE
+        value: https://api.paddle.com
+      - key: PADDLE_TAX_CATEGORY
+        value: ''
+      - key: PAYPAL_API_BASE
+        value: ''
+      - key: CREATOR_ENDPOINT_ALLOWLIST
+        value: ''
+      - key: ALERT_WEBHOOK_URL
+        value: ''
+      - key: SMTP_URL
         sync: false
-      - key: SESSION_KEY
+      - key: SMTP_FROM
+        value: ''
+      - key: OIDC_ISSUER
+        value: ''
+      - key: OIDC_CLIENT_ID
+        value: ''
+      - key: OIDC_CLIENT_SECRET
+        sync: false
+      # These four name this deployment, and the hostname does not exist until
+      # the service does, so they are filled in once the first deploy is up.
+      - key: CREATOR_API_PUBLIC_URL
+        sync: false
+      - key: CHECKOUT_SUCCESS_URL
+        sync: false
+      - key: CHECKOUT_CANCEL_URL
+        sync: false
+      - key: DASHBOARD_ORIGIN
+        sync: false
+      - key: DASHBOARD_URL
         sync: false
 
   - type: web
@@ -76,10 +99,6 @@ services:
         fromDatabase:
           name: flea-market-stg
           property: connectionString
-      - key: NODE_ENV
-        value: production
-      - key: TRUST_PROXY
-        value: none
 
   # The sweep runs every minute, as it does in the compose target. Render's
   # schedule is the scheduler here; the binary runs once and exits either way.
@@ -96,8 +115,6 @@ services:
         fromDatabase:
           name: flea-market-stg
           property: connectionString
-      - key: NODE_ENV
-        value: production
 
   # The purge deletes rows past a stated period, so once a day is enough; the
   # period is an env value, not a schedule.
@@ -114,8 +131,6 @@ services:
         fromDatabase:
           name: flea-market-stg
           property: connectionString
-      - key: NODE_ENV
-        value: production
       - key: RETENTION_RUN_EVENT_DAYS
         value: '400'
 

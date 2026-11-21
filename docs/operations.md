@@ -891,6 +891,30 @@ list; leaving the forwarded headers unread means every buyer shares one
 rate-limit bucket. That is a staging-shaped compromise, and it is written down
 here so nobody re-derives it as a bug.
 
+### Where an env value lives
+
+`deploy/targets/stg/render.yaml` declares every key the fleet's inventory names,
+so a platform target's environment is reviewable in the same place as a compose
+target's. The file says where each value comes from:
+
+| in the blueprint | who owns the value                        | example                                           |
+| ---------------- | ----------------------------------------- | ------------------------------------------------- |
+| `fromDatabase`   | Render, resolved from the database        | `DATABASE_URL`                                    |
+| `value`          | the file, committed                       | `NODE_ENV=production`, `PADDLE_API_BASE`          |
+| `sync: false`    | the dashboard; a sync never overwrites it | `COMMERCE_ENCRYPTION_KEY`, `CHECKOUT_SUCCESS_URL` |
+
+`sync: false` is for the values that may not be in git: the secrets, and the
+four URLs that name this deployment and do not exist until the first deploy
+does. Render asks for them when the blueprint is created — after that they live
+under **Service → Environment** — and they come from the deployment's secret
+store, the same source `scripts/render-env.sh` reads on a compose host.
+
+Two inventory keys are deliberately absent: `PADDLE_API_KEY` and
+`PADDLE_WEBHOOK_SECRET` belong to `provision-connection`, a command no role runs
+on a schedule, and the compose target does not give them to a service either.
+Per-role parity with compose is a test, so a key added to one target and not the
+other fails before a deploy does.
+
 What must exist before the first deploy, once per workspace:
 
 | thing                        | where                                             |

@@ -408,6 +408,71 @@ describe('stack contract', () => {
     }
   });
 
+  it('carries the whole env inventory, and gives each role what compose gives it', () => {
+    // Parity across targets means the same inventory, not a subset of it. v0.0.4
+    // shipped a blueprint without PADDLE_API_KEY or the checkout URLs, which a
+    // deploy would have found as a crash loop; this test finds it first.
+    const blueprint = read('deploy/targets/stg/render.yaml');
+    const entries = blueprint.split(/^ {2}- /m).slice(1);
+    const entryNamed = (name: string) =>
+      entries.find((e) => e.includes(`name: ${name}`)) ?? '';
+    const keysOf = (block: string) =>
+      [...block.matchAll(/^\s+- key: ([A-Z0-9_]+)$/gm)].map((m) => m[1] ?? '');
+
+    const fleet = read('deploy/env/staging.example.env')
+      .split('\n')
+      .map((line) => /^([A-Z][A-Z0-9_]*)=/.exec(line)?.[1])
+      .filter((key): key is string => key !== undefined)
+      // The bundled database and the compose knobs are the target's own
+      // business; a platform supplies both itself.
+      .filter((key) => !key.startsWith('POSTGRES_') && !key.startsWith('FM_'))
+      .filter((key) => key !== 'CLOUDFLARE_TUNNEL_TOKEN');
+
+    // Two keys in the inventory belong to a command no role runs - provisioning
+    // a creator connection - and one belongs to the tunnel, so no target gives
+    // them to a service. Everything else must reach a service somewhere, or a
+    // host would render a file with a value nothing can read.
+    const commandOnly = ['PADDLE_API_KEY', 'PADDLE_WEBHOOK_SECRET'];
+    const declared = new Set(entries.flatMap(keysOf));
+    const dropped = fleet.filter(
+      (key) => !commandOnly.includes(key) && !declared.has(key),
+    );
+    expect(dropped).toEqual([]);
+
+    // And per role, the same keys the compose target gives that role. PORT is
+    // the one exception: the platform assigns it.
+    const compose = read('compose.yaml');
+    const composeEnvKeys = (service: string) => {
+      const block = serviceBlock(compose, service);
+      const env = block.split('    environment:')[1] ?? '';
+      return [...env.matchAll(/^ {6}([A-Z_][A-Z0-9_]*):/gm)]
+        .map((m) => m[1] ?? '')
+        .filter((key) => key !== 'PORT');
+    };
+
+    expect(keysOf(entryNamed('flea-market-creator-api')).sort()).toEqual(
+      composeEnvKeys('creator-api').sort(),
+    );
+    expect(keysOf(entryNamed('flea-market-usage-api')).sort()).toEqual(
+      composeEnvKeys('usage-api').sort(),
+    );
+    // The task role is two commands in two services here, one role in compose.
+    const taskKeys = [
+      ...new Set([
+        ...keysOf(entryNamed('flea-market-expire-holds')),
+        ...keysOf(entryNamed('flea-market-purge-run-events')),
+      ]),
+    ];
+    expect(taskKeys.sort()).toEqual(
+      [
+        ...new Set([
+          ...composeEnvKeys('migrate'),
+          ...composeEnvKeys('expire-holds'),
+        ]),
+      ].sort(),
+    );
+  });
+
   it('deploys by asking the platform to pull, not by reaching a host', () => {
     const workflow = read('.github/workflows/deploy-render.yml');
 
