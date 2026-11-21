@@ -74,6 +74,26 @@ A host asks for the tag alone and the manifest resolves its own architecture:
 built under emulation in a release, and an image tag is never overwritten, so a
 rollback is the previous tag.
 
+### Pull access
+
+A pushed package starts private. Two ways to let a host pull it, and the first
+is the one this deployment uses:
+
+| package visibility | what a host needs                                                           | trade                                                               |
+| ------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| public             | nothing — anonymous pull                                                    | anyone can read the image; this deployment bakes no secret into one |
+| private            | `podman login ghcr.io` with a token that has `read:packages`, once per host | nothing leaves the org, and every host holds a credential           |
+
+The packages are public if the repository is; check each package's visibility
+under Settings → Packages on the repository. A token is only needed when they
+are not.
+
+Storage grows by one tag per release per architecture. How much is retained is
+a decision, not a default: delete older tags through the package page, or keep
+the release job to the last N tags. GHCR container storage is free today, with
+notice required before that changes, so a retention habit costs nothing and
+does not depend on that staying true.
+
 The four names are `creator-api`, `usage-api`, `jobs` and `edge`. The jobs image
 runs `migrate`, `expire-holds` and `purge-run-events`; compose selects the
 binary with `command:`.
