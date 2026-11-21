@@ -40,6 +40,15 @@ function read(relative: string): string {
   return readFileSync(`${repoRoot}${relative}`, 'utf8');
 }
 
+function serviceBlock(compose: string, service: string): string {
+  const lines = compose.split('\n');
+  const start = lines.findIndex((line) => line === `  ${service}:`);
+  if (start < 0) throw new Error(`compose file has no ${service}: service`);
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => /^ {2}[a-z][\w-]*:\s*$/.test(line));
+  return (end < 0 ? rest : rest.slice(0, end)).join('\n');
+}
+
 function serviceKeys(compose: string): string[] {
   const lines = compose.split('\n');
   const start = lines.findIndex((line) => line.trim() === 'services:');
@@ -278,6 +287,87 @@ describe('stack contract', () => {
     expect(script).not.toMatch(/\bsource\b|\beval\b|\.\s+"\$env_file"/);
   });
 
+  it('names exactly the roles the contract names', () => {
+    // The contract is what a target implements. It is data, so a target can be
+    // checked against it instead of against a README, and the rule it enforces
+    // travels with it rather than living in someone's head.
+    const contract = JSON.parse(read('deploy/roles.json')) as {
+      platform: string;
+      rule: string;
+      roles: Record<
+        string,
+        {
+          kind: string;
+          image: string;
+          port?: number;
+          health?: string;
+          commands?: string[];
+          optional?: boolean;
+          provides?: string;
+        }
+      >;
+    };
+    const compose = read('compose.yaml');
+    const services = serviceKeys(compose);
+
+    expect(contract.rule).toMatch(/may change how a role is scheduled/);
+
+    // The images are the four the release builds and pushes, one per role.
+    expect(
+      Object.values(contract.roles)
+        .map((role) => role.image)
+        .sort(),
+    ).toEqual(['creator-api', 'edge', 'jobs', 'usage-api']);
+
+    // A web role says where it answers and how readiness is proved, and the
+    // compose target proves it through the port the role declares. Readiness,
+    // not liveness: the probe reaches the database.
+    for (const [name, role] of Object.entries(contract.roles)) {
+      if (role.kind !== 'web') continue;
+      expect(role.health).toBe('/readyz');
+      expect(services).toContain(name);
+      expect(compose).toContain(`127.0.0.1:${role.port}/readyz`);
+    }
+
+    // A task role runs and exits, and a target decides how often it runs. The
+    // compose target invokes each command from the jobs image, and `migrate`
+    // is a command of that one role rather than a service with a life of its
+    // own.
+    const jobs = contract.roles.jobs;
+    expect(jobs?.kind).toBe('task');
+    for (const command of jobs?.commands ?? []) {
+      expect(compose).toContain(command);
+    }
+    for (const name of ['migrate', 'expire-holds']) {
+      expect(services).toContain(name);
+      expect(serviceBlock(compose, name)).toContain('flea-market-jobs:');
+    }
+
+    // The proxy is optional: a target that terminates TLS and routes traffic
+    // itself needs no edge. This target does not, so it runs one.
+    expect(contract.roles.edge?.optional).toBe(true);
+    expect(services).toContain('edge');
+
+    // Everything the compose target runs beyond the roles is the target's own
+    // business, and only two things are allowed to be: where the database lives
+    // and how traffic reaches the platform.
+    const targetConcerns = ['postgres', 'cloudflared'].filter((name) =>
+      services.includes(name),
+    );
+    const fromRoles = services.filter(
+      (name) =>
+        !targetConcerns.includes(name) &&
+        ![
+          'creator-api',
+          'usage-api',
+          'edge',
+          'migrate',
+          'expire-holds',
+        ].includes(name),
+    );
+    expect(fromRoles).toEqual([]);
+  });
+
   it('releases one image per architecture, then one manifest list', () => {
     const workflow = read('.github/workflows/release.yml');
 
@@ -285,17 +375,17 @@ describe('stack contract', () => {
     // under emulation, so both Linux systems need a native runner. The list is
     // assembled in the prepare job because a job-level `if` cannot read the
     // matrix to skip one entry.
-    expect(workflow).toMatch(/\"runner\":\"ubuntu-24\.04\"/);
-    expect(workflow).toMatch(/\"runner\":\"ubuntu-24\.04-arm\"/);
-    expect(workflow).toMatch(/\"system\":\"x86_64-linux\"/);
-    expect(workflow).toMatch(/\"system\":\"aarch64-linux\"/);
+    expect(workflow).toMatch(/"runner":"ubuntu-24\.04"/);
+    expect(workflow).toMatch(/"runner":"ubuntu-24\.04-arm"/);
+    expect(workflow).toMatch(/"system":"x86_64-linux"/);
+    expect(workflow).toMatch(/"system":"aarch64-linux"/);
     expect(workflow).toMatch(
       /matrix: \$\{\{ fromJSON\(needs\.prepare\.outputs\.matrix\) \}\}/,
     );
     // Arm runners are not on every repository; the escape hatch is a variable
     // that drops the entry rather than a release that fails on it.
     expect(workflow).toMatch(/ARM64: \$\{\{ vars\.RELEASE_ARM64 \}\}/);
-    expect(workflow).toMatch(/if \[\[ \"\$\{ARM64:-\}\" == \"false\" \]\]/);
+    expect(workflow).toMatch(/if \[\[ "\$\{ARM64:-\}" == "false" \]\]/);
 
     // One immutable tag per architecture, and the bare tag is the list a host
     // pulls. `:<tag>-<arch>` is the scheme `FM_IMAGE_TAG=<tag>` relies on.

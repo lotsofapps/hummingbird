@@ -745,6 +745,26 @@ owns the containers, `podman compose logs` owns their output, and the edge port
 is a value in the env file. Nothing in it asks which operating system is
 running.
 
+### The role contract
+
+[`deploy/roles.json`](../deploy/roles.json) names what the platform runs,
+independent of where. Four roles: `creator-api` and `usage-api` are web roles,
+each stating its port and that readiness is proved by `/readyz`; `jobs` is one
+task role whose three commands run and exit; `edge` is a proxy, marked optional,
+for a target that does not route traffic itself.
+
+A target implements the contract: `compose.yaml` on a VM, image-backed services
+on a PaaS, a deployment on a cluster. A target may change how a role is scheduled
+and how traffic reaches the platform — compose loops the task every minute, a PaaS
+would use a cron, a platform that terminates TLS needs no edge — and it may not
+add a process the contract does not name, nor change what a role does. Two things
+may exist outside it on any target, because they are the target's own business:
+where the database lives, and how traffic arrives.
+
+`test stack contract > names exactly the roles the contract names` checks the
+compose target against the contract. A second target adds its own check when it
+is written; the contract does not change to accommodate a target.
+
 ### The env file a fleet host runs
 
 A laptop edits its env file. A fleet host does not: its env file is rendered on
