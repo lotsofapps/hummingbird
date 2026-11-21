@@ -282,18 +282,34 @@ describe('stack contract', () => {
     const workflow = read('.github/workflows/release.yml');
 
     // A release artifact is built on a runner of its own architecture, never
-    // under emulation, so both Linux systems need a native runner.
-    expect(workflow).toMatch(/runner: ubuntu-24\.04$/m);
-    expect(workflow).toMatch(/runner: ubuntu-24\.04-arm$/m);
-    expect(workflow).toMatch(/system: x86_64-linux/);
-    expect(workflow).toMatch(/system: aarch64-linux/);
+    // under emulation, so both Linux systems need a native runner. The list is
+    // assembled in the prepare job because a job-level `if` cannot read the
+    // matrix to skip one entry.
+    expect(workflow).toMatch(/\"runner\":\"ubuntu-24\.04\"/);
+    expect(workflow).toMatch(/\"runner\":\"ubuntu-24\.04-arm\"/);
+    expect(workflow).toMatch(/\"system\":\"x86_64-linux\"/);
+    expect(workflow).toMatch(/\"system\":\"aarch64-linux\"/);
+    expect(workflow).toMatch(
+      /matrix: \$\{\{ fromJSON\(needs\.prepare\.outputs\.matrix\) \}\}/,
+    );
+    // Arm runners are not on every repository; the escape hatch is a variable
+    // that drops the entry rather than a release that fails on it.
+    expect(workflow).toMatch(/ARM64: \$\{\{ vars\.RELEASE_ARM64 \}\}/);
+    expect(workflow).toMatch(/if \[\[ \"\$\{ARM64:-\}\" == \"false\" \]\]/);
 
     // One immutable tag per architecture, and the bare tag is the list a host
     // pulls. `:<tag>-<arch>` is the scheme `FM_IMAGE_TAG=<tag>` relies on.
     expect(workflow).toMatch(/:\$\{TAG\}-\$\{ARCH\}/);
     expect(workflow).toMatch(/docker buildx imagetools create/);
-    expect(workflow).toMatch(/"\$\{image\}:\$\{TAG\}-amd64"/);
-    expect(workflow).toMatch(/"\$\{image\}:\$\{TAG\}-arm64"/);
+    // Only architectures that were actually pushed go in the list, so an
+    // amd64-only release still produces a manifest a host can pull.
+    expect(workflow).toMatch(/for arch in amd64 arm64; do/);
+    expect(workflow).toMatch(
+      /docker manifest inspect "\$\{image\}:\$\{TAG\}-\$\{arch\}"/,
+    );
+    expect(workflow).toMatch(
+      /imagetools create --tag "\$\{image\}:\$\{TAG\}" "\$\{refs\[@\]\}"/,
+    );
 
     // Pushing needs the one permission; reading the repository is all else.
     expect(workflow).toMatch(/packages: write/);

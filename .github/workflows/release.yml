@@ -38,13 +38,30 @@ jobs:
     outputs:
       owner: ${{ steps.meta.outputs.owner }}
       tag: ${{ steps.meta.outputs.tag }}
+      matrix: ${{ steps.meta.outputs.matrix }}
     steps:
       - id: meta
         shell: bash
+        env:
+          ARM64: ${{ vars.RELEASE_ARM64 }}
         run: |
           set -euo pipefail
           echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
           echo "tag=${{ github.event.inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+          # One entry per architecture, each naming a native runner: a release
+          # artifact is never produced by emulation. Arm runners are not
+          # enabled on every repository, so the list is built here rather than
+          # written into the matrix: the variable RELEASE_ARM64=false drops the
+          # arm entry, and unset keeps both. A job-level `if` cannot do this,
+          # because the matrix context is not available in it.
+          amd64='{"platform":"linux/amd64","runner":"ubuntu-24.04","arch":"amd64","system":"x86_64-linux"}'
+          arm64='{"platform":"linux/arm64","runner":"ubuntu-24.04-arm","arch":"arm64","system":"aarch64-linux"}'
+          if [[ "${ARM64:-}" == "false" ]]; then
+            echo "matrix=[$amd64]" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=[$amd64,$arm64]" >> "$GITHUB_OUTPUT"
+          fi
 
   # Four images per architecture. The image the flake builds *is* the image that
   # ships: no rebuild between test and release.
@@ -52,18 +69,7 @@ jobs:
     needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # A native runner per system: a release artifact is never produced by
-          # emulation. ubuntu-24.04-arm needs arm runners enabled on the repo.
-          - platform: linux/amd64
-            runner: ubuntu-24.04
-            arch: amd64
-            system: x86_64-linux
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-            arch: arm64
-            system: aarch64-linux
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     env:
       OWNER: ${{ needs.prepare.outputs.owner }}
@@ -132,11 +138,17 @@ jobs:
 
           for name in creator-api usage-api jobs edge; do
             image="${REGISTRY}/${OWNER}/flea-market-${name}"
-            # Registry to registry: the per-arch images are already pushed.
-            docker buildx imagetools create \
-              --tag "${image}:${TAG}" \
-              "${image}:${TAG}-amd64" \
-              "${image}:${TAG}-arm64"
+            # Registry to registry: the per-arch images are already pushed. Only
+            # the architectures that exist go in the list, so a repository that
+            # turned arm64 off still releases, with a one-architecture list.
+            refs=()
+            for arch in amd64 arm64; do
+              if docker manifest inspect "${image}:${TAG}-${arch}" >/dev/null 2>&1; then
+                refs+=("${image}:${TAG}-${arch}")
+              fi
+            done
+            ((${#refs[@]} > 0)) || { echo "nothing was pushed for ${name}" >&2; exit 1; }
+            docker buildx imagetools create --tag "${image}:${TAG}" "${refs[@]}"
             digest=$(docker buildx imagetools inspect \
               "${image}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
             echo "| \`flea-market-${name}:${TAG}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"

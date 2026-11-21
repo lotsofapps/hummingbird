@@ -74,6 +74,12 @@ A host asks for the tag alone and the manifest resolves its own architecture:
 built under emulation in a release, and an image tag is never overwritten, so a
 rollback is the previous tag.
 
+Arm runners are not enabled on every repository, and a release should not fail
+because of that. The repository variable `RELEASE_ARM64=false` releases amd64
+alone; unset means both. The manifest list then names only the architectures
+that were pushed, so an amd64-only release still produces a tag a host pulls —
+an arm64 host finds nothing under that tag and says so at pull time.
+
 ### Pull access
 
 A pushed package starts private. Two ways to let a host pull it, and the first
