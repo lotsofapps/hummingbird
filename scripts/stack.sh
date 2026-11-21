@@ -197,6 +197,42 @@ has_profile() {
   return 1
 }
 
+# The status line of one GET against a local port, without curl or wget. A
+# deployment host has bash and not much else, and the readiness gate below must
+# not depend on a client that is missing on the day it matters. Prints nothing
+# when the port refuses or answers nothing in time.
+http_status() {
+  local port=$1 path=$2 line code
+  # The subshell silences the connect error: a port that is not listening yet is
+  # the normal case here, not something to print twelve times a second.
+  line=$(
+    exec 2>/dev/null
+    exec 3<>"/dev/tcp/127.0.0.1/$port" || exit 1
+    printf 'GET %s HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n' "$path" >&3 || exit 1
+    IFS= read -r -t 5 first <&3 || exit 1
+    printf '%s' "$first"
+  ) || return 1
+  read -r _ code _ <<<"$line" || true
+  [[ "$code" =~ ^[0-9]{3}$ ]] || return 1
+  printf '%s' "$code"
+}
+
+# Readiness, not liveness: /readyz queries the database on every call, so a
+# stack that answers it can serve. Traffic moves only after this returns, which
+# is why `up` ends here and a deploy script does not need its own probe.
+wait_ready() {
+  local port=$1 deadline=${2:-120} started=$SECONDS code
+  while ((SECONDS - started < deadline)); do
+    code=$(http_status "$port" /readyz || true)
+    if [[ "$code" == 200 ]]; then
+      echo "stack: serving, /readyz 200 on 127.0.0.1:$port after $((SECONDS - started))s"
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
 cmd_build() {
   [[ -n "$platform" ]] ||
     platform="linux/$(podman info --format '{{.Host.Arch}}')"
@@ -357,7 +393,14 @@ cmd_up() {
     done < <(compose config --services)
   fi
   compose up -d --remove-orphans "${start[@]}"
-  echo "stack: up"
+
+  # `up` means the stack serves, not that the containers exist. The edge port is
+  # the one address every host has, and /readyz behind it proves the database.
+  local port
+  port=$(env_value FM_EDGE_PORT "$env_file")
+  port=${port:-8080}
+  wait_ready "$port" 120 ||
+    die "the containers are up but /readyz did not answer 200 on 127.0.0.1:$port within 120s; read: scripts/stack.sh logs --env-file $env_file"
 }
 
 cmd_down() {

@@ -8,7 +8,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -255,10 +257,12 @@ describe('stack contract', () => {
     expect(script).not.toMatch(/free_port|port_free|\blsof\b|\bpgrep\b/);
     expect(script).not.toMatch(/\bkill\b/);
 
-    // Three values are read from the env file: the profiles to enable, the
-    // platform to build, and the registry to pull from. Every other value
-    // reaches compose through --env-file.
+    // Four values are read from the env file: the profiles to enable, the
+    // platform to build, the registry to pull from, and the edge port the
+    // readiness gate probes. Every other value reaches compose through
+    // --env-file.
     expect(fmVariables(script)).toEqual([
+      'FM_EDGE_PORT',
       'FM_ENV_FILE',
       'FM_IMAGE_PLATFORM',
       'FM_IMAGE_REGISTRY',
@@ -448,6 +452,87 @@ describe('a deployment target', () => {
       expect(noTarget.stderr).toContain("no target 'nope'");
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a stack that says it is up', () => {
+  // `up` means the stack serves. The gate is /readyz through the edge port,
+  // read without curl: a deployment host has bash and not much else.
+
+  function runBash(
+    source: string,
+  ): Promise<{ stdout: string; stderr: string; code: number | null }> {
+    return new Promise((resolve) => {
+      const child = spawn('bash', ['-c', source]);
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+      child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+      child.on('close', (code) => resolve({ stdout, stderr, code }));
+    });
+  }
+
+  function bashFunction(name: string): string {
+    const script = read('scripts/stack.sh');
+    const start = script.indexOf(`\n${name}() {`);
+    if (start < 0) throw new Error(`scripts/stack.sh has no ${name}()`);
+    const end = script.indexOf('\n}\n', start);
+    if (end < 0) throw new Error(`${name}() is not closed`);
+    return script.slice(start + 1, end + 3);
+  }
+
+  it('gates up on /readyz through the edge port', () => {
+    const script = read('scripts/stack.sh');
+
+    expect(script).toMatch(/^wait_ready\(\) \{/m);
+    // Readiness, not liveness: /readyz is the probe that queries the database.
+    expect(script).toMatch(/http_status "\$port" \/readyz/);
+    expect(script).toMatch(/\[\[ "\$code" == 200 \]\]/);
+    // The port is the one the edge publishes, defaulted the way compose does.
+    expect(script).toMatch(/port=\$\(env_value FM_EDGE_PORT "\$env_file"\)/);
+    expect(script).toMatch(/port=\$\{port:-8080\}/);
+    // And `up` ends on the gate rather than on compose returning.
+    expect(script).not.toMatch(/echo "stack: up"/);
+    expect(script).toMatch(/wait_ready "\$port" 120 \|\|/);
+  });
+
+  it('tells 200 from everything else, and a closed port from both', async () => {
+    const server = createServer((request, response) => {
+      response.writeHead(request.url === '/readyz' ? 200 : 404);
+      response.end('probe');
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const port = (server.address() as AddressInfo).port;
+
+    try {
+      const driver = [
+        bashFunction('http_status'),
+        bashFunction('wait_ready'),
+        `echo "ready=$(http_status ${port} /readyz)"`,
+        `echo "nope=$(http_status ${port} /nope)"`,
+        'echo "closed=$(http_status 1 /)"',
+        `wait_ready ${port} 5`,
+      ].join('\n');
+
+      const result = await runBash(driver);
+
+      expect(result.stdout).toContain('ready=200');
+      expect(result.stdout).toContain('nope=404');
+      // A closed port is the normal case while the stack boots; it produces no
+      // status and no noise, or the wait below would print for two minutes.
+      expect(result.stdout).toContain('closed=\n');
+      expect(result.stderr).toBe('');
+
+      // The gate itself passes only on the 200, and says how long it took.
+      expect(result.stdout).toMatch(
+        /serving, \/readyz 200 on 127\.0\.0\.1:\d+ after \d+s/,
+      );
+      expect(result.code).toBe(0);
+    } finally {
+      server.close();
     }
   });
 });

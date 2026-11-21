@@ -710,11 +710,20 @@ scripts/stack.sh down   --env-file deploy/env/local.example.env
   `FM_IMAGE_PLATFORM` (default: the engine's platform) inside a Linux nix
   container, then loads them into podman. See _Build_ for the platform rule.
 - `up` starts postgres and waits for it to report healthy, runs the one-shot
-  `migrate` job in its own container, and then starts the long-running services
-  through `podman compose` and detaches. The migration is not a compose
-  dependency: podman-compose renders every `depends_on` as `podman --requires`,
-  and podman refuses to start a container that requires one which already
-  exited. Waiting for the job's exit code is what keeps it in the deploy order.
+  `migrate` job in its own container, starts the long-running services through
+  `podman compose`, and does not return until `GET /readyz` answers 200 through
+  the edge port. The migration is not a compose dependency: podman-compose
+  renders every `depends_on` as `podman --requires`, and podman refuses to start
+  a container that requires one which already exited. Waiting for the job's exit
+  code is what keeps it in the deploy order.
+
+  `up` returning therefore means the stack serves, not that the containers
+  exist. `/readyz` queries PostgreSQL on every call, so a stack that answers it
+  can take traffic; `/healthz` would only prove the process is alive. The probe
+  is bash's own `/dev/tcp` rather than `curl`, because a deployment host has
+  bash and not much else and the gate must not depend on a client that is
+  missing. It gives up after 120 seconds and names the command that shows why.
+
 - `logs` prints the last 200 lines from the named services, or all of them.
   Add `--follow` to keep reading.
 - `status` lists the containers. `down` stops and removes them; `down
