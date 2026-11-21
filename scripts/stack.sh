@@ -28,9 +28,10 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-usage: stack.sh <build|pull|up|down|logs|status> [--env-file FILE] [options] [service...]
+usage: stack.sh <build|push|pull|up|down|logs|status> [--env-file FILE] [options] [service...]
 
   build   build the four platform images for FM_IMAGE_PLATFORM and load them
+  push    push the images this host built to FM_IMAGE_REGISTRY
   pull    pull the platform images from FM_IMAGE_REGISTRY (a host that does not build)
   up      create and start the stack, detached
   down    stop the stack and remove its containers (--volumes too)
@@ -98,7 +99,7 @@ nix_system() {
 
 verb=${1:-}
 case "$verb" in
-  build | pull | up | down | logs | status) shift ;;
+  build | push | pull | up | down | logs | status) shift ;;
   help | -h | --help)
     usage
     exit 0
@@ -258,6 +259,31 @@ cmd_build() {
   echo "stack: built and loaded the $system images (tag from the image, not this script)"
 }
 
+# Tag every image this checkout built with the registry prefix and push it. The
+# build loads each archive as localhost/<name>:<tag>; a host asks for
+# <registry>/<name>:<tag>, so the prefix is the whole difference. The tag is the
+# one the image already carries, so nothing here invents a version.
+cmd_push() {
+  [[ -n "$registry" ]] ||
+    die "push needs FM_IMAGE_REGISTRY in $env_file; build here, then name the registry this fleet pulls from"
+  local -a refs=()
+  local ref
+  while IFS= read -r ref; do
+    refs+=("$ref")
+  done < <(podman images --format '{{.Repository}}:{{.Tag}}' |
+    grep -E '(^|/)flea-market-[a-z-]+:[^:]+$' || true)
+  ((${#refs[@]} > 0)) ||
+    die "no flea-market images to push; run scripts/stack.sh build first"
+
+  local name
+  for ref in "${refs[@]}"; do
+    name=${ref#localhost/}
+    podman tag "$ref" "${registry}${name}"
+    podman push "${registry}${name}"
+  done
+  echo "stack: pushed ${#refs[@]} images to ${registry}"
+}
+
 # A host that receives its images. The registry and the tag are the only
 # inputs, so a fleet host needs network and no nix; a host that builds its own
 # images runs `build` instead.
@@ -359,6 +385,7 @@ require_engine
 
 case "$verb" in
   build) cmd_build ;;
+  push) cmd_push ;;
   pull) cmd_pull ;;
   up) cmd_up ;;
   down) cmd_down ;;

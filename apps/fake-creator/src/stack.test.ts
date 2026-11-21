@@ -202,9 +202,32 @@ describe('stack contract', () => {
     // A fleet host receives its images; it never runs `build`. The verb is in
     // the usage text and goes through compose like every other verb.
     expect(script).toMatch(/^ {2}pull {4}/m);
-    expect(script).toMatch(/build \| pull \| up \| down \| logs \| status\)/);
+    expect(script).toMatch(
+      /build \| push \| pull \| up \| down \| logs \| status\)/,
+    );
     expect(script).toMatch(/cmd_pull\(\) \{/);
     expect(script).toMatch(/compose pull/);
+  });
+
+  it('pushes what this host built, and runs the registry on its own', () => {
+    const script = read('scripts/stack.sh');
+
+    // The build loads localhost/<name>:<tag>; the fleet asks for
+    // <registry>/<name>:<tag>. Push makes that one difference and invents no
+    // version of its own: the tag is the one the image already carries.
+    expect(script).toMatch(/^ {2}push {4}/m);
+    expect(script).toMatch(/cmd_push\(\) \{/);
+    expect(script).toMatch(/\$\{ref#localhost\/\}/);
+    expect(script).toMatch(/podman tag "\$ref" "\$\{registry\}\$\{name\}"/);
+    expect(script).toMatch(/podman push "\$\{registry\}\$\{name\}"/);
+
+    // The registry is a separate deployable with its own project, service and
+    // port - it is never a member of the platform stack.
+    const registry = read('deploy/registry/compose.yaml');
+    expect(registry).toMatch(/^name: flea-market-registry$/m);
+    expect(serviceKeys(registry)).toEqual(['registry']);
+    expect(registry).toMatch(/image: docker\.io\/library\/registry:2/);
+    expect(registry).toMatch(/\$\{REGISTRY_PORT:-5000\}:5000/);
   });
 
   it('differing only in the env file starts the same stack', () => {
