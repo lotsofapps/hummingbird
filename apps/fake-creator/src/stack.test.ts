@@ -561,6 +561,58 @@ describe('stack contract', () => {
       /path:\.#packages\.\$\{SYSTEM\}\.\$\{name\}-image/,
     );
   });
+
+  it('assembles a matrix the platform reads as a map', () => {
+    // The first release failed in six seconds with no build job at all: the
+    // prepare job emitted a bare array, and a matrix must be a map. So run the
+    // snippet the job runs instead of quoting it, for each setting of the arm
+    // gate.
+    const workflow = read('.github/workflows/release.yml');
+    const lines = workflow.split('\n');
+    const start = lines.findIndex((line) =>
+      line.includes('# One entry per architecture'),
+    );
+    expect(start).toBeGreaterThan(-1);
+    const indent = /^ */.exec(lines[start] ?? '')?.[0].length ?? 0;
+    const body: string[] = [];
+    for (const line of lines.slice(start)) {
+      if (line.trim() === '') {
+        body.push('');
+        continue;
+      }
+      const current = /^ */.exec(line)?.[0].length ?? 0;
+      if (current < indent) break;
+      body.push(line.slice(indent));
+    }
+    const script = body.join('\n');
+
+    for (const [arm64, expected] of [
+      ['', 2],
+      ['false', 1],
+      ['true', 2],
+    ] as const) {
+      const dir = mkdtempSync(`${tmpdir()}/fm-matrix-`);
+      try {
+        const output = `${dir}/github_output`;
+        const result = spawnSync('bash', ['-c', script], {
+          env: { ...process.env, ARM64: arm64, GITHUB_OUTPUT: output },
+          encoding: 'utf8',
+        });
+        expect(result.status).toBe(0);
+        const value = readFileSync(output, 'utf8').trim();
+        expect(value.startsWith('matrix=')).toBe(true);
+        const parsed = JSON.parse(value.slice('matrix='.length)) as {
+          include?: { runner: string }[];
+        };
+        // A bare array is what GitHub rejects before the build job exists.
+        expect(Array.isArray(parsed)).toBe(false);
+        expect(parsed.include).toHaveLength(expected);
+        expect(parsed.include?.[0]?.runner).toBe('ubuntu-24.04');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
 });
 
 describe('a deployment target', () => {
