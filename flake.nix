@@ -219,6 +219,10 @@
               expire-holds
               purge-run-events
               pkgs.bash
+              # The sweep loop in compose.yaml is `while :; do job; sleep 60;
+              # done`. Without sleep in the image that command fails and the
+              # loop spins flat out - one sweep every few milliseconds.
+              pkgs.coreutils
             ];
             cmd = [ "/bin/db-migrate" ];
           };
