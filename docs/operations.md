@@ -147,8 +147,9 @@ Moving to GHCR later changes one env value and nothing else.
 
 ## Deploy order
 
-The compose file is this order in executable form, and `scripts/stack.sh up`
-runs it:
+Every target moves in this order; only the mechanism differs, and the platform's
+pre-deploy hook replaces step 2 on Render. The compose file is this order in
+executable form, and `scripts/stack.sh up` runs it:
 
 1. `postgres` becomes healthy — only when the env file selects the `local`
    profile. A host that names a managed `DATABASE_URL` leaves the profile off,
@@ -781,8 +782,67 @@ may exist outside it on any target, because they are the target's own business:
 where the database lives, and how traffic arrives.
 
 `test stack contract > names exactly the roles the contract names` checks the
-compose target against the contract. A second target adds its own check when it
-is written; the contract does not change to accommodate a target.
+compose target against the contract, and
+`implements the contract where traffic and TLS are the platform's job` checks
+the Render target against it. A new target adds its own check when it is
+written; the contract does not change to accommodate a target.
+
+### A target with a control plane
+
+Staging runs on Render, which is a target like any other except that it owns
+scheduling and traffic. Nothing is built there and no host exists to reach: the
+release has already published the images, and the deploy is a request that
+names one.
+
+```text
+scripts/render-env.sh  ← only for a compose target; a render target keeps its
+                        environment in the provider
+.github/workflows/deploy-render.yml
+  for each service: POST https://api.render.com/v1/services/<id>/deploys
+                    {"imageUrl": "ghcr.io/ianluo/flea-market-<role>:<tag>"}
+  Render pulls the image with the workspace credential and swaps the container
+```
+
+```bash
+gh workflow run deploy-render.yml -f tag=v1.4.0 -f environment=stg
+```
+
+[`deploy/targets/stg/render.yaml`](../deploy/targets/stg/render.yaml) declares
+the fleet: two web services for the two web roles, two cron services for the two
+sweeping commands of `jobs`, and one Postgres. `deploy/targets/stg/adapter` says
+`render`, which is how the renderer knows not to produce an env file for it — a
+file no process on that target would read.
+
+Four things differ from the compose target, and each is what the spec permits a
+target to decide:
+
+| the platform decides    | how                                            | why                                                       |
+| ----------------------- | ---------------------------------------------- | --------------------------------------------------------- |
+| the migration           | `preDeployCommand: /bin/db-migrate` on the API | it runs once, before the new version takes traffic        |
+| the sweep               | a cron every minute                            | same cadence, the platform's scheduler instead of `while` |
+| the purge               | a cron once a day                              | the period is an env value, the schedule is the target's  |
+| TLS, routing, the proxy | absent; the platform terminates and routes     | `edge` is optional in the contract                        |
+
+`TRUST_PROXY=none` is the consequence of that last row. Render's proxy
+addresses are not fixed, so there is no address to trust and no way to bound the
+list; leaving the forwarded headers unread means every buyer shares one
+rate-limit bucket. That is a staging-shaped compromise, and it is written down
+here so nobody re-derives it as a bug.
+
+What must exist before the first deploy, once per workspace:
+
+| thing                        | where                                             |
+| ---------------------------- | ------------------------------------------------- |
+| blueprint sync               | Render, from this repository                      |
+| GHCR credential named `ghcr` | Render workspace, only if the packages go private |
+| `RENDER_API_KEY`             | GitHub environment `stg`, secret                  |
+| `RENDER_SERVICE_*` ids       | repository variables, one per service             |
+
+The service ids are the blueprint's output, so they cannot be committed before
+the sync that creates the services; the workflow refuses to run with one unset
+rather than deploying three services of four. The Postgres is the smallest paid
+instance because a `free` one expires on a schedule Render sets, and a staging
+database that disappears is not a staging database.
 
 ### The env file a fleet host runs
 
@@ -841,7 +901,13 @@ stays idle. That waste is accepted for V1: a second compose file or a mode
 switch would be a second deploy path, which is the defect this rule exists to
 prevent.
 
-### Staging runbook
+### Staging on one machine (the compose target)
+
+The staging _environment_ runs on Render, above. This section is the other
+shape: the whole stack on one machine, which is what `scripts/stg.sh` drives,
+and how the stack runs end to end against the managed database with no platform
+in the way. Useful for a money-path change you want to watch in one place, and
+for reproducing a fault the platform hides.
 
 `scripts/stg.sh` is the staging wrapper. It adds nothing to how the stack runs:
 `up` and `down` call `scripts/stack.sh`. Its only jobs are to read the staging

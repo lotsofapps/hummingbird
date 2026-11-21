@@ -119,6 +119,14 @@ repo_root=$(find_repo_root) ||
 target_dir="$repo_root/deploy/targets/$target"
 [[ -d "$target_dir" ]] ||
   die "no target '$target' (looked in deploy/targets)"
+
+# A target names its adapter. A compose target renders an env file; a target
+# that has a control plane keeps its environment there, and rendering one here
+# would produce a file nothing reads.
+adapter=compose
+[[ -f "$target_dir/adapter" ]] && adapter=$(cat "$target_dir/adapter")
+[[ "$adapter" == compose ]] ||
+  die "the '$target' target is a $adapter target: its environment lives in the provider, not in a file"
 target_file="$target_dir/target.conf"
 [[ -f "$target_file" ]] || die "$target_file is missing"
 [[ -z "$secrets" || -f "$secrets" ]] || die "$secrets does not exist"

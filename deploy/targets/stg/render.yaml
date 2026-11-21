@@ -1,0 +1,127 @@
+# The staging fleet, on a platform that terminates TLS and routes traffic itself.
+#
+# deploy/roles.json is the contract; this file is one implementation of it:
+#   creator-api, usage-api  → two web services running the published images
+#   jobs                    → two cron services, one command each
+#   edge                    → absent, because Render terminates TLS and routes
+#   postgres                → a Render Postgres, wired by fromDatabase
+#
+# Nothing is built here. The tag below is the one this file pins; a deploy moves
+# it through the API instead, so promotion never edits a committed file.
+#
+# The packages are public, so an image needs no credential. Make one private and
+# each image below grows a `creds: {fromRegistryCreds: {name: ghcr}}` block, for a
+# credential stored in the Render workspace.
+
+services:
+  - type: web
+    name: flea-market-creator-api
+    runtime: image
+    plan: starter
+    image:
+      url: ghcr.io/ianluo/flea-market-creator-api:stg
+    # Readiness, not liveness: it queries the database on every call.
+    healthCheckPath: /readyz
+    # Migrations run once, in this service, after the image is pulled and before
+    # the new version takes traffic. Render does not support this on a free
+    # instance, which is why staging uses a paid one.
+    preDeployCommand: /bin/db-migrate
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: flea-market-stg
+          property: connectionString
+      - key: NODE_ENV
+        value: production
+      # Render is the proxy here, and its addresses are not fixed, so there is no
+      # address to trust. `none` keeps a client from choosing the protocol or the
+      # address; the cost is that every buyer shares one rate-limit bucket.
+      - key: TRUST_PROXY
+        value: none
+      - key: COMMERCE_ENCRYPTION_KEY
+        sync: false
+      - key: PURCHASE_HANDLE_KEY_VERSION
+        sync: false
+      - key: PURCHASE_HANDLE_KEY
+        sync: false
+      - key: PURCHASE_HANDLE_PREVIOUS_KEYS
+        sync: false
+      # The provider bases and the rest of the creator-side settings stay in the
+      # dashboard: they are values, not structure, and `sync: false` keeps Render
+      # from overwriting one a sync does not know about.
+      - key: PADDLE_API_BASE
+        sync: false
+      - key: PADDLE_TAX_CATEGORY
+        sync: false
+      - key: PAYPAL_API_BASE
+        sync: false
+      - key: CREATOR_ENDPOINT_ALLOWLIST
+        sync: false
+      - key: OPERATOR_TOKEN
+        sync: false
+      - key: OPERATOR_ID
+        sync: false
+      - key: SESSION_KEY
+        sync: false
+
+  - type: web
+    name: flea-market-usage-api
+    runtime: image
+    plan: starter
+    image:
+      url: ghcr.io/ianluo/flea-market-usage-api:stg
+    healthCheckPath: /readyz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: flea-market-stg
+          property: connectionString
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: none
+
+  # The sweep runs every minute, as it does in the compose target. Render's
+  # schedule is the scheduler here; the binary runs once and exits either way.
+  - type: cron
+    name: flea-market-expire-holds
+    runtime: image
+    plan: starter
+    schedule: '* * * * *'
+    image:
+      url: ghcr.io/ianluo/flea-market-jobs:stg
+    dockerCommand: /bin/expire-holds
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: flea-market-stg
+          property: connectionString
+      - key: NODE_ENV
+        value: production
+
+  # The purge deletes rows past a stated period, so once a day is enough; the
+  # period is an env value, not a schedule.
+  - type: cron
+    name: flea-market-purge-run-events
+    runtime: image
+    plan: starter
+    schedule: '17 3 * * *'
+    image:
+      url: ghcr.io/ianluo/flea-market-jobs:stg
+    dockerCommand: /bin/purge-run-events
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: flea-market-stg
+          property: connectionString
+      - key: NODE_ENV
+        value: production
+      - key: RETENTION_RUN_EVENT_DAYS
+        value: '400'
+
+databases:
+  # `free` expires on a schedule Render sets, which a staging database cannot
+  # afford; the smallest paid instance does not.
+  - name: flea-market-stg
+    plan: 0.1c-256mb
+    postgresMajorVersion: '17'

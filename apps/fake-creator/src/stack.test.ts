@@ -314,6 +314,111 @@ describe('stack contract', () => {
     expect(workflow).toMatch(/"\$\{image\}:\$\{TAG\}"/);
   });
 
+  it("implements the contract where traffic and TLS are the platform's job", () => {
+    const contract = JSON.parse(read('deploy/roles.json')) as {
+      roles: Record<
+        string,
+        { kind: string; image: string; health?: string; commands?: string[] }
+      >;
+    };
+    const blueprint = read('deploy/targets/stg/render.yaml');
+    // `name` and `type` are the first two keys of every entry here, so an entry
+    // starts at the two-space dash.
+    const entries = blueprint.split(/^ {2}- /m).slice(1);
+    const withText = (text: string) => entries.filter((e) => e.includes(text));
+
+    // A web role is a service running a published image, with the image the
+    // contract names. Nothing is built here.
+    for (const [name, role] of Object.entries(contract.roles)) {
+      if (role.kind !== 'web') continue;
+      const services = withText(`name: flea-market-${name}`);
+      expect(services).toHaveLength(1);
+      const service = services[0] ?? '';
+      expect(service).toContain('runtime: image');
+      expect(service).toContain(`flea-market-${role.image}:`);
+      expect(service).toContain(`healthCheckPath: ${role.health}`);
+    }
+    expect(blueprint).not.toMatch(/buildCommand|dockerfilePath|dockerContext/);
+
+    // A task role is a schedule plus a command, one command per service. The
+    // migration is the exception: a platform that has a pre-deploy hook runs it
+    // once, in a web service, before the new version takes traffic.
+    for (const command of contract.roles.jobs?.commands ?? []) {
+      if (command === '/bin/db-migrate') {
+        expect(withText(`preDeployCommand: ${command}`)).toHaveLength(1);
+        continue;
+      }
+      expect(withText(`dockerCommand: ${command}`)).toHaveLength(1);
+    }
+    // And the migration is not a service of its own here: a cron entry running
+    // it would race the version that is starting up.
+    expect(
+      entries.filter(
+        (e) => e.includes('type: cron') && e.includes('/bin/db-migrate'),
+      ),
+    ).toEqual([]);
+
+    // The proxy role is optional, and this target does not need it: the platform
+    // terminates TLS and routes traffic, so there is no host to put an edge on.
+    expect(withText('name: flea-market-edge')).toEqual([]);
+    expect(blueprint).not.toContain('cloudflared');
+
+    // One database, wired by reference so no connection string is ever a value
+    // in a committed file. Every consumer pulls it from the same instance.
+    const databases = withText('postgresMajorVersion');
+    expect(databases).toHaveLength(1);
+    const databaseName = /name: (\S+)/.exec(databases[0] ?? '')?.[1] ?? '';
+    expect(databaseName).toBe('flea-market-stg');
+    // Every service that runs here needs the database: both APIs and both task
+    // commands. The edge does not, which is why it cannot be counted from the
+    // contract's role list.
+    const consumers = withText('key: DATABASE_URL');
+    expect(consumers.length).toBe(
+      entries.filter((e) => /type: (web|cron)/.test(e)).length,
+    );
+    for (const consumer of consumers) {
+      expect(consumer).toContain(`name: ${databaseName}`);
+      expect(consumer).toContain('property: connectionString');
+    }
+
+    // Every image is pinned to the one tag this target moves, so a promotion is
+    // a single predicate rather than four coordinated edits.
+    const urls = [...blueprint.matchAll(/url: (\S+)/g)].map((m) => m[1] ?? '');
+    expect(urls).toHaveLength(4);
+    for (const url of urls) {
+      expect(url).toMatch(/^ghcr\.io\/ianluo\/flea-market-[a-z-]+:stg$/);
+    }
+  });
+
+  it('deploys by asking the platform to pull, not by reaching a host', () => {
+    const workflow = read('.github/workflows/deploy-render.yml');
+
+    // The credential is the platform's, held in the repository's environment,
+    // and it grants exactly one thing: deploy these services.
+    expect(workflow).toMatch(/secrets\.RENDER_API_KEY/);
+    expect(workflow).toMatch(
+      /https:\/\/api\.render\.com\/v1\/services\/\$\{id\}\/deploys/,
+    );
+    expect(workflow).toContain('\\"imageUrl\\":');
+    // Service ids are the blueprint's output, so they are repository variables.
+    expect(workflow).toMatch(/vars\.RENDER_SERVICE_CREATOR_API/);
+
+    // No build, no push, and no inbound connection to anything: the run hands
+    // the platform a reference and the platform pulls.
+    expect(workflow).not.toMatch(/nix build|docker push|\bssh\b|\bscp\b/);
+
+    // creator-api first: its pre-deploy command moves the schema before either
+    // API starts on the new version.
+    const creator = workflow.indexOf('deploy "$CREATOR_API"');
+    expect(creator).toBeGreaterThan(-1);
+    expect(creator).toBeLessThan(workflow.indexOf('deploy "$USAGE_API"'));
+
+    // An unset id fails the run instead of deploying three services of four.
+    expect(workflow).toMatch(/no Render service id/);
+    // A tag that was never released is refused before anything moves.
+    expect(workflow).toMatch(/is not a release/);
+  });
+
   it('names exactly the roles the contract names', () => {
     // The contract is what a target implements. It is data, so a target can be
     // checked against it instead of against a README, and the rule it enforces
@@ -493,18 +598,37 @@ describe('a deployment target', () => {
     return path;
   }
 
-  it('names stg and prd, and carries knobs and nothing else', () => {
+  it('names stg and prd, and says which adapter implements each', () => {
     const targets = readdirSync(`${repoRoot}deploy/targets`).sort();
     expect(targets).toEqual(['prd', 'stg']);
 
-    for (const target of targets) {
-      const keys = read(`deploy/targets/${target}/target.conf`)
-        .split('\n')
-        .filter((line) => /^[A-Z]/.test(line))
-        .map((line) => line.slice(0, line.indexOf('=')));
-      // The knob list is exact: a secret added here fails this test before the
-      // renderer has to refuse it.
-      expect(keys.sort()).toEqual([...knobs].sort());
+    // The directory says which fleet it is; the adapter says what implements it.
+    expect(read('deploy/targets/stg/adapter').trim()).toBe('render');
+    expect(read('deploy/targets/prd/adapter').trim()).toBe('compose');
+
+    const keys = read('deploy/targets/prd/target.conf')
+      .split('\n')
+      .filter((line) => /^[A-Z]/.test(line))
+      .map((line) => line.slice(0, line.indexOf('=')));
+    // The knob list is exact: a secret added here fails this test before the
+    // renderer has to refuse it.
+    expect(keys.sort()).toEqual([...knobs].sort());
+
+    // A target with a control plane keeps its environment there. A committed
+    // target.conf next to it would be a second copy that nothing reads.
+    expect(existsSync(`${repoRoot}deploy/targets/stg/target.conf`)).toBe(false);
+  });
+
+  it('refuses to render an env file for a target that keeps one itself', () => {
+    const dir = mkdtempSync(`${tmpdir()}/fm-render-`);
+    try {
+      const out = `${dir}/stg.env`;
+      const result = render(['stg', '--out', out], { FM_IMAGE_TAG: 'v9.9.9' });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('is a render target');
+      expect(existsSync(out)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

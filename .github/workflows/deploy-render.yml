@@ -1,0 +1,118 @@
+name: Deploy (Render)
+
+# A target with a control plane needs no host and no timer: this asks Render to
+# pull the images a release already published. The registry credential lives in
+# the Render workspace, never here.
+#
+#   gh workflow run deploy-render.yml -f tag=v1.4.0 -f environment=stg
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to deploy, for example v1.4.0
+        required: true
+        type: string
+      environment:
+        description: Which fleet to move
+        required: true
+        type: choice
+        options: [stg]
+
+# The images are read to prove the tag exists; Render holds the write credential.
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: deploy-render-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    env:
+      TAG: ${{ inputs.tag }}
+      OWNER: ${{ github.repository_owner }}
+      # Service IDs come from the blueprint sync, so they live in the repository
+      # rather than in this file. An unset ID fails the run instead of deploying
+      # three of four services.
+      CREATOR_API: ${{ vars.RENDER_SERVICE_CREATOR_API }}
+      USAGE_API: ${{ vars.RENDER_SERVICE_USAGE_API }}
+      EXPIRE_HOLDS: ${{ vars.RENDER_SERVICE_EXPIRE_HOLDS }}
+      PURGE_RUN_EVENTS: ${{ vars.RENDER_SERVICE_PURGE_RUN_EVENTS }}
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refuse a tag that was never released
+        shell: bash
+        env:
+          OWNER_LOWER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          probe="${REGISTRY}/${OWNER_LOWER,,}/flea-market-creator-api:${TAG}"
+          if ! docker buildx imagetools inspect "$probe" >/dev/null 2>&1; then
+            echo "::error::${TAG} is not a release: ${probe} does not exist"
+            exit 1
+          fi
+          echo "release ${TAG} exists"
+
+      - name: Deploy the roles in order
+        shell: bash
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          OWNER_LOWER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          owner="${OWNER_LOWER,,}"
+
+          deploy() {
+            local id=$1 image=$2 body status
+            if [[ -z "$id" ]]; then
+              echo "::error::no Render service id for ${image}; set the repository variable"
+              exit 1
+            fi
+            body=$(
+              curl --silent --show-error --fail-with-body \
+                --request POST \
+                --header "Authorization: Bearer ${RENDER_API_KEY}" \
+                --header 'Content-Type: application/json' \
+                --data "{\"imageUrl\":\"${image}\"}" \
+                "https://api.render.com/v1/services/${id}/deploys"
+            ) || {
+              echo "::error::Render refused ${image}"
+              exit 1
+            }
+            status=$(printf '%s' "$body" | tr -d '\n' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+            echo "${image} -> deploy ${status}"
+          }
+
+          # creator-api first: its pre-deploy command runs the migrations, so the
+          # two APIs never start against a schema that has not moved yet.
+          deploy "$CREATOR_API" "${REGISTRY}/${owner}/flea-market-creator-api:${TAG}"
+          deploy "$USAGE_API" "${REGISTRY}/${owner}/flea-market-usage-api:${TAG}"
+          deploy "$EXPIRE_HOLDS" "${REGISTRY}/${owner}/flea-market-jobs:${TAG}"
+          deploy "$PURGE_RUN_EVENTS" "${REGISTRY}/${owner}/flea-market-jobs:${TAG}"
+
+      - name: Summarise
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "### Render \`${{ inputs.environment }}\` → \`${TAG}\`"
+            echo
+            echo "| role | service |"
+            echo "| --- | --- |"
+            echo "| \`creator-api\` | \`flea-market-creator-api\` |"
+            echo "| \`usage-api\` | \`flea-market-usage-api\` |"
+            echo "| \`jobs\` (sweep) | \`flea-market-expire-holds\` |"
+            echo "| \`jobs\` (purge) | \`flea-market-purge-run-events\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
