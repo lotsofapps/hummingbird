@@ -591,6 +591,25 @@ describe('stack contract', () => {
     // Readiness, not liveness, for both web roles: /readyz queries the database.
     expect(smoke).toMatch(/for port in 3000 3001; do/);
     expect(smoke).toMatch(/\/readyz/);
+
+    // And it must satisfy every variable the server refuses to start without.
+    // v0.0.3 failed here: the smoke ran without the checkout URLs, so the image
+    // exited before it could answer. Reading the list from the source means a
+    // new required variable fails this test before it fails a release.
+    const legacy: Record<string, string> = {
+      STRIPE_SUCCESS_URL: 'CHECKOUT_SUCCESS_URL',
+      STRIPE_CANCEL_URL: 'CHECKOUT_CANCEL_URL',
+    };
+    const required = [
+      ...read('apps/creator-api/src/index.ts').matchAll(
+        /requiredEnv\('([A-Z0-9_]+)'\)/g,
+      ),
+    ].map((match) => match[1] ?? '');
+    expect(required.length).toBeGreaterThan(3);
+    for (const name of required) {
+      const key = legacy[name] ?? name;
+      expect(smoke).toContain(`--env ${key}=`);
+    }
   });
 
   it('assembles a matrix the platform reads as a map', () => {

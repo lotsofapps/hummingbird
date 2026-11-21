@@ -179,6 +179,8 @@ jobs:
             --env COMMERCE_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 \
             --env PURCHASE_HANDLE_KEY_VERSION=1 \
             --env PURCHASE_HANDLE_KEY=1111111111111111111111111111111111111111111111111111111111111111 \
+            --env CHECKOUT_SUCCESS_URL=http://127.0.0.1:3000/purchase \
+            --env CHECKOUT_CANCEL_URL=http://127.0.0.1:3000/purchase \
             "${REGISTRY}/${OWNER}/flea-market-creator-api:${TAG}-${ARCH}"
 
           docker run --detach --name usage-api --network smoke --publish 3001:3001 \
@@ -201,7 +203,6 @@ jobs:
             done
             if [[ "${code:-}" != "200" ]]; then
               echo "::error::${port}/readyz did not answer 200; last was ${code:-no answer}"
-              docker logs "$(docker ps --format '{{.Names}}' --filter name=api | head -n 1)" || true
               exit 1
             fi
           done
