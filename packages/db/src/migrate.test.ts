@@ -29,15 +29,46 @@ describe('applyMigration', () => {
       'CREATE TABLE test_table (id int)',
     );
     expect(pool.connect).toHaveBeenCalledTimes(1);
-    expect(client.query).toHaveBeenCalledTimes(5);
+    expect(client.query).toHaveBeenCalledTimes(6);
     expect(calls).toEqual([
       'BEGIN',
+      // The lock is taken before the marker is read, so two migrators cannot
+      // both see a file as unapplied.
+      'SELECT pg_advisory_xact_lock($1)',
       'SELECT 1 FROM schema_migration WHERE name = $1',
       'CREATE TABLE test_table (id int)',
       expect.stringContaining('INSERT INTO schema_migration'),
       'COMMIT',
     ]);
     expect(client.release).toHaveBeenCalledOnce();
+  });
+
+  it('skips a file another migrator already applied', async () => {
+    const calls: string[] = [];
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        calls.push(sql);
+        if (sql.startsWith('SELECT 1 FROM schema_migration'))
+          return { rows: [{ '?column?': 1 }], rowCount: 1 };
+        return { rows: [], rowCount: 1 };
+      }),
+      release: vi.fn(),
+    };
+    const pool = {
+      connect: vi.fn(async () => client),
+    } as unknown as Pool;
+    await applyMigration(
+      pool,
+      '0002_test.sql',
+      'CREATE TABLE test_table (id int)',
+    );
+    // Waited on the lock, found the marker, committed nothing.
+    expect(calls).toEqual([
+      'BEGIN',
+      'SELECT pg_advisory_xact_lock($1)',
+      'SELECT 1 FROM schema_migration WHERE name = $1',
+      'COMMIT',
+    ]);
   });
 
   it('rolls back a failed migration on its transaction client', async () => {

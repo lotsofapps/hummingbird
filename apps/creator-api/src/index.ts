@@ -21,6 +21,7 @@ import {
   PostgresRunEvents,
   readOperationalCounts,
 } from '@flea-market/db';
+import { applyMigrations } from '@flea-market/db/migrate';
 import type {
   CreatorService,
   PaymentProviderReader,
@@ -210,6 +211,12 @@ for (const warning of signIn.warnings)
 const port = Number(process.env.PORT ?? 3000);
 
 try {
+  // The schema moves before the port opens. A free Render instance runs no
+  // pre-deploy command, so the service that needs the schema brings it. The
+  // advisory lock inside applyMigrations makes two services booting together
+  // queue instead of racing the same file. A failure here ends the process
+  // without listening, which is what the platform's health check sees.
+  await applyMigrations(pool);
   await app.listen({ host: '0.0.0.0', port });
 } catch (error) {
   systemLog.write({

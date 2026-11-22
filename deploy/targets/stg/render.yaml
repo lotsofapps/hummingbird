@@ -12,12 +12,13 @@
 # idle minutes and takes about a minute to wake. Two things free instances do
 # not have are the two absences below.
 #
-#   the migration   A free instance runs no preDeployCommand, so
-#                   .github/workflows/deploy-render.yml runs /bin/db-migrate
-#                   against Neon before it asks either service to pull. It
-#                   stays out of the container: two services starting together
-#                   would race the same schema file, and packages/db/src/
-#                   migrate.ts takes no advisory lock to serialise them.
+#   the migration   A free instance runs no preDeployCommand, so each API image
+#                   applies pending migrations itself, before it opens its
+#                   port. packages/db/src/migrate.ts takes a transaction-scoped
+#                   advisory lock, so two services booting together queue
+#                   instead of racing the same file. The credential stays in
+#                   the service that already needs it: the deploy workflow
+#                   holds no copy of the database URL.
 #
 #   the sweep       No cron service exists here, so the hold sweep is
 #                   unscheduled. Budget decisions stay correct: authorize,

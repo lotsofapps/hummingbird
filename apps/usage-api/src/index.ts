@@ -5,6 +5,7 @@ import {
   PostgresOperationPolicies,
   PostgresRunEvents,
 } from '@flea-market/db';
+import { applyMigrations } from '@flea-market/db/migrate';
 import { createServiceLog, serviceSink } from '@flea-market/observability';
 import { createServer } from './server.js';
 
@@ -22,6 +23,10 @@ const app = createServer(
 const port = Number(process.env.PORT ?? 3001);
 
 try {
+  // The schema moves before the port opens, as in the creator API: a free
+  // instance has no pre-deploy command, and the advisory lock makes a boot race
+  // between the two services harmless.
+  await applyMigrations(pool);
   await app.listen({ host: '0.0.0.0', port });
 } catch (error) {
   createServiceLog({ service: 'usage-api', write: serviceSink(app.log) }).write(

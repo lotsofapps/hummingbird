@@ -5,6 +5,14 @@ import { createPool } from './pool.js';
 
 const migrationDirectory = new URL('../migrations/', import.meta.url);
 
+/**
+ * One fixed key, so every migrator in the fleet queues behind the first one
+ * instead of racing it: a service booting, the job container, a laptop. The
+ * lock is transaction-scoped, so COMMIT or ROLLBACK releases it and a crash
+ * cannot leave it held.
+ */
+const MIGRATION_LOCK = 8_888_001;
+
 export async function applyMigration(
   pool: Pool,
   name: string,
@@ -13,6 +21,10 @@ export async function applyMigration(
   const client: PoolClient = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Taken after BEGIN and before the marker is read, so the check and the
+    // apply cannot be interleaved by another migrator: the second one waits
+    // here, then finds the marker and does nothing.
+    await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
     const applied = await client.query(
       'SELECT 1 FROM schema_migration WHERE name = $1',
       [name],
@@ -38,13 +50,32 @@ export async function applyMigration(
   }
 }
 
+async function createMigrationsTable(pool: Pool): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migration (
+        name text PRIMARY KEY,
+        applied_at timestamptz NOT NULL DEFAULT now()
+      )
+    `);
+    await client.query('COMMIT');
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Preserve the original error.
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function applyMigrations(pool: Pool): Promise<void> {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS schema_migration (
-      name text PRIMARY KEY,
-      applied_at timestamptz NOT NULL DEFAULT now()
-    )
-  `);
+  await createMigrationsTable(pool);
   const files = (await readdir(migrationDirectory))
     .filter((file) => file.endsWith('.sql'))
     .sort();

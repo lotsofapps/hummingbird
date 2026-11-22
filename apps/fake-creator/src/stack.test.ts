@@ -474,12 +474,17 @@ describe('stack contract', () => {
     // the platform a reference and the platform pulls.
     expect(workflow).not.toMatch(/nix build|docker push|\bssh\b|\bscp\b/);
 
-    // The schema moves before anything pulls. A free instance runs no
-    // pre-deploy hook, so the run does this itself, against the target's
-    // external database, and it comes first.
-    const migrate = workflow.indexOf('/bin/db-migrate');
-    expect(migrate).toBeGreaterThan(-1);
-    expect(migrate).toBeLessThan(workflow.indexOf('deploy "$CREATOR_API"'));
+    // The migration is not in this workflow. The database credential stays
+    // with the service that already needs it: each image applies pending
+    // migrations before it opens its port, and the workflow holds no DB URL.
+    expect(workflow).not.toContain('/bin/db-migrate');
+    expect(workflow).not.toMatch(/secrets\.DATABASE_URL/);
+    for (const bootstrap of [
+      'apps/creator-api/src/index.ts',
+      'apps/usage-api/src/index.ts',
+    ]) {
+      expect(read(bootstrap)).toMatch(/await applyMigrations\(pool\)/);
+    }
 
     // creator-api before usage-api: the API that reads the schema first is the
     // one a buyer reaches.

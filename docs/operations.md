@@ -199,10 +199,10 @@ Moving to GHCR later changes one env value and nothing else.
 
 ## Deploy order
 
-Every target moves in this order; only the mechanism differs. On Render the
-deploy workflow runs step 2 itself, because a free instance has no pre-deploy
-hook. The compose file is this order in executable form, and `scripts/stack.sh
-up` runs it:
+Every target moves in this order; only the mechanism differs. On Render step 2
+happens inside each API: the image applies pending migrations before it opens
+its port, because a free instance has no pre-deploy hook. The compose file is
+this order in executable form, and `scripts/stack.sh up` runs it:
 
 1. `postgres` becomes healthy — only when the env file selects the `local`
    profile. A host that names a managed `DATABASE_URL` leaves the profile off,
@@ -888,7 +888,7 @@ target to decide:
 
 | the platform decides    | how                                         | why                                                  |
 | ----------------------- | ------------------------------------------- | ---------------------------------------------------- |
-| the migration           | the deploy workflow, `/bin/db-migrate`      | runs once, against Neon, before either service pulls |
+| the migration           | each API at startup, before it listens      | a free instance has no pre-deploy hook               |
 | the sweep               | nowhere yet; see the TODO in the blueprint  | no free cron, and a sleeping service cannot sweep    |
 | TLS, routing, the proxy | absent; the platform terminates and routes  | `edge` is optional in the contract                   |
 
@@ -901,6 +901,16 @@ sees the true figure. What is late is the `ledger_entry(kind='expire')` row, the
 entitlement nobody calls keeps showing stale held units until it is touched. A
 scheduler is owed: a GitHub Actions `schedule` costs nothing and needs no paid
 instance. Until then, a long staging run drifts in reporting, not in spending.
+
+**The migration runs in the container.** Both API images apply pending migrations
+before they open their port, so step 2 of the deploy order happens once per
+service start rather than once per deploy. `packages/db/src/migrate.ts` takes a
+transaction-scoped advisory lock around the marker check, so two services booting
+together queue instead of racing the same file. The cost is a few schema reads on
+every cold start; the gain is that the database credential never leaves the
+service that already needs it to serve, and a deploy cannot move code past an
+unmoved schema. The compose target still runs its own `migrate` container first;
+the second pass finds every file applied and does nothing.
 
 `TRUST_PROXY=none` is the consequence of that last row. Render's proxy
 addresses are not fixed, so there is no address to trust and no way to bound the
@@ -941,7 +951,6 @@ What must exist before the first deploy, once per workspace:
 | blueprint sync               | Render, from this repository                      |
 | GHCR credential named `ghcr` | Render workspace, only if the packages go private |
 | `RENDER_API_KEY`             | GitHub environment `stg`, secret                  |
-| `DATABASE_URL` (Neon)        | GitHub environment `stg`, secret                  |
 | `RENDER_SERVICE_*` ids       | repository variables, one per service             |
 | a `:stg` tag in the registry | `promote.yml`, run once before the first sync     |
 
@@ -962,12 +971,10 @@ promote after that deploys.
 
 The service ids are the blueprint's output, so they cannot be committed before
 the sync that creates the services; the workflow refuses to run with one unset
-rather than deploying one service of two. `DATABASE_URL` is read by the workflow
-itself, for the migration: the deploy runs `/bin/db-migrate` from the published
-`jobs` image against Neon, and refuses to continue without it, because moving
-the images past an unmoved schema is the one failure this order exists to
-prevent. No Render Postgres is provisioned — staging's database is Neon, and a
-Render one would be the only paid resource in the fleet.
+rather than deploying one service of two. GitHub holds no database credential
+for this target: migrations run inside the services, which already carry
+`DATABASE_URL` to serve. No Render Postgres is provisioned — staging's database
+is Neon, and a Render one would be the only paid resource in the fleet.
 
 ### The env file a fleet host runs
 
