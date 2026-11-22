@@ -72,7 +72,6 @@ jobs:
       # token. Two secrets, no ids, no account key.
       CREATOR_HOOK: ${{ secrets.RENDER_HOOK_CREATOR_API }}
       USAGE_HOOK: ${{ secrets.RENDER_HOOK_USAGE_API }}
-      DASHBOARD_HOOK: ${{ secrets.RENDER_HOOK_DASHBOARD }}
       CREATOR_DIGEST: ${{ inputs.creatorDigest }}
       USAGE_DIGEST: ${{ inputs.usageDigest }}
     steps:
@@ -99,6 +98,7 @@ jobs:
         shell: bash
         env:
           READY_URL: ${{ vars.RENDER_READY_URL }}
+          DASHBOARD_URL: ${{ vars.RENDER_DASHBOARD_URL }}
         run: |
           set -euo pipefail
           # Asked before anything moves. Deploying, then discovering the run has
@@ -106,6 +106,10 @@ jobs:
           # still ends red.
           if [[ -z "${READY_URL:-}" ]]; then
             echo "::error::RENDER_READY_URL is unset; nothing would prove the deploy"
+            exit 1
+          fi
+          if [[ -z "${DASHBOARD_URL:-}" ]]; then
+            echo "::error::RENDER_DASHBOARD_URL is unset; nothing would prove the dashboard is served"
             exit 1
           fi
 
@@ -159,14 +163,15 @@ jobs:
           # their boot order harmless.
           deploy creator-api "$CREATOR_HOOK" "${CREATOR_DIGEST:-}"
           deploy usage-api "$USAGE_HOOK" "${USAGE_DIGEST:-}"
-          # A static site has no image to pin, so the dashboard takes no digest
-          # and Render builds it from the repository on each deploy.
-          deploy dashboard "$DASHBOARD_HOOK" "" its-own-build
+          # No dashboard call. It is a static site on the same branch, and the
+          # blueprint sets autoDeploy, so Render rebuilds it from the commit CI
+          # just verified. A hook would build the same commit twice.
 
       - name: Prove the fleet serves
         shell: bash
         env:
           READY_URL: ${{ vars.RENDER_READY_URL }}
+          DASHBOARD_URL: ${{ vars.RENDER_DASHBOARD_URL }}
         run: |
           set -euo pipefail
           # The deploy call only says "accepted". A service that boots into a
@@ -179,6 +184,7 @@ jobs:
           url="${READY_URL%/}/readyz"
           code=""
           reason=""
+          served=0
           for attempt in $(seq 1 96); do
             code=$(curl --silent --show-error \
               --output /dev/null --write-out '%{http_code}' \
@@ -186,16 +192,33 @@ jobs:
             reason=$(tr -d '\n' </tmp/curl-reason)
             if [[ "$code" == '200' ]]; then
               echo "${url} 200 after ${attempt} attempt(s)"
-              exit 0
+              served=1
+              break
             fi
             sleep 5
           done
-          # 000 is curl having no status at all: the name did not resolve, the
-          # port refused, or the request timed out. Its own words say which,
-          # and that is the difference between a missing service, a crash loop
-          # and a slow start.
-          echo "::error::${url} never answered 200 within 8 minutes (last ${code:-no answer}: ${reason:-no reason}); a 000 means nothing listened - check the service's log for a boot failure, or whether it was ever created"
-          exit 1
+          if [[ "$served" != 1 ]]; then
+            # 000 is curl having no status at all: the name did not resolve, the
+            # port refused, or the request timed out. Its own words say which,
+            # and that is the difference between a missing service, a crash loop
+            # and a slow start.
+            echo "::error::${url} never answered 200 within 8 minutes (last ${code:-no answer}: ${reason:-no reason}); a 000 means nothing listened - check the service's log for a boot failure, or whether it was ever created"
+            exit 1
+          fi
+
+          # The dashboard is not deployed here: it is a static site on the same
+          # branch and the blueprint sets autoDeploy, so Render rebuilds it from
+          # this commit. A 200 proves a build is served, not that it is this
+          # commit's - Render keeps the previous one live until the new one
+          # publishes.
+          dcode=$(curl --silent --show-error --location --max-time 15 \
+            --output /dev/null --write-out '%{http_code}' \
+            "${DASHBOARD_URL%/}/" 2>/dev/null || true)
+          if [[ "$dcode" != '200' ]]; then
+            echo "::error::${DASHBOARD_URL} did not serve a page (last ${dcode:-no answer}); Render builds this site from the commit, so check the site's build log"
+            exit 1
+          fi
+          echo "${DASHBOARD_URL} serves"
 
       - name: Summarise
         shell: bash

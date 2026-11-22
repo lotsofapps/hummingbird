@@ -989,8 +989,8 @@ What must exist before the first deploy, once per workspace:
 | GHCR credential named `ghcr` | Render workspace, only if the packages go private |
 | `RENDER_HOOK_CREATOR_API`    | GitHub environment `stg`, secret — the hook URL    |
 | `RENDER_HOOK_USAGE_API`      | GitHub environment `stg`, secret — the hook URL    |
-| `RENDER_HOOK_DASHBOARD`      | GitHub environment `stg`, secret — the hook URL    |
 | `RENDER_READY_URL`           | environment `stg` variable, the creator API's URL  |
+| `RENDER_DASHBOARD_URL`       | environment `stg` variable, the static site's URL  |
 | a `:stg` tag in the registry | `promote.yml`, run once before the first sync     |
 
 The order is not free. Render resolves each `image.url` while it validates the
@@ -1005,7 +1005,7 @@ gh workflow run promote.yml -f tag=v0.0.4 -f environment=stg
 That run re-points `:stg` for all four images, then its deploy job refuses
 because no hook exists yet. The refusal is the expected end of the first run,
 and the tag is left in place. Sync the blueprint next, copy each service's
-deploy hook from its Settings page into the three secrets above, and every
+deploy hook from its Settings page into the two secrets above, and every
 promote after that deploys.
 
 A deploy hook is a secret: it authorises a deploy with no other authentication,
@@ -1025,6 +1025,15 @@ site is built by Render on every deploy, from the same lockfile. `pnpm check`
 builds the same app on every push, so a broken build never reaches Render, but
 the bytes are not the ones a release produced. Recording the exception is the
 point: the alternative is a third instance, which the free plan cannot run.
+
+Nothing deploys it either. The blueprint sets `autoDeploy: true` and
+`branch: master`, so Render rebuilds the site from every commit — including the
+one CI just verified — and the deploy workflow holds no hook for it. A hook
+would build the same commit a second time, and Render exposes no hook through
+its API, so the workflow proves the site is *served* instead: it fetches the
+site's URL and fails the run if it does not answer. That proves a build is
+live, not that it is this commit's — Render keeps the previous build in place
+until the new one publishes.
 
 Three values have to agree, or the page loads and then fails silently:
 

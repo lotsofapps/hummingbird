@@ -147,6 +147,12 @@ services:
   - type: web
     name: flea-market-dashboard
     runtime: static
+    # Render rebuilds this on every commit to master, so the deploy workflow
+    # does not deploy it and there is no hook secret for it. The two image
+    # services are autoDeploy=off: their images are pushed by a hook, and a
+    # branch trigger would only re-pull a tag that did not move.
+    branch: master
+    autoDeploy: true
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @flea-market/contracts build && pnpm --filter @flea-market/dashboard build
     staticPublishPath: apps/dashboard/dist
     envVars:

@@ -396,6 +396,10 @@ describe('stack contract', () => {
     const dashboard = statics[0] ?? '';
     expect(dashboard).toContain('name: flea-market-dashboard');
     expect(dashboard).toContain('staticPublishPath: apps/dashboard/dist');
+    // Nobody deploys this site: Render rebuilds it on each commit to the
+    // branch, which is why the deploy workflow holds no hook for it.
+    expect(dashboard).toMatch(/branch: master/);
+    expect(dashboard).toMatch(/autoDeploy: true/);
     expect(dashboard).toMatch(
       /- type: rewrite\n\s+source: \/\*\n\s+destination: \/index\.html/,
     );
@@ -507,7 +511,6 @@ describe('stack contract', () => {
     // the one thing this job needs to do.
     expect(workflow).toMatch(/secrets\.RENDER_HOOK_CREATOR_API/);
     expect(workflow).toMatch(/secrets\.RENDER_HOOK_USAGE_API/);
-    expect(workflow).toMatch(/secrets\.RENDER_HOOK_DASHBOARD/);
     expect(workflow).not.toMatch(/RENDER_API_KEY/);
     expect(workflow).not.toMatch(/api\.render\.com\/v1\/services/);
 
@@ -542,12 +545,15 @@ describe('stack contract', () => {
     expect(creator).toBeGreaterThan(-1);
     expect(creator).toBeLessThan(workflow.indexOf('deploy usage-api'));
 
-    // The dashboard is a static site: Render builds it from the repository, so
-    // there is no image digest to pin and the call names its own build instead
-    // of a tag that would mean nothing.
-    expect(workflow).toContain('deploy dashboard "$DASHBOARD_HOOK" ""');
+    // Two services are pulled by a hook. The dashboard is not one of them: it is
+    // a static site on the same branch with autoDeploy set, so Render rebuilds it
+    // from the commit CI just verified, and a hook would build that commit twice.
+    // It has no secret, and the run proves it is *served* rather than deploying it.
+    expect(workflow).not.toMatch(/RENDER_HOOK_DASHBOARD/);
+    expect(workflow).not.toMatch(/deploy dashboard/);
+    expect(workflow).toMatch(/vars\.RENDER_DASHBOARD_URL/);
 
-    // Three services, so three hooks. A hook for a role this target does not
+    // Two hooks, so a hook for a role this target does not
     // run would name a service that does not exist.
     expect(workflow).not.toMatch(/RENDER_HOOK_EXPIRE_HOLDS/);
     expect(workflow).not.toMatch(/RENDER_HOOK_PURGE_RUN_EVENTS/);
