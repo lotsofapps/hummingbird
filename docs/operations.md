@@ -943,6 +943,22 @@ What must exist before the first deploy, once per workspace:
 | `RENDER_API_KEY`             | GitHub environment `stg`, secret                  |
 | `DATABASE_URL` (Neon)        | GitHub environment `stg`, secret                  |
 | `RENDER_SERVICE_*` ids       | repository variables, one per service             |
+| a `:stg` tag in the registry | `promote.yml`, run once before the first sync     |
+
+The order is not free. Render resolves each `image.url` while it validates the
+blueprint, so a pinned tag that does not exist is a sync error and no services
+are created: `image "...:stg" not found` means the tag has never been promoted,
+not that the path is wrong. Promote a release before the first sync:
+
+```bash
+gh workflow run promote.yml -f tag=v0.0.4 -f environment=stg
+```
+
+That run re-points `:stg` for all four images, then its deploy job refuses
+because the services do not exist yet and their ids are unset. The refusal is
+the expected end of the first run, and the tag is left in place. Sync the
+blueprint next, set the two `RENDER_SERVICE_*` ids from its output, and every
+promote after that deploys.
 
 The service ids are the blueprint's output, so they cannot be committed before
 the sync that creates the services; the workflow refuses to run with one unset

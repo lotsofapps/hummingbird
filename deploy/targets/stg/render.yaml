@@ -32,6 +32,13 @@
 # Nothing is built here. The tag below is the one this file pins; a deploy moves
 # it through the API instead, so promotion never edits a committed file.
 #
+# The pinned tag has to exist before the first sync. Render resolves every image
+# reference while it validates the blueprint, and reports "image not found" for
+# a tag that is not in the registry yet. Create it from a release first:
+# `gh workflow run promote.yml -f tag=v0.0.4 -f environment=stg`. Its promote
+# job re-points the tag; its deploy job then refuses, because the services do
+# not exist and their ids are unset. That first run is expected to be red.
+#
 # The packages are public, so an image needs no credential. Make one private and
 # each image below grows a `creds: {fromRegistryCreds: {name: ghcr}}` block, for a
 # credential stored in the Render workspace.
