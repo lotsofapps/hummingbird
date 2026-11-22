@@ -16,6 +16,15 @@ on:
         description: An existing tag to build again
         required: true
         type: string
+  # The continuous pipeline tags a commit itself and then calls this, so a merge
+  # to master releases without a human and without a write-scoped token: a tag
+  # pushed by GITHUB_TOKEN does not trigger workflows, but a called workflow
+  # does not need triggering.
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
 
 # The gate is ci.yml on the commit the tag names. This workflow only packages
 # that commit, so it reads the repository and writes packages.
@@ -24,7 +33,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -47,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
-          echo "tag=${{ github.event.inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+          echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
 
           # One entry per architecture, each naming a native runner: a release
           # artifact is never produced by emulation. Arm runners are not
@@ -78,7 +87,11 @@ jobs:
       SYSTEM: ${{ matrix.system }}
       PLATFORM: ${{ matrix.platform }}
     steps:
+      # The tag, not whatever the caller's ref happens to be: a release builds
+      # the commit the tag names, and nothing else.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
 
       - uses: DeterminateSystems/nix-installer-action@v16
 

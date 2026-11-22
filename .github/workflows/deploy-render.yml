@@ -77,6 +77,20 @@ jobs:
           fi
           echo "release ${TAG} exists"
 
+      - name: Check the run can prove itself
+        shell: bash
+        env:
+          READY_URL: ${{ vars.RENDER_READY_URL }}
+        run: |
+          set -euo pipefail
+          # Asked before anything moves. Deploying, then discovering the run has
+          # no way to verify, is the wrong order: it changes a live fleet and
+          # still ends red.
+          if [[ -z "${READY_URL:-}" ]]; then
+            echo "::error::RENDER_READY_URL is unset; nothing would prove the deploy"
+            exit 1
+          fi
+
       - name: Deploy the roles in order
         shell: bash
         env:
@@ -114,8 +128,33 @@ jobs:
           deploy "$CREATOR_API" "${REGISTRY}/${owner}/flea-market-creator-api:${TAG}"
           deploy "$USAGE_API" "${REGISTRY}/${owner}/flea-market-usage-api:${TAG}"
 
+      - name: Prove the fleet serves
+        shell: bash
+        env:
+          READY_URL: ${{ vars.RENDER_READY_URL }}
+        run: |
+          set -euo pipefail
+          # The deploy call only says "accepted". A service that boots into a
+          # crash loop answers nothing, so the run is not finished until
+          # /readyz does. Readiness, not liveness: it queries the database.
+          url="${READY_URL%/}/readyz"
+          code=""
+          for attempt in $(seq 1 60); do
+            code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              --max-time 10 "$url" || true)
+            if [[ "$code" == '200' ]]; then
+              echo "${url} 200 after ${attempt} attempt(s)"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::${url} never answered 200 within 5 minutes (last: ${code:-no answer})"
+          exit 1
+
       - name: Summarise
         shell: bash
+        env:
+          READY_URL: ${{ vars.RENDER_READY_URL }}
         run: |
           set -euo pipefail
           {
@@ -127,4 +166,6 @@ jobs:
             echo "| \`usage-api\` | \`flea-market-usage-api\` |"
             echo "| \`jobs\` (migrate) | runs in each service at startup |"
             echo "| \`jobs\` (sweep, purge) | not scheduled on this target |"
+            echo
+            echo "Proven by \`/readyz\` on \`${READY_URL:-unset}\`."
           } >> "$GITHUB_STEP_SUMMARY"

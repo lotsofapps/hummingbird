@@ -678,6 +678,42 @@ describe('stack contract', () => {
     }
   });
 
+  it('releases and deploys staging without a human and without a PAT', () => {
+    const pipeline = read('.github/workflows/pipeline.yml');
+
+    // The gate decides, and only on master: a pull request never deploys.
+    expect(pipeline).toMatch(/workflow_run:/);
+    expect(pipeline).toMatch(/workflows: \[CI\]/);
+    expect(pipeline).toMatch(/branches: \[master\]/);
+    expect(pipeline).toMatch(/conclusion == 'success'/);
+
+    // The version is computed and the tag is written here. A commit that is
+    // already tagged is not tagged twice, so a re-run of one CI run is not a
+    // second release.
+    expect(pipeline).toMatch(/--points-at/);
+    expect(pipeline).toMatch(/git tag "\$next"/);
+    expect(pipeline).toMatch(/git push origin "\$next"/);
+
+    // It calls the two workflows rather than waiting for the tag push: a push
+    // made by GITHUB_TOKEN does not trigger workflows, and inventing a
+    // write-scoped PAT to get around that would be the whole risk again.
+    expect(pipeline).toMatch(/uses: \.\/\.github\/workflows\/release\.yml/);
+    expect(pipeline).toMatch(/uses: \.\/\.github\/workflows\/promote\.yml/);
+    expect(pipeline).toMatch(/environment: stg/);
+    expect(pipeline).not.toMatch(/RELEASE_TOKEN|secrets\.PAT/);
+
+    // Both scopes the chain needs come from GITHUB_TOKEN.
+    expect(pipeline).toMatch(/contents: write/);
+    expect(pipeline).toMatch(/packages: write/);
+
+    // And the deploy is proven, not assumed: a run is not finished until the
+    // fleet answers readiness.
+    const deploy = read('.github/workflows/deploy-render.yml');
+    expect(deploy).toMatch(/vars\.RENDER_READY_URL/);
+    expect(deploy).toMatch(/\/readyz/);
+    expect(deploy).toMatch(/seq 1 60/);
+  });
+
   it('assembles a matrix the platform reads as a map', () => {
     // The first release failed in six seconds with no build job at all: the
     // prepare job emitted a bare array, and a matrix must be a map. So run the

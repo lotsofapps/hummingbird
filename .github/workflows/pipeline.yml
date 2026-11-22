@@ -1,0 +1,96 @@
+name: Pipeline
+
+# One merge to master is one release, one promotion and one deploy. The tag is
+# still the anchor — promotion and rollback both name it — but nobody types it:
+# this computes the next version, tags the commit CI just verified, and calls
+# the release, the promotion and the deploy in that order.
+#
+# No write-scoped token is involved. A tag pushed by GITHUB_TOKEN does not
+# trigger workflows, so this calls release.yml instead of waiting for the tag to
+# start it. That is also why the tag is created here and consumed here: nothing
+# downstream depends on a push event.
+#
+# Deployment is not the same as success. deploy-render.yml proves the fleet
+# answers /readyz before this workflow is finished, so a bad merge shows up as a
+# red run rather than as a staging environment nobody is watching.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+
+# `contents: write` is the tag this job pushes. `packages: write` is the release
+# it calls; a called workflow's permissions are the intersection with its
+# caller's, so omitting it here would silently deny the image push.
+permissions:
+  contents: write
+  packages: write
+
+# Two merges in flight are two releases, not one race over the tag.
+concurrency:
+  group: pipeline-master
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    # A red CI run is not a release. Nothing below runs unless the gate passed.
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="${{ github.event.workflow_run.head_sha }}"
+
+          # A re-run of the same CI run must not cut a second version. If this
+          # commit already carries a release tag, that tag is the answer.
+          existing=$(git tag --points-at "$sha" --list 'v*' | head -n 1 || true)
+          if [[ -n "$existing" ]]; then
+            echo "tag=${existing}" >>"$GITHUB_OUTPUT"
+            echo "${sha} is already ${existing}; nothing to tag"
+            exit 0
+          fi
+
+          # The next patch after the highest existing release. Pre-1.0, so a
+          # merge is a patch: minor and major stay a human decision, made by
+          # tagging ahead of time.
+          latest=$(git tag --list 'v*' --sort=-v:refname | head -n 1 || true)
+          if [[ -z "$latest" ]]; then
+            next="v0.0.1"
+          else
+            rest="${latest#v}"
+            major="${rest%%.*}"
+            minor_patch="${rest#*.}"
+            minor="${minor_patch%%.*}"
+            patch="${minor_patch##*.}"
+            next="v${major}.${minor}.$((patch + 1))"
+          fi
+
+          git tag "$next" "$sha"
+          git push origin "$next"
+          echo "tag=${next}" >>"$GITHUB_OUTPUT"
+          echo "${sha} cut ${next} (previous ${latest:-none})"
+
+  release:
+    needs: tag
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+
+  deploy:
+    needs: [tag, release]
+    uses: ./.github/workflows/promote.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+      environment: stg
+    secrets: inherit

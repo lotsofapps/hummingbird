@@ -19,6 +19,17 @@ on:
         required: true
         type: choice
         options: [stg, prd]
+  # Called by pipeline.yml once a release exists, so nobody has to remember that
+  # two steps exist. `environment` is a string here because a choice is a
+  # workflow_dispatch idea; the caller passes the name the target directory has.
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      environment:
+        required: true
+        type: string
 
 # The tag is read from here and written to packages.
 permissions:

@@ -96,6 +96,20 @@ moving that tag is the deploy:
 gh workflow run promote.yml -f tag=v1.4.0 -f environment=stg
 ```
 
+Nobody has to type that on master: `.github/workflows/pipeline.yml` runs the
+whole chain when CI passes on `master` — it computes the next patch version from
+the highest existing tag, tags the commit CI just verified, calls `release.yml`,
+then calls this workflow for `stg`. The tag is still written, because promotion
+and rollback both name it, and a commit that already carries one is not tagged
+twice. The command above is for the two cases the pipeline does not cover:
+promoting a release that already exists, and moving an environment backwards to
+roll back.
+
+Nothing here needs a personal access token. A tag pushed with `GITHUB_TOKEN`
+does not trigger workflows, so the pipeline calls the release workflow directly
+instead of waiting for the push to start it — the alternative was a
+write-scoped PAT in Actions, which is a larger risk than the command it saves.
+
 `promote.yml` re-points `:stg` or `:prd` at the release manifest in the registry.
 Nothing is built and no image is copied, so a promotion takes seconds, and a
 rollback is the same command with the tag that ran before. A tag that was never
@@ -951,6 +965,7 @@ What must exist before the first deploy, once per workspace:
 | blueprint sync               | Render, from this repository                      |
 | GHCR credential named `ghcr` | Render workspace, only if the packages go private |
 | `RENDER_API_KEY`             | GitHub environment `stg`, secret                  |
+| `RENDER_READY_URL`           | repository variable, the creator API's public URL  |
 | `RENDER_SERVICE_*` ids       | repository variables, one per service             |
 | a `:stg` tag in the registry | `promote.yml`, run once before the first sync     |
 
@@ -971,10 +986,13 @@ promote after that deploys.
 
 The service ids are the blueprint's output, so they cannot be committed before
 the sync that creates the services; the workflow refuses to run with one unset
-rather than deploying one service of two. GitHub holds no database credential
-for this target: migrations run inside the services, which already carry
-`DATABASE_URL` to serve. No Render Postgres is provisioned — staging's database
-is Neon, and a Render one would be the only paid resource in the fleet.
+rather than deploying one service of two. `RENDER_READY_URL` is what proves a
+deploy: `deploy-render.yml` polls `<url>/readyz` for five minutes and fails the
+run if it never answers 200, because the deploy API only says "accepted".
+GitHub holds no database credential for this target: migrations run inside the
+services, which already carry `DATABASE_URL` to serve. No Render Postgres is
+provisioned — staging's database is Neon, and a Render one would be the only
+paid resource in the fleet.
 
 ### The env file a fleet host runs
 
