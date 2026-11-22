@@ -658,6 +658,12 @@ describe('stack contract', () => {
     expect(smoke).toMatch(/for port in 3000 3001; do/);
     expect(smoke).toMatch(/\/readyz/);
 
+    // And it holds no credential beyond the registry login: the database is the
+    // container beside it. A release never needs to reach the real one, so there
+    // is nothing to leak and nothing to corrupt.
+    expect(smoke).not.toMatch(/secrets\.(?!GITHUB_TOKEN)/);
+    expect(smoke).toContain('postgresql://flea:smoke@postgres:5432/flea');
+
     // And it must satisfy every variable the server refuses to start without.
     // v0.0.3 failed here: the smoke ran without the checkout URLs, so the image
     // exited before it could answer. Reading the list from the source means a

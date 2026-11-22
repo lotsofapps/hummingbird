@@ -163,7 +163,10 @@ Since `v0.0.4` the release starts each architecture it builds before publishing
 it, and that run printed `migrations applied: 19`, `3000/readyz 200` and
 `3001/readyz 200` on the amd64 runner. So this manual pass is no longer the only
 evidence that an image executes; it is the evidence for what a container smoke
-cannot see: the edge's routing and the sweep's cadence.
+cannot see: the edge's routing and the sweep's cadence. The container smoke
+proves an image boots and serves against an empty, disposable database; what a
+migration does to data that already exists is only ever shown by the deploy that
+runs it, which is why `deploy-render.yml` polls `/readyz` on the fleet.
 
 ### Pull access
 

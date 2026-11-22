@@ -125,10 +125,16 @@ jobs:
 
   # One manifest list per image. A host then asks for the tag alone and gets the
   # variant its own architecture needs.
-  # Nothing else in this pipeline starts an image, so a release could publish an
-  # architecture that has never run. This starts the one it just pushed, against
-  # a real Postgres, on a runner of the same architecture - and the manifest is
-  # written only after that passes, so a broken image never gets a pullable tag.
+  # Does the image boot and serve? Nothing else in this pipeline starts one, so
+  # without this a release could publish an architecture that has never run.
+  # It starts the artifact it just pushed, on a runner of the same architecture,
+  # against a disposable Postgres, and the manifest is written only after that
+  # passes - so an image that cannot boot never gets a pullable tag.
+  #
+  # That is the whole claim. It does not prove a migration applies to real data,
+  # and it does not prove the deploy works: the database here is empty and dies
+  # with the runner, and in the fleet each service migrates for itself. The
+  # deploy is proven by polling its own /readyz after it starts.
   smoke:
     needs: [prepare, build]
     strategy:
@@ -167,12 +173,14 @@ jobs:
           docker logs postgres
           exit 1
 
-      - name: Apply the migrations the same way a host does
+      - name: Give the web roles a schema, and prove the task image's command
         shell: bash
         run: |
           set -euo pipefail
-          # The task role is one image and several commands; a release has to
-          # prove the command that runs first against a schema-less database.
+          # The task role is one image and several commands, so a release shows
+          # that the command a host runs first writes a schema. It is a scratch
+          # database: this says the command runs, not that a migration applies to
+          # data that exists.
           docker run --rm --network smoke --env DATABASE_URL="${DATABASE_URL}" \
             "${REGISTRY}/${OWNER}/flea-market-jobs:${TAG}-${ARCH}" /bin/db-migrate
           applied=$(docker exec postgres psql --username flea --dbname flea \
