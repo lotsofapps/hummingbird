@@ -166,18 +166,29 @@ jobs:
           # The deploy call only says "accepted". A service that boots into a
           # crash loop answers nothing, so the run is not finished until
           # /readyz does. Readiness, not liveness: it queries the database.
+          #
+          # A free instance also has to wake, so the window is eight minutes
+          # rather than five: a cold start after a deploy can spend a minute
+          # just admitting the request.
           url="${READY_URL%/}/readyz"
           code=""
-          for attempt in $(seq 1 60); do
-            code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-              --max-time 10 "$url" || true)
+          reason=""
+          for attempt in $(seq 1 96); do
+            code=$(curl --silent --show-error \
+              --output /dev/null --write-out '%{http_code}' \
+              --max-time 10 "$url" 2>/tmp/curl-reason) || true
+            reason=$(tr -d '\n' </tmp/curl-reason)
             if [[ "$code" == '200' ]]; then
               echo "${url} 200 after ${attempt} attempt(s)"
               exit 0
             fi
             sleep 5
           done
-          echo "::error::${url} never answered 200 within 5 minutes (last: ${code:-no answer})"
+          # 000 is curl having no status at all: the name did not resolve, the
+          # port refused, or the request timed out. Its own words say which,
+          # and that is the difference between a missing service, a crash loop
+          # and a slow start.
+          echo "::error::${url} never answered 200 within 8 minutes (last ${code:-no answer}: ${reason:-no reason}); a 000 means nothing listened - check the service's log for a boot failure, or whether it was ever created"
           exit 1
 
       - name: Summarise

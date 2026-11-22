@@ -742,7 +742,7 @@ describe('stack contract', () => {
     const deploy = read('.github/workflows/deploy-render.yml');
     expect(deploy).toMatch(/vars\.RENDER_READY_URL/);
     expect(deploy).toMatch(/\/readyz/);
-    expect(deploy).toMatch(/seq 1 60/);
+    expect(deploy).toMatch(/seq 1 96/);
   });
 
   it('assembles a matrix the platform reads as a map', () => {
