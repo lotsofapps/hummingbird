@@ -955,7 +955,7 @@ target's. The file says where each value comes from:
 
 | in the blueprint | who owns the value                        | example                                           |
 | ---------------- | ----------------------------------------- | ------------------------------------------------- |
-| `value`          | the file, committed                       | `NODE_ENV=production`, `PADDLE_API_BASE`          |
+| `value`          | the file, committed                       | `NODE_ENV=production`, `TRUST_PROXY=none`         |
 | `sync: false`    | the dashboard; a sync never overwrites it | `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY`         |
 
 The Neon URL is `sync: false` in both web services, so it is typed twice in the

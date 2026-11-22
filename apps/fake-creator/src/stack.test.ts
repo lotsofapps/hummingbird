@@ -453,6 +453,19 @@ describe('stack contract', () => {
     // workflow rather than in a container. What the fleet must still do is
     // declare every key the inventory names, which the union check above
     // proves; a key that reached no service at all would have been dropped.
+    // The Paddle base is checked against the kind of key at startup, and no
+    // role is given that key - it belongs to the provisioning command, and the
+    // adapter reads it from the connection. So a stated base with no key is a
+    // service that refuses to boot: exactly the pair this file must not make.
+    const creatorBlock = entryNamed('flea-market-creator-api');
+    const paddleBase =
+      /- key: PADDLE_API_BASE\n\s+value: '?([^'\n]*)'?/.exec(
+        creatorBlock,
+      )?.[1] ?? '';
+    if (paddleBase !== '') {
+      expect(keysOf(creatorBlock)).toContain('PADDLE_API_KEY');
+    }
+
     expect(entryNamed('flea-market-expire-holds')).toBe('');
     expect(entryNamed('flea-market-purge-run-events')).toBe('');
   });

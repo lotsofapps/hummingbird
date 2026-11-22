@@ -81,8 +81,13 @@ services:
         sync: false
       - key: OPERATOR_ID
         value: operator
+      # Empty on purpose, and it must stay that way while no key is declared
+      # below: outside NODE_ENV=development, env.ts requires a stated base to
+      # name the host PADDLE_API_KEY belongs to, and the key is not given to a
+      # service - the adapter reads it from the provisioned connection. A base
+      # here would refuse to boot rather than point checkout somewhere useful.
       - key: PADDLE_API_BASE
-        value: https://api.paddle.com
+        value: ''
       - key: PADDLE_TAX_CATEGORY
         value: ''
       - key: PAYPAL_API_BASE
