@@ -117,7 +117,7 @@ jobs:
           owner="${OWNER_LOWER,,}"
 
           deploy() {
-            local name=$1 hook=$2 digest=$3
+            local name=$1 hook=$2 digest=$3 code
             if [[ -z "$hook" ]]; then
               echo "::error::no deploy hook for ${name}; set the environment secret"
               exit 1
@@ -127,18 +127,27 @@ jobs:
               # hook takes the image in an imgURL query parameter, and --get
               # --data-urlencode does the encoding, so the key in the hook URL
               # is never hand-assembled.
-              curl --silent --show-error --fail-with-body \
+              code=$(curl --silent --show-error \
+                --output /dev/null --write-out '%{http_code}' \
                 --get \
                 --data-urlencode "imgURL=${REGISTRY}/${owner}/flea-market-${name}@${digest}" \
-                "$hook" >/dev/null
-              echo "flea-market-${name} -> ${digest}"
+                "$hook" || echo 000)
+              ref=$digest
             else
               # No digest (a manual run): the hook deploys the image the
               # blueprint configures, which is the tag promotion just moved.
-              curl --silent --show-error --fail-with-body \
-                --request POST "$hook" >/dev/null
-              echo "flea-market-${name} -> ${ENVIRONMENT_TAG}"
+              code=$(curl --silent --show-error \
+                --output /dev/null --write-out '%{http_code}' \
+                --request POST "$hook" || echo 000)
+              ref=$ENVIRONMENT_TAG
             fi
+            # Naming the status matters: curl's own failure is a bare exit code,
+            # and a 404 is the one case an operator has to act on.
+            if [[ "$code" != 2* ]]; then
+              echo "::error::the ${name} deploy hook answered HTTP ${code}; 404 means Render does not know that service id and key, so re-copy the hook from the service's Settings page"
+              exit 1
+            fi
+            echo "flea-market-${name} -> ${ref} (hook ${code})"
           }
 
           # creator-api first: it is the API a buyer reaches, so it answers
