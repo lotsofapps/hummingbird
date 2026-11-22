@@ -355,54 +355,46 @@ describe('stack contract', () => {
       expect(service).toContain('runtime: image');
       expect(service).toContain(`flea-market-${role.image}:`);
       expect(service).toContain(`healthCheckPath: ${role.health}`);
+      // The workspace has 750 instance hours a month, so nothing here may ask
+      // for a paid instance: a paid plan is not the free tier with more room,
+      // it is a bill.
+      expect(service).toContain('plan: free');
     }
     expect(blueprint).not.toMatch(/buildCommand|dockerfilePath|dockerContext/);
+    expect(entries.filter((e) => /plan: (?!free)/.test(e))).toEqual([]);
 
-    // A task role is a schedule plus a command, one command per service. The
-    // migration is the exception: a platform that has a pre-deploy hook runs it
-    // once, in a web service, before the new version takes traffic.
-    for (const command of contract.roles.jobs?.commands ?? []) {
-      if (command === '/bin/db-migrate') {
-        expect(withText(`preDeployCommand: ${command}`)).toHaveLength(1);
-        continue;
-      }
-      expect(withText(`dockerCommand: ${command}`)).toHaveLength(1);
-    }
-    // And the migration is not a service of its own here: a cron entry running
-    // it would race the version that is starting up.
-    expect(
-      entries.filter(
-        (e) => e.includes('type: cron') && e.includes('/bin/db-migrate'),
-      ),
-    ).toEqual([]);
+    // No task role runs here, and that is the free plan talking: a free
+    // instance runs no pre-deploy hook and Render's cron services are paid
+    // only. The migration moves to the deploy workflow instead, which is the
+    // one place that can still run it before either service pulls. The sweep
+    // is unscheduled in this target; the file's TODO says so, and expiry on
+    // touch keeps the budget answer correct without it.
+    expect(blueprint).not.toMatch(/^\s*preDeployCommand:/m);
+    expect(entries.filter((e) => e.includes('type: cron'))).toEqual([]);
+    expect(entries.filter((e) => e.includes('dockerCommand'))).toEqual([]);
 
     // The proxy role is optional, and this target does not need it: the platform
     // terminates TLS and routes traffic, so there is no host to put an edge on.
     expect(withText('name: flea-market-edge')).toEqual([]);
     expect(blueprint).not.toContain('cloudflared');
 
-    // One database, wired by reference so no connection string is ever a value
-    // in a committed file. Every consumer pulls it from the same instance.
-    const databases = withText('postgresMajorVersion');
-    expect(databases).toHaveLength(1);
-    const databaseName = /name: (\S+)/.exec(databases[0] ?? '')?.[1] ?? '';
-    expect(databaseName).toBe('flea-market-stg');
-    // Every service that runs here needs the database: both APIs and both task
-    // commands. The edge does not, which is why it cannot be counted from the
-    // contract's role list.
+    // The database is Neon, outside the platform. A Render Postgres would be
+    // the one paid resource here, and its free tier is deleted 30 days after
+    // creation, so the blueprint provisions no database at all. The URL is a
+    // secret, entered in the dashboard and never a value in this file.
+    expect(blueprint).not.toMatch(/^databases:/m);
+    expect(blueprint).not.toContain('fromDatabase');
+    expect(blueprint).not.toContain('postgresMajorVersion');
     const consumers = withText('key: DATABASE_URL');
     expect(consumers.length).toBe(
-      entries.filter((e) => /type: (web|cron)/.test(e)).length,
+      entries.filter((e) => /type: web/.test(e)).length,
     );
-    for (const consumer of consumers) {
-      expect(consumer).toContain(`name: ${databaseName}`);
-      expect(consumer).toContain('property: connectionString');
-    }
+    for (const consumer of consumers) expect(consumer).toContain('sync: false');
 
     // Every image is pinned to the one tag this target moves, so a promotion is
-    // a single predicate rather than four coordinated edits.
+    // a single predicate rather than two coordinated edits.
     const urls = [...blueprint.matchAll(/url: (\S+)/g)].map((m) => m[1] ?? '');
-    expect(urls).toHaveLength(4);
+    expect(urls).toHaveLength(2);
     for (const url of urls) {
       expect(url).toMatch(/^ghcr\.io\/ianluo\/flea-market-[a-z-]+:stg$/);
     }
@@ -456,21 +448,13 @@ describe('stack contract', () => {
     expect(keysOf(entryNamed('flea-market-usage-api')).sort()).toEqual(
       composeEnvKeys('usage-api').sort(),
     );
-    // The task role is two commands in two services here, one role in compose.
-    const taskKeys = [
-      ...new Set([
-        ...keysOf(entryNamed('flea-market-expire-holds')),
-        ...keysOf(entryNamed('flea-market-purge-run-events')),
-      ]),
-    ];
-    expect(taskKeys.sort()).toEqual(
-      [
-        ...new Set([
-          ...composeEnvKeys('migrate'),
-          ...composeEnvKeys('expire-holds'),
-        ]),
-      ].sort(),
-    );
+    // The task role is not deployed here at all, so there is no per-role
+    // comparison to make: no cron service, and the migration runs in the deploy
+    // workflow rather than in a container. What the fleet must still do is
+    // declare every key the inventory names, which the union check above
+    // proves; a key that reached no service at all would have been dropped.
+    expect(entryNamed('flea-market-expire-holds')).toBe('');
+    expect(entryNamed('flea-market-purge-run-events')).toBe('');
   });
 
   it('deploys by asking the platform to pull, not by reaching a host', () => {
@@ -490,11 +474,23 @@ describe('stack contract', () => {
     // the platform a reference and the platform pulls.
     expect(workflow).not.toMatch(/nix build|docker push|\bssh\b|\bscp\b/);
 
-    // creator-api first: its pre-deploy command moves the schema before either
-    // API starts on the new version.
+    // The schema moves before anything pulls. A free instance runs no
+    // pre-deploy hook, so the run does this itself, against the target's
+    // external database, and it comes first.
+    const migrate = workflow.indexOf('/bin/db-migrate');
+    expect(migrate).toBeGreaterThan(-1);
+    expect(migrate).toBeLessThan(workflow.indexOf('deploy "$CREATOR_API"'));
+
+    // creator-api before usage-api: the API that reads the schema first is the
+    // one a buyer reaches.
     const creator = workflow.indexOf('deploy "$CREATOR_API"');
     expect(creator).toBeGreaterThan(-1);
     expect(creator).toBeLessThan(workflow.indexOf('deploy "$USAGE_API"'));
+
+    // Two services, so two ids. A cron id here would name a service this
+    // target does not have.
+    expect(workflow).not.toMatch(/RENDER_SERVICE_EXPIRE_HOLDS/);
+    expect(workflow).not.toMatch(/RENDER_SERVICE_PURGE_RUN_EVENTS/);
 
     // An unset id fails the run instead of deploying three services of four.
     expect(workflow).toMatch(/no Render service id/);

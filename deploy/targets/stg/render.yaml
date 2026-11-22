@@ -2,9 +2,32 @@
 #
 # deploy/roles.json is the contract; this file is one implementation of it:
 #   creator-api, usage-api  → two web services running the published images
-#   jobs                    → two cron services, one command each
+#   jobs                    → absent; Render's cron services are paid-only
 #   edge                    → absent, because Render terminates TLS and routes
-#   postgres                → a Render Postgres, wired by fromDatabase
+#   postgres                → absent; staging's database is Neon
+#
+# This is the free plan, and the free plan is its own shape. A workspace gets
+# 750 instance hours a month and a month is about 744, so one service can stay
+# awake and the second fits only while it is idle. A free service stops after 15
+# idle minutes and takes about a minute to wake. Two things free instances do
+# not have are the two absences below.
+#
+#   the migration   A free instance runs no preDeployCommand, so
+#                   .github/workflows/deploy-render.yml runs /bin/db-migrate
+#                   against Neon before it asks either service to pull. It
+#                   stays out of the container: two services starting together
+#                   would race the same schema file, and packages/db/src/
+#                   migrate.ts takes no advisory lock to serialise them.
+#
+#   the sweep       No cron service exists here, so the hold sweep is
+#                   unscheduled. Budget decisions stay correct: authorize,
+#                   settle, release and balance each expire their entitlement's
+#                   due holds before reading the balance. What is late is the
+#                   ledger entry, the audit row, and the dashboard's `held`
+#                   figure for an entitlement nobody is calling.
+#                   TODO: give the sweep a scheduler here. A GitHub Actions
+#                   schedule costs nothing and needs no paid instance; it is
+#                   owed before this fleet is trusted for a long run.
 #
 # Nothing is built here. The tag below is the one this file pins; a deploy moves
 # it through the API instead, so promotion never edits a committed file.
@@ -17,20 +40,16 @@ services:
   - type: web
     name: flea-market-creator-api
     runtime: image
-    plan: starter
+    plan: free
     image:
       url: ghcr.io/ianluo/flea-market-creator-api:stg
     # Readiness, not liveness: it queries the database on every call.
     healthCheckPath: /readyz
-    # Migrations run once, in this service, after the image is pulled and before
-    # the new version takes traffic. Render does not support this on a free
-    # instance, which is why staging uses a paid one.
-    preDeployCommand: /bin/db-migrate
     envVars:
+      # The same Neon URL in both services, entered once in each. It is a
+      # secret, so it is never a value in this file.
       - key: DATABASE_URL
-        fromDatabase:
-          name: flea-market-stg
-          property: connectionString
+        sync: false
       - key: NODE_ENV
         value: production
       # Render is the proxy here, and its addresses are not fixed, so there is no
@@ -90,53 +109,10 @@ services:
   - type: web
     name: flea-market-usage-api
     runtime: image
-    plan: starter
+    plan: free
     image:
       url: ghcr.io/ianluo/flea-market-usage-api:stg
     healthCheckPath: /readyz
     envVars:
       - key: DATABASE_URL
-        fromDatabase:
-          name: flea-market-stg
-          property: connectionString
-
-  # The sweep runs every minute, as it does in the compose target. Render's
-  # schedule is the scheduler here; the binary runs once and exits either way.
-  - type: cron
-    name: flea-market-expire-holds
-    runtime: image
-    plan: starter
-    schedule: '* * * * *'
-    image:
-      url: ghcr.io/ianluo/flea-market-jobs:stg
-    dockerCommand: /bin/expire-holds
-    envVars:
-      - key: DATABASE_URL
-        fromDatabase:
-          name: flea-market-stg
-          property: connectionString
-
-  # The purge deletes rows past a stated period, so once a day is enough; the
-  # period is an env value, not a schedule.
-  - type: cron
-    name: flea-market-purge-run-events
-    runtime: image
-    plan: starter
-    schedule: '17 3 * * *'
-    image:
-      url: ghcr.io/ianluo/flea-market-jobs:stg
-    dockerCommand: /bin/purge-run-events
-    envVars:
-      - key: DATABASE_URL
-        fromDatabase:
-          name: flea-market-stg
-          property: connectionString
-      - key: RETENTION_RUN_EVENT_DAYS
-        value: '400'
-
-databases:
-  # `free` expires on a schedule Render sets, which a staging database cannot
-  # afford; the smallest paid instance does not.
-  - name: flea-market-stg
-    plan: 0.1c-256mb
-    postgresMajorVersion: '17'
+        sync: false

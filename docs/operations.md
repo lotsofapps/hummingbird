@@ -199,9 +199,10 @@ Moving to GHCR later changes one env value and nothing else.
 
 ## Deploy order
 
-Every target moves in this order; only the mechanism differs, and the platform's
-pre-deploy hook replaces step 2 on Render. The compose file is this order in
-executable form, and `scripts/stack.sh up` runs it:
+Every target moves in this order; only the mechanism differs. On Render the
+deploy workflow runs step 2 itself, because a free instance has no pre-deploy
+hook. The compose file is this order in executable form, and `scripts/stack.sh
+up` runs it:
 
 1. `postgres` becomes healthy — only when the env file selects the `local`
    profile. A host that names a managed `DATABASE_URL` leaves the profile off,
@@ -865,25 +866,41 @@ gh workflow run deploy-render.yml -f tag=v1.4.0 -f environment=stg
 ```
 
 [`deploy/targets/stg/render.yaml`](../deploy/targets/stg/render.yaml) declares
-the fleet: two web services for the two web roles, two cron services for the two
-sweeping commands of `jobs`, and one Postgres. `deploy/targets/stg/adapter` says
-`render`, which is how the renderer knows not to produce an env file for it — a
-file no process on that target would read.
+the fleet: two web services for the two web roles, on the free plan, and nothing
+else. There is no database, because staging's database is Neon; there is no
+`edge`, because the platform terminates TLS and routes; and there are no task
+services, because Render's cron services are paid-only. `deploy/targets/stg/
+adapter` says `render`, which is how the renderer knows not to produce an env
+file for it — a file no process on that target would read.
 
-Four things differ from the compose target, and each is what the spec permits a
+The free plan is its own shape rather than the paid one with a smaller bill:
+
+- A workspace gets 750 instance hours a month and a month is about 744, so one
+  service can stay awake. `creator-api` awake all month leaves roughly 6 hours
+  for `usage-api`, which therefore fits only while it is mostly idle.
+- A free service stops after 15 idle minutes and takes about a minute to wake.
+  A cold start is part of the request budget, not a defect.
+- No `preDeployCommand` and no cron service. Those two absences are why the
+  migration lives in the deploy workflow and the sweep is a TODO.
+
+Three things differ from the compose target, and each is what the spec permits a
 target to decide:
 
-| the platform decides    | how                                            | why                                                       |
-| ----------------------- | ---------------------------------------------- | --------------------------------------------------------- |
-| the migration           | `preDeployCommand: /bin/db-migrate` on the API | it runs once, before the new version takes traffic        |
-| the sweep               | a cron every minute                            | same cadence, the platform's scheduler instead of `while` |
-| the purge               | a cron once a day                              | the period is an env value, the schedule is the target's  |
-| TLS, routing, the proxy | absent; the platform terminates and routes     | `edge` is optional in the contract                        |
+| the platform decides    | how                                         | why                                                  |
+| ----------------------- | ------------------------------------------- | ---------------------------------------------------- |
+| the migration           | the deploy workflow, `/bin/db-migrate`      | runs once, against Neon, before either service pulls |
+| the sweep               | nowhere yet; see the TODO in the blueprint  | no free cron, and a sleeping service cannot sweep    |
+| TLS, routing, the proxy | absent; the platform terminates and routes  | `edge` is optional in the contract                   |
 
-The sweep keeps its cadence: `* * * * *` is the documented every-minute
-expression, and a cron service runs one instance at a time, so a slow sweep
-cannot overlap the next tick. That is the same guarantee the compose loop gets
-from its shell, bought from the platform instead.
+**The sweep is unscheduled on this target.** Budget decisions stay correct
+without it: `authorize`, `settle`, `release` and `balance` each expire their own
+entitlement's due holds before reading the balance, so an active creator always
+sees the true figure. What is late is the `ledger_entry(kind='expire')` row, the
+`audit_log` row, and the `held` column the dashboard reads from
+`packages/db/src/reads.ts` — that query has no `expires_at` filter, so an
+entitlement nobody calls keeps showing stale held units until it is touched. A
+scheduler is owed: a GitHub Actions `schedule` costs nothing and needs no paid
+instance. Until then, a long staging run drifts in reporting, not in spending.
 
 `TRUST_PROXY=none` is the consequence of that last row. Render's proxy
 addresses are not fixed, so there is no address to trust and no way to bound the
@@ -899,9 +916,11 @@ target's. The file says where each value comes from:
 
 | in the blueprint | who owns the value                        | example                                           |
 | ---------------- | ----------------------------------------- | ------------------------------------------------- |
-| `fromDatabase`   | Render, resolved from the database        | `DATABASE_URL`                                    |
 | `value`          | the file, committed                       | `NODE_ENV=production`, `PADDLE_API_BASE`          |
-| `sync: false`    | the dashboard; a sync never overwrites it | `COMMERCE_ENCRYPTION_KEY`, `CHECKOUT_SUCCESS_URL` |
+| `sync: false`    | the dashboard; a sync never overwrites it | `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY`         |
+
+The Neon URL is `sync: false` in both web services, so it is typed twice in the
+dashboard and never appears in this repository.
 
 `sync: false` is for the values that may not be in git: the secrets, and the
 four URLs that name this deployment and do not exist until the first deploy
@@ -922,13 +941,17 @@ What must exist before the first deploy, once per workspace:
 | blueprint sync               | Render, from this repository                      |
 | GHCR credential named `ghcr` | Render workspace, only if the packages go private |
 | `RENDER_API_KEY`             | GitHub environment `stg`, secret                  |
+| `DATABASE_URL` (Neon)        | GitHub environment `stg`, secret                  |
 | `RENDER_SERVICE_*` ids       | repository variables, one per service             |
 
 The service ids are the blueprint's output, so they cannot be committed before
 the sync that creates the services; the workflow refuses to run with one unset
-rather than deploying three services of four. The Postgres is the smallest paid
-instance because a `free` one expires on a schedule Render sets, and a staging
-database that disappears is not a staging database.
+rather than deploying one service of two. `DATABASE_URL` is read by the workflow
+itself, for the migration: the deploy runs `/bin/db-migrate` from the published
+`jobs` image against Neon, and refuses to continue without it, because moving
+the images past an unmoved schema is the one failure this order exists to
+prevent. No Render Postgres is provisioned — staging's database is Neon, and a
+Render one would be the only paid resource in the fleet.
 
 ### The env file a fleet host runs
 

@@ -4,6 +4,10 @@ name: Deploy (Render)
 # pull the images a release already published. The registry credential lives in
 # the Render workspace, never here.
 #
+# It also moves the schema, because a free Render instance runs no pre-deploy
+# command and the target provisions no database of its own. The migration runs
+# here, against Neon, before the platform is asked to pull anything.
+#
 #   gh workflow run deploy-render.yml -f tag=v1.4.0 -f environment=stg
 
 on:
@@ -52,8 +56,6 @@ jobs:
       # three of four services.
       CREATOR_API: ${{ vars.RENDER_SERVICE_CREATOR_API }}
       USAGE_API: ${{ vars.RENDER_SERVICE_USAGE_API }}
-      EXPIRE_HOLDS: ${{ vars.RENDER_SERVICE_EXPIRE_HOLDS }}
-      PURGE_RUN_EVENTS: ${{ vars.RENDER_SERVICE_PURGE_RUN_EVENTS }}
     steps:
       - uses: docker/login-action@v3
         with:
@@ -73,6 +75,25 @@ jobs:
             exit 1
           fi
           echo "release ${TAG} exists"
+
+      - name: Move the schema
+        shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          OWNER_LOWER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          # A free Render instance runs no pre-deploy command, so this is where
+          # step 2 of the deploy order happens instead: the migration runs once,
+          # to completion, against the target's external database, before any
+          # service is asked to pull. Without the URL there is nothing to run
+          # against, and deploying anyway would move the code past the schema.
+          if [[ -z "${DATABASE_URL:-}" ]]; then
+            echo "::error::DATABASE_URL is unset in the ${{ inputs.environment }} environment; refusing to deploy past the schema"
+            exit 1
+          fi
+          image="${REGISTRY}/${OWNER_LOWER,,}/flea-market-jobs:${TAG}"
+          docker run --rm --env DATABASE_URL "$image" /bin/db-migrate
 
       - name: Deploy the roles in order
         shell: bash
@@ -104,12 +125,11 @@ jobs:
             echo "${image} -> deploy ${status}"
           }
 
-          # creator-api first: its pre-deploy command runs the migrations, so the
-          # two APIs never start against a schema that has not moved yet.
+          # creator-api first: it is the API a buyer reaches, so it answers
+          # before the creator's own route does. The schema has already moved,
+          # one step above.
           deploy "$CREATOR_API" "${REGISTRY}/${owner}/flea-market-creator-api:${TAG}"
           deploy "$USAGE_API" "${REGISTRY}/${owner}/flea-market-usage-api:${TAG}"
-          deploy "$EXPIRE_HOLDS" "${REGISTRY}/${owner}/flea-market-jobs:${TAG}"
-          deploy "$PURGE_RUN_EVENTS" "${REGISTRY}/${owner}/flea-market-jobs:${TAG}"
 
       - name: Summarise
         shell: bash
@@ -122,6 +142,6 @@ jobs:
             echo "| --- | --- |"
             echo "| \`creator-api\` | \`flea-market-creator-api\` |"
             echo "| \`usage-api\` | \`flea-market-usage-api\` |"
-            echo "| \`jobs\` (sweep) | \`flea-market-expire-holds\` |"
-            echo "| \`jobs\` (purge) | \`flea-market-purge-run-events\` |"
+            echo "| \`jobs\` (migrate) | ran in this workflow |"
+            echo "| \`jobs\` (sweep, purge) | not scheduled on this target |"
           } >> "$GITHUB_STEP_SUMMARY"
