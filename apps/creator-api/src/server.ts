@@ -513,6 +513,7 @@ export function createServer({
               serializeCookie('fm_session', result.token, {
                 path: '/',
                 maxAgeSeconds: sessionTtlMs / 1000,
+                sameSite: sessionCookieSite(request.host, dashboardOrigin),
               }),
             );
             return reply
@@ -558,11 +559,19 @@ export function createServer({
       return { creator_id: creatorId };
     });
 
-    app.post('/auth/logout', async (_request, reply) => {
-      return reply
-        .header('set-cookie', clearCookie('fm_session', '/'))
-        .code(204)
-        .send();
+    app.post('/auth/logout', async (request, reply) => {
+      return (
+        reply
+          // The same attribute the cookie was set with, or the browser keeps it.
+          .header(
+            'set-cookie',
+            clearCookie('fm_session', '/', {
+              sameSite: sessionCookieSite(request.host, dashboardOrigin),
+            }),
+          )
+          .code(204)
+          .send()
+      );
     });
   }
 
@@ -1406,6 +1415,29 @@ export function createServer({
 function bearer(authorization: string | undefined): string | null {
   const match = /^Bearer\s+(.+)$/i.exec(authorization ?? '');
   return match?.[1] ?? null;
+}
+
+/**
+ * Which site the session cookie may travel to.
+ *
+ * A dashboard on another host is another *site* as well whenever the platform's
+ * domain is a public suffix - onrender.com is one - so a SameSite=Lax cookie is
+ * withheld from the dashboard's requests and every read answers "Not signed
+ * in" even though sign-in worked. None is right in both cases: it is what a
+ * cross-site dashboard needs, and it changes nothing same-site. CSRF is not
+ * delegated to this attribute - a cross-origin mutation is refused by the
+ * origin guard above.
+ */
+function sessionCookieSite(
+  host: string,
+  dashboardOrigin: string | undefined,
+): 'Lax' | 'None' {
+  if (!dashboardOrigin) return 'Lax';
+  try {
+    return new URL(dashboardOrigin).host === host ? 'Lax' : 'None';
+  } catch {
+    return 'None';
+  }
 }
 
 function purchaseCookieAttributes(

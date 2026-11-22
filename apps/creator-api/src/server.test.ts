@@ -1121,6 +1121,69 @@ describe('dashboard sign-in routes', () => {
     expect(orders.statusCode).toBe(200);
   });
 
+  it('keeps the session cookie to one site when the dashboard shares the host', async () => {
+    // The laptop and compose shapes serve the dashboard on the API's own host,
+    // so the cookie has no business travelling anywhere else.
+    server = app(
+      offers(),
+      undefined,
+      readStore(),
+      auth,
+      undefined,
+      undefined,
+      'https://api.example',
+    );
+    const response = await server.inject({
+      method: 'GET',
+      url: '/auth/callback?code=code-1&state=state-1',
+      headers: {
+        host: 'api.example',
+        cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}`,
+      },
+    });
+    const cookie = cookies(response).find((value) =>
+      value.startsWith('fm_session='),
+    );
+    expect(cookie).toContain('SameSite=Lax');
+  });
+
+  it('lets the session cookie cross sites to a dashboard on another host', async () => {
+    // A platform whose domain is a public suffix (onrender.com is) makes the
+    // dashboard a different *site*, not just a different origin: a Lax cookie is
+    // withheld and every read answers "Not signed in" after a sign-in that
+    // actually worked.
+    server = app(
+      offers(),
+      undefined,
+      readStore(),
+      auth,
+      undefined,
+      undefined,
+      'https://dash.example',
+    );
+    const response = await server.inject({
+      method: 'GET',
+      url: '/auth/callback?code=code-1&state=state-1',
+      headers: {
+        host: 'api.example',
+        cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}`,
+      },
+    });
+    const cookie = cookies(response).find((value) =>
+      value.startsWith('fm_session='),
+    );
+    expect(cookie).toContain('SameSite=None');
+    expect(cookie).toContain('Secure');
+
+    // Logout has to clear it with the same attribute, or the browser keeps it.
+    const out = await server.inject({ method: 'POST', url: '/auth/logout' });
+    expect(out.statusCode).toBe(204);
+    const cleared = cookies(out).find((value) =>
+      value.startsWith('fm_session=;'),
+    );
+    expect(cleared).toContain('SameSite=None');
+  });
+
   it('sends a failed sign-in back to the dashboard with an error code', async () => {
     server = app(offers(), undefined, readStore(), auth);
     const response = await server.inject({
