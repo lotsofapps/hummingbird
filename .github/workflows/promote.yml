@@ -55,6 +55,10 @@ jobs:
       # The target says how it deploys: a compose target needs a host and takes
       # two commands, a target with a control plane needs a request.
       adapter: ${{ steps.adapter.outputs.adapter }}
+      # The digests this promotion wrote. A deploy that names a digest deploys
+      # the bytes the release smoke-started, not whatever the tag says later.
+      creator_digest: ${{ steps.point.outputs.creator_digest }}
+      usage_digest: ${{ steps.point.outputs.usage_digest }}
     env:
       OWNER: ${{ github.repository_owner }}
       ENVIRONMENT: ${{ inputs.environment }}
@@ -99,6 +103,7 @@ jobs:
           echo "release ${TAG} exists"
 
       - name: Point ${{ inputs.environment }} at ${{ inputs.tag }}
+        id: point
         shell: bash
         env:
           OWNER_LOWER: ${{ github.repository_owner }}
@@ -123,6 +128,13 @@ jobs:
               "${image}:${ENVIRONMENT}" --format '{{json .Manifest.Digest}}' | tr -d '"')
             echo "| \`flea-market-${name}\` | \`${ENVIRONMENT}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
             echo "${image}:${ENVIRONMENT} -> ${TAG} ${digest}"
+            # Only the two web roles deploy: the task and edge roles run on a
+            # host, and this target has none. Their digests are reported, not
+            # used.
+            case "$name" in
+              creator-api) echo "creator_digest=${digest}" >>"$GITHUB_OUTPUT" ;;
+              usage-api) echo "usage_digest=${digest}" >>"$GITHUB_OUTPUT" ;;
+            esac
           done
 
       - name: Say what still has to happen on a target without a control plane
@@ -149,4 +161,6 @@ jobs:
     with:
       tag: ${{ inputs.tag }}
       environment: ${{ inputs.environment }}
+      creatorDigest: ${{ needs.promote.outputs.creator_digest }}
+      usageDigest: ${{ needs.promote.outputs.usage_digest }}
     secrets: inherit

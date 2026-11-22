@@ -4,6 +4,11 @@ name: Deploy (Render)
 # pull the images a release already published. The registry credential lives in
 # the Render workspace, never here.
 #
+# The credential this job holds is a deploy hook, one per service. A hook can
+# start that one service's deploy and nothing else; an account API key could
+# read environment values, create services and delete them, for the one verb
+# needed here.
+#
 # It does not touch the schema. A free Render instance runs no pre-deploy
 # command, so each API image applies pending migrations itself, before it opens
 # its port (apps/*/src/index.ts). That keeps the database credential in one
@@ -32,6 +37,14 @@ on:
       environment:
         required: true
         type: string
+      # The manifest digests promotion just resolved. Absent on a manual run,
+      # and then the hook deploys the environment's own tag instead.
+      creatorDigest:
+        required: false
+        type: string
+      usageDigest:
+        required: false
+        type: string
 
 # The images are read to prove the tag exists; Render holds the write credential.
 permissions:
@@ -52,11 +65,15 @@ jobs:
     env:
       TAG: ${{ inputs.tag }}
       OWNER: ${{ github.repository_owner }}
-      # Service IDs come from the blueprint sync, so they live in the repository
-      # rather than in this file. An unset ID fails the run instead of deploying
-      # three of four services.
-      CREATOR_API: ${{ vars.RENDER_SERVICE_CREATOR_API }}
-      USAGE_API: ${{ vars.RENDER_SERVICE_USAGE_API }}
+      # The environment's own tag: what the blueprint configures, and what
+      # promotion re-points before this job runs. Used when no digest arrived.
+      ENVIRONMENT_TAG: ${{ inputs.environment }}
+      # A hook is per service, so it already names the service and carries the
+      # token. Two secrets, no ids, no account key.
+      CREATOR_HOOK: ${{ secrets.RENDER_HOOK_CREATOR_API }}
+      USAGE_HOOK: ${{ secrets.RENDER_HOOK_USAGE_API }}
+      CREATOR_DIGEST: ${{ inputs.creatorDigest }}
+      USAGE_DIGEST: ${{ inputs.usageDigest }}
     steps:
       - uses: docker/login-action@v3
         with:
@@ -94,39 +111,42 @@ jobs:
       - name: Deploy the roles in order
         shell: bash
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           OWNER_LOWER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
           owner="${OWNER_LOWER,,}"
 
           deploy() {
-            local id=$1 image=$2 body status
-            if [[ -z "$id" ]]; then
-              echo "::error::no Render service id for ${image}; set the repository variable"
+            local name=$1 hook=$2 digest=$3
+            if [[ -z "$hook" ]]; then
+              echo "::error::no deploy hook for ${name}; set the environment secret"
               exit 1
             fi
-            body=$(
+            if [[ -n "$digest" ]]; then
+              # A digest, not a tag: the exact manifest the smoke started. The
+              # hook takes the image in an imgURL query parameter, and --get
+              # --data-urlencode does the encoding, so the key in the hook URL
+              # is never hand-assembled.
               curl --silent --show-error --fail-with-body \
-                --request POST \
-                --header "Authorization: Bearer ${RENDER_API_KEY}" \
-                --header 'Content-Type: application/json' \
-                --data "{\"imageUrl\":\"${image}\"}" \
-                "https://api.render.com/v1/services/${id}/deploys"
-            ) || {
-              echo "::error::Render refused ${image}"
-              exit 1
-            }
-            status=$(printf '%s' "$body" | tr -d '\n' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
-            echo "${image} -> deploy ${status}"
+                --get \
+                --data-urlencode "imgURL=${REGISTRY}/${owner}/flea-market-${name}@${digest}" \
+                "$hook" >/dev/null
+              echo "flea-market-${name} -> ${digest}"
+            else
+              # No digest (a manual run): the hook deploys the image the
+              # blueprint configures, which is the tag promotion just moved.
+              curl --silent --show-error --fail-with-body \
+                --request POST "$hook" >/dev/null
+              echo "flea-market-${name} -> ${ENVIRONMENT_TAG}"
+            fi
           }
 
           # creator-api first: it is the API a buyer reaches, so it answers
           # before the creator's own route does. Each service migrates as it
           # starts, and the advisory lock in packages/db/src/migrate.ts makes
           # their boot order harmless.
-          deploy "$CREATOR_API" "${REGISTRY}/${owner}/flea-market-creator-api:${TAG}"
-          deploy "$USAGE_API" "${REGISTRY}/${owner}/flea-market-usage-api:${TAG}"
+          deploy creator-api "$CREATOR_HOOK" "${CREATOR_DIGEST:-}"
+          deploy usage-api "$USAGE_HOOK" "${USAGE_DIGEST:-}"
 
       - name: Prove the fleet serves
         shell: bash

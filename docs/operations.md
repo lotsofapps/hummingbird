@@ -868,10 +868,22 @@ names one.
 scripts/render-env.sh  ← only for a compose target; a render target keeps its
                         environment in the provider
 .github/workflows/deploy-render.yml
-  for each service: POST https://api.render.com/v1/services/<id>/deploys
-                    {"imageUrl": "ghcr.io/ianluo/flea-market-<role>:<tag>"}
-  Render pulls the image with the workspace credential and swaps the container
+  for each web role: GET <deploy hook>?imgURL=ghcr.io/ianluo/flea-market-<role>%40<digest>
+  Render pulls that manifest with the workspace credential and swaps the container
 ```
+
+The credential is a **deploy hook**, one per service, taken from that service's
+Settings page. It is narrower than an account API key: it starts one service's
+deploy and cannot read environment values, create services or delete anything.
+The service id is already inside the URL, so there is no id variable to keep in
+step, and the deploy names a *digest* — the exact manifest the release smoke
+started — rather than a tag that could move underneath it. A manual run has no
+digest to pass, so it asks for the image the blueprint configures, which is the
+tag promotion has just moved.
+
+Render's deploy hooks answer `GET` or `POST` with no headers, so the request is
+`curl --get --data-urlencode`, and the encoding of `@` and `/` is curl's job
+rather than a hand-built query string.
 
 Normally nobody runs this directly: `promote.yml` reads the target's adapter and
 calls it once the tag has moved. Run it alone to re-deploy a tag that is already
@@ -967,9 +979,9 @@ What must exist before the first deploy, once per workspace:
 | ---------------------------- | ------------------------------------------------- |
 | blueprint sync               | Render, from this repository                      |
 | GHCR credential named `ghcr` | Render workspace, only if the packages go private |
-| `RENDER_API_KEY`             | GitHub environment `stg`, secret                  |
-| `RENDER_READY_URL`           | repository variable, the creator API's public URL  |
-| `RENDER_SERVICE_*` ids       | repository variables, one per service             |
+| `RENDER_HOOK_CREATOR_API`    | GitHub environment `stg`, secret — the hook URL    |
+| `RENDER_HOOK_USAGE_API`      | GitHub environment `stg`, secret — the hook URL    |
+| `RENDER_READY_URL`           | environment `stg` variable, the creator API's URL  |
 | a `:stg` tag in the registry | `promote.yml`, run once before the first sync     |
 
 The order is not free. Render resolves each `image.url` while it validates the
@@ -982,16 +994,16 @@ gh workflow run promote.yml -f tag=v0.0.4 -f environment=stg
 ```
 
 That run re-points `:stg` for all four images, then its deploy job refuses
-because the services do not exist yet and their ids are unset. The refusal is
-the expected end of the first run, and the tag is left in place. Sync the
-blueprint next, set the two `RENDER_SERVICE_*` ids from its output, and every
-promote after that deploys.
+because no hook exists yet. The refusal is the expected end of the first run,
+and the tag is left in place. Sync the blueprint next, copy each service's
+deploy hook from its Settings page into the two secrets above, and every promote
+after that deploys.
 
-The service ids are the blueprint's output, so they cannot be committed before
-the sync that creates the services; the workflow refuses to run with one unset
-rather than deploying one service of two. `RENDER_READY_URL` is what proves a
-deploy: `deploy-render.yml` polls `<url>/readyz` for five minutes and fails the
-run if it never answers 200, because the deploy API only says "accepted".
+A deploy hook is a secret: it authorises a deploy with no other authentication,
+so it belongs in the `stg` environment and is regenerated from the dashboard if
+it ever leaks. `RENDER_READY_URL` is what proves a deploy: `deploy-render.yml`
+polls `<url>/readyz` for five minutes and fails the run if it never answers 200,
+because a hook only reports that the request was accepted.
 GitHub holds no database credential for this target: migrations run inside the
 services, which already carry `DATABASE_URL` to serve. No Render Postgres is
 provisioned — staging's database is Neon, and a Render one would be the only

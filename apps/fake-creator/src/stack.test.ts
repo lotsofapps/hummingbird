@@ -460,15 +460,22 @@ describe('stack contract', () => {
   it('deploys by asking the platform to pull, not by reaching a host', () => {
     const workflow = read('.github/workflows/deploy-render.yml');
 
-    // The credential is the platform's, held in the repository's environment,
-    // and it grants exactly one thing: deploy these services.
-    expect(workflow).toMatch(/secrets\.RENDER_API_KEY/);
+    // The credential is a deploy hook: one service, one verb. An account API
+    // key could read environment values, create services and delete them, for
+    // the one thing this job needs to do.
+    expect(workflow).toMatch(/secrets\.RENDER_HOOK_CREATOR_API/);
+    expect(workflow).toMatch(/secrets\.RENDER_HOOK_USAGE_API/);
+    expect(workflow).not.toMatch(/RENDER_API_KEY/);
+    expect(workflow).not.toMatch(/api\.render\.com\/v1\/services/);
+
+    // The hook is asked for one exact manifest, by digest, and curl does the
+    // encoding rather than a hand-built query string. Without a digest - a
+    // manual run - it deploys the tag the blueprint names.
+    expect(workflow).toContain('--data-urlencode "imgURL=${REGISTRY}');
+    expect(workflow).toMatch(/\$\{\{ inputs\.creatorDigest \}\}/);
     expect(workflow).toMatch(
-      /https:\/\/api\.render\.com\/v1\/services\/\$\{id\}\/deploys/,
+      /ENVIRONMENT_TAG: \$\{\{ inputs\.environment \}\}/,
     );
-    expect(workflow).toContain('\\"imageUrl\\":');
-    // Service ids are the blueprint's output, so they are repository variables.
-    expect(workflow).toMatch(/vars\.RENDER_SERVICE_CREATOR_API/);
 
     // No build, no push, and no inbound connection to anything: the run hands
     // the platform a reference and the platform pulls.
@@ -488,19 +495,28 @@ describe('stack contract', () => {
 
     // creator-api before usage-api: the API that reads the schema first is the
     // one a buyer reaches.
-    const creator = workflow.indexOf('deploy "$CREATOR_API"');
+    const creator = workflow.indexOf('deploy creator-api');
     expect(creator).toBeGreaterThan(-1);
-    expect(creator).toBeLessThan(workflow.indexOf('deploy "$USAGE_API"'));
+    expect(creator).toBeLessThan(workflow.indexOf('deploy usage-api'));
 
-    // Two services, so two ids. A cron id here would name a service this
-    // target does not have.
-    expect(workflow).not.toMatch(/RENDER_SERVICE_EXPIRE_HOLDS/);
-    expect(workflow).not.toMatch(/RENDER_SERVICE_PURGE_RUN_EVENTS/);
+    // Two services, so two hooks. A hook for a role this target does not run
+    // would name a service that does not exist.
+    expect(workflow).not.toMatch(/RENDER_HOOK_EXPIRE_HOLDS/);
+    expect(workflow).not.toMatch(/RENDER_HOOK_PURGE_RUN_EVENTS/);
 
-    // An unset id fails the run instead of deploying three services of four.
-    expect(workflow).toMatch(/no Render service id/);
+    // An unset hook fails the run instead of deploying one service of two.
+    expect(workflow).toMatch(/no deploy hook for/);
     // A tag that was never released is refused before anything moves.
     expect(workflow).toMatch(/is not a release/);
+
+    // And the deploy is only as exact as what the promotion hands it: the two
+    // web digests cross the boundary, so the hook cannot deploy a tag that
+    // moved after the release was smoke-started.
+    const promote = read('.github/workflows/promote.yml');
+    expect(promote).toMatch(/creator_digest: \$\{\{ steps\.point\.outputs/);
+    expect(promote).toMatch(
+      /creatorDigest: \$\{\{ needs\.promote\.outputs\.creator_digest \}\}/,
+    );
   });
 
   it('names exactly the roles the contract names', () => {
