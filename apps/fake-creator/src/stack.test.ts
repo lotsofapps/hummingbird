@@ -468,6 +468,18 @@ describe('stack contract', () => {
     );
     expect(dropped).toEqual([]);
 
+    // And the other direction, which nothing checked until a staging service
+    // turned out to lack three keys the blueprint declared: the inventory is
+    // what a compose host renders its env file from, so a key the blueprint
+    // gives a *process* must be named here or that host runs the role without
+    // it. The static site's two are build-time only - no process reads them -
+    // so the inventory has no business carrying them.
+    const buildOnly = ['NODE_VERSION', 'VITE_CREATOR_API_URL'];
+    const uncovered = [...declared].filter(
+      (key) => !fleet.includes(key) && !buildOnly.includes(key),
+    );
+    expect(uncovered).toEqual([]);
+
     // And per role, the same keys the compose target gives that role. PORT is
     // the one exception: the platform assigns it.
     const compose = read('compose.yaml');
