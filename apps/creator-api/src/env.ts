@@ -85,17 +85,29 @@ function assertPaddleEnvironment(env: Environment): void {
 }
 
 /**
- * A custom Paddle base redirects checkout to another host. Outside development
- * and test it is permitted only when it names the host the configured key
- * belongs to, so staging keeps its sandbox base and production keeps live.
+ * A custom Paddle base redirects checkout to another host, so outside
+ * development and test it must name a host Paddle publishes.
+ *
+ * When PADDLE_API_KEY is in this environment the base must also match the kind
+ * of that key, because the two are stated together. When it is not - the
+ * deployed shape: the key lives in the provisioned connection and the adapter
+ * reads it from there, so no role is given it - there is no kind to compare
+ * against, and the host check is the whole guard.
  */
 function assertStatedPaddleBase(env: Environment): void {
   const base = value(env.PADDLE_API_BASE);
   if (!base || allowsRelaxations(env)) return;
+  const host = paddleHost(base);
   const expected = keyPaddleHost(env);
-  if (expected !== undefined && paddleHost(base) === expected) return;
+  if (expected !== undefined) {
+    if (host === expected) return;
+    throw new Error(
+      `PADDLE_API_BASE is set while ${statedModeClause(env)}; outside NODE_ENV=development and NODE_ENV=test it must name the host PADDLE_API_KEY belongs to (${LIVE_PADDLE_HOST} for a live key, ${SANDBOX_PADDLE_HOST} for a sandbox key) because it redirects checkout to another host; unset PADDLE_API_BASE to use the live API`,
+    );
+  }
+  if (host === LIVE_PADDLE_HOST || host === SANDBOX_PADDLE_HOST) return;
   throw new Error(
-    `PADDLE_API_BASE is set while ${statedModeClause(env)}; outside NODE_ENV=development and NODE_ENV=test it must name the host PADDLE_API_KEY belongs to (${LIVE_PADDLE_HOST} for a live key, ${SANDBOX_PADDLE_HOST} for a sandbox key) because it redirects checkout to another host; unset PADDLE_API_BASE to use the live API`,
+    `PADDLE_API_BASE is set to ${host ?? base} while ${statedModeClause(env)}; it must name the live API (${LIVE_PADDLE_HOST}) or the sandbox API (${SANDBOX_PADDLE_HOST}) because it redirects checkout to another host`,
   );
 }
 

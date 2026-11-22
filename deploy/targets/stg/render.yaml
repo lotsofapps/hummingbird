@@ -81,13 +81,12 @@ services:
         sync: false
       - key: OPERATOR_ID
         value: operator
-      # Empty on purpose, and it must stay that way while no key is declared
-      # below: outside NODE_ENV=development, env.ts requires a stated base to
-      # name the host PADDLE_API_KEY belongs to, and the key is not given to a
-      # service - the adapter reads it from the provisioned connection. A base
-      # here would refuse to boot rather than point checkout somewhere useful.
+      # The sandbox host: staging sells sandbox checkouts. The key is not here,
+      # because the adapter reads it from the provisioned connection, so this
+      # host is the whole Paddle statement a role makes - and env.ts accepts it
+      # on its own as long as it names a host Paddle publishes.
       - key: PADDLE_API_BASE
-        value: ''
+        value: https://sandbox-api.paddle.com
       - key: PADDLE_TAX_CATEGORY
         value: ''
       - key: PAYPAL_API_BASE
@@ -101,10 +100,20 @@ services:
       - key: SMTP_FROM
         value: ''
       - key: OIDC_ISSUER
-        value: ''
+        sync: false
       - key: OIDC_CLIENT_ID
-        value: ''
+        sync: false
+      - key: OIDC_LABEL
+        sync: false
       - key: OIDC_CLIENT_SECRET
+        sync: false
+      # The sign-in group is per deployment, not source: who signs in, and to
+      # which issuer, is decided here rather than in the file. Unset means that
+      # provider is off, so a staging target that wants only Google fills the
+      # OIDC three and leaves GitHub empty.
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
         sync: false
       # These four name this deployment, and the hostname does not exist until
       # the service does, so they are filled in once the first deploy is up.

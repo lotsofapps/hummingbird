@@ -110,39 +110,50 @@ describe('env guards', () => {
     expect(() => assertEnvironment({ NODE_ENV: 'production' })).not.toThrow();
   });
 
-  it('refuses a custom PADDLE_API_BASE outside development and test unless it matches the key', () => {
+  it('refuses a Paddle base that names a host Paddle does not publish', () => {
     const sandbox = 'https://sandbox-api.paddle.com';
+    const live = 'https://api.paddle.com';
+
+    // The deployed shape: the key lives in the provisioned connection, so the
+    // environment states only the host. Both published hosts are allowed.
+    for (const NODE_ENV of [undefined, '', 'Production', 'prd', 'production'])
+      for (const base of [sandbox, live])
+        expect(() =>
+          assertEnvironment({ NODE_ENV, PADDLE_API_BASE: base }),
+        ).not.toThrow();
+
+    // A third host still redirects checkout somewhere nobody published.
     for (const NODE_ENV of [undefined, '', 'Production', 'prd', 'production'])
       expect(() =>
-        assertEnvironment({ NODE_ENV, PADDLE_API_BASE: sandbox }),
-      ).toThrow(/PADDLE_API_BASE.*NODE_ENV/);
-    expect(() =>
-      assertEnvironment({
-        NODE_ENV: 'production',
-        PADDLE_API_BASE: 'https://checkout.example',
-      }),
-    ).toThrow(/PADDLE_API_BASE.*redirects checkout/);
-    for (const NODE_ENV of ['development', 'test'])
-      expect(() =>
-        assertEnvironment({ NODE_ENV, PADDLE_API_BASE: sandbox }),
-      ).not.toThrow();
+        assertEnvironment({
+          NODE_ENV,
+          PADDLE_API_BASE: 'https://checkout.example',
+        }),
+      ).toThrow(/PADDLE_API_BASE.*redirects checkout/);
 
-    // The two documented shapes survive the guard: a live key with the live
-    // base in production, and a sandbox key with the sandbox base in staging.
+    // And with a key in the same environment, the base must match its kind.
     expect(() =>
       assertEnvironment({
         NODE_ENV: 'production',
-        PADDLE_API_KEY: 'pdl_live_apikey_test',
-        PADDLE_API_BASE: 'https://api.paddle.com',
+        PADDLE_API_KEY: 'pdl_sdbx_apikey_test',
+        PADDLE_API_BASE: sandbox,
       }),
     ).not.toThrow();
     expect(() =>
       assertEnvironment({
         NODE_ENV: 'production',
         PADDLE_API_KEY: 'pdl_sdbx_apikey_test',
-        PADDLE_API_BASE: 'https://sandbox-api.paddle.com',
+        PADDLE_API_BASE: live,
       }),
-    ).not.toThrow();
+    ).toThrow(/sandbox key.*live API/);
+    // Development is still free to point a sandbox key anywhere.
+    for (const NODE_ENV of ['development', 'test'])
+      expect(() =>
+        assertEnvironment({
+          NODE_ENV,
+          PADDLE_API_BASE: 'https://checkout.example',
+        }),
+      ).not.toThrow();
   });
 
   it('logs one boot line naming the mode and the active relaxations', () => {
