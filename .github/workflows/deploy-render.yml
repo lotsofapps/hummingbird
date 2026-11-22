@@ -72,6 +72,7 @@ jobs:
       # token. Two secrets, no ids, no account key.
       CREATOR_HOOK: ${{ secrets.RENDER_HOOK_CREATOR_API }}
       USAGE_HOOK: ${{ secrets.RENDER_HOOK_USAGE_API }}
+      DASHBOARD_HOOK: ${{ secrets.RENDER_HOOK_DASHBOARD }}
       CREATOR_DIGEST: ${{ inputs.creatorDigest }}
       USAGE_DIGEST: ${{ inputs.usageDigest }}
     steps:
@@ -117,7 +118,7 @@ jobs:
           owner="${OWNER_LOWER,,}"
 
           deploy() {
-            local name=$1 hook=$2 digest=$3 code
+            local name=$1 hook=$2 digest=$3 label=${4:-$ENVIRONMENT_TAG} code ref
             if [[ -z "$hook" ]]; then
               echo "::error::no deploy hook for ${name}; set the environment secret"
               exit 1
@@ -134,12 +135,14 @@ jobs:
                 "$hook" || echo 000)
               ref=$digest
             else
-              # No digest (a manual run): the hook deploys the image the
-              # blueprint configures, which is the tag promotion just moved.
+              # No digest: the hook deploys what the blueprint configures.
+              # That is the tag promotion just moved, or - for the dashboard -
+              # the static build Render makes from the repository, which no
+              # image tag can name.
               code=$(curl --silent --show-error \
                 --output /dev/null --write-out '%{http_code}' \
                 --request POST "$hook" || echo 000)
-              ref=$ENVIRONMENT_TAG
+              ref=$label
             fi
             # Naming the status matters: curl's own failure is a bare exit code,
             # and a 404 is the one case an operator has to act on.
@@ -156,6 +159,9 @@ jobs:
           # their boot order harmless.
           deploy creator-api "$CREATOR_HOOK" "${CREATOR_DIGEST:-}"
           deploy usage-api "$USAGE_HOOK" "${USAGE_DIGEST:-}"
+          # A static site has no image to pin, so the dashboard takes no digest
+          # and Render builds it from the repository on each deploy.
+          deploy dashboard "$DASHBOARD_HOOK" "" its-own-build
 
       - name: Prove the fleet serves
         shell: bash

@@ -360,7 +360,14 @@ describe('stack contract', () => {
       // it is a bill.
       expect(service).toContain('plan: free');
     }
-    expect(blueprint).not.toMatch(/buildCommand|dockerfilePath|dockerContext/);
+    // No image is built here: a web role runs a published image, and the
+    // platform pulls it. The one build in this file belongs to the static site
+    // below, which has no image to run.
+    const images = entries.filter((e) => e.includes('runtime: image'));
+    expect(images).toHaveLength(2);
+    for (const service of images) {
+      expect(service).not.toMatch(/buildCommand|dockerfilePath|dockerContext/);
+    }
     expect(entries.filter((e) => /plan: (?!free)/.test(e))).toEqual([]);
 
     // No task role runs here, and that is the free plan talking: a free
@@ -378,6 +385,33 @@ describe('stack contract', () => {
     expect(withText('name: flea-market-edge')).toEqual([]);
     expect(blueprint).not.toContain('cloudflared');
 
+    // The dashboard is a static site: Render builds it from this repository, so
+    // it costs no instance hours, which is the only reason a third service fits
+    // in the free workspace. It is the one artifact here whose bytes a release
+    // did not smoke, so the two facts that keep it usable are asserted: it
+    // publishes the app's build, and every path falls back to index.html,
+    // because the single-page app reads window.location.
+    const statics = entries.filter((e) => e.includes('runtime: static'));
+    expect(statics).toHaveLength(1);
+    const dashboard = statics[0] ?? '';
+    expect(dashboard).toContain('name: flea-market-dashboard');
+    expect(dashboard).toContain('staticPublishPath: apps/dashboard/dist');
+    expect(dashboard).toMatch(
+      /- type: rewrite\n\s+source: \/\*\n\s+destination: \/index\.html/,
+    );
+    expect(dashboard).toContain('pnpm --filter @flea-market/contracts build');
+    // engine-strict refuses a Node outside the range every package asks for,
+    // so the version is pinned instead of left to the platform default.
+    expect(dashboard).toMatch(/- key: NODE_VERSION\n\s+value: '24'/);
+    // The bundle calls the API cross-origin, so the base is the creator API's
+    // host - derived from its service name here, because a rename that left it
+    // behind would point the bundle at a host that does not exist.
+    const creatorName = /name: (flea-market-creator-api)/.exec(blueprint)?.[1];
+    expect(creatorName).toBeDefined();
+    expect(dashboard).toContain(`value: https://${creatorName}.onrender.com`);
+    // A static site talks to no database, so it holds no database credential.
+    expect(dashboard).not.toContain('DATABASE_URL');
+
     // The database is Neon, outside the platform. A Render Postgres would be
     // the one paid resource here, and its free tier is deleted 30 days after
     // creation, so the blueprint provisions no database at all. The URL is a
@@ -386,9 +420,8 @@ describe('stack contract', () => {
     expect(blueprint).not.toContain('fromDatabase');
     expect(blueprint).not.toContain('postgresMajorVersion');
     const consumers = withText('key: DATABASE_URL');
-    expect(consumers.length).toBe(
-      entries.filter((e) => /type: web/.test(e)).length,
-    );
+    // One per instance, and none for the static site.
+    expect(consumers.length).toBe(images.length);
     for (const consumer of consumers) expect(consumer).toContain('sync: false');
 
     // Every image is pinned to the one tag this target moves, so a promotion is
@@ -474,6 +507,7 @@ describe('stack contract', () => {
     // the one thing this job needs to do.
     expect(workflow).toMatch(/secrets\.RENDER_HOOK_CREATOR_API/);
     expect(workflow).toMatch(/secrets\.RENDER_HOOK_USAGE_API/);
+    expect(workflow).toMatch(/secrets\.RENDER_HOOK_DASHBOARD/);
     expect(workflow).not.toMatch(/RENDER_API_KEY/);
     expect(workflow).not.toMatch(/api\.render\.com\/v1\/services/);
 
@@ -508,12 +542,17 @@ describe('stack contract', () => {
     expect(creator).toBeGreaterThan(-1);
     expect(creator).toBeLessThan(workflow.indexOf('deploy usage-api'));
 
-    // Two services, so two hooks. A hook for a role this target does not run
-    // would name a service that does not exist.
+    // The dashboard is a static site: Render builds it from the repository, so
+    // there is no image digest to pin and the call names its own build instead
+    // of a tag that would mean nothing.
+    expect(workflow).toContain('deploy dashboard "$DASHBOARD_HOOK" ""');
+
+    // Three services, so three hooks. A hook for a role this target does not
+    // run would name a service that does not exist.
     expect(workflow).not.toMatch(/RENDER_HOOK_EXPIRE_HOLDS/);
     expect(workflow).not.toMatch(/RENDER_HOOK_PURGE_RUN_EVENTS/);
 
-    // An unset hook fails the run instead of deploying one service of two.
+    // An unset hook fails the run instead of deploying two services of three.
     expect(workflow).toMatch(/no deploy hook for/);
     // A tag that was never released is refused before anything moves.
     expect(workflow).toMatch(/is not a release/);

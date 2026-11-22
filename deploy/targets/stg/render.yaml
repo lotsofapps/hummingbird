@@ -138,3 +138,31 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+
+  # The dashboard, as a static site rather than an instance: it costs no
+  # instance hours, which is the only reason a third service fits here. Render
+  # builds it from this repository, so these are not the bytes a release
+  # smoked - the exception is recorded in docs/operations.md, and `pnpm check`
+  # builds the same app on every push so a broken build never reaches Render.
+  - type: web
+    name: flea-market-dashboard
+    runtime: static
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @flea-market/contracts build && pnpm --filter @flea-market/dashboard build
+    staticPublishPath: apps/dashboard/dist
+    envVars:
+      # engine-strict is set in .npmrc and every package asks for Node 24, so a
+      # platform default outside that range fails the install rather than
+      # shipping a bundle built on a version nothing else here uses.
+      - key: NODE_VERSION
+        value: '24'
+      # Baked into the bundle at build time, so a change here needs a redeploy.
+      # It must name the creator API's own host, not this site's: dashboard
+      # requests go to the API, and the API allows this origin by name.
+      - key: VITE_CREATOR_API_URL
+        value: https://flea-market-creator-api.onrender.com
+    routes:
+      # A single-page app reads window.location, so /buy/*, /purchase and
+      # /recover all need index.html. One rewrite covers every path.
+      - type: rewrite
+        source: /*
+        destination: /index.html

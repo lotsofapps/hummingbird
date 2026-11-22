@@ -895,12 +895,19 @@ gh workflow run deploy-render.yml -f tag=v1.4.0 -f environment=stg
 ```
 
 [`deploy/targets/stg/render.yaml`](../deploy/targets/stg/render.yaml) declares
-the fleet: two web services for the two web roles, on the free plan, and nothing
-else. There is no database, because staging's database is Neon; there is no
-`edge`, because the platform terminates TLS and routes; and there are no task
-services, because Render's cron services are paid-only. `deploy/targets/stg/
-adapter` says `render`, which is how the renderer knows not to produce an env
-file for it — a file no process on that target would read.
+the fleet: two web services for the two web roles, on the free plan, a static
+site for the dashboard, and nothing else. There is no database, because
+staging's database is Neon; there is no `edge`, because the platform terminates
+TLS and routes; and there are no task services, because Render's cron services
+are paid-only. `deploy/targets/stg/adapter` says `render`, which is how the
+renderer knows not to produce an env file for it — a file no process on that
+target would read.
+
+The static site is not a fifth role. The `edge` role's job — routing, plus
+serving the dashboard build — splits in two on this target: the platform routes,
+and its static host serves the same build. Neither half runs a process of ours,
+so the contract's rule (a target may not add a process the file does not name)
+is intact.
 
 The free plan is its own shape rather than the paid one with a smaller bill:
 
@@ -958,8 +965,9 @@ target's. The file says where each value comes from:
 | `value`          | the file, committed                       | `NODE_ENV=production`, `TRUST_PROXY=none`         |
 | `sync: false`    | the dashboard; a sync never overwrites it | `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY`         |
 
-The Neon URL is `sync: false` in both web services, so it is typed twice in the
-dashboard and never appears in this repository.
+The Neon URL is `sync: false` in both API services, so it is typed twice in
+the dashboard and never appears in this repository. The static site holds no
+database credential at all.
 
 `sync: false` is for the values that may not be in git: the secrets, and the
 four URLs that name this deployment and do not exist until the first deploy
@@ -981,6 +989,7 @@ What must exist before the first deploy, once per workspace:
 | GHCR credential named `ghcr` | Render workspace, only if the packages go private |
 | `RENDER_HOOK_CREATOR_API`    | GitHub environment `stg`, secret — the hook URL    |
 | `RENDER_HOOK_USAGE_API`      | GitHub environment `stg`, secret — the hook URL    |
+| `RENDER_HOOK_DASHBOARD`      | GitHub environment `stg`, secret — the hook URL    |
 | `RENDER_READY_URL`           | environment `stg` variable, the creator API's URL  |
 | a `:stg` tag in the registry | `promote.yml`, run once before the first sync     |
 
@@ -996,14 +1005,39 @@ gh workflow run promote.yml -f tag=v0.0.4 -f environment=stg
 That run re-points `:stg` for all four images, then its deploy job refuses
 because no hook exists yet. The refusal is the expected end of the first run,
 and the tag is left in place. Sync the blueprint next, copy each service's
-deploy hook from its Settings page into the two secrets above, and every promote
-after that deploys.
+deploy hook from its Settings page into the three secrets above, and every
+promote after that deploys.
 
 A deploy hook is a secret: it authorises a deploy with no other authentication,
 so it belongs in the `stg` environment and is regenerated from the dashboard if
 it ever leaks. `RENDER_READY_URL` is what proves a deploy: `deploy-render.yml`
-polls `<url>/readyz` for five minutes and fails the run if it never answers 200,
-because a hook only reports that the request was accepted.
+polls `<url>/readyz` for eight minutes and fails the run if it never answers
+200, because a hook only reports that the request was accepted. A free instance
+has to wake, and the window allows for it.
+
+### The dashboard is the one artifact Render builds
+
+The dashboard is a static site in the same blueprint. It is not an instance, so
+it costs no instance hours — which is the only reason a third service fits in a
+750-hour workspace — and it is the one artifact here whose bytes a release did
+not smoke. The images are built once by Nix and deployed by digest; the static
+site is built by Render on every deploy, from the same lockfile. `pnpm check`
+builds the same app on every push, so a broken build never reaches Render, but
+the bytes are not the ones a release produced. Recording the exception is the
+point: the alternative is a third instance, which the free plan cannot run.
+
+Three values have to agree, or the page loads and then fails silently:
+
+| value                           | lives in                                  | names                                        |
+| ------------------------------- | ----------------------------------------- | -------------------------------------------- |
+| `VITE_CREATOR_API_URL`          | blueprint, baked into the bundle at build | the creator API's host                       |
+| `DASHBOARD_ORIGIN`              | creator API env, `sync: false`            | the static site's origin exactly             |
+| `CHECKOUT_SUCCESS_URL`, `_CANCEL` | creator API env, `sync: false`          | `<site>/purchase`                            |
+
+A dashboard on a different origin than the API is a supported shape: the
+session cookie switches to `SameSite=None` when `DASHBOARD_ORIGIN` names an
+origin other than the API's own, and the API allows exactly that origin.
+
 GitHub holds no database credential for this target: migrations run inside the
 services, which already carry `DATABASE_URL` to serve. No Render Postgres is
 provisioned — staging's database is Neon, and a Render one would be the only
