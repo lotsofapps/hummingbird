@@ -172,3 +172,38 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+
+  # A fixture, not a role. The fake creator stands in for the buyer path's
+  # counterparty, so staging can be exercised by hand without a laptop awake, a
+  # tunnel, and a re-attach after every restart. It is built from this
+  # repository rather than pulled as an image: a test double is not a released
+  # artifact, and no tag should have to point at one. It sleeps like any free
+  # service and costs instance hours only while awake, so wake it before a test
+  # - the creator client's timeout is shorter than a cold start.
+  - type: web
+    name: flea-market-fake-creator
+    runtime: node
+    plan: free
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @flea-market/fake-creator... build
+    startCommand: node apps/fake-creator/dist/index.js
+    # Liveness, not readiness. The fake holds no database, and the whole point
+    # of this probe is that a test can wake it with one cheap request.
+    healthCheckPath: /health
+    envVars:
+      # engine-strict is set in .npmrc and every package asks for Node 24.
+      - key: NODE_VERSION
+        value: '24'
+      # Render assigns the port. The host must not stay loopback, or the
+      # platform's router reaches nothing.
+      - key: HOST
+        value: 0.0.0.0
+      - key: CAPACITY
+        value: '5'
+      # The fault face is unauthenticated by design, so it stays off on a public
+      # host: with it on, anyone could arm a fault against a staging run.
+      - key: FAKE_FAULTS
+        value: '0'
+      # The bearer token the Creator API must present. A secret, so it is never
+      # a value here; the same value goes on the creator's attached endpoint.
+      - key: CREATOR_TOKEN
+        sync: false

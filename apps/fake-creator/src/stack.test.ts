@@ -361,8 +361,8 @@ describe('stack contract', () => {
       expect(service).toContain('plan: free');
     }
     // No image is built here: a web role runs a published image, and the
-    // platform pulls it. The one build in this file belongs to the static site
-    // below, which has no image to run.
+    // platform pulls it. The two builds in this file belong to the static site
+    // and to the fixture below, neither of which has an image to run.
     const images = entries.filter((e) => e.includes('runtime: image'));
     expect(images).toHaveLength(2);
     for (const service of images) {
@@ -415,6 +415,35 @@ describe('stack contract', () => {
     expect(dashboard).toContain(`value: https://${creatorName}.onrender.com`);
     // A static site talks to no database, so it holds no database credential.
     expect(dashboard).not.toContain('DATABASE_URL');
+
+    // The fake creator is the second thing here that is not a role, and for the
+    // same reason as the static site: it is the counterparty, not the platform.
+    // It exists so staging can be exercised by hand without a laptop awake and
+    // a re-attach after every restart. Three properties keep it honest - it is
+    // built from this repository rather than pinned as an image, so no released
+    // tag points at a test double; its probe is liveness, because waking it
+    // cheaply is the whole point; and its fault face is off, because those
+    // routes are unauthenticated on a public host.
+    const fixtures = entries.filter((e) => e.includes('runtime: node'));
+    expect(fixtures).toHaveLength(1);
+    const fixture = fixtures[0] ?? '';
+    expect(fixture).toContain('name: flea-market-fake-creator');
+    expect(fixture).toContain('plan: free');
+    expect(fixture).toContain('healthCheckPath: /health');
+    expect(fixture).toContain(
+      'pnpm --filter @flea-market/fake-creator... build',
+    );
+    expect(fixture).toContain(
+      'startCommand: node apps/fake-creator/dist/index.js',
+    );
+    expect(fixture).toMatch(/- key: HOST\n\s+value: 0\.0\.0\.0/);
+    expect(fixture).toMatch(/- key: FAKE_FAULTS\n\s+value: '0'/);
+    expect(fixture).toMatch(/- key: CREATOR_TOKEN\n\s+sync: false/);
+    // It is staging's fixture alone: the other target carries no blueprint, and
+    // nothing outside staging's target may name it either.
+    expect(read('deploy/targets/prd/target.conf')).not.toContain(
+      'fake-creator',
+    );
 
     // The database is Neon, outside the platform. A Render Postgres would be
     // the one paid resource here, and its free tier is deleted 30 days after

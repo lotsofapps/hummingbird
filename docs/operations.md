@@ -896,10 +896,10 @@ gh workflow run deploy-render.yml -f tag=v1.4.0 -f environment=stg
 
 [`deploy/targets/stg/render.yaml`](../deploy/targets/stg/render.yaml) declares
 the fleet: two web services for the two web roles, on the free plan, a static
-site for the dashboard, and nothing else. There is no database, because
-staging's database is Neon; there is no `edge`, because the platform terminates
-TLS and routes; and there are no task services, because Render's cron services
-are paid-only. `deploy/targets/stg/adapter` says `render`, which is how the
+site for the dashboard, a fixture service for the fake creator, and nothing
+else. There is no database, because staging's database is Neon; there is no
+`edge`, because the platform terminates TLS and routes; and there are no task
+services, because Render's cron services are paid-only. `deploy/targets/stg/adapter` says `render`, which is how the
 renderer knows not to produce an env file for it — a file no process on that
 target would read.
 
@@ -909,6 +909,29 @@ and its static host serves the same build. Neither half runs a process of ours,
 so the contract's rule (a target may not add a process the file does not name)
 is intact.
 
+**The fake creator is a fixture, not a role.** It stands in for the buyer path's
+counterparty — metadata, reservations, the Paddle face — so the path can be
+exercised by hand with no laptop awake, no tunnel, and no re-attach after every
+restart. Three properties keep that honest:
+
+- It is **built from this repository**, not pulled as an image. A test double is
+  not a released artifact, so no tag points at one and no release smoke-tests
+  one.
+- Its probe is **liveness** (`/health`), not readiness. It holds no database,
+  and waking it cheaply is the whole point: a free service stops after 15 idle
+  minutes and takes about a minute to start, while the creator client's timeout
+  is shorter. Begin a manual test with one `GET /health` and the publish that
+  follows will not be the request that pays the cold start.
+- Its **fault face is off** (`FAKE_FAULTS=0`). Those routes are unauthenticated
+  by design, so on a public host anyone could arm a fault; turn it on for a
+  single test only, and accept that it is public while it is on.
+
+Attach the service URL to a creator once, with the same `CREATOR_TOKEN` the
+service holds, and it stays attached: a stable host is the reason this exists,
+since a quick tunnel's host changes every run. Instance hours accrue only while
+it is awake, so the cost of this fixture is the time you spend testing, not the
+month.
+
 The free plan is its own shape rather than the paid one with a smaller bill:
 
 - A workspace gets 750 instance hours a month and a month is about 744, so one
@@ -916,6 +939,10 @@ The free plan is its own shape rather than the paid one with a smaller bill:
   for `usage-api`, which therefore fits only while it is mostly idle.
 - A free service stops after 15 idle minutes and takes about a minute to wake.
   A cold start is part of the request budget, not a defect.
+- The fake creator is a third instance, and it is affordable only because it
+  sleeps: a few hours of manual testing a day is tens of hours a month. A
+  schedule that pings it would hold 730 hours by itself and suspend the
+  workspace.
 - No `preDeployCommand` and no cron service. Those two absences are why the
   migration lives in the deploy workflow and the sweep is a TODO.
 
