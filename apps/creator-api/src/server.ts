@@ -467,6 +467,8 @@ export function createServer({
       const registerCallback = (path: string) => {
         app.get<{ Querystring: { code?: string; state?: string } }>(
           path,
+          // Warn, not info: the request line carries the query string, and the
+          // query string carries the authorization code. Nothing below logs it.
           { logLevel: 'warn' },
           async (request, reply) => {
             const cookies = [clearCookie(provider.pendingCookie, '/auth')];
@@ -478,16 +480,30 @@ export function createServer({
                 302,
               );
             }
+            const pendingToken = readCookie(
+              request.headers.cookie,
+              provider.pendingCookie,
+            );
             const result = await providerSessions.completeLogin({
               code,
               state,
-              pendingToken: readCookie(
-                request.headers.cookie,
-                provider.pendingCookie,
-              ),
+              pendingToken,
               redirectUri: provider.redirectUri,
             });
             if (!result) {
+              // A refusal is the one thing an operator has to see, and this
+              // route is quiet by design, so say which half refused - without
+              // the code and without the state. A missing cookie is the
+              // browser's business; a present cookie means the exchange or the
+              // state check itself was refused.
+              serviceLogFor(request.log).write({
+                event: 'signin.failed',
+                level: 'warn',
+                provider: provider.id,
+                msg: pendingToken
+                  ? 'dashboard sign-in refused: the code exchange or the state check failed'
+                  : 'dashboard sign-in refused: the callback carried no pending sign-in cookie',
+              });
               reply.header('set-cookie', cookies);
               return reply.redirect(
                 dashboardErrorUrl(dashboard.dashboardUrl, 'signin_failed'),

@@ -1184,6 +1184,73 @@ describe('dashboard sign-in routes', () => {
     expect(cleared).toContain('SameSite=None');
   });
 
+  it('records why a sign-in was refused, and never the code', async () => {
+    // The route runs at logLevel warn so the authorization code in the query
+    // string never reaches a log line. A refusal used to write nothing at all,
+    // which read as "the callback never arrived" while it was failing here.
+    const lines: string[] = [];
+    server = app(
+      offers(),
+      undefined,
+      readStore(),
+      auth,
+      undefined,
+      undefined,
+      undefined,
+      {},
+      {
+        logger: {
+          level: 'warn',
+          stream: {
+            write: (line: string) => {
+              lines.push(line);
+            },
+          },
+        },
+      },
+    );
+    const response = await server.inject({
+      method: 'GET',
+      url: '/auth/callback?code=secret-code-1&state=other-state',
+      headers: {
+        cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}`,
+      },
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(
+      'https://dash.example/?error=signin_failed',
+    );
+    const records = lines.map(
+      (line) => JSON.parse(line) as Record<string, unknown>,
+    );
+    const refusal = records.filter((record) =>
+      String(record.msg ?? '').startsWith('dashboard sign-in refused:'),
+    );
+    expect(refusal).toHaveLength(1);
+    expect(refusal[0]).toMatchObject({ provider: 'oidc' });
+    expect(String(refusal[0]?.msg)).toContain(
+      'the code exchange or the state check failed',
+    );
+    expect(lines.join('\n')).not.toContain('secret-code-1');
+
+    // No pending cookie is a different sentence, because it is a different
+    // fault: the browser did not carry it, so nothing about the exchange ran.
+    lines.length = 0;
+    const withoutCookie = await server.inject({
+      method: 'GET',
+      url: '/auth/callback?code=secret-code-2&state=state-1',
+    });
+    expect(withoutCookie.headers.location).toBe(
+      'https://dash.example/?error=signin_failed',
+    );
+    const second = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((record) => String(record.msg ?? '').startsWith('dashboard'));
+    expect(String(second[0]?.msg)).toContain(
+      'carried no pending sign-in cookie',
+    );
+  });
+
   it('sends a failed sign-in back to the dashboard with an error code', async () => {
     server = app(offers(), undefined, readStore(), auth);
     const response = await server.inject({
