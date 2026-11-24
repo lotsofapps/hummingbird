@@ -919,9 +919,15 @@ restart. Three properties keep that honest:
   one.
 - Its probe is **liveness** (`/health`), not readiness. It holds no database,
   and waking it cheaply is the whole point: a free service stops after 15 idle
-  minutes and takes about a minute to start, while the creator client's timeout
-  is shorter. Begin a manual test with one `GET /health` and the publish that
-  follows will not be the request that pays the cold start.
+  minutes, and its cold start is **longer than the creator client's 5-second
+  deadline** (`creator-http.ts`), which is not configurable and is not meant to
+  be. Measured on staging: 24 s from sleep, 2.7 s warm. So the first creator
+  call after any idle period fails by timeout, and publish answers 503 with
+  `metadata.fetch.failed` while the fixture's own log shows no request at all —
+  the platform gave up before the request arrived. Begin a manual test with one
+  `GET /health`; the publish that follows then answers in seconds. Nothing is
+  wrong with the platform when this happens, and nothing should be relaxed to
+  hide it: a real creator service is warm.
 - Its **fault face is off** (`FAKE_FAULTS=0`). Those routes are unauthenticated
   by design, so on a public host anyone could arm a fault; turn it on for a
   single test only, and accept that it is public while it is on.
