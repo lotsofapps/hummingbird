@@ -24,6 +24,7 @@ import type {
   ReservationService,
   VerifiedPayment,
 } from '@flea-market/providers/commerce';
+import { PaymentProviderError } from '@flea-market/providers/commerce';
 import {
   canIssueClaim,
   recoveryCodeTtlMs,
@@ -1266,9 +1267,15 @@ export function createCommerceUseCases({
             currency: created.snapshot.currency,
             idempotencyKey: created.providerIdempotencyKey,
           });
-        } catch {
+        } catch (error) {
+          // The provider's own refusal is the only thing that says why: a
+          // missing payment link, an unapproved domain, a key that belongs to
+          // the other environment. Without the code the log reads the same for
+          // all of them, and the buyer's message names none.
           run.event('run.failed', {
             cause: 'provider checkout unavailable',
+            outcome:
+              error instanceof PaymentProviderError ? error.code : 'unexpected',
             order_id: created.orderId,
           });
           throw new CommerceError(

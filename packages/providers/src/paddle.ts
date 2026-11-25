@@ -35,6 +35,39 @@ type PaddleTransactionBody = {
   checkout: { url: string };
 };
 
+const SANDBOX_PADDLE_HOST = 'sandbox-api.paddle.com';
+const LIVE_PADDLE_HOST = 'api.paddle.com';
+
+/**
+ * A Paddle key names its environment in its prefix, and Paddle accepts it on
+ * that host only. A deployment that keeps PADDLE_API_KEY in its own
+ * environment is checked at startup (apps/creator-api/src/env.ts). The key
+ * used here belongs to a creator, so without this check nothing compares it to
+ * the base at all, and a live key would be spent against the sandbox host or
+ * the reverse.
+ */
+function assertKeyMatchesBase(apiKey: string, base: string): void {
+  const sandboxKey = apiKey.startsWith('pdl_sdbx_');
+  const liveKey = apiKey.startsWith('pdl_live_');
+  if (!sandboxKey && !liveKey) return;
+  let host: string;
+  try {
+    host = new URL(base).host;
+  } catch {
+    return;
+  }
+  if (sandboxKey && host === LIVE_PADDLE_HOST)
+    throw new PaymentProviderError(
+      'provider_not_configured',
+      'the connection holds a Paddle sandbox key but PADDLE_API_BASE is the live API; set PADDLE_API_BASE to the sandbox API or provision a live key',
+    );
+  if (liveKey && host === SANDBOX_PADDLE_HOST)
+    throw new PaymentProviderError(
+      'provider_not_configured',
+      'the connection holds a live Paddle key but PADDLE_API_BASE is the sandbox API; unset PADDLE_API_BASE or provision a sandbox key',
+    );
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -109,6 +142,7 @@ export function createPaddlePaymentProvider(
       input: CreateCheckoutInput & { connectionId: string },
     ): Promise<ProviderCheckout> {
       const connection = await resolveConnection(input.connectionId);
+      assertKeyMatchesBase(connection.apiKey, apiBase);
       const description = `Order ${input.orderId}`;
       const body: PaddleTransactionBody = {
         items: [

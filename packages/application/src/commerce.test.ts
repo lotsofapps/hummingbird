@@ -15,6 +15,7 @@ import type {
   CreatorService,
   PaymentProvider,
 } from '@flea-market/providers/commerce';
+import { PaymentProviderError } from '@flea-market/providers/commerce';
 
 const snapshot: PurchaseSnapshot = {
   sellableItemId: 'item-1',
@@ -278,6 +279,34 @@ describe('commerce use cases', () => {
     expect(f.reserve.mock.invocationCallOrder[0]).toBeLessThan(
       f.createCheckout.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it('names the provider refusal in the run when checkout cannot start', async () => {
+    const f = fixture();
+    f.createCheckout.mockRejectedValueOnce(
+      new PaymentProviderError(
+        'checkout_unavailable',
+        'Paddle answered 400 transaction_default_checkout_url_not_set',
+      ),
+    );
+    const events: { name: string; fields: Record<string, unknown> }[] = [];
+    const run = {
+      runId: 'run-checkout',
+      event: (name: string, fields?: Record<string, unknown>) =>
+        events.push({ name, fields: fields ?? {} }),
+    };
+    await expect(
+      f.useCases.checkout(
+        { sellable_item_slug: 'starter', idempotency_key: 'checkout-key' },
+        run,
+      ),
+    ).rejects.toMatchObject({ code: 'unavailable' });
+    const failed = events.find(
+      (line) =>
+        line.name === 'run.failed' &&
+        line.fields.cause === 'provider checkout unavailable',
+    );
+    expect(failed?.fields.outcome).toBe('checkout_unavailable');
   });
 
   it('reuses the stored snapshot on retry while metadata is unavailable', async () => {

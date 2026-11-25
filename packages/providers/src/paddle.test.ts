@@ -15,7 +15,7 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-function fixture() {
+function fixture(overrides: { apiBase?: string; apiKey?: string } = {}) {
   const fetchMock = vi.fn();
   const forPaddleConnection = vi.fn<
     PaddleConnectionReader['forPaddleConnection']
@@ -23,7 +23,7 @@ function fixture() {
     connectionId === 'conn-1'
       ? {
           providerAccountId: 'seller_test',
-          apiKey,
+          apiKey: overrides.apiKey ?? apiKey,
           webhookSecret,
         }
       : null,
@@ -31,6 +31,7 @@ function fixture() {
   const provider = createPaddlePaymentProvider({
     connections: { forPaddleConnection },
     successUrl: 'https://shop.example/purchase',
+    ...(overrides.apiBase ? { apiBase: overrides.apiBase } : {}),
     fetch: fetchMock as unknown as typeof fetch,
     now: () => now,
   });
@@ -178,6 +179,40 @@ describe('Paddle payment provider', () => {
       amountMinor: 500,
       verified: true,
     });
+  });
+
+  it('refuses a sandbox key against the live API', async () => {
+    const live = fixture({
+      apiBase: 'https://api.paddle.com',
+      apiKey: 'pdl_sdbx_apikey_sandbox',
+    });
+    await expect(
+      live.provider.createCheckout({
+        connectionId: 'conn-1',
+        orderId: 'order-1',
+        amountMinor: 500,
+        currency: 'USD',
+        idempotencyKey: 'key-1',
+      }),
+    ).rejects.toMatchObject({ code: 'provider_not_configured' });
+    expect(live.fetchMock.mock.calls).toHaveLength(0);
+  });
+
+  it('refuses a live key against the sandbox API', async () => {
+    const sandbox = fixture({
+      apiBase: 'https://sandbox-api.paddle.com',
+      apiKey: 'pdl_live_apikey_live',
+    });
+    await expect(
+      sandbox.provider.createCheckout({
+        connectionId: 'conn-1',
+        orderId: 'order-1',
+        amountMinor: 500,
+        currency: 'USD',
+        idempotencyKey: 'key-1',
+      }),
+    ).rejects.toMatchObject({ code: 'provider_not_configured' });
+    expect(sandbox.fetchMock.mock.calls).toHaveLength(0);
   });
 
   it('rejects a transaction from a different seller', async () => {
