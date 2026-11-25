@@ -200,9 +200,17 @@ export function createPaddlePaymentProvider(
       const data = event.data;
       if (typeof data.id !== 'string' || !data.id)
         throw invalid('Paddle transaction id is missing');
+      // Paddle sets business_id only for a secondary business. The primary
+      // business sends null, and demanding a string refused every completed
+      // transaction from such an account. Those events stay bound to this
+      // connection: the signature is checked with this connection's own
+      // callback secret, and the order must name the same connection before
+      // the payment is recorded.
+      const seller = data.business_id;
       if (
-        typeof data.business_id !== 'string' ||
-        data.business_id !== connection.providerAccountId
+        seller !== null &&
+        seller !== undefined &&
+        (typeof seller !== 'string' || seller !== connection.providerAccountId)
       )
         throw new PaymentProviderError(
           'account_mismatch',

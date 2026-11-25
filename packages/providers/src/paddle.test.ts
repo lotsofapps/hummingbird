@@ -161,6 +161,25 @@ describe('Paddle payment provider', () => {
     });
   });
 
+  it('accepts a completed transaction from the primary business', async () => {
+    // A Paddle account's primary business sends business_id: null. Demanding a
+    // string here refused every completed transaction from such an account.
+    const f = fixture();
+    const signed = f.signedEvent(f.completedEvent({ business_id: null }));
+    const verified = await f.provider.verifyPayment({
+      connectionId: 'conn-1',
+      rawBody: signed.rawBody,
+      signature: '',
+      headers: signed.headers,
+    });
+    expect(verified).toMatchObject({
+      orderId: 'order-1',
+      providerSessionId: 'txn_1',
+      amountMinor: 500,
+      verified: true,
+    });
+  });
+
   it('rejects a transaction from a different seller', async () => {
     const f = fixture();
     const signed = f.signedEvent(

@@ -501,6 +501,17 @@ key outside those modes, a partial set of `OIDC_ISSUER`,
 adapter is built. The error names the variable, the stated mode and the reason.
 A successful start writes one line naming the mode and the active relaxations.
 
+A Paddle connection is bound to a seller by two things, not three. Paddle sets
+`business_id` on a transaction only for a **secondary** business; an account's
+primary business sends `null`, which is the normal case for a creator who has
+one business. The verifier therefore compares `business_id` to the provisioned
+account id only when Paddle sends a string, and accepts `null`. The remaining
+binding is unchanged and sufficient: the signature is checked with that
+connection's own callback secret, and `recordVerifiedPayment` refuses an order
+whose provider connection is not the one the callback arrived on. Before this,
+every `transaction.completed` from a primary-business account was refused as
+`account_mismatch`, so the buyer paid and the order never left `pending`.
+
 Sign-in is a registry. Each provider is one entry with an id, a display label,
 its credential group and its adapter. A provider is offered exactly when its
 whole credential group is set; an absent provider is missing from
