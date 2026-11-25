@@ -56,6 +56,7 @@ services:
     envVars:
       # The same Neon URL in both services, entered once in each. It is a
       # secret, so it is never a value in this file.
+      # Where: Neon console, "Connection details". Keep ?sslmode=require.
       - key: DATABASE_URL
         sync: false
       - key: NODE_ENV
@@ -67,16 +68,21 @@ services:
         value: none
       # Secrets: the value is entered once in the dashboard and never synced from
       # this file, so a committed file cannot carry one.
+      # Where: `openssl rand -hex 32`. Encrypts stored credentials.
       - key: COMMERCE_ENCRYPTION_KEY
         sync: false
+      # Where: `openssl rand -hex 32`. Signs buyer purchase handles.
       - key: PURCHASE_HANDLE_KEY
         sync: false
       - key: PURCHASE_HANDLE_KEY_VERSION
         value: '1'
+      # Blank means no previous keys are accepted.
       - key: PURCHASE_HANDLE_PREVIOUS_KEYS
         value: ''
+      # Where: `openssl rand -hex 32`. Signs the dashboard session cookie.
       - key: SESSION_KEY
         sync: false
+      # Where: `openssl rand -hex 24`. The operator CLI needs the same value.
       - key: OPERATOR_TOKEN
         sync: false
       - key: OPERATOR_ID
@@ -87,44 +93,62 @@ services:
       # on its own as long as it names a host Paddle publishes.
       - key: PADDLE_API_BASE
         value: https://sandbox-api.paddle.com
+      # Blank is the documented default, `standard`; the code reads blank as unset.
       - key: PADDLE_TAX_CATEGORY
         value: ''
+      # Blank leaves PayPal unconfigured; it is not a provider this staging sells with.
       - key: PAYPAL_API_BASE
         value: ''
+      # Must stay blank here: outside development a stated allowlist refuses at boot.
       - key: CREATOR_ENDPOINT_ALLOWLIST
         value: ''
+      # Blank turns alerts off; failures still reach the log.
       - key: ALERT_WEBHOOK_URL
         value: ''
+      # Optional: an smtp:// URL. Empty leaves buyer email unsent.
       - key: SMTP_URL
         sync: false
+      # Blank leaves buyer email unsent together with SMTP_URL.
       - key: SMTP_FROM
         value: ''
+      # Where: issuer only, `https://accounts.google.com` for Google.
       - key: OIDC_ISSUER
         sync: false
+      # Where: Google Cloud console > Credentials > OAuth client.
       - key: OIDC_CLIENT_ID
         sync: false
+      # Where: the button text, `google`. Empty hides the provider.
       - key: OIDC_LABEL
         sync: false
+      # Where: the same Google OAuth client.
       - key: OIDC_CLIENT_SECRET
         sync: false
       # The sign-in group is per deployment, not source: who signs in, and to
       # which issuer, is decided here rather than in the file. Unset means that
       # provider is off, so a staging target that wants only Google fills the
       # OIDC three and leaves GitHub empty.
+      # Optional: GitHub > Developer settings > OAuth Apps. Empty leaves the
+      # provider off, which is the case the block above describes.
       - key: GITHUB_CLIENT_ID
         sync: false
       - key: GITHUB_CLIENT_SECRET
         sync: false
-      # These four name this deployment, and the hostname does not exist until
-      # the service does, so they are filled in once the first deploy is up.
+      # These five name this deployment, and the hostname does not exist until
+      # the service does, so they are filled in once the first deploy is up:
+      # this service's own host, then the dashboard's host and its purchase
+      # page.
       - key: CREATOR_API_PUBLIC_URL
         sync: false
+      # Where: the dashboard purchase page.
       - key: CHECKOUT_SUCCESS_URL
         sync: false
+      # Where: the same purchase page.
       - key: CHECKOUT_CANCEL_URL
         sync: false
+      # Where: the dashboard host. The API allows this origin by name.
       - key: DASHBOARD_ORIGIN
         sync: false
+      # Where: the same dashboard host.
       - key: DASHBOARD_URL
         sync: false
 
@@ -136,6 +160,7 @@ services:
       url: ghcr.io/ianluo/flea-market-usage-api:stg
     healthCheckPath: /readyz
     envVars:
+      # Where: Neon console, "Connection details". Keep ?sslmode=require.
       - key: DATABASE_URL
         sync: false
 
@@ -209,6 +234,7 @@ services:
       - key: FAKE_FAULTS
         value: '0'
       # The bearer token the Creator API must present. A secret, so it is never
-      # a value here; the same value goes on the creator's attached endpoint.
+      # a value here: make one with `openssl rand -hex 24` and paste the same
+      # token when you attach the creator's endpoint.
       - key: CREATOR_TOKEN
         sync: false

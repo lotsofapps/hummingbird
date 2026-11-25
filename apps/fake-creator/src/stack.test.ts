@@ -547,6 +547,40 @@ describe('stack contract', () => {
     expect(entryNamed('flea-market-purge-run-events')).toBe('');
   });
 
+  it('gives every declared variable a value or a place to type one', () => {
+    // A key with neither is the failure that cost a staging evening: Render
+    // creates it with no value, an operator does not know what belongs in it,
+    // and the service boots without the variable. `sync: false` is the honest
+    // statement - the value is entered in the dashboard, never in this file.
+    const blueprint = read('deploy/targets/stg/render.yaml');
+    const lines = blueprint.split('\n');
+    const bare: string[] = [];
+    const blank: string[] = [];
+    for (const [index, line] of lines.entries()) {
+      const key = /^\s+- key: ([A-Z0-9_]+)$/.exec(line)?.[1];
+      if (key === undefined) continue;
+      const next = (lines[index + 1] ?? '').trim();
+      if (next === 'sync: false') continue;
+      if (next === "value: ''") blank.push(key);
+      else if (!next.startsWith('value: ')) bare.push(key);
+    }
+    expect(bare).toEqual([]);
+
+    // Blank is a decision and not an omission: each of these means "this
+    // feature is off here", and the code reads blank as unset. A new blank has
+    // to be argued for, because a placeholder would be worse than nothing - a
+    // stated allowlist refuses at boot, and a made-up tax category is rejected
+    // by Paddle after the buyer has already paid.
+    expect(blank).toEqual([
+      'PURCHASE_HANDLE_PREVIOUS_KEYS',
+      'PADDLE_TAX_CATEGORY',
+      'PAYPAL_API_BASE',
+      'CREATOR_ENDPOINT_ALLOWLIST',
+      'ALERT_WEBHOOK_URL',
+      'SMTP_FROM',
+    ]);
+  });
+
   it('deploys by asking the platform to pull, not by reaching a host', () => {
     const workflow = read('.github/workflows/deploy-render.yml');
 
