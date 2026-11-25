@@ -438,6 +438,9 @@ describe('stack contract', () => {
     );
     expect(fixture).toMatch(/- key: HOST\n\s+value: 0\.0\.0\.0/);
     expect(fixture).toMatch(/- key: FAKE_FAULTS\n\s+value: '0'/);
+    // Capacity is a lifetime counter, not a concurrency limit, so the fixture
+    // must start with enough room for repeated manual testing.
+    expect(fixture).toMatch(/- key: CAPACITY\n\s+value: '50'/);
     expect(fixture).toMatch(/- key: CREATOR_TOKEN\n\s+sync: false/);
     // It is staging's fixture alone: the other target carries no blueprint, and
     // nothing outside staging's target may name it either.

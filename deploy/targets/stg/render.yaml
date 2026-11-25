@@ -197,8 +197,13 @@ services:
       # platform's router reaches nothing.
       - key: HOST
         value: 0.0.0.0
+      # A lifetime counter, not a concurrency limit: the fake increments it on
+      # every reservation and never decrements, on confirm or on expiry. Five
+      # is the local default and it runs out after five test checkouts, after
+      # which every buyer is told the reservation is unavailable. The fixture
+      # exists to be used repeatedly, so it starts with room.
       - key: CAPACITY
-        value: '5'
+        value: '50'
       # The fault face is unauthenticated by design, so it stays off on a public
       # host: with it on, anyone could arm a fault against a staging run.
       - key: FAKE_FAULTS

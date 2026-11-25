@@ -928,6 +928,12 @@ restart. Three properties keep that honest:
   `GET /health`; the publish that follows then answers in seconds. Nothing is
   wrong with the platform when this happens, and nothing should be relaxed to
   hide it: a real creator service is warm.
+- Its **`CAPACITY` is a lifetime counter, not a concurrency limit**: the fake
+  increments it on every reservation, idempotency key aside, and never
+  decrements — not on confirm, not on expiry. At the local default of five, the
+  sixth checkout is told `fulfillment reservation unavailable` while nothing is
+  wrong with the platform. The staging fixture therefore starts at 50, and a
+  restart resets the counter.
 - Its **fault face is off** (`FAKE_FAULTS=0`). Those routes are unauthenticated
   by design, so on a public host anyone could arm a fault; turn it on for a
   single test only, and accept that it is public while it is on.
