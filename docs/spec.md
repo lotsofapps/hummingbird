@@ -1,11 +1,8 @@
-<!-- specs:locked:ffd9289 2026-11-21 type=spec -->
+<!-- specs:locked:45e8b9d 2026-11-26 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
-- **referrers** (must cite this when they change): README.md, design/design-doc.md, docs/system-design.md, docs/architecture.md
-
-- **upstream** (this doc relies on): none
-- **referrers** (must cite this when they change): README.md, design/design-doc.md, docs/system-design.md, docs/architecture.md
+- **referrers** (must cite this when they change): README.md, design/design-doc.md, docs/system-design.md, docs/architecture.md, docs/design-system.md
 
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 
@@ -13,25 +10,28 @@
 **Version:** 1.0
 **Input:** `design/design-doc.md` (frozen copy of the original draft). This spec supersedes it where they disagree.
 
-## 1 · Problem & who breaks
+## Problem & who breaks
 
 - **Who breaks:** a small AI-service operator. They sell access to a model-backed service.
 - **Break:** inference costs money on every call. Today they hand out keys by hand, cannot cap spend per customer, and cannot tell a leaked key from a sold one. One heavy or shared key can burn a month of margin.
 - **Second who:** the buyer. They pay for a budget and cannot see how much is left.
 - **Why load-bearing:** a key that only proves identity is not enough. The creator needs usage metered and capped at a fine grain. That is the product.
 
-## 2 · Non-negotiable outcome
+## Non-negotiable outcome
 
 - A buyer **can never spend past the budget they bought**.
 - Every billable operation is authorized and deducted atomically.
 - Exhausted, expired and revoked access are denied.
 - **Falsifiable test:** 100 concurrent consumes against a budget of 99 leave exactly 99 deductions and one denial (AC-4).
 
-## 3 · Scope in / out + primary flow
+## Scope in / out + primary flow
+
+- Sales are named as `scope-*` units below; each `out-n*` line names what is refused and the mechanism that keeps it out; the buyer path is the one flow V1 runs.
 
 ### In scope
 
-- `scope-creator` Creator identity. A person can create one platform user through one of the supported sign-in providers. The platform supports one or more sign-in providers. Each provider has an id, a display label, an issuer and an adapter, and is enabled only when its credentials are complete. OIDC is one parameterised adapter: its issuer plus client id and secret cover Google, Microsoft Entra, Auth0 and Keycloak unchanged. GitHub is its own OAuth 2.0 adapter. Adding a provider changes configuration and the adapter list, never the route code. A platform user is identified by `(issuer, subject)`. For GitHub the issuer is `https://github.com` and the subject is the numeric account id, never the email. User sign-up does not create a creator account or tenant. In V1, a platform operator provisions one creator tenant and links one registered identity before that user can use creator dashboard functions. Each tenant has exactly one linked identity, and one identity links to at most one tenant; a user cannot access an unlinked tenant. A user without a provisioned tenant cannot create Plans, sellable items or provider connections, or read creator data. Creator-facing tenant creation, account management, invitations and team membership are out of scope. Creator server API keys remain separate, revocable credentials; several active keys per creator are allowed, with no forced rotation schedule.
+- `scope-creator` Creator identity. A person can create one platform user through one of the supported sign-in providers. The platform supports one or more sign-in providers. Each provider has an id, a display label, an issuer and an adapter, and is enabled only when its credentials are complete. OIDC is one parameterised adapter: its issuer plus client id and secret cover Google, Microsoft Entra, Auth0 and Keycloak unchanged. GitHub is its own OAuth 2.0 adapter. Adding a provider changes configuration and the adapter list, never the route code. A platform user is identified by `(issuer, subject)`. For GitHub the issuer is `https://github.com` and the subject is the numeric account id, never the email. User sign-up does not create a creator account or tenant. In V1, a platform operator provisions one creator tenant and links one registered identity before that user can use creator dashboard functions. Each tenant has exactly one linked identity, and one identity links to at most one tenant; a user cannot access an unlinked tenant. A user without a provisioned tenant cannot create Plans, sellable items or provider connections, or read creator data. Creator-facing tenant creation, account management, invitations and team membership are out of scope. Creator server API keys remain separate, revocable credentials; several active keys per creator are allowed, with no forced rotation schedule. A creator's own endpoint and one display name are self-service once the tenant is linked (`scope-creator-endpoint`); provisioning the tenant, linking the identity and connecting a provider account stay operator-only.
+- `scope-creator-endpoint` Creator endpoint and display name, self-service. A signed-in creator whose tenant is linked may list, attach, replace and remove their own creator endpoints and edit one display name. A save replaces the endpoint items call only after the candidate answers a metadata read within the creator client's deadline; until then the previous endpoint keeps serving, and a failed save writes nothing. A removal is refused while a sellable item still names that endpoint. Provider connections stay operator-only: the page renders them and offers no form. Provider credentials are never entered here, and a saved token is never displayed again.
 - `scope-plan` Plan definition. A platform-managed, versioned offer containing price, currency, quota amount and unit, validity duration, and metering rules for each operation. Validity starts when the buyer redeems the claim code. Editing a Plan creates a new version; existing orders keep the version they purchased.
 - `scope-sellable-item` Sellable item. The creator creates an item on the platform and links one Plan version, one creator-controlled HTTPS metadata endpoint, and a stable creator product reference. Each item selects its own provider, following REQ-P1..P3. The creator endpoint supplies display metadata; it cannot change Plan price, quota, validity, metering rules, or provider.
 - `scope-metadata` Display metadata. The platform caches the buyer-facing name, description, and image URL for five minutes. On expiry, the platform refreshes it when the item is requested. If refresh fails or returns invalid data, the item is not purchasable. Availability is never taken from the cache.
@@ -43,7 +43,7 @@
 - `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption, and every usage decision presents it with the creator API key; the platform compares its stored hash. The platform does not recover or re-display it.
 - `scope-usage` Usage API. `authorize` (hold), `settle`, `release`. Idempotent on every call.
 - `scope-balance` Balance read. Remaining budget queryable by the creator and by the buyer through the creator's UI.
-- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, claims, entitlements, balance, audit log. Read for history, write for offer setup.
+- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, claims, entitlements, balance, audit log. Read for history, write for offer setup and for the creator's own endpoint and display name.
 - `scope-audit` Audit log. Every state change recorded and queryable for support.
 - `scope-callbacks` Inbound provider callbacks. Signature verified before an order becomes paid.
 - `scope-provider` Provider adapters. Stripe, Paddle, PayPal. Any further provider is an adapter, not a core change.
@@ -102,7 +102,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - Stripe Alipay / WeChat Pay require an overseas entity (EU, AU, CA, HK, JP, NZ, SG, US). Paddle and Creem accept individual creators, including mainland China.
 - Exact current numbers live in provider docs and in the fee-model configuration, not in this spec.
 
-## 4 · Acceptance criteria
+## Acceptance criteria
 
 - `ac-1` Given a paid order with a valid consumed fulfillment reservation, when the provider callback arrives three times, then exactly one order, one claimable unit and one claim code exist.
 
@@ -314,7 +314,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ac-35-test: test dashboard visual > shows the first-run block only while plans, items and orders are empty passes
   ```
 
-- `ac-36` Given a creator with provider connections and creator endpoints, when the Connections page renders, then each provider connection shows its id, provider, provider account id and creation time and each creator endpoint shows its id, endpoint-url host and creation time, all read from `GET /v1/connections`; each row shows the count and slugs of the sellable items that name it, computed from `GET /v1/items`, with one state word, `in use` or `unused`; one line states that reachability is not probed; and the page offers no in-place edit and no add form, sends no operator request, shows no token or key, and names the operator route in prose.
+- `ac-36` Given a creator with provider connections and creator endpoints, when the Connections page renders, then each provider connection shows its id, provider, provider account id and creation time and each creator endpoint shows its id, endpoint-url host and creation time, all read from `GET /v1/connections`; each row shows the count and slugs of the sellable items that name it, computed from `GET /v1/items`, with one state word, `in use` or `unused`; one line states that reachability is not probed; a provider-connection row offers no in-place edit and no add form while a creator endpoint row offers replace and remove (`scope-creator-endpoint`), the page sends no operator request, shows no token or key, and names the operator route in prose.
 
   ```check
   ac-36-test: test dashboard visual > shows both connection kinds with their fields, their items and no probe passes
@@ -453,19 +453,54 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ac-57-test: test db run events integration > keeps one durable row per money-path step under the run id passes
   ```
 
-## 5 · KPIs & failure signal
+- `ac-58` Given a signed-in creator whose tenant is linked, when they save a creator endpoint with an HTTPS base URL and a bearer token, then the endpoint is stored for that tenant alone, the Connections page shows the new host on that row, `GET /v1/connections` returns the host and never the token, and one audit row names the change with the creator as actor.
+
+  ```check
+  ac-58-test: test creator-api server > a creator saves their own endpoint and reads the host back passes
+  ac-58-test2: test db connection store > records the creator as the actor of a creator-initiated change passes
+  ```
+
+- `ac-59` Given a candidate endpoint that does not answer `GET /v1/metadata` within the creator client's deadline, when the creator saves it, then the save is refused with the failure named, no row is written, and any previously active endpoint keeps serving the same items.
+
+  ```check
+  ac-59-test: test creator-api server > refuses a save whose endpoint times out and keeps the old one passes
+  ac-59-test2: test creator endpoint guard > stores nothing when the candidate is unreachable passes
+  ```
+
+- `ac-60` Given two linked creator tenants, when creator A names creator B's endpoint id in a read, save or remove, then the answer is `404` and nothing changes for either tenant.
+
+  ```check
+  ac-60-test: test creator-api server > hides another tenant's endpoint from read, save and remove passes
+  ```
+
+- `ac-61` Given a creator on the Connections page, when it renders a provider connection, then that row offers no form and no request route for it exists on the creator path, so connecting or rotating a provider account stays an operator action.
+
+  ```check
+  ac-61-test: test creator-api server > exposes no creator route that writes a provider connection passes
+  ac-61-test2: test dashboard visual > renders a provider connection without a form passes
+  ```
+
+- `ac-62` Given a sellable item that names a creator endpoint, when the creator tries to remove that endpoint, then the removal is refused, the response names the item slugs that hold it, and the endpoint still serves those items.
+
+  ```check
+  ac-62-test: test creator-api server > refuses to remove an endpoint an item still names passes
+  ```
+
+## KPIs & failure signal
 
 - **Good:** claim success rate above 99%.
 - **Good:** zero overspend incidents per month.
 - **Good:** `authorize` p99 under 300 ms.
 - **Good:** at least 30% of claimed entitlements show usage within 14 days.
+- **Good:** at least 90% of creator endpoint changes need no operator, measured as audit rows whose actor is the creator.
 - **Off-switch:** fewer than 30% of creators sell a second sellable item within 60 days. Likely cause: creators still meter by hand.
+- **Failure signal:** a saved endpoint that fails the next buyer's checkout. It means a reachability probe is not the same promise as serving `POST /v1/reservations`, and self-service sold a capability it cannot check.
 
-## 6 · Non-functional requirements
+## Non-functional requirements
 
 - **Security:** no secret in logs. Access secrets and API keys stored hashed or encrypted. 10× worse = unshippable.
 - **Consistency:** one claim creates at most one entitlement, under concurrency. 10× worse = support fixes oversell by hand.
-- **Latency:** `authorize` and `settle` p99 under 300 ms.
+- **Latency:** `authorize` and `settle` p99 under 300 ms. An endpoint save answers within 6 s: one reachability read at the creator client's 5 s deadline, never a retry loop.
 - **Availability:** 99.9% per month.
 - **Webhooks:** inbound callbacks tolerate duplicate delivery. No outbound webhook to a creator-chosen endpoint exists in V1 (N8). The operator alert webhook is retried from stored alert rows with capped backoff; it is not a general event stream.
 - **Audit:** every state change has an immutable log row. 10× worse = disputes become unwinnable.
@@ -527,10 +562,11 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   nfr-log-retention-test: test db run events integration > purges only rows past the retention period passes
   ```
 
-## 7 · Assumptions & dependencies
+## Assumptions & dependencies
 
 - `assume-a1` Creators can run server-side code and store a secret. If false: V1 drops that creator. No browser SDK.
-- `assume-a2` A platform operator can provision a creator tenant and link exactly one registered platform user through a controlled, audited process. If the operator has not provisioned the user, creator dashboard access is denied. Self-service tenant creation and user-to-tenant management are deferred.
+- `assume-a2` A platform operator can provision a creator tenant and link exactly one registered platform user through a controlled, audited process. If the operator has not provisioned the user, creator dashboard access is denied. Self-service tenant creation and user-to-tenant management are deferred; a creator's own endpoint, display name and notification settings are not tenant management, because the tenant and its one identity are still the operator's to create and link.
+- `assume-a10` A metadata read is a fair test of an endpoint that will also serve reservations: the same host, the same token, the same TLS. If false - an endpoint that answers metadata but cannot reserve - the save passes and the next buyer is refused. The reachability read is then a smoke test, not a guarantee, and the failure signal in §5 is the one that catches it.
 - `assume-a3` HTTPS server-to-server calls are feasible. If false: refuse. The token is a bearer secret.
 - `assume-a4` V1 traffic fits one region. If false: multi-region moves into V1.
 - `assume-a5` Creators accept that the platform does not enforce their integration. If false: a proxy or gateway enters V1 scope.
@@ -541,10 +577,11 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Dependencies:** managed OIDC or GitHub sign-in; a platform operator to provision creator tenants and link users; creator API-key issuance and rotation; creator metadata and reservation endpoints; a durable transactional store; email delivery for claim codes and optional purchase recovery; provider sandbox accounts. If an identity provider is unavailable, new dashboard sign-ins through it fail closed. If a user has no provisioned tenant, creator dashboard access is denied. Creator endpoints must pass contract tests before an item can be published. Each dependency gets a health check and an alert before launch.
 - **Parked legal item:** PIPL applies if mainland buyers are served. Data residency is a legal question for counsel, not an engineering choice. Not resolved in this spec.
 
-## 8 · Data requirements
+## Data requirements
 
 - **Must exist:** platform user, creator tenant, audited user-to-creator mapping, creator API key, creator notification email, provider connection, versioned Plan, sellable item, metadata cache entry, inventory unit, order, order snapshot, optional recovery email and searchable hash, checkout session, purchase handle, recovery challenge and session, fulfillment reservation, claim code, claim attempt, entitlement, access secret, budget ledger entry, hold, usage event, order alert with delivery state, audit log row, fee-model configuration row.
 - **Must survive a crash or redeploy:** platform users, creator tenants and user mappings, creator notification email, paid orders, payment events, issued codes, entitlements, Plan versions referenced by orders, order snapshots, reservation state, `resolution_required` state, checkout idempotency state, recovery-code state until expiry/use, email and searchable hash until the 30-day deletion deadline, recovery sessions until expiry, stored order alerts until delivered, ledger entries and audit rows. Holds are durable with a TTL; a lost hold is a silent budget leak.
+- **Creator endpoint change:** the row keeps its creation time and gains the instant of the last change; the audit row records who changed it and whether the actor was the creator or an operator. A candidate that fails its reachability read leaves no row.
 - **Order snapshot:** Plan version, price, currency, quota, validity, and displayed metadata used at purchase. Later edits cannot change an existing order.
 - **Fulfillment boundary:** no claim or entitlement is created until payment is confirmed and a valid reservation is consumed.
 - **Edge cases:**
@@ -556,11 +593,13 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   - A missing or unknown access secret is rejected, never defaulted.
 - **Retention:** financial records 7 years. Secrets purged on revocation. Optional buyer recovery email and its searchable hash are deleted no later than 30 days after checkout. The creator notification email is deleted when the creator clears it or the creator tenant is removed. Retain no additional buyer personal data beyond that window unless financial-record law requires it.
 
-## 9 · Rollback & recovery
+## Rollback & recovery
 
 - **Hold made, operation fails:** creator calls `release`, or the TTL returns the budget. No manual action.
 - **Settle fails:** retry with the same idempotency key. The hold remains, so spend stays bounded.
 - **Crash between hold and settle:** the hold expires and returns its budget. The audit log records an orphan hold.
+- **Endpoint save fails or the candidate is unreachable:** nothing is written and the previous endpoint keeps serving. Reverted means the row and the item's behaviour are unchanged.
+- **A saved endpoint later stops answering:** the item stops being purchasable under the metadata rules below, and the creator replaces the endpoint themselves. No operator action is required and none is inferred.
 - **Creator metadata endpoint unavailable or invalid:** cached display data may be shown only while fresh. The item is not purchasable until a successful reservation response is received.
 - **Abandoned checkout:** the creator reservation expires. No payment or claim is inferred.
 - **Payment arrives after reservation expiry:** attempt a new reservation. If it succeeds, consume it and continue idempotently. If it fails, preserve the payment event, issue no claim, and set the order to `resolution_required`. The creator resolves fulfillment or refund directly in the provider dashboard. The platform records resolution but does not initiate refunds in V1 (N5).
@@ -570,10 +609,11 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Platform outage:** **fail-closed** for billable calls and new checkout. Cached read decisions may last up to 30 seconds. This is documented to creators.
 - **Worst failure:** overspend. It breaks the one promise R2 makes. Prevent it with atomic holds; prove it with AC-4.
 
-## 10 · Security & compliance
+## Security & compliance
 
 - Access secrets and API keys stored hashed or encrypted. Never logged, never in URLs.
 - Only the platform operator revokes an entitlement, through an audited operator route that sets the revocation time and purges the secret hash.
+- A creator endpoint's bearer token is write-only: accepted on save, never returned by any read, encrypted at rest with `COMMERCE_ENCRYPTION_KEY`, and never logged. The reachability read is the only place the platform uses it outside a checkout.
 - Claim redemption rate-limited per code, per IP and per creator. A code locks after 10 failed attempts.
 - Creator dashboard sign-in uses managed OIDC or GitHub OAuth 2.0. Only a verified, operator-provisioned `(issuer, subject)` mapping grants creator access. The browser session and server API keys are separate credentials.
 - Recovery requests return the same public response whether or not an email/order match exists. The recovery code expires after 15 minutes, is single-use, stored hashed, and limited to five attempts. Rate-limit by IP and keyed email hash. Handles and codes never appear in URLs or logs.
@@ -584,7 +624,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - PIPL: applies if mainland buyers are served. Parked as a legal item (see §7).
 - No other compliance regime is claimed. No SOC 2, no PCI beyond SAQ A.
 
-## 11 · Verification plan
+## Verification plan
 
 **Running the map:** `pnpm check` runs every unit, route and dashboard component test, including the browser smoke test in `apps/dashboard/src/dashboard.visual.test.ts`. That test needs a Chromium: a system Chrome, a Playwright-downloaded Chromium, or the executable named in `DASHBOARD_TEST_CHROMIUM`; it fails rather than skips when none is found. The `*.integration.test.ts` files in `packages/db/src/` need `DATABASE_URL` and run with `pnpm --filter @flea-market/db test:integration`.
 
