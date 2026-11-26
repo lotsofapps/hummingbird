@@ -1,8 +1,8 @@
-<!-- specs:locked:4441383 2026-11-18 type=system-design -->
+<!-- specs:locked:7e7dfcc 2026-11-26 type=system-design -->
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md
-- **referrers** (must cite this when they change): README.md, docs/spec.md, design/design-doc.md, docs/architecture.md
+- **referrers** (must cite this when they change): docs/architecture.md, docs/design-system.md
 
 # V1 System Design — Digital Product Distribution and Entitlement Platform
 **Status:** locked
@@ -10,14 +10,15 @@
 **Upstream:** `docs/spec.md`. This doc holds the component-level how. It never restates spec scope.
 **Scope note:** product rules, acceptance criteria and NFRs live in the spec. This doc covers components, data, interfaces, failure and scale.
 
-## 1 · Components & ownership
+## Components & ownership
 
 - **Rule:** each component has one job and an explicit refusal. A missing refusal becomes a feature nobody asked for.
 - **Ownership:** one owner for all components in V1. Recorded so a future split is a rename, not a redesign.
 
 | component | job | refuses to |
 |---|---|---|
-| `comp-api` Creator API | Identity-provider-authenticated, operator-provisioned creator control plane: Plans and versions, sellable items, provider connections, keys, orders and reads. Hosts the allowlisted buyer purchase routes with separate public-route middleware. | Let an unprovisioned user access creator data or a buyer route access creator management data. Move money. Initiate refunds. |
+| `comp-api` Creator API | Identity-provider-authenticated, operator-provisioned creator control plane: Plans and versions, sellable items, provider connections, the creator's own endpoint and one
+  display name, keys, orders and reads. Hosts the allowlisted buyer purchase routes with separate public-route middleware. | Let an unprovisioned user access creator data or a buyer route access creator management data. Move money. Initiate refunds. |
 | `comp-usage` Usage API | Hot path: `authorize`, `settle`, `release`, balance read. Separate deployable. | Create offers. Read audit history. |
 | `comp-commerce` Commerce | Authoritative platform state for orders, provider events, reservation attempts, fulfillment, purchase handles, claim issuance and order alerts. Coordinates checkout, verified payment, reservation consumption, purchase recovery, claim creation, and alert delivery from stored rows. | Meter usage. Evaluate budgets. Infer payment from a browser redirect. Send a webhook to a creator-chosen endpoint. |
 | `comp-entitlement` Entitlement | Entitlement lifecycle, access secrets, revocation and policy. | Create orders. Hold budget. |
@@ -25,15 +26,15 @@
 | `comp-creator-integration` Creator Integration | Creator API adapter for creator metadata, atomic fulfillment reservation and idempotent reservation confirmation. Validates responses and writes validated metadata cache. | Own orders or provider state. Decide payment. Cache availability. |
 | `comp-provider` Provider adapters | Create hosted checkout, verify signed inbound payment notifications, pass verified events to Commerce. | Write order state. Initiate refunds. Treat browser redirects as proof of payment. |
 | `comp-delivery` Delivery | Shows the claim on the purchase status page; email is optional and best-effort, retried three times. | Generate claim codes. Retry beyond three attempts. |
-| `comp-dashboard` Dashboard | OIDC or GitHub sign-in plus creator UI for Plan and sellable-item setup, provider choice, fees, orders, entitlements and reads. A creator tenant must be operator-provisioned and linked to the signed-in user. | Perform state changes the API cannot perform. |
-| `comp-audit` Audit | Append-only log of every state change, including operator tenant provisioning and recovery. | Update or delete a row. Act as a decision cache. |
+| `comp-dashboard` Dashboard | OIDC or GitHub sign-in plus creator UI for Plan and sellable-item setup, provider choice, fees, orders, entitlements, reads, and the creator's own endpoint and display name. A creator tenant must be operator-provisioned and linked to the signed-in user; a provider connection renders without a form. | Perform state changes the API cannot perform. |
+| `comp-audit` Audit | Append-only log of every state change, including operator tenant provisioning, recovery, and a creator's own endpoint or display-name change, whose actor is the creator. | Update or delete a row. Act as a decision cache. |
 
 - `comp-purchase` Purchase routes are an allowlisted module in the Creator API deployment. They serve public item view, checkout start, purchase-status/claim retrieval, and purchase-handle recovery. They use separate public-route middleware. They are not a separate deployable.
 - `comp-deploy` The Usage API is a **separate deployable** from Commerce. Different scaling curve, different failure budget (fail-closed). Purchase routes and Creator Integration add no V1 deployable.
 - `comp-owner` One owner in V1. No team split yet.
 - `comp-tenant` One creator account is one tenant. Services and database are shared. Creator-owned reads and writes are tenant-scoped. Teams and organizations that group creator accounts are out of scope.
 
-## 2 · Data model
+## Data model
 
 - `data-principle` **Budget is a sum over an append-only ledger, not a column updated in place.** A column cannot answer "why is the balance 42?" and cannot be replayed after a bug.
 - `data-units` Usage quota is count-based integer units. Price is stored as integer minor currency units with a currency code.
@@ -43,13 +44,15 @@
 ```text
 platform_user (issuer, subject; unique)
 creator (tenant) ─┬─ one linked platform_user
+                  ├─ display_name (one, nullable)
+                  ├─ creator_connection (endpoint_url, token ciphertext, updated_at)
                   ├─ creator_key (several, revocable)
                   ├─ notification_email (encrypted at rest)
                   ├─ provider_connection (one per provider)
                   ├─ plan ── plan_version (immutable offer)
                   │           └─ plan_operation (name → maximum cost)
                   └─ sellable_item ─┬─ plan_version_id
-                                   ├─ creator endpoint + product_ref
+                                   ├─ creator_connection_id + product_ref
                                    └─ metadata_cache (display fields, fetched_at, expires_at)
 operator_provisioning_audit (actor, platform_user, creator_id, timestamp)
 order ─┬─ creator_id + plan_version + purchase_snapshot
@@ -74,6 +77,7 @@ fee_model (provider rate table, with confirmed_at)
 - `data-hold` `hold`: `entitlement_id`, `units`, `idempotency_key`, `expires_at`, `state` (open / settled / released). A separate row so the TTL sweeper can find it. The ledger records usage; the hold row records pending state.
 - `data-plan` `plan_version`: immutable price, currency, quota amount and unit, validity duration, and metering rules. A sellable item points to one Plan version. Editing a Plan creates another version; existing orders retain their purchased version.
 - `data-metadata` `metadata_cache`: validated `product_ref`, `name`, `description`, `image_url`, `fetched_at`, and `expires_at`. Five-minute TTL. Availability is never stored here.
+- `data-endpoint` `creator_connection`: `creator_id`, `endpoint_url` (HTTPS only), `bearer_token_ciphertext`, `created_at` and `updated_at`. One row per endpoint the creator has attached; a sellable item names a row by `creator_connection_id`. A save updates the row in place, so every item that names it follows without a rewrite; there is no history table, and the audit row is the record of what changed and who changed it. The token is write-only: accepted on save, never in a read response, never logged. A read returns the host and the item count, never the URL path or the token. A creator-initiated save writes the row and its audit row in one transaction, and only after the candidate endpoint has answered a metadata read.
 - `data-order` Order snapshot: Plan version, price, currency, quota, validity, provider, creator product reference, optional recovery email encrypted at rest, keyed email hash for lookup, deletion time, and displayed metadata used at purchase. Later edits do not change the snapshot. Delete the email and keyed hash no later than 30 days after checkout. After deletion, support may recover an unredeemed claim only after verifying payment in the provider dashboard.
 - `data-reservation` `reservation_attempt`: order ID, persisted attempt key, state, reservation ID, expiry, and last result. Each deliberate replacement reservation uses a new attempt key; retrying one attempt reuses its key.
 - `data-alert` `alert`: `creator_id`, `order_id`, `type` (`confirmation_pending`, `replacement_unavailable`, `resolution_required`), `created_at`, `next_attempt_at`, `attempts`, `delivered_at` and `last_error`. The primary key is `(creator_id, order_id, type)`, so one order records at most one alert of each type. Write the row before any delivery attempt. Delivery retries from the row with capped backoff until the operator webhook accepts it. A row exists whether or not delivery succeeds, so the creator dashboard reads the same facts. No creator-chosen endpoint is called.
@@ -83,10 +87,10 @@ fee_model (provider rate table, with confirmed_at)
 - `data-order-states` Payment and fulfillment are separate facts. Payment: `pending | paid | failed`. Fulfillment: `awaiting_reservation | awaiting_payment | pending_confirmation | fulfilled | resolution_required`. A timeout remains pending and retryable. `resolution_required` follows an explicit expiry/unavailable response and failed replacement reservation. A claim is issued only when payment is paid and fulfillment is fulfilled. A support recovery must not change payment or fulfillment state.
 - `data-idem` Idempotency keys live on ledger entries (unique per entitlement), claim attempts (unique per code), provider events (unique per provider + event ID), reservation attempts, provider checkout, reservation confirmation, checkout-session creation, purchase-handle creation, and recovery-code verification. A repeated checkout-start request with the same item and idempotency key returns the original order and checkout URL; it creates no new order, reservation, or provider checkout. Persist the provider checkout idempotency key before the outbound call and reuse it to recover an uncertain result. Encrypt the provider checkout URL at rest. Consume each recovery code atomically at most once; consume a code and create its recovery session in one transaction. Create replacement handles idempotently for the selected order.
 - `data-stale` Dashboard reads may lag by seconds. A Usage API decision never reads a replica. Expired metadata is not presented as current. A purchase decision never uses cached availability. Recovery requests do not disclose whether an order/email match exists. A recovery session exposes only the eligible orders bound to the verified email and expires after 10 minutes.
-- `data-empty` An entitlement with no usage event is accepted. Balance equals the Plan quota. Valid until expiry. An unprovisioned user has no creator tenant context and is denied creator-management routes. A sellable item without a valid Plan version, HTTPS endpoint, or stable product reference is rejected. Empty, malformed, oversized or mismatched metadata is rejected.
-- `data-writers` Creator API writes platform-user mappings, creator keys, provider connections, Plans, Plan versions and sellable items, and writes or clears the creator notification email. An operator-provisioning action creates a tenant and its one-user mapping atomically and appends an audit record. Creator Integration writes metadata cache rows. Commerce writes orders, purchase handles, checkout sessions, recovery emails, challenges, reservation attempts, provider events, claim codes and order alerts. Recovery verification writes short-lived recovery sessions with eligible order IDs captured at verification time. Entitlement writes entitlements and secrets. The operator revocation route sets the revocation time, purges the secret hash and appends an audit row. Ledger writes ledger entries and holds. Every creator-owned write is tenant-scoped. Audit is appended by every component and read by none.
+- `data-empty` An entitlement with no usage event is accepted. Balance equals the Plan quota. Valid until expiry. An unprovisioned user has no creator tenant context and is denied creator-management routes. A sellable item without a valid Plan version, HTTPS endpoint, or stable product reference is rejected. A creator with no display name is accepted and the dashboard shows the tenant id; no default name is invented. Empty, malformed, oversized or mismatched metadata is rejected.
+- `data-writers` Creator API writes platform-user mappings, creator keys, provider connections, the creator's own endpoint (in place) and one display name, Plans, Plan versions and sellable items, and writes or clears the creator notification email. An operator-provisioning action creates a tenant and its one-user mapping atomically and appends an audit record. Creator Integration writes metadata cache rows. Commerce writes orders, purchase handles, checkout sessions, recovery emails, challenges, reservation attempts, provider events, claim codes and order alerts. Recovery verification writes short-lived recovery sessions with eligible order IDs captured at verification time. Entitlement writes entitlements and secrets. The operator revocation route sets the revocation time, purges the secret hash and appends an audit row. Ledger writes ledger entries and holds. Every creator-owned write is tenant-scoped. Audit is appended by every component and read by none.
 
-## 3 · Boundaries & interfaces
+## Boundaries & interfaces
 
 - `if-principle` Every cross-component call has a frozen request and response. A shared schema is frozen here so the two sides can change independently.
 
@@ -112,7 +116,7 @@ CREATOR SERVICE ──► USAGE API ──► BUDGET LEDGER
 - `if-release` **IF-3 · Release.** `POST /v1/usage/release` → `{hold_id, idempotency_key}`. Response: `{released, remaining}`. Called on failure, or by the TTL sweeper.
 - `if-commerce` **IF-4 · Commerce → Entitlement.** `create_entitlement(order_id, plan_version_id)` → entitlement row when the buyer redeems the issued claim. The order must already have confirmed payment and fulfillment. Entitlement becomes active at redemption. Idempotent on `order_id`.
 - `if-callback` **IF-5 · Provider → Commerce.** The adapter verifies signature and provider account, then calls `payment_confirmed(provider, event_id, order_id, amount, currency)`. Idempotent on `(provider, event_id)`. The adapter never writes order state.
-- `if-audit` **IF-6 · Audit.** Every component calls `audit.append(actor, creator_id, entity, action, before, after)`. Append-only. No component reads audit to make a decision.
+- `if-audit` **IF-6 · Audit.** Every component calls `audit.append(actor, creator_id, entity, action, before, after)`, where the actor is an operator id or a creator's platform-user id and the row records which. Append-only. No component reads audit to make a decision.
 - `if-balance` **IF-7 · Balance read.** `GET /v1/entitlements/{id}/balance` → `{remaining, held, state}`. Read-only.
 - `if-entitlement-list` **IF-19 · Entitlement list.** `GET /v1/entitlements?limit=` returns one row per entitlement with `id`, `order_id`, `plan_version_id`, `quota`, `expires_at`, `revoked_at`, `created_at`, `slug`, `buyer_ref`, `used`, `held`, `remaining` and one `state` word. One SQL statement aggregates settled units from `ledger_entry` and open units from `budget_hold`, so the page makes one request and no per-row balance request. `buyer_ref` is a mask derived from the checkout's `purchase_handle_hash`, never the handle and never an email: the platform does not keep a buyer email in the clear. State precedence is `revoked` over `expired` over `issued` (no settled or held units) over `spent` (nothing remains) over `nearly_spent` (at most 20 percent remains) over `active`.
 - `if-revoke` **IF-18 · Entitlement revocation.** `POST /v1/operator/entitlements/{id}/revoke` requires the operator token. In one transaction it sets `revoked_at`, purges `access_secret_hash`, and appends an audit row with before and after state. It is the only revocation path in V1. New `authorize` calls are denied; `settle` and `release` for holds taken before revocation still work; the TTL sweeper still expires open holds.
@@ -128,6 +132,7 @@ CREATOR SERVICE ──► USAGE API ──► BUDGET LEDGER
 - `if-recovery` **IF-15 · Purchase recovery.** `POST /v1/public/purchase-recovery` accepts the buyer's email and always returns the same generic response. If one or more unredeemed orders match an email still within their 30-day retention window, send a six-digit code to that address. Do not identify order count, order status, or whether a match exists. `POST /v1/public/purchase-recovery/verify` accepts email and code; return a short-lived recovery session only if the code is valid. The code expires in 15 minutes, is single-use, stored hashed, and permits at most five attempts. Rate-limit both routes by IP and keyed email hash. The recovery session expires after 10 minutes and grants access only to eligible unredeemed orders associated with that verified email. A recovery-session order-list route returns only those orders; selecting one issues a new 30-day handle idempotently. Delete the email, keyed hash, challenges and sessions no later than day 30 after checkout. Recovery never returns a redeemed access secret. After deletion, automated recovery is unavailable.
 - `if-alerts` **IF-16 · Creator alert list.** `GET /v1/alerts?limit=` requires a verified OIDC or GitHub session or creator API key and derives the creator from it. Returns `{alerts: [{type, order_id, created_at, attempts, delivered_at, last_error}]}` for that creator only, newest first, with the same bounded limit as the audit read. Read-only; it changes no state and reads no audit row.
 - `if-notifications` **IF-17 · Creator notification email.** `PUT /v1/notifications` accepts `{email}` or `{email: null}` from a verified OIDC or GitHub session or creator API key. It encrypts and stores the email, or deletes it when null. It returns only a masked form, never the stored value. The address is not verified in V1 and no order alert reads it.
+- `if-endpoint-manage` **IF-20 · Creator endpoint and display name.** `GET /v1/connections` lists the tenant's creator endpoints and provider connections; `PUT /v1/connections/{id}` and `POST /v1/connections` accept `{endpoint_url, bearer_token}`, `DELETE /v1/connections/{id}` removes one, and `PUT /v1/profile` accepts `{display_name}`. Every route derives the tenant from the verified session and answers `404` for an id another tenant owns. A save answers within six seconds: one metadata read to the candidate at the creator client's deadline, then one transaction that writes the row and the audit row, and nothing at all if the candidate fails. A read returns `{id, host, item_count, item_slugs, created_at, updated_at}` and never the token or the URL path. A removal answers `409` with the item slugs that still name the row. No creator route writes a provider connection.
 - `if-endpoint-security` Creator endpoint requests require HTTPS and per-creator encrypted credentials. Disable redirects. Reject loopback, private and link-local destinations; validate resolved destinations on every request. Enforce strict timeouts and response-size limits. Never forward creator credentials across hosts.
 - `if-tenant-security` Creator dashboard routes require a verified OIDC or GitHub session mapped to a provisioned creator tenant; derive creator identity from that mapping and pass it as trusted context. Creator server routes derive identity from the validated creator API key. Every creator query and write includes trusted creator ID. Composite tenant-aware constraints reject cross-creator references. Unprovisioned users are denied creator-management routes. Public routes authorize by published item slug, a matching purchase-handle hash, or a short-lived recovery session created after email-code verification. The recovery session lists only its bound eligible orders and cannot read another buyer's order. A handle or recovery response cannot enumerate or infer other orders. Operator provisioning is performed through a controlled, audited admin-only procedure; it is not an ordinary creator route.
 - `if-oidc` **Creator sign-in.** Complete the OIDC or GitHub OAuth 2.0 authorization-code flow with state and PKCE; OIDC also carries a nonce. GitHub returns no `id_token`: read the identity from `GET /user` and use the numeric account id as the subject, never the email. Use a server-managed session cookie with `Secure`, `HttpOnly` and `SameSite`. Do not store provider tokens or creator API keys in browser storage. The platform user is keyed by `(issuer, subject)`; only an operator-provisioned user-to-tenant mapping grants creator access. Sign-in alone does not create a tenant.
@@ -138,7 +143,7 @@ CREATOR SERVICE ──► USAGE API ──► BUDGET LEDGER
 - `store-choice` The database product is selected by the architecture layer.
 - `store-mandate` A **relational store is mandatory** for the ledger, claims, tenant constraints and order state. A document store without cross-row transactions cannot uphold spec AC-3, AC-4 or AC-15 without a custom locking layer. Do not build that layer in V1.
 
-## 4 · Failure modes
+## Failure modes
 
 - `fail-f1` **Storage down:** Usage API denies every call (fail-closed). Dashboard shows an error banner. New checkout does not start without durable order and reservation state. Reconciliation work is never queued only in memory. Dashboard sign-in and creator access fail closed if identity validation or the user-to-tenant mapping is unavailable.
 - `fail-f2` **Ledger slow:** Usage API has a hard 250 ms timeout. Past it, deny.
@@ -149,6 +154,8 @@ CREATOR SERVICE ──► USAGE API ──► BUDGET LEDGER
 - `fail-f7` **Entitlement expired or revoked, ledger has balance:** the entitlement decision wins. Deny new decisions; open holds still settle or expire.
 - `fail-creator-timeout` **Creator metadata or reservation timeout:** do not start checkout. Retry the same persisted attempt key to recover an uncertain reservation result. Never create a second reservation because a response was lost.
 - `fail-creator-invalid` **Creator response invalid or endpoint unsafe:** reject and audit it; item is not purchasable. Do not start checkout.
+- `fail-endpoint-probe` **Candidate endpoint unreachable, slow, unsafe or lying:** a save is refused with the failure named, writes no row, and the previously saved endpoint keeps serving the same items. Timeout is the creator client's deadline with no retry loop; a candidate that resolves to loopback, private or link-local space is refused under `if-endpoint-security`. A candidate that answers metadata but refuses reservations passes the save: the read proves reachability, not the promise (`assume-a10`).
+- `fail-endpoint-referenced` **Removal while items name the endpoint:** refuse, list the item slugs, change nothing.
 - `fail-browser-return` **Buyer returns before provider notification:** show payment pending. Status checks read stored server state only. Never trust browser parameters as payment proof.
 - `fail-confirm-timeout` **Reservation confirmation times out after payment:** retain payment as paid, keep fulfillment `pending_confirmation`, retry with the same confirmation key using capped backoff, and issue no claim. If still pending after 15 minutes, record one alert, notify the platform operator on the operator alert webhook, and show the alert in the creator dashboard; keep retrying and leave the order pending. A timeout alone never sets `resolution_required`. Set that state only after an explicit expiry/unavailability result and a failed replacement reservation. Support cannot override the fulfillment state.
 - `fail-late-payment` **Reservation expired after payment:** attempt one replacement reservation. If explicitly unavailable, set `resolution_required`, issue no claim, record one alert, notify the platform operator, and show it in the creator dashboard. Creator handles any refund directly in the provider dashboard; platform does not initiate refunds.
@@ -156,10 +163,10 @@ CREATOR SERVICE ──► USAGE API ──► BUDGET LEDGER
 - `fail-cross-tenant` **Cross-tenant ID supplied:** return generic not-found/denied and make no state change. Audit the rejected attempt without exposing another tenant's data.
 - `fail-unprovisioned-user` **User has no operator-provisioned tenant mapping:** allow identity-provider sign-in, but deny creator-management routes and return no tenant data. If identity validation or the mapping store is unavailable, fail closed.
 - `fail-garbage` **Garbage in:** unknown operation, negative units, unknown hold, unknown secret, malformed metadata or cross-tenant reference → 4xx plus an audit row. No defaults.
-- `fail-worst` **Worst system-wide failure:** overspend. It breaks the non-negotiable outcome in spec §2 and the recovery rule in spec §9. Additional critical purchase failures are payment captured without confirmed fulfillment, and cross-tenant data access. Prevent premature access with verified payment and idempotent reservation consumption before claim creation. Prevent cross-tenant access with tenant-scoped queries and constraints; prove with isolation tests.
+- `fail-worst` **Worst system-wide failure:** overspend. It breaks the non-negotiable outcome in spec §2 and the recovery rule in spec §9. Additional critical purchase failures are payment captured without confirmed fulfillment, and cross-tenant data access. Prevent premature access with verified payment and idempotent reservation consumption before claim creation. Prevent cross-tenant access with tenant-scoped queries and constraints; prove with isolation tests. A self-service endpoint is the one purchase input a creator can change without an operator, so a lying endpoint is a failure the platform cannot audit in advance, only at the next checkout.
 - `fail-decision` Fail-closed is the default for every billable and purchase path. Fail-open exists nowhere in V1.
 
-## 5 · Scale assumptions
+## Scale assumptions
 
 - `scale-assumed` **All numbers are assumptions, not measurements.** Revisit at 30 days.
 - `scale-peak` 100 operations per second at peak.
@@ -167,9 +174,10 @@ CREATOR SERVICE ──► USAGE API ──► BUDGET LEDGER
 - `scale-entitlements` 100k active entitlements in year one.
 - `scale-writes` About 10 ledger rows per operation.
 - `scale-size` About 10 GB of ledger per year.
+- `scale-endpoint-saves` Endpoint saves are rare - a handful per creator per year - so each save pays one outbound metadata read, bounded by the creator client's five-second deadline. No queue, no cache and no background verification of a saved endpoint; a later failure is found at the next checkout, not by a poller.
 - `scale-10x` At 10× the peak, the Usage API needs horizontal scaling. The ledger stays one write authority until measurement says otherwise. Buyer-status polling is bounded to two minutes; manual checks remain available.
 
-## 6 · Link contract
+## Link contract
 
-- Upstream: `docs/spec.md`.
-- Referrers: `README.md`, `docs/spec.md`, `design/design-doc.md`, `docs/architecture.md`. Future dev-task docs must cite this design when they change its component, data, interface, failure or scale decisions.
+- Upstream: `docs/spec.md` (locked).
+- Referrers: `docs/architecture.md`, `docs/design-system.md`. Future dev-task docs must cite this design when they change its component, data, interface, failure or scale decisions.
