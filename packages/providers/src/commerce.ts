@@ -152,4 +152,13 @@ export type CreatorService = ReservationService & {
     productRef: string;
     runId?: string | undefined;
   }): Promise<CreatorMetadata>;
+  /**
+   * Save-time reachability read against an endpoint that is not stored yet.
+   * Resolves when the candidate answered at all; throws when it gave none.
+   */
+  probeEndpoint(input: {
+    endpointUrl: string;
+    bearerToken: string;
+    runId?: string | undefined;
+  }): Promise<void>;
 };

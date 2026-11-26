@@ -189,6 +189,40 @@ function inMemoryConnections(): ConnectionStore {
       });
       return id;
     },
+    async saveCreatorEndpoint(input) {
+      const endpointUrl = new URL(input.endpointUrl).toString();
+      const row = input.connectionId
+        ? creatorRows.find(
+            (candidate) =>
+              candidate.id === input.connectionId &&
+              candidate.creatorId === input.creatorId,
+          )
+        : undefined;
+      if (input.connectionId && !row) return null;
+      if (row) {
+        row.endpointUrl = endpointUrl;
+        if (input.bearerToken) row.bearerToken = input.bearerToken;
+        return row.id;
+      }
+      const id = nextId();
+      creatorRows.push({
+        id,
+        creatorId: input.creatorId,
+        endpointUrl,
+        bearerToken: input.bearerToken ?? '',
+      });
+      return id;
+    },
+    async removeCreatorEndpoint(input) {
+      const index = creatorRows.findIndex(
+        (candidate) =>
+          candidate.id === input.connectionId &&
+          candidate.creatorId === input.creatorId,
+      );
+      if (index < 0) return { outcome: 'not_found' as const };
+      creatorRows.splice(index, 1);
+      return { outcome: 'removed' as const };
+    },
     provisionStripe: async (input) =>
       provisionProvider(input.creatorId, 'stripe', input.providerAccountId, {
         apiKey: input.apiKey,
@@ -272,6 +306,7 @@ function app(
       reserve: vi.fn(),
       confirm: vi.fn(),
       fetchMetadata: vi.fn(),
+      probeEndpoint: vi.fn(),
     } satisfies CreatorService,
     connections: inMemoryConnections(),
     providers: {} as PaymentProviderReader,
@@ -1878,6 +1913,7 @@ describe('creator-api server', () => {
       reserve: vi.fn(),
       confirm: vi.fn(),
       fetchMetadata: vi.fn(),
+      probeEndpoint: vi.fn(),
     } satisfies CreatorService,
   ): FastifyInstance {
     return createServer({
@@ -2601,6 +2637,7 @@ describe('operator support recovery', () => {
         reserve: vi.fn(),
         confirm: vi.fn(),
         fetchMetadata: vi.fn(),
+        probeEndpoint: vi.fn(),
       } satisfies CreatorService,
       connections: inMemoryConnections(),
       providers: {} as PaymentProviderReader,
@@ -2747,6 +2784,7 @@ describe('creator alert and notification routes', () => {
         reserve: vi.fn(),
         confirm: vi.fn(),
         fetchMetadata: vi.fn(),
+        probeEndpoint: vi.fn(),
       } satisfies CreatorService,
       connections: inMemoryConnections(),
       providers: {} as PaymentProviderReader,

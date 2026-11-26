@@ -198,7 +198,13 @@ function fixture() {
     description: 'Fresh description',
     image_url: 'https://img.example/fresh.png',
   }));
-  const reservationCalls: CreatorService = { reserve, confirm, fetchMetadata };
+  const probeEndpoint = vi.fn<CreatorService['probeEndpoint']>(async () => {});
+  const reservationCalls: CreatorService = {
+    reserve,
+    confirm,
+    fetchMetadata,
+    probeEndpoint,
+  };
   const createCheckout = vi.fn<PaymentProvider['createCheckout']>(async () => ({
     sessionId: 'session-1',
     checkoutUrl: 'https://pay.example/session-1',

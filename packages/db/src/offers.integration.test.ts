@@ -570,6 +570,7 @@ suite('db offers integration', () => {
           description: 'A starter item',
           image_url: 'https://creator.example/image.png',
         }),
+        probeEndpoint: async () => {},
       },
       hashKey: (raw: string) => `hashed:${raw}`,
       now: () => now,

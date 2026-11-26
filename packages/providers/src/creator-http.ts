@@ -32,6 +32,12 @@ type Requester = (
 ) => Promise<unknown>;
 
 const timeoutMs = 5_000;
+/**
+ * The product a reachability read asks about. The candidate is asked for one
+ * product so the request looks like a checkout's; its answer is not read, so
+ * the value only has to be a legal product reference.
+ */
+const probeProductRef = 'probe';
 const maxResponseBytes = 16 * 1024;
 const privateNetworkRanges = [
   ['0.0.0.0', 8],
@@ -163,6 +169,30 @@ function readJsonResponse(
   });
 }
 
+// A reachability read answers on the status line alone: the candidate has
+// answered, whatever it said. A checkout needs the body, so it keeps using
+// requestJson; the save-time probe only asks whether the host is there.
+const requestReachable: Requester = async (url, options, body): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
+    const req = send(url, options, (response) => {
+      response.resume();
+      resolve();
+    });
+    req.on('error', (error) => {
+      reject(
+        options.signal?.aborted
+          ? new Error('creator request timed out')
+          : error,
+      );
+    });
+    const timeout = options.timeout ?? timeoutMs;
+    req.setTimeout(timeout, () =>
+      req.destroy(new Error('creator request timed out')),
+    );
+    req.end(JSON.stringify(body));
+  });
+
 const requestJson: Requester = async (url, options, body): Promise<unknown> =>
   new Promise((resolve, reject) => {
     const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
@@ -258,6 +288,8 @@ export type CreatorServiceOptions = {
   allowlist?: CreatorEndpointAllowlist;
   resolveHost?: Resolver;
   request?: Requester;
+  /** Test seam for the save-time reachability read. */
+  reachableRequest?: Requester;
   /** Records the answer the creator gave, with the run id that asked. */
   log?: CreatorAnswerLog;
 };
@@ -269,6 +301,7 @@ export function createCreatorService(
   const allowlist = options.allowlist ?? noCreatorEndpoints;
   const resolveHost = options.resolveHost ?? resolvePublicAddresses;
   const request = options.request ?? requestJson;
+  const reachableRequest = options.reachableRequest ?? requestReachable;
 
   function logAnswer(
     runId: string | undefined,
@@ -284,16 +317,28 @@ export function createCreatorService(
     });
   }
 
-  async function connection(id: string): Promise<Connection> {
-    const found = await connections.forCreatorConnection(id);
-    if (!found) throw new Error('creator connection not found');
-    const base = new URL(found.endpointUrl);
+  function safeBase(endpointUrl: string): URL {
+    const base = new URL(endpointUrl);
     if (
       base.username ||
       base.password ||
       (base.protocol !== 'https:' && !allowlist.allows(base.origin))
     )
       throw new Error('unsafe creator endpoint');
+    return base;
+  }
+
+  function metadataUrl(base: URL): URL {
+    return new URL(
+      'v1/metadata',
+      base.href.endsWith('/') ? base.href : `${base.href}/`,
+    );
+  }
+
+  async function connection(id: string): Promise<Connection> {
+    const found = await connections.forCreatorConnection(id);
+    if (!found) throw new Error('creator connection not found');
+    safeBase(found.endpointUrl);
     return found;
   }
 
@@ -322,6 +367,27 @@ export function createCreatorService(
   }
 
   return {
+    async probeEndpoint(input) {
+      const base = safeBase(input.endpointUrl);
+      const url = metadataUrl(base);
+      try {
+        await resolveAndRequest(
+          url,
+          input.bearerToken,
+          { product_ref: probeProductRef },
+          input.runId,
+          resolveHost,
+          reachableRequest,
+          allowlist.allows(url.origin),
+        );
+      } catch (error) {
+        // The reason is the caller's to name; the branch is logged so a save
+        // that refused is never silent.
+        logAnswer(input.runId, 'probe', 'unreachable');
+        throw error;
+      }
+      logAnswer(input.runId, 'probe', 'reachable');
+    },
     async reserve(input) {
       const json = await post(
         input.connectionId,

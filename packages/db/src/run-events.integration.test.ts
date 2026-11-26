@@ -115,6 +115,7 @@ suite('run events', () => {
         description: 'A starter plan',
         image_url: 'https://img.example/starter.png',
       }),
+      probeEndpoint: async () => {},
     };
     const provider: PaymentProvider = {
       name: 'stripe',

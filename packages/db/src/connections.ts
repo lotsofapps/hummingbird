@@ -14,6 +14,25 @@ export type CreatorConnectionInput = {
   actorId: string;
 };
 
+/**
+ * A creator saving their own endpoint. `connectionId` names the row to replace;
+ * absent means attach a new one. `bearerToken` is write-only and absent keeps
+ * the stored one, so a creator can move the host without retyping the token.
+ */
+export type CreatorEndpointSaveInput = {
+  creatorId: string;
+  /** The signed-in creator's platform-user id, recorded as the actor. */
+  actorId: string;
+  connectionId?: string;
+  endpointUrl: string;
+  bearerToken?: string;
+};
+
+export type CreatorEndpointRemoval =
+  | { outcome: 'removed' }
+  | { outcome: 'not_found' }
+  | { outcome: 'referenced'; itemSlugs: string[] };
+
 export type StripeConnectionInput = {
   creatorId: string;
   providerAccountId: string;
@@ -56,6 +75,12 @@ export type ConnectionStore = CreatorConnectionReader & {
     apiKey: string;
     webhookSecret: string;
   } | null>;
+  saveCreatorEndpoint(input: CreatorEndpointSaveInput): Promise<string | null>;
+  removeCreatorEndpoint(input: {
+    creatorId: string;
+    connectionId: string;
+    actorId: string;
+  }): Promise<CreatorEndpointRemoval>;
   forPaypalConnection(id: string): Promise<{
     creatorId: string;
     providerAccountId: string;
@@ -140,14 +165,114 @@ export class PostgresConnectionStore implements ConnectionStore {
         ],
       );
       const id = result.rows[0]!.id;
+      await auditConnection(client, input.creatorId, 'creator', id, {
+        id: input.actorId,
+        kind: 'operator',
+      });
+      return id;
+    });
+  }
+
+  /**
+   * Save the creator's own endpoint. The row is updated in place so every
+   * sellable item that names it follows without a rewrite, and the save is
+   * only acceptable once the caller has proved the candidate answers metadata.
+   */
+  async saveCreatorEndpoint(
+    input: CreatorEndpointSaveInput,
+  ): Promise<string | null> {
+    const endpoint = new URL(input.endpointUrl);
+    if (!isAllowedCreatorEndpoint(endpoint, this.allowlist))
+      throw new ConnectionInputError(
+        'creator endpoint must be HTTPS without credentials',
+      );
+    if (!input.connectionId && !input.bearerToken)
+      throw new ConnectionInputError('creator endpoint needs a bearer token');
+    const token = input.bearerToken
+      ? this.encryption.encrypt(input.bearerToken)
+      : null;
+    return transaction(this.pool, async (client) => {
+      const duplicate = await client.query<{ id: string }>(
+        `SELECT id FROM creator_connection
+          WHERE creator_id = $1 AND endpoint_url = $2
+            AND ($3::uuid IS NULL OR id <> $3::uuid)
+          LIMIT 1`,
+        [input.creatorId, endpoint.toString(), input.connectionId ?? null],
+      );
+      if (duplicate.rows[0])
+        throw new ConnectionExistsError(
+          `creator connection ${duplicate.rows[0].id} already exists for creator ${input.creatorId}`,
+          duplicate.rows[0].id,
+        );
+      let id: string;
+      if (input.connectionId) {
+        const updated = await client.query<{ id: string }>(
+          `UPDATE creator_connection
+              SET endpoint_url = $3,
+                  bearer_token_ciphertext = COALESCE($4, bearer_token_ciphertext),
+                  updated_at = now()
+            WHERE creator_id = $1 AND id = $2
+            RETURNING id`,
+          [input.creatorId, input.connectionId, endpoint.toString(), token],
+        );
+        if (!updated.rows[0]) return null;
+        id = updated.rows[0].id;
+      } else {
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO creator_connection
+            (creator_id, endpoint_url, bearer_token_ciphertext)
+           VALUES ($1, $2, $3) RETURNING id`,
+          [input.creatorId, endpoint.toString(), token],
+        );
+        id = inserted.rows[0]!.id;
+      }
+      await auditConnection(client, input.creatorId, 'creator', id, {
+        id: input.actorId,
+        kind: 'creator',
+      });
+      return id;
+    });
+  }
+
+  /**
+   * Remove the creator's own endpoint. An endpoint a sellable item still names
+   * is refused with the slugs that hold it: the item would otherwise call a
+   * host nobody owns.
+   */
+  async removeCreatorEndpoint(input: {
+    creatorId: string;
+    connectionId: string;
+    actorId: string;
+  }): Promise<CreatorEndpointRemoval> {
+    return transaction(this.pool, async (client) => {
+      const holding = await client.query<{ slug: string }>(
+        `SELECT slug FROM sellable_item
+          WHERE creator_id = $1 AND creator_connection_id = $2
+          ORDER BY slug`,
+        [input.creatorId, input.connectionId],
+      );
+      if (holding.rows.length)
+        return {
+          outcome: 'referenced',
+          itemSlugs: holding.rows.map((row) => row.slug),
+        };
+      const removed = await client.query<{ id: string }>(
+        `DELETE FROM creator_connection
+          WHERE creator_id = $1 AND id = $2 RETURNING id`,
+        [input.creatorId, input.connectionId],
+      );
+      if (!removed.rows[0]) return { outcome: 'not_found' };
       await auditConnection(
         client,
         input.creatorId,
         'creator',
-        id,
-        input.actorId,
+        input.connectionId,
+        {
+          id: input.actorId,
+          kind: 'creator',
+        },
       );
-      return id;
+      return { outcome: 'removed' };
     });
   }
 
@@ -174,13 +299,10 @@ export class PostgresConnectionStore implements ConnectionStore {
       if (!result.rows[0])
         throw await duplicateProviderConnection(client, input, 'stripe');
       const id = result.rows[0].id;
-      await auditConnection(
-        client,
-        input.creatorId,
-        'stripe',
-        id,
-        input.actorId,
-      );
+      await auditConnection(client, input.creatorId, 'stripe', id, {
+        id: input.actorId,
+        kind: 'operator',
+      });
       return id;
     });
   }
@@ -230,13 +352,10 @@ export class PostgresConnectionStore implements ConnectionStore {
       if (!result.rows[0])
         throw await duplicateProviderConnection(client, input, provider);
       const id = result.rows[0].id;
-      await auditConnection(
-        client,
-        input.creatorId,
-        provider,
-        id,
-        input.actorId,
-      );
+      await auditConnection(client, input.creatorId, provider, id, {
+        id: input.actorId,
+        kind: 'operator',
+      });
       return id;
     });
   }
@@ -371,16 +490,23 @@ async function duplicateProviderConnection(
   );
 }
 
+type ConnectionActor = {
+  id: string;
+  /** `operator` is the platform's own action, `creator` a self-service one. */
+  kind: 'operator' | 'creator';
+};
+
 async function auditConnection(
   client: PoolClient,
   creatorId: string,
   type: 'creator' | 'stripe' | 'paddle' | 'paypal',
   id: string,
-  actorId: string,
+  actor: ConnectionActor,
 ) {
   await client.query(
-    `INSERT INTO operator_connection_audit (creator_id, connection_type, connection_id, actor_id)
-     VALUES ($1, $2, $3, $4)`,
-    [creatorId, type, id, actorId],
+    `INSERT INTO operator_connection_audit
+      (creator_id, connection_type, connection_id, actor_id, actor_kind)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [creatorId, type, id, actor.id, actor.kind],
   );
 }

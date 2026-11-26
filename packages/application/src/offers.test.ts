@@ -50,6 +50,7 @@ function fixture(log?: {
     reserve: vi.fn(),
     confirm: vi.fn(),
     fetchMetadata,
+    probeEndpoint: vi.fn<CreatorService['probeEndpoint']>(async () => {}),
   };
   const store: OfferStore = {
     findActiveCreatorKey: vi.fn<OfferStore['findActiveCreatorKey']>(
