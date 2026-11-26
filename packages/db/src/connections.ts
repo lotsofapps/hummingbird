@@ -23,9 +23,9 @@ export type CreatorEndpointSaveInput = {
   creatorId: string;
   /** The signed-in creator's platform-user id, recorded as the actor. */
   actorId: string;
-  connectionId?: string;
+  connectionId?: string | undefined;
   endpointUrl: string;
-  bearerToken?: string;
+  bearerToken?: string | undefined;
 };
 
 export type CreatorEndpointRemoval =
@@ -75,6 +75,10 @@ export type ConnectionStore = CreatorConnectionReader & {
     apiKey: string;
     webhookSecret: string;
   } | null>;
+  forCreatorEndpoint(
+    creatorId: string,
+    connectionId: string,
+  ): Promise<{ endpointUrl: string; bearerToken: string } | null>;
   saveCreatorEndpoint(input: CreatorEndpointSaveInput): Promise<string | null>;
   removeCreatorEndpoint(input: {
     creatorId: string;
@@ -394,6 +398,24 @@ export class PostgresConnectionStore implements ConnectionStore {
       creatorId: row.creator_id,
       providerAccountId: row.provider_account_id,
       credentials: parsed as Record<string, string>,
+    };
+  }
+
+  /** The tenant's own row, for a save that may keep the stored token. */
+  async forCreatorEndpoint(creatorId: string, connectionId: string) {
+    const result = await this.pool.query<{
+      endpoint_url: string;
+      bearer_token_ciphertext: string;
+    }>(
+      `SELECT endpoint_url, bearer_token_ciphertext FROM creator_connection
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, connectionId],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      endpointUrl: row.endpoint_url,
+      bearerToken: this.encryption.decrypt(row.bearer_token_ciphertext),
     };
   }
 

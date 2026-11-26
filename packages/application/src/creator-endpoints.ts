@@ -1,0 +1,123 @@
+import type { CreatorService } from '@flea-market/providers/commerce';
+
+/** The tenant's own endpoint, as a save needs to see it before replacing it. */
+export type StoredCreatorEndpoint = {
+  endpointUrl: string;
+  bearerToken: string;
+};
+
+export type CreatorEndpointRemoval =
+  | { outcome: 'removed' }
+  | { outcome: 'not_found' }
+  | { outcome: 'referenced'; itemSlugs: string[] };
+
+export type CreatorEndpointStore = {
+  forCreatorEndpoint(
+    creatorId: string,
+    connectionId: string,
+  ): Promise<StoredCreatorEndpoint | null>;
+  saveCreatorEndpoint(input: {
+    creatorId: string;
+    actorId: string;
+    connectionId?: string | undefined;
+    endpointUrl: string;
+    bearerToken?: string | undefined;
+  }): Promise<string | null>;
+  removeCreatorEndpoint(input: {
+    creatorId: string;
+    connectionId: string;
+    actorId: string;
+  }): Promise<CreatorEndpointRemoval>;
+};
+
+export type CreatorEndpointDependencies = {
+  store: CreatorEndpointStore;
+  creator: Pick<CreatorService, 'probeEndpoint'>;
+};
+
+/** The row does not exist for this tenant, or the id names nothing. */
+export class CreatorEndpointNotFoundError extends Error {
+  constructor(message = 'creator endpoint not found') {
+    super(message);
+    this.name = 'CreatorEndpointNotFoundError';
+  }
+}
+
+/** The candidate gave no answer inside the creator client's deadline. */
+export class CreatorEndpointUnreachableError extends Error {
+  constructor(message = 'creator endpoint did not answer') {
+    super(message);
+    this.name = 'CreatorEndpointUnreachableError';
+  }
+}
+
+/** An item still names the endpoint, so removing it would break that item. */
+export class CreatorEndpointInUseError extends Error {
+  constructor(readonly itemSlugs: readonly string[]) {
+    super(`an item still names this endpoint: ${itemSlugs.join(', ')}`);
+    this.name = 'CreatorEndpointInUseError';
+  }
+}
+
+export function createCreatorEndpointUseCases({
+  store,
+  creator,
+}: CreatorEndpointDependencies) {
+  return {
+    /**
+     * Save the creator's own endpoint. The candidate is asked before anything is
+     * written, and a replace reuses the stored token when the creator did not
+     * retype one: the token is write-only, so leaving it out is the common case.
+     */
+    async save(input: {
+      creatorId: string;
+      actorId: string;
+      connectionId?: string | undefined;
+      endpointUrl: string;
+      bearerToken?: string | undefined;
+      runId?: string | undefined;
+    }): Promise<{ id: string }> {
+      const stored = input.connectionId
+        ? await store.forCreatorEndpoint(input.creatorId, input.connectionId)
+        : null;
+      if (input.connectionId && !stored)
+        throw new CreatorEndpointNotFoundError();
+      const token = input.bearerToken ?? stored?.bearerToken;
+      if (!token)
+        throw new CreatorEndpointNotFoundError(
+          'a bearer token is required to attach an endpoint',
+        );
+      try {
+        await creator.probeEndpoint({
+          endpointUrl: input.endpointUrl,
+          bearerToken: token,
+          runId: input.runId,
+        });
+      } catch {
+        // The reason is the caller's to name, never the token, and the store is
+        // untouched: nothing is written when the candidate does not answer.
+        throw new CreatorEndpointUnreachableError();
+      }
+      const id = await store.saveCreatorEndpoint(input);
+      if (!id) throw new CreatorEndpointNotFoundError();
+      return { id };
+    },
+
+    async remove(input: {
+      creatorId: string;
+      connectionId: string;
+      actorId: string;
+    }): Promise<{ id: string }> {
+      const result = await store.removeCreatorEndpoint(input);
+      if (result.outcome === 'not_found')
+        throw new CreatorEndpointNotFoundError();
+      if (result.outcome === 'referenced')
+        throw new CreatorEndpointInUseError(result.itemSlugs);
+      return { id: input.connectionId };
+    },
+  };
+}
+
+export type CreatorEndpointUseCases = ReturnType<
+  typeof createCreatorEndpointUseCases
+>;

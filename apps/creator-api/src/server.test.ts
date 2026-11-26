@@ -115,7 +115,9 @@ function emptyReads(): CreatorReadStore {
   };
 }
 
-function inMemoryConnections(): ConnectionStore {
+function inMemoryConnections(
+  heldByItems: Record<string, string[]> = {},
+): ConnectionStore {
   const creatorRows: Array<{
     id: string;
     creatorId: string;
@@ -189,6 +191,15 @@ function inMemoryConnections(): ConnectionStore {
       });
       return id;
     },
+    async forCreatorEndpoint(creatorId, connectionId) {
+      const row = creatorRows.find(
+        (candidate) =>
+          candidate.id === connectionId && candidate.creatorId === creatorId,
+      );
+      return row
+        ? { endpointUrl: row.endpointUrl, bearerToken: row.bearerToken }
+        : null;
+    },
     async saveCreatorEndpoint(input) {
       const endpointUrl = new URL(input.endpointUrl).toString();
       const row = input.connectionId
@@ -220,6 +231,9 @@ function inMemoryConnections(): ConnectionStore {
           candidate.creatorId === input.creatorId,
       );
       if (index < 0) return { outcome: 'not_found' as const };
+      const slugs = heldByItems[input.connectionId] ?? [];
+      if (slugs.length)
+        return { outcome: 'referenced' as const, itemSlugs: slugs };
       creatorRows.splice(index, 1);
       return { outcome: 'removed' as const };
     },
@@ -280,6 +294,33 @@ function inMemoryConnections(): ConnectionStore {
         : null;
     },
   };
+}
+
+/** A server whose connection store and creator adapter a test can watch. */
+function creatorServer(
+  connections: ConnectionStore,
+  creator: Partial<CreatorService> = {},
+): FastifyInstance {
+  return createServer({
+    store: {} as CommerceStore,
+    offers: offers(),
+    reads: emptyReads(),
+    ledger: { balance: vi.fn() } as unknown as Ledger,
+    fees: { listFeeModels: vi.fn(async () => []) },
+    notifications: { set: vi.fn(async () => ({ email: null })) },
+    creator: {
+      reserve: vi.fn(),
+      confirm: vi.fn(),
+      fetchMetadata: vi.fn(),
+      probeEndpoint: vi.fn(),
+      ...creator,
+    } as CreatorService,
+    connections,
+    providers: {} as PaymentProviderReader,
+    handles: {} as PurchaseHandleSigner,
+    encryption: claimEncryption,
+    hashKey: (raw) => `hashed:${raw}`,
+  });
 }
 
 function app(
@@ -888,6 +929,128 @@ describe('creator read routes', () => {
       ],
     });
     expect(store.listConnections).toHaveBeenCalledWith('creator-1');
+  });
+
+  it('a creator saves their own endpoint and reads the host back', async () => {
+    const connections = inMemoryConnections();
+    const probeEndpoint = vi.fn(async () => {});
+    server = creatorServer(connections, { probeEndpoint });
+    const saved = await server.inject({
+      method: 'POST',
+      url: '/v1/connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { url: 'https://creator.example/api', bearer_token: 'token-1' },
+    });
+    expect(saved.statusCode).toBe(201);
+    const { connection_id } = saved.json() as { connection_id: string };
+    expect(connection_id).toBeTruthy();
+    expect(JSON.stringify(saved.json())).not.toContain('token-1');
+    expect(probeEndpoint).toHaveBeenCalledWith({
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'token-1',
+      runId: undefined,
+    });
+
+    // The row is there for the tenant, with the token stored and never returned.
+    const stored = await connections.forCreatorEndpoint(
+      'creator-1',
+      connection_id,
+    );
+    expect(stored).toEqual({
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'token-1',
+    });
+
+    // And the read route offers the host, which is what the page renders.
+    server = app(
+      offers(),
+      undefined,
+      reads({
+        connections: {
+          creatorConnections: [
+            {
+              id: connection_id,
+              endpointUrl: 'https://creator.example/api',
+              createdAt: new Date('2026-02-01T00:00:00Z'),
+            },
+          ],
+          providerConnections: [],
+        },
+      }),
+    );
+    const listed = await server.inject({
+      method: 'GET',
+      url: '/v1/connections',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(JSON.stringify(listed.json())).toContain(
+      'https://creator.example/api',
+    );
+    expect(JSON.stringify(listed.json())).not.toContain('token-1');
+  });
+
+  it('refuses a save whose endpoint times out and keeps the old one', async () => {
+    const connections = inMemoryConnections();
+    const existing = await connections.provisionCreator({
+      creatorId: 'creator-1',
+      endpointUrl: 'https://old.example/api',
+      bearerToken: 'old-token',
+      actorId: 'operator-1',
+    });
+    const probeEndpoint = vi.fn(async () => {
+      throw new Error('creator request timed out');
+    });
+    server = creatorServer(connections, { probeEndpoint });
+    const response = await server.inject({
+      method: 'PUT',
+      url: `/v1/connections/${existing}`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { url: 'https://new.example/api' },
+    });
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ code: 'endpoint_unreachable' });
+    // One read, no retry loop, and the stored row still serves the items.
+    expect(probeEndpoint).toHaveBeenCalledTimes(1);
+    await expect(
+      connections.forCreatorEndpoint('creator-1', existing),
+    ).resolves.toEqual({
+      endpointUrl: 'https://old.example/api',
+      bearerToken: 'old-token',
+    });
+  });
+
+  it('refuses to remove an endpoint an item still names', async () => {
+    const connections = inMemoryConnections();
+    const existing = await connections.provisionCreator({
+      creatorId: 'creator-1',
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'token-1',
+      actorId: 'operator-1',
+    });
+    const held = inMemoryConnections({
+      [existing]: ['stg-paid-500', 'stg-pro-2000'],
+    });
+    await held.provisionCreator({
+      creatorId: 'creator-1',
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'token-1',
+      actorId: 'operator-1',
+    });
+    server = creatorServer(held);
+    const response = await server.inject({
+      method: 'DELETE',
+      url: `/v1/connections/${existing}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      code: 'conflict',
+      item_slugs: ['stg-paid-500', 'stg-pro-2000'],
+    });
+    await expect(
+      held.forCreatorEndpoint('creator-1', existing),
+    ).resolves.not.toBeNull();
   });
 
   it('quotes fees only for the providers the creator connected', async () => {

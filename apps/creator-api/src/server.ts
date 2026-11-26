@@ -19,6 +19,12 @@ import type {
   FeeModelStore,
   FeeQuoteInput,
 } from '@flea-market/application/fees';
+import {
+  CreatorEndpointInUseError,
+  CreatorEndpointNotFoundError,
+  CreatorEndpointUnreachableError,
+  createCreatorEndpointUseCases,
+} from '@flea-market/application/creator-endpoints';
 import { createFeeQuoteUseCases } from '@flea-market/application/fees';
 import type { OfferStore } from '@flea-market/application/offers';
 import { createOfferUseCases } from '@flea-market/application/offers';
@@ -47,6 +53,7 @@ import {
 } from '@flea-market/application/session';
 import {
   attachCreatorEndpointRequest,
+  saveCreatorEndpointRequest,
   attachProviderConnectionRequest,
   checkoutRequest,
   claimRedemption,
@@ -892,6 +899,81 @@ export function createServer({
     },
   );
 
+  const creatorEndpointUseCases = createCreatorEndpointUseCases({
+    store: connections,
+    creator,
+  });
+
+  app.post('/v1/connections', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = saveCreatorEndpointRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      const saved = await creatorEndpointUseCases.save({
+        creatorId,
+        actorId: creatorId,
+        endpointUrl: parsed.data.url,
+        bearerToken: parsed.data.bearer_token,
+      });
+      return reply.code(201).send({ connection_id: saved.id });
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.put<{ Params: { id: string } }>(
+    '/v1/connections/:id',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'creator endpoint');
+      const parsed = saveCreatorEndpointRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      try {
+        const saved = await creatorEndpointUseCases.save({
+          creatorId,
+          actorId: creatorId,
+          connectionId: request.params.id,
+          endpointUrl: parsed.data.url,
+          bearerToken: parsed.data.bearer_token,
+        });
+        return { connection_id: saved.id };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/v1/connections/:id',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'creator endpoint');
+      try {
+        return await creatorEndpointUseCases.remove({
+          creatorId,
+          connectionId: request.params.id,
+          actorId: creatorId,
+        });
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
   app.get('/v1/connections', async (request, reply) => {
     const creatorId = await creatorIdFrom(
       request.headers.authorization,
@@ -1571,6 +1653,19 @@ function sendError(
       code: 'conflict',
       message: error.message,
       connection_id: error.connectionId,
+    });
+  if (error instanceof CreatorEndpointNotFoundError)
+    return notFound(reply, 'creator endpoint');
+  if (error instanceof CreatorEndpointUnreachableError)
+    return reply.code(422).send({
+      code: 'endpoint_unreachable',
+      message: error.message,
+    });
+  if (error instanceof CreatorEndpointInUseError)
+    return reply.code(409).send({
+      code: 'conflict',
+      message: error.message,
+      item_slugs: [...error.itemSlugs],
     });
   if (error instanceof PaymentProviderError) {
     const status = {

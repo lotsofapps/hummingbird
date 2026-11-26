@@ -64,6 +64,7 @@ export type {
 } from './commerce.js';
 export {
   attachCreatorEndpointRequest,
+  saveCreatorEndpointRequest,
   attachProviderConnectionRequest,
   createItemRequest,
   createPlanRequest,

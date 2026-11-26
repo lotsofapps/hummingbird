@@ -89,6 +89,13 @@ export const attachCreatorEndpointRequest = z.object({
   bearer_token: providerSecret,
 });
 
+// The creator's own save may leave the token out: it is write-only, so a
+// creator moving the host keeps the stored one rather than retyping a secret.
+export const saveCreatorEndpointRequest = z.object({
+  url: z.string().url().max(2000),
+  bearer_token: providerSecret.optional(),
+});
+
 export type CreatePlanRequest = z.infer<typeof createPlanRequest>;
 export type CreatePlanVersionRequest = z.infer<typeof createPlanVersionRequest>;
 export type RollbackPlanRequest = z.infer<typeof rollbackPlanRequest>;

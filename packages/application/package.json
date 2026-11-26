@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./creator-endpoints": {
+      "types": "./dist/creator-endpoints.d.ts",
+      "import": "./dist/creator-endpoints.js"
+    },
     "./commerce": {
       "types": "./dist/commerce.d.ts",
       "import": "./dist/commerce.js"
