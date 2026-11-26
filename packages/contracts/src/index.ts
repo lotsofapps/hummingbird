@@ -65,6 +65,7 @@ export type {
 export {
   attachCreatorEndpointRequest,
   saveCreatorEndpointRequest,
+  saveProfileRequest,
   attachProviderConnectionRequest,
   createItemRequest,
   createPlanRequest,

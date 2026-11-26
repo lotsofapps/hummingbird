@@ -14,6 +14,7 @@ function store(overrides: Record<string, unknown> = {}) {
     })),
     saveCreatorEndpoint: vi.fn(async () => 'connection-1'),
     removeCreatorEndpoint: vi.fn(async () => ({ outcome: 'removed' as const })),
+    setDisplayName: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -48,6 +49,29 @@ describe('creator endpoint guard', () => {
     });
     expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();
     expect(endpointStore.removeCreatorEndpoint).not.toHaveBeenCalled();
+  });
+
+  it('stores a blank display name as no name', async () => {
+    const endpointStore = store();
+    const useCases = createCreatorEndpointUseCases({
+      store: endpointStore,
+      creator: { probeEndpoint: vi.fn(async () => {}) },
+    });
+
+    await expect(
+      useCases.setDisplayName({ creatorId: 'creator-1', displayName: '   ' }),
+    ).resolves.toEqual({ display_name: null });
+    expect(endpointStore.setDisplayName).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      displayName: null,
+    });
+
+    await expect(
+      useCases.setDisplayName({
+        creatorId: 'creator-1',
+        displayName: ' Acme ',
+      }),
+    ).resolves.toEqual({ display_name: 'Acme' });
   });
 
   it('answers not found for an endpoint another tenant owns', async () => {

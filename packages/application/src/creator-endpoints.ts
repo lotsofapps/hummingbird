@@ -28,6 +28,10 @@ export type CreatorEndpointStore = {
     connectionId: string;
     actorId: string;
   }): Promise<CreatorEndpointRemoval>;
+  setDisplayName(input: {
+    creatorId: string;
+    displayName: string | null;
+  }): Promise<void>;
 };
 
 export type CreatorEndpointDependencies = {
@@ -101,6 +105,22 @@ export function createCreatorEndpointUseCases({
       const id = await store.saveCreatorEndpoint(input);
       if (!id) throw new CreatorEndpointNotFoundError();
       return { id };
+    },
+
+    /**
+     * Save the one display name. A blank name is stored as null: the dashboard
+     * shows the tenant id rather than a name the creator did not choose.
+     */
+    async setDisplayName(input: {
+      creatorId: string;
+      displayName: string | null;
+    }): Promise<{ display_name: string | null }> {
+      const trimmed = input.displayName?.trim() ?? '';
+      await store.setDisplayName({
+        creatorId: input.creatorId,
+        displayName: trimmed === '' ? null : trimmed,
+      });
+      return { display_name: trimmed === '' ? null : trimmed };
     },
 
     async remove(input: {

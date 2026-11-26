@@ -191,6 +191,10 @@ function inMemoryConnections(
       });
       return id;
     },
+    async setDisplayName() {
+      // The name lives on the tenant row, which this double does not model; the
+      // routes are proved through the application use case's own test.
+    },
     async forCreatorEndpoint(creatorId, connectionId) {
       const row = creatorRows.find(
         (candidate) =>
@@ -988,6 +992,27 @@ describe('creator read routes', () => {
       'https://creator.example/api',
     );
     expect(JSON.stringify(listed.json())).not.toContain('token-1');
+  });
+
+  it('saves the one display name and clears it when blank', async () => {
+    server = creatorServer(inMemoryConnections());
+    const saved = await server.inject({
+      method: 'PUT',
+      url: '/v1/profile',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { display_name: ' Acme ' },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ display_name: 'Acme' });
+
+    const cleared = await server.inject({
+      method: 'PUT',
+      url: '/v1/profile',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { display_name: '' },
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json()).toEqual({ display_name: null });
   });
 
   it('refuses a save whose endpoint times out and keeps the old one', async () => {

@@ -54,6 +54,7 @@ import {
 import {
   attachCreatorEndpointRequest,
   saveCreatorEndpointRequest,
+  saveProfileRequest,
   attachProviderConnectionRequest,
   checkoutRequest,
   claimRedemption,
@@ -973,6 +974,24 @@ export function createServer({
       }
     },
   );
+
+  app.put('/v1/profile', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = saveProfileRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return await creatorEndpointUseCases.setDisplayName({
+        creatorId,
+        displayName: parsed.data.display_name,
+      });
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
 
   app.get('/v1/connections', async (request, reply) => {
     const creatorId = await creatorIdFrom(

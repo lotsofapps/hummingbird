@@ -80,6 +80,10 @@ export type ConnectionStore = CreatorConnectionReader & {
     connectionId: string,
   ): Promise<{ endpointUrl: string; bearerToken: string } | null>;
   saveCreatorEndpoint(input: CreatorEndpointSaveInput): Promise<string | null>;
+  setDisplayName(input: {
+    creatorId: string;
+    displayName: string | null;
+  }): Promise<void>;
   removeCreatorEndpoint(input: {
     creatorId: string;
     connectionId: string;
@@ -278,6 +282,17 @@ export class PostgresConnectionStore implements ConnectionStore {
       );
       return { outcome: 'removed' };
     });
+  }
+
+  /** One display name per tenant; null clears it and no name is invented. */
+  async setDisplayName(input: {
+    creatorId: string;
+    displayName: string | null;
+  }): Promise<void> {
+    await this.pool.query(
+      `UPDATE creator SET display_name = $2 WHERE id = $1`,
+      [input.creatorId, input.displayName],
+    );
   }
 
   async provisionStripe(input: StripeConnectionInput): Promise<string> {

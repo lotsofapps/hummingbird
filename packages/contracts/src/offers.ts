@@ -89,6 +89,11 @@ export const attachCreatorEndpointRequest = z.object({
   bearer_token: providerSecret,
 });
 
+// One display name per tenant, and blank clears it.
+export const saveProfileRequest = z.object({
+  display_name: z.string().trim().max(120).nullable(),
+});
+
 // The creator's own save may leave the token out: it is write-only, so a
 // creator moving the host keeps the stored one rather than retyping a secret.
 export const saveCreatorEndpointRequest = z.object({
