@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import type {
   ConnectionsView,
   CreatorConnectionView,
@@ -9,6 +9,11 @@ import { api } from '../api';
 import { Empty, ErrorBanner, Loading, Status, TableWrap } from '../components';
 import { formatDate, shortId } from '../format';
 import { useRemote } from '../useRemote';
+
+/** An ApiError already carries the sentence the API chose; anything else does not. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : 'the request failed';
+}
 
 type Listed = { connections: ConnectionsView; items: ItemView[] };
 
@@ -122,6 +127,7 @@ function ConnectionTable({
   kind,
   label,
   rows,
+  actions,
 }: {
   kind: 'provider' | 'creator';
   label: string;
@@ -131,6 +137,7 @@ function ConnectionTable({
     values: { label: string; value: ReactNode }[];
     slugs: string[];
   }[];
+  actions?: (host: string) => ReactNode;
 }) {
   const state = (slugs: string[]) => (slugs.length > 0 ? 'in use' : 'unused');
   const headingId = `${kind}-connections-heading`;
@@ -147,6 +154,7 @@ function ConnectionTable({
               <th>Created</th>
               <th>Items</th>
               <th>State</th>
+              {actions ? <th>Manage</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -171,6 +179,11 @@ function ConnectionTable({
                 <td data-label="state">
                   <Status value={state(row.slugs)} />
                 </td>
+                {actions ? (
+                  <td data-label="manage">
+                    {actions(String(row.values[0]?.value ?? ''))}
+                  </td>
+                ) : null}
               </tr>
             ))}
           </tbody>
@@ -184,6 +197,123 @@ function ConnectionTable({
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The creator's own endpoint is theirs to change, so a creator row offers
+ * replace and remove. A provider row does not: that credential names a buyer's
+ * receipt and the row is immutable by trigger. Nothing here shows a token, and
+ * nothing here writes a provider connection.
+ */
+function EndpointActions({
+  connectionId,
+  host,
+  onDone,
+}: {
+  connectionId: string;
+  host: string;
+  onDone: () => void;
+}) {
+  const [mode, setMode] = useState<'idle' | 'replace'>('idle');
+  const [url, setUrl] = useState(`https://${host}/creator/v1`);
+  const [token, setToken] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api.saveCreatorEndpoint({
+        id: connectionId,
+        url,
+        ...(token ? { bearerToken: token } : {}),
+      });
+      setMode('idle');
+      setToken('');
+      onDone();
+    } catch (error) {
+      setProblem(messageOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api.removeCreatorEndpoint(connectionId);
+      onDone();
+    } catch (error) {
+      // 409 names the items that still hold it: the row is not the problem.
+      setProblem(messageOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (mode === 'idle')
+    return (
+      <span className="connections-actions">
+        <button
+          className="secondary"
+          onClick={() => setMode('replace')}
+          disabled={busy}
+        >
+          Replace
+        </button>
+        <button className="secondary" onClick={remove} disabled={busy}>
+          Remove
+        </button>
+        {problem ? (
+          <span className="connections-problem">{problem}</span>
+        ) : null}
+      </span>
+    );
+
+  return (
+    <form
+      className="connections-replace"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <label>
+        Endpoint url
+        <input
+          type="url"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          required
+        />
+      </label>
+      <label>
+        Bearer token (leave blank to keep the stored one)
+        <input
+          type="password"
+          value={token}
+          onChange={(event) => setToken(event.target.value)}
+          autoComplete="off"
+        />
+      </label>
+      <span className="connections-actions">
+        <button type="submit" disabled={busy}>
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => setMode('idle')}
+          disabled={busy}
+        >
+          Cancel
+        </button>
+      </span>
+      {problem ? <span className="connections-problem">{problem}</span> : null}
+    </form>
   );
 }
 
@@ -247,11 +377,12 @@ export function ConnectionsPage() {
         </button>
       </div>
       <p className="muted">
-        The platform operator attaches both kinds: POST{' '}
+        The platform operator attaches each kind: POST{' '}
         <Route path="/v1/operator/creators/:creatorId/connections" /> and POST{' '}
-        <Route path="/v1/operator/creators/:creatorId/endpoint" />. There is no
-        add form or in-place edit here. Reachability is not probed: this page
-        reads stored rows and never calls a provider.
+        <Route path="/v1/operator/creators/:creatorId/endpoint" />. Your own
+        endpoint is yours to replace or remove, and the save asks it for
+        metadata first. Reachability is not probed: this page reads stored rows
+        and never calls a provider.
       </p>
 
       {remote.error ? <ErrorBanner message={remote.error} /> : null}
@@ -273,6 +404,17 @@ export function ConnectionsPage() {
               kind="creator"
               label="Creator endpoints"
               rows={creatorRows}
+              actions={(host) => (
+                <EndpointActions
+                  connectionId={
+                    creatorRows.find(
+                      (row) => String(row.values[0]?.value ?? '') === host,
+                    )?.id ?? ''
+                  }
+                  host={host}
+                  onDone={remote.reload}
+                />
+              )}
             />
           </div>
           <aside
@@ -281,8 +423,9 @@ export function ConnectionsPage() {
           >
             <span className="tick" aria-hidden="true" />
             <p>
-              Both kinds are immutable. A write to an existing row is refused by
-              the database: provider_connection is immutable by trigger.
+              A provider connection is immutable by trigger, so this page offers
+              no edit for one. Your own endpoint is a setting: replace it or
+              remove it, as long as no item still names it.
             </p>
             <p>
               A rotate control would be a lie the database refuses. A rotation

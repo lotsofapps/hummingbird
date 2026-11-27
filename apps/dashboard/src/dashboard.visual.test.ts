@@ -2327,7 +2327,7 @@ describe('dashboard visual', () => {
                 .evaluateAll((cells) =>
                   cells.map((cell) => cell.getAttribute('data-label')),
                 ),
-            ).toEqual(['id', 'host', 'created', 'items', 'state']);
+            ).toEqual(['id', 'host', 'created', 'items', 'state', 'manage']);
           }
 
           const paddleRow = rowFor(page, paddleConnection.id);
@@ -2403,8 +2403,8 @@ describe('dashboard visual', () => {
             (await page.locator('.content button').allInnerTexts()).map(
               (label) => label.trim(),
             ),
-            `only the refresh control at ${width}px`,
-          ).toEqual(['Refresh']);
+            `refresh plus the endpoint's own controls at ${width}px`,
+          ).toEqual(['Refresh', 'Replace', 'Remove']);
 
           // The dashboard calls the two reads and never the operator plane.
           expect(
@@ -2498,10 +2498,11 @@ describe('dashboard visual', () => {
             `no horizontal overflow at ${width}px`,
           ).toBeLessThanOrEqual(1);
 
-          // §9 — every control state, on the one control this page owns.
+          // §9 — every control state, on the controls this page owns.
           if (width === 1280) {
             const rest = await page
               .locator('.content button')
+              .first()
               .evaluate((element) => {
                 const style = getComputedStyle(element);
                 return {
@@ -2895,8 +2896,8 @@ describe('dashboard visual', () => {
             (await page.locator('.content button').allInnerTexts()).map(
               (label) => label.trim(),
             ),
-            `the only control is refresh at ${width}px`,
-          ).toEqual(['Refresh']);
+            `no rotate control at ${width}px`,
+          ).toEqual(['Refresh', 'Replace', 'Remove']);
           expect(await page.locator('.content form').count()).toBe(0);
 
           const main = await page.locator('.connections-main').boundingBox();

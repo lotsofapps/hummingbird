@@ -135,6 +135,26 @@ export const api = {
     request<BalanceView>('GET', `/v1/entitlements/${id}/balance`),
 
   listConnections: () => request<ConnectionsView>('GET', '/v1/connections'),
+  /** A save sends the token only when the creator typed one; it is write-only. */
+  saveCreatorEndpoint: (input: {
+    id?: string;
+    url: string;
+    bearerToken?: string;
+  }) =>
+    request<{ connection_id: string }>(
+      input.id ? 'PUT' : 'POST',
+      input.id
+        ? `/v1/connections/${encodeURIComponent(input.id)}`
+        : '/v1/connections',
+      input.bearerToken
+        ? { url: input.url, bearer_token: input.bearerToken }
+        : { url: input.url },
+    ),
+  removeCreatorEndpoint: (id: string) =>
+    request<{ id: string }>(
+      'DELETE',
+      `/v1/connections/${encodeURIComponent(id)}`,
+    ),
   listAudit: (limit = 50) =>
     request<AuditEntryView[]>('GET', `/v1/audit?limit=${limit}`),
   listAlerts: (limit = 50) =>
