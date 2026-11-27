@@ -2155,6 +2155,59 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'renders a provider connection without a form',
+    { timeout: 120_000 },
+    async () => {
+      const stripeConnection = {
+        id: 'a1b2c3d4-1111-4222-8333-444455556666',
+        provider: 'stripe',
+        provider_account_id: 'acct_demo_1',
+        created_at: fixtureTime,
+      };
+      const requests: string[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          requests,
+          overrides: {
+            '/v1/items': [],
+            '/v1/connections': {
+              creator_connections: [],
+              provider_connections: [stripeConnection],
+            },
+          },
+        },
+      );
+      try {
+        await page.getByRole('button', { name: 'Connections' }).click();
+        const row = page.locator(
+          `[data-connections="provider"] tr[data-connection-id="${stripeConnection.id}"]`,
+        );
+        await visible(row, 'the provider row');
+
+        // ac-61 — the credential names a buyer's receipt and the row is
+        // immutable by trigger, so the page offers nothing to type into. Only
+        // the creator's own endpoint row carries controls.
+        expect(await row.locator('input, textarea, select, form').count()).toBe(
+          0,
+        );
+        expect(await row.locator('button').count()).toBe(0);
+        expect(
+          requests.filter((path) => path.startsWith('/v1/provider')),
+          'no provider write is attempted',
+        ).toEqual([]);
+        expect(failures, 'no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'shows both connection kinds with their fields, their items and no probe',
     { timeout: 240_000 },
     async () => {

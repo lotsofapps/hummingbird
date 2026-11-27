@@ -1074,6 +1074,95 @@ describe('creator read routes', () => {
     });
   });
 
+  it("hides another tenant's endpoint from read, save and remove", async () => {
+    const connections = inMemoryConnections();
+    const foreign = await connections.provisionCreator({
+      creatorId: 'creator-2',
+      endpointUrl: 'https://other.example/api',
+      bearerToken: 'other-token',
+      actorId: 'operator-1',
+    });
+    server = creatorServer(connections);
+
+    // The lookup carries the tenant, so another creator's id is not found
+    // rather than forbidden: it must not confirm the row exists.
+    const replace = await server.inject({
+      method: 'PUT',
+      url: `/v1/connections/${foreign}`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { url: 'https://mine.example/api' },
+    });
+    expect(replace.statusCode).toBe(404);
+    const remove = await server.inject({
+      method: 'DELETE',
+      url: `/v1/connections/${foreign}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(remove.statusCode).toBe(404);
+    await expect(
+      connections.forCreatorEndpoint('creator-2', foreign),
+    ).resolves.toEqual({
+      endpointUrl: 'https://other.example/api',
+      bearerToken: 'other-token',
+    });
+
+    // And the read is scoped by the store, not by the response shape.
+    server = app(
+      offers(),
+      undefined,
+      reads({
+        connections: { creatorConnections: [], providerConnections: [] },
+      }),
+    );
+    const listed = await server.inject({
+      method: 'GET',
+      url: '/v1/connections',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(JSON.stringify(listed.json())).not.toContain('other.example');
+  });
+
+  it('exposes no creator route that writes a provider connection', async () => {
+    const connections = inMemoryConnections();
+    const provisionPaddle = vi.fn(connections.provisionPaddle);
+    connections.provisionPaddle = provisionPaddle;
+    server = creatorServer(connections);
+
+    // Body shaped like a provider connection, sent to the creator plane.
+    const attempt = await server.inject({
+      method: 'POST',
+      url: '/v1/connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        api_key: 'pdl_live_key',
+        webhook_secret: 'pdl_ntfset_secret',
+      },
+    });
+    expect(attempt.statusCode).toBe(400);
+    expect(provisionPaddle).not.toHaveBeenCalled();
+
+    // No provider route exists off the operator plane, and the operator plane
+    // refuses a creator credential outright.
+    const invented = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { provider: 'paddle' },
+    });
+    expect(invented.statusCode).toBe(404);
+    const operator = await server.inject({
+      method: 'POST',
+      url: '/v1/operator/creators/creator-1/connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { provider: 'paddle' },
+    });
+    expect(operator.statusCode).toBe(404);
+    expect(provisionPaddle).not.toHaveBeenCalled();
+  });
+
   it('refuses to remove an endpoint an item still names', async () => {
     const connections = inMemoryConnections();
     const existing = await connections.provisionCreator({

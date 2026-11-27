@@ -253,3 +253,145 @@ suite('Postgres provider connections', () => {
     ).rejects.toThrow('creator_connection_endpoint_url_check');
   });
 });
+
+/**
+ * The creator's own endpoint is the one connection row a creator may change, so
+ * the audit row has to say which kind of actor did it: the KPI counts creator
+ * rows and the table is named for the operator.
+ */
+suite('db connection store', () => {
+  beforeAll(async () => {
+    await applyMigrations(pool);
+  });
+
+  beforeEach(async () => {
+    await pool.query('TRUNCATE creator CASCADE');
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    creatorId = creator.rows[0]!.id;
+    creatorConnectionId = await store.provisionCreator({
+      creatorId,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'creator-secret-fixture',
+      actorId: 'operator-test',
+    });
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('records the creator as the actor of a creator-initiated change', async () => {
+    await store.saveCreatorEndpoint({
+      creatorId,
+      connectionId: creatorConnectionId,
+      endpointUrl: 'https://moved.example/api',
+      bearerToken: 'creator-token-2',
+      actorId: creatorId,
+    });
+
+    const audit = await pool.query<{
+      actor_id: string;
+      actor_kind: string;
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+    }>(
+      `SELECT actor_id, actor_kind, before_state, after_state
+       FROM operator_connection_audit
+       WHERE connection_id = $1 AND connection_type = 'creator'
+       ORDER BY id DESC LIMIT 1`,
+      [creatorConnectionId],
+    );
+    expect(audit.rows[0]?.actor_kind).toBe('creator');
+    expect(audit.rows[0]?.actor_id).toBe(creatorId);
+
+    const row = await pool.query<{ same: boolean }>(
+      'SELECT updated_at >= created_at AS same FROM creator_connection WHERE id = $1',
+      [creatorConnectionId],
+    );
+    expect(row.rows[0]?.same).toBe(true);
+    expect(
+      await store.forCreatorEndpoint(creatorId, creatorConnectionId),
+    ).toEqual({
+      endpointUrl: 'https://moved.example/api',
+      bearerToken: 'creator-token-2',
+    });
+  });
+
+  it('keeps the stored token when a save leaves the token out', async () => {
+    await store.saveCreatorEndpoint({
+      creatorId,
+      connectionId: creatorConnectionId,
+      endpointUrl: 'https://moved.example/api',
+      actorId: creatorId,
+    });
+
+    // The token is write-only: a creator moving the host does not retype a
+    // secret, and the coalesce must not write null over the stored one.
+    expect(
+      await store.forCreatorEndpoint(creatorId, creatorConnectionId),
+    ).toEqual({
+      endpointUrl: 'https://moved.example/api',
+      bearerToken: 'creator-secret-fixture',
+    });
+  });
+
+  it('refuses a second row for a url the creator already saved', async () => {
+    await expect(
+      store.saveCreatorEndpoint({
+        creatorId,
+        endpointUrl: 'https://creator.example/api',
+        bearerToken: 'creator-token-2',
+        actorId: creatorId,
+      }),
+    ).rejects.toThrow('already exists');
+  });
+
+  it('refuses to remove an endpoint an item still names', async () => {
+    const providerConnection = await store.provisionStripe({
+      creatorId,
+      providerAccountId: 'acct_1',
+      apiKey: 'sk_test_1',
+      webhookSecret: 'whsec_1',
+      actorId: 'operator-test',
+    });
+    const plan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [creatorId],
+    );
+    planVersionId = plan.rows[0]!.id;
+    await linkItem(providerConnection, 'stripe', 'stg-held-500');
+
+    // A row that names it is not deleted out from under the item: the store
+    // answers with the slugs so the page can say which items stop resolving.
+    await expect(
+      store.removeCreatorEndpoint({
+        creatorId,
+        connectionId: creatorConnectionId,
+        actorId: creatorId,
+      }),
+    ).resolves.toEqual({
+      outcome: 'referenced',
+      itemSlugs: ['stg-held-500'],
+    });
+    expect(
+      await store.forCreatorEndpoint(creatorId, creatorConnectionId),
+    ).not.toBeNull();
+
+    await pool.query('DELETE FROM sellable_item WHERE slug = $1', [
+      'stg-held-500',
+    ]);
+    await expect(
+      store.removeCreatorEndpoint({
+        creatorId,
+        connectionId: creatorConnectionId,
+        actorId: creatorId,
+      }),
+    ).resolves.toEqual({ outcome: 'removed' });
+  });
+});
