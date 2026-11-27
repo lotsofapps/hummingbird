@@ -7,8 +7,10 @@
 -- reject-every-mutation trigger (0003), so a backfilling UPDATE aborts the
 -- migration and the service dies at boot. Rows that predate this column read as
 -- changed when it was added, which is true enough - nothing recorded otherwise.
-ALTER TABLE creator_connection
-  ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE creator_connection ADD COLUMN updated_at timestamptz;
+UPDATE creator_connection SET updated_at = created_at;
+ALTER TABLE creator_connection ALTER COLUMN updated_at SET NOT NULL;
+ALTER TABLE creator_connection ALTER COLUMN updated_at SET DEFAULT now();
 
 -- One display name per tenant, optional. A tenant without one is accepted and
 -- the dashboard shows the tenant id rather than inventing a name.
