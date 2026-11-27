@@ -260,17 +260,25 @@ suite('Postgres provider connections', () => {
  * rows and the table is named for the operator.
  */
 suite('db connection store', () => {
+  // Its own pool: the first suite ends the shared one in afterAll, and a suite
+  // that reuses it sees "Cannot use a pool after calling end on the pool".
+  const ownPool = new Pool({ connectionString: databaseUrl });
+  const ownStore = new PostgresConnectionStore(
+    ownPool,
+    createAesGcmEncryption('33'.repeat(32)),
+  );
+
   beforeAll(async () => {
-    await applyMigrations(pool);
+    await applyMigrations(ownPool);
   });
 
   beforeEach(async () => {
-    await pool.query('TRUNCATE creator CASCADE');
-    const creator = await pool.query<{ id: string }>(
+    await ownPool.query('TRUNCATE creator CASCADE');
+    const creator = await ownPool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     creatorId = creator.rows[0]!.id;
-    creatorConnectionId = await store.provisionCreator({
+    creatorConnectionId = await ownStore.provisionCreator({
       creatorId,
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'creator-secret-fixture',
@@ -279,11 +287,11 @@ suite('db connection store', () => {
   });
 
   afterAll(async () => {
-    await pool.end();
+    await ownPool.end();
   });
 
   it('records the creator as the actor of a creator-initiated change', async () => {
-    await store.saveCreatorEndpoint({
+    await ownStore.saveCreatorEndpoint({
       creatorId,
       connectionId: creatorConnectionId,
       endpointUrl: 'https://moved.example/api',
@@ -291,7 +299,7 @@ suite('db connection store', () => {
       actorId: creatorId,
     });
 
-    const audit = await pool.query<{
+    const audit = await ownPool.query<{
       actor_id: string;
       actor_kind: string;
       before_state: Record<string, unknown>;
@@ -306,13 +314,13 @@ suite('db connection store', () => {
     expect(audit.rows[0]?.actor_kind).toBe('creator');
     expect(audit.rows[0]?.actor_id).toBe(creatorId);
 
-    const row = await pool.query<{ same: boolean }>(
+    const row = await ownPool.query<{ same: boolean }>(
       'SELECT updated_at >= created_at AS same FROM creator_connection WHERE id = $1',
       [creatorConnectionId],
     );
     expect(row.rows[0]?.same).toBe(true);
     expect(
-      await store.forCreatorEndpoint(creatorId, creatorConnectionId),
+      await ownStore.forCreatorEndpoint(creatorId, creatorConnectionId),
     ).toEqual({
       endpointUrl: 'https://moved.example/api',
       bearerToken: 'creator-token-2',
@@ -320,7 +328,7 @@ suite('db connection store', () => {
   });
 
   it('keeps the stored token when a save leaves the token out', async () => {
-    await store.saveCreatorEndpoint({
+    await ownStore.saveCreatorEndpoint({
       creatorId,
       connectionId: creatorConnectionId,
       endpointUrl: 'https://moved.example/api',
@@ -330,7 +338,7 @@ suite('db connection store', () => {
     // The token is write-only: a creator moving the host does not retype a
     // secret, and the coalesce must not write null over the stored one.
     expect(
-      await store.forCreatorEndpoint(creatorId, creatorConnectionId),
+      await ownStore.forCreatorEndpoint(creatorId, creatorConnectionId),
     ).toEqual({
       endpointUrl: 'https://moved.example/api',
       bearerToken: 'creator-secret-fixture',
@@ -339,7 +347,7 @@ suite('db connection store', () => {
 
   it('refuses a second row for a url the creator already saved', async () => {
     await expect(
-      store.saveCreatorEndpoint({
+      ownStore.saveCreatorEndpoint({
         creatorId,
         endpointUrl: 'https://creator.example/api',
         bearerToken: 'creator-token-2',
@@ -349,14 +357,14 @@ suite('db connection store', () => {
   });
 
   it('refuses to remove an endpoint an item still names', async () => {
-    const providerConnection = await store.provisionStripe({
+    const providerConnection = await ownStore.provisionStripe({
       creatorId,
       providerAccountId: 'acct_1',
       apiKey: 'sk_test_1',
       webhookSecret: 'whsec_1',
       actorId: 'operator-test',
     });
-    const plan = await pool.query<{ id: string }>(
+    const plan = await ownPool.query<{ id: string }>(
       `INSERT INTO plan_version
          (creator_id, version, name, price_minor, currency, quota,
           quota_unit, validity_seconds, operation_costs)
@@ -365,12 +373,19 @@ suite('db connection store', () => {
       [creatorId],
     );
     planVersionId = plan.rows[0]!.id;
-    await linkItem(providerConnection, 'stripe', 'stg-held-500');
+    await ownPool.query(
+      `INSERT INTO sellable_item
+         (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
+          creator_connection_id, provider_connection_id, display_metadata)
+       VALUES ($1, 'stg-held-500', $2, 'stripe', 'product-1',
+         'https://creator.example/api', $3, $4, '{"name":"Item"}')`,
+      [creatorId, planVersionId, creatorConnectionId, providerConnection],
+    );
 
     // A row that names it is not deleted out from under the item: the store
     // answers with the slugs so the page can say which items stop resolving.
     await expect(
-      store.removeCreatorEndpoint({
+      ownStore.removeCreatorEndpoint({
         creatorId,
         connectionId: creatorConnectionId,
         actorId: creatorId,
@@ -380,14 +395,14 @@ suite('db connection store', () => {
       itemSlugs: ['stg-held-500'],
     });
     expect(
-      await store.forCreatorEndpoint(creatorId, creatorConnectionId),
+      await ownStore.forCreatorEndpoint(creatorId, creatorConnectionId),
     ).not.toBeNull();
 
-    await pool.query('DELETE FROM sellable_item WHERE slug = $1', [
+    await ownPool.query('DELETE FROM sellable_item WHERE slug = $1', [
       'stg-held-500',
     ]);
     await expect(
-      store.removeCreatorEndpoint({
+      ownStore.removeCreatorEndpoint({
         creatorId,
         connectionId: creatorConnectionId,
         actorId: creatorId,
