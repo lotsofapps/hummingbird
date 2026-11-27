@@ -111,6 +111,8 @@ export type CreatorApiDependencies = {
   handles: PurchaseHandleSigner;
   encryption: CommerceEncryption;
   hashKey: (rawKey: string) => string;
+  /** What this build is, so a rollout can prove the new code answers. */
+  build?: { version: string | null; commit: string | null } | undefined;
   email?: EmailSender | undefined;
   alert?: ((event: CommerceAlert) => Promise<void>) | undefined;
   operatorToken?: string | undefined;
@@ -188,6 +190,7 @@ export function createServer({
   readiness,
   gauges,
   runEvents,
+  build = { version: null, commit: null },
 }: CreatorApiDependencies) {
   const app = Fastify({
     logger: loggerFor(logger, 'creator-api'),
@@ -295,6 +298,14 @@ export function createServer({
   }
 
   app.get('/healthz', async () => ({ status: 'ok' }));
+
+  // Readiness says the process can serve; this says which code is serving. A
+  // deploy that "succeeded" against the old container answers readiness too, so
+  // the rollout poll compares this to the commit it just shipped.
+  app.get('/version', async () => ({
+    version: build.version,
+    commit: build.commit,
+  }));
 
   app.get('/readyz', async (request, reply) => {
     try {

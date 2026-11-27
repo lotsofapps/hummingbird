@@ -994,6 +994,35 @@ describe('creator read routes', () => {
     expect(JSON.stringify(listed.json())).not.toContain('token-1');
   });
 
+  it('says which build is serving, so a rollout can be proved', async () => {
+    server = createServer({
+      store: {} as CommerceStore,
+      offers: offers(),
+      reads: emptyReads(),
+      ledger: { balance: vi.fn() } as unknown as Ledger,
+      fees: { listFeeModels: vi.fn(async () => []) },
+      notifications: { set: vi.fn(async () => ({ email: null })) },
+      creator: {
+        reserve: vi.fn(),
+        confirm: vi.fn(),
+        fetchMetadata: vi.fn(),
+        probeEndpoint: vi.fn(),
+      } as CreatorService,
+      connections: inMemoryConnections(),
+      providers: {} as PaymentProviderReader,
+      handles: {} as PurchaseHandleSigner,
+      encryption: claimEncryption,
+      hashKey: (raw) => `hashed:${raw}`,
+      build: { version: '0.1.0', commit: 'a'.repeat(40) },
+    });
+    const response = await server.inject({ method: 'GET', url: '/version' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      version: '0.1.0',
+      commit: 'a'.repeat(40),
+    });
+  });
+
   it('saves the one display name and clears it when blank', async () => {
     server = creatorServer(inMemoryConnections());
     const saved = await server.inject({

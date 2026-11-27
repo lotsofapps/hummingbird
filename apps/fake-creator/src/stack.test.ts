@@ -866,6 +866,19 @@ describe('stack contract', () => {
     expect(deploy).toMatch(/vars\.RENDER_READY_URL/);
     expect(deploy).toMatch(/\/readyz/);
     expect(deploy).toMatch(/seq 1 96/);
+
+    // Readiness is not enough: Render keeps the old container serving while the
+    // new one warms, so v0.0.12 went green while the fleet still answered
+    // v0.0.11. The image bakes the commit it was built from, and the rollout poll
+    // compares it, so a deploy that did not take fails the run.
+    expect(deploy).toMatch(/EXPECTED_COMMIT: \$\{\{ github\.sha \}\}/);
+    expect(deploy).toMatch(/\$\{READY_URL%\/\}\/version/);
+    expect(deploy).toMatch(/never reported commit/);
+    const release = read('.github/workflows/release.yml');
+    expect(release).toMatch(/FM_BUILD_COMMIT="\$GITHUB_SHA"/);
+    expect(release).toMatch(/--impure/);
+    const flake = read('flake.nix');
+    expect(flake).toMatch(/FM_COMMIT=\$\{builtins\.getEnv "FM_BUILD_COMMIT"\}/);
   });
 
   it('assembles a matrix the platform reads as a map', () => {

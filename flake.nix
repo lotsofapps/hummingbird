@@ -182,6 +182,10 @@
             };
           creator-api-image = image {
             name = "creator-api";
+            env = [
+              "FM_VERSION=${version}"
+              "FM_COMMIT=${builtins.getEnv "FM_BUILD_COMMIT"}"
+            ];
             contents = [
               creator-api
               nodejs
@@ -191,6 +195,10 @@
           };
           usage-api-image = image {
             name = "usage-api";
+            env = [
+              "FM_VERSION=${version}"
+              "FM_COMMIT=${builtins.getEnv "FM_BUILD_COMMIT"}"
+            ];
             contents = [
               usage-api
               nodejs

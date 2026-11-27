@@ -145,6 +145,10 @@ const signIn = createSignInAuth(process.env);
 const auth = signIn.auth;
 
 const app = createServer({
+  build: {
+    version: process.env.FM_VERSION ?? null,
+    commit: process.env.FM_COMMIT ?? null,
+  },
   store,
   offers,
   reads,

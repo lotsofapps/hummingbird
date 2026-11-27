@@ -106,7 +106,11 @@ jobs:
         run: |
           set -euo pipefail
           for name in creator-api usage-api jobs edge; do
-            archive=$(nix build --print-out-paths \
+            # --impure so the image can bake the commit it was built from: a
+          # rollout has to be able to prove the new code answers, and a path
+          # flake carries no revision of its own.
+          archive=$(FM_BUILD_COMMIT="$GITHUB_SHA" nix build --print-out-paths \
+              --impure \
               --option filter-syscalls false \
               "path:.#packages.${SYSTEM}.${name}-image")
 

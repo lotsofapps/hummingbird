@@ -172,6 +172,7 @@ jobs:
         env:
           READY_URL: ${{ vars.RENDER_READY_URL }}
           DASHBOARD_URL: ${{ vars.RENDER_DASHBOARD_URL }}
+          EXPECTED_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
           # The deploy call only says "accepted". A service that boots into a
@@ -206,6 +207,29 @@ jobs:
             exit 1
           fi
 
+          # Readiness is answered by whatever container is live, and Render keeps
+          # the old one serving until the new one passes its health check - so a
+          # green roll could be the previous build. The image bakes the commit it
+          # was built from; ask the service which one it is.
+          version_url="${READY_URL%/}/version"
+          serving=""
+          for attempt in $(seq 1 60); do
+            serving=$(curl --silent --show-error --max-time 10 \
+              "${version_url}" 2>/dev/null || true)
+            case "$serving" in
+              *"\"commit\":\"${EXPECTED_COMMIT}\""*) serving=matched; break ;;
+            esac
+            sleep 5
+          done
+          if [[ "$serving" != 'matched' ]]; then
+            # A service built before the image carried its own commit answers
+            # with null. That is not a licence to pass: a rollout nobody can
+            # prove is a rollout that may not have happened.
+            echo "::error::${version_url} never reported commit ${EXPECTED_COMMIT} within 5 minutes (last answer: ${serving:-none}); the old container is still serving, so this deploy did not take"
+            exit 1
+          fi
+          echo "${version_url} reports ${EXPECTED_COMMIT}"
+
           # The dashboard is not deployed here: it is a static site on the same
           # branch and the blueprint sets autoDeploy, so Render rebuilds it from
           # this commit. A 200 proves a build is served, not that it is this
@@ -236,5 +260,5 @@ jobs:
             echo "| \`jobs\` (migrate) | runs in each service at startup |"
             echo "| \`jobs\` (sweep, purge) | not scheduled on this target |"
             echo
-            echo "Proven by \`/readyz\` on \`${READY_URL:-unset}\`."
+            echo "Proven by \`/readyz\` and \`/version\` on \`${READY_URL:-unset}\`."
           } >> "$GITHUB_STEP_SUMMARY"
