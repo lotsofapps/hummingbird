@@ -1,0 +1,13 @@
+-- A creator's own endpoint is a setting, not a record.
+--
+-- 0003 made creator_connection append-only, which was right while only an
+-- operator could attach one. scope-creator-endpoint lets the creator move the
+-- endpoint, replace the token and remove the row, so a trigger the store cannot
+-- satisfy has to go: the save would fail with "creator_connection is immutable".
+--
+-- History is not lost with it. Every creator-initiated change writes an
+-- operator_connection_audit row in the same transaction, and that table keeps
+-- its own no-update-or-delete trigger. provider_connection stays immutable: a
+-- payment credential is what buyers' receipts name, and rotating it means a new
+-- row, not an edited one.
+DROP TRIGGER creator_connection_no_update_or_delete ON creator_connection;
