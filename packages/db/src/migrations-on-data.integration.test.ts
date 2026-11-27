@@ -1,0 +1,120 @@
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { applyMigrations } from './migrate.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+const suite = databaseUrl ? describe : describe.skip;
+const pool = new Pool({ connectionString: databaseUrl });
+
+/**
+ * The last migration whose shape the seed below knows. Everything it inserts
+ * exists here, and nothing added later may be named in it: a fixture that names
+ * a newer column passes and proves nothing.
+ */
+const seededAt = '0003_connections_confirmation.sql';
+
+/**
+ * Rows, not emptiness.
+ *
+ * A migration that aborts on data is invisible to every test that runs against
+ * a fresh schema, because a row trigger over zero rows fires zero times. That is
+ * how `0011` reached staging: it backfilled `updated_at` with an UPDATE, the
+ * database raised `creator_connection is immutable`, the service died before
+ * binding a port, and the fleet quietly kept the previous build. CI was green.
+ *
+ * Ciphertext columns get placeholder text on purpose: no migration reads them,
+ * and encrypting here would only hide the shape being tested.
+ */
+async function seed(): Promise<{ creatorId: string; connectionId: string }> {
+  const creator = await pool.query<{ id: string }>(
+    'INSERT INTO creator DEFAULT VALUES RETURNING id',
+  );
+  const creatorId = creator.rows[0]!.id;
+  const connection = await pool.query<{ id: string }>(
+    `INSERT INTO creator_connection
+       (creator_id, endpoint_url, bearer_token_ciphertext)
+     VALUES ($1, 'https://seed.example/api', 'seed-ciphertext')
+     RETURNING id`,
+    [creatorId],
+  );
+  const connectionId = connection.rows[0]!.id;
+  await pool.query(
+    `INSERT INTO provider_connection
+       (creator_id, provider, provider_account_id,
+        api_key_ciphertext, webhook_secret_ciphertext)
+     VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext', 'seed-ciphertext')`,
+    [creatorId],
+  );
+  const plan = await pool.query<{ id: string }>(
+    `INSERT INTO plan_version
+       (creator_id, version, name, price_minor, currency, quota,
+        quota_unit, validity_seconds, operation_costs)
+     VALUES ($1, 1, 'seed', 500, 'USD', 100, 'credits', 86400, '{}')
+     RETURNING id`,
+    [creatorId],
+  );
+  const planVersionId = plan.rows[0]!.id;
+  const item = await pool.query<{ id: string }>(
+    `INSERT INTO sellable_item
+       (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
+        display_metadata)
+     VALUES ($1, 'seed-item', $2, 'stripe', 'seed-product',
+       'https://seed.example/api', '{"name":"Seed"}')
+     RETURNING id`,
+    [creatorId, planVersionId],
+  );
+  await pool.query(
+    `INSERT INTO commerce_order
+       (creator_id, sellable_item_id, plan_version_id, snapshot,
+        payment_status, fulfillment_status)
+     VALUES ($1, $2, $3, '{}', 'paid', 'pending_confirmation')`,
+    [creatorId, item.rows[0]!.id, planVersionId],
+  );
+  return { creatorId, connectionId };
+}
+
+suite('migrations against rows', () => {
+  beforeAll(async () => {
+    // A reset, not a truncate: the marker table has to be empty for the earlier
+    // migrations to run at all, and the file runs alone (fileParallelism off).
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('applies the rest of the schema over rows the earlier ones left', async () => {
+    await applyMigrations(pool, { until: seededAt });
+    const seeded = await seed();
+
+    // This is the step that failed on staging: everything after the seed point
+    // now runs against tables that already hold rows.
+    await applyMigrations(pool);
+
+    const creator = await pool.query<{ display_name: string | null }>(
+      'SELECT display_name FROM creator WHERE id = $1',
+      [seeded.creatorId],
+    );
+    expect(creator.rows[0]).toEqual({ display_name: null });
+
+    const connection = await pool.query<{ updated_at: Date }>(
+      'SELECT updated_at FROM creator_connection WHERE id = $1',
+      [seeded.connectionId],
+    );
+    expect(connection.rows[0]?.updated_at).toBeInstanceOf(Date);
+
+    // The row is where it was: a migration may add to it, not lose it.
+    const counts = await pool.query<{ orders: number }>(
+      'SELECT count(*)::int AS orders FROM commerce_order',
+    );
+    expect(counts.rows[0]?.orders).toBe(1);
+  });
+
+  it('refuses a stop point that names no migration', async () => {
+    await expect(
+      applyMigrations(pool, { until: '9999_never.sql' }),
+    ).rejects.toThrow('no migration named 9999_never.sql');
+  });
+});

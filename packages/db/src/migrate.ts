@@ -74,14 +74,28 @@ async function createMigrationsTable(pool: Pool): Promise<void> {
   }
 }
 
-export async function applyMigrations(pool: Pool): Promise<void> {
+/**
+ * Apply every pending migration, or - with `until` - stop after the named one.
+ *
+ * Only tests stop early: a test seeds rows against the shape of an older schema
+ * and then applies the rest, which is the only way to prove a migration works
+ * on a database that already holds data. The app never passes `until`.
+ */
+export async function applyMigrations(
+  pool: Pool,
+  options: { until?: string } = {},
+): Promise<void> {
   await createMigrationsTable(pool);
   const files = (await readdir(migrationDirectory))
     .filter((file) => file.endsWith('.sql'))
     .sort();
+  const until = options.until;
+  if (until !== undefined && !files.includes(until))
+    throw new Error(`no migration named ${until}`);
   for (const file of files) {
     const sql = await readFile(new URL(file, migrationDirectory), 'utf8');
     await applyMigration(pool, file, sql);
+    if (file === until) return;
   }
 }
 
