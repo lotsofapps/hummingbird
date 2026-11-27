@@ -299,13 +299,10 @@ suite('db connection store', () => {
       actorId: creatorId,
     });
 
-    const audit = await ownPool.query<{
-      actor_id: string;
-      actor_kind: string;
-      before_state: Record<string, unknown>;
-      after_state: Record<string, unknown>;
-    }>(
-      `SELECT actor_id, actor_kind, before_state, after_state
+    // The audit table names the actor and the kind; it does not keep the row's
+    // before and after state - the change itself is the record.
+    const audit = await ownPool.query<{ actor_id: string; actor_kind: string }>(
+      `SELECT actor_id, actor_kind
        FROM operator_connection_audit
        WHERE connection_id = $1 AND connection_type = 'creator'
        ORDER BY id DESC LIMIT 1`,
