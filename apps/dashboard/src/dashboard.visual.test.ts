@@ -475,6 +475,8 @@ type PageOptions = {
   requests?: string[];
   /** Every write the page sends, so a test can read what it actually posted. */
   written?: { path: string; method: string; body: unknown }[];
+  /** A non-GET answer other than the default accept, keyed by path. */
+  replies?: Record<string, { status: number; body: unknown }>;
 };
 
 async function openPage(
@@ -505,8 +507,17 @@ async function openPage(
         body: raw ? JSON.parse(raw) : null,
       });
       // A connection write is accepted and answers the id it names: this suite
-      // tests what the page sends, not what the API does with it. Other writes
-      // fall through to their own stubs.
+      // tests what the page sends, not what the API does with it. A refusal a
+      // test declares answers first. Other writes fall through to their stubs.
+      const reply = options.replies?.[pathname];
+      if (reply) {
+        await route.fulfill({
+          status: reply.status,
+          contentType: 'application/json',
+          body: JSON.stringify(reply.body),
+        });
+        return;
+      }
       if (pathname.startsWith('/v1/connections')) {
         const id = pathname.split('/').pop() ?? 'connection-1';
         await route.fulfill({
@@ -3117,6 +3128,148 @@ describe('dashboard visual', () => {
         expect(clean.failures, 'clean: no console error or 5xx').toEqual([]);
       } finally {
         await clean.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the items holding an endpoint in the red line, not a sentence',
+    { timeout: 180_000 },
+    async () => {
+      const creatorConnection = {
+        id: 'c0a8014e-1f2b-4c3d-8e9f-0a1b2c3d4e5f',
+        endpoint_url: 'https://creator.example/metadata',
+        created_at: fixtureTime,
+        updated_at: fixtureTime,
+      };
+      const stripeConnection = {
+        id: 'a1b2c3d4-1111-4222-8333-444455556666',
+        provider: 'stripe',
+        provider_account_id: 'acct_demo_1',
+        created_at: fixtureTime,
+      };
+      const held = ['stg-paid-500', 'stg-pro-2000'];
+      const items = held.map((slug, index) => ({
+        ...item,
+        id: `item_held_${index}`,
+        slug,
+        creator_connection_id: creatorConnection.id,
+        provider_connection_id: stripeConnection.id,
+      }));
+      const rowText = async (page: Page) =>
+        (
+          await page
+            .locator('[data-connections="creator"] tbody tr')
+            .first()
+            .innerText()
+        ).replace(/\s+/g, ' ');
+
+      for (const width of [1280, 390]) {
+        const written: { path: string; method: string; body: unknown }[] = [];
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/',
+          'no-preference',
+          {
+            written,
+            overrides: {
+              '/v1/items': items,
+              '/v1/connections': {
+                creator_connections: [creatorConnection],
+                provider_connections: [stripeConnection],
+              },
+            },
+            // The real 409: a conflict whose body names the item slugs.
+            replies: {
+              [`/v1/connections/${creatorConnection.id}`]: {
+                status: 409,
+                body: {
+                  code: 'conflict',
+                  message: `an item still names this endpoint: ${held.join(', ')}`,
+                  item_slugs: held,
+                },
+              },
+            },
+          },
+        );
+        try {
+          await page.getByRole('button', { name: 'Connections' }).click();
+          await visible(
+            page.locator('[data-connections="creator"] tbody tr').first(),
+            `endpoint row at ${width}px`,
+          );
+          expect(
+            (await rowText(page)).includes('2 · stg-paid-500, stg-pro-2000'),
+          ).toBe(true);
+          // Nothing is red until something is refused.
+          expect(await page.locator('.connections-stale').count()).toBe(0);
+
+          await page.getByRole('button', { name: 'Remove' }).click();
+          await visible(
+            page.locator('.connections-stale'),
+            `refused removal line at ${width}px`,
+          );
+
+          // ac-62 — the removal was attempted once and refused.
+          expect(written, `one DELETE at ${width}px`).toEqual([
+            {
+              path: `/v1/connections/${creatorConnection.id}`,
+              method: 'DELETE',
+              body: null,
+            },
+          ]);
+
+          // Exactly one red line, and it names both items and the consequence.
+          expect(await textIn(page, redToken)).toEqual(['connections-stale']);
+          const line = page.locator('.connections-stale');
+          expect(await line.count()).toBe(1);
+          const text = (await line.innerText()).replace(/\s+/g, ' ');
+          expect(text).toContain('2 items still name the endpoint');
+          expect(text).toContain('stg-paid-500');
+          expect(text).toContain('stg-pro-2000');
+          expect(text).toContain('refused');
+          expect(text).toContain('stop resolving');
+          // The API's plain sentence is not what the screen shows.
+          expect(text).not.toContain('an item still names this endpoint');
+          expect(await page.locator('.connections-problem').count()).toBe(0);
+
+          // The endpoint still serves both items: nothing was removed.
+          expect(
+            (await rowText(page)).includes('2 · stg-paid-500, stg-pro-2000'),
+          ).toBe(true);
+          expect(
+            (
+              await page
+                .locator('[data-connections="creator"] tbody tr .status')
+                .first()
+                .innerText()
+            )
+              .trim()
+              .toLowerCase(),
+          ).toBe('in use');
+
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `no horizontal overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+
+          await page.screenshot({
+            path: join(screenshotDir, `${width}-connections-refused.png`),
+            fullPage: true,
+          });
+          // The browser logs the refused request itself; the 409 is the answer
+          // this test declared, so only other errors are a failure.
+          expect(
+            failures.filter((line) => !line.includes('status of 409')),
+            `refused removal at ${width}px: no other console error or 5xx`,
+          ).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
       }
     },
   );

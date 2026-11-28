@@ -5,7 +5,7 @@ import type {
   ItemView,
   ProviderConnectionView,
 } from '@flea-market/contracts';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { Empty, ErrorBanner, Loading, Status, TableWrap } from '../components';
 import { formatDate, shortId } from '../format';
 import { useRemote } from '../useRemote';
@@ -43,6 +43,21 @@ function namedBy(
     )
     .map((item) => item.slug)
     .sort();
+}
+
+/**
+ * A 409 that refuses an endpoint removal names the items still holding it.
+ * The refusal is data the page must show, not a sentence it must repeat.
+ */
+function refusedSlugs(error: unknown): string[] | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const body = error.payload as { item_slugs?: unknown } | null | undefined;
+  const slugs = body?.item_slugs;
+  if (!Array.isArray(slugs)) return null;
+  const named = slugs.filter(
+    (slug): slug is string => typeof slug === 'string',
+  );
+  return named.length > 0 ? named : null;
 }
 
 /**
@@ -99,6 +114,21 @@ function StaleLine({ stale }: { stale: Stale[] }) {
       {count} {count === 1 ? 'item' : 'items'} still name an older connection:{' '}
       {parts.join('; ')}. {count === 1 ? 'It stops' : 'They stop'} resolving
       when the older row is retired.
+    </p>
+  );
+}
+
+/**
+ * The one red line for a refused removal: which items hold the endpoint, and
+ * what removing it would break (§4, the same shape as a stale provider row).
+ */
+function RefusedLine({ host, slugs }: { host: string; slugs: string[] }) {
+  const count = slugs.length;
+  return (
+    <p className="connections-stale">
+      {count} {count === 1 ? 'item' : 'items'} still name the endpoint {host}:{' '}
+      {slugs.join(', ')}. Removing it is refused, because{' '}
+      {count === 1 ? 'it stops' : 'they stop'} resolving without it.
     </p>
   );
 }
@@ -217,10 +247,12 @@ function EndpointActions({
   connectionId,
   host,
   onDone,
+  onRefused,
 }: {
   connectionId: string;
   host: string;
   onDone: () => void;
+  onRefused: (slugs: string[]) => void;
 }) {
   const [mode, setMode] = useState<'idle' | 'replace'>('idle');
   // Not prefilled: the read returns the host and never the path, so any url this
@@ -256,8 +288,11 @@ function EndpointActions({
       await api.removeCreatorEndpoint(connectionId);
       onDone();
     } catch (error) {
-      // 409 names the items that still hold it: the row is not the problem.
-      setProblem(messageOf(error));
+      // 409 names the items that still hold it: the row is not the problem, so
+      // the refusal is drawn as the screen's one red line, not as a sentence.
+      const slugs = refusedSlugs(error);
+      if (slugs) onRefused(slugs);
+      else setProblem(messageOf(error));
     } finally {
       setBusy(false);
     }
@@ -343,6 +378,15 @@ export function ConnectionsPage() {
     return { connections, items };
   }, []);
   const remote = useRemote(load);
+  const [refused, setRefused] = useState<{
+    host: string;
+    slugs: string[];
+  } | null>(null);
+  // A reload is also how a refusal stops applying: the row changed.
+  const reload = useCallback(() => {
+    setRefused(null);
+    remote.reload();
+  }, [remote.reload]);
 
   const data = remote.data;
   const stale = data
@@ -431,10 +475,14 @@ export function ConnectionsPage() {
                     )?.id ?? ''
                   }
                   host={host}
-                  onDone={remote.reload}
+                  onDone={reload}
+                  onRefused={(slugs) => setRefused({ host, slugs })}
                 />
               )}
             />
+            {refused ? (
+              <RefusedLine host={refused.host} slugs={refused.slugs} />
+            ) : null}
           </div>
           <aside
             className="annotation connections-anno"

@@ -34,6 +34,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly requestId?: string,
+    /** The failure body, for a refusal that names data the page must show. */
+    readonly payload?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -69,6 +71,7 @@ async function request<T>(
       typeof failure?.code === 'string' ? failure.code : 'unavailable',
       typeof failure?.message === 'string' ? failure.message : 'Request failed',
       typeof failure?.request_id === 'string' ? failure.request_id : undefined,
+      failure,
     );
   }
   return payload as T;
