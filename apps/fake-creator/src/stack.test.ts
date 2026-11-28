@@ -510,9 +510,13 @@ describe('stack contract', () => {
     // turned out to lack three keys the blueprint declared: the inventory is
     // what a compose host renders its env file from, so a key the blueprint
     // gives a *process* must be named here or that host runs the role without
-    // it. The static site's two are build-time only - no process reads them -
+    // it. The static site's three are build-time only - no process reads them -
     // so the inventory has no business carrying them.
-    const buildOnly = ['NODE_VERSION', 'VITE_CREATOR_API_URL'];
+    const buildOnly = [
+      'NODE_VERSION',
+      'VITE_CREATOR_API_URL',
+      'VITE_PADDLE_CLIENT_TOKEN',
+    ];
     const uncovered = [...declared].filter(
       (key) => !fleet.includes(key) && !buildOnly.includes(key),
     );

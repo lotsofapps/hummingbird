@@ -193,6 +193,11 @@ services:
       # requests go to the API, and the API allows this origin by name.
       - key: VITE_CREATOR_API_URL
         value: https://flea-market-creator-api-sg.onrender.com
+      # Public, but account-specific: Paddle's checkout link lands on this site
+      # as /purchase?_ptxn=…, and Paddle.js needs this token to open the
+      # payment overlay. Not the creator's API key.
+      - key: VITE_PADDLE_CLIENT_TOKEN
+        sync: false
     routes:
       # A single-page app reads window.location, so /buy/*, /purchase and
       # /recover all need index.html. One rewrite covers every path.

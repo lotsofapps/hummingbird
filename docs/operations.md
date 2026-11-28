@@ -463,6 +463,7 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
 | `FM_VERSION`              | Baked into the image by the release; unset in development | Baked into the image by the release                                   | `GET /version` answers `null`, and the deploy job's commit check fails: a rollout cannot be proved, so it is refused.                                                             |
 | `FM_COMMIT`               | Baked into the image by the release; unset in development | Baked into the image by the release                                   | Same: the rollout poll cannot tell the new container from the old one, which is exactly how `v0.0.12` shipped while the fleet kept serving `v0.0.11`.                             |
 | `VITE_CREATOR_API_URL`    | unset, same origin                                        | unset, same origin                                                    | The dashboard calls the wrong API origin or breaks same-origin routing.                                                                                                           |
+| `VITE_PADDLE_CLIENT_TOKEN` | Paddle sandbox client-side token                         | Paddle live client-side token                                         | Baked into the bundle at build; unset, Paddle.js never loads and checkout links open no payment form.                                                                              |
 | `CREATOR_API_PROXY`       | unset, Vite dev server default                            | unset, not part of a deployment                                       | The dev server proxies to the wrong port.                                                                                                                                         |
 
 Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
@@ -1124,13 +1125,19 @@ site's URL and fails the run if it does not answer. That proves a build is
 live, not that it is this commit's — Render keeps the previous build in place
 until the new one publishes.
 
-Three values have to agree, or the page loads and then fails silently:
+Four values have to agree, or the page loads and then fails silently:
 
-| value                             | lives in                                  | names                            |
-| --------------------------------- | ----------------------------------------- | -------------------------------- |
-| `VITE_CREATOR_API_URL`            | blueprint, baked into the bundle at build | the creator API's host           |
-| `DASHBOARD_ORIGIN`                | creator API env, `sync: false`            | the static site's origin exactly |
-| `CHECKOUT_SUCCESS_URL`, `_CANCEL` | creator API env, `sync: false`            | `<site>/purchase`                |
+| value                            | lives in                                  | names                            |
+| -------------------------------- | ----------------------------------------- | -------------------------------- |
+| `VITE_CREATOR_API_URL`           | blueprint, baked into the bundle at build | the creator API's host           |
+| `VITE_PADDLE_CLIENT_TOKEN`       | static site env, `sync: false`            | the Paddle client-side token     |
+| `DASHBOARD_ORIGIN`               | creator API env, `sync: false`            | the static site's origin exactly |
+| `CHECKOUT_SUCCESS_URL`, `_CANCEL` | creator API env, `sync: false`           | `<site>/purchase`                |
+
+Paddle's checkout link lands on `<site>/purchase?_ptxn=<transaction>`, and only
+Paddle.js opens the payment overlay from that query parameter. Without the
+client-side token the buyer sees the purchase slip with no payment form. The
+token is public; the creator's API key never reaches the browser.
 
 A dashboard on a different origin than the API is a supported shape: the
 session cookie switches to `SameSite=None` when `DASHBOARD_ORIGIN` names an
