@@ -174,13 +174,18 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
   }
 
   async listConnections(creatorId: string): Promise<ConnectionsRecord> {
-    const [creator, provider] = await Promise.all([
+    const [tenant, creator, provider] = await Promise.all([
+      this.pool.query<{ display_name: string | null }>(
+        'SELECT display_name FROM creator WHERE id = $1',
+        [creatorId],
+      ),
       this.pool.query<{
         id: string;
         endpoint_url: string;
         created_at: Date;
+        updated_at: Date;
       }>(
-        `SELECT id, endpoint_url, created_at FROM creator_connection
+        `SELECT id, endpoint_url, created_at, updated_at FROM creator_connection
          WHERE creator_id = $1 ORDER BY created_at DESC, id DESC`,
         [creatorId],
       ),
@@ -197,10 +202,12 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       ),
     ]);
     return {
+      displayName: tenant.rows[0]?.display_name ?? null,
       creatorConnections: creator.rows.map((row) => ({
         id: row.id,
         endpointUrl: row.endpoint_url,
         createdAt: row.created_at,
+        updatedAt: row.updated_at,
       })),
       providerConnections: provider.rows.map((row) => ({
         id: row.id,

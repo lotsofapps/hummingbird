@@ -240,11 +240,13 @@ suite('Postgres creator read store', () => {
 
   it('lists tenant connections without stored credentials', async () => {
     const connections = await store.listConnections(creatorId);
+    expect(connections.displayName).toBeNull();
     expect(connections.creatorConnections).toEqual([
       {
         id: creatorConnectionId,
         endpointUrl: 'https://creator.example/api',
         createdAt: expect.any(Date),
+        updatedAt: expect.any(Date),
       },
     ]);
     expect(connections.providerConnections).toEqual([

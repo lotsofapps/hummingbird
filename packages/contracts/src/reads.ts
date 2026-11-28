@@ -95,6 +95,8 @@ export type CreatorConnectionView = {
   id: string;
   endpoint_url: string;
   created_at: string;
+  /** The last time the creator moved the endpoint or replaced its token. */
+  updated_at: string;
 };
 
 export type ProviderConnectionView = {
@@ -105,6 +107,11 @@ export type ProviderConnectionView = {
 };
 
 export type ConnectionsView = {
+  /**
+   * The tenant's own name for itself, or null when it never set one. The page
+   * shows the tenant id in that case rather than inventing a name.
+   */
+  display_name: string | null;
   creator_connections: CreatorConnectionView[];
   provider_connections: ProviderConnectionView[];
 };

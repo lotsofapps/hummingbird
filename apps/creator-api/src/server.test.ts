@@ -102,6 +102,7 @@ function emptyReads(): CreatorReadStore {
       async () => [],
     ),
     listConnections: vi.fn<CreatorReadStore['listConnections']>(async () => ({
+      displayName: null,
       creatorConnections: [],
       providerConnections: [],
     })),
@@ -604,6 +605,7 @@ describe('creator read routes', () => {
       listConnections: vi.fn<CreatorReadStore['listConnections']>(
         async () =>
           records.connections ?? {
+            displayName: null,
             creatorConnections: [],
             providerConnections: [],
           },
@@ -891,11 +893,13 @@ describe('creator read routes', () => {
   it('lists the creator connections without credentials', async () => {
     const store = reads({
       connections: {
+        displayName: null,
         creatorConnections: [
           {
             id: 'creator-connection-1',
             endpointUrl: 'https://creator.example/api',
             createdAt: new Date('2026-02-01T00:00:00Z'),
+            updatedAt: new Date('2026-02-01T00:00:00Z'),
           },
         ],
         providerConnections: [
@@ -916,11 +920,13 @@ describe('creator read routes', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
+      display_name: null,
       creator_connections: [
         {
           id: 'creator-connection-1',
           endpoint_url: 'https://creator.example/api',
           created_at: '2026-02-01T00:00:00.000Z',
+          updated_at: '2026-02-01T00:00:00.000Z',
         },
       ],
       provider_connections: [
@@ -971,11 +977,13 @@ describe('creator read routes', () => {
       undefined,
       reads({
         connections: {
+          displayName: null,
           creatorConnections: [
             {
               id: connection_id,
               endpointUrl: 'https://creator.example/api',
               createdAt: new Date('2026-02-01T00:00:00Z'),
+              updatedAt: new Date('2026-02-01T00:00:00Z'),
             },
           ],
           providerConnections: [],
@@ -1111,7 +1119,11 @@ describe('creator read routes', () => {
       offers(),
       undefined,
       reads({
-        connections: { creatorConnections: [], providerConnections: [] },
+        connections: {
+          displayName: null,
+          creatorConnections: [],
+          providerConnections: [],
+        },
       }),
     );
     const listed = await server.inject({
@@ -1224,6 +1236,7 @@ describe('creator read routes', () => {
     };
     const store = reads({
       connections: {
+        displayName: null,
         creatorConnections: [],
         providerConnections: [
           {

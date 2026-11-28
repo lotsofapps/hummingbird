@@ -81,11 +81,13 @@ function fixture() {
       entitlement,
     ]),
     listConnections: vi.fn<CreatorReadStore['listConnections']>(async () => ({
+      displayName: null,
       creatorConnections: [
         {
           id: 'creator-connection-1',
           endpointUrl: 'https://creator.example/api',
           createdAt: new Date('2026-02-01T00:00:00Z'),
+          updatedAt: new Date('2026-02-01T00:00:00Z'),
         },
       ],
       providerConnections: [
@@ -258,11 +260,13 @@ describe('creator read use cases', () => {
   it('maps connections without credentials', async () => {
     const { useCases } = fixture();
     expect(await useCases.listConnections('creator-1')).toEqual({
+      display_name: null,
       creator_connections: [
         {
           id: 'creator-connection-1',
           endpoint_url: 'https://creator.example/api',
           created_at: '2026-02-01T00:00:00.000Z',
+          updated_at: '2026-02-01T00:00:00.000Z',
         },
       ],
       provider_connections: [

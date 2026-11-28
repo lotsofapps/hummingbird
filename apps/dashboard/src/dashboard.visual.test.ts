@@ -2215,6 +2215,7 @@ describe('dashboard visual', () => {
         id: 'c0a8014e-1f2b-4c3d-8e9f-0a1b2c3d4e5f',
         endpoint_url: 'https://creator.example/metadata',
         created_at: fixtureTime,
+        updated_at: fixtureTime,
       };
       const stripeConnection = {
         id: 'a1b2c3d4-1111-4222-8333-444455556666',
@@ -2245,6 +2246,7 @@ describe('dashboard visual', () => {
         const overrides: Record<string, unknown> = {
           '/v1/items': [connectedItem],
           '/v1/connections': {
+            display_name: null,
             creator_connections: [creatorConnection],
             provider_connections: [stripeConnection, paddleConnection],
           },
@@ -2380,7 +2382,15 @@ describe('dashboard visual', () => {
                 .evaluateAll((cells) =>
                   cells.map((cell) => cell.getAttribute('data-label')),
                 ),
-            ).toEqual(['id', 'host', 'created', 'items', 'state', 'manage']);
+            ).toEqual([
+              'id',
+              'host',
+              'created',
+              'changed',
+              'items',
+              'state',
+              'manage',
+            ]);
           }
 
           const paddleRow = rowFor(page, paddleConnection.id);

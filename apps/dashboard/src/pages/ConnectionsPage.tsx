@@ -136,6 +136,7 @@ function ConnectionTable({
     createdAt: string;
     values: { label: string; value: ReactNode }[];
     slugs: string[];
+    changedAt?: string;
   }[];
   actions?: (host: string) => ReactNode;
 }) {
@@ -152,6 +153,7 @@ function ConnectionTable({
               {kind === 'provider' ? <th>Provider</th> : null}
               {kind === 'provider' ? <th>Account id</th> : <th>Host</th>}
               <th>Created</th>
+              {kind === 'creator' ? <th>Changed</th> : null}
               <th>Items</th>
               <th>State</th>
               {actions ? <th>Manage</th> : null}
@@ -171,6 +173,11 @@ function ConnectionTable({
                 <td className="mono" data-label="created">
                   {formatDate(row.createdAt)}
                 </td>
+                {kind === 'creator' ? (
+                  <td className="mono" data-label="changed">
+                    {formatDate(row.changedAt ?? row.createdAt)}
+                  </td>
+                ) : null}
                 <td className="connections-items" data-label="items">
                   {row.slugs.length === 0
                     ? '—'
@@ -360,13 +367,22 @@ export function ConnectionsPage() {
       createdAt: connection.created_at,
       values: [{ label: 'host', value: hostOf(connection.endpoint_url) }],
       slugs: namedBy(data?.items ?? [], connection.id, 'creator'),
+      changedAt: connection.updated_at,
     }),
   );
 
   return (
     <section>
       <div className="section-head">
-        <h1>Connections</h1>
+        <h1>
+          Connections
+          {data?.connections.display_name ? (
+            <span className="connections-tenant">
+              {' '}
+              · {data.connections.display_name}
+            </span>
+          ) : null}
+        </h1>
         <button
           className="secondary"
           onClick={remote.reload}

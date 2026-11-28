@@ -47,6 +47,7 @@ export type CreatorConnectionRecord = {
   id: string;
   endpointUrl: string;
   createdAt: Date;
+  updatedAt: Date;
 };
 
 export type ProviderConnectionRecord = {
@@ -57,6 +58,7 @@ export type ProviderConnectionRecord = {
 };
 
 export type ConnectionsRecord = {
+  displayName: string | null;
   creatorConnections: CreatorConnectionRecord[];
   providerConnections: ProviderConnectionRecord[];
 };
@@ -201,10 +203,12 @@ function entitlementView(
 
 function connectionsView(connections: ConnectionsRecord): ConnectionsView {
   return {
+    display_name: connections.displayName,
     creator_connections: connections.creatorConnections.map((connection) => ({
       id: connection.id,
       endpoint_url: connection.endpointUrl,
       created_at: connection.createdAt.toISOString(),
+      updated_at: connection.updatedAt.toISOString(),
     })),
     provider_connections: connections.providerConnections.map((connection) => ({
       id: connection.id,
