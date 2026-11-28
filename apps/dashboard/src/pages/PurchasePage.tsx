@@ -1,10 +1,17 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ClaimRedemptionResponse } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
 import { ErrorBanner, Loading, Status } from '../components';
 import { formatDate } from '../format';
 import { useRemote } from '../useRemote';
 import { BuyerShell } from './BuyerShell';
+import {
+  getPaddlePhase,
+  pendingPaddleTransaction,
+  reopenPaddleCheckout,
+  subscribePaddlePhase,
+  type PaddlePhase,
+} from '../paddle';
 
 const fulfillmentCopy: Record<string, string> = {
   awaiting_reservation: 'Preparing your order.',
@@ -70,10 +77,52 @@ function RedeemForm({
   );
 }
 
+const paymentCopy: Record<PaddlePhase, string> = {
+  idle: '',
+  loading: 'Loading the secure payment window…',
+  opening: 'Opening the secure payment window…',
+  open: 'Complete the payment in the secure window.',
+  closed:
+    'The payment window is closed. Your order is still waiting for payment.',
+  error: 'The payment window could not open. Try again.',
+  completed: 'Payment received. Refreshing your receipt…',
+};
+
+function usePaddlePhase(): PaddlePhase {
+  const [phase, setPhase] = useState(getPaddlePhase);
+  useEffect(() => subscribePaddlePhase(setPhase), []);
+  return phase;
+}
+
+function PaymentPanel({ phase }: { phase: PaddlePhase }) {
+  const stillOpening = phase === 'loading' || phase === 'opening';
+  const canRetry = phase === 'closed' || phase === 'error';
+
+  return (
+    <div className="payment-panel" aria-live="polite">
+      <span className="label">payment</span>
+      {stillOpening ? (
+        <Loading label={paymentCopy[phase]} />
+      ) : (
+        <p>{paymentCopy[phase]}</p>
+      )}
+      {canRetry ? (
+        <div className="actions">
+          <button type="button" onClick={reopenPaddleCheckout}>
+            Pay now
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function PurchasePage() {
   const load = useCallback(() => api.purchaseStatus(), []);
   const remote = useRemote(load);
   const [secret, setSecret] = useState<ClaimRedemptionResponse | null>(null);
+  const transaction = pendingPaddleTransaction();
+  const phase = usePaddlePhase();
 
   const status = remote.data;
   const paid = status?.payment_status === 'paid';
@@ -87,6 +136,10 @@ export function PurchasePage() {
 
       <div className="ledger-layout">
         <div>
+          {transaction && status?.payment_status !== 'paid' ? (
+            <PaymentPanel phase={phase} />
+          ) : null}
+
           <div className="slip">
             <span className="slip-tear top" aria-hidden="true" />
             <div className="slip-head">Hummingbird</div>

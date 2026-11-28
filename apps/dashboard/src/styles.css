@@ -1776,6 +1776,24 @@ details pre {
   border-top: 1.5px solid var(--ink);
 }
 
+/* The overlay belongs to Paddle; this panel states where it is and brings it
+   back after a close, so a buyer never reloads the page to pay. */
+.payment-panel {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--ink);
+  background: var(--slip);
+}
+
+.payment-panel p,
+.payment-panel .loading {
+  margin: 6px 0 0;
+}
+
+.payment-panel .actions {
+  margin-top: 10px;
+}
+
 .status-block .row {
   flex-wrap: wrap;
 }

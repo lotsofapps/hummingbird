@@ -1142,6 +1142,10 @@ token also needs `Paddle.Environment.set('sandbox')` before `Initialize`, or
 Paddle rejects it as `invalid_client_token`; the page sets it from the token's
 prefix.
 
+The purchase page shows the payment state beside the slip and keeps the
+transaction, so a buyer who closes the overlay presses **Pay now** to reopen it
+instead of reloading the page.
+
 A dashboard on a different origin than the API is a supported shape: the
 session cookie switches to `SameSite=None` when `DASHBOARD_ORIGIN` names an
 origin other than the API's own, and the API allows exactly that origin.
