@@ -223,7 +223,9 @@ function EndpointActions({
   onDone: () => void;
 }) {
   const [mode, setMode] = useState<'idle' | 'replace'>('idle');
-  const [url, setUrl] = useState(`https://${host}/creator/v1`);
+  // Not prefilled: the read returns the host and never the path, so any url this
+  // form started with would be one the console invented and a save would write.
+  const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -294,6 +296,7 @@ function EndpointActions({
           type="url"
           value={url}
           onChange={(event) => setUrl(event.target.value)}
+          placeholder={`https://${host}/…`}
           required
         />
       </label>

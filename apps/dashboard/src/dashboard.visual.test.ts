@@ -473,6 +473,8 @@ type PageOptions = {
   delayed?: Record<string, number>;
   /** Every /v1 and /auth path the page requests, in order. */
   requests?: string[];
+  /** Every write the page sends, so a test can read what it actually posted. */
+  written?: { path: string; method: string; body: unknown }[];
 };
 
 async function openPage(
@@ -494,6 +496,27 @@ async function openPage(
       return;
     }
     options.requests?.push(pathname);
+    const method = route.request().method();
+    if (method !== 'GET') {
+      const raw = route.request().postData();
+      options.written?.push({
+        path: pathname,
+        method,
+        body: raw ? JSON.parse(raw) : null,
+      });
+      // A connection write is accepted and answers the id it names: this suite
+      // tests what the page sends, not what the API does with it. Other writes
+      // fall through to their own stubs.
+      if (pathname.startsWith('/v1/connections')) {
+        const id = pathname.split('/').pop() ?? 'connection-1';
+        await route.fulfill({
+          status: method === 'POST' ? 201 : 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ connection_id: id, id }),
+        });
+        return;
+      }
+    }
     const delay = options.delayed?.[pathname];
     if (delay) await new Promise((done) => setTimeout(done, delay));
     if (options.notFound?.includes(pathname)) {
@@ -2150,6 +2173,80 @@ describe('dashboard visual', () => {
         ).toEqual([]);
       } finally {
         await failed.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'replaces an endpoint without retyping its token',
+    { timeout: 120_000 },
+    async () => {
+      const creatorConnection = {
+        id: 'c0a8014e-1f2b-4c3d-8e9f-0a1b2c3d4e5f',
+        endpoint_url: 'https://creator.example/api',
+        created_at: fixtureTime,
+        updated_at: fixtureTime,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const requests: string[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          requests,
+          written,
+          overrides: {
+            '/v1/items': [],
+            '/v1/connections': {
+              display_name: 'Acme',
+              creator_connections: [creatorConnection],
+              provider_connections: [],
+            },
+          },
+        },
+      );
+      try {
+        await page.getByRole('button', { name: 'Connections' }).click();
+        const row = page.locator(
+          `[data-connections="creator"] tr[data-connection-id="${creatorConnection.id}"]`,
+        );
+        await visible(row, 'the endpoint row');
+        // The name the creator set is shown; nothing about the token is.
+        expect(
+          (
+            await page.getByRole('heading', { level: 1 }).innerText()
+          ).toLowerCase(),
+        ).toContain('acme');
+
+        await row.getByRole('button', { name: 'Replace' }).click();
+        const form = row.locator('form');
+        await visible(form, 'the replace form');
+        const url = form.getByLabel('Endpoint url');
+        // The stored path is not read back, so the form starts empty rather than
+        // inventing one the save would then write over the real endpoint.
+        expect(await url.inputValue()).toBe('');
+        await url.fill('https://moved.example/api');
+        // The token stays empty on purpose: it is write-only, and a creator
+        // moving the host must not have to produce the secret again.
+        await form.getByRole('button', { name: 'Save' }).click();
+
+        await visible(
+          page.getByRole('heading', { level: 1, name: /Connections/ }),
+          'the page after the save',
+        );
+        const put = written.find((entry) => entry.method === 'PUT');
+        expect(put?.path).toBe(`/v1/connections/${creatorConnection.id}`);
+        expect(put?.body).toEqual({ url: 'https://moved.example/api' });
+        // Nothing was sent to the operator plane, and the read was refreshed.
+        expect(
+          requests.filter((path) => path.startsWith('/v1/operator')),
+        ).toEqual([]);
+        expect(failures, 'no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
       }
     },
   );
