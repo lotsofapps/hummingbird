@@ -307,9 +307,13 @@ describe('stack contract', () => {
     expect(workflow).toMatch(/is not a release/);
 
     // Re-pointing a manifest is registry to registry: no build, no push, and
-    // the four images the contract names.
+    // the default set is the four images the contract names. A staging caller
+    // narrows it to the roles that fleet runs.
     expect(workflow).not.toMatch(/nix build|docker push/);
-    expect(workflow).toMatch(/for name in creator-api usage-api jobs edge; do/);
+    expect(workflow).toMatch(
+      /ROLES: \$\{\{ inputs\.roles \|\| 'creator-api usage-api jobs edge' \}\}/,
+    );
+    expect(workflow).toMatch(/for name in \$\{ROLES\}; do/);
     expect(workflow).toMatch(/--tag "\$\{image\}:\$\{ENVIRONMENT\}"/);
     expect(workflow).toMatch(/"\$\{image\}:\$\{TAG\}"/);
 
@@ -756,10 +760,12 @@ describe('stack contract', () => {
     expect(workflow).toMatch(/:\$\{TAG\}-\$\{ARCH\}/);
     expect(workflow).toMatch(/docker buildx imagetools create/);
     // Only architectures that were actually pushed go in the list, so an
-    // amd64-only release still produces a manifest a host can pull.
+    // amd64-only release still produces a manifest a host can pull. A prebuilt
+    // caller names the commit's tag stem; a full release uses the release tag.
     expect(workflow).toMatch(/for arch in amd64 arm64; do/);
+    expect(workflow).toMatch(/stem="\$\{PREBUILT:-\$TAG\}"/);
     expect(workflow).toMatch(
-      /docker manifest inspect "\$\{image\}:\$\{TAG\}-\$\{arch\}"/,
+      /docker manifest inspect "\$\{image\}:\$\{stem\}-\$\{arch\}"/,
     );
     expect(workflow).toMatch(
       /imagetools create --tag "\$\{image\}:\$\{TAG\}" "\$\{refs\[@\]\}"/,
@@ -768,9 +774,13 @@ describe('stack contract', () => {
     // Pushing needs the one permission; reading the repository is all else.
     expect(workflow).toMatch(/packages: write/);
 
-    // The four names the compose file asks for, built from the flake rather
-    // than from a Dockerfile that could drift from it.
-    expect(workflow).toMatch(/for name in creator-api usage-api jobs edge/);
+    // The default set is the four names the compose file asks for, built from
+    // the flake rather than from a Dockerfile that could drift from it. A
+    // staging caller names only the roles that fleet runs.
+    expect(workflow).toMatch(
+      /ROLES: \$\{\{ inputs\.roles \|\| 'creator-api usage-api jobs edge' \}\}/,
+    );
+    expect(workflow).toMatch(/for name in \$\{ROLES\}; do/);
     expect(workflow).toMatch(
       /path:\.#packages\.\$\{SYSTEM\}\.\$\{name\}-image/,
     );
@@ -790,7 +800,8 @@ describe('stack contract', () => {
 
     // It runs the artifact: the per-architecture tag the build job pushed, on a
     // runner of that architecture. Not a local build, and not `nix build`.
-    expect(smoke).toMatch(/:\$\{TAG\}-\$\{ARCH\}/);
+    expect(smoke).toMatch(/stem="\$\{PREBUILT:-\$TAG\}"/);
+    expect(smoke).toMatch(/:\$\{stem\}-\$\{ARCH\}/);
     expect(smoke).toMatch(
       /matrix: \$\{\{ fromJSON\(needs\.prepare\.outputs\.matrix\) \}\}/,
     );
