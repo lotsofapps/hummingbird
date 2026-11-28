@@ -46,9 +46,10 @@
 
 services:
   - type: web
-    name: flea-market-creator-api
+    name: flea-market-creator-api-sg
     runtime: image
     plan: free
+    region: singapore
     image:
       url: ghcr.io/ianluo/flea-market-creator-api:stg
     # Readiness, not liveness: it queries the database on every call.
@@ -153,9 +154,10 @@ services:
         sync: false
 
   - type: web
-    name: flea-market-usage-api
+    name: flea-market-usage-api-sg
     runtime: image
     plan: free
+    region: singapore
     image:
       url: ghcr.io/ianluo/flea-market-usage-api:stg
     healthCheckPath: /readyz
@@ -190,7 +192,7 @@ services:
       # It must name the creator API's own host, not this site's: dashboard
       # requests go to the API, and the API allows this origin by name.
       - key: VITE_CREATOR_API_URL
-        value: https://flea-market-creator-api.onrender.com
+        value: https://flea-market-creator-api-sg.onrender.com
     routes:
       # A single-page app reads window.location, so /buy/*, /purchase and
       # /recover all need index.html. One rewrite covers every path.
@@ -206,9 +208,10 @@ services:
   # service and costs instance hours only while awake, so wake it before a test
   # - the creator client's timeout is shorter than a cold start.
   - type: web
-    name: flea-market-fake-creator
+    name: flea-market-fake-creator-sg
     runtime: node
     plan: free
+    region: singapore
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @flea-market/fake-creator... build
     startCommand: node apps/fake-creator/dist/index.js
     # Liveness, not readiness. The fake holds no database, and the whole point

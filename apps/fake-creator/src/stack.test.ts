@@ -414,7 +414,9 @@ describe('stack contract', () => {
     // The bundle calls the API cross-origin, so the base is the creator API's
     // host - derived from its service name here, because a rename that left it
     // behind would point the bundle at a host that does not exist.
-    const creatorName = /name: (flea-market-creator-api)/.exec(blueprint)?.[1];
+    const creatorName = /name: (flea-market-creator-api-sg)/.exec(
+      blueprint,
+    )?.[1];
     expect(creatorName).toBeDefined();
     expect(dashboard).toContain(`value: https://${creatorName}.onrender.com`);
     // A static site talks to no database, so it holds no database credential.
@@ -431,7 +433,7 @@ describe('stack contract', () => {
     const fixtures = entries.filter((e) => e.includes('runtime: node'));
     expect(fixtures).toHaveLength(1);
     const fixture = fixtures[0] ?? '';
-    expect(fixture).toContain('name: flea-market-fake-creator');
+    expect(fixture).toContain('name: flea-market-fake-creator-sg');
     expect(fixture).toContain('plan: free');
     expect(fixture).toContain('healthCheckPath: /health');
     expect(fixture).toContain(
@@ -527,10 +529,10 @@ describe('stack contract', () => {
         .filter((key) => key !== 'PORT');
     };
 
-    expect(keysOf(entryNamed('flea-market-creator-api')).sort()).toEqual(
+    expect(keysOf(entryNamed('flea-market-creator-api-sg')).sort()).toEqual(
       composeEnvKeys('creator-api').sort(),
     );
-    expect(keysOf(entryNamed('flea-market-usage-api')).sort()).toEqual(
+    expect(keysOf(entryNamed('flea-market-usage-api-sg')).sort()).toEqual(
       composeEnvKeys('usage-api').sort(),
     );
     // The task role is not deployed here at all, so there is no per-role
@@ -542,7 +544,7 @@ describe('stack contract', () => {
     // is not declared: the adapter reads it from the provisioned connection, and
     // env.ts accepts a host Paddle publishes on its own. A live host here would
     // send every staging checkout to the live API.
-    const creatorBlock = entryNamed('flea-market-creator-api');
+    const creatorBlock = entryNamed('flea-market-creator-api-sg');
     expect(creatorBlock).toMatch(
       /- key: PADDLE_API_BASE\n\s+value: '?https:\/\/sandbox-api\.paddle\.com'?/,
     );
