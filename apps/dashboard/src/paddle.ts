@@ -4,13 +4,15 @@
  * it the buyer sees the purchase page and no payment form.
  *
  * The client-side token is a public identifier baked in at build time. It is
- * not the creator's API key, which never reaches the browser.
+ * not the creator's API key, which never reaches the browser. A `test_` token
+ * must be used with the sandbox environment or Paddle rejects it.
  */
 const PADDLE_JS = 'https://cdn.paddle.com/paddle/v2/paddle.js';
 
 type PaddleCheckoutEvent = { name?: string };
 
 type PaddleApi = {
+  Environment: { set(environment: 'sandbox' | 'production'): void };
   Initialize(options: {
     token: string;
     eventCallback?: (event: PaddleCheckoutEvent) => void;
@@ -34,8 +36,12 @@ export function openPaddleCheckout(token: string | undefined): void {
   const url = new URL(window.location.href);
   if (url.pathname !== '/purchase' || !url.searchParams.has('_ptxn')) return;
 
-  const start = () => {
-    window.Paddle?.Initialize({
+  const start = (): void => {
+    const paddle = window.Paddle;
+    if (!paddle) return;
+    // Paddle.js defaults to production, where a sandbox token is invalid.
+    if (token.startsWith('test_')) paddle.Environment.set('sandbox');
+    paddle.Initialize({
       token,
       eventCallback: (event) => {
         if (event.name !== 'checkout.completed') return;

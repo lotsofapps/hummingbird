@@ -1137,7 +1137,10 @@ Four values have to agree, or the page loads and then fails silently:
 Paddle's checkout link lands on `<site>/purchase?_ptxn=<transaction>`, and only
 Paddle.js opens the payment overlay from that query parameter. Without the
 client-side token the buyer sees the purchase slip with no payment form. The
-token is public; the creator's API key never reaches the browser.
+token is public; the creator's API key never reaches the browser. A `test_`
+token also needs `Paddle.Environment.set('sandbox')` before `Initialize`, or
+Paddle rejects it as `invalid_client_token`; the page sets it from the token's
+prefix.
 
 A dashboard on a different origin than the API is a supported shape: the
 session cookie switches to `SameSite=None` when `DASHBOARD_ORIGIN` names an
