@@ -768,6 +768,36 @@ Both routes write the same `operator_connection_audit` row the provisioning CLI
 writes. On staging, with an operator token and the API reachable, provisioning a
 connection no longer needs SQL or a database shell: call these routes.
 
+### Two Paddle steps no API can do
+
+A Paddle account has to be told where checkout goes, and the sandbox has no
+public API for either setting. Both live in the Paddle dashboard:
+
+- **Default payment link** — Checkout settings → Default payment link. Without
+  it `POST /transactions` refuses, the buyer never sees a payment page, and the
+  platform answers `503 provider checkout unavailable`.
+- **Approved checkout domain** — Website approval → add the host that links to
+  checkout (the dashboard's origin, and `localhost` while developing). A page
+  on an unapproved domain is refused at the same call.
+
+The failure looks like a platform bug and is not one: the run log carries the
+provider's own code (`run.failed · cause=provider checkout unavailable ·
+outcome=checkout_unavailable`), so read that first. Nothing retries its way out
+of this; only the dashboard setting clears it.
+
+### Where a provider key lives, and why
+
+The creator's own provider credential is never in `render.yaml` and never in a
+service's environment. It belongs to one creator, it is encrypted into
+`provider_connection.credentials_ciphertext`, and `provision-connection` reads
+it from an operator's laptop. A blueprint sync cannot carry it, and a dashboard
+env field would be wrong for it: that value is per creator, not per service.
+
+A platform-owned seller account would be a different credential — one key on
+the service environment, `sync: false`, which is exactly what the startup check
+in `apps/creator-api/src/env.ts` expects when it validates `PADDLE_API_KEY`
+against `PADDLE_API_BASE`. That is deferred with creator settings, not missing.
+
 ## Creator endpoint contract
 
 The platform calls three routes on the creator endpoint configured for a

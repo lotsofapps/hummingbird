@@ -1,4 +1,4 @@
-<!-- specs:locked:4441383 2026-11-18 type=architecture -->
+<!-- specs:locked:e83ea1e 2026-11-28 type=architecture -->
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md, docs/system-design.md
@@ -10,7 +10,7 @@
 **Upstream:** `docs/spec.md`, `docs/system-design.md` (both locked)
 **Scope:** load-bearing choices, layers, repository shape, and cross-cutting rules. Component data and API contracts live in `docs/system-design.md`.
 
-## 1 · Load-bearing structure
+## Load-bearing structure
 
 - `choice-language` **TypeScript on Node LTS, Fastify for APIs, React + Vite for the static dashboard.** Shared language and schemas reduce handoff and duplication for a team of one. The product meters AI-service calls; it does not run the AI models. **Rejected:** Python for the platform, because it adds a second language for the APIs and dashboard without serving model workloads.
 - `choice-node` **Node 24 LTS initially; move to Node 26 after it becomes LTS and database-driver tests pass.** Production uses LTS only. The version is an operational pin, not a permanent major. **Rejected:** Node Current/Alpha because stability is a stated priority.
@@ -22,7 +22,7 @@
 
 - `choice-provisional` **Hosting and instance size are provisional.** Compare actual average request volume and a database-backed load test before scaling or changing providers. Cloudflare may reduce API compute cost at high request volume, but requires a different runtime and a tested PostgreSQL connection/transaction path. AWS is an option if its ecosystem or existing operations justify the additional setup.
 
-## 2 · Layers & ownership
+## Layers & ownership
 
 - `layers-direction` **Dependency direction:** entrypoints → application → domain ← adapters. The core does not import delivery frameworks, databases, or provider SDKs.
 - `layer-entrypoints` **Entrypoints:** `apps/creator-api`, `apps/usage-api`, `apps/dashboard`. Creator API hosts identity-provider-authenticated creator routes and allowlisted public purchase API routes with separate middleware. Dashboard is a static React + Vite UI for creators and buyers; buyer item/status pages call only the public purchase routes. Creator dashboard access requires a platform operator to provision a tenant and link the registered user. Entrypoints parse, authenticate, validate, call use cases, and format responses. They contain no business rules. A browser return is never payment proof.
@@ -34,7 +34,7 @@
 - `layer-dependency-rule` Apps may import packages. Domain may not import apps, Fastify, database drivers, or provider SDKs. No app imports another app's implementation. No circular dependencies.
 - `layer-alternative` **Rejected:** microservices per component. Split only when measured traffic, a security boundary, or distinct ownership requires it.
 
-## 3 · Repository tree
+## Repo tree
 
 - `tree-apps` `apps/` — deployable Creator API, Usage API and dashboard. Creator Integration, OIDC and GitHub callback/session handling, operator-provisioning boundary and public purchase/recovery routes are modules inside Creator API; buyer item/status pages are served by the static dashboard.
 - `tree-packages` `packages/` — reusable domain, application, contracts, database, provider and configuration packages.
@@ -71,7 +71,7 @@ flea-market/
 └── pnpm-lock.yaml
 ```
 
-## 4 · Cross-cutting concerns
+## Cross-cutting concerns
 
 - `cross-auth` **Authentication and tenant isolation:** shared middleware in `packages/config`. Creator dashboard uses an OIDC or GitHub OAuth 2.0 authorization-code flow with state and PKCE; OIDC also carries a nonce, and GitHub identifies the user by the numeric account id. The callback then sets a server-managed `Secure`, `HttpOnly`, `SameSite` session cookie. A verified `(issuer, subject)` must map to an operator-provisioned creator tenant before creator routes grant access. Creator API derives `creator_id` from the validated creator server key for service calls and from the trusted provider session mapping for dashboard calls; callers cannot choose another tenant ID. Composite tenant-aware keys prevent cross-creator references. Usage API verifies the service key and entitlement belong to the same creator. Public purchase routes allow only published-item lookup, checkout start, one-order purchase-handle status/claim retrieval, and email-code recovery scoped to a short-lived recovery session. The session can access only eligible orders bound to its verified email. Purchase handles and recovery codes are never placed in URLs or logs. Never accept a buyer access secret where a creator key is required.
 - `cross-secrets` **Secrets:** local environment variables; production platform secret environment. Parse and validate once at process start. OIDC and GitHub client credentials and session-signing keys use the platform secret store. No secret in logs, errors, fixtures, URLs, or script-readable browser storage. A browser purchase handle may be held only in the `HttpOnly` cookie specified by `docs/system-design.md`; page scripts cannot read it.
@@ -87,7 +87,7 @@ flea-market/
 - `cross-cache` **Metadata cache:** PostgreSQL table with a five-minute expiry. It stores validated display fields only. No in-process cache, Redis, stale-if-error response, or cached availability. Refresh expired metadata on item view; failed refresh makes the item unavailable.
 - `cross-scale` **Capacity:** do not claim the assumed 100 billable operations/second until the concurrent authorize/settle workload passes on the selected database and host. Scale API processes horizontally; keep one authoritative database writer. Buyer-status polling is bounded to two minutes; manual checks remain available.
 
-## 5 · Pointers
+## Pointers
 
 - `docs/spec.md` — locked V1 requirements contract; upstream.
 - `docs/system-design.md` — locked components, data, interfaces, failures and scale; upstream.
@@ -95,7 +95,7 @@ flea-market/
 - `CONVENTIONS.md` — not present. Cross-cutting conventions live in this doc and shared packages; do not duplicate them without a team need.
 - `AGENTS.md` — not present. Add via init-context when implementation starts; it should index verified commands and point back here for rationale.
 
-## 6 · Link contract
+## Link contract
 
 - Upstream: `docs/spec.md`, `docs/system-design.md`.
 - Referrers: `README.md`, `docs/spec.md`, `docs/system-design.md`. Future dev and design task docs must cite this architecture when their work changes its choices.
