@@ -1,8 +1,10 @@
 name: Release
 
-# One tag, four images, two architectures. The artifacts are built on a runner
-# of the architecture they run on, never under emulation, and pushed once. A
-# host pulls; it never builds. See docs/operations.md, "Release".
+# One tag. The full release builds four images for two architectures; a caller
+# that already built the bytes (the staging lane) skips the build and smokes
+# what it was given. The artifacts are built on a runner of the architecture
+# they run on, never under emulation, and pushed once. A host pulls; it never
+# builds. See docs/operations.md, "Release".
 #
 #   git tag v1.4.0 && git push origin v1.4.0
 
@@ -25,6 +27,24 @@ on:
       tag:
         required: true
         type: string
+      # A caller that already built and pushed the bytes names their tag stem
+      # (for example `sha-abc123`). The build job is skipped and the smoke runs
+      # those images.
+      prebuilt:
+        required: false
+        type: string
+      # A caller may narrow the release to one architecture. Empty keeps the
+      # repository variable's decision.
+      arm64:
+        required: false
+        type: boolean
+        default: true
+      # The images this release moves. Empty means the full set; a staging
+      # caller names only the roles that fleet runs.
+      roles:
+        required: false
+        type: string
+        default: ''
 
 # The gate is ci.yml on the commit the tag names. This workflow only packages
 # that commit, so it reads the repository and writes packages.
@@ -53,6 +73,7 @@ jobs:
         shell: bash
         env:
           ARM64: ${{ vars.RELEASE_ARM64 }}
+          ARM64_INPUT: ${{ inputs.arm64 }}
         run: |
           set -euo pipefail
           echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
@@ -61,21 +82,28 @@ jobs:
           # One entry per architecture, each naming a native runner: a release
           # artifact is never produced by emulation. Arm runners are not
           # enabled on every repository, so the list is built here rather than
-          # written into the matrix: the variable RELEASE_ARM64=false drops the
-          # arm entry, and unset keeps both. A job-level `if` cannot do this,
-          # because the matrix context is not available in it.
+          # written into the matrix: RELEASE_ARM64=false drops the arm entry,
+          # and unset keeps both. A caller may narrow it further with the
+          # `arm64` input. A job-level `if` cannot do this, because the matrix
+          # context is not available in it.
           amd64='{"platform":"linux/amd64","runner":"ubuntu-24.04","arch":"amd64","system":"x86_64-linux"}'
           arm64='{"platform":"linux/arm64","runner":"ubuntu-24.04-arm","arch":"arm64","system":"aarch64-linux"}'
-          if [[ "${ARM64:-}" == "false" ]]; then
-            echo "matrix={\"include\":[$amd64]}" >> "$GITHUB_OUTPUT"
-          else
+          include_arm=1
+          if [[ "${ARM64:-}" == "false" ]]; then include_arm=0; fi
+          if [[ "${ARM64_INPUT:-}" == "false" ]]; then include_arm=0; fi
+          if [[ "$include_arm" == "1" ]]; then
             echo "matrix={\"include\":[$amd64,$arm64]}" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix={\"include\":[$amd64]}" >> "$GITHUB_OUTPUT"
           fi
 
   # Four images per architecture. The image the flake builds *is* the image that
   # ships: no rebuild between test and release.
   build:
     needs: prepare
+    # A prebuilt caller has already built these bytes; only the full release
+    # path builds here.
+    if: ${{ !inputs.prebuilt }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -86,6 +114,7 @@ jobs:
       ARCH: ${{ matrix.arch }}
       SYSTEM: ${{ matrix.system }}
       PLATFORM: ${{ matrix.platform }}
+      ROLES: ${{ inputs.roles || 'creator-api usage-api jobs edge' }}
     steps:
       # The tag, not whatever the caller's ref happens to be: a release builds
       # the commit the tag names, and nothing else.
@@ -95,17 +124,22 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v16
 
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-gha-cache: enabled
+          use-flakehub: disabled
+
       - uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push the four images for $SYSTEM
+      - name: Build and push the release images for $SYSTEM
         shell: bash
         run: |
           set -euo pipefail
-          for name in creator-api usage-api jobs edge; do
+          for name in ${ROLES}; do
             # --impure so the image can bake the commit it was built from: a
           # rollout has to be able to prove the new code answers, and a path
           # flake carries no revision of its own.
@@ -141,6 +175,9 @@ jobs:
   # deploy is proven by polling its own /readyz after it starts.
   smoke:
     needs: [prepare, build]
+    # A prebuilt caller has no build job to wait for. A failed build still
+    # stops the smoke: only success or an intentional skip proceeds.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -149,6 +186,8 @@ jobs:
       OWNER: ${{ needs.prepare.outputs.owner }}
       TAG: ${{ needs.prepare.outputs.tag }}
       ARCH: ${{ matrix.arch }}
+      PREBUILT: ${{ inputs.prebuilt }}
+      ROLES: ${{ inputs.roles || 'creator-api usage-api jobs edge' }}
       DATABASE_URL: postgresql://flea:smoke@postgres:5432/flea
     steps:
       - uses: docker/login-action@v3
@@ -181,12 +220,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # A staging caller ships only the two web roles; the creator API
+          # applies its own migrations before it listens.
+          if [[ " ${ROLES} " != *" jobs "* ]]; then
+            echo "no jobs image in ${ROLES}; the web roles migrate on boot"
+            exit 0
+          fi
+          stem="${PREBUILT:-$TAG}"
           # The task role is one image and several commands, so a release shows
           # that the command a host runs first writes a schema. It is a scratch
           # database: this says the command runs, not that a migration applies to
           # data that exists.
           docker run --rm --network smoke --env DATABASE_URL="${DATABASE_URL}" \
-            "${REGISTRY}/${OWNER}/flea-market-jobs:${TAG}-${ARCH}" /bin/db-migrate
+            "${REGISTRY}/${OWNER}/flea-market-jobs:${stem}-${ARCH}" /bin/db-migrate
           applied=$(docker exec postgres psql --username flea --dbname flea \
             --tuples-only --no-align --command 'select count(*) from schema_migration')
           echo "migrations applied: ${applied}"
@@ -196,6 +242,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          stem="${PREBUILT:-$TAG}"
 
           docker run --detach --name creator-api --network smoke --publish 3000:3000 \
             --env PORT=3000 \
@@ -206,12 +253,12 @@ jobs:
             --env PURCHASE_HANDLE_KEY=1111111111111111111111111111111111111111111111111111111111111111 \
             --env CHECKOUT_SUCCESS_URL=http://127.0.0.1:3000/purchase \
             --env CHECKOUT_CANCEL_URL=http://127.0.0.1:3000/purchase \
-            "${REGISTRY}/${OWNER}/flea-market-creator-api:${TAG}-${ARCH}"
+            "${REGISTRY}/${OWNER}/flea-market-creator-api:${stem}-${ARCH}"
 
           docker run --detach --name usage-api --network smoke --publish 3001:3001 \
             --env PORT=3001 \
             --env DATABASE_URL="${DATABASE_URL}" \
-            "${REGISTRY}/${OWNER}/flea-market-usage-api:${TAG}-${ARCH}"
+            "${REGISTRY}/${OWNER}/flea-market-usage-api:${stem}-${ARCH}"
 
           # Readiness, not liveness: /readyz queries the database on every call,
           # so a 200 here means the image, its configuration and its schema all
@@ -242,10 +289,13 @@ jobs:
 
   manifest:
     needs: [prepare, build, smoke]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.smoke.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     env:
       OWNER: ${{ needs.prepare.outputs.owner }}
       TAG: ${{ needs.prepare.outputs.tag }}
+      PREBUILT: ${{ inputs.prebuilt }}
+      ROLES: ${{ inputs.roles || 'creator-api usage-api jobs edge' }}
     steps:
       - uses: docker/login-action@v3
         with:
@@ -264,15 +314,16 @@ jobs:
             echo '| --- | --- |'
           } >> "$GITHUB_STEP_SUMMARY"
 
-          for name in creator-api usage-api jobs edge; do
+          stem="${PREBUILT:-$TAG}"
+          for name in ${ROLES}; do
             image="${REGISTRY}/${OWNER}/flea-market-${name}"
             # Registry to registry: the per-arch images are already pushed. Only
             # the architectures that exist go in the list, so a repository that
             # turned arm64 off still releases, with a one-architecture list.
             refs=()
             for arch in amd64 arm64; do
-              if docker manifest inspect "${image}:${TAG}-${arch}" >/dev/null 2>&1; then
-                refs+=("${image}:${TAG}-${arch}")
+              if docker manifest inspect "${image}:${stem}-${arch}" >/dev/null 2>&1; then
+                refs+=("${image}:${stem}-${arch}")
               fi
             done
             ((${#refs[@]} > 0)) || { echo "nothing was pushed for ${name}" >&2; exit 1; }

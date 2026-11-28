@@ -30,6 +30,12 @@ on:
       environment:
         required: true
         type: string
+      # The images to move. Empty means the full set; a staging caller names
+      # only the roles that fleet runs.
+      roles:
+        required: false
+        type: string
+        default: ''
 
 # The tag is read from here and written to packages.
 permissions:
@@ -63,6 +69,7 @@ jobs:
       OWNER: ${{ github.repository_owner }}
       ENVIRONMENT: ${{ inputs.environment }}
       TAG: ${{ inputs.tag }}
+      ROLES: ${{ inputs.roles || 'creator-api usage-api jobs edge' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,7 +102,9 @@ jobs:
         run: |
           set -euo pipefail
           owner="${OWNER_LOWER,,}"
-          probe="${REGISTRY}/${owner}/flea-market-jobs:${TAG}"
+          # creator-api is in every role set, so it is the anchor that proves
+          # this tag was released; jobs and edge are not on a staging fleet.
+          probe="${REGISTRY}/${owner}/flea-market-creator-api:${TAG}"
           if ! docker buildx imagetools inspect "$probe" >/dev/null 2>&1; then
             echo "::error::${TAG} is not a release: ${probe} does not exist"
             exit 1
@@ -117,7 +126,7 @@ jobs:
             echo '| --- | --- | --- |'
           } >> "$GITHUB_STEP_SUMMARY"
 
-          for name in creator-api usage-api jobs edge; do
+          for name in ${ROLES}; do
             image="${REGISTRY}/${owner}/flea-market-${name}"
             # Registry to registry: the per-arch images and the release manifest
             # already exist, and nothing is rebuilt or re-uploaded.

@@ -34,8 +34,10 @@ concurrency:
 
 jobs:
   tag:
-    # A red CI run is not a release. Nothing below runs unless the gate passed.
-    if: github.event.workflow_run.conclusion == 'success'
+    # A red CI run is not a release. Nothing below runs unless the gate passed,
+    # and only the push run built the images the release consumes: a pull
+    # request's CI run has no prebuilt tag.
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.version.outputs.tag }}
@@ -86,6 +88,13 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.tag.outputs.tag }}
+      # CI built these bytes in parallel with the gate. The release smokes them
+      # and writes the manifest; it does not build again.
+      prebuilt: sha-${{ github.event.workflow_run.head_sha }}
+      # Staging runs amd64 and the two web roles; arm64, jobs and edge are prd
+      # concerns.
+      arm64: false
+      roles: creator-api usage-api
 
   deploy:
     needs: [tag, release]
@@ -93,4 +102,5 @@ jobs:
     with:
       tag: ${{ needs.tag.outputs.tag }}
       environment: stg
+      roles: creator-api usage-api
     secrets: inherit

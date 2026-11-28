@@ -4,6 +4,12 @@ on:
   push:
   pull_request:
 
+# One gate and one build, side by side. A pull request runs the gate alone;
+# only a push to master produces the bytes staging will run. The tag is the
+# commit, so the release can name exactly these images instead of rebuilding.
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -26,14 +32,75 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/flea_market_test
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The Nix-input check below diffs against the pull request's base.
+          fetch-depth: 0
       - uses: DeterminateSystems/nix-installer-action@v16
-      - name: Build the deployable artifacts
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-gha-cache: enabled
+          use-flakehub: disabled
+      - name: Check whether the Nix inputs changed
+        id: nix-inputs
+        if: github.event_name == 'pull_request'
+        shell: bash
         run: |
-          nix build --no-link \
-            'path:.#default' \
-            'path:.#creator-api-image' \
-            'path:.#usage-api-image' \
-            'path:.#jobs-image' \
-            'path:.#edge-image'
+          set -euo pipefail
+          if git diff --name-only \
+              "${{ github.event.pull_request.base.sha }}...HEAD" \
+              | grep -qE '^(flake\.nix|flake\.lock|pnpm-lock\.yaml)$'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Prove the flake still builds when its inputs change
+        if: steps.nix-inputs.outputs.changed == 'true'
+        run: nix build --no-link 'path:.#default'
       - name: Verify
         run: nix develop --command bash -lc 'pnpm install --frozen-lockfile && pnpm check && pnpm test:integration'
+
+  images:
+    # Pull requests prove the code. Only a merge to master produces the images
+    # staging runs, on the one architecture it runs.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-gha-cache: enabled
+          use-flakehub: disabled
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push the images staging runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          # jobs and edge stay on the full release path: staging has no host for
+          # them, and Render terminates TLS.
+          for name in creator-api usage-api; do
+            # --impure so the image bakes the commit it was built from. The
+            # release consumes this tag; it does not rebuild.
+            archive=$(FM_BUILD_COMMIT="$GITHUB_SHA" nix build --print-out-paths \
+                --impure \
+                --option filter-syscalls false \
+                "path:.#packages.x86_64-linux.${name}-image")
+            docker load -i "$archive"
+            local_tag=$(docker image ls --format '{{.Tag}}' \
+              "flea-market-${name}" | head -n 1)
+            [[ -n "$local_tag" ]] || { echo "no local tag for $name" >&2; exit 1; }
+            reference="${REGISTRY}/${owner}/flea-market-${name}:sha-${GITHUB_SHA}-amd64"
+            docker tag "flea-market-${name}:${local_tag}" "$reference"
+            docker push "$reference"
+            echo "pushed $reference"
+          done

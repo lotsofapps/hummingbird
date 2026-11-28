@@ -53,7 +53,10 @@ permissions:
 
 concurrency:
   group: deploy-render-${{ inputs.environment }}
-  cancel-in-progress: false
+  # A newer staging deploy supersedes an older one; a prd deploy never cancels
+  # another. A cancelled staging run can leave one service ahead, and the next
+  # run converges both.
+  cancel-in-progress: ${{ inputs.environment == 'stg' }}
 
 env:
   REGISTRY: ghcr.io
