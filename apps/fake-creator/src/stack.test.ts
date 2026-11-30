@@ -376,10 +376,9 @@ describe('stack contract', () => {
 
     // No task role runs here, and that is the free plan talking: a free
     // instance runs no pre-deploy hook and Render's cron services are paid
-    // only. The migration moves to the deploy workflow instead, which is the
-    // one place that can still run it before either service pulls. The sweep
-    // is unscheduled in this target; the file's TODO says so, and expiry on
-    // touch keeps the budget answer correct without it.
+    // only. The migration runs inside each service at startup instead. The
+    // sweep is scheduled off the target - sweep-stg.yml runs the promoted jobs
+    // image every ten minutes - so no cron entry may appear here.
     expect(blueprint).not.toMatch(/^\s*preDeployCommand:/m);
     expect(entries.filter((e) => e.includes('type: cron'))).toEqual([]);
     expect(entries.filter((e) => e.includes('dockerCommand'))).toEqual([]);
@@ -473,6 +472,29 @@ describe('stack contract', () => {
     for (const url of urls) {
       expect(url).toMatch(/^ghcr\.io\/ianluo\/flea-market-[a-z-]+:stg$/);
     }
+  });
+
+  it('schedules the hold sweep from GitHub Actions, not from the target', () => {
+    // Render's free plan has no cron service, so something off the target has
+    // to run the task role. The schedule pulls the promoted jobs image - the
+    // same release the two web services serve - and gives it the Neon URL from
+    // a secret in the stg environment.
+    const workflow = read('.github/workflows/sweep-stg.yml');
+    expect(workflow).toMatch(/cron: '\*\/10 \* \* \* \*'/);
+    expect(workflow).toMatch(/environment: stg/);
+    expect(workflow).toMatch(/secrets\.STG_DATABASE_URL/);
+    expect(workflow).toContain('flea-market-jobs:stg');
+    expect(workflow).toContain('/bin/expire-holds');
+    // It runs a release; it does not build one, and it holds no Render hook.
+    expect(workflow).not.toMatch(/nix build|RENDER_HOOK/);
+
+    // The tag the sweep pulls has to exist and has to move. CI builds the jobs
+    // image on every merge, and the staging lane promotes it with the two web
+    // services, so the sweep never runs a binary older than the deployed one.
+    const ci = read('.github/workflows/ci.yml');
+    expect(ci).toMatch(/for name in creator-api usage-api jobs; do/);
+    const pipeline = read('.github/workflows/pipeline.yml');
+    expect(pipeline).toMatch(/roles: creator-api usage-api jobs/);
   });
 
   it('carries the whole env inventory, and gives each role what compose gives it', () => {

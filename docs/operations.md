@@ -569,7 +569,9 @@ retention period.
 passed and returns its units to the entitlement budget. Without it, an expired
 hold on an idle entitlement keeps its units and the creator's next `authorize`
 is denied. Run it on a timer; two hosts may run it at the same time, and a
-repeated run releases nothing.
+repeated run releases nothing. On the Render target the timer is
+`.github/workflows/sweep-stg.yml`, described under
+[A target with a control plane](#a-target-with-a-control-plane).
 
 systemd, one run per minute:
 
@@ -1006,27 +1008,38 @@ The free plan is its own shape rather than the paid one with a smaller bill:
   sleeps: a few hours of manual testing a day is tens of hours a month. A
   schedule that pings it would hold 730 hours by itself and suspend the
   workspace.
-- No `preDeployCommand` and no cron service. Those two absences are why the
-  migration lives in the deploy workflow and the sweep is a TODO.
+- No `preDeployCommand` and no cron service. The first absence is why the
+  migration runs inside each service; the second is why the sweep is scheduled
+  by `.github/workflows/sweep-stg.yml` instead of by a process here.
 
 Three things differ from the compose target, and each is what the spec permits a
 target to decide:
 
-| the platform decides    | how                                        | why                                               |
-| ----------------------- | ------------------------------------------ | ------------------------------------------------- |
-| the migration           | each API at startup, before it listens     | a free instance has no pre-deploy hook            |
-| the sweep               | nowhere yet; see the TODO in the blueprint | no free cron, and a sleeping service cannot sweep |
-| TLS, routing, the proxy | absent; the platform terminates and routes | `edge` is optional in the contract                |
+| the platform decides    | how                                                  | why                                               |
+| ----------------------- | ---------------------------------------------------- | ------------------------------------------------- |
+| the migration           | each API at startup, before it listens               | a free instance has no pre-deploy hook            |
+| the sweep               | `.github/workflows/sweep-stg.yml`, every ten minutes | no free cron, and a sleeping service cannot sweep |
+| TLS, routing, the proxy | absent; the platform terminates and routes           | `edge` is optional in the contract                |
 
-**The sweep is unscheduled on this target.** Budget decisions stay correct
-without it: `authorize`, `settle`, `release` and `balance` each expire their own
-entitlement's due holds before reading the balance, so an active creator always
-sees the true figure. What is late is the `ledger_entry(kind='expire')` row, the
-`audit_log` row, and the `held` column the dashboard reads from
-`packages/db/src/reads.ts` — that query has no `expires_at` filter, so an
-entitlement nobody calls keeps showing stale held units until it is touched. A
-scheduler is owed: a GitHub Actions `schedule` costs nothing and needs no paid
-instance. Until then, a long staging run drifts in reporting, not in spending.
+**The sweep is scheduled off the target.**
+[`.github/workflows/sweep-stg.yml`](../.github/workflows/sweep-stg.yml) runs one
+`/bin/expire-holds` every ten minutes. The run pulls the promoted
+`flea-market-jobs:stg` image, which `promote.yml` moves with the two web
+services, so the sweep is the same release staging serves; it reaches Neon with
+`DATABASE_URL` from the `stg` environment secret `STG_DATABASE_URL`. That is the
+one copy of the database URL outside the services — `deploy-render.yml` still
+holds none. Without the sweep, budget decisions stay correct: `authorize`,
+`settle`, `release` and `balance` each expire their own entitlement's due holds
+before reading the balance, so an active creator always sees the true figure.
+What is late is the `ledger_entry(kind='expire')` row, the `audit_log` row, and
+the `held` column the dashboard reads from `packages/db/src/reads.ts` — that
+query has no `expires_at` filter, so an entitlement nobody calls keeps showing
+stale held units until it is touched. A failed run is the alert; the log line
+carries `expired`, `batches` and `capped` as the binary does everywhere.
+
+GitHub bills a scheduled run at one minute minimum, so ten minutes is about
+4,300 minutes a month — half what a five-minute cadence would cost, and the
+reason the cadence is not shorter.
 
 **The migration runs in the container.** Both API images apply pending migrations
 before they open their port, so step 2 of the deploy order happens once per
@@ -1081,6 +1094,7 @@ What must exist before the first deploy, once per workspace:
 | `RENDER_HOOK_USAGE_API`      | GitHub environment `stg`, secret — the hook URL   |
 | `RENDER_READY_URL`           | environment `stg` variable, the creator API's URL |
 | `RENDER_DASHBOARD_URL`       | environment `stg` variable, the static site's URL |
+| `STG_DATABASE_URL`           | environment `stg`, secret — the Neon URL          |
 | a `:stg` tag in the registry | `promote.yml`, run once before the first sync     |
 
 The order is not free. Render resolves each `image.url` while it validates the

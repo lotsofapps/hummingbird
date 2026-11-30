@@ -1,0 +1,81 @@
+name: Sweep (staging)
+
+# The hold sweep, once every ten minutes, against the staging database.
+#
+# Render's free plan has no cron service, so nothing on the target can run the
+# task role's /bin/expire-holds. Budget decisions do not depend on it: every
+# ledger transaction expires its own entitlement's due holds before it reads the
+# balance. What falls behind without a schedule is the ledger entry, the audit
+# row, and the dashboard's `held` figure for an entitlement nobody touches. This
+# is the timer the blueprint's TODO owed.
+#
+# The run is the promoted jobs image, not a build: promote.yml moves
+# `flea-market-jobs:stg` with the two web services, so the sweep is the same
+# release staging serves. The credential is one secret in the `stg` environment,
+# STG_DATABASE_URL: the Neon URL the API services already use. It is not in the
+# deploy workflow - the sweep is the only thing that reaches the database
+# without being a service.
+#
+# Ten minutes is deliberate. GitHub bills a scheduled run at one minute
+# minimum, so a five-minute cadence would double the month for a fresher figure
+# than the ledger needs.
+#
+#   gh workflow run sweep-stg.yml
+
+on:
+  schedule:
+    # UTC, like every GitHub cron. A scheduled run may start late under load;
+    # the sweep uses one timestamp per run, so a late run is still correct.
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+# One sweep at a time. Repeating a sweep is safe, but two overlapping runs would
+# only queue against the same rows.
+concurrency:
+  group: sweep-stg
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The secret lives with the deployment it sweeps. This environment must not
+    # ask for approval: prd is the one that does, and a scheduled run cannot
+    # wait for a person.
+    environment: stg
+    env:
+      REGISTRY: ghcr.io
+      DATABASE_URL: ${{ secrets.STG_DATABASE_URL }}
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refuse a sweep with no database
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${DATABASE_URL:-}" ]]; then
+            echo "::error::STG_DATABASE_URL is unset in the stg environment; the sweep has no database to reach"
+            exit 1
+          fi
+
+      - name: Run one sweep
+        shell: bash
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          image="${REGISTRY}/${OWNER,,}/flea-market-jobs:stg"
+          # --env passes the value without putting it in the command line. The
+          # binary prints the released total on stdout and one JSON log line on
+          # stderr; a database error exits 1 and fails this step.
+          docker run --rm --pull=always \
+            --env DATABASE_URL \
+            "${image}" /bin/expire-holds

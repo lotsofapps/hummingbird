@@ -91,10 +91,11 @@ jobs:
       # CI built these bytes in parallel with the gate. The release smokes them
       # and writes the manifest; it does not build again.
       prebuilt: sha-${{ github.event.workflow_run.head_sha }}
-      # Staging runs amd64 and the two web roles; arm64, jobs and edge are prd
-      # concerns.
+      # Staging runs amd64. It needs the two web roles, and the jobs image
+      # because the hold sweep is scheduled from GitHub Actions rather than
+      # run by a Render service. arm64 and edge are prd concerns.
       arm64: false
-      roles: creator-api usage-api
+      roles: creator-api usage-api jobs
 
   deploy:
     needs: [tag, release]
@@ -102,5 +103,5 @@ jobs:
     with:
       tag: ${{ needs.tag.outputs.tag }}
       environment: stg
-      roles: creator-api usage-api
+      roles: creator-api usage-api jobs
     secrets: inherit

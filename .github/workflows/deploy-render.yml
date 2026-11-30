@@ -261,7 +261,8 @@ jobs:
             echo "| \`creator-api\` | \`flea-market-creator-api\` |"
             echo "| \`usage-api\` | \`flea-market-usage-api\` |"
             echo "| \`jobs\` (migrate) | runs in each service at startup |"
-            echo "| \`jobs\` (sweep, purge) | not scheduled on this target |"
+            echo "| \`jobs\` (sweep) | \`.github/workflows/sweep-stg.yml\`, every ten minutes |"
+            echo "| \`jobs\` (purge) | not scheduled on this target |"
             echo
             echo "Proven by \`/readyz\` and \`/version\` on \`${READY_URL:-unset}\`."
           } >> "$GITHUB_STEP_SUMMARY"

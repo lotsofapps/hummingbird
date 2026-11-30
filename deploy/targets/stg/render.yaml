@@ -20,15 +20,15 @@
 #                   the service that already needs it: the deploy workflow
 #                   holds no copy of the database URL.
 #
-#   the sweep       No cron service exists here, so the hold sweep is
-#                   unscheduled. Budget decisions stay correct: authorize,
+#   the sweep       No cron service exists here, so this fleet does not run the
+#                   hold sweep. .github/workflows/sweep-stg.yml does: every ten
+#                   minutes, the promoted jobs image runs one /bin/expire-holds
+#                   against the Neon URL held in the `stg` GitHub environment.
+#                   Without it budget decisions stay correct - authorize,
 #                   settle, release and balance each expire their entitlement's
-#                   due holds before reading the balance. What is late is the
-#                   ledger entry, the audit row, and the dashboard's `held`
-#                   figure for an entitlement nobody is calling.
-#                   TODO: give the sweep a scheduler here. A GitHub Actions
-#                   schedule costs nothing and needs no paid instance; it is
-#                   owed before this fleet is trusted for a long run.
+#                   due holds before reading the balance - and only the ledger
+#                   entry, the audit row and the dashboard's `held` figure fall
+#                   behind.
 #
 # Nothing is built here. The tag below is the one this file pins; a deploy moves
 # it through the API instead, so promotion never edits a committed file.
