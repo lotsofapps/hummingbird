@@ -125,6 +125,38 @@ suite('migrations against rows', () => {
 
   it('holds coupons and provider secrets to tenant and value constraints', async () => {
     const seeded = await seed('-constraints');
+    const verification = await pool.query<{
+      verification_state: string;
+      verified_at: Date | null;
+    }>(
+      'SELECT verification_state, verified_at FROM provider_connection WHERE id = $1',
+      [seeded.providerConnectionId],
+    );
+    expect(verification.rows[0]).toEqual({
+      verification_state: 'invalid',
+      verified_at: null,
+    });
+    await pool.query(
+      "UPDATE provider_connection SET verification_state = 'pending' WHERE id = $1",
+      [seeded.providerConnectionId],
+    );
+    await expect(
+      pool.query(
+        "UPDATE provider_connection SET verification_state = 'verified' WHERE id = $1",
+        [seeded.providerConnectionId],
+      ),
+    ).rejects.toThrow();
+    await pool.query(
+      "UPDATE provider_connection SET verification_state = 'verified', verified_at = now() WHERE id = $1",
+      [seeded.providerConnectionId],
+    );
+    await expect(
+      pool.query(
+        "UPDATE provider_connection SET provider_account_id = 'acct_changed' WHERE id = $1",
+        [seeded.providerConnectionId],
+      ),
+    ).rejects.toThrow('immutable');
+
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
@@ -209,6 +241,13 @@ suite('migrations against rows', () => {
         couponId,
       ]),
     ).rejects.toThrow();
+
+    await pool.query(
+      `INSERT INTO commerce_alert
+         (creator_id, order_id, type, created_at, next_attempt_at)
+       VALUES ($1, $2, 'payment_amount_mismatch', now(), now())`,
+      [seeded.creatorId, seeded.orderId],
+    );
   });
 
   it('refuses a stop point that names no migration', async () => {

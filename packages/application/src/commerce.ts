@@ -505,7 +505,10 @@ function runField(run: RunLog): { runId?: string } {
 
 export type CommerceAlert = {
   type:
-    'confirmation_pending' | 'replacement_unavailable' | 'resolution_required';
+    | 'confirmation_pending'
+    | 'replacement_unavailable'
+    | 'resolution_required'
+    | 'payment_amount_mismatch';
   creatorId: string;
   orderId: string;
 };

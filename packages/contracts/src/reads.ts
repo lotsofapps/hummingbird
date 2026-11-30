@@ -22,7 +22,10 @@ export type NotificationView = {
 };
 
 export type CreatorAlertType =
-  'confirmation_pending' | 'replacement_unavailable' | 'resolution_required';
+  | 'confirmation_pending'
+  | 'replacement_unavailable'
+  | 'resolution_required'
+  | 'payment_amount_mismatch';
 
 export type AlertView = {
   type: CreatorAlertType;

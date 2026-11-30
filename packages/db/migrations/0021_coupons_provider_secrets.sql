@@ -2,6 +2,32 @@
 -- existing provider_connection credential columns stay until the code that
 -- reads them moves to provider_secret.
 
+ALTER TABLE provider_connection
+  ADD COLUMN verification_state text NOT NULL DEFAULT 'invalid'
+    CHECK (verification_state IN ('pending', 'verified', 'invalid')),
+  ADD COLUMN verified_at timestamptz;
+ALTER TABLE provider_connection ADD CONSTRAINT provider_connection_verified_at_check
+  CHECK ((verification_state = 'verified') = (verified_at IS NOT NULL));
+
+-- A credential is still a record, but verification is a fact that moves:
+-- writing the notification secret, a valid notification and deleting that
+-- secret all change these two columns. Nothing else on the row may change.
+CREATE FUNCTION reject_provider_connection_mutation() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND (to_jsonb(NEW) - 'verification_state' - 'verified_at')
+       = (to_jsonb(OLD) - 'verification_state' - 'verified_at') THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'provider_connection is immutable';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER provider_connection_no_update_or_delete ON provider_connection;
+CREATE TRIGGER provider_connection_verification_may_change
+  BEFORE UPDATE OR DELETE ON provider_connection
+  FOR EACH ROW EXECUTE FUNCTION reject_provider_connection_mutation();
+
 CREATE TABLE provider_secret (
   creator_id uuid NOT NULL,
   provider_connection_id uuid NOT NULL,
@@ -81,6 +107,11 @@ CREATE TABLE coupon_redemption (
 
 CREATE INDEX coupon_redemption_expiry_idx
   ON coupon_redemption (expires_at) WHERE state = 'reserved';
+
+ALTER TABLE commerce_alert DROP CONSTRAINT commerce_alert_type_check;
+ALTER TABLE commerce_alert ADD CONSTRAINT commerce_alert_type_check
+  CHECK (type IN ('confirmation_pending', 'replacement_unavailable',
+    'resolution_required', 'payment_amount_mismatch'));
 
 ALTER TABLE audit_log DROP CONSTRAINT audit_log_entity_type_check;
 ALTER TABLE audit_log ADD CONSTRAINT audit_log_entity_type_check
