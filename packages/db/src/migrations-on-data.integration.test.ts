@@ -25,7 +25,13 @@ const seededAt = '0003_connections_confirmation.sql';
  * Ciphertext columns get placeholder text on purpose: no migration reads them,
  * and encrypting here would only hide the shape being tested.
  */
-async function seed(): Promise<{ creatorId: string; connectionId: string }> {
+async function seed(suffix = ''): Promise<{
+  creatorId: string;
+  connectionId: string;
+  providerConnectionId: string;
+  itemId: string;
+  orderId: string;
+}> {
   const creator = await pool.query<{ id: string }>(
     'INSERT INTO creator DEFAULT VALUES RETURNING id',
   );
@@ -38,13 +44,15 @@ async function seed(): Promise<{ creatorId: string; connectionId: string }> {
     [creatorId],
   );
   const connectionId = connection.rows[0]!.id;
-  await pool.query(
+  const provider = await pool.query<{ id: string }>(
     `INSERT INTO provider_connection
        (creator_id, provider, provider_account_id,
         api_key_ciphertext, webhook_secret_ciphertext)
-     VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext', 'seed-ciphertext')`,
+     VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext', 'seed-ciphertext')
+     RETURNING id`,
     [creatorId],
   );
+  const providerConnectionId = provider.rows[0]!.id;
   const plan = await pool.query<{ id: string }>(
     `INSERT INTO plan_version
        (creator_id, version, name, price_minor, currency, quota,
@@ -58,19 +66,22 @@ async function seed(): Promise<{ creatorId: string; connectionId: string }> {
     `INSERT INTO sellable_item
        (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
         display_metadata)
-     VALUES ($1, 'seed-item', $2, 'stripe', 'seed-product',
-       'https://seed.example/api', '{"name":"Seed"}')
-     RETURNING id`,
-    [creatorId, planVersionId],
+    VALUES ($1, $2, $3, 'stripe', 'seed-product',
+      'https://seed.example/api', '{"name":"Seed"}')
+    RETURNING id`,
+    [creatorId, `seed-item${suffix}`, planVersionId],
   );
-  await pool.query(
+  const itemId = item.rows[0]!.id;
+  const order = await pool.query<{ id: string }>(
     `INSERT INTO commerce_order
        (creator_id, sellable_item_id, plan_version_id, snapshot,
         payment_status, fulfillment_status)
-     VALUES ($1, $2, $3, '{}', 'paid', 'pending_confirmation')`,
-    [creatorId, item.rows[0]!.id, planVersionId],
+     VALUES ($1, $2, $3, '{}', 'paid', 'pending_confirmation')
+     RETURNING id`,
+    [creatorId, itemId, planVersionId],
   );
-  return { creatorId, connectionId };
+  const orderId = order.rows[0]!.id;
+  return { creatorId, connectionId, providerConnectionId, itemId, orderId };
 }
 
 suite('migrations against rows', () => {
@@ -110,6 +121,94 @@ suite('migrations against rows', () => {
       'SELECT count(*)::int AS orders FROM commerce_order',
     );
     expect(counts.rows[0]?.orders).toBe(1);
+  });
+
+  it('holds coupons and provider secrets to tenant and value constraints', async () => {
+    const seeded = await seed('-constraints');
+    const other = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const otherCreatorId = other.rows[0]!.id;
+
+    await pool.query(
+      `INSERT INTO provider_secret
+         (creator_id, provider_connection_id, purpose, ciphertext,
+          wrapped_dek, key_version, aad)
+       VALUES ($1, $2, 'notification', 'ciphertext', 'wrapped', 'v1', 'aad')`,
+      [seeded.creatorId, seeded.providerConnectionId],
+    );
+    await expect(
+      pool.query(
+        `INSERT INTO provider_secret
+           (creator_id, provider_connection_id, purpose, ciphertext,
+            wrapped_dek, key_version, aad)
+         VALUES ($1, $2, 'notification', 'other', 'wrapped', 'v1', 'aad')`,
+        [seeded.creatorId, seeded.providerConnectionId],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      pool.query(
+        `INSERT INTO provider_secret
+           (creator_id, provider_connection_id, purpose, ciphertext,
+            wrapped_dek, key_version, aad)
+         VALUES ($1, $2, 'catalog_read', 'ciphertext', 'wrapped', 'v1', 'aad')`,
+        [otherCreatorId, seeded.providerConnectionId],
+      ),
+    ).rejects.toThrow();
+
+    const coupon = await pool.query<{ id: string }>(
+      `INSERT INTO coupon
+         (creator_id, sellable_item_id, code, normalized_code, discount_type,
+          percent, provider_discount_ref)
+       VALUES ($1, $2, 'SAVE20', 'SAVE20', 'percent', 20, 'discount_seed')
+       RETURNING id`,
+      [seeded.creatorId, seeded.itemId],
+    );
+    const couponId = coupon.rows[0]!.id;
+    await pool.query(
+      `INSERT INTO coupon_redemption
+         (creator_id, coupon_id, order_id, state, discount_minor,
+          final_price_minor, expires_at)
+       VALUES ($1, $2, $3, 'reserved', 100, 400, now() + interval '1 hour')`,
+      [seeded.creatorId, couponId, seeded.orderId],
+    );
+
+    const secondCoupon = await pool.query<{ id: string }>(
+      `INSERT INTO coupon
+         (creator_id, sellable_item_id, code, normalized_code, discount_type,
+          percent, provider_discount_ref)
+       VALUES ($1, $2, 'SAVE10', 'SAVE10', 'percent', 10, 'discount_second')
+       RETURNING id`,
+      [seeded.creatorId, seeded.itemId],
+    );
+    await expect(
+      pool.query(
+        `INSERT INTO coupon_redemption
+           (creator_id, coupon_id, order_id, state, discount_minor,
+            final_price_minor, expires_at)
+         VALUES ($1, $2, $3, 'reserved', 50, 450, now() + interval '1 hour')`,
+        [seeded.creatorId, secondCoupon.rows[0]!.id, seeded.orderId],
+      ),
+    ).rejects.toThrow();
+
+    await expect(
+      pool.query(
+        `INSERT INTO coupon
+           (creator_id, sellable_item_id, code, normalized_code, discount_type,
+            percent, provider_discount_ref)
+         VALUES ($1, $2, 'OTHER', 'OTHER', 'percent', 10, 'discount_other')`,
+        [otherCreatorId, seeded.itemId],
+      ),
+    ).rejects.toThrow();
+
+    await pool.query('UPDATE coupon SET reserved_count = 2 WHERE id = $1', [
+      couponId,
+    ]);
+    await expect(
+      pool.query('UPDATE coupon SET max_redemptions = 1 WHERE id = $1', [
+        couponId,
+      ]),
+    ).rejects.toThrow();
   });
 
   it('refuses a stop point that names no migration', async () => {
