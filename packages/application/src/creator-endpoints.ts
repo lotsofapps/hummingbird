@@ -14,10 +14,12 @@ export type CreatorEndpointRemoval =
 export type CreatorEndpointStore = {
   forCreatorEndpoint(
     creatorId: string,
+    projectId: string,
     connectionId: string,
   ): Promise<StoredCreatorEndpoint | null>;
   saveCreatorEndpoint(input: {
     creatorId: string;
+    projectId: string;
     actorId: string;
     connectionId?: string | undefined;
     endpointUrl: string;
@@ -25,6 +27,7 @@ export type CreatorEndpointStore = {
   }): Promise<string | null>;
   removeCreatorEndpoint(input: {
     creatorId: string;
+    projectId: string;
     connectionId: string;
     actorId: string;
   }): Promise<CreatorEndpointRemoval>;
@@ -75,6 +78,7 @@ export function createCreatorEndpointUseCases({
      */
     async save(input: {
       creatorId: string;
+      projectId: string;
       actorId: string;
       connectionId?: string | undefined;
       endpointUrl: string;
@@ -82,7 +86,11 @@ export function createCreatorEndpointUseCases({
       runId?: string | undefined;
     }): Promise<{ id: string }> {
       const stored = input.connectionId
-        ? await store.forCreatorEndpoint(input.creatorId, input.connectionId)
+        ? await store.forCreatorEndpoint(
+            input.creatorId,
+            input.projectId,
+            input.connectionId,
+          )
         : null;
       if (input.connectionId && !stored)
         throw new CreatorEndpointNotFoundError();
@@ -125,6 +133,7 @@ export function createCreatorEndpointUseCases({
 
     async remove(input: {
       creatorId: string;
+      projectId: string;
       connectionId: string;
       actorId: string;
     }): Promise<{ id: string }> {

@@ -3,10 +3,18 @@ import type {
   ConnectionsView,
   CreatorConnectionView,
   ItemView,
+  ProjectView,
   ProviderConnectionView,
 } from '@flea-market/contracts';
 import { api, ApiError } from '../api';
-import { Empty, ErrorBanner, Loading, Status, TableWrap } from '../components';
+import {
+  Empty,
+  ErrorBanner,
+  Loading,
+  ProjectStrip,
+  Status,
+  TableWrap,
+} from '../components';
 import { formatDate, shortId } from '../format';
 import { useRemote } from '../useRemote';
 
@@ -244,11 +252,13 @@ function ConnectionTable({
  * nothing here writes a provider connection.
  */
 function EndpointActions({
+  projectId,
   connectionId,
   host,
   onDone,
   onRefused,
 }: {
+  projectId: string;
   connectionId: string;
   host: string;
   onDone: () => void;
@@ -268,6 +278,7 @@ function EndpointActions({
     try {
       await api.saveCreatorEndpoint({
         id: connectionId,
+        projectId,
         url,
         ...(token ? { bearerToken: token } : {}),
       });
@@ -285,7 +296,7 @@ function EndpointActions({
     setBusy(true);
     setProblem(null);
     try {
-      await api.removeCreatorEndpoint(connectionId);
+      await api.removeCreatorEndpoint(projectId, connectionId);
       onDone();
     } catch (error) {
       // 409 names the items that still hold it: the row is not the problem, so
@@ -369,14 +380,20 @@ function EndpointActions({
  * Reachability, latency and last-event are absent on purpose: the reads do
  * not carry them, and this page never probes a provider (ac-36, ac-37).
  */
-export function ConnectionsPage() {
+export function ConnectionsPage({
+  project,
+  onChange,
+}: {
+  project: ProjectView;
+  onChange: () => void;
+}) {
   const load = useCallback(async (): Promise<Listed> => {
     const [connections, items] = await Promise.all([
-      api.listConnections(),
-      api.listItems(),
+      api.listConnections(project.id),
+      api.listItems(project.id),
     ]);
     return { connections, items };
-  }, []);
+  }, [project.id]);
   const remote = useRemote(load);
   const [refused, setRefused] = useState<{
     host: string;
@@ -439,6 +456,7 @@ export function ConnectionsPage() {
           {remote.loading ? 'Reading…' : 'Refresh'}
         </button>
       </div>
+      <ProjectStrip project={project} onChange={onChange} />
       <p className="muted">
         The platform operator attaches each kind: POST{' '}
         <Route path="/v1/operator/creators/:creatorId/connections" /> and POST{' '}
@@ -458,17 +476,12 @@ export function ConnectionsPage() {
         <div className="ledger-layout">
           <div className="connections-main">
             <ConnectionTable
-              kind="provider"
-              label="Provider connections"
-              rows={providerRows}
-            />
-            <StaleLine stale={stale} />
-            <ConnectionTable
               kind="creator"
               label="Creator endpoints"
               rows={creatorRows}
               actions={(host) => (
                 <EndpointActions
+                  projectId={project.id}
                   connectionId={
                     creatorRows.find(
                       (row) => String(row.values[0]?.value ?? '') === host,
@@ -483,6 +496,15 @@ export function ConnectionsPage() {
             {refused ? (
               <RefusedLine host={refused.host} slugs={refused.slugs} />
             ) : null}
+            <div className="project-cut" role="separator">
+              <span>provider accounts · creator-wide</span>
+            </div>
+            <ConnectionTable
+              kind="provider"
+              label="Provider connections"
+              rows={providerRows}
+            />
+            <StaleLine stale={stale} />
           </div>
           <aside
             className="annotation connections-anno"

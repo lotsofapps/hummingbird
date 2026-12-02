@@ -1,7 +1,13 @@
 import { useCallback, useState } from 'react';
-import type { OrderView } from '@flea-market/contracts';
+import type { OrderView, ProjectView } from '@flea-market/contracts';
 import { api } from '../api';
-import { Empty, ErrorBanner, Loading, Status } from '../components';
+import {
+  Empty,
+  ErrorBanner,
+  Loading,
+  ProjectStrip,
+  Status,
+} from '../components';
 import { formatDate, formatMoney, shortId } from '../format';
 import { useRemote } from '../useRemote';
 
@@ -97,8 +103,14 @@ function validity(seconds: number): string {
   return hours === 1 ? '1 hour' : `${hours} hours`;
 }
 
-export function OrdersPage() {
-  const load = useCallback(() => api.listOrders(100), []);
+export function OrdersPage({
+  project,
+  onChange,
+}: {
+  project: ProjectView;
+  onChange: () => void;
+}) {
+  const load = useCallback(() => api.listOrders(project.id, 100), [project.id]);
   const orders = useRemote(load);
   const [expanded, setExpanded] = useState<string | null>(null);
 
@@ -120,6 +132,7 @@ export function OrdersPage() {
           Refresh
         </button>
       </div>
+      <ProjectStrip project={project} onChange={onChange} />
       <p className="lede">
         Each order keeps the plan version, price and display metadata that were
         current at purchase. Expand a row to inspect it in place.

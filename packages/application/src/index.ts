@@ -84,6 +84,8 @@ export type Ledger = {
   balance(input: {
     creatorId: string;
     entitlementId: string;
+    /** When set, the entitlement must belong to this project too. */
+    projectId?: string | undefined;
     now: Date;
   }): Promise<{
     remaining: number;
@@ -350,10 +352,15 @@ export function createBalanceUseCase(
   now: () => Date = () => new Date(),
 ) {
   return {
-    balance(creator: TrustedCreator, entitlementId: string) {
+    balance(
+      creator: TrustedCreator,
+      entitlementId: string,
+      projectId?: string,
+    ) {
       return ledger.balance({
         creatorId: creator.creatorId,
         entitlementId,
+        ...(projectId === undefined ? {} : { projectId }),
         now: now(),
       });
     },

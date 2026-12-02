@@ -6,6 +6,7 @@ import type {
   OfferAudit,
   OfferStore,
   PlanRecord,
+  ProjectRecord,
 } from '@flea-market/application/offers';
 import type { ItemView } from '@flea-market/contracts';
 import { CommerceError } from '@flea-market/domain/errors';
@@ -43,11 +44,12 @@ async function appendAudit(
 ): Promise<void> {
   await client.query(
     `INSERT INTO audit_log
-      (creator_id, entitlement_id, actor_type, actor_id, entity_type, entity_id,
+      (creator_id, project_id, entitlement_id, actor_type, actor_id, entity_type, entity_id,
        action, before_state, after_state, payload_hash, idempotency_key_hash, occurred_at)
-     VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+     VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
     [
       creatorId,
+      audit.projectId ?? null,
       audit.actorType,
       audit.actorId,
       audit.entityType,
@@ -74,6 +76,7 @@ function constraintError(error: unknown): CommerceError | null {
 
 type PlanRow = {
   id: string;
+  project_id: string;
   name: string;
   version: number;
   price_minor: string;
@@ -88,6 +91,7 @@ type PlanRow = {
 function planRecord(row: PlanRow, current: boolean, items: number): PlanRecord {
   return {
     id: row.id,
+    projectId: row.project_id,
     name: row.name,
     version: row.version,
     priceMinor: Number(row.price_minor),
@@ -102,15 +106,63 @@ function planRecord(row: PlanRow, current: boolean, items: number): PlanRecord {
   };
 }
 
-const planColumns = `id, name, version, price_minor, currency, quota,
+const planColumns = `id, project_id, name, version, price_minor, currency, quota,
   quota_unit, validity_seconds, operation_costs, created_at`;
 
-const qualifiedPlanColumns = `plan.id, plan.name, plan.version,
+const qualifiedPlanColumns = `plan.id, plan.project_id, plan.name, plan.version,
   plan.price_minor, plan.currency, plan.quota, plan.quota_unit,
   plan.validity_seconds, plan.operation_costs, plan.created_at`;
 
+type ProjectRow = {
+  id: string;
+  name: string;
+  state: ProjectRecord['state'];
+  endpoint_count: number;
+  plan_count: number;
+  item_count: number;
+  created_at: Date;
+  updated_at: Date;
+};
+function projectRecord(row: ProjectRow): ProjectRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    state: row.state,
+    endpointCount: row.endpoint_count,
+    planCount: row.plan_count,
+    itemCount: row.item_count,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const projectColumns = `project.id, project.name, project.state,
+  (SELECT count(*)::int FROM creator_connection
+    WHERE creator_connection.project_id = project.id) AS endpoint_count,
+  (SELECT count(DISTINCT plan_version.name)::int FROM plan_version
+    WHERE plan_version.project_id = project.id) AS plan_count,
+  (SELECT count(*)::int FROM sellable_item
+    WHERE sellable_item.project_id = project.id) AS item_count,
+  project.created_at, project.updated_at`;
+
+async function countedProject(
+  client: PoolClient,
+  creatorId: string,
+  projectId: string,
+): Promise<ProjectRecord> {
+  const result = await client.query<ProjectRow>(
+    `SELECT ${projectColumns} FROM project
+     WHERE project.creator_id = $1 AND project.id = $2`,
+    [creatorId, projectId],
+  );
+  const row = result.rows[0];
+  if (!row) throw new CommerceError('not_found', 'project not found');
+  return projectRecord(row);
+}
+
 type ItemRow = {
   id: string;
+  project_id: string;
   slug: string;
   plan_version_id: string;
   provider: ItemView['provider'];
@@ -126,6 +178,7 @@ type ItemRow = {
 function itemRecord(row: ItemRow): ItemRecord {
   return {
     id: row.id,
+    projectId: row.project_id,
     slug: row.slug,
     planVersionId: row.plan_version_id,
     provider: row.provider,
@@ -139,7 +192,7 @@ function itemRecord(row: ItemRow): ItemRecord {
   };
 }
 
-const itemColumns = `id, slug, plan_version_id, provider, product_ref,
+const itemColumns = `id, project_id, slug, plan_version_id, provider, product_ref,
   endpoint_url, creator_connection_id, provider_connection_id,
   display_metadata, published_at, created_at`;
 
@@ -170,17 +223,21 @@ function itemColumnValue(
 async function requireConnectionEndpoint(
   client: PoolClient,
   creatorId: string,
+  projectId: string,
   connectionId: string,
   endpointUrl: string,
 ): Promise<void> {
   const connection = await client.query<{ endpoint_url: string }>(
     `SELECT endpoint_url FROM creator_connection
-     WHERE creator_id = $1 AND id = $2`,
-    [creatorId, connectionId],
+     WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+    [creatorId, projectId, connectionId],
   );
   const endpoint = connection.rows[0]?.endpoint_url;
   if (endpoint === undefined)
-    throw new CommerceError('invalid_request', 'creator connection not found');
+    throw new CommerceError(
+      'invalid_request',
+      'creator connection does not belong to the project',
+    );
   if (endpoint !== endpointUrl)
     throw new CommerceError(
       'invalid_request',
@@ -199,24 +256,119 @@ export class PostgresOfferStore implements OfferStore {
     return result.rows[0]?.creator_id ?? null;
   }
 
+  async listProjects(creatorId: string): Promise<ProjectRecord[]> {
+    const result = await this.pool.query<ProjectRow>(
+      `SELECT ${projectColumns} FROM project
+       WHERE project.creator_id = $1 ORDER BY project.created_at, project.id`,
+      [creatorId],
+    );
+    return result.rows.map(projectRecord);
+  }
+
+  async findProject(
+    creatorId: string,
+    projectId: string,
+  ): Promise<ProjectRecord | null> {
+    const result = await this.pool.query<ProjectRow>(
+      `SELECT ${projectColumns} FROM project
+       WHERE project.creator_id = $1 AND project.id = $2`,
+      [creatorId, projectId],
+    );
+    const row = result.rows[0];
+    return row ? projectRecord(row) : null;
+  }
+
+  async createProject(input: Parameters<OfferStore['createProject']>[0]) {
+    const { creatorId, name, now, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO project (creator_id, name, state, created_at, updated_at)
+           VALUES ($1, $2, 'live', $3, $3)
+           RETURNING id`,
+          [creatorId, name, now],
+        );
+        const record = await countedProject(
+          client,
+          creatorId,
+          inserted.rows[0]!.id,
+        );
+        await appendAudit(client, creatorId, {
+          ...audit,
+          entityId: record.id,
+          projectId: record.id,
+        });
+        return record;
+      });
+    } catch (error) {
+      throw constraintError(error) ?? error;
+    }
+  }
+
+  async renameProject(input: Parameters<OfferStore['renameProject']>[0]) {
+    const { creatorId, projectId, name, now, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        const updated = await client.query<{ id: string }>(
+          `UPDATE project SET name = $3, updated_at = $4
+           WHERE creator_id = $1 AND id = $2
+           RETURNING id`,
+          [creatorId, projectId, name, now],
+        );
+        const row = updated.rows[0];
+        if (!row) throw new CommerceError('not_found', 'project not found');
+        const record = await countedProject(client, creatorId, row.id);
+        await appendAudit(client, creatorId, {
+          ...audit,
+          projectId: record.id,
+        });
+        return record;
+      });
+    } catch (error) {
+      throw constraintError(error) ?? error;
+    }
+  }
+
+  async archiveProject(input: Parameters<OfferStore['archiveProject']>[0]) {
+    const { creatorId, projectId, now, audit } = input;
+    return transaction(this.pool, async (client) => {
+      const updated = await client.query<{ id: string }>(
+        `UPDATE project SET state = 'archived', updated_at = $3
+         WHERE creator_id = $1 AND id = $2 AND state = 'live'
+         RETURNING id`,
+        [creatorId, projectId, now],
+      );
+      const row = updated.rows[0];
+      if (!row) return countedProject(client, creatorId, projectId);
+      const record = await countedProject(client, creatorId, row.id);
+      await appendAudit(client, creatorId, {
+        ...audit,
+        projectId: record.id,
+      });
+      return record;
+    });
+  }
+
   async createPlan(input: Parameters<OfferStore['createPlan']>[0]) {
-    const { creatorId, name, plan, now, audit } = input;
+    const { creatorId, projectId, name, plan, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
         const existing = await client.query(
-          `SELECT 1 FROM plan_version WHERE creator_id = $1 AND name = $2`,
-          [creatorId, name],
+          `SELECT 1 FROM plan_version
+           WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
+          [creatorId, projectId, name],
         );
         if (existing.rowCount)
           throw new CommerceError('conflict', 'plan exists');
         const inserted = await client.query<PlanRow>(
           `INSERT INTO plan_version
-            (creator_id, version, name, price_minor, currency, quota,
+            (creator_id, project_id, version, name, price_minor, currency, quota,
              quota_unit, validity_seconds, operation_costs, created_at)
-           VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9)
+           VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10)
            RETURNING ${planColumns}`,
           [
             creatorId,
+            projectId,
             name,
             plan.priceMinor,
             plan.currency,
@@ -229,9 +381,10 @@ export class PostgresOfferStore implements OfferStore {
         );
         const record = planRecord(inserted.rows[0]!, true, 0);
         await client.query(
-          `INSERT INTO plan_current (creator_id, name, plan_version_id, updated_at)
-           VALUES ($1, $2, $3, $4)`,
-          [creatorId, name, record.id, now],
+          `INSERT INTO plan_current
+            (creator_id, project_id, name, plan_version_id, updated_at)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [creatorId, projectId, name, record.id, now],
         );
         await appendAudit(client, creatorId, { ...audit, entityId: record.id });
         return record;
@@ -242,13 +395,13 @@ export class PostgresOfferStore implements OfferStore {
   }
 
   async addPlanVersion(input: Parameters<OfferStore['addPlanVersion']>[0]) {
-    const { creatorId, name, plan, now, audit } = input;
+    const { creatorId, projectId, name, plan, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
         const next = await client.query<{ version: number | null }>(
           `SELECT MAX(version) AS version FROM plan_version
-           WHERE creator_id = $1 AND name = $2`,
-          [creatorId, name],
+           WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
+          [creatorId, projectId, name],
         );
         const latest = next.rows[0]?.version;
         if (!latest) throw new CommerceError('not_found', 'plan not found');
@@ -260,19 +413,22 @@ export class PostgresOfferStore implements OfferStore {
            FROM plan_current AS pointer
            JOIN plan_version AS plan
              ON plan.creator_id = pointer.creator_id
+            AND plan.project_id = pointer.project_id
             AND plan.id = pointer.plan_version_id
-           WHERE pointer.creator_id = $1 AND pointer.name = $2
+           WHERE pointer.creator_id = $1 AND pointer.project_id = $2
+             AND pointer.name = $3
            FOR UPDATE OF pointer`,
-          [creatorId, name],
+          [creatorId, projectId, name],
         );
         const inserted = await client.query<PlanRow>(
           `INSERT INTO plan_version
-            (creator_id, version, name, price_minor, currency, quota,
+            (creator_id, project_id, version, name, price_minor, currency, quota,
              quota_unit, validity_seconds, operation_costs, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
            RETURNING ${planColumns}`,
           [
             creatorId,
+            projectId,
             latest + 1,
             name,
             plan.priceMinor,
@@ -287,12 +443,13 @@ export class PostgresOfferStore implements OfferStore {
         const record = planRecord(inserted.rows[0]!, true, 0);
         const replaced = previous.rows[0];
         await client.query(
-          `INSERT INTO plan_current (creator_id, name, plan_version_id, updated_at)
-           VALUES ($1, $2, $3, $4)
-           ON CONFLICT (creator_id, name) DO UPDATE
+          `INSERT INTO plan_current
+            (creator_id, project_id, name, plan_version_id, updated_at)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (creator_id, project_id, name) DO UPDATE
              SET plan_version_id = EXCLUDED.plan_version_id,
                  updated_at = EXCLUDED.updated_at`,
-          [creatorId, name, record.id, now],
+          [creatorId, projectId, name, record.id, now],
         );
         await appendAudit(client, creatorId, {
           ...audit,
@@ -317,7 +474,7 @@ export class PostgresOfferStore implements OfferStore {
   }
 
   async rollbackPlan(input: Parameters<OfferStore['rollbackPlan']>[0]) {
-    const { creatorId, name, version, now, audit } = input;
+    const { creatorId, projectId, name, version, now, audit } = input;
     return transaction(this.pool, async (client) => {
       const current = await client.query<{
         plan_version_id: string;
@@ -327,17 +484,19 @@ export class PostgresOfferStore implements OfferStore {
          FROM plan_current AS pointer
          JOIN plan_version AS plan
            ON plan.creator_id = pointer.creator_id
+          AND plan.project_id = pointer.project_id
           AND plan.id = pointer.plan_version_id
-         WHERE pointer.creator_id = $1 AND pointer.name = $2
+         WHERE pointer.creator_id = $1 AND pointer.project_id = $2
+           AND pointer.name = $3
          FOR UPDATE OF pointer`,
-        [creatorId, name],
+        [creatorId, projectId, name],
       );
       const replaced = current.rows[0];
       if (!replaced) throw new CommerceError('not_found', 'plan not found');
       const target = await client.query<PlanRow>(
         `SELECT ${planColumns} FROM plan_version
-         WHERE creator_id = $1 AND name = $2 AND version = $3`,
-        [creatorId, name, version],
+         WHERE creator_id = $1 AND project_id = $2 AND name = $3 AND version = $4`,
+        [creatorId, projectId, name, version],
       );
       const row = target.rows[0];
       if (!row) throw new CommerceError('not_found', 'plan version not found');
@@ -347,14 +506,14 @@ export class PostgresOfferStore implements OfferStore {
           'version is already current',
         );
       await client.query(
-        `UPDATE plan_current SET plan_version_id = $3, updated_at = $4
-         WHERE creator_id = $1 AND name = $2`,
-        [creatorId, name, row.id, now],
+        `UPDATE plan_current SET plan_version_id = $4, updated_at = $5
+         WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
+        [creatorId, projectId, name, row.id, now],
       );
       const held = await client.query<{ items: string }>(
         `SELECT COUNT(*) AS items FROM sellable_item
-         WHERE creator_id = $1 AND plan_version_id = $2`,
-        [creatorId, row.id],
+         WHERE creator_id = $1 AND project_id = $2 AND plan_version_id = $3`,
+        [creatorId, projectId, row.id],
       );
       const record = planRecord(row, true, Number(held.rows[0]!.items));
       await appendAudit(client, creatorId, {
@@ -377,7 +536,7 @@ export class PostgresOfferStore implements OfferStore {
     });
   }
 
-  async listPlans(creatorId: string): Promise<PlanRecord[]> {
+  async listPlans(creatorId: string, projectId: string): Promise<PlanRecord[]> {
     const result = await this.pool.query<
       PlanRow & { current: boolean; items: string }
     >(
@@ -385,13 +544,16 @@ export class PostgresOfferStore implements OfferStore {
          COALESCE(pointer.plan_version_id = plan.id, false) AS current,
          (SELECT COUNT(*) FROM sellable_item AS item
           WHERE item.creator_id = plan.creator_id
+            AND item.project_id = plan.project_id
             AND item.plan_version_id = plan.id) AS items
        FROM plan_version AS plan
        LEFT JOIN plan_current AS pointer
-         ON pointer.creator_id = plan.creator_id AND pointer.name = plan.name
-       WHERE plan.creator_id = $1
+         ON pointer.creator_id = plan.creator_id
+        AND pointer.project_id = plan.project_id
+        AND pointer.name = plan.name
+       WHERE plan.creator_id = $1 AND plan.project_id = $2
        ORDER BY plan.name, plan.version DESC`,
-      [creatorId],
+      [creatorId, projectId],
     );
     return result.rows.map((row) =>
       planRecord(row, row.current, Number(row.items)),
@@ -399,24 +561,36 @@ export class PostgresOfferStore implements OfferStore {
   }
 
   async createItem(input: Parameters<OfferStore['createItem']>[0]) {
-    const { creatorId, item, now, audit } = input;
+    const { creatorId, projectId, item, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
+        const plan = await client.query(
+          `SELECT 1 FROM plan_version
+           WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+          [creatorId, projectId, item.plan_version_id],
+        );
+        if (!plan.rowCount)
+          throw new CommerceError(
+            'invalid_request',
+            'plan version does not belong to the project',
+          );
         await requireConnectionEndpoint(
           client,
           creatorId,
+          projectId,
           item.creator_connection_id,
           item.endpoint_url,
         );
         const inserted = await client.query<ItemRow>(
           `INSERT INTO sellable_item
-            (creator_id, slug, plan_version_id, provider, product_ref,
+            (creator_id, project_id, slug, plan_version_id, provider, product_ref,
              endpoint_url, creator_connection_id, provider_connection_id,
              display_metadata, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
            RETURNING ${itemColumns}`,
           [
             creatorId,
+            projectId,
             item.slug,
             item.plan_version_id,
             item.provider,
@@ -439,24 +613,26 @@ export class PostgresOfferStore implements OfferStore {
 
   async findItem(
     creatorId: string,
+    projectId: string,
     itemId: string,
   ): Promise<ItemRecord | null> {
     const result = await this.pool.query<ItemRow>(
-      `SELECT ${itemColumns} FROM sellable_item WHERE creator_id = $1 AND id = $2`,
-      [creatorId, itemId],
+      `SELECT ${itemColumns} FROM sellable_item
+       WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+      [creatorId, projectId, itemId],
     );
     const row = result.rows[0];
     return row ? itemRecord(row) : null;
   }
 
   async updateItem(input: Parameters<OfferStore['updateItem']>[0]) {
-    const { creatorId, itemId, changes, audit } = input;
+    const { creatorId, projectId, itemId, changes, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
         const current = await client.query<ItemRow>(
           `SELECT ${itemColumns} FROM sellable_item
-           WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
-          [creatorId, itemId],
+           WHERE creator_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE`,
+          [creatorId, projectId, itemId],
         );
         const row = current.rows[0];
         if (!row) throw new CommerceError('not_found', 'item not found');
@@ -466,18 +642,26 @@ export class PostgresOfferStore implements OfferStore {
         ) {
           const target = await client.query<{ name: string }>(
             `SELECT name FROM plan_version
-             WHERE creator_id = $1 AND id = $2`,
-            [creatorId, changes.plan_version_id],
+             WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+            [creatorId, projectId, changes.plan_version_id],
           );
-          if (!target.rows[0])
+          if (!target.rows[0]) {
+            const foreign = await client.query(
+              `SELECT 1 FROM plan_version
+               WHERE creator_id = $1 AND id = $2`,
+              [creatorId, changes.plan_version_id],
+            );
             throw new CommerceError(
               'invalid_request',
-              "plan version is not the creator's",
+              foreign.rowCount
+                ? 'plan version belongs to another project'
+                : "plan version is not the creator's",
             );
+          }
           const currentPlan = await client.query<{ name: string }>(
             `SELECT name FROM plan_version
-             WHERE creator_id = $1 AND id = $2`,
-            [creatorId, row.plan_version_id],
+             WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+            [creatorId, projectId, row.plan_version_id],
           );
           if (currentPlan.rows[0]?.name !== target.rows[0].name)
             throw new CommerceError(
@@ -499,6 +683,7 @@ export class PostgresOfferStore implements OfferStore {
           await requireConnectionEndpoint(
             client,
             creatorId,
+            projectId,
             connectionId,
             changes.endpoint_url ?? row.endpoint_url,
           );
@@ -524,7 +709,7 @@ export class PostgresOfferStore implements OfferStore {
           ['provider_connection_id', 'provider_connection_id'],
           ['display_metadata', 'display_metadata'],
         ];
-        const values: unknown[] = [creatorId, itemId];
+        const values: unknown[] = [creatorId, projectId, itemId];
         const assignments: string[] = [];
         const previous: Record<string, unknown> = {};
         for (const [requestKey, column] of columns) {
@@ -538,7 +723,7 @@ export class PostgresOfferStore implements OfferStore {
         if (!assignments.length) return itemRecord(row);
         const updated = await client.query<ItemRow>(
           `UPDATE sellable_item SET ${assignments.join(', ')}
-           WHERE creator_id = $1 AND id = $2
+           WHERE creator_id = $1 AND project_id = $2 AND id = $3
            RETURNING ${itemColumns}`,
           values,
         );
@@ -551,14 +736,14 @@ export class PostgresOfferStore implements OfferStore {
   }
 
   async publishItem(input: Parameters<OfferStore['publishItem']>[0]) {
-    const { creatorId, itemId, displayMetadata, now, audit } = input;
+    const { creatorId, projectId, itemId, displayMetadata, now, audit } = input;
     return transaction(this.pool, async (client) => {
       const updated = await client.query<ItemRow>(
         `UPDATE sellable_item
-         SET display_metadata = $3, published_at = $4
-         WHERE creator_id = $1 AND id = $2
+         SET display_metadata = $4, published_at = $5
+         WHERE creator_id = $1 AND project_id = $2 AND id = $3
          RETURNING ${itemColumns}`,
-        [creatorId, itemId, displayMetadata, now],
+        [creatorId, projectId, itemId, displayMetadata, now],
       );
       const row = updated.rows[0];
       if (!row) throw new CommerceError('not_found', 'item not found');
@@ -567,11 +752,11 @@ export class PostgresOfferStore implements OfferStore {
     });
   }
 
-  async listItems(creatorId: string): Promise<ItemRecord[]> {
+  async listItems(creatorId: string, projectId: string): Promise<ItemRecord[]> {
     const result = await this.pool.query<ItemRow>(
       `SELECT ${itemColumns} FROM sellable_item
-       WHERE creator_id = $1 ORDER BY created_at, id`,
-      [creatorId],
+       WHERE creator_id = $1 AND project_id = $2 ORDER BY created_at, id`,
+      [creatorId, projectId],
     );
     return result.rows.map(itemRecord);
   }

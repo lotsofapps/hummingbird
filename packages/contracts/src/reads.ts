@@ -9,6 +9,15 @@ export const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
+/** Every project-owned read names one project; the server resolves it. */
+export const projectQuery = z.object({
+  project_id: z.string().uuid(),
+});
+
+export const projectListQuery = listQuery.extend({
+  project_id: z.string().uuid(),
+});
+
 export const updateNotificationRequest = z.object({
   email: z.string().trim().email().max(320).nullable(),
 });
@@ -74,6 +83,7 @@ export type ProviderFeesView = {
 
 export type OrderView = {
   id: string;
+  project_id: string;
   sellable_item_id: string;
   slug: string;
   plan_version_id: string;
@@ -96,6 +106,7 @@ export type OrderView = {
 
 export type CreatorConnectionView = {
   id: string;
+  project_id: string;
   endpoint_url: string;
   created_at: string;
   /** The last time the creator moved the endpoint or replaced its token. */
@@ -132,6 +143,7 @@ export type ClaimState = 'issued' | 'redeemed' | 'expired' | 'void';
  */
 export type ClaimView = {
   id: string;
+  project_id: string;
   order_id: string;
   slug: string;
   issued_at: string;
@@ -150,6 +162,7 @@ export type ClaimRevealView = {
 
 export type AuditEntryView = {
   id: string;
+  project_id: string | null;
   actor_type: string;
   actor_id: string;
   entity_type: string;
@@ -182,6 +195,7 @@ export type EntitlementState =
  */
 export type EntitlementView = {
   id: string;
+  project_id: string;
   order_id: string | null;
   plan_version_id: string | null;
   quota: number;

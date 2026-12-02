@@ -13,6 +13,7 @@ import type { CommerceEncryption } from './commerce.js';
 
 export type OrderRecord = {
   id: string;
+  projectId: string;
   sellableItemId: string;
   slug: string;
   planVersionId: string;
@@ -31,6 +32,7 @@ export type OrderRecord = {
 
 export type EntitlementRecord = {
   id: string;
+  projectId: string;
   orderId: string | null;
   planVersionId: string | null;
   quota: number;
@@ -45,6 +47,7 @@ export type EntitlementRecord = {
 
 export type CreatorConnectionRecord = {
   id: string;
+  projectId: string;
   endpointUrl: string;
   createdAt: Date;
   updatedAt: Date;
@@ -74,6 +77,7 @@ export type AlertRecord = {
 
 export type AuditEntryRecord = {
   id: string;
+  projectId: string | null;
   actorType: string;
   actorId: string;
   entityType: string;
@@ -86,6 +90,7 @@ export type AuditEntryRecord = {
 
 export type ClaimRecord = {
   id: string;
+  projectId: string;
   orderId: string;
   slug: string;
   issuedAt: Date;
@@ -108,23 +113,52 @@ export type CreatorReadStore = {
     issuer: string,
     subject: string,
   ): Promise<string | null>;
-  listOrders(creatorId: string, limit: number): Promise<OrderRecord[]>;
-  findOrder(creatorId: string, orderId: string): Promise<OrderRecord | null>;
+  listOrders(
+    creatorId: string,
+    projectId: string,
+    limit: number,
+  ): Promise<OrderRecord[]>;
+  findOrder(
+    creatorId: string,
+    projectId: string,
+    orderId: string,
+  ): Promise<OrderRecord | null>;
   listEntitlements(
     creatorId: string,
+    projectId: string,
     limit: number,
   ): Promise<EntitlementRecord[]>;
-  listConnections(creatorId: string): Promise<ConnectionsRecord>;
-  listAudit(creatorId: string, limit: number): Promise<AuditEntryRecord[]>;
-  listAlerts(creatorId: string, limit: number): Promise<AlertRecord[]>;
-  listClaims(creatorId: string, limit: number): Promise<ClaimRecord[]>;
+  listConnections(
+    creatorId: string,
+    projectId: string,
+  ): Promise<ConnectionsRecord>;
+  listProviderConnections(
+    creatorId: string,
+  ): Promise<ProviderConnectionRecord[]>;
+  listAudit(
+    creatorId: string,
+    projectId: string,
+    limit: number,
+  ): Promise<AuditEntryRecord[]>;
+  listAlerts(
+    creatorId: string,
+    projectId: string,
+    limit: number,
+  ): Promise<AlertRecord[]>;
+  listClaims(
+    creatorId: string,
+    projectId: string,
+    limit: number,
+  ): Promise<ClaimRecord[]>;
   findClaimCode(
     creatorId: string,
+    projectId: string,
     claimId: string,
   ): Promise<ClaimCodeRecord | null>;
   /** Append exactly one audit row for one reveal, never the code itself. */
   recordClaimReveal(
     creatorId: string,
+    projectId: string,
     claimId: string,
     actorId: string,
     now: Date,
@@ -134,6 +168,7 @@ export type CreatorReadStore = {
 function orderView(order: OrderRecord): OrderView {
   return {
     id: order.id,
+    project_id: order.projectId,
     sellable_item_id: order.sellableItemId,
     slug: order.slug,
     plan_version_id: order.planVersionId,
@@ -183,6 +218,7 @@ function entitlementView(
 ): EntitlementView {
   return {
     id: entitlement.id,
+    project_id: entitlement.projectId,
     order_id: entitlement.orderId,
     plan_version_id: entitlement.planVersionId,
     quota: entitlement.quota,
@@ -206,6 +242,7 @@ function connectionsView(connections: ConnectionsRecord): ConnectionsView {
     display_name: connections.displayName,
     creator_connections: connections.creatorConnections.map((connection) => ({
       id: connection.id,
+      project_id: connection.projectId,
       endpoint_url: connection.endpointUrl,
       created_at: connection.createdAt.toISOString(),
       updated_at: connection.updatedAt.toISOString(),
@@ -233,6 +270,7 @@ function alertView(alert: AlertRecord): AlertView {
 function auditView(entry: AuditEntryRecord): AuditEntryView {
   return {
     id: entry.id,
+    project_id: entry.projectId,
     actor_type: entry.actorType,
     actor_id: entry.actorType === 'buyer' ? 'buyer' : entry.actorId,
     entity_type: entry.entityType,
@@ -272,6 +310,7 @@ function claimState(record: ClaimRecord, now: Date): ClaimState {
 function claimView(record: ClaimRecord, now: Date): ClaimView {
   return {
     id: record.id,
+    project_id: record.projectId,
     order_id: record.orderId,
     slug: record.slug,
     issued_at: record.issuedAt.toISOString(),
@@ -290,47 +329,71 @@ export function createReadUseCases(
   encryption: CommerceEncryption,
 ) {
   return {
-    async listOrders(creatorId: string, limit: number): Promise<OrderView[]> {
-      return (await store.listOrders(creatorId, limit)).map(orderView);
+    async listOrders(
+      creatorId: string,
+      projectId: string,
+      limit: number,
+    ): Promise<OrderView[]> {
+      return (await store.listOrders(creatorId, projectId, limit)).map(
+        orderView,
+      );
     },
 
     async getOrder(
       creatorId: string,
+      projectId: string,
       orderId: string,
     ): Promise<OrderView | null> {
-      const order = await store.findOrder(creatorId, orderId);
+      const order = await store.findOrder(creatorId, projectId, orderId);
       return order ? orderView(order) : null;
     },
 
     async listEntitlements(
       creatorId: string,
+      projectId: string,
       limit: number,
     ): Promise<EntitlementView[]> {
       const now = new Date();
-      return (await store.listEntitlements(creatorId, limit)).map(
+      return (await store.listEntitlements(creatorId, projectId, limit)).map(
         (entitlement) => entitlementView(entitlement, now),
       );
     },
 
-    async listConnections(creatorId: string): Promise<ConnectionsView> {
-      return connectionsView(await store.listConnections(creatorId));
+    async listConnections(
+      creatorId: string,
+      projectId: string,
+    ): Promise<ConnectionsView> {
+      return connectionsView(await store.listConnections(creatorId, projectId));
     },
 
     async listAudit(
       creatorId: string,
+      projectId: string,
       limit: number,
     ): Promise<AuditEntryView[]> {
-      return (await store.listAudit(creatorId, limit)).map(auditView);
+      return (await store.listAudit(creatorId, projectId, limit)).map(
+        auditView,
+      );
     },
 
-    async listAlerts(creatorId: string, limit: number): Promise<AlertView[]> {
-      return (await store.listAlerts(creatorId, limit)).map(alertView);
+    async listAlerts(
+      creatorId: string,
+      projectId: string,
+      limit: number,
+    ): Promise<AlertView[]> {
+      return (await store.listAlerts(creatorId, projectId, limit)).map(
+        alertView,
+      );
     },
 
-    async listClaims(creatorId: string, limit: number): Promise<ClaimView[]> {
+    async listClaims(
+      creatorId: string,
+      projectId: string,
+      limit: number,
+    ): Promise<ClaimView[]> {
       const now = new Date();
-      return (await store.listClaims(creatorId, limit)).map((claim) =>
-        claimView(claim, now),
+      return (await store.listClaims(creatorId, projectId, limit)).map(
+        (claim) => claimView(claim, now),
       );
     },
 
@@ -341,13 +404,20 @@ export function createReadUseCases(
      */
     async revealClaim(
       creatorId: string,
+      projectId: string,
       claimId: string,
       actorId: string,
     ): Promise<{ id: string; claim_code: string } | null> {
-      const record = await store.findClaimCode(creatorId, claimId);
+      const record = await store.findClaimCode(creatorId, projectId, claimId);
       if (!record) return null;
       const claimCode = encryption.decrypt(record.ciphertext);
-      await store.recordClaimReveal(creatorId, claimId, actorId, new Date());
+      await store.recordClaimReveal(
+        creatorId,
+        projectId,
+        claimId,
+        actorId,
+        new Date(),
+      );
       return { id: record.id, claim_code: claimCode };
     },
   };

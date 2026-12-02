@@ -1,7 +1,18 @@
 import { useCallback, useState } from 'react';
-import type { ClaimState, ClaimView } from '@flea-market/contracts';
+import type {
+  ClaimState,
+  ClaimView,
+  ProjectView,
+} from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
-import { Empty, ErrorBanner, Loading, Status, TableWrap } from '../components';
+import {
+  Empty,
+  ErrorBanner,
+  Loading,
+  ProjectStrip,
+  Status,
+  TableWrap,
+} from '../components';
 import { formatDate, shortId } from '../format';
 import { useRemote } from '../useRemote';
 
@@ -53,8 +64,14 @@ function bandBudget(claims: readonly ClaimView[]): string {
   return `${remaining} / ${total}`;
 }
 
-export function ClaimsPage() {
-  const load = useCallback(() => api.listClaims(100), []);
+export function ClaimsPage({
+  project,
+  onChange,
+}: {
+  project: ProjectView;
+  onChange: () => void;
+}) {
+  const load = useCallback(() => api.listClaims(project.id, 100), [project.id]);
   const claims = useRemote(load);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [reveals, setReveals] = useState<Record<string, Reveal>>({});
@@ -85,7 +102,7 @@ export function ClaimsPage() {
   async function reveal(id: string) {
     setReveals((current) => ({ ...current, [id]: { kind: 'loading' } }));
     try {
-      const body = await api.revealClaim(id);
+      const body = await api.revealClaim(project.id, id);
       setReveals((current) => ({
         ...current,
         [id]: { kind: 'ready', code: body.claim_code },
@@ -118,6 +135,7 @@ export function ClaimsPage() {
           {claims.loading ? 'Reading…' : 'Refresh'}
         </button>
       </div>
+      <ProjectStrip project={project} onChange={onChange} />
       <p className="lede">
         One row per claim code. The list never carries the code: open a row and
         reveal it, which writes one audit row.

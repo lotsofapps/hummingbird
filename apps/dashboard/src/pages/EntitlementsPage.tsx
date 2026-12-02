@@ -1,7 +1,14 @@
 import { useCallback } from 'react';
-import type { EntitlementView } from '@flea-market/contracts';
+import type { EntitlementView, ProjectView } from '@flea-market/contracts';
 import { api } from '../api';
-import { Empty, ErrorBanner, Loading, Status, TableWrap } from '../components';
+import {
+  Empty,
+  ErrorBanner,
+  Loading,
+  ProjectStrip,
+  Status,
+  TableWrap,
+} from '../components';
 import { formatDate } from '../format';
 import { useRemote } from '../useRemote';
 
@@ -35,8 +42,17 @@ function footer(rows: readonly EntitlementView[]): {
   };
 }
 
-export function EntitlementsPage() {
-  const load = useCallback(() => api.listEntitlements(100), []);
+export function EntitlementsPage({
+  project,
+  onChange,
+}: {
+  project: ProjectView;
+  onChange: () => void;
+}) {
+  const load = useCallback(
+    () => api.listEntitlements(project.id, 100),
+    [project.id],
+  );
   const entitlements = useRemote(load);
   const rows = entitlements.data ?? [];
   const totals = footer(rows);
@@ -54,6 +70,7 @@ export function EntitlementsPage() {
           {entitlements.loading ? 'Reading…' : 'Refresh'}
         </button>
       </div>
+      <ProjectStrip project={project} onChange={onChange} />
       <p className="lede">
         One request fills every row: budget used, what is left, and one state
         word. Green has area on this screen only. The buyer column is a masked

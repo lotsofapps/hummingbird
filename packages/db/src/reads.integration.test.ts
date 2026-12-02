@@ -12,6 +12,7 @@ const suite = databaseUrl ? describe : describe.skip;
 const pool = new Pool({ connectionString: databaseUrl });
 const store = new PostgresCreatorReadStore(pool);
 let creatorId = '';
+let projectId = '';
 let planVersionId = '';
 let itemId = '';
 let orderId = '';
@@ -23,6 +24,7 @@ function snapshot(slug: string) {
   return {
     sellableItemId: itemId,
     creatorId,
+    projectId,
     slug,
     productRef: 'product-1',
     planVersionId,
@@ -55,12 +57,19 @@ suite('Postgres creator read store', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+       RETURNING id`,
+      [creatorId],
+    );
+    projectId = project.rows[0]!.id;
     const connections = new PostgresConnectionStore(
       pool,
       createAesGcmEncryption('11'.repeat(32)),
     );
     creatorConnectionId = await connections.provisionCreator({
       creatorId,
+      projectId,
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
@@ -74,37 +83,54 @@ suite('Postgres creator read store', () => {
     });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
-        (creator_id, version, name, price_minor, currency, quota,
+        (creator_id, project_id, version, name, price_minor, currency, quota,
          quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{"call":3}')
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+         '{"call":3}')
        RETURNING id`,
-      [creatorId],
+      [creatorId, projectId],
     );
     planVersionId = plan.rows[0]!.id;
     const item = await pool.query<{ id: string }>(
       `INSERT INTO sellable_item
-        (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
-         creator_connection_id, provider_connection_id, display_metadata, published_at)
-       VALUES ($1, 'item-one', $2, 'stripe', 'product-1', 'https://creator.example/api',
-         $3, $4, '{"name":"Starter"}', now()) RETURNING id`,
-      [creatorId, planVersionId, creatorConnectionId, providerConnectionId],
+        (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+         endpoint_url, creator_connection_id, provider_connection_id,
+         display_metadata, published_at)
+       VALUES ($1, $2, 'item-one', $3, 'stripe', 'product-1',
+         'https://creator.example/api', $4, $5, '{"name":"Starter"}', now())
+       RETURNING id`,
+      [
+        creatorId,
+        projectId,
+        planVersionId,
+        creatorConnectionId,
+        providerConnectionId,
+      ],
     );
     itemId = item.rows[0]!.id;
     const order = await pool.query<{ id: string }>(
       `INSERT INTO commerce_order
-        (creator_id, sellable_item_id, plan_version_id, snapshot,
+        (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
          payment_status, fulfillment_status, created_at)
-       VALUES ($1, $2, $3, $4::jsonb, 'paid', 'fulfilled',
+       VALUES ($1, $2, $3, $4, $5::jsonb, 'paid', 'fulfilled',
          '2026-03-01T00:00:00Z') RETURNING id`,
-      [creatorId, itemId, planVersionId, JSON.stringify(snapshot('item-one'))],
+      [
+        creatorId,
+        projectId,
+        itemId,
+        planVersionId,
+        JSON.stringify(snapshot('item-one')),
+      ],
     );
     orderId = order.rows[0]!.id;
     const entitlement = await pool.query<{ id: string }>(
       `INSERT INTO entitlement
-        (creator_id, quota, expires_at, order_id, plan_version_id, created_at)
-       VALUES ($1, 100, '2026-04-01T00:00:00Z', $2, $3, '2026-03-01T00:00:00Z')
+        (creator_id, project_id, quota, expires_at, order_id, plan_version_id,
+         created_at)
+       VALUES ($1, $2, 100, '2026-04-01T00:00:00Z', $3, $4,
+         '2026-03-01T00:00:00Z')
        RETURNING id`,
-      [creatorId, orderId, planVersionId],
+      [creatorId, projectId, orderId, planVersionId],
     );
     entitlementId = entitlement.rows[0]!.id;
   });
@@ -114,9 +140,10 @@ suite('Postgres creator read store', () => {
   });
 
   it('lists orders newest first with the stored snapshot', async () => {
-    const [order] = await store.listOrders(creatorId, 50);
+    const [order] = await store.listOrders(creatorId, projectId, 50);
     expect(order).toEqual({
       id: orderId,
+      projectId,
       sellableItemId: itemId,
       slug: 'item-one',
       planVersionId,
@@ -139,35 +166,48 @@ suite('Postgres creator read store', () => {
 
     await pool.query(
       `INSERT INTO commerce_order
-        (creator_id, sellable_item_id, plan_version_id, snapshot,
+        (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
          payment_status, fulfillment_status, created_at)
-       VALUES ($1, $2, $3, $4::jsonb, 'pending', 'awaiting_reservation',
+       VALUES ($1, $2, $3, $4, $5::jsonb, 'pending', 'awaiting_reservation',
          '2026-03-02T00:00:00Z')`,
-      [creatorId, itemId, planVersionId, JSON.stringify(snapshot('item-one'))],
+      [
+        creatorId,
+        projectId,
+        itemId,
+        planVersionId,
+        JSON.stringify(snapshot('item-one')),
+      ],
     );
-    const newest = await store.listOrders(creatorId, 1);
+    const newest = await store.listOrders(creatorId, projectId, 1);
     expect(newest).toHaveLength(1);
     expect(newest[0]!.paymentStatus).toBe('pending');
     expect(newest[0]!.createdAt).toEqual(new Date('2026-03-02T00:00:00Z'));
   });
 
   it('finds one order only inside the tenant', async () => {
-    const found = await store.findOrder(creatorId, orderId);
+    const found = await store.findOrder(creatorId, projectId, orderId);
     expect(found?.id).toBe(orderId);
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
-    expect(await store.findOrder(other.rows[0]!.id, orderId)).toBeNull();
     expect(
-      await store.findOrder(creatorId, '00000000-0000-0000-0000-000000000000'),
+      await store.findOrder(other.rows[0]!.id, projectId, orderId),
+    ).toBeNull();
+    expect(
+      await store.findOrder(
+        creatorId,
+        projectId,
+        '00000000-0000-0000-0000-000000000000',
+      ),
     ).toBeNull();
   });
 
   it('lists entitlements scoped to the creator', async () => {
-    const entitlements = await store.listEntitlements(creatorId, 50);
+    const entitlements = await store.listEntitlements(creatorId, projectId, 50);
     expect(entitlements).toEqual([
       {
         id: entitlementId,
+        projectId,
         orderId,
         planVersionId,
         quota: 100,
@@ -183,7 +223,9 @@ suite('Postgres creator read store', () => {
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
-    expect(await store.listEntitlements(other.rows[0]!.id, 50)).toEqual([]);
+    expect(
+      await store.listEntitlements(other.rows[0]!.id, projectId, 50),
+    ).toEqual([]);
   });
 
   it('lists entitlement budget, item and buyer reference in one read', async () => {
@@ -226,7 +268,7 @@ suite('Postgres creator read store', () => {
       [creatorId, entitlementId],
     );
 
-    const [row] = await store.listEntitlements(creatorId, 50);
+    const [row] = await store.listEntitlements(creatorId, projectId, 50);
     expect(row).toMatchObject({
       id: entitlementId,
       slug: 'item-one',
@@ -239,11 +281,12 @@ suite('Postgres creator read store', () => {
   });
 
   it('lists tenant connections without stored credentials', async () => {
-    const connections = await store.listConnections(creatorId);
+    const connections = await store.listConnections(creatorId, projectId);
     expect(connections.displayName).toBeNull();
     expect(connections.creatorConnections).toEqual([
       {
         id: creatorConnectionId,
+        projectId,
         endpointUrl: 'https://creator.example/api',
         createdAt: expect.any(Date),
         updatedAt: expect.any(Date),
@@ -264,49 +307,84 @@ suite('Postgres creator read store', () => {
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
-    await pool.query(
-      `INSERT INTO creator_connection
-        (creator_id, endpoint_url, bearer_token_ciphertext)
-       VALUES ($1, 'https://other.example/api', 'other-ciphertext')`,
+    const otherProject = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+       RETURNING id`,
       [other.rows[0]!.id],
     );
-    const otherConnections = await store.listConnections(other.rows[0]!.id);
+    const otherProjectId = otherProject.rows[0]!.id;
+    await pool.query(
+      `INSERT INTO creator_connection
+        (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+       VALUES ($1, $2, 'https://other.example/api', 'other-ciphertext')`,
+      [other.rows[0]!.id, otherProjectId],
+    );
+    const otherConnections = await store.listConnections(
+      other.rows[0]!.id,
+      otherProjectId,
+    );
     expect(otherConnections.creatorConnections).toHaveLength(1);
     expect(otherConnections.creatorConnections[0]!.endpointUrl).toBe(
       'https://other.example/api',
     );
     expect(otherConnections.providerConnections).toEqual([]);
     expect(
-      (await store.listConnections(creatorId)).creatorConnections,
+      (await store.listConnections(creatorId, projectId)).creatorConnections,
     ).toHaveLength(1);
   });
 
   it('lists audit history newest appended first, scoped to the tenant', async () => {
-    const insertAudit = (ownerId: string, action: string, occurredAt: string) =>
+    const insertAudit = (
+      ownerId: string,
+      ownerProjectId: string,
+      action: string,
+      occurredAt: string,
+    ) =>
       pool.query(
         `INSERT INTO audit_log
-          (creator_id, actor_type, actor_id, entity_type, entity_id, action,
-           before_state, after_state, payload_hash, idempotency_key_hash, occurred_at)
-         VALUES ($1, 'creator_service', 'creator-1', 'plan_version', 'plan-1',
-           $2, '{}'::jsonb, '{"name":"starter"}'::jsonb, $3, $4, $5)`,
-        [ownerId, action, 'a'.repeat(64), 'b'.repeat(64), occurredAt],
+          (creator_id, project_id, actor_type, actor_id, entity_type, entity_id,
+           action, before_state, after_state, payload_hash,
+           idempotency_key_hash, occurred_at)
+         VALUES ($1, $2, 'creator_service', 'creator-1', 'plan_version',
+           'plan-1', $3, '{}'::jsonb, '{"name":"starter"}'::jsonb, $4, $5, $6)`,
+        [
+          ownerId,
+          ownerProjectId,
+          action,
+          'a'.repeat(64),
+          'b'.repeat(64),
+          occurredAt,
+        ],
       );
-    await insertAudit(creatorId, 'plan_created', '2026-03-01T00:00:00Z');
     await insertAudit(
       creatorId,
+      projectId,
+      'plan_created',
+      '2026-03-01T00:00:00Z',
+    );
+    await insertAudit(
+      creatorId,
+      projectId,
       'plan_version_created',
       '2026-03-02T00:00:00Z',
     );
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
+    const otherProject = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+       RETURNING id`,
+      [other.rows[0]!.id],
+    );
+    const otherProjectId = otherProject.rows[0]!.id;
     await insertAudit(
       other.rows[0]!.id,
+      otherProjectId,
       'other_action',
       '2026-03-03T00:00:00Z',
     );
 
-    const latest = await store.listAudit(creatorId, 1);
+    const latest = await store.listAudit(creatorId, projectId, 1);
     expect(latest).toHaveLength(1);
     expect(latest[0]).toMatchObject({
       actorType: 'creator_service',
@@ -320,8 +398,10 @@ suite('Postgres creator read store', () => {
     });
     expect(latest[0]!.id).toMatch(/^\d+$/);
 
-    expect(await store.listAudit(creatorId, 50)).toHaveLength(2);
-    expect(await store.listAudit(other.rows[0]!.id, 50)).toHaveLength(1);
+    expect(await store.listAudit(creatorId, projectId, 50)).toHaveLength(2);
+    expect(
+      await store.listAudit(other.rows[0]!.id, otherProjectId, 50),
+    ).toHaveLength(1);
   });
 
   it('resolves a creator from an issuer and subject', async () => {
@@ -375,29 +455,40 @@ suite('Postgres creator read store', () => {
     const otherCreator = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
-    const otherPlan = await pool.query<{ id: string }>(
-      `INSERT INTO plan_version
-        (creator_id, version, name, price_minor, currency, quota, quota_unit,
-         validity_seconds, operation_costs)
-       VALUES ($1, 1, 'other', 500, 'USD', 100, 'credits', 86400, '{}')
+    const otherProject = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
        RETURNING id`,
       [otherCreator.rows[0]!.id],
     );
+    const otherProjectId = otherProject.rows[0]!.id;
+    const otherPlan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+        (creator_id, project_id, version, name, price_minor, currency, quota,
+         quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 1, 'other', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [otherCreator.rows[0]!.id, otherProjectId],
+    );
     const otherItem = await pool.query<{ id: string }>(
       `INSERT INTO sellable_item
-        (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
-         display_metadata)
-       VALUES ($1, 'other-item', $2, 'stripe', 'other-product',
+        (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+         endpoint_url, display_metadata)
+       VALUES ($1, $2, 'other-item', $3, 'stripe', 'other-product',
          'https://creator.example/api', '{"name":"Other"}') RETURNING id`,
-      [otherCreator.rows[0]!.id, otherPlan.rows[0]!.id],
+      [otherCreator.rows[0]!.id, otherProjectId, otherPlan.rows[0]!.id],
     );
     const otherOrder = await pool.query<{ id: string }>(
       `INSERT INTO commerce_order
-        (creator_id, sellable_item_id, plan_version_id, snapshot,
+        (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
          payment_status, fulfillment_status)
-       VALUES ($1, $2, $3, '{}'::jsonb, 'paid', 'pending_confirmation')
+       VALUES ($1, $2, $3, $4, '{}'::jsonb, 'paid', 'pending_confirmation')
        RETURNING id`,
-      [otherCreator.rows[0]!.id, otherItem.rows[0]!.id, otherPlan.rows[0]!.id],
+      [
+        otherCreator.rows[0]!.id,
+        otherProjectId,
+        otherItem.rows[0]!.id,
+        otherPlan.rows[0]!.id,
+      ],
     );
     await insertAlert(
       otherCreator.rows[0]!.id,
@@ -406,7 +497,7 @@ suite('Postgres creator read store', () => {
       '2026-03-03T00:00:00Z',
     );
 
-    const alerts = await store.listAlerts(creatorId, 50);
+    const alerts = await store.listAlerts(creatorId, projectId, 50);
     expect(alerts).toHaveLength(2);
     expect(alerts[0]).toMatchObject({
       type: 'resolution_required',
@@ -417,7 +508,7 @@ suite('Postgres creator read store', () => {
       createdAt: new Date('2026-03-02T00:00:00Z'),
     });
     expect(alerts[1]!.type).toBe('confirmation_pending');
-    expect(await store.listAlerts(creatorId, 1)).toHaveLength(1);
+    expect(await store.listAlerts(creatorId, projectId, 1)).toHaveLength(1);
   });
 
   it('lists claims with one state word and the ledger budget, never the code', async () => {
@@ -431,11 +522,12 @@ suite('Postgres creator read store', () => {
     }): Promise<string> {
       const inserted = await pool.query<{ id: string }>(
         `INSERT INTO commerce_order
-          (creator_id, sellable_item_id, plan_version_id, snapshot,
+          (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
            payment_status, fulfillment_status, created_at)
-         VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7) RETURNING id`,
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8) RETURNING id`,
         [
           creatorId,
+          projectId,
           itemId,
           planVersionId,
           JSON.stringify(snapshot('item-one')),
@@ -493,10 +585,11 @@ suite('Postgres creator read store', () => {
     });
     const redeemedEntitlement = await pool.query<{ id: string }>(
       `INSERT INTO entitlement
-        (creator_id, quota, expires_at, order_id, plan_version_id, created_at)
-       VALUES ($1, 100, '2030-04-01T00:00:00Z', $2, $3,
+        (creator_id, project_id, quota, expires_at, order_id, plan_version_id,
+         created_at)
+       VALUES ($1, $2, 100, '2030-04-01T00:00:00Z', $3, $4,
          '2026-03-05T00:00:00Z') RETURNING id`,
-      [creatorId, redeemedOrder, planVersionId],
+      [creatorId, projectId, redeemedOrder, planVersionId],
     );
     const settledHold = await pool.query<{ id: string }>(
       `INSERT INTO budget_hold
@@ -543,7 +636,7 @@ suite('Postgres creator read store', () => {
       redeemedAt: null,
     });
 
-    const claims = await store.listClaims(creatorId, 50);
+    const claims = await store.listClaims(creatorId, projectId, 50);
     expect(claims.map((claim) => claim.id)).toEqual([
       voidClaim,
       issuedClaim,
@@ -587,12 +680,28 @@ suite('Postgres creator read store', () => {
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
-    expect(await store.listClaims(other.rows[0]!.id, 50)).toEqual([]);
+    const otherProject = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+       RETURNING id`,
+      [other.rows[0]!.id],
+    );
+    const otherProjectId = otherProject.rows[0]!.id;
     expect(
-      await store.findClaimCode(other.rows[0]!.id, redeemedClaim),
+      await store.listClaims(other.rows[0]!.id, otherProjectId, 50),
+    ).toEqual([]);
+    expect(
+      await store.findClaimCode(
+        other.rows[0]!.id,
+        otherProjectId,
+        redeemedClaim,
+      ),
     ).toBeNull();
 
-    const found = await store.findClaimCode(creatorId, redeemedClaim);
+    const found = await store.findClaimCode(
+      creatorId,
+      projectId,
+      redeemedClaim,
+    );
     expect(found?.id).toBe(redeemedClaim);
     expect(encryption.decrypt(found!.ciphertext)).toBe(code);
 
@@ -600,6 +709,7 @@ suite('Postgres creator read store', () => {
     // never the code.
     await store.recordClaimReveal(
       creatorId,
+      projectId,
       redeemedClaim,
       creatorId,
       new Date('2026-03-08T00:00:00Z'),

@@ -118,7 +118,7 @@ provisioning call:
 ```bash
 CREATOR_BEARER_TOKEN=<the CREATOR_TOKEN in .env> \
   pnpm --filter @flea-market/creator-api provision-connection \
-  creator <creator-id> <actor-id> http://127.0.0.1:4100/creator
+  creator <creator-id> <actor-id> <project-id> http://127.0.0.1:4100/creator
 ```
 
 The command prints the connection id. The endpoint contract is

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAesGcmEncryption } from '@flea-market/application/commerce';
@@ -14,6 +15,7 @@ const pool = new Pool({ connectionString: databaseUrl });
 const store = new PostgresOfferStore(pool);
 const keys = new PostgresCreatorKeyReader(pool);
 let creatorId = '';
+let projectId = '';
 let creatorConnectionId = '';
 let providerConnectionId = '';
 const now = new Date('2026-02-01T00:00:00Z');
@@ -49,6 +51,7 @@ function plan() {
 async function createPlan(name = 'starter') {
   return store.createPlan({
     creatorId,
+    projectId,
     name,
     plan: plan(),
     now,
@@ -56,8 +59,19 @@ async function createPlan(name = 'starter') {
   });
 }
 
+async function createDefaultProject(creator: string): Promise<string> {
+  const project = await store.createProject({
+    creatorId: creator,
+    name: 'Default',
+    now,
+    audit: audit('project_created', 'project', creator),
+  });
+  return project.id;
+}
+
 function item(planVersionId: string, slug = 'item-one') {
   return {
+    project_id: projectId,
     slug,
     plan_version_id: planVersionId,
     provider: 'stripe' as const,
@@ -84,12 +98,14 @@ beforeEach(async () => {
     'INSERT INTO creator DEFAULT VALUES RETURNING id',
   );
   creatorId = creator.rows[0]!.id;
+  projectId = await createDefaultProject(creatorId);
   const connections = new PostgresConnectionStore(
     pool,
     createAesGcmEncryption('11'.repeat(32)),
   );
   creatorConnectionId = await connections.provisionCreator({
     creatorId,
+    projectId,
     endpointUrl: 'https://creator.example/api',
     bearerToken: 'creator-secret-fixture',
     actorId: 'operator-test',
@@ -237,6 +253,7 @@ suite('Postgres offer store', () => {
 
     const second = await store.addPlanVersion({
       creatorId,
+      projectId,
       name: 'starter',
       plan: { ...plan(), priceMinor: 900 },
       now,
@@ -244,10 +261,11 @@ suite('Postgres offer store', () => {
     });
     expect(second.version).toBe(2);
     expect(second.priceMinor).toBe(900);
-    expect(await store.listPlans(creatorId)).toHaveLength(2);
+    expect(await store.listPlans(creatorId, projectId)).toHaveLength(2);
     await expect(
       store.addPlanVersion({
         creatorId,
+        projectId,
         name: 'missing',
         plan: plan(),
         now,
@@ -260,6 +278,7 @@ suite('Postgres offer store', () => {
     const planVersion = await createPlan();
     const created = await store.createItem({
       creatorId,
+      projectId,
       item: item(planVersion.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -269,6 +288,7 @@ suite('Postgres offer store', () => {
     await expect(
       store.createItem({
         creatorId,
+        projectId,
         item: item(planVersion.id),
         now,
         audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -277,6 +297,7 @@ suite('Postgres offer store', () => {
 
     const updated = await store.updateItem({
       creatorId,
+      projectId,
       itemId: created.id,
       changes: { product_ref: 'product-2' },
       now,
@@ -286,6 +307,7 @@ suite('Postgres offer store', () => {
 
     const published = await store.publishItem({
       creatorId,
+      projectId,
       itemId: created.id,
       displayMetadata: {
         name: 'Fetched',
@@ -298,13 +320,18 @@ suite('Postgres offer store', () => {
     expect(published.publishedAt).toEqual(now);
     expect(published.displayMetadata.name).toBe('Fetched');
 
-    expect(await store.listItems(creatorId)).toHaveLength(1);
+    expect(await store.listItems(creatorId, projectId)).toHaveLength(1);
     expect(
-      await store.findItem('00000000-0000-0000-0000-000000000000', created.id),
+      await store.findItem(
+        '00000000-0000-0000-0000-000000000000',
+        projectId,
+        created.id,
+      ),
     ).toBeNull();
     await expect(
       store.updateItem({
         creatorId,
+        projectId,
         itemId: '00000000-0000-0000-0000-000000000000',
         changes: { product_ref: 'product-3' },
         now,
@@ -318,6 +345,7 @@ suite('Postgres offer store', () => {
     await expect(
       store.createItem({
         creatorId,
+        projectId,
         item: {
           ...item(planVersion.id),
           endpoint_url: 'https://other.example/api',
@@ -328,6 +356,7 @@ suite('Postgres offer store', () => {
     ).rejects.toMatchObject({ code: 'invalid_request' });
     const created = await store.createItem({
       creatorId,
+      projectId,
       item: item(planVersion.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -335,6 +364,7 @@ suite('Postgres offer store', () => {
     await expect(
       store.updateItem({
         creatorId,
+        projectId,
         itemId: created.id,
         changes: { endpoint_url: 'https://other.example/api' },
         now,
@@ -343,6 +373,7 @@ suite('Postgres offer store', () => {
     ).rejects.toMatchObject({ code: 'invalid_request' });
     const unchanged = await store.updateItem({
       creatorId,
+      projectId,
       itemId: created.id,
       changes: { endpoint_url: 'https://creator.example/api' },
       now,
@@ -355,20 +386,22 @@ suite('Postgres offer store', () => {
     const planVersion = await createPlan();
     const created = await store.createItem({
       creatorId,
+      projectId,
       item: item(planVersion.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
     });
     await pool.query(
       `INSERT INTO commerce_order
-        (creator_id, sellable_item_id, plan_version_id, snapshot,
+        (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
          payment_status, fulfillment_status)
-       VALUES ($1, $2, $3, '{}', 'pending', 'awaiting_reservation')`,
-      [creatorId, created.id, planVersion.id],
+       VALUES ($1, $2, $3, $4, '{}', 'pending', 'awaiting_reservation')`,
+      [creatorId, projectId, created.id, planVersion.id],
     );
     await expect(
       store.updateItem({
         creatorId,
+        projectId,
         itemId: created.id,
         changes: { provider: 'paddle' },
         now,
@@ -378,6 +411,7 @@ suite('Postgres offer store', () => {
 
     const renamed = await store.updateItem({
       creatorId,
+      projectId,
       itemId: created.id,
       changes: { product_ref: 'product-2' },
       now,
@@ -390,8 +424,10 @@ suite('Postgres offer store', () => {
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
+    const foreignProjectId = await createDefaultProject(other.rows[0]!.id);
     const foreignPlan = await store.createPlan({
       creatorId: other.rows[0]!.id,
+      projectId: foreignProjectId,
       name: 'foreign',
       plan: plan(),
       now,
@@ -400,6 +436,7 @@ suite('Postgres offer store', () => {
     await expect(
       store.createItem({
         creatorId,
+        projectId,
         item: item(foreignPlan.id),
         now,
         audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -411,6 +448,7 @@ suite('Postgres offer store', () => {
     const first = await createPlan();
     const second = await store.addPlanVersion({
       creatorId,
+      projectId,
       name: 'starter',
       plan: { ...plan(), priceMinor: 900, quota: 250 },
       now,
@@ -418,6 +456,7 @@ suite('Postgres offer store', () => {
     });
     const created = await store.createItem({
       creatorId,
+      projectId,
       item: item(first.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -430,6 +469,7 @@ suite('Postgres offer store', () => {
     };
     await store.updateItem({
       creatorId,
+      projectId,
       itemId: created.id,
       changes,
       now,
@@ -463,6 +503,7 @@ suite('Postgres offer store', () => {
     const first = await createPlan();
     const second = await store.addPlanVersion({
       creatorId,
+      projectId,
       name: 'starter',
       plan: { ...plan(), priceMinor: 900, quota: 250 },
       now,
@@ -471,6 +512,7 @@ suite('Postgres offer store', () => {
     const otherPlan = await createPlan('other');
     const created = await store.createItem({
       creatorId,
+      projectId,
       item: item(first.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -478,6 +520,7 @@ suite('Postgres offer store', () => {
 
     const repointed = await store.updateItem({
       creatorId,
+      projectId,
       itemId: created.id,
       changes: { plan_version_id: second.id },
       now,
@@ -495,6 +538,7 @@ suite('Postgres offer store', () => {
     await expect(
       store.updateItem({
         creatorId,
+        projectId,
         itemId: created.id,
         changes: { plan_version_id: otherPlan.id },
         now,
@@ -508,8 +552,10 @@ suite('Postgres offer store', () => {
     const otherCreator = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
+    const otherProjectId = await createDefaultProject(otherCreator.rows[0]!.id);
     const foreignPlan = await store.createPlan({
       creatorId: otherCreator.rows[0]!.id,
+      projectId: otherProjectId,
       name: 'foreign',
       plan: plan(),
       now,
@@ -518,6 +564,7 @@ suite('Postgres offer store', () => {
     await expect(
       store.updateItem({
         creatorId,
+        projectId,
         itemId: created.id,
         changes: { plan_version_id: foreignPlan.id },
         now,
@@ -533,12 +580,14 @@ suite('Postgres offer store', () => {
     const planVersion = await createPlan();
     const created = await store.createItem({
       creatorId,
+      projectId,
       item: item(planVersion.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
     });
     await store.publishItem({
       creatorId,
+      projectId,
       itemId: created.id,
       displayMetadata: item(planVersion.id).display_metadata,
       now,
@@ -550,6 +599,7 @@ suite('Postgres offer store', () => {
       [creatorId],
     );
     expect(rows.rows).toEqual([
+      { entity_type: 'project', action: 'project_created' },
       { entity_type: 'plan_version', action: 'plan_created' },
       { entity_type: 'sellable_item', action: 'item_created' },
       { entity_type: 'sellable_item', action: 'item_published' },
@@ -577,31 +627,40 @@ suite('db offers integration', () => {
     });
   }
 
-  const planBody = {
-    price_minor: 500,
-    currency: 'USD',
-    quota: 100,
-    quota_unit: 'credits',
-    validity_seconds: 86_400,
-    operations: { call: 3 },
-  };
-
-  it('makes a new plan version current and supersedes exactly one', async () => {
-    const useCases = offersUseCases();
-    const first = await useCases.createPlan(creatorId, {
-      name: 'starter',
-      ...planBody,
-    });
-    const second = await useCases.addPlanVersion(creatorId, 'starter', {
-      price_minor: 900,
+  function planBody() {
+    return {
+      project_id: projectId,
+      price_minor: 500,
       currency: 'USD',
-      quota: 250,
+      quota: 100,
       quota_unit: 'credits',
       validity_seconds: 86_400,
       operations: { call: 3 },
-    });
+    };
+  }
 
-    const versions = await store.listPlans(creatorId);
+  it('makes a new plan version current and supersedes exactly one', async () => {
+    const useCases = offersUseCases();
+    const first = await useCases.createPlan(creatorId, projectId, {
+      name: 'starter',
+      ...planBody(),
+    });
+    const second = await useCases.addPlanVersion(
+      creatorId,
+      projectId,
+      'starter',
+      {
+        project_id: projectId,
+        price_minor: 900,
+        currency: 'USD',
+        quota: 250,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: { call: 3 },
+      },
+    );
+
+    const versions = await store.listPlans(creatorId, projectId);
     expect(
       versions.map(({ version, current }) => ({ version, current })),
     ).toEqual([
@@ -645,20 +704,27 @@ suite('db offers integration', () => {
 
   it('rolls a plan back to an older version without editing versions or items', async () => {
     const useCases = offersUseCases();
-    await useCases.createPlan(creatorId, {
+    await useCases.createPlan(creatorId, projectId, {
       name: 'starter',
-      ...planBody,
+      ...planBody(),
     });
-    const second = await useCases.addPlanVersion(creatorId, 'starter', {
-      price_minor: 900,
-      currency: 'USD',
-      quota: 250,
-      quota_unit: 'credits',
-      validity_seconds: 86_400,
-      operations: { call: 3 },
-    });
+    const second = await useCases.addPlanVersion(
+      creatorId,
+      projectId,
+      'starter',
+      {
+        project_id: projectId,
+        price_minor: 900,
+        currency: 'USD',
+        quota: 250,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: { call: 3 },
+      },
+    );
     const created = await store.createItem({
       creatorId,
+      projectId,
       item: item(second.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -668,7 +734,12 @@ suite('db offers integration', () => {
       [creatorId],
     );
 
-    const rolled = await useCases.rollbackPlan(creatorId, 'starter', 1);
+    const rolled = await useCases.rollbackPlan(
+      creatorId,
+      projectId,
+      'starter',
+      1,
+    );
     expect(rolled).toMatchObject({ version: 1, current: true, items: 0 });
 
     const pointer = await pool.query<{ plan_version_id: string }>(
@@ -684,7 +755,7 @@ suite('db offers integration', () => {
     );
     expect(versionsAfter.rows).toEqual(versionsBefore.rows);
 
-    const heldItem = await store.findItem(creatorId, created.id);
+    const heldItem = await store.findItem(creatorId, projectId, created.id);
     expect(heldItem?.planVersionId).toBe(second.id);
 
     const audits = await pool.query<{
@@ -710,27 +781,33 @@ suite('db offers integration', () => {
 
   it("refuses a rollback to the current, an unknown or another creator's version", async () => {
     const useCases = offersUseCases();
-    const first = await useCases.createPlan(creatorId, {
+    const first = await useCases.createPlan(creatorId, projectId, {
       name: 'starter',
-      ...planBody,
+      ...planBody(),
     });
-    const second = await useCases.addPlanVersion(creatorId, 'starter', {
-      price_minor: 900,
-      currency: 'USD',
-      quota: 250,
-      quota_unit: 'credits',
-      validity_seconds: 86_400,
-      operations: { call: 3 },
-    });
+    const second = await useCases.addPlanVersion(
+      creatorId,
+      projectId,
+      'starter',
+      {
+        project_id: projectId,
+        price_minor: 900,
+        currency: 'USD',
+        quota: 250,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: { call: 3 },
+      },
+    );
 
     await expect(
-      useCases.rollbackPlan(creatorId, 'starter', second.version),
+      useCases.rollbackPlan(creatorId, projectId, 'starter', second.version),
     ).rejects.toMatchObject({
       code: 'invalid_request',
       message: 'version is already current',
     });
     await expect(
-      useCases.rollbackPlan(creatorId, 'starter', 99),
+      useCases.rollbackPlan(creatorId, projectId, 'starter', 99),
     ).rejects.toMatchObject({
       code: 'not_found',
       message: 'plan version not found',
@@ -739,8 +816,10 @@ suite('db offers integration', () => {
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
+    const otherProjectId = await createDefaultProject(other.rows[0]!.id);
     await store.createPlan({
       creatorId: other.rows[0]!.id,
+      projectId: otherProjectId,
       name: 'starter',
       plan: plan(),
       now,
@@ -748,6 +827,7 @@ suite('db offers integration', () => {
     });
     const foreignVersion = await store.addPlanVersion({
       creatorId: other.rows[0]!.id,
+      projectId: otherProjectId,
       name: 'starter',
       plan: { ...plan(), priceMinor: 1500 },
       now,
@@ -755,6 +835,7 @@ suite('db offers integration', () => {
     });
     await store.addPlanVersion({
       creatorId: other.rows[0]!.id,
+      projectId: otherProjectId,
       name: 'starter',
       plan: { ...plan(), priceMinor: 2000 },
       now,
@@ -762,7 +843,7 @@ suite('db offers integration', () => {
     });
     expect(foreignVersion.version).toBe(2);
     await expect(
-      useCases.rollbackPlan(creatorId, 'starter', 3),
+      useCases.rollbackPlan(creatorId, projectId, 'starter', 3),
     ).rejects.toMatchObject({
       code: 'not_found',
       message: 'plan version not found',
@@ -781,5 +862,308 @@ suite('db offers integration', () => {
       [creatorId],
     );
     expect(audits.rowCount).toBe(0);
+  });
+
+  it('scopes endpoints, plans and items to one project and hides another', async () => {
+    const useCases = offersUseCases();
+    const second = await store.createProject({
+      creatorId,
+      name: 'Second',
+      now,
+      audit: audit('project_created', 'project', 'Second'),
+    });
+
+    const created = await useCases.createPlan(creatorId, projectId, {
+      name: 'project-a-plan',
+      ...planBody(),
+    });
+    const createdItem = await useCases.createItem(
+      creatorId,
+      projectId,
+      item(created.id, 'item-a'),
+    );
+    const connection = await pool.query<{ project_id: string }>(
+      'SELECT project_id FROM creator_connection WHERE id = $1',
+      [creatorConnectionId],
+    );
+
+    expect(created.project_id).toBe(projectId);
+    expect(createdItem.project_id).toBe(projectId);
+    expect(connection.rows[0]!.project_id).toBe(projectId);
+
+    // Project B exists, but nothing in it appears in any B read.
+    expect(await useCases.listPlans(creatorId, second.id)).toEqual([]);
+    expect(await useCases.listItems(creatorId, second.id)).toEqual([]);
+    const bConnections = await pool.query(
+      `SELECT 1 FROM creator_connection
+       WHERE creator_id = $1 AND project_id = $2`,
+      [creatorId, second.id],
+    );
+    expect(bConnections.rowCount).toBe(0);
+    expect(
+      JSON.stringify(await useCases.listPlans(creatorId, second.id)),
+    ).not.toContain(created.id);
+    expect(
+      JSON.stringify(await useCases.listItems(creatorId, second.id)),
+    ).not.toContain(createdItem.id);
+
+    // Another creator's project id is not visible as this creator's project.
+    const other = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const otherProjectId = await createDefaultProject(other.rows[0]!.id);
+    expect(await useCases.getProject(creatorId, otherProjectId)).toBeNull();
+  });
+
+  it('creates, renames and archives a project and audits each change', async () => {
+    const useCases = offersUseCases();
+    const created = await useCases.createProject(creatorId, {
+      name: 'Billing',
+    });
+    expect(created).toMatchObject({ name: 'Billing', state: 'live' });
+    await expect(
+      useCases.createProject(creatorId, { name: 'Billing' }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+
+    const renamed = await useCases.renameProject(creatorId, created.id, {
+      name: 'Billing 2',
+    });
+    expect(renamed.name).toBe('Billing 2');
+
+    const archived = await useCases.archiveProject(creatorId, created.id);
+    expect(archived.state).toBe('archived');
+    const again = await useCases.archiveProject(creatorId, created.id);
+    expect(again.state).toBe('archived');
+
+    const rows = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_log
+       WHERE creator_id = $1 AND entity_type = 'project' AND entity_id = $2
+       ORDER BY id`,
+      [creatorId, created.id],
+    );
+    expect(rows.rows.map((row) => row.action)).toEqual([
+      'project_created',
+      'project_renamed',
+      'project_archived',
+    ]);
+  });
+
+  it('refuses an item whose endpoint or plan version belongs to another project', async () => {
+    const useCases = offersUseCases();
+    const first = await useCases.createPlan(creatorId, projectId, {
+      name: 'project-a-plan',
+      ...planBody(),
+    });
+    const createdItem = await useCases.createItem(creatorId, projectId, {
+      ...item(first.id, 'item-a'),
+      endpoint_url: 'https://creator.example/api',
+    });
+
+    const second = await store.createProject({
+      creatorId,
+      name: 'Second',
+      now,
+      audit: audit('project_created', 'project', 'Second'),
+    });
+    const secondConnection = await pool.query<{ id: string }>(
+      `INSERT INTO creator_connection
+         (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+       VALUES ($1, $2, 'https://second.example/api', 'ciphertext')
+       RETURNING id`,
+      [creatorId, second.id],
+    );
+    const secondPlan = await store.createPlan({
+      creatorId,
+      projectId: second.id,
+      name: 'project-b-plan',
+      plan: plan(),
+      now,
+      audit: audit('plan_created', 'plan_version', 'project-b-plan'),
+    });
+
+    // The item is not allowed to name a B plan version or a B endpoint.
+    await expect(
+      store.updateItem({
+        creatorId,
+        projectId,
+        itemId: createdItem.id,
+        changes: { plan_version_id: secondPlan.id },
+        now,
+        audit: audit('item_updated', 'sellable_item', createdItem.id),
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'plan version belongs to another project',
+    });
+    await expect(
+      store.updateItem({
+        creatorId,
+        projectId,
+        itemId: createdItem.id,
+        changes: {
+          creator_connection_id: secondConnection.rows[0]!.id,
+          endpoint_url: 'https://second.example/api',
+        },
+        now,
+        audit: audit('item_updated', 'sellable_item', createdItem.id),
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'creator connection does not belong to the project',
+    });
+
+    // The refused writes changed nothing.
+    const unchanged = await store.findItem(
+      creatorId,
+      projectId,
+      createdItem.id,
+    );
+    expect(unchanged).toMatchObject({
+      planVersionId: first.id,
+      creatorConnectionId,
+      endpointUrl: 'https://creator.example/api',
+    });
+    const audits = await pool.query(
+      `SELECT 1 FROM audit_log
+       WHERE creator_id = $1 AND entity_id = $2 AND action = 'item_updated'`,
+      [creatorId, createdItem.id],
+    );
+    expect(audits.rowCount).toBe(0);
+  });
+
+  it('backfills existing resources into one default project and leaves an empty creator empty', async () => {
+    // A separate schema is the only way to put rows in the pre-project shape
+    // and then run the migration over them.
+    const schema = `backfill_${randomUUID().replaceAll('-', '')}`;
+    await pool.query(`CREATE SCHEMA "${schema}"`);
+    const legacyPool = new Pool({
+      connectionString: databaseUrl,
+      options: `-c search_path=${schema},public`,
+    });
+    try {
+      await applyMigrations(legacyPool, {
+        until: '0021_coupons_provider_secrets.sql',
+      });
+      const rich = await legacyPool.query<{ id: string }>(
+        'INSERT INTO creator DEFAULT VALUES RETURNING id',
+      );
+      const empty = await legacyPool.query<{ id: string }>(
+        'INSERT INTO creator DEFAULT VALUES RETURNING id',
+      );
+      const richId = rich.rows[0]!.id;
+      await legacyPool.query(
+        `INSERT INTO creator_connection
+           (creator_id, endpoint_url, bearer_token_ciphertext)
+         VALUES ($1, 'https://creator.example/api', 'ciphertext')`,
+        [richId],
+      );
+      const version = await legacyPool.query<{ id: string }>(
+        `INSERT INTO plan_version
+           (creator_id, version, name, price_minor, currency, quota,
+            quota_unit, validity_seconds, operation_costs)
+         VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+           '{"call":3}')
+         RETURNING id`,
+        [richId],
+      );
+      await legacyPool.query(
+        `INSERT INTO sellable_item
+           (creator_id, slug, plan_version_id, provider, product_ref,
+            endpoint_url, display_metadata, published_at)
+         VALUES ($1, 'legacy-item', $2, 'stripe', 'product-1',
+           'https://creator.example/api', '{"name":"Starter"}', now())`,
+        [richId, version.rows[0]!.id],
+      );
+      const item = await legacyPool.query<{ id: string }>(
+        `SELECT id FROM sellable_item WHERE creator_id = $1`,
+        [richId],
+      );
+      const order = await legacyPool.query<{ id: string }>(
+        `INSERT INTO commerce_order
+           (creator_id, sellable_item_id, plan_version_id, snapshot,
+            payment_status, fulfillment_status)
+         VALUES ($1, $2, $3, '{}', 'paid', 'fulfilled')
+         RETURNING id`,
+        [richId, item.rows[0]!.id, version.rows[0]!.id],
+      );
+      await legacyPool.query(
+        `INSERT INTO entitlement
+           (creator_id, order_id, plan_version_id, quota, expires_at,
+            access_secret_hash)
+         VALUES ($1, $2, $3, 100, now() + interval '1 day', repeat('a', 64))`,
+        [richId, order.rows[0]!.id, version.rows[0]!.id],
+      );
+      await legacyPool.query(
+        `INSERT INTO plan_current (creator_id, name, plan_version_id)
+         VALUES ($1, 'starter', $2)`,
+        [richId, version.rows[0]!.id],
+      );
+
+      await applyMigrations(legacyPool);
+
+      const projects = await legacyPool.query<{ id: string; name: string }>(
+        'SELECT id, name FROM project WHERE creator_id = $1',
+        [richId],
+      );
+      expect(projects.rows).toHaveLength(1);
+      expect(projects.rows[0]!.name).toBe('Default');
+
+      const assignments = await legacyPool.query<{
+        connection_project: string;
+        version_project: string;
+        item_project: string;
+        current_project: string;
+        order_project: string;
+        entitlement_project: string;
+      }>(
+        `SELECT
+           (SELECT project_id FROM creator_connection WHERE creator_id = $1)
+             AS connection_project,
+           (SELECT project_id FROM plan_version WHERE creator_id = $1)
+             AS version_project,
+           (SELECT project_id FROM sellable_item WHERE creator_id = $1)
+             AS item_project,
+           (SELECT project_id FROM plan_current WHERE creator_id = $1)
+             AS current_project,
+           (SELECT project_id FROM commerce_order WHERE creator_id = $1)
+             AS order_project,
+           (SELECT project_id FROM entitlement WHERE creator_id = $1)
+             AS entitlement_project`,
+        [richId],
+      );
+      expect(assignments.rows[0]).toEqual({
+        connection_project: projects.rows[0]!.id,
+        version_project: projects.rows[0]!.id,
+        item_project: projects.rows[0]!.id,
+        current_project: projects.rows[0]!.id,
+        order_project: projects.rows[0]!.id,
+        entitlement_project: projects.rows[0]!.id,
+      });
+
+      const missing = await legacyPool.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM creator_connection
+          WHERE project_id IS NULL
+         UNION ALL
+         SELECT count(*)::int FROM plan_version WHERE project_id IS NULL
+         UNION ALL
+         SELECT count(*)::int FROM sellable_item WHERE project_id IS NULL
+         UNION ALL
+         SELECT count(*)::int FROM plan_current WHERE project_id IS NULL
+         UNION ALL
+         SELECT count(*)::int FROM commerce_order WHERE project_id IS NULL
+         UNION ALL
+         SELECT count(*)::int FROM entitlement WHERE project_id IS NULL`,
+      );
+      expect(missing.rows.map((row) => row.count)).toEqual([0, 0, 0, 0, 0, 0]);
+
+      const emptyProjects = await legacyPool.query<{ count: number }>(
+        'SELECT count(*)::int AS count FROM project WHERE creator_id = $1',
+        [empty.rows[0]!.id],
+      );
+      expect(emptyProjects.rows[0]!.count).toBe(0);
+    } finally {
+      await legacyPool.end();
+      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    }
   });
 });

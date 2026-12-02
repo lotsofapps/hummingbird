@@ -15,6 +15,7 @@ import type { OrderView } from '@flea-market/contracts';
 
 type OrderRow = {
   id: string;
+  project_id: string;
   sellable_item_id: string;
   slug: string;
   plan_version_id: string;
@@ -34,6 +35,7 @@ type OrderRow = {
 function orderRecord(row: OrderRow): OrderRecord {
   return {
     id: row.id,
+    projectId: row.project_id,
     sellableItemId: row.sellable_item_id,
     slug: row.slug,
     planVersionId: row.plan_version_id,
@@ -51,7 +53,7 @@ function orderRecord(row: OrderRow): OrderRecord {
   };
 }
 
-const orderColumns = `id, sellable_item_id, plan_version_id,
+const orderColumns = `id, project_id, sellable_item_id, plan_version_id,
   snapshot->>'provider' AS provider, payment_status, fulfillment_status,
   snapshot->>'slug' AS slug,
   (snapshot->>'priceMinor')::bigint AS price_minor,
@@ -78,23 +80,29 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
     return result.rows[0]?.creator_id ?? null;
   }
 
-  async listOrders(creatorId: string, limit: number): Promise<OrderRecord[]> {
+  async listOrders(
+    creatorId: string,
+    projectId: string,
+    limit: number,
+  ): Promise<OrderRecord[]> {
     const result = await this.pool.query<OrderRow>(
       `SELECT ${orderColumns} FROM commerce_order
-       WHERE creator_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2`,
-      [creatorId, limit],
+       WHERE creator_id = $1 AND project_id = $2
+       ORDER BY created_at DESC, id DESC LIMIT $3`,
+      [creatorId, projectId, limit],
     );
     return result.rows.map(orderRecord);
   }
 
   async findOrder(
     creatorId: string,
+    projectId: string,
     orderId: string,
   ): Promise<OrderRecord | null> {
     const result = await this.pool.query<OrderRow>(
       `SELECT ${orderColumns} FROM commerce_order
-       WHERE creator_id = $1 AND id = $2`,
-      [creatorId, orderId],
+       WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+      [creatorId, projectId, orderId],
     );
     const row = result.rows[0];
     return row ? orderRecord(row) : null;
@@ -109,10 +117,12 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
    */
   async listEntitlements(
     creatorId: string,
+    projectId: string,
     limit: number,
   ): Promise<EntitlementRecord[]> {
     const result = await this.pool.query<{
       id: string;
+      project_id: string;
       order_id: string | null;
       plan_version_id: string | null;
       quota: string;
@@ -124,7 +134,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       used: string;
       held: string;
     }>(
-      `SELECT entitlement.id, entitlement.order_id,
+      `SELECT entitlement.id, entitlement.project_id, entitlement.order_id,
               entitlement.plan_version_id, entitlement.quota,
               entitlement.expires_at, entitlement.revoked_at,
               entitlement.created_at, item.slug,
@@ -153,13 +163,14 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
            AND entitlement_id = entitlement.id
            AND state = 'open'
        ) AS held ON true
-       WHERE entitlement.creator_id = $1
+       WHERE entitlement.creator_id = $1 AND entitlement.project_id = $2
        ORDER BY entitlement.created_at DESC NULLS LAST, entitlement.id DESC
-       LIMIT $2`,
-      [creatorId, limit],
+       LIMIT $3`,
+      [creatorId, projectId, limit],
     );
     return result.rows.map((row) => ({
       id: row.id,
+      projectId: row.project_id,
       orderId: row.order_id,
       planVersionId: row.plan_version_id,
       quota: Number(row.quota),
@@ -173,7 +184,10 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
     }));
   }
 
-  async listConnections(creatorId: string): Promise<ConnectionsRecord> {
+  async listConnections(
+    creatorId: string,
+    projectId: string,
+  ): Promise<ConnectionsRecord> {
     const [tenant, creator, provider] = await Promise.all([
       this.pool.query<{ display_name: string | null }>(
         'SELECT display_name FROM creator WHERE id = $1',
@@ -181,13 +195,16 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       ),
       this.pool.query<{
         id: string;
+        project_id: string;
         endpoint_url: string;
         created_at: Date;
         updated_at: Date;
       }>(
-        `SELECT id, endpoint_url, created_at, updated_at FROM creator_connection
-         WHERE creator_id = $1 ORDER BY created_at DESC, id DESC`,
-        [creatorId],
+        `SELECT id, project_id, endpoint_url, created_at, updated_at
+         FROM creator_connection
+         WHERE creator_id = $1 AND project_id = $2
+         ORDER BY created_at DESC, id DESC`,
+        [creatorId, projectId],
       ),
       this.pool.query<{
         id: string;
@@ -205,6 +222,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       displayName: tenant.rows[0]?.display_name ?? null,
       creatorConnections: creator.rows.map((row) => ({
         id: row.id,
+        projectId: row.project_id,
         endpointUrl: row.endpoint_url,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
@@ -218,12 +236,36 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
     };
   }
 
+  async listProviderConnections(
+    creatorId: string,
+  ): Promise<ProviderConnectionRecord[]> {
+    const provider = await this.pool.query<{
+      id: string;
+      provider: ProviderConnectionRecord['provider'];
+      provider_account_id: string;
+      created_at: Date;
+    }>(
+      `SELECT id, provider, provider_account_id, created_at
+       FROM provider_connection
+       WHERE creator_id = $1 ORDER BY created_at DESC, id DESC`,
+      [creatorId],
+    );
+    return provider.rows.map((row) => ({
+      id: row.id,
+      provider: row.provider,
+      providerAccountId: row.provider_account_id,
+      createdAt: row.created_at,
+    }));
+  }
+
   async listAudit(
     creatorId: string,
+    projectId: string,
     limit: number,
   ): Promise<AuditEntryRecord[]> {
     const result = await this.pool.query<{
       id: string;
+      project_id: string | null;
       actor_type: string;
       actor_id: string;
       entity_type: string;
@@ -233,15 +275,16 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       after_state: Record<string, unknown>;
       occurred_at: Date;
     }>(
-      `SELECT id, actor_type, actor_id, entity_type, entity_id, action,
-              before_state, after_state, occurred_at
+      `SELECT id, project_id, actor_type, actor_id, entity_type, entity_id,
+              action, before_state, after_state, occurred_at
        FROM audit_log
-       WHERE creator_id = $1
-       ORDER BY id DESC LIMIT $2`,
-      [creatorId, limit],
+       WHERE creator_id = $1 AND project_id = $2
+       ORDER BY id DESC LIMIT $3`,
+      [creatorId, projectId, limit],
     );
     return result.rows.map((row) => ({
       id: String(row.id),
+      projectId: row.project_id,
       actorType: row.actor_type,
       actorId: row.actor_id,
       entityType: row.entity_type,
@@ -253,7 +296,11 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
     }));
   }
 
-  async listAlerts(creatorId: string, limit: number): Promise<AlertRecord[]> {
+  async listAlerts(
+    creatorId: string,
+    projectId: string,
+    limit: number,
+  ): Promise<AlertRecord[]> {
     const result = await this.pool.query<{
       type: AlertRecord['type'];
       order_id: string;
@@ -262,11 +309,16 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       delivered_at: Date | null;
       last_error: string | null;
     }>(
-      `SELECT type, order_id, created_at, attempts, delivered_at, last_error
-       FROM commerce_alert
-       WHERE creator_id = $1
-       ORDER BY created_at DESC, order_id DESC, type LIMIT $2`,
-      [creatorId, limit],
+      `SELECT alert.type, alert.order_id, alert.created_at, alert.attempts,
+              alert.delivered_at, alert.last_error
+       FROM commerce_alert AS alert
+       JOIN commerce_order AS order_row
+         ON order_row.creator_id = alert.creator_id
+        AND order_row.id = alert.order_id
+       WHERE alert.creator_id = $1 AND order_row.project_id = $2
+       ORDER BY alert.created_at DESC, alert.order_id DESC, alert.type
+       LIMIT $3`,
+      [creatorId, projectId, limit],
     );
     return result.rows.map((row) => ({
       type: row.type,
@@ -284,9 +336,14 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
    * ledger balance (settles and open holds) and is null until redemption has
    * created the entitlement.
    */
-  async listClaims(creatorId: string, limit: number): Promise<ClaimRecord[]> {
+  async listClaims(
+    creatorId: string,
+    projectId: string,
+    limit: number,
+  ): Promise<ClaimRecord[]> {
     const result = await this.pool.query<{
       id: string;
+      project_id: string;
       order_id: string;
       slug: string;
       issued_at: Date;
@@ -298,7 +355,8 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       payment_status: ClaimRecord['paymentStatus'];
       fulfillment_status: ClaimRecord['fulfillmentStatus'];
     }>(
-      `SELECT claim.id, claim.order_id, item.slug, claim.created_at AS issued_at,
+      `SELECT claim.id, order_row.project_id, claim.order_id, item.slug,
+              claim.created_at AS issued_at,
               claim.redeemed_at, entitlement.expires_at AS valid_until,
               CASE WHEN entitlement.id IS NULL THEN NULL
                 ELSE GREATEST(
@@ -333,13 +391,14 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
            AND entitlement_id = entitlement.id
            AND state = 'open'
        ) AS held ON true
-       WHERE claim.creator_id = $1
+       WHERE claim.creator_id = $1 AND order_row.project_id = $2
        ORDER BY claim.created_at DESC, claim.id DESC
-       LIMIT $2`,
-      [creatorId, limit],
+       LIMIT $3`,
+      [creatorId, projectId, limit],
     );
     return result.rows.map((row) => ({
       id: row.id,
+      projectId: row.project_id,
       orderId: row.order_id,
       slug: row.slug,
       issuedAt: row.issued_at,
@@ -359,15 +418,20 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
    */
   async findClaimCode(
     creatorId: string,
+    projectId: string,
     claimId: string,
   ): Promise<ClaimCodeRecord | null> {
     const result = await this.pool.query<{
       id: string;
       code_ciphertext: string;
     }>(
-      `SELECT id, code_ciphertext FROM claim_code
-       WHERE creator_id = $1 AND id = $2`,
-      [creatorId, claimId],
+      `SELECT claim.id, claim.code_ciphertext FROM claim_code AS claim
+       JOIN commerce_order AS order_row
+         ON order_row.creator_id = claim.creator_id
+        AND order_row.id = claim.order_id
+       WHERE claim.creator_id = $1 AND order_row.project_id = $2
+         AND claim.id = $3`,
+      [creatorId, projectId, claimId],
     );
     const row = result.rows[0];
     return row ? { id: row.id, ciphertext: row.code_ciphertext } : null;
@@ -379,6 +443,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
    */
   async recordClaimReveal(
     creatorId: string,
+    projectId: string,
     claimId: string,
     actorId: string,
     now: Date,
@@ -388,13 +453,13 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       .digest('hex');
     await this.pool.query(
       `INSERT INTO audit_log
-        (creator_id, entitlement_id, actor_type, actor_id, entity_type,
-         entity_id, action, before_state, after_state, payload_hash,
+        (creator_id, project_id, entitlement_id, actor_type, actor_id,
+         entity_type, entity_id, action, before_state, after_state, payload_hash,
          idempotency_key_hash, occurred_at)
-       VALUES ($1, NULL, 'creator_service', $2, 'claim', $3,
+       VALUES ($1, $2, NULL, 'creator_service', $3, 'claim', $4,
          'claim_code_revealed', '{}'::jsonb, '{"revealed":true}'::jsonb,
-         $4, $4, $5)`,
-      [creatorId, actorId, claimId, digest, now],
+         $5, $5, $6)`,
+      [creatorId, projectId, actorId, claimId, digest, now],
     );
   }
 }

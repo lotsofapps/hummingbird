@@ -5,7 +5,11 @@ import type {
   CommerceAudit,
   PurchaseSnapshot,
 } from '@flea-market/application/commerce';
-import { createAesGcmEncryption } from '@flea-market/application/commerce';
+import {
+  createAesGcmEncryption,
+  createCommerceUseCases,
+  createPurchaseHandleSigner,
+} from '@flea-market/application/commerce';
 import {
   claimClientAttemptLimit,
   recoveryCodeAttemptLimit,
@@ -13,12 +17,14 @@ import {
 import { PostgresCommerceStore } from './commerce.js';
 import { PostgresConnectionStore } from './connections.js';
 import { applyMigrations } from './migrate.js';
+import { PostgresCreatorReadStore } from './reads.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 const suite = databaseUrl ? describe : describe.skip;
 const pool = new Pool({ connectionString: databaseUrl });
 const store = new PostgresCommerceStore(pool);
 let creatorId = '';
+let projectId = '';
 let snapshot: PurchaseSnapshot;
 
 function hash(value: string) {
@@ -148,6 +154,182 @@ function redemptionAudit(code: string, client: string) {
   };
 }
 
+suite('Postgres offer store', () => {
+  // Its own pool: this suite runs before the commerce suite, whose afterAll
+  // ends the shared pool, and the two must not tear each other down.
+  const ownPool = new Pool({ connectionString: databaseUrl });
+  const commerceStore = new PostgresCommerceStore(ownPool);
+  const reads = new PostgresCreatorReadStore(ownPool);
+  let offerCreatorId = '';
+  let offerProjectId = '';
+  let offerOrderId = '';
+
+  beforeAll(async () => {
+    await applyMigrations(ownPool);
+  });
+
+  beforeEach(async () => {
+    await ownPool.query('TRUNCATE creator CASCADE');
+    const creator = await ownPool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    offerCreatorId = creator.rows[0]!.id;
+    const project = await ownPool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+       RETURNING id`,
+      [offerCreatorId],
+    );
+    offerProjectId = project.rows[0]!.id;
+    const connection = await ownPool.query<{ id: string }>(
+      `INSERT INTO creator_connection
+         (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+       VALUES ($1, $2, 'https://creator.example/api', 'ciphertext')
+       RETURNING id`,
+      [offerCreatorId, offerProjectId],
+    );
+    const version = await ownPool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+         '{"call":3}')
+       RETURNING id`,
+      [offerCreatorId, offerProjectId],
+    );
+    const item = await ownPool.query<{ id: string }>(
+      `INSERT INTO sellable_item
+         (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+          endpoint_url, creator_connection_id, display_metadata, published_at)
+       VALUES ($1, $2, 'item-one', $3, 'stripe', 'product-1',
+         'https://creator.example/api', $4, '{"name":"Starter"}', now())
+       RETURNING id`,
+      [
+        offerCreatorId,
+        offerProjectId,
+        version.rows[0]!.id,
+        connection.rows[0]!.id,
+      ],
+    );
+    const snapshotJson = JSON.stringify({
+      slug: 'item-one',
+      productRef: 'product-1',
+      provider: 'stripe',
+      priceMinor: 500,
+      currency: 'USD',
+      quota: 100,
+      quotaUnit: 'credits',
+      validitySeconds: 86_400,
+      metadata: { name: 'Starter', description: '', image_url: '' },
+    });
+    const order = await ownPool.query<{ id: string }>(
+      `INSERT INTO commerce_order
+         (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
+          payment_status, fulfillment_status)
+       VALUES ($1, $2, $3, $4, $5, 'paid', 'fulfilled')
+       RETURNING id`,
+      [
+        offerCreatorId,
+        offerProjectId,
+        item.rows[0]!.id,
+        version.rows[0]!.id,
+        snapshotJson,
+      ],
+    );
+    offerOrderId = order.rows[0]!.id;
+    await ownPool.query(
+      `INSERT INTO claim_code
+         (creator_id, order_id, code_hash, code_ciphertext, created_at,
+          redeemed_at)
+       VALUES ($1, $2, $3, 'ciphertext', now(), now())`,
+      [offerCreatorId, offerOrderId, 'a'.repeat(64)],
+    );
+    await ownPool.query(
+      `INSERT INTO entitlement
+         (creator_id, project_id, quota, expires_at, order_id, plan_version_id,
+          access_secret_hash, created_at)
+       VALUES ($1, $2, 100, now() + interval '30 days', $3, $4, $5, now())`,
+      [
+        offerCreatorId,
+        offerProjectId,
+        offerOrderId,
+        version.rows[0]!.id,
+        'b'.repeat(64),
+      ],
+    );
+  });
+
+  afterAll(async () => {
+    await ownPool.end();
+  });
+
+  it("refuses checkout for an archived project's item and keeps its history readable", async () => {
+    const at = new Date();
+    const useCases = createCommerceUseCases({
+      store: commerceStore,
+      creator: {
+        reserve: async () => ({ status: 'unavailable' }),
+        confirm: async () => 'unknown',
+        fetchMetadata: async () => ({
+          product_ref: 'product-1',
+          name: 'Starter',
+          description: '',
+          image_url: 'https://img.example/item.png',
+        }),
+        probeEndpoint: async () => {},
+      },
+      providers: {
+        forProvider: () => ({
+          name: 'stripe',
+          createCheckout: async () => ({
+            sessionId: 'session-1',
+            checkoutUrl: 'https://pay.example/session-1',
+            expiresAt: new Date(at.getTime() + 60_000),
+          }),
+          verifyPayment: async () => null,
+        }),
+      },
+      handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
+      encryption: createAesGcmEncryption('11'.repeat(32)),
+      email: { send: async () => undefined },
+      now: () => at,
+      random: () => randomBytes(32).toString('base64url'),
+    });
+
+    await ownPool.query(
+      `UPDATE project SET state = 'archived'
+       WHERE creator_id = $1 AND id = $2`,
+      [offerCreatorId, offerProjectId],
+    );
+
+    await expect(
+      useCases.checkout({
+        sellable_item_slug: 'item-one',
+        idempotency_key: 'archived-project-key',
+      }),
+    ).rejects.toMatchObject({ code: 'not_found', message: 'item not found' });
+
+    // The history the project already holds is still readable, scoped to it.
+    const orders = await reads.listOrders(offerCreatorId, offerProjectId, 10);
+    expect(orders.map((order) => order.id)).toEqual([offerOrderId]);
+    const claims = await reads.listClaims(offerCreatorId, offerProjectId, 10);
+    expect(claims.map((claim) => claim.orderId)).toEqual([offerOrderId]);
+    const entitlements = await reads.listEntitlements(
+      offerCreatorId,
+      offerProjectId,
+      10,
+    );
+    expect(entitlements.map((row) => row.orderId)).toEqual([offerOrderId]);
+
+    // Archiving does not remove the endpoint row.
+    const connections = await ownPool.query(
+      `SELECT 1 FROM creator_connection
+       WHERE creator_id = $1 AND project_id = $2`,
+      [offerCreatorId, offerProjectId],
+    );
+    expect(connections.rowCount).toBe(1);
+  });
+});
+
 suite('Postgres commerce store', () => {
   beforeAll(async () => {
     await applyMigrations(pool);
@@ -162,12 +344,19 @@ suite('Postgres commerce store', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+       RETURNING id`,
+      [creatorId],
+    );
+    projectId = project.rows[0]!.id;
     const connections = new PostgresConnectionStore(
       pool,
       createAesGcmEncryption('11'.repeat(32)),
     );
     const creatorConnectionId = await connections.provisionCreator({
       creatorId,
+      projectId,
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
@@ -181,23 +370,33 @@ suite('Postgres commerce store', () => {
     });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
-        (creator_id, version, name, price_minor, currency, quota,
+        (creator_id, project_id, version, name, price_minor, currency, quota,
          quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{"call":3}')
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+         '{"call":3}')
        RETURNING id`,
-      [creatorId],
+      [creatorId, projectId],
     );
     const item = await pool.query<{ id: string }>(
       `INSERT INTO sellable_item
-        (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
-         creator_connection_id, provider_connection_id, display_metadata, published_at)
-       VALUES ($1, 'item-one', $2, 'stripe', 'product-1', 'https://creator.example/api',
-         $3, $4, '{"name":"Starter"}', now()) RETURNING id`,
-      [creatorId, plan.rows[0]!.id, creatorConnectionId, providerConnectionId],
+        (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+         endpoint_url, creator_connection_id, provider_connection_id,
+         display_metadata, published_at)
+       VALUES ($1, $2, 'item-one', $3, 'stripe', 'product-1',
+         'https://creator.example/api', $4, $5, '{"name":"Starter"}', now())
+       RETURNING id`,
+      [
+        creatorId,
+        projectId,
+        plan.rows[0]!.id,
+        creatorConnectionId,
+        providerConnectionId,
+      ],
     );
     snapshot = {
       sellableItemId: item.rows[0]!.id,
       creatorId,
+      projectId,
       slug: 'item-one',
       productRef: 'product-1',
       planVersionId: plan.rows[0]!.id,
@@ -286,11 +485,12 @@ suite('Postgres commerce store', () => {
     const order = await createCheckoutRecord();
     const newPlan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
-        (creator_id, version, name, price_minor, currency, quota,
+        (creator_id, project_id, version, name, price_minor, currency, quota,
          quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, 2, 'starter', 900, 'USD', 25, 'credits', 86400, '{"call":5}')
+       VALUES ($1, $2, 2, 'starter', 900, 'USD', 25, 'credits', 86400,
+         '{"call":5}')
        RETURNING id`,
-      [creatorId],
+      [creatorId, projectId],
     );
     await pool.query(
       `UPDATE sellable_item
@@ -409,11 +609,12 @@ suite('Postgres commerce store', () => {
     await expect(
       pool.query(
         `INSERT INTO commerce_order
-          (creator_id, sellable_item_id, plan_version_id, snapshot,
+          (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
            payment_status, fulfillment_status)
-         VALUES ($1, $2, $3, $4, 'pending', 'awaiting_reservation')`,
+         VALUES ($1, $2, $3, $4, $5, 'pending', 'awaiting_reservation')`,
         [
           other.rows[0]!.id,
+          projectId,
           snapshot.sellableItemId,
           snapshot.planVersionId,
           snapshot,
