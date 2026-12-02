@@ -28,7 +28,7 @@ function requiredSecret(name: string): string {
 const [kind, creatorId, actorId, ...publicArgs] = process.argv.slice(2);
 if (!kind || !creatorId || !actorId)
   throw new Error(
-    'usage: provision-connection <creator|stripe|paddle|paypal> <creator-id> <actor-id> [account-id]',
+    'usage: provision-connection <creator|stripe|paddle|paypal> <creator-id> <actor-id> <project-id|account-id> [endpoint-url]',
   );
 
 const encryption = createAesGcmEncryption(
@@ -44,12 +44,14 @@ const connections = new PostgresConnectionStore(
 );
 try {
   if (kind === 'creator') {
-    const [endpointUrl] = publicArgs;
+    const [projectId, endpointUrl] = publicArgs;
+    if (!projectId) throw new Error('creator project ID is required');
     if (!endpointUrl) throw new Error('creator endpoint URL is required');
     const bearerToken = await readSecret('CREATOR_BEARER_TOKEN');
     if (!bearerToken) throw new Error('creator bearer token is required');
     const id = await connections.provisionCreator({
       creatorId,
+      projectId,
       endpointUrl,
       bearerToken,
       actorId,

@@ -1,6 +1,6 @@
-# Hummingbird dashboard — design system
+<!-- design:locked:352bd13 2026-12-02 -->
 
-<!-- design:locked:1d6fda1 -->
+# Hummingbird dashboard — design system
 
 Sits under `docs/spec.md` (locked) and `docs/architecture.md`. Product name is
 **Hummingbird**; the repository stays `flea-market`. This document covers the creator
@@ -16,6 +16,10 @@ When the document and the prototype disagree, the document wins.
   the console between other work.
 - **Job:** see the money loop at a glance — an item is for sale, an order was paid, a claim
   was issued, an entitlement has budget left — and act on the one thing that broke.
+- **Service boundary:** the console opens on Projects. One project is one AI service. Every
+  endpoint, plan, item, order, claim and entitlement belongs to one project, and no screen
+  mixes two. The project is a scope, not a second brand: the paper, the receipt and the
+  blueprint do not change when the project changes.
 - **Voice:** the console is a **document that happens to be alive**, not an app that happens
   to contain data. A receipt, a lot book, a drawing. The metaphor and the data are the same
   object.
@@ -149,6 +153,10 @@ primary action pinned in the thumb zone (bottom 46 px bar)
 The annotation column exists only where something needs explaining. It is omitted on
 identity surfaces, and it never scrolls independently of the data.
 
+Every data tab carries one project strip under its heading: `project · <name>`, the state
+word, and a quiet `change` control. The strip is a caption, not a tab and not a second
+header. At 390 it sits directly under the top-bar project name and above the day bands.
+
 ## 8. Density ceilings
 
 These are the rules that keep the three grammars from collapsing into noise. They are
@@ -157,6 +165,7 @@ limits, not preferences.
 | Surface | Limit | When exceeded |
 |---|---|---|
 | Ledger | 9 columns | drop the buyer column to the expanded row |
+| Projects | 6 columns | drop the updated time to the row's expanded line |
 | Ledger | subtotal band every 8–10 rows | a wall of rows with no sums |
 | Blueprint | 4 annotations per screen | it competes with the data |
 | Punk | 1 ghost wordmark, 1 loud mark | it stops being an identity |
@@ -181,6 +190,9 @@ active, disabled, loading, empty, error.** A component shipped with fewer is not
 | Ghost wordmark | watermark only, never information, never a link; the brand word, never the section name; in flow at the foot of the cover, never behind a heading or a toolbar |
 | Annotation column | blue mono, tick marks, revision stamp |
 | Empty state | punk surface: ghost wordmark, one sentence, one action |
+| Project row | name, state word, endpoint / plan / item counts, updated; selected takes the band tint and the 2 px ink left rule |
+| Project strip | caption under a data heading: `project · <name>` + state word + quiet `change`; never a tab |
+| Project switcher (mobile) | the project name in the top bar; tapping it opens the Projects list, never a dropdown of rows |
 | Error state | red text in the one row that failed, plus the home "needs you" row |
 | Toast / undo | paper card with a rule, 6 s, bottom-left on desktop, above the thumb bar on mobile |
 
@@ -226,6 +238,9 @@ also states the problem in words.
   tint behind the row.** Selection is never red — red means broken (§4).
 - `aria-current="page"` on the selected item; icons are decorative and `aria-hidden`.
 - Icons are inline SVG, drawn to the 14 px grid, never a dependency.
+- **Projects is the first rail row.** The rail-top may carry the working project name in
+  ink2 under the tag, but it is a label, not a control. A project changes from the
+  Projects list or the strip's quiet `change` control, never from a rail dropdown.
 
 ## 9.3 Inspector — never move the page
 
@@ -272,6 +287,37 @@ rollback         moves the current mark to an older version; nothing else change
   hold it, because "which items would stay behind" is the question a rollback asks.
 - Rollback is a write, so it takes the confirm step: name the version going out and the
   one coming back, and say that items keep their version.
+
+## 9.5 Projects — the service boundary
+
+A project is one AI service. It is the first surface after sign-in and the parent of every
+data tab. The console never mixes two projects in one list.
+
+```
+list        one row per project: name, state word, endpoint count, plan count,
+            item count, updated time. Six columns at 1280; key/value at 390.
+selection   the selected row takes the band tint and the 2 px ink left rule, as in §9.2.
+switch      choosing a row sets the working project and opens Plans. A quiet `change`
+            control in the project strip returns to Projects.
+context     every data tab carries `project · <name>` + state word + `change` directly
+            under its heading. The strip is a caption, not a tab and not a header.
+archived    the state word is `archived` in ink2, never red. The row keeps its counts.
+            Archiving takes the confirm step: name the project and say items stop selling.
+            No delete control exists.
+empty       punk surface: ghost wordmark, one sentence, one `new project` action.
+new/rename  the standard control geometry (§9.1); name is the only field.
+mobile      the project name sits in the top bar; Projects stays first in the rail strip.
+annotation  on Projects only: one blueprint note, "one project is one service; the tabs
+            follow the project you pick." Blue, outside the rows.
+```
+
+- **The project is a scope, not a skin.** No token, type size or rule weight changes with
+  the project. A different project is the same document with different rows.
+- **Provider connections are creator-wide and say so.** On Connections they sit below a
+  dashed cut under the label `provider accounts · creator-wide`, while the endpoints above
+  the cut are the project's. The shared scope is visible, not inferred.
+- **No project badge in the data rows.** The strip already names the scope; repeating it in
+  every row would make the receipt lie about having one project per row.
 
 ## 10. Motion
 
@@ -327,8 +373,8 @@ don't  show a number in two typefaces
 - **Night sheet.** The obvious inversion is blueprint at night: navy paper, cyan rules, ink
   becomes paper. Not designed. Constraint if it is built: the accent set must not change, or
   it stops being one system.
-- **Four screens are undrawn:** items, claims, entitlements, connections. They are denser
-  than the ledger and will test the ceilings in §8.
+- **Four screens remain undrawn:** items, claims, entitlements, connections. Projects is
+  drawn in §9.5. The four are denser than the ledger and will test the ceilings in §8.
 - **Signed-in user menu, settings, and key management** have no design yet.
 - **Charts.** There is no chart grammar. The rule when it arrives: a chart is annotation, so
   it belongs in the blueprint column, drawn in blue, never as a decorative gradient.
@@ -346,5 +392,6 @@ don't  show a number in two typefaces
 | `docs/design/exploration/concept-gallery-5.html` | motion and mobile behaviour |
 | `docs/design/exploration/concept-gallery-6.html` | one screen, eight identities |
 | `docs/design/exploration/concept-gallery-7.html` | borrowed grammars — the three that won |
+| `apps/dashboard/src/dashboard.visual.test.ts` | the Projects surface and every project-scoped tab at 390 and 1280 px |
 
 Screenshots live in `~/.playwright-mcp/` and are not committed.

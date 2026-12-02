@@ -10,17 +10,21 @@ import type {
   CreateItemRequest,
   CreatePlanRequest,
   CreatePlanVersionRequest,
+  CreateProjectRequest,
   EntitlementView,
   ItemView,
   NotificationView,
   OrderView,
   PlanView,
+  ProjectView,
   ProviderFeesView,
   PublicItem,
   PurchaseStatus,
   RecoveryHandleResponse,
   RecoveryOrders,
   RecoveryVerified,
+  RenameProjectRequest,
+  RollbackPlanRequest,
   UpdateItemRequest,
 } from '@flea-market/contracts';
 
@@ -102,7 +106,23 @@ export const api = {
   signInProviders: () =>
     request<{ providers: SignInProvider[] }>('GET', '/auth/providers'),
 
-  listPlans: () => request<PlanView[]>('GET', '/v1/plans'),
+  listProjects: () => request<ProjectView[]>('GET', '/v1/projects'),
+  createProject: (input: CreateProjectRequest) =>
+    request<ProjectView>('POST', '/v1/projects', input),
+  renameProject: (id: string, input: RenameProjectRequest) =>
+    request<ProjectView>(
+      'PATCH',
+      `/v1/projects/${encodeURIComponent(id)}`,
+      input,
+    ),
+  archiveProject: (id: string) =>
+    request<ProjectView>(
+      'POST',
+      `/v1/projects/${encodeURIComponent(id)}/archive`,
+    ),
+
+  listPlans: (projectId: string) =>
+    request<PlanView[]>('GET', `/v1/plans?project_id=${projectId}`),
   createPlan: (input: CreatePlanRequest) =>
     request<PlanView>('POST', '/v1/plans', input),
   addPlanVersion: (name: string, input: CreatePlanVersionRequest) =>
@@ -111,36 +131,57 @@ export const api = {
       `/v1/plans/${encodeURIComponent(name)}/versions`,
       input,
     ),
-  rollbackPlan: (name: string, version: number) =>
+  rollbackPlan: (name: string, input: RollbackPlanRequest) =>
     request<PlanView>(
       'POST',
       `/v1/plans/${encodeURIComponent(name)}/rollback`,
-      { version },
+      input,
     ),
 
-  listItems: () => request<ItemView[]>('GET', '/v1/items'),
+  listItems: (projectId: string) =>
+    request<ItemView[]>('GET', `/v1/items?project_id=${projectId}`),
   createItem: (input: CreateItemRequest) =>
     request<ItemView>('POST', '/v1/items', input),
   updateItem: (id: string, input: UpdateItemRequest) =>
     request<ItemView>('PATCH', `/v1/items/${id}`, input),
-  publishItem: (id: string) =>
-    request<ItemView>('POST', `/v1/items/${id}/publish`),
+  publishItem: (projectId: string, id: string) =>
+    request<ItemView>(
+      'POST',
+      `/v1/items/${id}/publish?project_id=${projectId}`,
+    ),
 
-  listOrders: (limit = 50) =>
-    request<OrderView[]>('GET', `/v1/orders?limit=${limit}`),
-  listClaims: (limit = 50) =>
-    request<ClaimView[]>('GET', `/v1/claims?limit=${limit}`),
-  revealClaim: (id: string) =>
-    request<ClaimRevealView>('POST', `/v1/claims/${id}/reveal`),
-  listEntitlements: (limit = 50) =>
-    request<EntitlementView[]>('GET', `/v1/entitlements?limit=${limit}`),
-  balance: (id: string) =>
-    request<BalanceView>('GET', `/v1/entitlements/${id}/balance`),
+  listOrders: (projectId: string, limit = 50) =>
+    request<OrderView[]>(
+      'GET',
+      `/v1/orders?project_id=${projectId}&limit=${limit}`,
+    ),
+  listClaims: (projectId: string, limit = 50) =>
+    request<ClaimView[]>(
+      'GET',
+      `/v1/claims?project_id=${projectId}&limit=${limit}`,
+    ),
+  revealClaim: (projectId: string, id: string) =>
+    request<ClaimRevealView>(
+      'POST',
+      `/v1/claims/${id}/reveal?project_id=${projectId}`,
+    ),
+  listEntitlements: (projectId: string, limit = 50) =>
+    request<EntitlementView[]>(
+      'GET',
+      `/v1/entitlements?project_id=${projectId}&limit=${limit}`,
+    ),
+  balance: (projectId: string, id: string) =>
+    request<BalanceView>(
+      'GET',
+      `/v1/entitlements/${id}/balance?project_id=${projectId}`,
+    ),
 
-  listConnections: () => request<ConnectionsView>('GET', '/v1/connections'),
+  listConnections: (projectId: string) =>
+    request<ConnectionsView>('GET', `/v1/connections?project_id=${projectId}`),
   /** A save sends the token only when the creator typed one; it is write-only. */
   saveCreatorEndpoint: (input: {
     id?: string;
+    projectId: string;
     url: string;
     bearerToken?: string;
   }) =>
@@ -149,19 +190,27 @@ export const api = {
       input.id
         ? `/v1/connections/${encodeURIComponent(input.id)}`
         : '/v1/connections',
-      input.bearerToken
-        ? { url: input.url, bearer_token: input.bearerToken }
-        : { url: input.url },
+      {
+        project_id: input.projectId,
+        url: input.url,
+        ...(input.bearerToken ? { bearer_token: input.bearerToken } : {}),
+      },
     ),
-  removeCreatorEndpoint: (id: string) =>
+  removeCreatorEndpoint: (projectId: string, id: string) =>
     request<{ id: string }>(
       'DELETE',
-      `/v1/connections/${encodeURIComponent(id)}`,
+      `/v1/connections/${encodeURIComponent(id)}?project_id=${projectId}`,
     ),
-  listAudit: (limit = 50) =>
-    request<AuditEntryView[]>('GET', `/v1/audit?limit=${limit}`),
-  listAlerts: (limit = 50) =>
-    request<AlertsView>('GET', `/v1/alerts?limit=${limit}`),
+  listAudit: (projectId: string, limit = 50) =>
+    request<AuditEntryView[]>(
+      'GET',
+      `/v1/audit?project_id=${projectId}&limit=${limit}`,
+    ),
+  listAlerts: (projectId: string, limit = 50) =>
+    request<AlertsView>(
+      'GET',
+      `/v1/alerts?project_id=${projectId}&limit=${limit}`,
+    ),
   setNotification: (email: string | null) =>
     request<NotificationView>('PUT', '/v1/notifications', { email }),
 

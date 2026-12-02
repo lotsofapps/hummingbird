@@ -11,6 +11,7 @@ const pool = new Pool({ connectionString: databaseUrl });
 const ledger = new PostgresLedger(pool);
 let creatorId = '';
 let entitlementId = '';
+let projectId = '';
 const ACCESS_SECRET = 'ledger-secret';
 const ACCESS_SECRET_HASH = createHash('sha256')
   .update(ACCESS_SECRET)
@@ -45,10 +46,15 @@ async function createEntitlement(quota: number): Promise<void> {
     'INSERT INTO creator DEFAULT VALUES RETURNING id',
   );
   creatorId = creator.rows[0]!.id;
+  const project = await pool.query<{ id: string }>(
+    `INSERT INTO project (creator_id, name) VALUES ($1, 'Default') RETURNING id`,
+    [creatorId],
+  );
+  projectId = project.rows[0]!.id;
   const entitlement = await pool.query<{ id: string }>(
-    `INSERT INTO entitlement (creator_id, quota, expires_at, access_secret_hash)
-     VALUES ($1, $2, now() + interval '1 day', $3) RETURNING id`,
-    [creatorId, quota, ACCESS_SECRET_HASH],
+    `INSERT INTO entitlement (creator_id, project_id, quota, expires_at, access_secret_hash)
+     VALUES ($1, $2, $3, now() + interval '1 day', $4) RETURNING id`,
+    [creatorId, project.rows[0]!.id, quota, ACCESS_SECRET_HASH],
   );
   entitlementId = entitlement.rows[0]!.id;
 }
@@ -824,6 +830,25 @@ suite('Postgres ledger', () => {
       now: expiredAt,
     });
     expect(balance).toMatchObject({ remaining: 100, held: 0 });
+  });
+
+  it('refuses a balance read whose entitlement belongs to another project', async () => {
+    const other = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Other') RETURNING id`,
+      [creatorId],
+    );
+    const now = new Date();
+    await expect(
+      ledger.balance({
+        creatorId,
+        entitlementId,
+        projectId: other.rows[0]!.id,
+        now,
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      ledger.balance({ creatorId, entitlementId, projectId, now }),
+    ).resolves.toMatchObject({ remaining: 100, held: 0 });
   });
 
   it('expires a hold on a late settle attempt and keeps the expiry', async () => {

@@ -1,4 +1,29 @@
 import type { ReactNode } from 'react';
+import type { ProjectView } from '@flea-market/contracts';
+
+/**
+ * The caption under a data heading that names the working project (§9.5).
+ * It is a caption, not a tab and not a header.
+ */
+export function ProjectStrip({
+  project,
+  onChange,
+}: {
+  project: ProjectView;
+  onChange: () => void;
+}) {
+  return (
+    <p className="project-strip" data-project-strip>
+      <span className="project-strip-name">project · {project.name}</span>
+      <span className="project-strip-state" data-state={project.state}>
+        {project.state}
+      </span>
+      <button type="button" className="quiet" onClick={onChange}>
+        change
+      </button>
+    </p>
+  );
+}
 
 /** A dense receipt table scrolls inside its own column, never the page. */
 export function TableWrap({ children }: { children: ReactNode }) {

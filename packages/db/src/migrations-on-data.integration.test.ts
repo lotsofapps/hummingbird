@@ -25,23 +25,37 @@ const seededAt = '0003_connections_confirmation.sql';
  * Ciphertext columns get placeholder text on purpose: no migration reads them,
  * and encrypting here would only hide the shape being tested.
  */
-async function seed(suffix = ''): Promise<{
+async function seed(
+  suffix = '',
+  scoped = false,
+): Promise<{
   creatorId: string;
   connectionId: string;
   providerConnectionId: string;
   itemId: string;
   orderId: string;
 }> {
+  const projectColumn = scoped ? ', project_id' : '';
+  const projectValue = scoped ? ', $2' : '';
   const creator = await pool.query<{ id: string }>(
     'INSERT INTO creator DEFAULT VALUES RETURNING id',
   );
   const creatorId = creator.rows[0]!.id;
+  const projectId = scoped
+    ? (
+        await pool.query<{ id: string }>(
+          `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+           RETURNING id`,
+          [creatorId],
+        )
+      ).rows[0]!.id
+    : undefined;
   const connection = await pool.query<{ id: string }>(
     `INSERT INTO creator_connection
-       (creator_id, endpoint_url, bearer_token_ciphertext)
-     VALUES ($1, 'https://seed.example/api', 'seed-ciphertext')
+       (creator_id${projectColumn}, endpoint_url, bearer_token_ciphertext)
+     VALUES ($1${projectValue}, 'https://seed.example/api', 'seed-ciphertext')
      RETURNING id`,
-    [creatorId],
+    projectId ? [creatorId, projectId] : [creatorId],
   );
   const connectionId = connection.rows[0]!.id;
   const provider = await pool.query<{ id: string }>(
@@ -55,30 +69,36 @@ async function seed(suffix = ''): Promise<{
   const providerConnectionId = provider.rows[0]!.id;
   const plan = await pool.query<{ id: string }>(
     `INSERT INTO plan_version
-       (creator_id, version, name, price_minor, currency, quota,
+       (creator_id${projectColumn}, version, name, price_minor, currency, quota,
         quota_unit, validity_seconds, operation_costs)
-     VALUES ($1, 1, 'seed', 500, 'USD', 100, 'credits', 86400, '{}')
+     VALUES ($1${projectValue}, 1, 'seed', 500, 'USD', 100, 'credits', 86400,
+       '{}')
      RETURNING id`,
-    [creatorId],
+    projectId ? [creatorId, projectId] : [creatorId],
   );
   const planVersionId = plan.rows[0]!.id;
   const item = await pool.query<{ id: string }>(
     `INSERT INTO sellable_item
-       (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
-        display_metadata)
-    VALUES ($1, $2, $3, 'stripe', 'seed-product',
-      'https://seed.example/api', '{"name":"Seed"}')
-    RETURNING id`,
-    [creatorId, `seed-item${suffix}`, planVersionId],
+       (creator_id${projectColumn}, slug, plan_version_id, provider, product_ref,
+        endpoint_url, display_metadata)
+     VALUES ($1, ${projectId ? '$2, $3, $4' : '$2, $3'}, 'stripe', 'seed-product',
+       'https://seed.example/api', '{"name":"Seed"}')
+     RETURNING id`,
+    projectId
+      ? [creatorId, projectId, `seed-item${suffix}`, planVersionId]
+      : [creatorId, `seed-item${suffix}`, planVersionId],
   );
   const itemId = item.rows[0]!.id;
   const order = await pool.query<{ id: string }>(
     `INSERT INTO commerce_order
-       (creator_id, sellable_item_id, plan_version_id, snapshot,
+       (creator_id${projectColumn}, sellable_item_id, plan_version_id, snapshot,
         payment_status, fulfillment_status)
-     VALUES ($1, $2, $3, '{}', 'paid', 'pending_confirmation')
+     VALUES ($1, ${projectId ? '$2, $3, $4' : '$2, $3'}, '{}', 'paid',
+       'pending_confirmation')
      RETURNING id`,
-    [creatorId, itemId, planVersionId],
+    projectId
+      ? [creatorId, projectId, itemId, planVersionId]
+      : [creatorId, itemId, planVersionId],
   );
   const orderId = order.rows[0]!.id;
   return { creatorId, connectionId, providerConnectionId, itemId, orderId };
@@ -124,7 +144,7 @@ suite('migrations against rows', () => {
   });
 
   it('holds coupons and provider secrets to tenant and value constraints', async () => {
-    const seeded = await seed('-constraints');
+    const seeded = await seed('-constraints', true);
     const verification = await pool.query<{
       verification_state: string;
       verified_at: Date | null;

@@ -33,6 +33,7 @@ describe('creator endpoint guard', () => {
     await expect(
       useCases.save({
         creatorId: 'creator-1',
+        projectId: 'project-1',
         actorId: 'creator-1',
         connectionId: 'connection-1',
         endpointUrl: 'https://new.example/api',
@@ -86,6 +87,7 @@ describe('creator endpoint guard', () => {
     await expect(
       useCases.save({
         creatorId: 'creator-1',
+        projectId: 'project-1',
         actorId: 'creator-1',
         connectionId: 'connection-of-creator-2',
         endpointUrl: 'https://new.example/api',
@@ -109,6 +111,7 @@ describe('creator endpoint guard', () => {
     await expect(
       useCases.remove({
         creatorId: 'creator-1',
+        projectId: 'project-1',
         connectionId: 'connection-1',
         actorId: 'creator-1',
       }),

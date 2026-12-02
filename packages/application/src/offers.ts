@@ -5,6 +5,7 @@ import type {
   CreatePlanVersionRequest,
   ItemView,
   PlanView,
+  ProjectView,
   UpdateItemRequest,
 } from '@flea-market/contracts';
 import type { CreatorService } from '@flea-market/providers/commerce';
@@ -14,16 +15,30 @@ import type { LogWrite } from '@flea-market/observability';
 export type OfferAudit = {
   actorType: 'operator' | 'creator_service';
   actorId: string;
-  entityType: 'creator_key' | 'plan_version' | 'sellable_item';
+  entityType: 'creator_key' | 'plan_version' | 'sellable_item' | 'project';
   entityId: string;
   action: string;
   before: object;
   after: object;
   occurredAt: Date;
+  /** The project an audit row belongs to, when the row is project-owned. */
+  projectId?: string | null;
+};
+
+export type ProjectRecord = {
+  id: string;
+  name: string;
+  state: 'live' | 'archived';
+  endpointCount: number;
+  planCount: number;
+  itemCount: number;
+  createdAt: Date;
+  updatedAt: Date;
 };
 
 export type PlanRecord = {
   id: string;
+  projectId: string;
   name: string;
   version: number;
   priceMinor: number;
@@ -39,6 +54,7 @@ export type PlanRecord = {
 
 export type ItemRecord = {
   id: string;
+  projectId: string;
   slug: string;
   planVersionId: string;
   provider: ItemView['provider'];
@@ -60,12 +76,37 @@ export type PlanInput = {
   operations: Record<string, number>;
 };
 
-export type ItemChanges = UpdateItemRequest;
+export type ItemChanges = Omit<UpdateItemRequest, 'project_id'>;
 
 export type OfferStore = {
   findActiveCreatorKey(keyHash: string): Promise<string | null>;
+  listProjects(creatorId: string): Promise<ProjectRecord[]>;
+  findProject(
+    creatorId: string,
+    projectId: string,
+  ): Promise<ProjectRecord | null>;
+  createProject(input: {
+    creatorId: string;
+    name: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ProjectRecord>;
+  renameProject(input: {
+    creatorId: string;
+    projectId: string;
+    name: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ProjectRecord>;
+  archiveProject(input: {
+    creatorId: string;
+    projectId: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ProjectRecord>;
   createPlan(input: {
     creatorId: string;
+    projectId: string;
     name: string;
     plan: PlanInput;
     now: Date;
@@ -73,6 +114,7 @@ export type OfferStore = {
   }): Promise<PlanRecord>;
   addPlanVersion(input: {
     creatorId: string;
+    projectId: string;
     name: string;
     plan: PlanInput;
     now: Date;
@@ -80,21 +122,28 @@ export type OfferStore = {
   }): Promise<PlanRecord>;
   rollbackPlan(input: {
     creatorId: string;
+    projectId: string;
     name: string;
     version: number;
     now: Date;
     audit: OfferAudit;
   }): Promise<PlanRecord>;
-  listPlans(creatorId: string): Promise<PlanRecord[]>;
+  listPlans(creatorId: string, projectId: string): Promise<PlanRecord[]>;
   createItem(input: {
     creatorId: string;
+    projectId: string;
     item: CreateItemRequest;
     now: Date;
     audit: OfferAudit;
   }): Promise<ItemRecord>;
-  findItem(creatorId: string, itemId: string): Promise<ItemRecord | null>;
+  findItem(
+    creatorId: string,
+    projectId: string,
+    itemId: string,
+  ): Promise<ItemRecord | null>;
   updateItem(input: {
     creatorId: string;
+    projectId: string;
     itemId: string;
     changes: ItemChanges;
     now: Date;
@@ -102,12 +151,13 @@ export type OfferStore = {
   }): Promise<ItemRecord>;
   publishItem(input: {
     creatorId: string;
+    projectId: string;
     itemId: string;
     displayMetadata: ItemView['display_metadata'];
     now: Date;
     audit: OfferAudit;
   }): Promise<ItemRecord>;
-  listItems(creatorId: string): Promise<ItemRecord[]>;
+  listItems(creatorId: string, projectId: string): Promise<ItemRecord[]>;
   provisionCreator(input: {
     issuer: string;
     subject: string;
@@ -142,9 +192,23 @@ export type OfferDependencies = {
   log?: OfferLog | undefined;
 };
 
+function projectView(project: ProjectRecord): ProjectView {
+  return {
+    id: project.id,
+    name: project.name,
+    state: project.state,
+    endpoint_count: project.endpointCount,
+    plan_count: project.planCount,
+    item_count: project.itemCount,
+    created_at: project.createdAt.toISOString(),
+    updated_at: project.updatedAt.toISOString(),
+  };
+}
+
 function planView(plan: PlanRecord): PlanView {
   return {
     id: plan.id,
+    project_id: plan.projectId,
     name: plan.name,
     version: plan.version,
     price_minor: plan.priceMinor,
@@ -162,6 +226,7 @@ function planView(plan: PlanRecord): PlanView {
 function itemView(item: ItemRecord): ItemView {
   return {
     id: item.id,
+    project_id: item.projectId,
     slug: item.slug,
     plan_version_id: item.planVersionId,
     provider: item.provider,
@@ -228,37 +293,128 @@ export function createOfferUseCases({
       return store.findActiveCreatorKey(keyHash);
     },
 
+    async listProjects(creatorId: string): Promise<ProjectView[]> {
+      return (await store.listProjects(creatorId)).map(projectView);
+    },
+
+    async getProject(
+      creatorId: string,
+      projectId: string,
+    ): Promise<ProjectView | null> {
+      const project = await store.findProject(creatorId, projectId);
+      return project ? projectView(project) : null;
+    },
+
+    async createProject(
+      creatorId: string,
+      request: { name: string },
+    ): Promise<ProjectView> {
+      const at = now();
+      const name = request.name.trim();
+      const project = await store.createProject({
+        creatorId,
+        name,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'project',
+          name,
+          'project_created',
+          {},
+          { name, state: 'live' },
+          at,
+        ),
+      });
+      return projectView(project);
+    },
+
+    async renameProject(
+      creatorId: string,
+      projectId: string,
+      request: { name: string },
+    ): Promise<ProjectView> {
+      const at = now();
+      const name = request.name.trim();
+      const project = await store.renameProject({
+        creatorId,
+        projectId,
+        name,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'project',
+          projectId,
+          'project_renamed',
+          {},
+          { name },
+          at,
+        ),
+      });
+      return projectView(project);
+    },
+
+    async archiveProject(
+      creatorId: string,
+      projectId: string,
+    ): Promise<ProjectView> {
+      const at = now();
+      const project = await store.archiveProject({
+        creatorId,
+        projectId,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'project',
+          projectId,
+          'project_archived',
+          { state: 'live' },
+          { state: 'archived' },
+          at,
+        ),
+      });
+      return projectView(project);
+    },
+
     async createPlan(
       creatorId: string,
+      projectId: string,
       request: CreatePlanRequest,
     ): Promise<PlanView> {
       const at = now();
       const plan = await store.createPlan({
         creatorId,
+        projectId,
         name: request.name,
         plan: planInput(request),
         now: at,
-        audit: audit(
-          'creator_service',
-          creatorId,
-          'plan_version',
-          request.name,
-          'plan_created',
-          {},
-          { name: request.name, version: 1 },
-          at,
-        ),
+        audit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'plan_version',
+            request.name,
+            'plan_created',
+            {},
+            { name: request.name, version: 1 },
+            at,
+          ),
+          projectId,
+        },
       });
       return planView(plan);
     },
 
     async addPlanVersion(
       creatorId: string,
+      projectId: string,
       name: string,
       request: CreatePlanVersionRequest,
     ): Promise<PlanView> {
       const at = now();
-      const versions = (await store.listPlans(creatorId)).filter(
+      const versions = (await store.listPlans(creatorId, projectId)).filter(
         (version) => version.name === name,
       );
       const current = versions.find((version) => version.current);
@@ -269,35 +425,40 @@ export function createOfferUseCases({
         ) + 1;
       const plan = await store.addPlanVersion({
         creatorId,
+        projectId,
         name,
         plan: planInput(request),
         now: at,
-        audit: audit(
-          'creator_service',
-          creatorId,
-          'plan_version',
-          name,
-          'plan_version_created',
-          { version: current?.version, plan_version_id: current?.id },
-          {
+        audit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'plan_version',
             name,
-            version: nextVersion,
-            superseded_version: current?.version,
-            superseded_plan_version_id: current?.id,
-          },
-          at,
-        ),
+            'plan_version_created',
+            { version: current?.version, plan_version_id: current?.id },
+            {
+              name,
+              version: nextVersion,
+              superseded_version: current?.version,
+              superseded_plan_version_id: current?.id,
+            },
+            at,
+          ),
+          projectId,
+        },
       });
       return planView(plan);
     },
 
     async rollbackPlan(
       creatorId: string,
+      projectId: string,
       name: string,
       version: number,
     ): Promise<PlanView> {
       const at = now();
-      const versions = (await store.listPlans(creatorId)).filter(
+      const versions = (await store.listPlans(creatorId, projectId)).filter(
         (candidate) => candidate.name === name,
       );
       if (!versions.length)
@@ -315,85 +476,105 @@ export function createOfferUseCases({
         );
       const plan = await store.rollbackPlan({
         creatorId,
+        projectId,
         name,
         version,
         now: at,
-        audit: audit(
-          'creator_service',
-          creatorId,
-          'plan_version',
-          target.id,
-          'plan_rolled_back',
-          { version: current?.version, plan_version_id: current?.id },
-          {
-            name,
-            version: target.version,
-            plan_version_id: target.id,
-            replaced_version: current?.version,
-            replaced_plan_version_id: current?.id,
-          },
-          at,
-        ),
+        audit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'plan_version',
+            target.id,
+            'plan_rolled_back',
+            { version: current?.version, plan_version_id: current?.id },
+            {
+              name,
+              version: target.version,
+              plan_version_id: target.id,
+              replaced_version: current?.version,
+              replaced_plan_version_id: current?.id,
+            },
+            at,
+          ),
+          projectId,
+        },
       });
       return planView(plan);
     },
 
-    async listPlans(creatorId: string): Promise<PlanView[]> {
-      return (await store.listPlans(creatorId)).map(planView);
+    async listPlans(creatorId: string, projectId: string): Promise<PlanView[]> {
+      return (await store.listPlans(creatorId, projectId)).map(planView);
     },
 
     async createItem(
       creatorId: string,
+      projectId: string,
       request: CreateItemRequest,
     ): Promise<ItemView> {
       const at = now();
       return itemView(
         await store.createItem({
           creatorId,
+          projectId,
           item: request,
           now: at,
-          audit: audit(
-            'creator_service',
-            creatorId,
-            'sellable_item',
-            request.slug,
-            'item_created',
-            {},
-            { slug: request.slug },
-            at,
-          ),
+          audit: {
+            ...audit(
+              'creator_service',
+              creatorId,
+              'sellable_item',
+              request.slug,
+              'item_created',
+              {},
+              { slug: request.slug },
+              at,
+            ),
+            projectId,
+          },
         }),
       );
     },
 
     async updateItem(
       creatorId: string,
+      projectId: string,
       itemId: string,
-      changes: UpdateItemRequest,
+      request: UpdateItemRequest,
     ): Promise<ItemView> {
       const at = now();
+      const { project_id: _projectId, ...changes } = request;
+      void _projectId;
       return itemView(
         await store.updateItem({
           creatorId,
+          projectId,
           itemId,
           changes,
           now: at,
-          audit: audit(
-            'creator_service',
-            creatorId,
-            'sellable_item',
-            itemId,
-            'item_updated',
-            {},
-            changes,
-            at,
-          ),
+          audit: {
+            ...audit(
+              'creator_service',
+              creatorId,
+              'sellable_item',
+              itemId,
+              'item_updated',
+              {},
+              changes,
+              at,
+            ),
+            projectId,
+          },
         }),
       );
     },
 
-    async publishItem(creatorId: string, itemId: string): Promise<ItemView> {
-      const item = await store.findItem(creatorId, itemId);
+    async publishItem(
+      creatorId: string,
+      projectId: string,
+      itemId: string,
+    ): Promise<ItemView> {
+      const item = await store.findItem(creatorId, projectId, itemId);
       if (!item) throw new CommerceError('not_found', 'item not found');
       if (!item.creatorConnectionId || !item.providerConnectionId)
         throw new CommerceError(
@@ -428,25 +609,29 @@ export function createOfferUseCases({
       return itemView(
         await store.publishItem({
           creatorId,
+          projectId,
           itemId,
           displayMetadata: metadata,
           now: at,
-          audit: audit(
-            'creator_service',
-            creatorId,
-            'sellable_item',
-            itemId,
-            'item_published',
-            { publishedAt: item.publishedAt },
-            { publishedAt: at },
-            at,
-          ),
+          audit: {
+            ...audit(
+              'creator_service',
+              creatorId,
+              'sellable_item',
+              itemId,
+              'item_published',
+              { publishedAt: item.publishedAt },
+              { publishedAt: at },
+              at,
+            ),
+            projectId,
+          },
         }),
       );
     },
 
-    async listItems(creatorId: string): Promise<ItemView[]> {
-      return (await store.listItems(creatorId)).map(itemView);
+    async listItems(creatorId: string, projectId: string): Promise<ItemView[]> {
+      return (await store.listItems(creatorId, projectId)).map(itemView);
     },
 
     async provisionCreator(

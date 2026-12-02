@@ -70,7 +70,9 @@ export {
   createItemRequest,
   createPlanRequest,
   createPlanVersionRequest,
+  createProjectRequest,
   provisionCreatorRequest,
+  renameProjectRequest,
   rollbackPlanRequest,
   updateItemRequest,
 } from './offers.js';
@@ -80,11 +82,15 @@ export type {
   CreateItemRequest,
   CreatePlanRequest,
   CreatePlanVersionRequest,
+  CreateProjectRequest,
   IssuedCreatorKey,
   ItemView,
   PlanView,
+  ProjectState,
+  ProjectView,
   ProvisionedCreator,
   ProvisionCreatorRequest,
+  RenameProjectRequest,
   RollbackPlanRequest,
   UpdateItemRequest,
 } from './offers.js';
@@ -110,6 +116,8 @@ export type {
 } from './reads.js';
 export {
   listQuery,
+  projectListQuery,
+  projectQuery,
   providerFeeQuery,
   updateNotificationRequest,
 } from './reads.js';

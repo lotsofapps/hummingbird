@@ -52,6 +52,7 @@ const now = new Date('2026-02-01T00:00:00Z');
 const rawKey = 'raw-creator-key';
 
 let creatorId = '';
+let projectId = '';
 let creatorConnectionId = '';
 let providerConnectionId = '';
 let itemId = '';
@@ -109,7 +110,7 @@ function refreshWarnings(): Record<string, unknown>[] {
 function publish() {
   return server!.inject({
     method: 'POST',
-    url: `/v1/items/${itemId}/publish`,
+    url: `/v1/items/${itemId}/publish?project_id=${projectId}`,
     headers: { authorization: `Bearer ${rawKey}` },
   });
 }
@@ -300,8 +301,17 @@ suite('publish against the fake creator', () => {
       now,
     });
     creatorId = provisioned.creatorId;
+    projectId = (
+      await offers.createProject({
+        creatorId,
+        name: 'Default',
+        now,
+        audit: audit('project_created', 'project', creatorId),
+      })
+    ).id;
     creatorConnectionId = await connections.provisionCreator({
       creatorId,
+      projectId,
       endpointUrl: `${url}/creator`,
       bearerToken: 'fake-token',
       actorId: 'operator-test',
@@ -316,6 +326,7 @@ suite('publish against the fake creator', () => {
 
     const plan = await offers.createPlan({
       creatorId,
+      projectId,
       name: 'starter',
       plan: {
         priceMinor: 500,
@@ -330,7 +341,9 @@ suite('publish against the fake creator', () => {
     });
     const item = await offers.createItem({
       creatorId,
+      projectId,
       item: {
+        project_id: projectId,
         slug: 'item-one',
         plan_version_id: plan.id,
         provider: 'paddle',

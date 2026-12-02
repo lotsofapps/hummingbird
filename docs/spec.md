@@ -1,4 +1,4 @@
-<!-- specs:locked:205f2a8 2026-11-26 type=spec -->
+<!-- specs:locked:352bd13 2026-12-02 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -7,7 +7,7 @@
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 
 **Status:** locked
-**Version:** 1.0
+**Version:** 1.1
 **Input:** `design/design-doc.md` (frozen copy of the original draft). This spec supersedes it where they disagree.
 
 ## Problem & who breaks
@@ -15,14 +15,17 @@
 - **Who breaks:** a small AI-service operator. They sell access to a model-backed service.
 - **Break:** inference costs money on every call. Today they hand out keys by hand, cannot cap spend per customer, and cannot tell a leaked key from a sold one. One heavy or shared key can burn a month of margin.
 - **Second who:** the buyer. They pay for a budget and cannot see how much is left.
-- **Why load-bearing:** a key that only proves identity is not enough. The creator needs usage metered and capped at a fine grain. That is the product.
+- **Third who:** a creator running more than one AI service. Their endpoints, plans, items and orders sit in one flat list under the creator, so they cannot read or change one service without risking another.
+- **Why load-bearing:** a key that only proves identity is not enough. The creator needs usage metered and capped at a fine grain. That is the product. The project boundary keeps one service's offers and buyers from being changed by another service's setup.
 
 ## Non-negotiable outcome
 
 - A buyer **can never spend past the budget they bought**.
+- Every creator endpoint, Plan and sellable item belongs to exactly one project; orders, claims and entitlements inherit their item's project; no creator view or action crosses projects.
 - Every billable operation is authorized and deducted atomically.
 - Exhausted, expired and revoked access are denied.
 - **Falsifiable test:** 100 concurrent consumes against a budget of 99 leave exactly 99 deductions and one denial (AC-4).
+- **Falsifiable test (project):** two projects each hold one item and one order; project A's Orders shows exactly one order, no request carries B's id, and an item that names B's endpoint is refused (AC-63, AC-64).
 
 ## Scope in / out + primary flow
 
@@ -31,20 +34,21 @@
 ### In scope
 
 - `scope-creator` Creator identity. A person can create one platform user through one of the supported sign-in providers. The platform supports one or more sign-in providers. Each provider has an id, a display label, an issuer and an adapter, and is enabled only when its credentials are complete. OIDC is one parameterised adapter: its issuer plus client id and secret cover Google, Microsoft Entra, Auth0 and Keycloak unchanged. GitHub is its own OAuth 2.0 adapter. Adding a provider changes configuration and the adapter list, never the route code. A platform user is identified by `(issuer, subject)`. For GitHub the issuer is `https://github.com` and the subject is the numeric account id, never the email. User sign-up does not create a creator account or tenant. In V1, a platform operator provisions one creator tenant and links one registered identity before that user can use creator dashboard functions. Each tenant has exactly one linked identity, and one identity links to at most one tenant; a user cannot access an unlinked tenant. A user without a provisioned tenant cannot create Plans, sellable items or provider connections, or read creator data. Creator-facing tenant creation, account management, invitations and team membership are out of scope. Creator server API keys remain separate, revocable credentials; several active keys per creator are allowed, with no forced rotation schedule. A creator's own endpoint and one display name are self-service once the tenant is linked (`scope-creator-endpoint`); provisioning the tenant, linking the identity and connecting a provider account stay operator-only.
-- `scope-creator-endpoint` Creator endpoint and display name, self-service. A signed-in creator whose tenant is linked may list, attach, replace and remove their own creator endpoints and edit one display name. A save replaces the endpoint items call only after the candidate answers a metadata read within the creator client's deadline; until then the previous endpoint keeps serving, and a failed save writes nothing. That read proves the host answers, not that it serves valid metadata: publish is where an item's metadata is proved against its own product reference. The operator route keeps its own bar and attaches without a reachability read, because an operator can retry and a command cannot wait on a dead host. A removal is refused while a sellable item still names that endpoint. Provider connections stay operator-only: the page renders them and offers no form. Provider credentials are never entered here, and a saved token is never displayed again.
-- `scope-plan` Plan definition. A platform-managed, versioned offer containing price, currency, quota amount and unit, validity duration, and metering rules for each operation. Validity starts when the buyer redeems the claim code. Editing a Plan creates a new version; existing orders keep the version they purchased.
-- `scope-sellable-item` Sellable item. The creator creates an item on the platform and links one Plan version, one creator-controlled HTTPS metadata endpoint, and a stable creator product reference. Each item selects its own provider, following REQ-P1..P3. The creator endpoint supplies display metadata; it cannot change Plan price, quota, validity, metering rules, or provider.
+- `scope-project` Project definition. A project is one AI service the creator runs. Every creator endpoint, Plan and sellable item belongs to exactly one project; orders, claims and entitlements inherit the project from their sellable item. A creator creates and renames projects. An archived project stops new checkout and keeps its orders, claims and entitlements readable. An endpoint, Plan or item cannot move to another project; the creator duplicates it instead. A project is an ownership and view boundary inside the creator tenant, never an authentication boundary. Project creation, rename and archive are audited.
+- `scope-creator-endpoint` Creator endpoint and display name, self-service. A signed-in creator whose tenant is linked may list, attach, replace and remove their own creator endpoints and edit one display name. Endpoints belong to a project: a list returns only the endpoints of the project named by the request, and an item may name only an endpoint in its own project. A save replaces the endpoint items call only after the candidate answers a metadata read within the creator client's deadline; until then the previous endpoint keeps serving, and a failed save writes nothing. That read proves the host answers, not that it serves valid metadata: publish is where an item's metadata is proved against its own product reference. The operator route keeps its own bar and attaches without a reachability read, because an operator can retry and a command cannot wait on a dead host. A removal is refused while a sellable item still names that endpoint. Provider connections stay operator-only and creator-wide: the page renders them and offers no form. Provider credentials are never entered here, and a saved token is never displayed again.
+- `scope-plan` Plan definition. A platform-managed, versioned offer containing price, currency, quota amount and unit, validity duration, and metering rules for each operation. A Plan belongs to one project; its name is unique within that project, and only sellable items in the same project may link its versions. Validity starts when the buyer redeems the claim code. Editing a Plan creates a new version; existing orders keep the version they purchased.
+- `scope-sellable-item` Sellable item. The creator creates an item in a project and links one Plan version, one creator-controlled HTTPS metadata endpoint, and a stable creator product reference. The Plan version and endpoint must belong to the item's project. The item slug stays globally unique, so one buy link never needs a project qualifier. Each item selects its own provider, following REQ-P1..P3. The creator endpoint supplies display metadata; it cannot change Plan price, quota, validity, metering rules, or provider.
 - `scope-metadata` Display metadata. The platform caches the buyer-facing name, description, and image URL for five minutes. On expiry, the platform refreshes it when the item is requested. If refresh fails or returns invalid data, the item is not purchasable. Availability is never taken from the cache.
 - `scope-availability` Fulfillment reservation. When the buyer starts checkout, the platform asks the creator service to atomically reserve fulfillment capacity. A successful response includes a unique reservation ID and expiry. Unavailable, unknown, timeout, or invalid responses stop checkout. A valid reservation is tied to the order and is consumed after confirmed payment through an idempotent confirmation. An abandoned reservation expires.
 - `scope-inventory` Inventory and purchase links. Each paid order with confirmed fulfillment issues one claimable unit. A link names one sellable item.
-- `scope-orders` Orders. Created when checkout starts. Checkout accepts an optional buyer email for recovery. Beside the field, show a collapsed “Why add an email?” explanation. Expanded text: “We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.” Checkout works without an email. Keep the email only for recovery and delete it no later than 30 days after checkout. A verified provider callback records payment; fulfillment status records whether a valid reservation was consumed and a claim issued. Each order keeps the Plan version, sellable item, provider, price and currency, quota and validity, display-metadata snapshot, and reservation reference. The creator connects their own provider account.
-- `scope-claim` Claim codes. One-time, unguessable, rate-limited redemption. Once issued, the code is shown to the buyer on the purchase status page. A purchase handle allows the buyer to retrieve the claim until the claim is redeemed or the handle expires. The email recovery path can issue a replacement handle for the same order but cannot recover a redeemed access secret. The creator reads claim state, never the code: a reveal returns the decrypted code once in that response, is never cacheable, and appends one audit row naming the claim and the creator.
-- `scope-entitlement` Entitlements. States: active, nearly spent, spent, issued, expired, revoked. Created with the purchased Plan's budget at redemption; no creator confirmation step. It reads `issued` until a unit is metered or held, then `active` while more than 20 percent remains, `nearly spent` at 20 percent or less, and `spent` at none; `expired` follows the access window and `revoked` wins over expiry. The dashboard's buyer column is a masked reference derived from the purchase handle, never an email: the platform does not keep a buyer email in the clear, and the optional recovery email is encrypted and deleted no later than 30 days after checkout. The drawn frame shows an email the system cannot honestly print.
+- `scope-orders` Orders. Created when checkout starts. Checkout accepts an optional buyer email for recovery. Beside the field, show a collapsed “Why add an email?” explanation. Expanded text: “We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.” Checkout works without an email. Keep the email only for recovery and delete it no later than 30 days after checkout. A verified provider callback records payment; fulfillment status records whether a valid reservation was consumed and a claim issued. Each order keeps the Plan version, sellable item, provider, price and currency, quota and validity, display-metadata snapshot, and reservation reference. Each order records its item's project, and a creator order read is scoped to the selected project. The creator connects their own provider account.
+- `scope-claim` Claim codes. One-time, unguessable, rate-limited redemption. Once issued, the code is shown to the buyer on the purchase status page. A purchase handle allows the buyer to retrieve the claim until the claim is redeemed or the handle expires. The email recovery path can issue a replacement handle for the same order but cannot recover a redeemed access secret. The creator reads claim state, never the code: a reveal returns the decrypted code once in that response, is never cacheable, and appends one audit row naming the claim and the creator. Creator claim reads are scoped to the selected project through the order.
+- `scope-entitlement` Entitlements. States: active, nearly spent, spent, issued, expired, revoked. Each entitlement inherits its order's project, and creator entitlement reads are scoped to the selected project. Created with the purchased Plan's budget at redemption; no creator confirmation step. It reads `issued` until a unit is metered or held, then `active` while more than 20 percent remains, `nearly spent` at 20 percent or less, and `spent` at none; `expired` follows the access window and `revoked` wins over expiry. The dashboard's buyer column is a masked reference derived from the purchase handle, never an email: the platform does not keep a buyer email in the clear, and the optional recovery email is encrypted and deleted no later than 30 days after checkout. The drawn frame shows an email the system cannot honestly print.
 - `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption, and every usage decision presents it with the creator API key; the platform compares its stored hash. The platform does not recover or re-display it.
 - `scope-usage` Usage API. `authorize` (hold), `settle`, `release`. Idempotent on every call.
 - `scope-balance` Balance read. Remaining budget queryable by the creator and by the buyer through the creator's UI.
-- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. Plan and sellable-item create/edit, provider selection, orders, claims, entitlements, balance, audit log. Read for history, write for offer setup and for the creator's own endpoint and display name.
-- `scope-audit` Audit log. Every state change recorded and queryable for support.
+- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. A Projects view lists the creator's projects and offers create, rename and archive. Choosing a project scopes Plans, Items, Orders, Claims and Entitlements to it; Connections shows that project's endpoints and the creator-wide provider connections. The dashboard also offers Plan and sellable-item create/edit, provider selection, orders, claims, entitlements, balance and audit log. Read for history, write for offer setup and for the creator's own endpoint and display name.
+- `scope-audit` Audit log. Every state change recorded and queryable for support, including project create, rename and archive. Project-scoped reads filter on the selected project.
 - `scope-callbacks` Inbound provider callbacks. Signature verified before an order becomes paid.
 - `scope-provider` Provider adapters. Stripe, Paddle, PayPal. Any further provider is an adapter, not a core change.
 - `scope-fee` Fee model configuration. Rate, fixed fee, currency, eligibility, region coverage per provider. Data, not code. Each shown with its last-confirmed date.
@@ -59,14 +63,17 @@
 - `out-n6` **N6 Marketplace and payouts.** Buyers arrive through creator links only. No discovery surface, no payout ledger.
 - `out-n7` **N7 Batch usage allocation.** One hold per operation. Revisit only with measured load evidence. Optional batch settle is a creator-side choice, not a platform feature.
 - `out-n8` **N8 Outbound webhooks to creators.** The claim result is returned synchronously. The creator polls for anything else. No retry queue in V1.
+- `out-n9` **N9 Project deletion and resource moves.** A project is archived, never deleted. An endpoint, Plan or item is duplicated into another project instead of moved. A move would rewrite the parent of live orders and claims.
+- `out-n10` **N10 Project-level API keys and provider accounts.** Creator API keys and provider connections stay creator-wide. A second credential boundary would split the Usage API key and the operator's provider setup without changing who can spend.
+- `out-n11` **N11 Buyer-visible projects and project-scoped buy URLs.** One global slug per sellable item. The buyer never sees a project. A project page would be a second storefront.
 
 ### Primary flow (buyer path)
 
 The buyer path is primary. A failure there loses money. The creator path runs once per product and can be repaired by support.
 
-1. Buyer opens a sellable-item link and sees cached creator metadata with the platform Plan.
+1. Buyer opens a sellable-item link and sees cached creator metadata with the platform Plan. The item belongs to a project, but the buyer never sees the project.
 2. Buyer starts checkout. The platform asks the creator service to reserve fulfillment capacity. An unavailable, unknown, invalid, or timed-out response stops checkout.
-3. The platform creates provider checkout tied to the reservation and records an order snapshot of the Plan version, price, currency, quota, validity, and displayed metadata.
+3. The platform creates provider checkout tied to the reservation and records an order snapshot of the Plan version, price, currency, quota, validity, displayed metadata and the item's project.
 4. Buyer pays at the creator's chosen provider. Card data never reaches the platform.
 5. Provider callback reaches the platform. If payment is confirmed and the reservation is valid and consumed, the order is recorded paid and one claim code is issued. Duplicate callbacks change nothing.
 6. If payment arrives after reservation expiry, recovery follows §9. No claim or entitlement is issued unless a replacement reservation succeeds.
@@ -487,6 +494,42 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ac-62-test: test creator-api server > refuses to remove an endpoint an item still names passes
   ```
 
+- `ac-63` Given a creator with two projects, when they create an endpoint, a Plan and an item in project A, then each row names A, project B's reads stay empty, and no project B response carries an A id; a project id owned by another creator answers 404.
+
+  ```check
+  ac-63-test: test db offers integration > scopes endpoints, plans and items to one project and hides another passes
+  ```
+
+- `ac-64` Given an item in project A, when the creator attaches an endpoint or Plan version that belongs to project B, then the write is refused, names the project mismatch, and changes nothing.
+
+  ```check
+  ac-64-test: test db offers integration > refuses an item whose endpoint or plan version belongs to another project passes
+  ```
+
+- `ac-65` Given a creator with existing endpoints, Plans or items before the project migration, when it runs, then exactly one project named "Default" holds every existing resource, no resource is left without a project, and a creator with none gets no project.
+
+  ```check
+  ac-65-test: test db offers integration > backfills existing resources into one default project and leaves an empty creator empty passes
+  ```
+
+- `ac-66` Given an archived project, when a buyer starts checkout for one of its items, then checkout is refused; its orders, claims and entitlements remain readable in the dashboard, and its endpoint rows stay stored.
+
+  ```check
+  ac-66-test: test Postgres offer store > refuses checkout for an archived project's item and keeps its history readable passes
+  ```
+
+- `ac-67` Given a creator with two projects, when the Projects view renders, then it lists each project with its name and one state word, offers create and rename, and choosing one scopes Plans, Items, Orders, Claims and Entitlements; Connections shows only that project's endpoints and the creator-wide provider connections; at 390 and 1280 px the view has no horizontal scroll.
+
+  ```check
+  ac-67-test: test dashboard visual > lists projects and scopes every tab to the chosen one passes
+  ```
+
+- `ac-68` Given a creator with projects A and B, when a read for A names a B row id, then the answer is 404 and no B row appears; the same holds for another creator's project id.
+
+  ```check
+  ac-68-test: test creator-api server > hides another project's and another creator's rows from a project-scoped read passes
+  ```
+
 ## KPIs & failure signal
 
 - **Good:** claim success rate above 99%.
@@ -496,11 +539,13 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Good:** at least 90% of creator endpoint changes need no operator, measured as audit rows whose actor is the creator.
 - **Off-switch:** fewer than 30% of creators sell a second sellable item within 60 days. Likely cause: creators still meter by hand.
 - **Failure signal:** a saved endpoint that fails the next buyer's checkout. It means a reachability probe is not the same promise as serving `POST /v1/reservations`, and self-service sold a capability it cannot check.
+- **Failure signal:** one project's row appears in another project's view, or an item names another project's endpoint. It means the project boundary is a label, not a constraint.
 
 ## Non-functional requirements
 
 - **Security:** no secret in logs. Access secrets and API keys stored hashed or encrypted. 10× worse = unshippable.
 - **Consistency:** one claim creates at most one entitlement, under concurrency. 10× worse = support fixes oversell by hand.
+- **Isolation:** every creator-scoped read and write carries the trusted creator id and the selected project id; a cross-project reference is refused. 10× worse = one service's orders or buyers reach another service's page.
 - **Latency:** `authorize` and `settle` p99 under 300 ms. An endpoint save answers within 6 s: one reachability read at the creator client's 5 s deadline, never a retry loop.
 - **Availability:** 99.9% per month.
 - **Webhooks:** inbound callbacks tolerate duplicate delivery. No outbound webhook to a creator-chosen endpoint exists in V1 (N8). The operator alert webhook is retried from stored alert rows with capped backoff; it is not a general event stream.
@@ -568,22 +613,26 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - `assume-a1` Creators can run server-side code and store a secret. If false: V1 drops that creator. No browser SDK.
 - `assume-a2` A platform operator can provision a creator tenant and link exactly one registered platform user through a controlled, audited process. If the operator has not provisioned the user, creator dashboard access is denied. Self-service tenant creation and user-to-tenant management are deferred; a creator's own endpoint, display name and notification settings are not tenant management, because the tenant and its one identity are still the operator's to create and link.
 - `assume-a10` An answer from the candidate proves the host is reachable over the same TLS, with the same token, at the address a buyer's checkout will use. It does not prove the endpoint serves reservations or valid metadata: publish is where an item's metadata is proved against its own product reference (AC-42), and a candidate that answers and then misbehaves passes the save and is refused at the next publish or checkout. The reachability read is a smoke test, and the failure signal in §5 is what catches the rest.
+- `assume-a11` One project is one AI service, and its endpoints, Plans and items are not shared with another project in V1. If false: a creator needs one endpoint across services, and the endpoint row moves back to creator scope, which re-opens the cross-service link this version refuses.
 
 ## Data requirements
 
-- **Must exist:** platform user, creator tenant, audited user-to-creator mapping, creator API key, creator notification email, provider connection, versioned Plan, sellable item, metadata cache entry, inventory unit, order, order snapshot, optional recovery email and searchable hash, checkout session, purchase handle, recovery challenge and session, fulfillment reservation, claim code, claim attempt, entitlement, access secret, budget ledger entry, hold, usage event, order alert with delivery state, audit log row, fee-model configuration row.
-- **Must survive a crash or redeploy:** platform users, creator tenants and user mappings, creator notification email, paid orders, payment events, issued codes, entitlements, Plan versions referenced by orders, order snapshots, reservation state, `resolution_required` state, checkout idempotency state, recovery-code state until expiry/use, email and searchable hash until the 30-day deletion deadline, recovery sessions until expiry, stored order alerts until delivered, ledger entries and audit rows. Holds are durable with a TTL; a lost hold is a silent budget leak.
-- **Creator endpoint change:** the row keeps its creation time and gains the instant of the last change; the audit row records who changed it and whether the actor was the creator or an operator. A candidate that fails its reachability read leaves no row.
-- **Order snapshot:** Plan version, price, currency, quota, validity, and displayed metadata used at purchase. Later edits cannot change an existing order.
+- **Must exist:** platform user, creator tenant, project with its archive state, project ownership on creator endpoint, Plan and sellable item, audited user-to-creator mapping, creator API key, creator notification email, provider connection, versioned Plan, sellable item, metadata cache entry, inventory unit, order, order snapshot, optional recovery email and searchable hash, checkout session, purchase handle, recovery challenge and session, fulfillment reservation, claim code, claim attempt, entitlement, access secret, budget ledger entry, hold, usage event, order alert with delivery state, audit log row, fee-model configuration row.
+- **Must survive a crash or redeploy:** platform users, creator tenants and user mappings, projects and their resource links, creator notification email, paid orders, payment events, issued codes, entitlements, Plan versions referenced by orders, order snapshots, reservation state, `resolution_required` state, checkout idempotency state, recovery-code state until expiry/use, email and searchable hash until the 30-day deletion deadline, recovery sessions until expiry, stored order alerts until delivered, ledger entries and audit rows. Holds are durable with a TTL; a lost hold is a silent budget leak.
+- **Creator endpoint change:** the row names its project and cannot move to another; it keeps its creation time and gains the instant of the last change; the audit row records who changed it and whether the actor was the creator or an operator. A candidate that fails its reachability read leaves no row.
+- **Order snapshot:** the item's project, Plan version, price, currency, quota, validity, and displayed metadata used at purchase. Later edits cannot change an existing order.
 - **Fulfillment boundary:** no claim or entitlement is created until payment is confirmed and a valid reservation is consumed.
 - **Edge cases:**
   - A sellable item whose creator endpoint cannot reserve fulfillment cannot be purchased. An expired or invalid Plan, metadata record, reservation, or access secret is rejected, never defaulted.
   - An entitlement with zero usage stays valid until its expiry.
   - An unprovisioned platform user cannot access creator data or creator-management functions.
+  - A project with no resources is accepted and shows empty lists; an empty creator is not given a project.
+  - An archived project's items cannot be purchased. Its endpoints stay stored, it accepts no new checkout, and its orders, claims and entitlements stay readable.
+  - An endpoint, Plan or item that names a project has no move path. A duplicate starts under the target project. A resource with no project is rejected, never defaulted; the one exception is the migration backfill, which places existing resources in "Default".
   - Buyer email is optional. Checkout and claim display work without email. The code is shown on screen. Recovery may list only unredeemed orders linked to the verified email; a redeemed access secret is never recovered.
   - A zero-cost operation is rejected. The minimum is 1 unit.
   - A missing or unknown access secret is rejected, never defaulted.
-- **Retention:** financial records 7 years. Secrets purged on revocation. Optional buyer recovery email and its searchable hash are deleted no later than 30 days after checkout. The creator notification email is deleted when the creator clears it or the creator tenant is removed. Retain no additional buyer personal data beyond that window unless financial-record law requires it.
+- **Retention:** financial records 7 years. Project rows are kept while any resource, order or audit row references them; archive, not delete, is the only removal. Secrets purged on revocation. Optional buyer recovery email and its searchable hash are deleted no later than 30 days after checkout. The creator notification email is deleted when the creator clears it or the creator tenant is removed. Retain no additional buyer personal data beyond that window unless financial-record law requires it.
 
 ## Rollback & recovery
 
@@ -592,6 +641,10 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Crash between hold and settle:** the hold expires and returns its budget. The audit log records an orphan hold.
 - **Endpoint save fails or the candidate is unreachable:** nothing is written and the previous endpoint keeps serving. Reverted means the row and the item's behaviour are unchanged.
 - **A saved endpoint later stops answering:** the item stops being purchasable under the metadata rules below, and the creator replaces the endpoint themselves. No operator action is required and none is inferred.
+- **Project archive fails:** nothing changes; the project stays live and its items keep selling.
+- **Project archived:** its items stop new checkout; existing orders, claims and entitlements stay readable; no row is deleted. There is no delete or move path in V1.
+- **Resource mis-parented:** duplicate it into the right project; live orders keep the project recorded on their snapshot.
+- **Project backfill migration fails:** the migration transaction rolls back; no resource is left with a partial project link.
 - **Creator metadata endpoint unavailable or invalid:** cached display data may be shown only while fresh. The item is not purchasable until a successful reservation response is received.
 - **Abandoned checkout:** the creator reservation expires. No payment or claim is inferred.
 - **Payment arrives after reservation expiry:** attempt a new reservation. If it succeeds, consume it and continue idempotently. If it fails, preserve the payment event, issue no claim, and set the order to `resolution_required`. The creator resolves fulfillment or refund directly in the provider dashboard. The platform records resolution but does not initiate refunds in V1 (N5).
@@ -606,6 +659,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - Access secrets and API keys stored hashed or encrypted. Never logged, never in URLs.
 - Only the platform operator revokes an entitlement, through an audited operator route that sets the revocation time and purges the secret hash.
 - A creator endpoint's bearer token is write-only: accepted on save, never returned by any read, encrypted at rest with `COMMERCE_ENCRYPTION_KEY`, and never logged. The reachability read is the only place the platform uses it outside a checkout.
+- A project is an ownership and view boundary, not a sign-in boundary. The creator tenant still comes only from the verified session or API key; every project-scoped query carries both ids. A sellable item may name only an endpoint and Plan version in its own project.
 - Claim redemption rate-limited per code, per IP and per creator. A code locks after 10 failed attempts.
 - Creator dashboard sign-in uses managed OIDC or GitHub OAuth 2.0. Only a verified, operator-provisioned `(issuer, subject)` mapping grants creator access. The browser session and server API keys are separate credentials.
 - Recovery requests return the same public response whether or not an email/order match exists. The recovery code expires after 15 minutes, is single-use, stored hashed, and limited to five attempts. Rate-limit by IP and keyed email hash. Handles and codes never appear in URLs or logs.

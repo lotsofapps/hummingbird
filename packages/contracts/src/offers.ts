@@ -1,5 +1,13 @@
 import { z } from 'zod';
 
+const projectId = z.string().uuid();
+
+export const createProjectRequest = z.object({
+  name: z.string().trim().min(1).max(200),
+});
+
+export const renameProjectRequest = createProjectRequest;
+
 const planFields = {
   price_minor: z.number().int().positive().safe(),
   currency: z.string().regex(/^[A-Z]{3}$/),
@@ -12,13 +20,18 @@ const planFields = {
 };
 
 export const createPlanRequest = z.object({
+  project_id: projectId,
   name: z.string().min(1).max(200),
   ...planFields,
 });
 
-export const createPlanVersionRequest = z.object(planFields);
+export const createPlanVersionRequest = z.object({
+  project_id: projectId,
+  ...planFields,
+});
 
 export const rollbackPlanRequest = z.object({
+  project_id: projectId,
   version: z.number().int().positive().safe(),
 });
 
@@ -29,6 +42,7 @@ const displayMetadata = z.object({
 });
 
 export const createItemRequest = z.object({
+  project_id: projectId,
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,127}$/),
   plan_version_id: z.string().uuid(),
   provider: z.enum(['stripe', 'paddle', 'paypal']),
@@ -39,17 +53,16 @@ export const createItemRequest = z.object({
   display_metadata: displayMetadata,
 });
 
-export const updateItemRequest = z
-  .object({
-    plan_version_id: z.string().uuid(),
-    provider: z.enum(['stripe', 'paddle', 'paypal']),
-    product_ref: z.string().min(1).max(255),
-    endpoint_url: z.string().url().max(2000),
-    creator_connection_id: z.string().uuid(),
-    provider_connection_id: z.string().uuid(),
-    display_metadata: displayMetadata,
-  })
-  .partial();
+export const updateItemRequest = z.object({
+  project_id: projectId,
+  plan_version_id: z.string().uuid().optional(),
+  provider: z.enum(['stripe', 'paddle', 'paypal']).optional(),
+  product_ref: z.string().min(1).max(255).optional(),
+  endpoint_url: z.string().url().max(2000).optional(),
+  creator_connection_id: z.string().uuid().optional(),
+  provider_connection_id: z.string().uuid().optional(),
+  display_metadata: displayMetadata.optional(),
+});
 
 export const provisionCreatorRequest = z.object({
   issuer: z.string().url().max(2000),
@@ -85,6 +98,7 @@ export const attachProviderConnectionRequest = z.discriminatedUnion(
 );
 
 export const attachCreatorEndpointRequest = z.object({
+  project_id: projectId,
   url: z.string().url().max(2000),
   bearer_token: providerSecret,
 });
@@ -97,10 +111,13 @@ export const saveProfileRequest = z.object({
 // The creator's own save may leave the token out: it is write-only, so a
 // creator moving the host keeps the stored one rather than retyping a secret.
 export const saveCreatorEndpointRequest = z.object({
+  project_id: projectId,
   url: z.string().url().max(2000),
   bearer_token: providerSecret.optional(),
 });
 
+export type CreateProjectRequest = z.infer<typeof createProjectRequest>;
+export type RenameProjectRequest = z.infer<typeof renameProjectRequest>;
 export type CreatePlanRequest = z.infer<typeof createPlanRequest>;
 export type CreatePlanVersionRequest = z.infer<typeof createPlanVersionRequest>;
 export type RollbackPlanRequest = z.infer<typeof rollbackPlanRequest>;
@@ -114,8 +131,22 @@ export type AttachCreatorEndpointRequest = z.infer<
   typeof attachCreatorEndpointRequest
 >;
 
+export type ProjectState = 'live' | 'archived';
+
+export type ProjectView = {
+  id: string;
+  name: string;
+  state: ProjectState;
+  endpoint_count: number;
+  plan_count: number;
+  item_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PlanView = {
   id: string;
+  project_id: string;
   name: string;
   version: number;
   price_minor: number;
@@ -131,6 +162,7 @@ export type PlanView = {
 
 export type ItemView = {
   id: string;
+  project_id: string;
   slug: string;
   plan_version_id: string;
   provider: 'stripe' | 'paddle' | 'paypal';

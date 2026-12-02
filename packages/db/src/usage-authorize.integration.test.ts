@@ -19,6 +19,7 @@ const ACCESS_SECRET_HASH = createHash('sha256')
   .update(ACCESS_SECRET)
   .digest('hex');
 let creatorId = '';
+let projectId = '';
 let configuredEntitlementId = '';
 let unversionedEntitlementId = '';
 
@@ -33,13 +34,18 @@ suite('usage authorize refusals', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default') RETURNING id`,
+      [creatorId],
+    );
+    projectId = project.rows[0]!.id;
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
-        (creator_id, version, name, price_minor, currency, quota,
+        (creator_id, project_id, version, name, price_minor, currency, quota,
          quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
          '{"generate":3,"summarize":1}') RETURNING id`,
-      [creatorId],
+      [creatorId, projectId],
     );
     configuredEntitlementId = await insertEntitlement(plan.rows[0]!.id);
     unversionedEntitlementId = await insertEntitlement(null);
@@ -48,9 +54,9 @@ suite('usage authorize refusals', () => {
   async function insertEntitlement(planVersionId: string | null) {
     const entitlement = await pool.query<{ id: string }>(
       `INSERT INTO entitlement
-        (creator_id, quota, expires_at, plan_version_id, access_secret_hash)
-       VALUES ($1, 100, now() + interval '1 day', $2, $3) RETURNING id`,
-      [creatorId, planVersionId, ACCESS_SECRET_HASH],
+        (creator_id, project_id, quota, expires_at, plan_version_id, access_secret_hash)
+       VALUES ($1, $2, 100, now() + interval '1 day', $3, $4) RETURNING id`,
+      [creatorId, projectId, planVersionId, ACCESS_SECRET_HASH],
     );
     return entitlement.rows[0]!.id;
   }

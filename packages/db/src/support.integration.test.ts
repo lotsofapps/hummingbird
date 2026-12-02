@@ -15,6 +15,7 @@ const connections = new PostgresConnectionStore(
 );
 const store = new PostgresCommerceStore(pool);
 let creatorId = '';
+let projectId = '';
 let sellableItemId = '';
 let planVersionId = '';
 
@@ -29,11 +30,17 @@ async function createOrder({
 }: OrderOptions = {}): Promise<string> {
   const order = await pool.query<{ id: string }>(
     `INSERT INTO commerce_order
-       (creator_id, sellable_item_id, plan_version_id, snapshot,
+       (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
         payment_status, fulfillment_status)
-     VALUES ($1, $2, $3, '{}', $4, 'fulfilled')
+     VALUES ($1, $2, $3, $4, '{}', $5, 'fulfilled')
      RETURNING id`,
-    [creatorId, sellableItemId, planVersionId, paid ? 'paid' : 'pending'],
+    [
+      creatorId,
+      projectId,
+      sellableItemId,
+      planVersionId,
+      paid ? 'paid' : 'pending',
+    ],
   );
   const orderId = order.rows[0]!.id;
   const orderHash = createHash('sha256').update(orderId).digest('hex');
@@ -83,8 +90,15 @@ suite('support handle recovery', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+       RETURNING id`,
+      [creatorId],
+    );
+    projectId = project.rows[0]!.id;
     const creatorConnectionId = await connections.provisionCreator({
       creatorId,
+      projectId,
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
@@ -98,21 +112,28 @@ suite('support handle recovery', () => {
     });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
-         (creator_id, version, name, price_minor, currency, quota,
+         (creator_id, project_id, version, name, price_minor, currency, quota,
           quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
        RETURNING id`,
-      [creatorId],
+      [creatorId, projectId],
     );
     planVersionId = plan.rows[0]!.id;
     const item = await pool.query<{ id: string }>(
       `INSERT INTO sellable_item
-         (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
-          creator_connection_id, provider_connection_id, display_metadata)
-       VALUES ($1, 'item', $2, 'paddle', 'product-1',
-         'https://creator.example/api', $3, $4, '{"name":"Item"}')
+         (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+          endpoint_url, creator_connection_id, provider_connection_id,
+          display_metadata)
+       VALUES ($1, $2, 'item', $3, 'paddle', 'product-1',
+         'https://creator.example/api', $4, $5, '{"name":"Item"}')
        RETURNING id`,
-      [creatorId, planVersionId, creatorConnectionId, providerConnectionId],
+      [
+        creatorId,
+        projectId,
+        planVersionId,
+        creatorConnectionId,
+        providerConnectionId,
+      ],
     );
     sellableItemId = item.rows[0]!.id;
   });

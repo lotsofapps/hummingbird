@@ -11,6 +11,7 @@ import { createAesGcmEncryption } from './commerce.js';
 
 const order: OrderRecord = {
   id: 'order-1',
+  projectId: 'project-1',
   sellableItemId: 'item-1',
   slug: 'item-one',
   planVersionId: 'plan-1',
@@ -33,6 +34,7 @@ const order: OrderRecord = {
 
 const entitlement: EntitlementRecord = {
   id: 'entitlement-1',
+  projectId: 'project-1',
   orderId: 'order-1',
   planVersionId: 'plan-1',
   quota: 100,
@@ -48,6 +50,7 @@ const entitlement: EntitlementRecord = {
 function fixture() {
   const audit: AuditEntryRecord = {
     id: '12',
+    projectId: 'project-1',
     actorType: 'creator_service',
     actorId: 'creator-1',
     entityType: 'plan_version',
@@ -59,6 +62,7 @@ function fixture() {
   };
   const claim: ClaimRecord = {
     id: '66666666-6666-4666-8666-666666666666',
+    projectId: 'project-1',
     orderId: order.id,
     slug: order.slug,
     issuedAt: new Date('2026-03-01T00:00:00Z'),
@@ -85,6 +89,7 @@ function fixture() {
       creatorConnections: [
         {
           id: 'creator-connection-1',
+          projectId: 'project-1',
           endpointUrl: 'https://creator.example/api',
           createdAt: new Date('2026-02-01T00:00:00Z'),
           updatedAt: new Date('2026-02-01T00:00:00Z'),
@@ -99,6 +104,16 @@ function fixture() {
         },
       ],
     })),
+    listProviderConnections: vi.fn<CreatorReadStore['listProviderConnections']>(
+      async () => [
+        {
+          id: 'provider-connection-1',
+          provider: 'stripe',
+          providerAccountId: 'acct_1',
+          createdAt: new Date('2026-02-02T00:00:00Z'),
+        },
+      ],
+    ),
     listAudit: vi.fn<CreatorReadStore['listAudit']>(async () => [audit]),
     listAlerts: vi.fn<CreatorReadStore['listAlerts']>(async () => []),
     listClaims: vi.fn<CreatorReadStore['listClaims']>(async () => [claim]),
@@ -120,9 +135,10 @@ function fixture() {
 describe('creator read use cases', () => {
   it('maps the stored order snapshot to the view', async () => {
     const { useCases } = fixture();
-    expect(await useCases.listOrders('creator-1', 10)).toEqual([
+    expect(await useCases.listOrders('creator-1', 'project-1', 10)).toEqual([
       {
         id: 'order-1',
+        project_id: 'project-1',
         sellable_item_id: 'item-1',
         slug: 'item-one',
         plan_version_id: 'plan-1',
@@ -143,22 +159,35 @@ describe('creator read use cases', () => {
 
   it('scopes every read to the creator and the requested limit', async () => {
     const { useCases, store } = fixture();
-    await useCases.listOrders('creator-1', 25);
-    await useCases.getOrder('creator-1', 'order-1');
-    await useCases.listEntitlements('creator-1', 5);
-    await useCases.listConnections('creator-1');
-    await useCases.listAudit('creator-1', 10);
-    expect(store.listOrders).toHaveBeenCalledWith('creator-1', 25);
-    expect(store.findOrder).toHaveBeenCalledWith('creator-1', 'order-1');
-    expect(store.listEntitlements).toHaveBeenCalledWith('creator-1', 5);
-    expect(store.listConnections).toHaveBeenCalledWith('creator-1');
-    expect(store.listAudit).toHaveBeenCalledWith('creator-1', 10);
+    await useCases.listOrders('creator-1', 'project-1', 25);
+    await useCases.getOrder('creator-1', 'project-1', 'order-1');
+    await useCases.listEntitlements('creator-1', 'project-1', 5);
+    await useCases.listConnections('creator-1', 'project-1');
+    await useCases.listAudit('creator-1', 'project-1', 10);
+    expect(store.listOrders).toHaveBeenCalledWith('creator-1', 'project-1', 25);
+    expect(store.findOrder).toHaveBeenCalledWith(
+      'creator-1',
+      'project-1',
+      'order-1',
+    );
+    expect(store.listEntitlements).toHaveBeenCalledWith(
+      'creator-1',
+      'project-1',
+      5,
+    );
+    expect(store.listConnections).toHaveBeenCalledWith(
+      'creator-1',
+      'project-1',
+    );
+    expect(store.listAudit).toHaveBeenCalledWith('creator-1', 'project-1', 10);
   });
 
   it('returns null for an order outside the tenant', async () => {
     const { useCases, store } = fixture();
     vi.mocked(store.findOrder).mockResolvedValueOnce(null);
-    expect(await useCases.getOrder('creator-1', 'other-order')).toBeNull();
+    expect(
+      await useCases.getOrder('creator-1', 'project-1', 'other-order'),
+    ).toBeNull();
   });
 
   it('maps entitlement timestamps, budget and the masked buyer reference', async () => {
@@ -177,9 +206,12 @@ describe('creator read use cases', () => {
         held: 0,
       },
     ]);
-    expect(await useCases.listEntitlements('creator-1', 10)).toEqual([
+    expect(
+      await useCases.listEntitlements('creator-1', 'project-1', 10),
+    ).toEqual([
       {
         id: 'entitlement-1',
+        project_id: 'project-1',
         order_id: 'order-1',
         plan_version_id: 'plan-1',
         quota: 100,
@@ -195,6 +227,7 @@ describe('creator read use cases', () => {
       },
       {
         id: 'entitlement-2',
+        project_id: 'project-1',
         order_id: null,
         plan_version_id: null,
         quota: 100,
@@ -241,7 +274,7 @@ describe('creator read use cases', () => {
       },
     ]);
 
-    const views = await useCases.listEntitlements('creator-1', 10);
+    const views = await useCases.listEntitlements('creator-1', 'project-1', 10);
     expect(views.map((view) => view.state)).toEqual([
       'active',
       'nearly_spent',
@@ -259,11 +292,12 @@ describe('creator read use cases', () => {
 
   it('maps connections without credentials', async () => {
     const { useCases } = fixture();
-    expect(await useCases.listConnections('creator-1')).toEqual({
+    expect(await useCases.listConnections('creator-1', 'project-1')).toEqual({
       display_name: null,
       creator_connections: [
         {
           id: 'creator-connection-1',
+          project_id: 'project-1',
           endpoint_url: 'https://creator.example/api',
           created_at: '2026-02-01T00:00:00.000Z',
           updated_at: '2026-02-01T00:00:00.000Z',
@@ -302,7 +336,7 @@ describe('creator read use cases', () => {
       },
     ]);
 
-    const views = await useCases.listClaims('creator-1', 10);
+    const views = await useCases.listClaims('creator-1', 'project-1', 10);
     expect(views.map((view) => view.state)).toEqual([
       'issued',
       'redeemed',
@@ -319,18 +353,24 @@ describe('creator read use cases', () => {
       total: 100,
       valid_until: '2030-04-01T00:00:00.000Z',
     });
-    expect(store.listClaims).toHaveBeenCalledWith('creator-1', 10);
+    expect(store.listClaims).toHaveBeenCalledWith('creator-1', 'project-1', 10);
     expect(JSON.stringify(views)).not.toContain('HB-9F2C');
   });
 
   it('reveals one claim and records exactly one audit row', async () => {
     const { useCases, store, claim } = fixture();
     expect(
-      await useCases.revealClaim('creator-1', claim.id, 'creator-1'),
+      await useCases.revealClaim(
+        'creator-1',
+        'project-1',
+        claim.id,
+        'creator-1',
+      ),
     ).toEqual({ id: claim.id, claim_code: 'HB-9F2C-4471' });
     expect(store.recordClaimReveal).toHaveBeenCalledTimes(1);
     expect(store.recordClaimReveal).toHaveBeenCalledWith(
       'creator-1',
+      'project-1',
       claim.id,
       'creator-1',
       expect.any(Date),
@@ -341,17 +381,27 @@ describe('creator read use cases', () => {
     const { useCases, store, claim } = fixture();
     vi.mocked(store.findClaimCode).mockResolvedValueOnce(null);
     expect(
-      await useCases.revealClaim('other-creator', claim.id, 'other-creator'),
+      await useCases.revealClaim(
+        'other-creator',
+        'project-1',
+        claim.id,
+        'other-creator',
+      ),
     ).toBeNull();
-    expect(store.findClaimCode).toHaveBeenCalledWith('other-creator', claim.id);
+    expect(store.findClaimCode).toHaveBeenCalledWith(
+      'other-creator',
+      'project-1',
+      claim.id,
+    );
     expect(store.recordClaimReveal).not.toHaveBeenCalled();
   });
 
   it('maps an audit entry with its before and after state', async () => {
     const { useCases } = fixture();
-    expect(await useCases.listAudit('creator-1', 10)).toEqual([
+    expect(await useCases.listAudit('creator-1', 'project-1', 10)).toEqual([
       {
         id: '12',
+        project_id: 'project-1',
         actor_type: 'creator_service',
         actor_id: 'creator-1',
         entity_type: 'plan_version',

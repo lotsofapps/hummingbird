@@ -190,20 +190,24 @@ export function FirstRunBlock({
  * holds a credential.
  */
 export function CoverFirstRun({
+  projectId,
   onOpenTab,
 }: {
+  projectId: string;
   onOpenTab: (tab: FirstRunTab) => void;
 }) {
   const gates = useRemote(
     useCallback(async () => {
       const [items, orders] = await Promise.all([
-        api.listItems(),
-        api.listOrders(),
+        api.listItems(projectId),
+        api.listOrders(projectId),
       ]);
       return { items, orders };
-    }, []),
+    }, [projectId]),
   );
-  const connections = useRemote(useCallback(() => api.listConnections(), []));
+  const connections = useRemote(
+    useCallback(() => api.listConnections(projectId), [projectId]),
+  );
 
   if (gates.error) return <ErrorBanner message={gates.error} />;
   if (gates.loading || gates.data === null) {
