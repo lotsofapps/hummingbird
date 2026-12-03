@@ -170,17 +170,17 @@ runs it, which is why `deploy-render.yml` polls `/readyz` on the fleet.
 
 ### Pull access
 
-A pushed package starts private. Two ways to let a host pull it, and the first
-is the one this deployment uses:
+A pushed package starts private. Two ways to let a host pull it:
 
 | package visibility | what a host needs                                                           | trade                                                               |
 | ------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | public             | nothing — anonymous pull                                                    | anyone can read the image; this deployment bakes no secret into one |
 | private            | `podman login ghcr.io` with a token that has `read:packages`, once per host | nothing leaves the org, and every host holds a credential           |
 
-The packages are public if the repository is; check each package's visibility
-under Settings → Packages on the repository. A token is only needed when they
-are not.
+A package's visibility follows the repository's: this repository is private, so
+its packages are. A compose host logs in once with a token that has
+`read:packages`; the Render workspace holds one as the `ghcr` registry
+credential that the staging blueprint names.
 
 Storage grows by one tag per release per architecture. How much is retained is
 a decision, not a default: delete older tags through the package page, or keep
@@ -921,7 +921,7 @@ names one.
 scripts/render-env.sh  ← only for a compose target; a render target keeps its
                         environment in the provider
 .github/workflows/deploy-render.yml
-  for each web role: GET <deploy hook>?imgURL=ghcr.io/ianluo/flea-market-<role>%40<digest>
+  for each web role: GET <deploy hook>?imgURL=ghcr.io/lotsofapps/flea-market-<role>%40<digest>
   Render pulls that manifest with the workspace credential and swaps the container
 ```
 
@@ -1086,16 +1086,16 @@ other fails before a deploy does.
 
 What must exist before the first deploy, once per workspace:
 
-| thing                        | where                                             |
-| ---------------------------- | ------------------------------------------------- |
-| blueprint sync               | Render, from this repository                      |
-| GHCR credential named `ghcr` | Render workspace, only if the packages go private |
-| `RENDER_HOOK_CREATOR_API`    | GitHub environment `stg`, secret — the hook URL   |
-| `RENDER_HOOK_USAGE_API`      | GitHub environment `stg`, secret — the hook URL   |
-| `RENDER_READY_URL`           | environment `stg` variable, the creator API's URL |
-| `RENDER_DASHBOARD_URL`       | environment `stg` variable, the static site's URL |
-| `STG_DATABASE_URL`           | environment `stg`, secret — the Neon URL          |
-| a `:stg` tag in the registry | `promote.yml`, run once before the first sync     |
+| thing                        | where                                                      |
+| ---------------------------- | ---------------------------------------------------------- |
+| blueprint sync               | Render, from this repository                               |
+| GHCR credential named `ghcr` | Render workspace — required while the packages are private |
+| `RENDER_HOOK_CREATOR_API`    | GitHub environment `stg`, secret — the hook URL            |
+| `RENDER_HOOK_USAGE_API`      | GitHub environment `stg`, secret — the hook URL            |
+| `RENDER_READY_URL`           | environment `stg` variable, the creator API's URL          |
+| `RENDER_DASHBOARD_URL`       | environment `stg` variable, the static site's URL          |
+| `STG_DATABASE_URL`           | environment `stg`, secret — the Neon URL                   |
+| a `:stg` tag in the registry | `promote.yml`, run once before the first sync              |
 
 The order is not free. Render resolves each `image.url` while it validates the
 blueprint, so a pinned tag that does not exist is a sync error and no services
