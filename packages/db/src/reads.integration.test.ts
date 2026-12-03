@@ -297,6 +297,9 @@ suite('Postgres creator read store', () => {
         id: providerConnectionId,
         provider: 'stripe',
         providerAccountId: 'acct_test',
+        checkoutUrl: null,
+        verificationState: 'pending',
+        retiredAt: null,
         createdAt: expect.any(Date),
       },
     ]);

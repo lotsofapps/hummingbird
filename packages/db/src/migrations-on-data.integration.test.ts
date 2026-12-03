@@ -153,7 +153,7 @@ suite('migrations against rows', () => {
       [seeded.providerConnectionId],
     );
     expect(verification.rows[0]).toEqual({
-      verification_state: 'invalid',
+      verification_state: 'pending',
       verified_at: null,
     });
     await pool.query(
