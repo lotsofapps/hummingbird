@@ -40,9 +40,9 @@
 # job re-points the tag; its deploy job then refuses, because the services do
 # not exist and their ids are unset. That first run is expected to be red.
 #
-# The packages are public, so an image needs no credential. Make one private and
-# each image below grows a `creds: {fromRegistryCreds: {name: ghcr}}` block, for a
-# credential stored in the Render workspace.
+# The repository is private, so its packages are private too. Each image names
+# the `ghcr` registry credential stored in the Render workspace; the token lives
+# there, never in this file.
 
 services:
   - type: web
@@ -51,7 +51,10 @@ services:
     plan: free
     region: singapore
     image:
-      url: ghcr.io/ianluo/flea-market-creator-api:stg
+      url: ghcr.io/lotsofapps/flea-market-creator-api:stg
+      creds:
+        fromRegistryCreds:
+          name: ghcr
     # Readiness, not liveness: it queries the database on every call.
     healthCheckPath: /readyz
     envVars:
@@ -159,7 +162,10 @@ services:
     plan: free
     region: singapore
     image:
-      url: ghcr.io/ianluo/flea-market-usage-api:stg
+      url: ghcr.io/lotsofapps/flea-market-usage-api:stg
+      creds:
+        fromRegistryCreds:
+          name: ghcr
     healthCheckPath: /readyz
     envVars:
       # Where: Neon console, "Connection details". Keep ?sslmode=require.

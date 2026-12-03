@@ -470,7 +470,7 @@ describe('stack contract', () => {
     const urls = [...blueprint.matchAll(/url: (\S+)/g)].map((m) => m[1] ?? '');
     expect(urls).toHaveLength(2);
     for (const url of urls) {
-      expect(url).toMatch(/^ghcr\.io\/ianluo\/flea-market-[a-z-]+:stg$/);
+      expect(url).toMatch(/^ghcr\.io\/lotsofapps\/flea-market-[a-z-]+:stg$/);
     }
   });
 
