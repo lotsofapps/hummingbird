@@ -365,7 +365,7 @@ export class PostgresConnectionStore implements ConnectionStore {
         `INSERT INTO provider_connection
           (creator_id, provider, provider_account_id, api_key_ciphertext, webhook_secret_ciphertext)
          VALUES ($1, 'stripe', $2, $3, $4)
-         ON CONFLICT (creator_id, provider, provider_account_id) DO NOTHING
+         ON CONFLICT (creator_id, provider) WHERE retired_at IS NULL DO NOTHING
          RETURNING id`,
         [
           input.creatorId,
@@ -395,7 +395,7 @@ export class PostgresConnectionStore implements ConnectionStore {
             (creator_id, provider, provider_account_id, checkout_url,
              verification_state)
            VALUES ($1, 'paddle', $2, $3, $4)
-           ON CONFLICT (creator_id, provider, provider_account_id) DO NOTHING
+           ON CONFLICT (creator_id, provider) WHERE retired_at IS NULL DO NOTHING
            RETURNING id`,
           [
             input.creatorId,
@@ -454,7 +454,7 @@ export class PostgresConnectionStore implements ConnectionStore {
         `INSERT INTO provider_connection
           (creator_id, provider, provider_account_id, credentials_ciphertext)
          VALUES ($1, $2, $3, $4)
-         ON CONFLICT (creator_id, provider, provider_account_id) DO NOTHING
+         ON CONFLICT (creator_id, provider) WHERE retired_at IS NULL DO NOTHING
          RETURNING id`,
         [
           input.creatorId,
@@ -902,17 +902,24 @@ export class PostgresConnectionStore implements ConnectionStore {
 
 async function duplicateProviderConnection(
   client: PoolClient,
-  input: { creatorId: string; providerAccountId: string },
+  input: { creatorId: string },
   provider: 'stripe' | 'paddle' | 'paypal',
 ): Promise<ConnectionExistsError> {
+  // The live-row rule is one active connection per provider, so the conflict
+  // names that row whatever account it carries.
   const existing = await client.query<{ id: string }>(
     `SELECT id FROM provider_connection
-     WHERE creator_id = $1 AND provider = $2 AND provider_account_id = $3`,
-    [input.creatorId, provider, input.providerAccountId],
+     WHERE creator_id = $1 AND provider = $2 AND retired_at IS NULL`,
+    [input.creatorId, provider],
   );
+  const row = existing.rows[0];
+  if (!row)
+    throw new ConnectionInputError(
+      'an active connection for this provider already exists',
+    );
   return new ConnectionExistsError(
-    `${provider} connection ${existing.rows[0]!.id} already exists for creator ${input.creatorId}`,
-    existing.rows[0]!.id,
+    `${provider} connection ${row.id} already exists for creator ${input.creatorId}`,
+    row.id,
   );
 }
 
