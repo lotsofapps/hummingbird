@@ -3,6 +3,14 @@ import type { ProjectView } from '@flea-market/contracts';
 import { api, errorMessage, type SignInProvider } from './api';
 import { Empty, ErrorBanner, Ghost, Loading } from './components';
 import { shortId } from './format';
+import {
+  itemIdFromPath,
+  pathForTab,
+  planNameFromPath,
+  tabFromPath,
+  useRoute,
+  type Tab,
+} from './route';
 import { AuditPage } from './pages/AuditPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { BuyPage } from './pages/BuyPage';
@@ -17,20 +25,9 @@ import { ProjectsPage } from './pages/ProjectsPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { RecoverPage } from './pages/RecoverPage';
 
-type Tab =
-  | 'projects'
-  | 'plans'
-  | 'items'
-  | 'orders'
-  | 'claims'
-  | 'coupons'
-  | 'entitlements'
-  | 'alerts'
-  | 'audit'
-  | 'connections';
-
 const tabs: { id: Tab; label: string }[] = [
   { id: 'projects', label: 'Projects' },
+  { id: 'connections', label: 'Connections' },
   { id: 'plans', label: 'Plans' },
   { id: 'items', label: 'Items' },
   { id: 'orders', label: 'Orders' },
@@ -39,8 +36,19 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'entitlements', label: 'Entitlements' },
   { id: 'alerts', label: 'Alerts' },
   { id: 'audit', label: 'Audit log' },
-  { id: 'connections', label: 'Connections' },
 ];
+
+/** These tabs read project-owned rows, so the rail gates them on a project. */
+const projectTabs = new Set<Tab>([
+  'plans',
+  'items',
+  'orders',
+  'claims',
+  'coupons',
+  'entitlements',
+  'alerts',
+  'audit',
+]);
 
 const tabLabels: Record<Tab, string> = {
   projects: 'Projects',
@@ -158,6 +166,81 @@ function signInError(): string | null {
   return signInErrors[code] ?? 'Sign-in failed. Please try again.';
 }
 
+/**
+ * The landing vignette: a receipt, a blueprint and one red mark. Decorative
+ * only (§9), drawn in the same palette as the console, never a gradient.
+ */
+function IdentityArt() {
+  return (
+    <svg
+      className="identity-art"
+      viewBox="0 0 420 340"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect
+        x="34"
+        y="42"
+        width="206"
+        height="256"
+        fill="var(--slip)"
+        stroke="var(--rule)"
+      />
+      <path d="M34 286h206" stroke="var(--rule)" strokeDasharray="4 5" />
+      <rect x="56" y="68" width="92" height="9" fill="var(--ink)" />
+      <rect x="56" y="92" width="150" height="3" fill="var(--rule)" />
+      {[0, 1, 2, 3].map((row) => (
+        <g key={row}>
+          <rect
+            x="56"
+            y={116 + row * 26}
+            width={row % 2 === 0 ? 74 : 96}
+            height="3"
+            fill="var(--ink2)"
+          />
+          <rect
+            x="186"
+            y={116 + row * 26}
+            width="34"
+            height="3"
+            fill="var(--ink2)"
+          />
+        </g>
+      ))}
+      <path d="M56 224h164" stroke="var(--rule)" strokeDasharray="3 4" />
+      <rect x="56" y="240" width="52" height="7" fill="var(--ink)" />
+      <rect x="176" y="240" width="44" height="7" fill="var(--ink)" />
+      <rect x="56" y="258" width="164" height="3" fill="var(--rule2)" />
+      <g transform="rotate(-7 300 246)">
+        <rect x="254" y="224" width="96" height="44" fill="var(--green)" />
+        <path d="M270 246h64" stroke="var(--paper)" strokeWidth="3" />
+      </g>
+      <rect
+        x="252"
+        y="38"
+        width="132"
+        height="112"
+        stroke="var(--blue)"
+        strokeWidth="0.75"
+      />
+      <path
+        d="M252 74h132M252 110h132M296 38v112M340 38v112"
+        stroke="var(--blue)"
+        strokeWidth="0.5"
+        opacity="0.5"
+      />
+      <path
+        d="M264 126l28-30 24 18 30-38"
+        stroke="var(--blue)"
+        strokeWidth="1.25"
+      />
+      <circle cx="212" cy="52" r="9" fill="var(--red)" />
+      <path d="M20 314h380" stroke="var(--rule)" />
+    </svg>
+  );
+}
+
 export function SignInOptions({
   providers,
   error = null,
@@ -165,38 +248,85 @@ export function SignInOptions({
   providers: readonly SignInProvider[] | null;
   error?: string | null;
 }) {
+  const [signingIn, setSigningIn] = useState<string | null>(null);
+
+  function begin(id: string, event: { preventDefault(): void }) {
+    if (signingIn !== null) {
+      event.preventDefault();
+      return;
+    }
+    setSigningIn(id);
+  }
+
   return (
     <main className="identity">
       <Ghost>hummingbird</Ghost>
-      <div className="identity-inner">
-        <p className="label">sell once, honour it forever</p>
-        <h1>sign in</h1>
-        <p className="lede">
-          Your items, orders and claim codes. Nothing here is a dashboard you
-          have to learn.
-        </p>
-        {error ? <ErrorBanner message={error} /> : null}
-        <div className="actions">
-          {providers === null ? (
-            <a className="button" href={api.loginUrl}>
-              Sign in
-            </a>
-          ) : providers.length === 0 ? (
-            <p className="muted">
-              Sign-in is not configured. Ask the platform operator.
-            </p>
-          ) : (
-            providers.map((provider, index) => (
+      <div className="identity-grid">
+        <div className="identity-inner">
+          <p className="label">creator console</p>
+          <h1>sign in</h1>
+          <p className="lede">Sell a plan. We keep the books.</p>
+          <p className="identity-sub">
+            Orders, claims and usage in one quiet place.
+          </p>
+          {error ? <ErrorBanner message={error} /> : null}
+          <div className="actions">
+            {providers === null ? (
               <a
-                key={provider.id}
-                className={index === 0 ? 'button' : 'button secondary'}
-                href={api.providerLoginUrl(provider.login_path)}
+                className={
+                  signingIn === 'default' ? 'button is-busy' : 'button'
+                }
+                href={api.loginUrl}
+                aria-busy={signingIn === 'default' || undefined}
+                onClick={(event) => begin('default', event)}
               >
-                Sign in with {provider.label}
+                {signingIn === 'default' ? (
+                  <>
+                    <span className="button-spinner" aria-hidden="true" />
+                    signing in…
+                  </>
+                ) : (
+                  'Sign in'
+                )}
               </a>
-            ))
-          )}
+            ) : providers.length === 0 ? (
+              <p className="muted">
+                Sign-in is not configured. Ask the platform operator.
+              </p>
+            ) : (
+              providers.map((provider, index) => {
+                const busy = signingIn === provider.id;
+                const waiting = signingIn !== null && !busy;
+                return (
+                  <a
+                    key={provider.id}
+                    className={[
+                      index === 0 ? 'button' : 'button secondary',
+                      busy ? 'is-busy' : '',
+                      waiting ? 'is-disabled' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    href={api.providerLoginUrl(provider.login_path)}
+                    aria-busy={busy || undefined}
+                    aria-disabled={waiting || undefined}
+                    onClick={(event) => begin(provider.id, event)}
+                  >
+                    {busy ? (
+                      <>
+                        <span className="button-spinner" aria-hidden="true" />
+                        signing in…
+                      </>
+                    ) : (
+                      `Sign in with ${provider.label}`
+                    )}
+                  </a>
+                );
+              })
+            )}
+          </div>
         </div>
+        <IdentityArt />
       </div>
       <div className="identity-foot">
         <span>
@@ -235,7 +365,7 @@ function SignIn() {
 }
 
 export function App() {
-  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const { path, navigate } = useRoute();
   if (path.startsWith('/buy/')) {
     const raw = path.slice('/buy/'.length);
     let slug = raw;
@@ -248,7 +378,7 @@ export function App() {
   }
   if (path === '/purchase') return <PurchasePage />;
   if (path === '/recover') return <RecoverPage />;
-  return <CreatorApp />;
+  return <CreatorApp route={path} onNavigate={navigate} />;
 }
 
 function creatorDate(): string {
@@ -259,12 +389,21 @@ function creatorDate(): string {
   });
 }
 
-function CreatorApp() {
+function CreatorApp({
+  route,
+  onNavigate,
+}: {
+  route: string;
+  onNavigate: (path: string) => void;
+}) {
   const [creatorId, setCreatorId] = useState<string | null | undefined>(
     undefined,
   );
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('projects');
+  const tab = tabFromPath(route);
+  const planName = planNameFromPath(route);
+  const itemId = itemIdFromPath(route);
+  const go = (next: Tab) => onNavigate(pathForTab(next));
   const [projects, setProjects] = useState<ProjectView[] | null>(null);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   const [projectsLoading, setProjectsLoading] = useState(true);
@@ -277,7 +416,7 @@ function CreatorApp() {
 
   function chooseProject(id: string) {
     setProjectId(id);
-    setTab('plans');
+    go('plans');
   }
 
   // At 390 the rail is a horizontal strip, so the section you pick can start
@@ -399,17 +538,51 @@ function CreatorApp() {
           </p>
         </div>
         <nav className="tabs" aria-label="Sections" ref={tabsRef}>
-          {tabs.map((entry) => (
-            <button
-              key={entry.id}
-              className={entry.id === tab ? 'tab active' : 'tab'}
-              aria-current={entry.id === tab ? 'page' : undefined}
-              onClick={() => setTab(entry.id)}
-            >
-              <TabIcon id={entry.id} />
-              <span className="tab-label">{entry.label}</span>
-            </button>
-          ))}
+          {tabs
+            .filter((entry) => !projectTabs.has(entry.id))
+            .map((entry) => {
+              return (
+                <button
+                  key={entry.id}
+                  className={entry.id === tab ? 'tab active' : 'tab'}
+                  aria-current={entry.id === tab ? 'page' : undefined}
+                  onClick={() => go(entry.id)}
+                >
+                  <TabIcon id={entry.id} />
+                  <span className="tab-label">{entry.label}</span>
+                </button>
+              );
+            })}
+          <p className="rail-cut" aria-hidden="true" />
+          <p className="rail-group">
+            <span className="label">in a project</span>
+            {selected === null ? (
+              <span className="rail-chip">needs a project</span>
+            ) : null}
+          </p>
+          {tabs
+            .filter((entry) => projectTabs.has(entry.id))
+            .map((entry) => {
+              const gated = selected === null;
+              return (
+                <button
+                  key={entry.id}
+                  className={entry.id === tab ? 'tab active' : 'tab'}
+                  aria-current={entry.id === tab ? 'page' : undefined}
+                  aria-disabled={gated || undefined}
+                  aria-label={
+                    gated ? `${entry.label} needs a project` : undefined
+                  }
+                  title={gated ? 'Choose a project first' : undefined}
+                  onClick={() => {
+                    if (!gated) go(entry.id);
+                  }}
+                >
+                  <TabIcon id={entry.id} />
+                  <span className="tab-label">{entry.label}</span>
+                </button>
+              );
+            })}
         </nav>
         <div className="rail-foot">
           <span className="label">creator</span>
@@ -431,7 +604,7 @@ function CreatorApp() {
               onReload={reloadProjects}
             />
           ) : null}
-          {tab !== 'projects' && selected === null ? (
+          {tab !== 'projects' && tab !== 'connections' && selected === null ? (
             projectsLoading ? (
               <Loading />
             ) : (
@@ -442,7 +615,7 @@ function CreatorApp() {
                 <Empty>
                   A project scopes every tab. Create one on Projects first.
                 </Empty>
-                <button onClick={() => setTab('projects')}>Projects</button>
+                <button onClick={() => go('projects')}>Projects</button>
               </section>
             )
           ) : null}
@@ -451,54 +624,66 @@ function CreatorApp() {
               {tab === 'plans' ? (
                 <PlansPage
                   project={selected}
-                  onChange={() => setTab('projects')}
-                  onOpenTab={setTab}
+                  onChange={() => go('projects')}
+                  onOpenTab={go}
+                  focus={planName ? { name: planName, path: route } : null}
+                  onOpenDetail={(name) =>
+                    onNavigate(`/plans/${encodeURIComponent(name)}`)
+                  }
+                  onBackToList={() => onNavigate('/plans')}
                 />
               ) : null}
               {tab === 'items' ? (
                 <ItemsPage
                   project={selected}
-                  onChange={() => setTab('projects')}
+                  onChange={() => go('projects')}
+                  focus={itemId ? { id: itemId, path: route } : null}
+                  onOpenDetail={(id) =>
+                    onNavigate(`/items/${encodeURIComponent(id)}`)
+                  }
+                  onBackToList={() => onNavigate('/items')}
+                  onOpenPlan={(name) =>
+                    onNavigate(`/plans/${encodeURIComponent(name)}`)
+                  }
+                  onOpenConnections={() => go('connections')}
                 />
               ) : null}
               {tab === 'coupons' ? <CouponsPage project={selected} /> : null}
               {tab === 'orders' ? (
                 <OrdersPage
                   project={selected}
-                  onChange={() => setTab('projects')}
+                  onChange={() => go('projects')}
                 />
               ) : null}
               {tab === 'claims' ? (
                 <ClaimsPage
                   project={selected}
-                  onChange={() => setTab('projects')}
+                  onChange={() => go('projects')}
                 />
               ) : null}
               {tab === 'entitlements' ? (
                 <EntitlementsPage
                   project={selected}
-                  onChange={() => setTab('projects')}
+                  onChange={() => go('projects')}
                 />
               ) : null}
               {tab === 'alerts' ? (
                 <AlertsPage
                   project={selected}
-                  onChange={() => setTab('projects')}
+                  onChange={() => go('projects')}
+                  onOpenOrders={() => go('orders')}
                 />
               ) : null}
               {tab === 'audit' ? (
-                <AuditPage
-                  project={selected}
-                  onChange={() => setTab('projects')}
-                />
-              ) : null}
-              {tab === 'connections' ? (
-                <ConnectionsPage
-                  project={selected}
-                  onChange={() => setTab('projects')}
-                />
+                <AuditPage project={selected} onChange={() => go('projects')} />
               ) : null}
             </>
+          ) : null}
+          {tab === 'connections' ? (
+            <ConnectionsPage
+              project={selected}
+              onChange={() => go('projects')}
+            />
           ) : null}
           {/* §1/§9 — punk owns the cover and the empty state, never a data
               page. In flow at the foot of the page it cannot collide with a

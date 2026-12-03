@@ -43,6 +43,19 @@ export const providerSecretRequest = z.object({
   value: z.string().min(1).max(2000),
 });
 
+/**
+ * The creator's own word that checkout finished. The checkout key is the
+ * unguessable value the handoff carried; a dashboard resend leaves it out
+ * because the server reads the stored row instead.
+ */
+export const paidNoticeRequest = z
+  .object({
+    checkout_key: z.string().min(16).max(512).optional(),
+    amount_minor: z.number().int().positive().safe(),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+  })
+  .strict();
+
 export const recoveryRequest = z.object({
   email: z.string().email().max(320),
 });
@@ -92,6 +105,7 @@ export const creatorMetadata = z.object({
 export type CheckoutRequest = z.infer<typeof checkoutRequest>;
 export type ClaimRedemptionRequest = z.infer<typeof claimRedemption>;
 export type PaymentEvent = z.infer<typeof paymentEvent>;
+export type PaidNoticeRequest = z.infer<typeof paidNoticeRequest>;
 export type ReservationResult = z.infer<typeof reservationResult>;
 export type CreatorMetadata = z.infer<typeof creatorMetadata>;
 export type RecoveryRequest = z.infer<typeof recoveryRequest>;

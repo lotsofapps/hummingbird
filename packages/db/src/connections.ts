@@ -115,6 +115,24 @@ export type ConnectionStore = CreatorConnectionReader & {
     connectionId: string;
     actorId: string;
   }): Promise<CreatorEndpointRemoval>;
+  attachOwnedConnection?(input: {
+    creatorId: string;
+    provider: 'stripe' | 'paddle' | 'paypal';
+    providerAccountId: string;
+    checkoutUrl: string;
+    notificationSecret?: string | undefined;
+    transactionReadKey?: string | undefined;
+    actorId: string;
+  }): Promise<string>;
+  retireOwnedConnection?(input: {
+    creatorId: string;
+    connectionId: string;
+    actorId: string;
+  }): Promise<
+    | { outcome: 'retired' }
+    | { outcome: 'not_found' }
+    | { outcome: 'referenced'; itemSlugs: string[] }
+  >;
   forPaypalConnection(id: string): Promise<{
     creatorId: string;
     providerAccountId: string;
@@ -707,15 +725,18 @@ export class PostgresConnectionStore implements ConnectionStore {
   ): Promise<string> {
     const found = await client.query<{ creator_id: string }>(
       `SELECT creator_id FROM provider_connection
-       WHERE id = $1 AND provider = 'paddle'
-         AND credentials_ciphertext IS NULL AND checkout_url IS NOT NULL
+       WHERE id = $1
+         AND credentials_ciphertext IS NULL
+         AND api_key_ciphertext IS NULL
+         AND checkout_url IS NOT NULL
+         AND retired_at IS NULL
        FOR UPDATE`,
       [connectionId],
     );
     const row = found.rows[0];
     if (!row)
       throw new ConnectionInputError(
-        'seller-owned Paddle connection not found',
+        'creator-owned provider connection not found',
       );
     return row.creator_id;
   }
@@ -763,6 +784,104 @@ export class PostgresConnectionStore implements ConnectionStore {
         at,
       ],
     );
+  }
+
+  /**
+   * Attach a creator-owned connection. The row starts pending, carries the
+   * creator's checkout page, and never stores a provider write key.
+   */
+  async attachOwnedConnection(
+    input: Parameters<NonNullable<ConnectionStore['attachOwnedConnection']>>[0],
+  ): Promise<string> {
+    if (!/^https:\/\//.test(input.checkoutUrl))
+      throw new ConnectionInputError('checkout page must be HTTPS');
+    let id: string;
+    try {
+      id = await transaction(this.pool, async (client) => {
+        const result = await client.query<{ id: string }>(
+          `INSERT INTO provider_connection
+            (creator_id, provider, provider_account_id, checkout_url,
+             verification_state)
+           VALUES ($1, $2, $3, $4, 'pending')
+           RETURNING id`,
+          [
+            input.creatorId,
+            input.provider,
+            input.providerAccountId,
+            input.checkoutUrl,
+          ],
+        );
+        const connectionId = result.rows[0]!.id;
+        await auditConnection(
+          client,
+          input.creatorId,
+          input.provider,
+          connectionId,
+          { id: input.actorId, kind: 'creator' },
+        );
+        return connectionId;
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505')
+        throw new ConnectionInputError(
+          'an active connection for this provider already exists',
+        );
+      throw error;
+    }
+    if (input.notificationSecret)
+      await this.saveProviderSecret({
+        connectionId: id,
+        purpose: 'notification',
+        value: input.notificationSecret,
+        actorId: input.actorId,
+      });
+    if (input.transactionReadKey)
+      await this.saveProviderSecret({
+        connectionId: id,
+        purpose: 'transaction_read',
+        value: input.transactionReadKey,
+        actorId: input.actorId,
+      });
+    return id;
+  }
+
+  /** Retire, never delete: an item that still names the row refuses first. */
+  async retireOwnedConnection(
+    input: Parameters<NonNullable<ConnectionStore['retireOwnedConnection']>>[0],
+  ): Promise<
+    | { outcome: 'retired' }
+    | { outcome: 'not_found' }
+    | { outcome: 'referenced'; itemSlugs: string[] }
+  > {
+    return transaction(this.pool, async (client) => {
+      const holding = await client.query<{ slug: string }>(
+        `SELECT slug FROM sellable_item
+         WHERE creator_id = $1 AND provider_connection_id = $2
+         ORDER BY slug`,
+        [input.creatorId, input.connectionId],
+      );
+      if (holding.rows.length)
+        return {
+          outcome: 'referenced',
+          itemSlugs: holding.rows.map((row) => row.slug),
+        };
+      const retired = await client.query<{ provider: string }>(
+        `UPDATE provider_connection SET retired_at = now()
+         WHERE creator_id = $1 AND id = $2 AND retired_at IS NULL
+         RETURNING provider`,
+        [input.creatorId, input.connectionId],
+      );
+      const row = retired.rows[0];
+      if (!row) return { outcome: 'not_found' };
+      await auditConnection(
+        client,
+        input.creatorId,
+        row.provider as 'stripe' | 'paddle' | 'paypal',
+        input.connectionId,
+        { id: input.actorId, kind: 'creator' },
+      );
+      return { outcome: 'retired' };
+    });
   }
 
   async forPaypalConnection(id: string) {

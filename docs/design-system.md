@@ -1,4 +1,4 @@
-<!-- design:locked:352bd13 2026-12-02 -->
+<!-- design:locked:bea3a7c 2026-12-03 -->
 
 # Hummingbird dashboard — design system
 
@@ -133,8 +133,10 @@ Rules:
 1 px dashed  the cut — slip edges and totals only
 ```
 
-- Elevation: exactly one shadow, on the slip (`0 14px 30px rgb(60 50 30 / 12%)`). Nothing
-  else floats.
+- Elevation: exactly one shadow, on the slip (`0 14px 30px rgb(60 50 30 / 12%)`).
+  **One exception:** the alert detail panel (§9.6) is a centered dialog with the same
+  shadow and a scrim. It is the only other raised surface, and it exists only while open.
+  Nothing else floats.
 
 ## 7. Layout
 
@@ -152,6 +154,13 @@ primary action pinned in the thumb zone (bottom 46 px bar)
 
 The annotation column exists only where something needs explaining. It is omitted on
 identity surfaces, and it never scrolls independently of the data.
+
+**The rail tells the truth about scope.** Projects and Connections work without a
+project. Plans, Items, Orders, Claims, Coupons, Entitlements, Alerts and the audit log
+need one. Those eight sit below a dashed cut under the small-caps label `in a project`,
+with a quiet `needs a project` chip beside the label. Until a project is chosen they stay
+in place, disabled, at ink3 — never hidden, because a hidden tab cannot be found. Choosing
+a project enables the group and opens Plans.
 
 Every data tab carries one project strip under its heading: `project · <name>`, the state
 word, and a quiet `change` control. The strip is a caption, not a tab and not a second
@@ -180,6 +189,13 @@ active, disabled, loading, empty, error.** A component shipped with fewer is not
 | Component | Notes |
 |---|---|
 | Button (primary, secondary, quiet) | primary is ink on paper; secondary is a rule outline; quiet is text. 3 px hard shadow on identity surfaces only |
+| Sign-in button | the chosen provider button keeps its width, swaps its label for `signing in…`, shows a 12 px ink spinner, and disables every provider button until the redirect or an error. The other buttons never move |
+| Landing decoration | one inline SVG vignette in the paper/receipt/blueprint grammar, `aria-hidden`, no gradient, no text, one ink and one red mark; opposite the sign-in card at ≥900 px, omitted below 900 px |
+| Pick list | §9.1 select. Used wherever the valid answers are few: currency, quota unit, validity preset, plan version, provider, endpoint. Free text stays for name, slug, product ref and URL |
+| Stepper | `−  value  +` in one control shell; the value is editable; step, minimum and maximum come from the offer option; mono value, 32 px height |
+| Reference link | inline ink link to a detail view; underline on hover only; always followed by one back control on the detail |
+| Alert detail panel | centered dialog, max 560 px, scrim, same shadow as the slip; close at top-right and bottom; Esc and scrim click close; focus enters and returns to the alert row (§9.6) |
+| Connection card | 1 px rule card: name, host or account, item count, one status word, one quiet action. A secret field is write-only and never shows a stored value |
 | Status | word + optional mark; `paid` ink, `active` ink, `failed` red, `held` ink2, `refunded` ink2 |
 | Row | 34 px, id mono, buyer ink2, amount mono right-aligned |
 | Expanded row | in place, 220 ms, cream fill, no left accent rule |
@@ -225,6 +241,16 @@ invalid      1.5 px red border, label stays ink, message 10.5 px red below
 All eight states apply (§9). No control carries meaning by colour alone: an invalid field
 also states the problem in words.
 
+- **A pick list where the answers are few.** Currency, quota unit, validity preset, plan
+  version, provider and endpoint are chosen, never typed. The option list is the project's
+  offer options or the tenant's own rows; an empty list disables the control and names the
+  missing setup.
+- **A stepper for a count that moves in ones.** Quota amount and operation cost use the
+  stepper; the number stays editable for a large jump. The label names the unit:
+  `quota (credits)`, `operation cost (units per call)`.
+- **Only the name is plain text in the plan editor.** Every other plan value is a pick
+  list, a stepper or money. This is the rule, not a preference.
+
 ## 9.2 Rail — selection and icons
 
 - Item height 30 px, full rail width, icon 14 px at 1.25 px stroke, 9 px gap, label 12 px.
@@ -241,11 +267,18 @@ also states the problem in words.
 - **Projects is the first rail row.** The rail-top may carry the working project name in
   ink2 under the tag, but it is a label, not a control. A project changes from the
   Projects list or the strip's quiet `change` control, never from a rail dropdown.
+- **The project group is marked and gated.** A dashed cut and the label `in a project`
+  separate Projects and Connections from the eight project tabs. A `needs a project` chip
+  sits beside the label. With no project, each project row is disabled at ink3,
+  `aria-disabled="true"`, no hover, and its accessible name ends with `needs a project`.
+  With a project, the chip clears and the rows enable. The group never hides.
 
 ## 9.3 Inspector — never move the page
 
 Inspecting an entry's state must not change the height of the list. A `<details>` inside
-a row does exactly that and is forbidden for structured data.
+a row does exactly that and is forbidden for structured data. This rule covers the ledger
+tables. Alerts use the centered panel in §9.6 instead; the same promise holds — the list
+does not move.
 
 ```
 row click or Enter   selects the row (band tint), opens the inspector
@@ -319,6 +352,130 @@ annotation  on Projects only: one blueprint note, "one project is one service; t
 - **No project badge in the data rows.** The strip already names the scope; repeating it in
   every row would make the receipt lie about having one project per row.
 
+## 9.6 Alerts — looser, and one centered panel
+
+Alerts are the one surface where the receipt grammar loosens. They are not a ledger of
+money; they are things asking for a person.
+
+```
+list         one card per alert, 12 px gap, 1 px rule, slip fill, radius 0
+             line 1  type word (ink) · order id (mono ink2) · time (mono ink2)
+             line 2  attempts and last error, one clamped line at 390
+             action  `open` at the right; the whole card is also a button
+empty        one sentence and no illustration: `nothing needs you`
+```
+
+The open control raises the **alert detail panel**:
+
+```
+desktop   centered, max-width 560 px, max-height min(78vh, 720 px), own scroll,
+          same shadow as the slip, scrim rgb(21 19 15 / 28%)
+390       full-height sheet: top bar sticky with the close control, body scrolls,
+          page behind does not scroll, safe-area padding at the foot
+close     X at top-right and a quiet `close` at the foot,
+          Escape, and a scrim click; all three always reachable
+focus     moves to the panel heading on open, is trapped inside while open,
+          and returns to the alert card on close
+content   type, order id, created time, attempts, last error, one quiet action
+          (`resend notice`) and one reference link to the order
+```
+
+- The panel never covers its own close control at 390: the top bar is sticky and the body
+  scrolls beneath it.
+- The list keeps its height and scroll position while the panel is open.
+- Motion: scrim 160 ms fade, panel 220 ms rise; reduced motion is a 120 ms crossfade.
+- The panel is the only floating surface besides the slip (§6).
+
+## 9.7 Plans — list, detail, and the few choices
+
+```
+list        one row per plan: name, current version, price, quota, item count, validity
+row         opens the plan detail. The name is the link; the row is not a form
+detail      current version, every figure, operation costs with the explanation,
+            version history with CURRENT and item counts, `new version`, `roll back`
+back        one control at the top left, `← plans`, returns to the list at the
+            same scroll position; the URL is a real route, so browser back agrees
+```
+
+The plan editor follows §9.1 and the rule that only the name is text:
+
+```
+name        text input, disabled when adding a version to an existing plan
+price       money input with the currency inside the shell
+currency    pick list from the project's offer options
+quota       stepper; unit is a pick list from the offer options
+validity    pick list of presets from the offer options
+operation   name is a pick list from the offer options; cost is a stepper.
+            A free operation name appears only when the project allows new names
+cost help   always visible under the field, one sentence:
+            `operation cost is the number of budget units deducted for one
+            billable call. empty means this operation does not use the ledger.`
+```
+
+- **Offer options are configured once per project.** A `configure offer options` link on
+  the plan list opens a page with four groups: currencies, quota units, validity presets
+  and operation names. Each is a small editable list with add and remove. A new project
+  starts from the platform template; the creator edits its copy. Plans and orders keep
+  their stored values when an option is removed.
+- Removing an option that a current plan uses is allowed; the plan keeps its value and
+  the pick list shows it as `current value` until the next version.
+- Validity presets are stored in days and shown in days, hours or a mixed phrase; the
+  underlying seconds are never shown to the creator.
+
+## 9.8 Items — detail, references, preview
+
+```
+list        one row per item: slug, plan, provider, state, product ref
+row         opens the item detail; the slug is the link
+detail      the item's figures and its three references, each a link:
+            plan version -> plan detail · provider -> connections detail ·
+            endpoint -> connections detail
+back        one `← items` control, same scroll position; real routes
+state       `draft` or `published`; `not sellable` in ink2 with one reason line
+            when the price link is missing or the provider connection is invalid
+preview     a `preview buyer view` control opens the buyer page shell in a panel,
+            labelled `private preview · writes nothing`, with a close control.
+            It is never a public link and no token appears in its address
+editor      plan version, provider, endpoint and provider connection are pick lists;
+            currency is read-only and comes from the plan version, never a second field
+```
+
+- **Currency is one fact.** The item shows the plan's currency; the editor never offers a
+  second currency control. Changing the plan version changes the displayed currency.
+- **Forward and back are real.** Each detail is a route (`/items/:id`, `/plans/:id`), so
+  the browser's back matches the `←` control. The `←` control names the list it returns to.
+- The preview uses the buyer page's own type and spacing at 390 and 1280, inside the
+  panel; it never mounts a checkout and never calls a write route.
+
+## 9.9 Connections — two scopes, one page
+
+```
+top         project endpoints: `endpoints · <project>`, one card per endpoint
+cut         dashed, then the label `provider accounts · creator-wide`
+below       one card per provider connection
+add         `save & test` is the one primary action for an endpoint:
+            press -> spinner on the button, fields disabled,
+            answer -> success card shows host and item count,
+                      failure names the reason and keeps the old endpoint serving
+provider    each card shows provider, account id, status word
+            (`pending`, `verified`, `invalid`), and one quiet action:
+            `set notification secret`, `rotate`, or `replace`
+            no write-key field exists; a secret is write-only
+```
+
+- Endpoints belong to the selected project; provider accounts are creator-wide and say so
+  above the cut. The page never mixes the two scopes in one list.
+- Adding an endpoint does not replace the old one until the test answers. A failed save
+  writes nothing and leaves the previous endpoint in place.
+- Provider cards carry a small ranked advice block: fee and fit for the current price,
+  all providers listed, none hidden or favoured. Below it, one four-step blueprint strip:
+  `buyer → your checkout → provider confirms → your service notifies us`. Blue, outside
+  the data, four annotations at most.
+- `invalid` is red text plus the word; `pending` and `verified` are ink. No status is a
+  dot alone.
+- A provider connection with no items may be removed; one named by an item answers with
+  the item slugs and removes nothing.
+
 ## 10. Motion
 
 Five behaviours, a fixed budget, and no exception for delight.
@@ -332,10 +489,13 @@ interruptible  100 ms acknowledgement, then ease    never block input
 ```
 
 - Figures count up **once on first paint**, never on refetch.
+- Three small signs of life, no more: the sign-in spinner turns at 900 ms per rotation; the
+  landing vignette's red mark settles once over 600 ms and then rests; the rail's live dot
+  keeps its 7 s breath. No parallax, no cursor follower, no looping illustration.
 - Optimistic UI is allowed for resend and revoke; **never for refund** — money leaving waits
   for the server.
-- `prefers-reduced-motion: reduce` replaces travel with a 120 ms crossfade and stops the
-  presence animation at rest.
+- `prefers-reduced-motion: reduce` replaces travel with a 120 ms crossfade, stops the
+  spinner after one rotation, and stops the presence animation at rest.
 
 ## 11. Accessibility gates
 
@@ -373,8 +533,8 @@ don't  show a number in two typefaces
 - **Night sheet.** The obvious inversion is blueprint at night: navy paper, cyan rules, ink
   becomes paper. Not designed. Constraint if it is built: the accent set must not change, or
   it stops being one system.
-- **Four screens remain undrawn:** items, claims, entitlements, connections. Projects is
-  drawn in §9.5. The four are denser than the ledger and will test the ceilings in §8.
+- **Two screens remain undrawn:** claims and entitlements. They are denser than the ledger
+  and will test the ceilings in §8.
 - **Signed-in user menu, settings, and key management** have no design yet.
 - **Charts.** There is no chart grammar. The rule when it arrives: a chart is annotation, so
   it belongs in the blueprint column, drawn in blue, never as a decorative gradient.

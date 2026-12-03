@@ -117,7 +117,16 @@ export type ProviderConnectionView = {
   id: string;
   provider: ProviderName;
   provider_account_id: string;
+  checkout_url: string | null;
+  verification_state: 'pending' | 'verified' | 'invalid';
+  retired_at: string | null;
   created_at: string;
+};
+
+/** Provider accounts are creator-wide; endpoints are scoped to a project. */
+export type ProviderConnectionsView = {
+  display_name: string | null;
+  connections: ProviderConnectionView[];
 };
 
 export type ConnectionsView = {

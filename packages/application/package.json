@@ -32,6 +32,10 @@
       "types": "./dist/notifications.d.ts",
       "import": "./dist/notifications.js"
     },
+    "./provider-connections": {
+      "types": "./dist/provider-connections.d.ts",
+      "import": "./dist/provider-connections.js"
+    },
     "./run-events": {
       "types": "./dist/run-events.d.ts",
       "import": "./dist/run-events.js"

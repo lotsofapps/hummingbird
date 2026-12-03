@@ -157,6 +157,14 @@ function inMemoryConnections(
     providerAccountId: string;
     credentials: Record<string, string>;
   }> = [];
+  const ownedRows: Array<{
+    id: string;
+    creatorId: string;
+    provider: 'stripe' | 'paddle' | 'paypal';
+    providerAccountId: string;
+    checkoutUrl: string;
+    retiredAt: Date | null;
+  }> = [];
   let issued = 0;
   function nextId(): string {
     issued += 1;
@@ -291,6 +299,29 @@ function inMemoryConnections(
         clientSecret: input.clientSecret,
         webhookId: input.webhookId,
       }),
+    async attachOwnedConnection(input) {
+      const id = nextId();
+      ownedRows.push({
+        id,
+        creatorId: input.creatorId,
+        provider: input.provider,
+        providerAccountId: input.providerAccountId,
+        checkoutUrl: input.checkoutUrl,
+        retiredAt: null,
+      });
+      return id;
+    },
+    async retireOwnedConnection(input) {
+      const row = ownedRows.find(
+        (candidate) =>
+          candidate.id === input.connectionId &&
+          candidate.creatorId === input.creatorId &&
+          candidate.retiredAt === null,
+      );
+      if (!row) return { outcome: 'not_found' as const };
+      row.retiredAt = new Date();
+      return { outcome: 'retired' as const };
+    },
     async forCreatorConnection(id) {
       const row = creatorRows.find((candidate) => candidate.id === id);
       return row
@@ -965,6 +996,9 @@ describe('creator read routes', () => {
             id: 'provider-connection-1',
             provider: 'stripe',
             providerAccountId: 'acct_1',
+            checkoutUrl: 'https://creator.example/checkout',
+            verificationState: 'verified',
+            retiredAt: null,
             createdAt: new Date('2026-02-02T00:00:00Z'),
           },
         ],
@@ -993,6 +1027,9 @@ describe('creator read routes', () => {
           id: 'provider-connection-1',
           provider: 'stripe',
           provider_account_id: 'acct_1',
+          checkout_url: 'https://creator.example/checkout',
+          verification_state: 'verified',
+          retired_at: null,
           created_at: '2026-02-02T00:00:00.000Z',
         },
       ],
@@ -1202,13 +1239,12 @@ describe('creator read routes', () => {
     expect(JSON.stringify(listed.json())).not.toContain('other.example');
   });
 
-  it('exposes no creator route that writes a provider connection', async () => {
+  it('refuses a provider shard sent to the creator endpoint route', async () => {
     const connections = inMemoryConnections();
     const provisionPaddle = vi.fn(connections.provisionPaddle);
     connections.provisionPaddle = provisionPaddle;
     server = creatorServer(connections);
 
-    // Body shaped like a provider connection, sent to the creator plane.
     const attempt = await server.inject({
       method: 'POST',
       url: '/v1/connections',
@@ -1223,16 +1259,44 @@ describe('creator read routes', () => {
     });
     expect(attempt.statusCode).toBe(400);
     expect(provisionPaddle).not.toHaveBeenCalled();
+  });
 
-    // No provider route exists off the operator plane, and the operator plane
-    // refuses a creator credential outright.
-    const invented = await server.inject({
+  it('attaches a creator-owned provider account and refuses any write key', async () => {
+    const connections = inMemoryConnections();
+    const provisionPaddle = vi.fn(connections.provisionPaddle);
+    connections.provisionPaddle = provisionPaddle;
+    server = creatorServer(connections);
+
+    const attached = await server.inject({
       method: 'POST',
       url: '/v1/provider-connections',
       headers: { authorization: 'Bearer creator-key' },
-      payload: { provider: 'paddle' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        checkout_url: 'https://creator.example/checkout',
+      },
     });
-    expect(invented.statusCode).toBe(404);
+    expect(attached.statusCode).toBe(201);
+    expect(attached.json()).toMatchObject({
+      connection_id: '00000000-0000-4000-8000-000000000001',
+    });
+    expect(provisionPaddle).not.toHaveBeenCalled();
+
+    // The strict contract has no write-key field, so the request is refused.
+    const withKey = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        checkout_url: 'https://creator.example/checkout',
+        api_key: 'pdl_live_key',
+      },
+    });
+    expect(withKey.statusCode).toBe(400);
+
     const operator = await server.inject({
       method: 'POST',
       url: '/v1/operator/creators/creator-1/connections',
@@ -1241,6 +1305,81 @@ describe('creator read routes', () => {
     });
     expect(operator.statusCode).toBe(404);
     expect(provisionPaddle).not.toHaveBeenCalled();
+  });
+
+  it('serves the platform offer-option template for a project without its own', async () => {
+    server = app(offers());
+    const response = await server.inject({
+      method: 'GET',
+      url: `/v1/projects/${projectId}/offer-options`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      currencies: ['USD', 'EUR', 'GBP'],
+      quota_units: ['credits', 'requests', 'tokens', 'minutes'],
+      validity_presets: [2_592_000, 7_776_000, 31_536_000],
+      operation_names: ['generate', 'analyze', 'render'],
+      updated_at: null,
+    });
+  });
+
+  it('refuses offer options for a project outside the tenant', async () => {
+    const store = offers();
+    vi.mocked(store.findProject).mockResolvedValueOnce(null);
+    server = app(store);
+    const response = await server.inject({
+      method: 'GET',
+      url: `/v1/projects/${projectId}/offer-options`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(404);
+  });
+
+  it('lists the creator-wide provider accounts from the read store', async () => {
+    const reads = emptyReads();
+    vi.mocked(reads.listProviderConnections).mockResolvedValueOnce([
+      {
+        id: 'provider-connection-1',
+        provider: 'paddle',
+        providerAccountId: 'seller-1',
+        checkoutUrl: 'https://creator.example/checkout',
+        verificationState: 'pending',
+        retiredAt: null,
+        createdAt: new Date('2026-02-02T00:00:00Z'),
+      },
+    ]);
+    server = app(offers(), undefined, reads);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      display_name: null,
+      connections: [
+        {
+          id: 'provider-connection-1',
+          provider: 'paddle',
+          provider_account_id: 'seller-1',
+          checkout_url: 'https://creator.example/checkout',
+          verification_state: 'pending',
+          retired_at: null,
+          created_at: '2026-02-02T00:00:00.000Z',
+        },
+      ],
+    });
+  });
+
+  it('answers not found when retiring a provider account outside the tenant', async () => {
+    server = creatorServer(inMemoryConnections());
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections/00000000-0000-4000-8000-000000000099/retire',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(404);
   });
 
   it('refuses to remove an endpoint an item still names', async () => {
@@ -1313,6 +1452,9 @@ describe('creator read routes', () => {
             id: 'provider-connection-1',
             provider: 'paddle',
             providerAccountId: 'paddle_1',
+            checkoutUrl: 'https://creator.example/checkout',
+            verificationState: 'verified',
+            retiredAt: null,
             createdAt: new Date('2026-02-02T00:00:00Z'),
           },
         ],

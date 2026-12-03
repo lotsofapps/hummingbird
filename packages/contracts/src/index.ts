@@ -38,6 +38,7 @@ export {
   couponQuoteRequest,
   createCouponRequest,
   creatorMetadata,
+  paidNoticeRequest,
   paymentEvent,
   providerSecretRequest,
   recoveryHandleRequest,
@@ -57,6 +58,7 @@ export type {
   CouponQuoteResponse,
   CreateCouponRequest,
   CreatorMetadata,
+  PaidNoticeRequest,
   PaymentEvent,
   ProviderSecretRequest,
   PublicItem,
@@ -75,7 +77,10 @@ export type {
 } from './commerce.js';
 export {
   attachCreatorEndpointRequest,
+  attachOwnedProviderConnectionRequest,
+  rotateProviderConnectionRequest,
   saveCreatorEndpointRequest,
+  saveOfferOptionsRequest,
   saveProfileRequest,
   attachProviderConnectionRequest,
   createItemRequest,
@@ -89,7 +94,11 @@ export {
 } from './offers.js';
 export type {
   AttachCreatorEndpointRequest,
+  AttachOwnedProviderConnectionRequest,
   AttachProviderConnectionRequest,
+  OfferOptionsView,
+  RotateProviderConnectionRequest,
+  SaveOfferOptionsRequest,
   CreateItemRequest,
   CreatePlanRequest,
   CreatePlanVersionRequest,
@@ -126,6 +135,7 @@ export type {
   NotificationView,
   OrderView,
   ProviderConnectionView,
+  ProviderConnectionsView,
   ProviderFeeQuoteView,
   ProviderFeesView,
   UpdateNotificationRequest,

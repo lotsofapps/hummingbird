@@ -25,6 +25,12 @@ import {
   CreatorEndpointUnreachableError,
   createCreatorEndpointUseCases,
 } from '@flea-market/application/creator-endpoints';
+import {
+  ProviderConnectionInUseError,
+  ProviderConnectionInputError,
+  ProviderConnectionNotFoundError,
+  createProviderConnectionUseCases,
+} from '@flea-market/application/provider-connections';
 import { createFeeQuoteUseCases } from '@flea-market/application/fees';
 import type { OfferStore } from '@flea-market/application/offers';
 import { createOfferUseCases } from '@flea-market/application/offers';
@@ -54,7 +60,9 @@ import {
 import {
   acknowledgeProviderPriceRequest,
   attachCreatorEndpointRequest,
+  attachOwnedProviderConnectionRequest,
   saveCreatorEndpointRequest,
+  saveOfferOptionsRequest,
   saveProfileRequest,
   attachProviderConnectionRequest,
   checkoutRequest,
@@ -65,6 +73,7 @@ import {
   createPlanRequest,
   createPlanVersionRequest,
   createProjectRequest,
+  paidNoticeRequest,
   projectListQuery,
   projectQuery,
   providerFeeQuery,
@@ -735,6 +744,55 @@ export function createServer({
     },
   );
 
+  app.get<{ Params: { id: string } }>(
+    '/v1/projects/:id/offer-options',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'project');
+      if (!(await projectExists(creatorId, request.params.id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.getOfferOptions(
+          creatorId,
+          request.params.id,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/v1/projects/:id/offer-options',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'project');
+      const parsed = saveOfferOptionsRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, request.params.id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.saveOfferOptions(
+          creatorId,
+          request.params.id,
+          parsed.data,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
   app.post('/v1/plans', async (request, reply) => {
     const creatorId = await creatorIdFrom(
       request.headers.authorization,
@@ -1091,6 +1149,37 @@ export function createServer({
     },
   );
 
+  app.post<{ Params: { id: string } }>(
+    '/v1/orders/:id/paid-notice',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'order');
+      const parsed = paidNoticeRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      const source = bearer(request.headers.authorization)
+        ? 'service'
+        : 'dashboard';
+      try {
+        const result = await commerce.markPaidNotice({
+          creatorId,
+          orderId: request.params.id,
+          actorId: creatorId,
+          source,
+          checkoutKey: parsed.data.checkout_key,
+          amountMinor: parsed.data.amount_minor,
+          currency: parsed.data.currency,
+        });
+        return reply.code(200).send(result);
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
   app.get<{ Querystring: { limit?: string; project_id?: string } }>(
     '/v1/entitlements',
     async (request, reply) => {
@@ -1203,6 +1292,114 @@ export function createServer({
     store: connections,
     creator,
   });
+
+  const providerConnectionUseCases = createProviderConnectionUseCases({
+    store: {
+      attachOwnedConnection: async (input) => {
+        if (!connections.attachOwnedConnection)
+          throw new ConnectionInputError(
+            'provider connections are unavailable in this build',
+          );
+        return connections.attachOwnedConnection(input);
+      },
+      retireOwnedConnection: async (input) => {
+        if (!connections.retireOwnedConnection)
+          throw new ConnectionInputError(
+            'provider connections are unavailable in this build',
+          );
+        return connections.retireOwnedConnection(input);
+      },
+    },
+  });
+
+  app.get('/v1/provider-connections', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    try {
+      return await readUseCases.listProviderConnections(creatorId);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post('/v1/provider-connections', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = attachOwnedProviderConnectionRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      const attached = await providerConnectionUseCases.attach({
+        creatorId,
+        provider: parsed.data.provider,
+        providerAccountId: parsed.data.provider_account_id,
+        checkoutUrl: parsed.data.checkout_url,
+        notificationSecret: parsed.data.notification_secret,
+        transactionReadKey: parsed.data.transaction_read_key,
+        actorId: creatorId,
+      });
+      return reply.code(201).send({ connection_id: attached.id });
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/provider-connections/:id/retire',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'provider connection');
+      try {
+        return await providerConnectionUseCases.retire({
+          creatorId,
+          connectionId: request.params.id,
+          actorId: creatorId,
+        });
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.put<{ Params: { id: string; purpose: string } }>(
+    '/v1/provider-connections/:id/secrets/:purpose',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return invalid(reply);
+      const purpose = request.params.purpose;
+      if (purpose !== 'notification' && purpose !== 'transaction_read')
+        return invalid(reply);
+      const parsed = providerSecretRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      if (!connections.saveProviderSecret)
+        return reply.code(501).send({ error: 'not_implemented' });
+      try {
+        await connections.saveProviderSecret({
+          connectionId: request.params.id,
+          purpose,
+          value: parsed.data.value,
+          actorId: creatorId,
+        });
+        return reply.code(200).send({ purpose });
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
 
   app.post('/v1/connections', async (request, reply) => {
     const creatorId = await creatorIdFrom(
@@ -2111,6 +2308,18 @@ function sendError(
       code: 'conflict',
       message: error.message,
       connection_id: error.connectionId,
+    });
+  if (error instanceof ProviderConnectionInputError)
+    return reply
+      .code(400)
+      .send({ code: 'invalid_request', message: error.message });
+  if (error instanceof ProviderConnectionNotFoundError)
+    return notFound(reply, 'provider connection');
+  if (error instanceof ProviderConnectionInUseError)
+    return reply.code(409).send({
+      code: 'conflict',
+      message: error.message,
+      item_slugs: [...error.itemSlugs],
     });
   if (error instanceof CreatorEndpointNotFoundError)
     return notFound(reply, 'creator endpoint');

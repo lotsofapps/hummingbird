@@ -16,15 +16,18 @@ import type {
   EntitlementView,
   ItemView,
   NotificationView,
+  OfferOptionsView,
   OrderView,
   PlanView,
   ProjectView,
+  ProviderConnectionsView,
   ProviderFeesView,
   PublicItem,
   PurchaseStatus,
   RecoveryHandleResponse,
   RecoveryOrders,
   RecoveryVerified,
+  SaveOfferOptionsRequest,
   UpdateCouponRequest,
   RenameProjectRequest,
   RollbackPlanRequest,
@@ -123,6 +126,17 @@ export const api = {
       'POST',
       `/v1/projects/${encodeURIComponent(id)}/archive`,
     ),
+  offerOptions: (projectId: string) =>
+    request<OfferOptionsView>(
+      'GET',
+      `/v1/projects/${encodeURIComponent(projectId)}/offer-options`,
+    ),
+  saveOfferOptions: (projectId: string, input: SaveOfferOptionsRequest) =>
+    request<OfferOptionsView>(
+      'PUT',
+      `/v1/projects/${encodeURIComponent(projectId)}/offer-options`,
+      input,
+    ),
 
   listPlans: (projectId: string) =>
     request<PlanView[]>('GET', `/v1/plans?project_id=${projectId}`),
@@ -210,6 +224,52 @@ export const api = {
     request<{ id: string }>(
       'DELETE',
       `/v1/connections/${encodeURIComponent(id)}?project_id=${projectId}`,
+    ),
+
+  /** Provider accounts are creator-wide, so this read names no project. */
+  listProviderConnections: () =>
+    request<ProviderConnectionsView>('GET', '/v1/provider-connections'),
+  attachProviderConnection: (input: {
+    provider: 'stripe' | 'paddle' | 'paypal';
+    providerAccountId: string;
+    checkoutUrl: string;
+    notificationSecret?: string;
+    transactionReadKey?: string;
+  }) =>
+    request<{ connection_id: string }>('POST', '/v1/provider-connections', {
+      provider: input.provider,
+      provider_account_id: input.providerAccountId,
+      checkout_url: input.checkoutUrl,
+      ...(input.notificationSecret
+        ? { notification_secret: input.notificationSecret }
+        : {}),
+      ...(input.transactionReadKey
+        ? { transaction_read_key: input.transactionReadKey }
+        : {}),
+    }),
+  retireProviderConnection: (id: string) =>
+    request<{ id: string }>(
+      'POST',
+      `/v1/provider-connections/${encodeURIComponent(id)}/retire`,
+    ),
+  setProviderSecret: (
+    id: string,
+    purpose: 'notification' | 'transaction_read',
+    value: string,
+  ) =>
+    request<{ purpose: string }>(
+      'PUT',
+      `/v1/provider-connections/${encodeURIComponent(id)}/secrets/${purpose}`,
+      { value },
+    ),
+  paidNotice: (
+    orderId: string,
+    input: { checkout_key?: string; amount_minor: number; currency: string },
+  ) =>
+    request<{ outcome: 'paid' | 'duplicate' }>(
+      'POST',
+      `/v1/orders/${encodeURIComponent(orderId)}/paid-notice`,
+      input,
     ),
   listAudit: (projectId: string, limit = 50) =>
     request<AuditEntryView[]>(
