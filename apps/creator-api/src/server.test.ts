@@ -282,8 +282,8 @@ function inMemoryConnections(
       }),
     provisionPaddle: async (input) =>
       provisionProvider(input.creatorId, 'paddle', input.providerAccountId, {
-        apiKey: input.apiKey,
-        webhookSecret: input.webhookSecret,
+        apiKey: input.apiKey ?? '',
+        webhookSecret: input.webhookSecret ?? '',
       }),
     provisionPaypal: async (input) =>
       provisionProvider(input.creatorId, 'paypal', input.providerAccountId, {
@@ -314,11 +314,15 @@ function inMemoryConnections(
         ? {
             creatorId: row.creatorId,
             providerAccountId: row.providerAccountId,
-            apiKey: row.credentials.apiKey!,
-            webhookSecret: row.credentials.webhookSecret!,
+            sellerOwned: false,
+            apiKey: row.credentials.apiKey ?? null,
+            webhookSecret: row.credentials.webhookSecret ?? null,
+            checkoutUrl: null,
+            verificationState: 'invalid' as const,
           }
         : null;
     },
+    async markNotificationVerified() {},
     async forPaypalConnection(id) {
       const row = providerRow(id, 'paypal');
       return row
@@ -2850,7 +2854,11 @@ function purchaseServer(
   };
   const checkout: CheckoutRecord = {
     payloadHash: hash(
-      JSON.stringify({ slug: 'starter-pack', recovery_email: null }),
+      JSON.stringify({
+        slug: 'starter-pack',
+        recovery_email: null,
+        coupon_code: null,
+      }),
     ),
     orderId: '3f0e8a7c-1b2d-4c6e-8a90-123456789abc',
     checkoutSessionId: 'checkout-session-id',

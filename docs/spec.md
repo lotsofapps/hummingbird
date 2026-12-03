@@ -15,7 +15,9 @@
 - **Who breaks:** a small AI-service operator. They sell access to a model-backed service.
 - **Break:** inference costs money on every call. Today they hand out keys by hand, cannot cap spend per customer, and cannot tell a leaked key from a sold one. One heavy or shared key can burn a month of margin.
 - **Second who:** the buyer. They pay for a budget and cannot see how much is left.
-- **Third who:** a creator running more than one AI service. Their endpoints, plans, items and orders sit in one flat list under the creator, so they cannot read or change one service without risking another.
+- **Third who:** the creator who owns the payment account. They will not hand over a full-access provider key. The platform must verify payment without becoming the seller.
+- **Break:** a seller report, receipt, or browser redirect is not proof of payment. Holding an unrestricted key makes the platform liable for the seller's account. A promotion code must not become a way to bypass payment verification.
+- **Fourth who:** a creator running more than one AI service. Their endpoints, plans, items and orders sit in one flat list under the creator, so they cannot read or change one service without risking another.
 - **Why load-bearing:** a key that only proves identity is not enough. The creator needs usage metered and capped at a fine grain. That is the product. The project boundary keeps one service's offers and buyers from being changed by another service's setup.
 
 ## Non-negotiable outcome
@@ -24,6 +26,10 @@
 - Every creator endpoint, Plan and sellable item belongs to exactly one project; orders, claims and entitlements inherit their item's project; no creator view or action crosses projects.
 - Every billable operation is authorized and deducted atomically.
 - Exhausted, expired and revoked access are denied.
+- A payment becomes paid only when a signed notification or a read-only provider fetch matches the expected order amount. A seller report, receipt, or redirect never counts.
+- A coupon changes price only. No claim is issued until the discounted amount is verified and the reservation is consumed.
+- Provider secrets are encrypted per purpose. No plaintext secret is stored or logged.
+- A redeemed claim is provider-independent: a provider outage never blocks redemption or usage.
 - **Falsifiable test:** 100 concurrent consumes against a budget of 99 leave exactly 99 deductions and one denial (AC-4).
 - **Falsifiable test (project):** two projects each hold one item and one order; project A's Orders shows exactly one order, no request carries B's id, and an item that names B's endpoint is refused (AC-63, AC-64).
 
@@ -37,21 +43,26 @@
 - `scope-project` Project definition. A project is one AI service the creator runs. Every creator endpoint, Plan and sellable item belongs to exactly one project; orders, claims and entitlements inherit the project from their sellable item. A creator creates and renames projects. An archived project stops new checkout and keeps its orders, claims and entitlements readable. An endpoint, Plan or item cannot move to another project; the creator duplicates it instead. A project is an ownership and view boundary inside the creator tenant, never an authentication boundary. Project creation, rename and archive are audited.
 - `scope-creator-endpoint` Creator endpoint and display name, self-service. A signed-in creator whose tenant is linked may list, attach, replace and remove their own creator endpoints and edit one display name. Endpoints belong to a project: a list returns only the endpoints of the project named by the request, and an item may name only an endpoint in its own project. A save replaces the endpoint items call only after the candidate answers a metadata read within the creator client's deadline; until then the previous endpoint keeps serving, and a failed save writes nothing. That read proves the host answers, not that it serves valid metadata: publish is where an item's metadata is proved against its own product reference. The operator route keeps its own bar and attaches without a reachability read, because an operator can retry and a command cannot wait on a dead host. A removal is refused while a sellable item still names that endpoint. Provider connections stay operator-only and creator-wide: the page renders them and offers no form. Provider credentials are never entered here, and a saved token is never displayed again.
 - `scope-plan` Plan definition. A platform-managed, versioned offer containing price, currency, quota amount and unit, validity duration, and metering rules for each operation. A Plan belongs to one project; its name is unique within that project, and only sellable items in the same project may link its versions. Validity starts when the buyer redeems the claim code. Editing a Plan creates a new version; existing orders keep the version they purchased.
-- `scope-sellable-item` Sellable item. The creator creates an item in a project and links one Plan version, one creator-controlled HTTPS metadata endpoint, and a stable creator product reference. The Plan version and endpoint must belong to the item's project. The item slug stays globally unique, so one buy link never needs a project qualifier. Each item selects its own provider, following REQ-P1..P3. The creator endpoint supplies display metadata; it cannot change Plan price, quota, validity, metering rules, or provider.
+- `scope-sellable-item` Sellable item. The creator creates an item in a project and links one Plan version, one creator-controlled HTTPS metadata endpoint, and a stable creator product reference. The Plan version and endpoint must belong to the item's project. The item slug stays globally unique, so one buy link never needs a project qualifier. Each item selects its own provider, following REQ-P1..P3. The creator endpoint supplies display metadata; it cannot change Plan price, quota, validity, metering rules, or provider. For a seller-owned provider, the item is not purchasable until the creator service acknowledges the provider price id for its current Plan version.
+- `scope-provider-price` Provider price link. For a seller-owned provider, the creator service pulls its current items and Plan versions from `GET /v1/provider/catalog` using the creator API key, creates the matching price in its own provider account, and acknowledges it with `PUT /v1/items/{id}/provider-price` carrying `{plan_version_id, provider_price_id}`. The platform stores the link and uses it at checkout. A new Plan version requires a new ack; an old link never satisfies a new version. The platform never creates or edits the provider price.
 - `scope-metadata` Display metadata. The platform caches the buyer-facing name, description, and image URL for five minutes. On expiry, the platform refreshes it when the item is requested. If refresh fails or returns invalid data, the item is not purchasable. Availability is never taken from the cache.
 - `scope-availability` Fulfillment reservation. When the buyer starts checkout, the platform asks the creator service to atomically reserve fulfillment capacity. A successful response includes a unique reservation ID and expiry. Unavailable, unknown, timeout, or invalid responses stop checkout. A valid reservation is tied to the order and is consumed after confirmed payment through an idempotent confirmation. An abandoned reservation expires.
 - `scope-inventory` Inventory and purchase links. Each paid order with confirmed fulfillment issues one claimable unit. A link names one sellable item.
-- `scope-orders` Orders. Created when checkout starts. Checkout accepts an optional buyer email for recovery. Beside the field, show a collapsed “Why add an email?” explanation. Expanded text: “We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.” Checkout works without an email. Keep the email only for recovery and delete it no later than 30 days after checkout. A verified provider callback records payment; fulfillment status records whether a valid reservation was consumed and a claim issued. Each order keeps the Plan version, sellable item, provider, price and currency, quota and validity, display-metadata snapshot, and reservation reference. Each order records its item's project, and a creator order read is scoped to the selected project. The creator connects their own provider account.
+- `scope-orders` Orders. Created when checkout starts. Checkout accepts an optional buyer email for recovery. Beside the field, show a collapsed “Why add an email?” explanation. Expanded text: “We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.” Checkout works without an email. Keep the email only for recovery and delete it no later than 30 days after checkout. A verified provider callback records payment; fulfillment status records whether a valid reservation was consumed and a claim issued. Each order keeps the Plan version, sellable item, provider, price and currency, quota and validity, display-metadata snapshot, and reservation reference. Each order records its item's project, and a creator order read is scoped to the selected project. Each order also keeps the coupon id, coupon-code snapshot, discount amount and final price. The creator owns their provider account; an operator attaches only the notification secret and optional read-only keys.
 - `scope-claim` Claim codes. One-time, unguessable, rate-limited redemption. Once issued, the code is shown to the buyer on the purchase status page. A purchase handle allows the buyer to retrieve the claim until the claim is redeemed or the handle expires. The email recovery path can issue a replacement handle for the same order but cannot recover a redeemed access secret. The creator reads claim state, never the code: a reveal returns the decrypted code once in that response, is never cacheable, and appends one audit row naming the claim and the creator. Creator claim reads are scoped to the selected project through the order.
 - `scope-entitlement` Entitlements. States: active, nearly spent, spent, issued, expired, revoked. Each entitlement inherits its order's project, and creator entitlement reads are scoped to the selected project. Created with the purchased Plan's budget at redemption; no creator confirmation step. It reads `issued` until a unit is metered or held, then `active` while more than 20 percent remains, `nearly spent` at 20 percent or less, and `spent` at none; `expired` follows the access window and `revoked` wins over expiry. The dashboard's buyer column is a masked reference derived from the purchase handle, never an email: the platform does not keep a buyer email in the clear, and the optional recovery email is encrypted and deleted no later than 30 days after checkout. The drawn frame shows an email the system cannot honestly print.
 - `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption, and every usage decision presents it with the creator API key; the platform compares its stored hash. The platform does not recover or re-display it.
 - `scope-usage` Usage API. `authorize` (hold), `settle`, `release`. Idempotent on every call.
 - `scope-balance` Balance read. Remaining budget queryable by the creator and by the buyer through the creator's UI.
-- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. A Projects view lists the creator's projects and offers create, rename and archive. Choosing a project scopes Plans, Items, Orders, Claims and Entitlements to it; Connections shows that project's endpoints and the creator-wide provider connections. The dashboard also offers Plan and sellable-item create/edit, provider selection, orders, claims, entitlements, balance and audit log. Read for history, write for offer setup and for the creator's own endpoint and display name.
+- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. A Projects view lists the creator's projects and offers create, rename and archive. Choosing a project scopes Plans, Items, Orders, Claims and Entitlements to it; Connections shows that project's endpoints and the creator-wide provider connections. The dashboard also offers Plan and sellable-item create/edit, provider selection, coupon create/list/edit/deactivate, orders, claims, entitlements, balance and audit log. Read for history, write for offer setup, coupons, and the creator's own endpoint and display name.
 - `scope-audit` Audit log. Every state change recorded and queryable for support, including project create, rename and archive. Project-scoped reads filter on the selected project.
-- `scope-callbacks` Inbound provider callbacks. Signature verified before an order becomes paid.
-- `scope-provider` Provider adapters. Stripe, Paddle, PayPal. Any further provider is an adapter, not a core change.
+- `scope-callbacks` Inbound provider callbacks. Signature verified before an order becomes paid. The verified provider account, order id, currency and amount must match the order's final price; for a seller-owned provider the checkout nonce must match too.
+- `scope-provider` Provider adapters. Stripe, Paddle, PayPal. Paddle is seller-owned: the creator owns the account and hosted page, and the platform holds only the notification secret and optional read-only keys. Stripe and PayPal are platform-managed in V1: the platform uses its own provider credentials, never a creator's. Any further provider is an adapter, not a core change.
 - `scope-fee` Fee model configuration. Rate, fixed fee, currency, eligibility, region coverage per provider. Data, not code. Each shown with its last-confirmed date.
+- `scope-provider-secret` Provider secrets. A seller-owned provider connection has one generic, per-purpose secret record: notification/webhook secret, read-only transaction key, optional catalog key. Secrets are write-only, encrypted with a per-creator data key under KMS, and never returned by a read. A connection with no notification secret is `invalid` and refuses new checkout; a present secret starts `pending` and permits checkout; a valid signed notification marks it `verified`. An invalid signature is rejected and changes no verification state. A read-only transaction key is an optional fallback and never enables new checkout.
+- `scope-paddle-seller` Seller-owned Paddle. The creator owns the Paddle account and hosted checkout page. The platform never creates a transaction with a seller write key. Checkout starts on the platform, then hands the buyer to the seller's Paddle page with the provider price id, discount reference, platform order id and an unguessable checkout nonce in `custom_data`. A signed webhook or a read-only Paddle transaction fetch is the only payment proof; the signed event or fetch must carry the matching nonce, seller account, currency and amount. A return-URL transaction id is stored only as a lookup hint. A seller report, receipt, or redirect is not proof.
+- `scope-coupon` Discount coupons. A creator can create, list, edit and deactivate item-scoped coupon codes for their own sellable items. A coupon is a percentage (1–99%) or a fixed amount in the item's currency; one coupon per order, no stacking; optional start/end and maximum redemptions. The platform reserves one use at checkout atomically, snapshots the discount on the order, and passes the provider's discount reference to the provider checkout page. The final price must be at least one minor unit. A coupon changes price only: it never weakens payment verification, and it cannot create a claim.
+- `scope-coupon-provider` If the item's provider cannot reference a discount object, coupon creation for that item is refused. For a platform-managed provider, the platform creates and stores the discount reference; the creator supplies no provider key. The platform never fakes a discount by lowering the expected amount.
 
 ### Out of scope, and what keeps it out
 
@@ -59,25 +70,27 @@
 - `out-n2` **N2 Subscriptions and auto-renew.** V1 sells prepaid budgets. A new budget means a new purchase and a new code. No renewal scheduler exists.
 - `out-n3` **N3 Device limits and anti-sharing.** Bearer-secret model. Rate limits are the only anti-abuse control. No device identity is stored.
 - `out-n4` **N4 Traffic proxy or gateway.** Creator's service calls the platform. No customer traffic touches the platform.
-- `out-n5` **N5 Money refunds.** Failed operations release the hold. Funds land in the creator's provider account; the platform never moves money.
+- `out-n5` **N5 Money refunds.** Failed operations release the hold. Funds land in the provider account that processed the sale; the platform never moves money.
 - `out-n6` **N6 Marketplace and payouts.** Buyers arrive through creator links only. No discovery surface, no payout ledger.
 - `out-n7` **N7 Batch usage allocation.** One hold per operation. Revisit only with measured load evidence. Optional batch settle is a creator-side choice, not a platform feature.
 - `out-n8` **N8 Outbound webhooks to creators.** The claim result is returned synchronously. The creator polls for anything else. No retry queue in V1.
-- `out-n9` **N9 Project deletion and resource moves.** A project is archived, never deleted. An endpoint, Plan or item is duplicated into another project instead of moved. A move would rewrite the parent of live orders and claims.
-- `out-n10` **N10 Project-level API keys and provider accounts.** Creator API keys and provider connections stay creator-wide. A second credential boundary would split the Usage API key and the operator's provider setup without changing who can spend.
-- `out-n11` **N11 Buyer-visible projects and project-scoped buy URLs.** One global slug per sellable item. The buyer never sees a project. A project page would be a second storefront.
+- `out-n9` **N9 Platform-held provider write key.** The platform never stores a full-access or write key for a seller-owned Paddle account. Only the notification secret and optional read-only keys exist. A write key would let the platform change the seller's catalog, prices or payouts. A platform-owned staging Paddle test account may use its own write key to set that test account's notification destination; the exception never applies to a creator's account.
+- `out-n10` **N10 Store-wide and stacked coupons.** V1 coupons are item-scoped and one per order. A store-wide coupon would need a per-provider discount mapping for every item; stacking would make the final price and refund rules ambiguous.
+- `out-n11` **N11 Project deletion and resource moves.** A project is archived, never deleted. An endpoint, Plan or item is duplicated into another project instead of moved. A move would rewrite the parent of live orders and claims.
+- `out-n12` **N12 Project-level API keys and provider accounts.** Creator API keys and provider connections stay creator-wide. A second credential boundary would split the Usage API key and the operator's provider setup without changing who can spend.
+- `out-n13` **N13 Buyer-visible projects and project-scoped buy URLs.** One global slug per sellable item. The buyer never sees a project. A project page would be a second storefront.
 
 ### Primary flow (buyer path)
 
 The buyer path is primary. A failure there loses money. The creator path runs once per product and can be repaired by support.
 
 1. Buyer opens a sellable-item link and sees cached creator metadata with the platform Plan. The item belongs to a project, but the buyer never sees the project.
-2. Buyer starts checkout. The platform asks the creator service to reserve fulfillment capacity. An unavailable, unknown, invalid, or timed-out response stops checkout.
-3. The platform creates provider checkout tied to the reservation and records an order snapshot of the Plan version, price, currency, quota, validity, displayed metadata and the item's project.
-4. Buyer pays at the creator's chosen provider. Card data never reaches the platform.
-5. Provider callback reaches the platform. If payment is confirmed and the reservation is valid and consumed, the order is recorded paid and one claim code is issued. Duplicate callbacks change nothing.
+2. Buyer may enter one coupon code. The platform resolves it against that item and creator, checks active state, dates and remaining uses, reserves one use atomically, and computes the final price. An invalid coupon refuses checkout with a generic message and creates no order.
+3. Buyer starts checkout. The platform asks the creator service to reserve fulfillment capacity. An unavailable, unknown, invalid, or timed-out response stops checkout and releases the coupon reservation.
+4. The platform records an order snapshot of the Plan version, original price, coupon id, code snapshot, discount amount, final price, currency, quota, validity, displayed metadata and the item's project. For a seller-owned provider it builds the checkout handoff with the provider price id, provider discount reference, platform order id and an unguessable checkout nonce; the buyer pays on the creator's page. Card data never reaches the platform.
+5. Provider callback or a read-only transaction fetch reaches the platform. The signature, provider account, currency, order id, amount and, for a seller-owned provider, the checkout nonce must match the order's final price. If payment is confirmed and the reservation is valid and consumed, the order is recorded paid, the coupon use is committed, and one claim code is issued. Duplicate callbacks change nothing.
 6. If payment arrives after reservation expiry, recovery follows §9. No claim or entitlement is issued unless a replacement reservation succeeds.
-7. Buyer submits the claim code once. Code burns. Entitlement is created **active** with the purchased Plan's budget. An access secret is returned. A second submission is refused.
+7. Buyer submits the claim code once. Code burns. Entitlement is created **active** with the purchased Plan's budget. An access secret is returned. A second submission is refused. This step calls no payment provider.
 8. Buyer calls the creator's service with the secret. The creator service validates server-to-server.
 9. Creator service calls `authorize` with a maximum cost before the operation. It calls `settle` with the actual cost after. The difference returns to the budget.
 10. Buyer sees remaining budget in the creator's UI, read from the platform.
@@ -100,6 +113,15 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - `req-provider-suggest` **REQ-P3.** The platform ranks the creator's connected providers for the current price and marks one suggested. Inputs: price, creator country, buyer region if known, eligibility. Output: ordered list with effective fee in dollars and one reason line each. Advisory only. It never blocks a choice and never connects an account.
 - `req-provider-warn` Warn when the effective fee exceeds 15%, and show the minimum price that brings it under 10%.
 - `req-provider-fixed` Provider of a sellable item is immutable because a change breaks buyers' receipts and the provider's tax records.
+
+### Coupon model
+
+- `coupon-scope` Coupons are item-scoped. A coupon names one sellable item; a code is unique per creator. One coupon applies per order; stacking is refused.
+- `coupon-value` A coupon is a percentage from 1 to 99, or a fixed amount in the item's currency. The final price must be at least one minor unit. A coupon that would zero the price is refused.
+- `coupon-window` `starts_at` and `ends_at` are optional. `max_redemptions` is optional; when present it counts reserved and committed uses. An edit cannot set the maximum below uses already reserved or committed. A late verified payment after a release is honored and may exceed the maximum; it is a payment already taken, not a new checkout.
+- `coupon-reserve` Checkout validates the coupon and reserves one use in the same transaction that creates the order. Concurrent checkouts for the last use have exactly one winner. A failure before handoff or provider checkout releases the reservation immediately; an abandoned post-handoff session releases it at session expiry. A later verified payment still honors the order snapshot.
+- `coupon-proof` The coupon changes price only. The provider discount reference is applied on the provider checkout page; the platform never lowers the expected amount without a matching verified payment. A mismatched amount leaves the order pending and issues no claim.
+- `coupon-manage` The creator can create, list, edit and deactivate their own coupons from the dashboard. Existing orders keep their snapshot; edits apply to future checkouts. Code values are not secrets, but they are rate-limited at checkout and never logged with payment data.
 
 ### Provider fee reference (not spec content — provider documentation)
 
@@ -530,6 +552,60 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ac-68-test: test creator-api server > hides another project's and another creator's rows from a project-scoped read passes
   ```
 
+- `ac-69` Given an active 20% coupon on an item priced 100 minor units, when the buyer checks out with the code, then the order snapshot records original 100, discount 20 and final 80; one coupon use is reserved; the provider checkout receives the discount reference; and no claim exists until a verified payment of 80 arrives after reservation consumption.
+
+  ```check
+  ac-69-test: test Postgres commerce store > applies an item coupon once and snapshots the discount passes
+  ```
+
+- `ac-70` Given a coupon with one remaining use, when two checkouts apply it concurrently, then exactly one reserves the use and starts provider checkout; the other is refused with the same generic invalid-coupon response, creates no order, and calls no provider.
+
+  ```check
+  ac-70-test: test Postgres commerce store > lets exactly one of two concurrent checkouts take the last coupon use passes
+  ```
+
+- `ac-71` Given an expired, inactive, wrong-item or exhausted coupon, when the buyer enters its code, then checkout is refused with a generic message, no order or reservation is created, and no provider call is made.
+
+  ```check
+  ac-71-test: test Postgres commerce store > refuses an expired coupon before creating an order passes
+  ```
+
+- `ac-72` Given an order whose final price is 80, when the provider notification reports 79, 81 or 100, then the order stays pending, no claim is issued, and one amount-mismatch alert is recorded. A verified 80 after reservation consumption issues exactly one claim.
+
+  ```check
+  ac-72-test: test Postgres commerce store > keeps a wrong-amount payment pending with one alert and no claim passes
+  ```
+
+- `ac-73` Given an order bought with a coupon, when the creator edits or deactivates that coupon, then the existing order's snapshot and payment verification are unchanged, and a new checkout uses the edited coupon rules.
+
+  ```check
+  ac-73-test: test Postgres commerce store > does not rewrite an order when its coupon changes passes
+  ```
+
+- `ac-74` Given a seller-owned Paddle connection with a missing or invalid notification secret, when checkout starts, then new checkout is refused; existing orders stay pending; a read-only transaction fetch may verify payment; and a seller report, receipt or browser redirect never marks an order paid or creates a claim.
+
+  ```check
+  ac-74-test: test Postgres commerce store > refuses new checkout for an unverified seller-owned connection passes
+  ```
+
+- `ac-75` Given a paid order with an issued claim, when Paddle is unavailable, when the buyer redeems the claim, then the code burns, exactly one entitlement is created with the purchased budget, and the redemption path makes no provider call.
+
+  ```check
+  ac-75-test: test Postgres commerce store > redeems a claim into one entitlement and hides the code afterwards passes
+  ```
+
+- `ac-76` Given a seller-owned item whose current Plan version has no acknowledged provider price link, when checkout starts, then it is refused before reservation or provider redirect. After the creator service acknowledges the matching provider price id, the same item checks out with that id.
+
+  ```check
+  ac-76-test: test Postgres commerce store > requires a price link for the item current plan version passes
+  ```
+
+- `ac-77` Given an item with an acknowledged price link for Plan version 1, when the item is repointed to version 2, then checkout is refused until a new link for version 2 is acknowledged; the version 1 link is never used.
+
+  ```check
+  ac-77-test: test Postgres commerce store > requires a price link for the item current plan version passes
+  ```
+
 ## KPIs & failure signal
 
 - **Good:** claim success rate above 99%.
@@ -537,8 +613,11 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Good:** `authorize` p99 under 300 ms.
 - **Good:** at least 30% of claimed entitlements show usage within 14 days.
 - **Good:** at least 90% of creator endpoint changes need no operator, measured as audit rows whose actor is the creator.
+- **Good:** zero coupon-oversubscription incidents per month.
+- **Good:** zero paid orders whose verified amount differs from the order's final price.
 - **Off-switch:** fewer than 30% of creators sell a second sellable item within 60 days. Likely cause: creators still meter by hand.
 - **Failure signal:** a saved endpoint that fails the next buyer's checkout. It means a reachability probe is not the same promise as serving `POST /v1/reservations`, and self-service sold a capability it cannot check.
+- **Failure signal:** a paid order with an amount that differs from its final price, or a claim issued from a seller report, receipt or redirect. It means the payment-proof gate is not the only door.
 - **Failure signal:** one project's row appears in another project's view, or an item names another project's endpoint. It means the project boundary is a label, not a constraint.
 
 ## Non-functional requirements
@@ -549,6 +628,9 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Latency:** `authorize` and `settle` p99 under 300 ms. An endpoint save answers within 6 s: one reachability read at the creator client's 5 s deadline, never a retry loop.
 - **Availability:** 99.9% per month.
 - **Webhooks:** inbound callbacks tolerate duplicate delivery. No outbound webhook to a creator-chosen endpoint exists in V1 (N8). The operator alert webhook is retried from stored alert rows with capped backoff; it is not a general event stream.
+- **Secrets:** provider secrets are encrypted per purpose with a per-creator data key wrapped by KMS; the ciphertext, wrapped key, key version and tenant-bound AAD are stored; rotation is supported; no plaintext secret appears in logs, API responses, the dashboard or error messages. 10× worse = a provider account compromise.
+- **Coupons:** a maximum-use coupon never exceeds its limit under concurrent checkout. One coupon applies per order. 10× worse = sellers honour discounts they did not intend.
+- **Payment proof:** a signed notification is verified before business state changes; a read-only transaction fetch is the only fallback. p95 from receipt to stored event is under 2 s at a 100 events/s burst. 10× worse = paid buyers wait without a claim.
 - **Audit:** every state change has an immutable log row. 10× worse = disputes become unwinnable.
 - **Retention:** orders, claims and entitlements kept 7 years. Secrets purged on revocation.
 - **Cost:** platform cost per 1k claim codes under $1, **excluding provider fees**. Provider fees are paid by the creator.
@@ -571,7 +653,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ```
 
 - `nfr-forwarded-header` **An untrusted forwarded header is visible, not obeyed.** With no trusted proxy, a request that carries `X-Forwarded-For` logs once per process, increments `fm_forwarded_for_ignored_total`, and changes no decision: the socket address is the client address.
-- `nfr-run-log` **One run is one traceable story.** Every step of the money path logs exactly one structured line when it happens, and every one of those lines carries the same run id: `checkout.started`, `reservation.created`, `provider.checkout.created`, `provider.callback.received` with its outcome (`paid`, `duplicate`, `invalid_signature`, `unknown_order`), `order.paid`, `claim.issued`, `claim.redeemed`, `entitlement.created`, `usage.authorized`, `usage.settled`, `usage.released`. A step that refuses because of the caller's own state — a second redemption of the same claim, a claim that does not exist, a rate limit — logs that step with outcome `refused` and one `cause`, and does not log `run.failed`: a healthy run contains no `run.failed` line, and that line is reserved for a step that makes the run impossible, such as a dependency refusal, a failed signature or an unexpected error. It carries a cause and nothing else. The run id crosses services: the Creator API sends it to the creator service on its outbound request, so the creator's own log line for that request carries it too, and the audit row a step writes records it. A log line carries the ids that locate the thing (order, item, connection, claim, entitlement) and never a secret, a claim code, an access secret, a key or a buyer email; the answer to "what happened to this purchase" is one filter on the run id, not an archaeology of free text.
+- `nfr-run-log` **One run is one traceable story.** Every step of the money path logs exactly one structured line when it happens, and every one of those lines carries the same run id: `checkout.started`, `reservation.created`, `provider.checkout.created`, `provider.callback.received` with its outcome (`paid`, `duplicate`, `invalid_signature`, `unknown_order`, `amount_mismatch`), `order.paid`, `claim.issued`, `claim.redeemed`, `entitlement.created`, `usage.authorized`, `usage.settled`, `usage.released`. A step that refuses because of the caller's own state — a second redemption of the same claim, a claim that does not exist, a rate limit — logs that step with outcome `refused` and one `cause`, and does not log `run.failed`: a healthy run contains no `run.failed` line, and that line is reserved for a step that makes the run impossible, such as a dependency refusal, a failed signature or an unexpected error. It carries a cause and nothing else. The run id crosses services: the Creator API sends it to the creator service on its outbound request, so the creator's own log line for that request carries it too, and the audit row a step writes records it. A log line carries the ids that locate the thing (order, item, connection, claim, entitlement) and never a secret, a claim code, an access secret, a key or a buyer email; the answer to "what happened to this purchase" is one filter on the run id, not an archaeology of free text.
 
   ```check
   nfr-forwarded-header-test: test deployment contract > counts and warns once when X-Forwarded-For arrives without a trusted proxy passes
@@ -614,13 +696,16 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - `assume-a2` A platform operator can provision a creator tenant and link exactly one registered platform user through a controlled, audited process. If the operator has not provisioned the user, creator dashboard access is denied. Self-service tenant creation and user-to-tenant management are deferred; a creator's own endpoint, display name and notification settings are not tenant management, because the tenant and its one identity are still the operator's to create and link.
 - `assume-a10` An answer from the candidate proves the host is reachable over the same TLS, with the same token, at the address a buyer's checkout will use. It does not prove the endpoint serves reservations or valid metadata: publish is where an item's metadata is proved against its own product reference (AC-42), and a candidate that answers and then misbehaves passes the save and is refused at the next publish or checkout. The reachability read is a smoke test, and the failure signal in §5 is what catches the rest.
 - `assume-a11` One project is one AI service, and its endpoints, Plans and items are not shared with another project in V1. If false: a creator needs one endpoint across services, and the endpoint row moves back to creator scope, which re-opens the cross-service link this version refuses.
+- `assume-a12` A seller-owned Paddle account can issue a notification secret and a read-only API key without granting write access. The seller can create a discount object in Paddle for a coupon; the platform stores its reference. If false: that seller cannot use coupons, and the platform falls back to a provider that can.
+- `assume-a13` A provider discount reference applies exactly the discount the platform recorded. If the provider applies a different amount, the payment is not accepted; the order stays pending and alerts.
+- `assume-a14` The creator service acknowledges the exact provider price id whose amount, currency and plan version match the platform item. If it acknowledges a different price, checkout refuses or the payment amount does not match; no claim is issued.
 
 ## Data requirements
 
-- **Must exist:** platform user, creator tenant, project with its archive state, project ownership on creator endpoint, Plan and sellable item, audited user-to-creator mapping, creator API key, creator notification email, provider connection, versioned Plan, sellable item, metadata cache entry, inventory unit, order, order snapshot, optional recovery email and searchable hash, checkout session, purchase handle, recovery challenge and session, fulfillment reservation, claim code, claim attempt, entitlement, access secret, budget ledger entry, hold, usage event, order alert with delivery state, audit log row, fee-model configuration row.
-- **Must survive a crash or redeploy:** platform users, creator tenants and user mappings, projects and their resource links, creator notification email, paid orders, payment events, issued codes, entitlements, Plan versions referenced by orders, order snapshots, reservation state, `resolution_required` state, checkout idempotency state, recovery-code state until expiry/use, email and searchable hash until the 30-day deletion deadline, recovery sessions until expiry, stored order alerts until delivered, ledger entries and audit rows. Holds are durable with a TTL; a lost hold is a silent budget leak.
+- **Must exist:** platform user, creator tenant, project with its archive state, project ownership on creator endpoint, Plan and sellable item, audited user-to-creator mapping, creator API key, creator notification email, provider connection, per-purpose provider secret, versioned Plan, sellable item, provider price link, metadata cache entry, inventory unit, order, order snapshot, coupon, coupon redemption, optional recovery email and searchable hash, checkout session, purchase handle, recovery challenge and session, fulfillment reservation, claim code, claim attempt, entitlement, access secret, budget ledger entry, hold, usage event, order alert with delivery state, audit log row, fee-model configuration row.
+- **Must survive a crash or redeploy:** platform users, creator tenants and user mappings, projects and their resource links, creator notification email, provider secrets, paid orders, payment events, issued codes, entitlements, Plan versions referenced by orders, order snapshots, provider price links, coupon definitions, coupon reservations and committed uses, reservation state, `resolution_required` state, checkout idempotency state, recovery-code state until expiry/use, email and searchable hash until the 30-day deletion deadline, recovery sessions until expiry, stored order alerts until delivered, ledger entries and audit rows. Holds are durable with a TTL; a lost hold is a silent budget leak.
 - **Creator endpoint change:** the row names its project and cannot move to another; it keeps its creation time and gains the instant of the last change; the audit row records who changed it and whether the actor was the creator or an operator. A candidate that fails its reachability read leaves no row.
-- **Order snapshot:** the item's project, Plan version, price, currency, quota, validity, and displayed metadata used at purchase. Later edits cannot change an existing order.
+- **Order snapshot:** the item's project, Plan version, provider price id when the provider is seller-owned, checkout nonce hash, original price, coupon id, coupon-code snapshot, discount amount, final price, currency, quota, validity, and displayed metadata used at purchase. Later edits cannot change an existing order.
 - **Fulfillment boundary:** no claim or entitlement is created until payment is confirmed and a valid reservation is consumed.
 - **Edge cases:**
   - A sellable item whose creator endpoint cannot reserve fulfillment cannot be purchased. An expired or invalid Plan, metadata record, reservation, or access secret is rejected, never defaulted.
@@ -632,6 +717,10 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   - Buyer email is optional. Checkout and claim display work without email. The code is shown on screen. Recovery may list only unredeemed orders linked to the verified email; a redeemed access secret is never recovered.
   - A zero-cost operation is rejected. The minimum is 1 unit.
   - A missing or unknown access secret is rejected, never defaulted.
+  - An invalid, expired, exhausted or wrong-item coupon is rejected with a generic message; it creates no order and calls no provider. A coupon that would make the final price zero is rejected.
+  - A verified provider amount that differs from the order's final price leaves the order pending and issues no claim. A seller report, receipt or redirect is never payment proof.
+  - A claim already issued stays redeemable when the payment provider is unavailable. Redemption calls no provider.
+  - A seller-owned item with no acknowledged provider price link for its current Plan version is not purchasable. A link for an older version does not satisfy a new one.
 - **Retention:** financial records 7 years. Project rows are kept while any resource, order or audit row references them; archive, not delete, is the only removal. Secrets purged on revocation. Optional buyer recovery email and its searchable hash are deleted no later than 30 days after checkout. The creator notification email is deleted when the creator clears it or the creator tenant is removed. Retain no additional buyer personal data beyond that window unless financial-record law requires it.
 
 ## Rollback & recovery
@@ -652,6 +741,11 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - **Lost purchase handle:** for 30 days after checkout, a buyer who supplied an email may request a one-time code. After code verification, they receive a short-lived recovery session, select one eligible order, and receive a fresh 30-day handle for that order's status and unredeemed claim. A buyer who supplied no email must retain the handle or claim code; otherwise, contact creator support. After email deletion at day 30, automated recovery is unavailable; support must independently verify payment in the provider dashboard before helping recover an unredeemed claim. The flow cannot recover a redeemed access secret.
 - **Payment confirmed, issue fails:** retry the issue job. Idempotent on the order id. The buyer sees a pending-delivery message.
 - **Platform outage:** **fail-closed** for billable calls and new checkout. Cached read decisions may last up to 30 seconds. This is documented to creators.
+- **Provider notification secret missing or invalid:** new checkout for that provider connection is refused; existing orders stay pending; a read-only transaction fetch by the stored transaction-id hint may verify payment; a seller report, receipt or redirect changes nothing. Reverted means no paid state, no claim, no entitlement.
+- **Coupon invalid or exhausted at checkout:** refuse with a generic message, create no order or reservation, and call no provider. A coupon reservation is released when the checkout session expires, whether it ended at a provider checkout or a seller-owned handoff.
+- **Payment amount differs from the order snapshot:** keep the order pending, issue no claim, record one amount-mismatch alert, and leave support to reconcile with the provider. Never adjust the expected amount from a seller report.
+- **Provider unavailable after a claim was issued:** redemption and usage continue. The provider outage blocks only new payment verification; pending orders retry.
+- **Provider price link missing or stale:** refuse new checkout for the item before reservation or provider redirect. A link for an older Plan version never satisfies the current one. The creator service re-pulls the catalog and acknowledges the new price; no order, claim or payment state is created.
 - **Worst failure:** overspend. It breaks the one promise R2 makes. Prevent it with atomic holds; prove it with AC-4.
 
 ## Security & compliance
@@ -659,6 +753,10 @@ The buyer path is primary. A failure there loses money. The creator path runs on
 - Access secrets and API keys stored hashed or encrypted. Never logged, never in URLs.
 - Only the platform operator revokes an entitlement, through an audited operator route that sets the revocation time and purges the secret hash.
 - A creator endpoint's bearer token is write-only: accepted on save, never returned by any read, encrypted at rest with `COMMERCE_ENCRYPTION_KEY`, and never logged. The reachability read is the only place the platform uses it outside a checkout.
+- For seller-owned connections, provider secrets are write-only and encrypted per purpose with a per-creator data key under KMS. The notification secret, read-only transaction key and optional catalog key are separate rows. Ciphertext, wrapped key, key version and tenant-bound AAD are stored; no plaintext is returned, logged or placed in an error. Platform-managed provider credentials live in the platform secret environment and never in a creator provider connection. The platform never stores a seller write key for Paddle.
+- Paddle `custom_data.creator_id`, `custom_data.order_id` and any browser-supplied transaction id are not trusted. The platform resolves the order from the verified webhook or read-only transaction fetch, checks the checkout nonce hash, seller account, currency, amount and order id, and only then records payment. A return-URL transaction id is a lookup hint, never proof.
+- Coupon codes are rate-limited by IP and code at checkout. They are not payment secrets, but they are never logged with card or transaction data.
+- A provider price link is tenant-scoped and validated against the item, provider and current Plan version. The provider price id is an identifier, not a secret, and never substitutes for a verified payment.
 - A project is an ownership and view boundary, not a sign-in boundary. The creator tenant still comes only from the verified session or API key; every project-scoped query carries both ids. A sellable item may name only an endpoint and Plan version in its own project.
 - Claim redemption rate-limited per code, per IP and per creator. A code locks after 10 failed attempts.
 - Creator dashboard sign-in uses managed OIDC or GitHub OAuth 2.0. Only a verified, operator-provisioned `(issuer, subject)` mapping grants creator access. The browser session and server API keys are separate credentials.
@@ -729,7 +827,9 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-47`   | `apps/dashboard/src/dashboard.visual.test.ts` › `shows each plan once with its current version and its history behind it` (one row per plan at 390 px and 1280 px, the current version's price, quota and item count, the history marking current and per-version item counts, no peer row from another plan)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `ac-48`   | `packages/db/src/offers.integration.test.ts` › `refuses a rollback to the current, an unknown or another creator's version`; `apps/creator-api/src/server.test.ts` › `refuses a rollback to the current version with a named reason` (three named refusals, no audit row, the current version unchanged, one message on the page)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
-Every criterion has at least one test. These sub-assertions have none, and why:
+Every criterion through `ac-77` has at least one declared test. `ac-69` through `ac-77` cover coupons, seller-owned Paddle, provider price links and provider-independent redemption; each maps to a named test above.
+
+These sub-assertions have none, and why:
 
 - `ac-1` — "one claimable unit": the platform has no separate inventory table. The unit is the consumed fulfillment reservation. The test delivers the same provider callback three times and asserts one order, one claim code, and one consumed reservation.
 - `ac-9` — "client-sent cost is ignored": the `authorize` request carries no cost field, so a client cannot send one. The test asserts the configured cost of 3 units is held.

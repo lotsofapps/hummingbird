@@ -84,8 +84,9 @@ export const attachProviderConnectionRequest = z.discriminatedUnion(
     z.object({
       provider: z.literal('paddle'),
       provider_account_id: providerAccountId,
-      api_key: providerSecret,
-      webhook_secret: providerSecret,
+      api_key: providerSecret.optional(),
+      webhook_secret: providerSecret.optional(),
+      checkout_url: z.string().url().max(2000).optional(),
     }),
     z.object({
       provider: z.literal('paypal'),
@@ -177,6 +178,51 @@ export type ItemView = {
   };
   published_at: string | null;
   created_at: string;
+};
+
+export type ProviderCatalogItem = {
+  sellable_item_id: string;
+  slug: string;
+  plan_version_id: string;
+  price_minor: number;
+  currency: string;
+  quota: number;
+  provider: 'stripe' | 'paddle' | 'paypal';
+  seller_owned: boolean;
+  provider_price_id: string | null;
+};
+
+export type ProviderCatalog = {
+  items: ProviderCatalogItem[];
+};
+
+export type ProviderPriceLinkView = {
+  sellable_item_id: string;
+  plan_version_id: string;
+  provider: 'stripe' | 'paddle' | 'paypal';
+  provider_price_id: string;
+  acknowledged_at: string;
+};
+
+export type CouponView = {
+  id: string;
+  sellable_item_id: string;
+  code: string;
+  discount_type: 'percent' | 'fixed';
+  percent: number | null;
+  amount_minor: number | null;
+  currency: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  max_redemptions: number | null;
+  reserved_count: number;
+  redeemed_count: number;
+  active: boolean;
+  provider_discount_ref: string;
+};
+
+export type CouponsView = {
+  coupons: CouponView[];
 };
 
 export type ProvisionedCreator = {

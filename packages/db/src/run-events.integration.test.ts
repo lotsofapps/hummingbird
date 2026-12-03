@@ -134,13 +134,17 @@ suite('run events', () => {
       }),
       probeEndpoint: async () => {},
     };
+    let checkoutNonce: string | undefined;
     const provider: PaymentProvider = {
       name: 'stripe',
-      createCheckout: async () => ({
-        sessionId: 'session-1',
-        checkoutUrl: 'https://pay.example/session-1',
-        expiresAt: new Date(at.getTime() + 1_800_000),
-      }),
+      createCheckout: async (input) => {
+        checkoutNonce = input.checkoutNonce;
+        return {
+          sessionId: 'session-1',
+          checkoutUrl: 'https://pay.example/session-1',
+          expiresAt: new Date(at.getTime() + 1_800_000),
+        };
+      },
       verifyPayment: async () => null,
     };
     const providers: PaymentProviderReader = { forProvider: () => provider };
@@ -177,6 +181,7 @@ suite('run events', () => {
       amountMinor: 500,
       currency: 'USD',
       payloadHash: hash('payment'),
+      ...(checkoutNonce ? { checkoutNonce } : {}),
       verified: true,
     };
     await useCases.recordVerifiedPayment(payment, run);

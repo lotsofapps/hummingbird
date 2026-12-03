@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { CommerceEncryption } from '@flea-market/application/commerce';
 import {
@@ -46,8 +47,19 @@ export type StripeConnectionInput = {
 export type PaddleConnectionInput = {
   creatorId: string;
   providerAccountId: string;
-  apiKey: string;
-  webhookSecret: string;
+  apiKey?: string | undefined;
+  webhookSecret?: string | undefined;
+  checkoutUrl?: string | undefined;
+  actorId: string;
+};
+
+export type ProviderSecretPurpose =
+  'notification' | 'transaction_read' | 'catalog_read';
+
+export type ProviderSecretSaveInput = {
+  connectionId: string;
+  purpose: ProviderSecretPurpose;
+  value: string;
   actorId: string;
 };
 
@@ -74,9 +86,19 @@ export type ConnectionStore = CreatorConnectionReader & {
   forPaddleConnection(id: string): Promise<{
     creatorId: string;
     providerAccountId: string;
-    apiKey: string;
-    webhookSecret: string;
+    sellerOwned: boolean;
+    apiKey: string | null;
+    webhookSecret: string | null;
+    checkoutUrl: string | null;
+    verificationState: 'pending' | 'verified' | 'invalid';
   } | null>;
+  markNotificationVerified(connectionId: string, at: Date): Promise<void>;
+  saveProviderSecret?(input: ProviderSecretSaveInput): Promise<void>;
+  deleteProviderSecret?(input: {
+    connectionId: string;
+    purpose: ProviderSecretPurpose;
+    actorId: string;
+  }): Promise<void>;
   forCreatorEndpoint(
     creatorId: string,
     projectId: string,
@@ -346,6 +368,42 @@ export class PostgresConnectionStore implements ConnectionStore {
   }
 
   async provisionPaddle(input: PaddleConnectionInput): Promise<string> {
+    if (input.checkoutUrl) {
+      if (!/^https:\/\//.test(input.checkoutUrl))
+        throw new ConnectionInputError('invalid Paddle checkout URL');
+      const id = await transaction(this.pool, async (client) => {
+        const result = await client.query<{ id: string }>(
+          `INSERT INTO provider_connection
+            (creator_id, provider, provider_account_id, checkout_url,
+             verification_state)
+           VALUES ($1, 'paddle', $2, $3, $4)
+           ON CONFLICT (creator_id, provider, provider_account_id) DO NOTHING
+           RETURNING id`,
+          [
+            input.creatorId,
+            input.providerAccountId,
+            input.checkoutUrl,
+            input.webhookSecret ? 'pending' : 'invalid',
+          ],
+        );
+        if (!result.rows[0])
+          throw await duplicateProviderConnection(client, input, 'paddle');
+        const connectionId = result.rows[0].id;
+        await auditConnection(client, input.creatorId, 'paddle', connectionId, {
+          id: input.actorId,
+          kind: 'operator',
+        });
+        return connectionId;
+      });
+      if (input.webhookSecret)
+        await this.saveProviderSecret({
+          connectionId: id,
+          purpose: 'notification',
+          value: input.webhookSecret,
+          actorId: input.actorId,
+        });
+      return id;
+    }
     if (!input.apiKey || !input.webhookSecret)
       throw new ConnectionInputError('invalid Paddle credential');
     return this.provisionProvider(input, 'paddle', {
@@ -505,17 +563,206 @@ export class PostgresConnectionStore implements ConnectionStore {
   }
 
   async forPaddleConnection(id: string) {
-    const row = await this.forProviderConnection(id, 'paddle');
+    const result = await this.pool.query<{
+      creator_id: string;
+      provider_account_id: string;
+      credentials_ciphertext: string | null;
+      checkout_url: string | null;
+      verification_state: 'pending' | 'verified' | 'invalid';
+      notification_ciphertext: string | null;
+      transaction_read_ciphertext: string | null;
+      catalog_read_ciphertext: string | null;
+    }>(
+      `SELECT connection.creator_id, connection.provider_account_id,
+              connection.credentials_ciphertext, connection.checkout_url,
+              connection.verification_state,
+              notification.ciphertext AS notification_ciphertext,
+              transaction_read.ciphertext AS transaction_read_ciphertext,
+              catalog_read.ciphertext AS catalog_read_ciphertext
+       FROM provider_connection AS connection
+       LEFT JOIN provider_secret AS notification
+         ON notification.provider_connection_id = connection.id
+        AND notification.purpose = 'notification'
+       LEFT JOIN provider_secret AS transaction_read
+         ON transaction_read.provider_connection_id = connection.id
+        AND transaction_read.purpose = 'transaction_read'
+       LEFT JOIN provider_secret AS catalog_read
+         ON catalog_read.provider_connection_id = connection.id
+        AND catalog_read.purpose = 'catalog_read'
+       WHERE connection.id = $1 AND connection.provider = 'paddle'
+         AND EXISTS (
+           SELECT 1 FROM sellable_item AS item
+           WHERE item.creator_id = connection.creator_id
+             AND item.provider_connection_id = connection.id
+         )`,
+      [id],
+    );
+    const row = result.rows[0];
     if (!row) return null;
-    const { apiKey, webhookSecret } = row.credentials;
-    if (!apiKey || !webhookSecret)
-      throw new Error('Paddle credentials are incomplete');
+    const credentials = row.credentials_ciphertext
+      ? (JSON.parse(
+          this.encryption.decrypt(row.credentials_ciphertext),
+        ) as Record<string, string>)
+      : {};
+    const decrypt = (value: string | null) =>
+      value ? this.encryption.decrypt(value) : null;
     return {
-      creatorId: row.creatorId,
-      providerAccountId: row.providerAccountId,
-      apiKey,
-      webhookSecret,
+      creatorId: row.creator_id,
+      providerAccountId: row.provider_account_id,
+      sellerOwned:
+        row.credentials_ciphertext === null && row.checkout_url !== null,
+      apiKey:
+        decrypt(row.transaction_read_ciphertext) ??
+        decrypt(row.catalog_read_ciphertext) ??
+        credentials.apiKey ??
+        null,
+      webhookSecret:
+        decrypt(row.notification_ciphertext) ??
+        credentials.webhookSecret ??
+        null,
+      checkoutUrl: row.checkout_url,
+      verificationState: row.verification_state,
     };
+  }
+
+  async markNotificationVerified(connectionId: string, at: Date) {
+    await this.pool.query(
+      `UPDATE provider_connection
+       SET verification_state = 'verified', verified_at = $2
+       WHERE id = $1 AND provider = 'paddle'`,
+      [connectionId, at],
+    );
+  }
+  async saveProviderSecret(input: ProviderSecretSaveInput): Promise<void> {
+    await transaction(this.pool, async (client) => {
+      const creatorId = await this.lockSellerOwnedConnection(
+        client,
+        input.connectionId,
+      );
+      const wrappedDek = this.encryption.encrypt(
+        `local:${creatorId}:${input.purpose}`,
+      );
+      const ciphertext = this.encryption.encrypt(input.value);
+      await client.query(
+        `INSERT INTO provider_secret
+          (creator_id, provider_connection_id, purpose, ciphertext,
+           wrapped_dek, key_version, aad)
+         VALUES ($1, $2, $3, $4, $5, 'commerce-v1', $6)
+         ON CONFLICT (provider_connection_id, purpose) DO UPDATE
+         SET ciphertext = EXCLUDED.ciphertext,
+             wrapped_dek = EXCLUDED.wrapped_dek,
+             key_version = EXCLUDED.key_version,
+             aad = EXCLUDED.aad,
+             rotated_at = now()`,
+        [
+          creatorId,
+          input.connectionId,
+          input.purpose,
+          ciphertext,
+          wrappedDek,
+          `${creatorId}:${input.purpose}`,
+        ],
+      );
+      if (input.purpose === 'notification')
+        await client.query(
+          `UPDATE provider_connection
+           SET verification_state = 'pending', verified_at = NULL
+           WHERE id = $1`,
+          [input.connectionId],
+        );
+      await this.auditSecret(client, { ...input, creatorId }, 'set');
+    });
+  }
+
+  async deleteProviderSecret(input: {
+    connectionId: string;
+    purpose: ProviderSecretPurpose;
+    actorId: string;
+  }): Promise<void> {
+    await transaction(this.pool, async (client) => {
+      const creatorId = await this.lockSellerOwnedConnection(
+        client,
+        input.connectionId,
+      );
+      const deleted = await client.query(
+        `DELETE FROM provider_secret
+         WHERE provider_connection_id = $1 AND purpose = $2`,
+        [input.connectionId, input.purpose],
+      );
+      if (input.purpose === 'notification')
+        await client.query(
+          `UPDATE provider_connection
+           SET verification_state = 'invalid', verified_at = NULL
+           WHERE id = $1`,
+          [input.connectionId],
+        );
+      if (deleted.rowCount)
+        await this.auditSecret(client, { ...input, creatorId }, 'delete');
+    });
+  }
+
+  private async lockSellerOwnedConnection(
+    client: PoolClient,
+    connectionId: string,
+  ): Promise<string> {
+    const found = await client.query<{ creator_id: string }>(
+      `SELECT creator_id FROM provider_connection
+       WHERE id = $1 AND provider = 'paddle'
+         AND credentials_ciphertext IS NULL AND checkout_url IS NOT NULL
+       FOR UPDATE`,
+      [connectionId],
+    );
+    const row = found.rows[0];
+    if (!row)
+      throw new ConnectionInputError(
+        'seller-owned Paddle connection not found',
+      );
+    return row.creator_id;
+  }
+  private async auditSecret(
+    client: PoolClient,
+    input: {
+      creatorId: string;
+      connectionId: string;
+      purpose: ProviderSecretPurpose;
+      actorId: string;
+    },
+    action: 'set' | 'delete',
+  ) {
+    const at = new Date();
+    await auditConnection(
+      client,
+      input.creatorId,
+      'paddle',
+      input.connectionId,
+      {
+        id: input.actorId,
+        kind: 'operator',
+      },
+    );
+    const after = { purpose: input.purpose, action };
+    await client.query(
+      `INSERT INTO audit_log
+        (creator_id, entitlement_id, actor_type, actor_id, entity_type,
+         entity_id, action, before_state, after_state, payload_hash,
+         idempotency_key_hash, occurred_at)
+       VALUES ($1, NULL, 'operator', $2, 'provider_secret', $3, $4, '{}', $5,
+               $6, $7, $8)`,
+      [
+        input.creatorId,
+        input.actorId,
+        input.connectionId,
+        `provider_secret.${action}`,
+        after,
+        createHash('sha256').update(JSON.stringify(after)).digest('hex'),
+        createHash('sha256')
+          .update(
+            `${input.connectionId}:${input.purpose}:${action}:${at.toISOString()}`,
+          )
+          .digest('hex'),
+        at,
+      ],
+    );
   }
 
   async forPaypalConnection(id: string) {

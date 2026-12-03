@@ -7,9 +7,11 @@ import type {
   ClaimRevealView,
   ClaimView,
   ConnectionsView,
+  CreateCouponRequest,
   CreateItemRequest,
   CreatePlanRequest,
   CreatePlanVersionRequest,
+  CouponView,
   CreateProjectRequest,
   EntitlementView,
   ItemView,
@@ -23,6 +25,7 @@ import type {
   RecoveryHandleResponse,
   RecoveryOrders,
   RecoveryVerified,
+  UpdateCouponRequest,
   RenameProjectRequest,
   RollbackPlanRequest,
   UpdateItemRequest,
@@ -149,6 +152,13 @@ export const api = {
       'POST',
       `/v1/items/${id}/publish?project_id=${projectId}`,
     ),
+  listCoupons: () => request<{ coupons: CouponView[] }>('GET', '/v1/coupons'),
+  createCoupon: (input: CreateCouponRequest) =>
+    request<CouponView>('POST', '/v1/coupons', input),
+  updateCoupon: (id: string, input: UpdateCouponRequest) =>
+    request<CouponView>('PATCH', `/v1/coupons/${id}`, input),
+  deactivateCoupon: (id: string) =>
+    request<CouponView>('POST', `/v1/coupons/${id}/deactivate`),
 
   listOrders: (projectId: string, limit = 50) =>
     request<OrderView[]>(

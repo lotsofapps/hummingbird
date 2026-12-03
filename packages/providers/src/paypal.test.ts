@@ -170,6 +170,7 @@ describe('PayPal payment provider', () => {
       eventId: 'WH-1',
       orderId: 'order-1',
       providerSessionId: 'paypal-order-1',
+      providerTransactionId: 'capture-1',
       amountMinor: 500,
       currency: 'USD',
       payloadHash: expect.stringMatching(/^[0-9a-f]{64}$/),

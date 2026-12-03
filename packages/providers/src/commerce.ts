@@ -8,7 +8,29 @@ export type CreateCheckoutInput = {
   amountMinor: number;
   currency: string;
   idempotencyKey: string;
+  itemName?: string;
+  itemDescription?: string;
+  providerPriceId?: string | null;
+  providerDiscountRef?: string | null;
+  creatorId?: string;
+  checkoutNonce?: string;
 };
+
+export type CreateDiscountInput = {
+  connectionId: string;
+  code: string;
+  discountType: 'percent' | 'fixed';
+  percent?: number | undefined;
+  amountMinor?: number | undefined;
+  currency: string;
+  startsAt?: Date | undefined;
+  endsAt?: Date | undefined;
+  maxRedemptions?: number | undefined;
+  /** Stable for one coupon payload, so a retry creates nothing new. */
+  idempotencyKey: string;
+};
+
+export type ProviderDiscount = { id: string };
 
 export type ProviderCheckout = {
   sessionId: string;
@@ -29,9 +51,11 @@ export type VerifiedPayment = {
   eventId: string;
   orderId: string;
   providerSessionId: string;
+  providerTransactionId?: string;
   amountMinor: number;
   currency: string;
   payloadHash: string;
+  checkoutNonce?: string;
   verified: true;
 };
 
@@ -49,14 +73,18 @@ export type StripeConnectionReader = {
 
 export type PaddleConnectionCredentials = {
   providerAccountId: string;
-  apiKey: string;
-  webhookSecret: string;
+  sellerOwned: boolean;
+  apiKey: string | null;
+  webhookSecret: string | null;
+  checkoutUrl: string | null;
+  verificationState: 'pending' | 'verified' | 'invalid';
 };
 
 export type PaddleConnectionReader = {
   forPaddleConnection(
     connectionId: string,
   ): Promise<PaddleConnectionCredentials | null>;
+  markNotificationVerified?(connectionId: string, at: Date): Promise<void>;
 };
 
 export type PaypalConnectionCredentials = {
@@ -96,6 +124,11 @@ export type PaymentProvider = {
     input: CreateCheckoutInput & { connectionId: string },
   ): Promise<ProviderCheckout>;
   verifyPayment(input: VerifyPaymentInput): Promise<VerifiedPayment | null>;
+  createDiscount?(input: CreateDiscountInput): Promise<ProviderDiscount>;
+  fetchPayment?(input: {
+    connectionId: string;
+    providerSessionId: string;
+  }): Promise<VerifiedPayment | null>;
 };
 
 export function createPaymentProviderReader(

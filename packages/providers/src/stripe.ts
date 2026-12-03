@@ -4,10 +4,12 @@ import type {
   CreateCheckoutInput,
   PaymentProvider,
   PaymentProviderReader,
+  CreateDiscountInput,
   StripeConnectionCredentials,
   StripeConnectionReader,
   VerifiedPayment,
   VerifyPaymentInput,
+  ProviderDiscount,
 } from './commerce.js';
 import {
   PaymentProviderError,
@@ -69,6 +71,10 @@ export function createStripePaymentProvider(
       const stripe = createClient(connection.apiKey);
       const expiresAt =
         Math.floor(now().getTime() / 1000) + checkoutExpiresInSeconds;
+      const metadata = {
+        order_id: input.orderId,
+        ...(input.checkoutNonce ? { checkout_nonce: input.checkoutNonce } : {}),
+      };
       const session = await stripe.checkout.sessions.create(
         {
           mode: 'payment',
@@ -79,19 +85,26 @@ export function createStripePaymentProvider(
           line_items: [
             {
               quantity: 1,
-              metadata: { order_id: input.orderId },
-              price_data: {
-                currency: input.currency.toLowerCase(),
-                unit_amount: input.amountMinor,
-                product_data: {
-                  name: `Order ${input.orderId}`,
-                  metadata: { order_id: input.orderId },
-                },
-              },
+              metadata,
+              ...(input.providerPriceId
+                ? { price: input.providerPriceId }
+                : {
+                    price_data: {
+                      currency: input.currency.toLowerCase(),
+                      unit_amount: input.amountMinor,
+                      product_data: {
+                        name: input.itemName ?? `Order ${input.orderId}`,
+                        metadata,
+                      },
+                    },
+                  }),
             },
           ],
-          metadata: { order_id: input.orderId },
-          payment_intent_data: { metadata: { order_id: input.orderId } },
+          ...(input.providerDiscountRef
+            ? { discounts: [{ coupon: input.providerDiscountRef }] }
+            : {}),
+          metadata,
+          payment_intent_data: { metadata },
         },
         {
           idempotencyKey: input.idempotencyKey,
@@ -108,6 +121,41 @@ export function createStripePaymentProvider(
         checkoutUrl: session.url,
         expiresAt: new Date(session.expires_at * 1000),
       };
+    },
+
+    async createDiscount(
+      input: CreateDiscountInput,
+    ): Promise<ProviderDiscount> {
+      const connection = await resolveConnection(input.connectionId);
+      const stripe = createClient(connection.apiKey);
+      const params: Stripe.CouponCreateParams = {
+        duration: 'forever',
+        name: input.code.slice(0, 40),
+        ...(input.discountType === 'percent'
+          ? { percent_off: input.percent! }
+          : {
+              amount_off: input.amountMinor!,
+              currency: input.currency.toLowerCase(),
+            }),
+        ...(input.maxRedemptions
+          ? { max_redemptions: input.maxRedemptions }
+          : {}),
+        ...(input.endsAt
+          ? { redeem_by: Math.floor(input.endsAt.getTime() / 1000) }
+          : {}),
+      };
+      try {
+        const coupon = await stripe.coupons.create(params, {
+          idempotencyKey: input.idempotencyKey,
+          stripeAccount: connection.providerAccountId,
+        });
+        return { id: coupon.id };
+      } catch {
+        throw new PaymentProviderError(
+          'checkout_unavailable',
+          'Stripe coupon creation failed',
+        );
+      }
     },
 
     async verifyPayment(
@@ -172,15 +220,22 @@ export function createStripePaymentProvider(
           'Checkout Session currency is missing',
         );
 
+      const checkoutNonce = session.metadata?.checkout_nonce;
+      const paymentIntent =
+        typeof session.payment_intent === 'string'
+          ? session.payment_intent
+          : session.payment_intent?.id;
       return {
         provider: 'stripe',
         connectionId: input.connectionId,
         eventId: event.id,
         orderId,
         providerSessionId: session.id,
+        ...(paymentIntent ? { providerTransactionId: paymentIntent } : {}),
         amountMinor: session.amount_total,
         currency: session.currency.toUpperCase(),
         payloadHash: createHash('sha256').update(input.rawBody).digest('hex'),
+        ...(checkoutNonce ? { checkoutNonce } : {}),
         verified: true,
       };
     },

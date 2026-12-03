@@ -55,7 +55,10 @@ export type CommerceAudit = {
     | 'entitlement'
     | 'checkout_session'
     | 'reservation_attempt'
-    | 'provider_event';
+    | 'provider_event'
+    | 'coupon'
+    | 'coupon_redemption'
+    | 'payment_proof';
   entityId: string;
   action: string;
   before: object;
@@ -86,6 +89,13 @@ export type PurchaseSnapshot = {
   quotaUnit: string;
   validitySeconds: number;
   metadata: object;
+  providerPriceId?: string | null;
+  checkoutNonceHash?: string;
+  originalPriceMinor?: number;
+  discountMinor?: number;
+  providerDiscountRef?: string | null;
+  couponId?: string | null;
+  couponCode?: string | null;
 };
 
 export type CheckoutRecord = {
@@ -103,6 +113,8 @@ export type CheckoutRecord = {
   providerSessionId: string | null;
   providerCheckoutUrlCiphertext: string | null;
   providerCheckoutExpiresAt: Date | null;
+  checkoutNonceCiphertext?: string | null;
+  checkoutNonceHash?: string | null;
 };
 
 export type ReplacementReservation = {
@@ -126,6 +138,9 @@ export type ConfirmationWork = {
 export type PublishedItem = {
   snapshot: PurchaseSnapshot;
   metadataExpiresAt: Date | null;
+  sellerOwned?: boolean;
+  providerPriceId?: string | null;
+  providerVerificationState?: 'pending' | 'verified' | 'invalid';
 };
 
 export type ClaimRedemptionResult =
@@ -164,6 +179,25 @@ export type RecoveryOrder = {
 export type RecoveryChallengeResult =
   'ok' | 'missing' | 'invalid' | 'expired' | 'attempts_exceeded';
 
+export type PaymentOrder = {
+  orderId: string;
+  creatorId: string;
+  projectId: string;
+  provider: PurchaseSnapshot['provider'];
+  paymentStatus: PaymentStatus;
+  fulfillmentStatus: FulfillmentStatus;
+  amountMinor: number;
+  currency: string;
+  reservationId: string | null;
+  creatorConnectionId: string;
+  providerConnectionId: string;
+  confirmationKey: string | null;
+  providerSessionId: string | null;
+  productRef: string;
+  checkoutNonceHash?: string | null;
+  sellerOwned?: boolean;
+};
+
 export type CommerceStore = {
   findPublishedItem(slug: string): Promise<PublishedItem | null>;
   saveItemMetadata(input: {
@@ -189,6 +223,9 @@ export type CommerceStore = {
     providerIdempotencyKey: string;
     reservationAttemptKey: string;
     recoveryEmail: { ciphertext: string; hash: string; deleteAt: Date } | null;
+    couponCode?: string | null;
+    checkoutNonceHash?: string;
+    checkoutNonceCiphertext?: string;
     now: Date;
     audit: CommerceAudit;
   }): Promise<CheckoutRecord>;
@@ -208,29 +245,38 @@ export type CommerceStore = {
     now: Date;
     audit: CommerceAudit;
   }): Promise<void>;
-  getOrderForPayment(orderId: string): Promise<{
-    creatorId: string;
-    projectId: string;
-    provider: PurchaseSnapshot['provider'];
-    paymentStatus: PaymentStatus;
-    fulfillmentStatus: FulfillmentStatus;
-    amountMinor: number;
-    currency: string;
-    reservationId: string | null;
-    creatorConnectionId: string;
-    providerConnectionId: string;
-    confirmationKey: string | null;
-    providerSessionId: string | null;
-    productRef: string;
-  } | null>;
+  getOrderForPayment(orderId: string): Promise<PaymentOrder | null>;
   recordPayment(input: {
     event: VerifiedPayment;
-    order: NonNullable<
-      Awaited<ReturnType<CommerceStore['getOrderForPayment']>>
-    >;
+    order: PaymentOrder;
+    source?: 'webhook' | 'fetch';
     now: Date;
     audit: CommerceAudit;
-  }): Promise<{ duplicate: boolean; confirmationKey: string }>;
+  }): Promise<{
+    duplicate: boolean;
+    confirmationKey: string;
+    outcome?: 'paid' | 'amount_mismatch';
+  }>;
+  recordUnknownPayment?(input: {
+    event: VerifiedPayment;
+    source?: 'webhook' | 'fetch';
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<{ duplicate: boolean }>;
+  findOrderByCheckoutNonceHash?(
+    checkoutNonceHash: string,
+  ): Promise<PaymentOrder | null>;
+  quoteCoupon?(input: {
+    creatorId: string;
+    sellableItemId: string;
+    planVersionId: string;
+    currency: string;
+    priceMinor: number;
+    code: string;
+    now: Date;
+  }): Promise<{ discountMinor: number; finalPriceMinor: number } | null>;
+  releaseExpiredCoupons?(now: Date): Promise<number>;
+  releaseCoupon?(orderId: string, now: Date): Promise<void>;
   startReplacementReservation(input: {
     creatorId: string;
     orderId: string;
@@ -842,25 +888,66 @@ export function createCommerceUseCases({
     return true;
   }
 
+  function paymentOutcome(
+    event: VerifiedPayment,
+    order: PaymentOrder,
+  ): 'paid' | 'amount_mismatch' {
+    return event.orderId === order.orderId &&
+      event.provider === order.provider &&
+      event.amountMinor === order.amountMinor &&
+      event.currency === order.currency &&
+      (order.checkoutNonceHash === null ||
+        order.checkoutNonceHash === undefined ||
+        (event.checkoutNonce !== undefined &&
+          sha256(event.checkoutNonce) === order.checkoutNonceHash))
+      ? 'paid'
+      : 'amount_mismatch';
+  }
+
   async function recordVerifiedPayment(
     event: VerifiedPayment,
     run: RunLog = noRunLog,
+    source: 'webhook' | 'fetch' = 'webhook',
   ): Promise<{ duplicate: boolean }> {
-    const order = await store.getOrderForPayment(event.orderId);
+    const byNonce =
+      event.checkoutNonce && store.findOrderByCheckoutNonceHash
+        ? await store.findOrderByCheckoutNonceHash(sha256(event.checkoutNonce))
+        : null;
+    const order =
+      byNonce ??
+      (event.checkoutNonce
+        ? null
+        : await store.getOrderForPayment(event.orderId));
     if (!order) {
+      if (store.recordUnknownPayment)
+        await store.recordUnknownPayment({
+          event,
+          source,
+          now: now(),
+          audit: withRun(
+            audit(
+              'provider',
+              event.provider,
+              'payment_proof',
+              event.eventId,
+              'payment_unknown_order',
+              {},
+              { outcome: 'unknown_order' },
+              event.payloadHash,
+              sha256(event.eventId),
+              now(),
+            ),
+            run,
+          ),
+        });
       run.event('provider.callback.received', { outcome: 'unknown_order' });
-      run.event('run.failed', {
-        cause: 'order not found',
-        order_id: event.orderId,
-      });
-      throw new CommerceError('not_found', 'order not found');
+      return { duplicate: false };
     }
     if (
       event.provider !== order.provider ||
       event.connectionId !== order.providerConnectionId ||
-      event.providerSessionId !== order.providerSessionId ||
-      event.amountMinor !== order.amountMinor ||
-      event.currency !== order.currency
+      (!order.sellerOwned &&
+        event.providerSessionId !== order.providerSessionId)
     ) {
       run.event('provider.callback.received', {
         outcome: 'invalid_signature',
@@ -876,6 +963,7 @@ export function createCommerceUseCases({
     const recorded = await store.recordPayment({
       event,
       order,
+      source,
       now: at,
       audit: withRun(
         {
@@ -886,7 +974,10 @@ export function createCommerceUseCases({
             event.eventId,
             'payment_recorded',
             { paymentStatus: order.paymentStatus },
-            { paymentStatus: 'paid' },
+            {
+              paymentStatus:
+                paymentOutcome(event, order) === 'paid' ? 'paid' : 'pending',
+            },
             event.payloadHash,
             sha256(event.eventId),
             at,
@@ -896,6 +987,13 @@ export function createCommerceUseCases({
         run,
       ),
     });
+    if (recorded.outcome === 'amount_mismatch') {
+      run.event('provider.callback.received', {
+        outcome: 'amount_mismatch',
+        order_id: event.orderId,
+      });
+      return { duplicate: recorded.duplicate };
+    }
     const duplicate = recorded.duplicate || order.paymentStatus === 'paid';
     run.event('provider.callback.received', {
       outcome: duplicate ? 'duplicate' : 'paid',
@@ -937,6 +1035,62 @@ export function createCommerceUseCases({
       throw error;
     }
     return { duplicate: recorded.duplicate };
+  }
+
+  async function paymentFetchVerified(
+    providerName: string,
+    connectionId: string,
+    providerSessionId: string,
+    run: RunLog = noRunLog,
+  ): Promise<{ duplicate: boolean }> {
+    if (!['stripe', 'paddle', 'paypal'].includes(providerName))
+      throw new CommerceError('not_found', 'provider not found');
+    const provider = providers.forProvider(
+      providerName as VerifiedPayment['provider'],
+    );
+    if (!provider.fetchPayment)
+      throw new CommerceError('unavailable', 'payment fetch is unavailable');
+    let event: VerifiedPayment | null;
+    try {
+      event = await provider.fetchPayment({ connectionId, providerSessionId });
+    } catch (error) {
+      run.event('provider.callback.received', { outcome: 'fetch_failed' });
+      throw new CommerceError(
+        'unavailable',
+        error instanceof Error ? error.message : 'payment fetch failed',
+      );
+    }
+    if (!event) {
+      run.event('provider.callback.received', { outcome: 'not_found' });
+      throw new CommerceError('not_found', 'payment not found');
+    }
+    return recordVerifiedPayment(event, run, 'fetch');
+  }
+
+  async function quoteCoupon(
+    request: { sellable_item_slug: string; code: string },
+    run: RunLog = noRunLog,
+  ) {
+    const published = await store.findPublishedItem(request.sellable_item_slug);
+    if (!published || !store.quoteCoupon) return { valid: false as const };
+    const quoted = await store.quoteCoupon({
+      creatorId: published.snapshot.creatorId,
+      sellableItemId: published.snapshot.sellableItemId,
+      planVersionId: published.snapshot.planVersionId,
+      currency: published.snapshot.currency,
+      priceMinor: published.snapshot.priceMinor,
+      code: request.code,
+      now: now(),
+    });
+    if (!quoted) {
+      run.event('checkout.coupon', { outcome: 'invalid' });
+      return { valid: false as const };
+    }
+    return {
+      valid: true as const,
+      discount_minor: quoted.discountMinor,
+      final_price_minor: quoted.finalPriceMinor,
+    };
   }
 
   async function retryConfirmations(limit = 50): Promise<number> {
@@ -1097,10 +1251,12 @@ export function createCommerceUseCases({
       const recoveryEmail = request.recovery_email
         ? normalizeEmail(request.recovery_email)
         : null;
+      const couponCode = request.coupon_code?.trim().toUpperCase() ?? null;
       const payloadHash = sha256(
         JSON.stringify({
           slug: request.sellable_item_slug,
           recovery_email: recoveryEmail,
+          coupon_code: couponCode,
         }),
       );
       let created = await store.findCheckout({
@@ -1109,15 +1265,33 @@ export function createCommerceUseCases({
         idempotencyKeyHash,
       });
       if (!created) {
+        if (
+          published.sellerOwned &&
+          published.providerVerificationState !== 'pending' &&
+          published.providerVerificationState !== 'verified'
+        )
+          throw new CommerceError(
+            'unavailable',
+            'provider connection is not verified',
+          );
+        if (published.sellerOwned && !published.providerPriceId)
+          throw new CommerceError(
+            'invalid_request',
+            'provider price link is missing',
+          );
         const snapshot = await freshSnapshot(published, run);
         validatePurchaseSnapshot(snapshot);
-        const nonce = random();
+        const purchaseNonce = random();
+        const checkoutNonce = random();
         created = await store.beginCheckout({
-          snapshot,
+          snapshot: {
+            ...snapshot,
+            providerPriceId: published.providerPriceId ?? null,
+          },
           idempotencyKeyHash,
           payloadHash,
-          purchaseHandleHash: handles.sign(nonce).hash,
-          purchaseHandleNonceCiphertext: encryption.encrypt(nonce),
+          purchaseHandleHash: handles.sign(purchaseNonce).hash,
+          purchaseHandleNonceCiphertext: encryption.encrypt(purchaseNonce),
           purchaseHandleKeyVersion: handles.keyVersion,
           providerIdempotencyKey: random(),
           reservationAttemptKey: random(),
@@ -1128,6 +1302,9 @@ export function createCommerceUseCases({
                 deleteAt: new Date(at.getTime() + recoveryEmailRetentionMs),
               }
             : null,
+          couponCode,
+          checkoutNonceHash: sha256(checkoutNonce),
+          checkoutNonceCiphertext: encryption.encrypt(checkoutNonce),
           now: at,
           audit: withRun(
             {
@@ -1163,6 +1340,9 @@ export function createCommerceUseCases({
           'idempotency key reused with different input',
         );
       const provider = providers.forProvider(created.snapshot.provider);
+      const checkoutNonce = created.checkoutNonceCiphertext
+        ? encryption.decrypt(created.checkoutNonceCiphertext)
+        : random();
 
       let reservationId = created.reservationId;
       let reservationExpiresAt = created.reservationExpiresAt;
@@ -1193,6 +1373,7 @@ export function createCommerceUseCases({
                 ...runField(run),
               });
         } catch {
+          await store.releaseCoupon?.(created.orderId, now());
           run.event('run.failed', {
             cause: 'fulfillment reservation unavailable',
             order_id: created.orderId,
@@ -1279,8 +1460,27 @@ export function createCommerceUseCases({
             amountMinor: created.snapshot.priceMinor,
             currency: created.snapshot.currency,
             idempotencyKey: created.providerIdempotencyKey,
+            ...(typeof created.snapshot.metadata === 'object' &&
+            created.snapshot.metadata !== null &&
+            'name' in created.snapshot.metadata
+              ? { itemName: String(created.snapshot.metadata.name) }
+              : {}),
+            ...(typeof created.snapshot.metadata === 'object' &&
+            created.snapshot.metadata !== null &&
+            'description' in created.snapshot.metadata
+              ? {
+                  itemDescription: String(
+                    created.snapshot.metadata.description,
+                  ),
+                }
+              : {}),
+            providerPriceId: created.snapshot.providerPriceId ?? null,
+            providerDiscountRef: created.snapshot.providerDiscountRef ?? null,
+            creatorId: created.snapshot.creatorId,
+            checkoutNonce,
           });
         } catch (error) {
+          await store.releaseCoupon?.(created.orderId, now());
           // The provider's own refusal is the only thing that says why: a
           // missing payment link, an unapproved domain, a key that belongs to
           // the other environment. Without the code the log reads the same for
@@ -1298,6 +1498,7 @@ export function createCommerceUseCases({
         }
         const parsedUrl = new URL(checkout.checkoutUrl);
         if (parsedUrl.protocol !== 'https:') {
+          await store.releaseCoupon?.(created.orderId, now());
           run.event('run.failed', {
             cause: 'provider returned an unsafe checkout URL',
             order_id: created.orderId,
@@ -1308,6 +1509,7 @@ export function createCommerceUseCases({
           );
         }
         if (checkout.expiresAt >= reservationExpiresAt!) {
+          await store.releaseCoupon?.(created.orderId, now());
           run.event('run.failed', {
             cause: 'provider checkout exceeds reservation lifetime',
             order_id: created.orderId,
@@ -1439,6 +1641,17 @@ export function createCommerceUseCases({
     },
 
     recordVerifiedPayment,
+    paymentFetchVerified,
+    quoteCoupon,
+    releaseExpiredCoupons: async (limit = 50) => {
+      let released = 0;
+      while (released < limit) {
+        const count = (await store.releaseExpiredCoupons?.(now())) ?? 0;
+        if (count === 0) break;
+        released += count;
+      }
+      return released;
+    },
     retryConfirmations,
     deliverAlerts,
     getPublicItem,

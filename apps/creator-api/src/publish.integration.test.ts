@@ -220,15 +220,24 @@ async function completePurchase(
   if (!purchaseHandle)
     throw new Error('checkout did not set a purchase handle');
 
-  const transactionId = fake!.report().last_transaction?.id;
-  if (!transactionId) throw new Error('paddle checkout was not created');
+  const transaction = fake!.report().last_transaction;
+  if (!transaction) throw new Error('paddle checkout was not created');
+  const transactionId = transaction.id;
+  const customData = (transaction.custom_data ?? {}) as Record<string, unknown>;
+  const checkoutNonce =
+    typeof customData.checkout_nonce === 'string'
+      ? customData.checkout_nonce
+      : undefined;
   const raw = JSON.stringify({
     event_id: `evt-${randomUUID()}`,
     event_type: 'transaction.completed',
     data: {
       id: transactionId,
       business_id: 'seller_test',
-      custom_data: { order_id: orderId },
+      custom_data: {
+        order_id: orderId,
+        ...(checkoutNonce ? { checkout_nonce: checkoutNonce } : {}),
+      },
       details: { totals: { subtotal: '500' } },
       currency_code: 'USD',
     },

@@ -7,6 +7,7 @@ import type {
   ClaimRedemptionResult,
   PublishedItem,
   PurchaseSnapshot,
+  PaymentOrder,
   CheckoutRecord,
   ConfirmationWork,
   RecoveryChallengeResult,
@@ -27,6 +28,10 @@ import {
 
 type SupportHandleOutcome =
   'ok' | 'not_found' | 'payment_not_confirmed' | 'claim_not_redeemable';
+
+function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
 
 async function transaction<T>(
   pool: Pool,
@@ -115,6 +120,8 @@ type OrderRow = {
   provider_session_id: string | null;
   provider_checkout_url_ciphertext: string | null;
   provider_checkout_expires_at: Date | null;
+  checkout_nonce_hash: string | null;
+  checkout_nonce_ciphertext: string | null;
 };
 
 function checkoutRecord(row: OrderRow): CheckoutRecord {
@@ -133,6 +140,8 @@ function checkoutRecord(row: OrderRow): CheckoutRecord {
     providerSessionId: row.provider_session_id,
     providerCheckoutUrlCiphertext: row.provider_checkout_url_ciphertext,
     providerCheckoutExpiresAt: row.provider_checkout_expires_at,
+    checkoutNonceHash: row.checkout_nonce_hash,
+    checkoutNonceCiphertext: row.checkout_nonce_ciphertext,
   };
 }
 
@@ -154,7 +163,8 @@ async function getCheckoutByKey(
             session.reservation_attempt_key,
             session.provider_session_id,
             session.provider_checkout_url_ciphertext,
-            session.provider_checkout_expires_at
+            session.provider_checkout_expires_at,
+            session.checkout_nonce_hash, session.checkout_nonce_ciphertext
      FROM checkout_session AS session
      JOIN commerce_order AS order_row
        ON order_row.creator_id = session.creator_id AND order_row.id = session.order_id
@@ -164,6 +174,122 @@ async function getCheckoutByKey(
   );
   const row = result.rows[0];
   return row ? checkoutRecord(row) : null;
+}
+
+type CouponRow = {
+  id: string;
+  code: string;
+  discount_type: 'percent' | 'fixed';
+  percent: number | null;
+  amount_minor: string | null;
+  currency: string | null;
+  provider_discount_ref: string;
+};
+
+type CouponApplication = {
+  couponId: string;
+  code: string;
+  discountMinor: number;
+  finalPriceMinor: number;
+  providerDiscountRef: string;
+};
+
+function couponDiscount(
+  row: CouponRow,
+  priceMinor: number,
+  currency: string,
+): { discountMinor: number; finalPriceMinor: number } | null {
+  let discountMinor: number;
+  if (row.discount_type === 'percent') {
+    if (row.percent === null) return null;
+    discountMinor = Math.floor((priceMinor * row.percent) / 100);
+  } else {
+    if (row.amount_minor === null || row.currency !== currency) return null;
+    discountMinor = Number(row.amount_minor);
+  }
+  const finalPriceMinor = priceMinor - discountMinor;
+  if (
+    !Number.isSafeInteger(discountMinor) ||
+    discountMinor < 0 ||
+    finalPriceMinor < 1
+  )
+    return null;
+  return { discountMinor, finalPriceMinor };
+}
+
+async function reserveCoupon(
+  client: PoolClient,
+  input: {
+    creatorId: string;
+    sellableItemId: string;
+    code: string;
+    priceMinor: number;
+    currency: string;
+    now: Date;
+  },
+): Promise<CouponApplication> {
+  const normalized = input.code.trim().toUpperCase();
+  const result = await client.query<CouponRow>(
+    `UPDATE coupon SET reserved_count = reserved_count + 1, updated_at = $4
+     WHERE creator_id = $1 AND sellable_item_id = $2 AND normalized_code = $3
+       AND active
+       AND (starts_at IS NULL OR starts_at <= $4)
+       AND (ends_at IS NULL OR ends_at > $4)
+       AND length(provider_discount_ref) > 0
+       AND (max_redemptions IS NULL
+            OR reserved_count + redeemed_count < max_redemptions)
+     RETURNING id, code, discount_type, percent, amount_minor, currency,
+       provider_discount_ref`,
+    [input.creatorId, input.sellableItemId, normalized, input.now],
+  );
+  const row = result.rows[0];
+  if (!row) throw new CommerceError('invalid_request', 'coupon is not valid');
+  const discount = couponDiscount(row, input.priceMinor, input.currency);
+  if (!discount)
+    throw new CommerceError('invalid_request', 'coupon is not valid');
+  return {
+    couponId: row.id,
+    code: row.code,
+    discountMinor: discount.discountMinor,
+    finalPriceMinor: discount.finalPriceMinor,
+    providerDiscountRef: row.provider_discount_ref,
+  };
+}
+
+async function commitCoupon(
+  client: PoolClient,
+  orderId: string,
+  now: Date,
+): Promise<void> {
+  const selected = await client.query<{
+    coupon_id: string;
+    state: 'reserved' | 'committed' | 'released';
+  }>(
+    `SELECT coupon_id, state FROM coupon_redemption
+     WHERE order_id = $1 FOR UPDATE`,
+    [orderId],
+  );
+  const row = selected.rows[0];
+  if (!row || row.state === 'committed') return;
+  if (row.state === 'reserved') {
+    await client.query(
+      `UPDATE coupon SET reserved_count = reserved_count - 1,
+         redeemed_count = redeemed_count + 1, updated_at = $2
+       WHERE id = $1`,
+      [row.coupon_id, now],
+    );
+  } else {
+    await client.query(
+      `UPDATE coupon SET redeemed_count = redeemed_count + 1, updated_at = $2
+       WHERE id = $1`,
+      [row.coupon_id, now],
+    );
+  }
+  await client.query(
+    `UPDATE coupon_redemption SET state = 'committed', committed_at = $2
+     WHERE order_id = $1`,
+    [orderId, now],
+  );
 }
 
 export class PostgresCommerceStore implements CommerceStore {
@@ -204,6 +330,9 @@ export class PostgresCommerceStore implements CommerceStore {
       cached_description: string | null;
       cached_image_url: string | null;
       metadata_expires_at: Date | null;
+      verification_state: 'pending' | 'verified' | 'invalid';
+      seller_owned: boolean;
+      provider_price_id: string | null;
     }>(
       `SELECT item.id AS sellable_item_id, item.creator_id, item.project_id,
               item.slug,
@@ -215,7 +344,12 @@ export class PostgresCommerceStore implements CommerceStore {
               cache.image_url AS cached_image_url,
               cache.expires_at AS metadata_expires_at,
               plan.price_minor, plan.currency, plan.quota,
-              plan.quota_unit, plan.validity_seconds
+              plan.quota_unit, plan.validity_seconds,
+              provider.verification_state,
+              (item.provider = 'paddle'
+                AND provider.credentials_ciphertext IS NULL
+                AND provider.checkout_url IS NOT NULL) AS seller_owned,
+              price_link.provider_price_id
        FROM sellable_item AS item
        JOIN project
          ON project.creator_id = item.creator_id
@@ -225,6 +359,13 @@ export class PostgresCommerceStore implements CommerceStore {
          ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
        JOIN creator_connection AS connection
          ON connection.creator_id = item.creator_id AND connection.id = item.creator_connection_id
+       JOIN provider_connection AS provider
+         ON provider.creator_id = item.creator_id AND provider.id = item.provider_connection_id
+       LEFT JOIN provider_price_link AS price_link
+         ON price_link.creator_id = item.creator_id
+        AND price_link.sellable_item_id = item.id
+        AND price_link.plan_version_id = item.plan_version_id
+        AND price_link.provider = item.provider
        LEFT JOIN metadata_cache AS cache
          ON cache.creator_id = item.creator_id AND cache.sellable_item_id = item.id
        WHERE item.slug = $1 AND item.published_at IS NOT NULL`,
@@ -240,7 +381,7 @@ export class PostgresCommerceStore implements CommerceStore {
             description: row.cached_description,
             image_url: row.cached_image_url,
           };
-    return {
+    const published: PublishedItem = {
       snapshot: {
         sellableItemId: row.sellable_item_id,
         creatorId: row.creator_id,
@@ -261,6 +402,12 @@ export class PostgresCommerceStore implements CommerceStore {
       },
       metadataExpiresAt: row.metadata_expires_at,
     };
+    if (row.seller_owned) {
+      published.sellerOwned = true;
+      published.providerPriceId = row.provider_price_id;
+      published.providerVerificationState = row.verification_state;
+    }
+    return published;
   }
 
   async saveItemMetadata(input: {
@@ -303,6 +450,9 @@ export class PostgresCommerceStore implements CommerceStore {
     providerIdempotencyKey: string;
     reservationAttemptKey: string;
     recoveryEmail: { ciphertext: string; hash: string; deleteAt: Date } | null;
+    couponCode?: string | null;
+    checkoutNonceHash?: string;
+    checkoutNonceCiphertext?: string;
     now: Date;
     audit: CommerceAudit;
   }): Promise<CheckoutRecord> {
@@ -323,12 +473,83 @@ export class PostgresCommerceStore implements CommerceStore {
       if (prior) return prior;
 
       // Share-lock the item so a provider change waits for this order insert.
-      const item = await client.query(
-        'SELECT 1 FROM sellable_item WHERE creator_id = $1 AND id = $2 FOR SHARE',
+      const item = await client.query<{
+        provider: PurchaseSnapshot['provider'];
+        plan_version_id: string;
+        provider_connection_id: string;
+        verification_state: 'pending' | 'verified' | 'invalid';
+        legacy_credentials: boolean;
+      }>(
+        `SELECT item.provider, item.plan_version_id, item.provider_connection_id,
+                provider.verification_state,
+                (provider.api_key_ciphertext IS NOT NULL
+                 OR provider.credentials_ciphertext IS NOT NULL) AS legacy_credentials
+         FROM sellable_item AS item
+         JOIN provider_connection AS provider
+           ON provider.creator_id = item.creator_id
+          AND provider.id = item.provider_connection_id
+         WHERE item.creator_id = $1 AND item.id = $2
+         FOR SHARE OF item`,
         [input.snapshot.creatorId, input.snapshot.sellableItemId],
       );
-      if (!item.rowCount)
-        throw new CommerceError('not_found', 'item not found');
+      const current = item.rows[0];
+      if (!current) throw new CommerceError('not_found', 'item not found');
+      if (
+        current.provider !== input.snapshot.provider ||
+        current.plan_version_id !== input.snapshot.planVersionId ||
+        current.provider_connection_id !== input.snapshot.providerConnectionId
+      )
+        throw new CommerceError('conflict', 'item changed during checkout');
+      if (current.provider === 'paddle' && !current.legacy_credentials) {
+        if (
+          current.verification_state !== 'pending' &&
+          current.verification_state !== 'verified'
+        )
+          throw new CommerceError(
+            'unavailable',
+            'provider connection is not verified',
+          );
+        const link = await client.query<{ provider_price_id: string }>(
+          `SELECT provider_price_id FROM provider_price_link
+           WHERE creator_id = $1 AND sellable_item_id = $2
+             AND plan_version_id = $3 AND provider = $4`,
+          [
+            input.snapshot.creatorId,
+            input.snapshot.sellableItemId,
+            input.snapshot.planVersionId,
+            input.snapshot.provider,
+          ],
+        );
+        if (!link.rows[0]?.provider_price_id)
+          throw new CommerceError(
+            'invalid_request',
+            'provider price link is missing',
+          );
+      }
+
+      const coupon = input.couponCode
+        ? await reserveCoupon(client, {
+            creatorId: input.snapshot.creatorId,
+            sellableItemId: input.snapshot.sellableItemId,
+            code: input.couponCode,
+            priceMinor: input.snapshot.priceMinor,
+            currency: input.snapshot.currency,
+            now: input.now,
+          })
+        : null;
+      const snapshot: PurchaseSnapshot = {
+        ...input.snapshot,
+        originalPriceMinor:
+          input.snapshot.originalPriceMinor ?? input.snapshot.priceMinor,
+        discountMinor: coupon?.discountMinor ?? 0,
+        priceMinor: coupon?.finalPriceMinor ?? input.snapshot.priceMinor,
+        providerDiscountRef: coupon?.providerDiscountRef ?? null,
+        couponId: coupon?.couponId ?? null,
+        couponCode: coupon?.code ?? null,
+        ...(input.checkoutNonceHash
+          ? { checkoutNonceHash: input.checkoutNonceHash }
+          : {}),
+      };
 
       const order = await client.query<{ id: string }>(
         `INSERT INTO commerce_order
@@ -347,7 +568,7 @@ export class PostgresCommerceStore implements CommerceStore {
           input.snapshot.planVersionId,
           input.snapshot.creatorConnectionId,
           input.snapshot.providerConnectionId,
-          input.snapshot,
+          snapshot,
           input.recoveryEmail?.ciphertext ?? null,
           input.recoveryEmail?.hash ?? null,
           input.recoveryEmail?.deleteAt ?? null,
@@ -355,6 +576,23 @@ export class PostgresCommerceStore implements CommerceStore {
         ],
       );
       const orderId = order.rows[0]!.id;
+      if (coupon) {
+        await client.query(
+          `INSERT INTO coupon_redemption
+            (creator_id, coupon_id, order_id, state, discount_minor,
+             final_price_minor, expires_at, created_at)
+           VALUES ($1, $2, $3, 'reserved', $4, $5, $6, $7)`,
+          [
+            input.snapshot.creatorId,
+            coupon.couponId,
+            orderId,
+            coupon.discountMinor,
+            coupon.finalPriceMinor,
+            new Date(input.now.getTime() + 30 * 60_000),
+            input.now,
+          ],
+        );
+      }
       const handle = await client.query<{ id: string }>(
         `INSERT INTO purchase_handle
           (creator_id, order_id, handle_hash, key_version, nonce_ciphertext, expires_at)
@@ -373,8 +611,10 @@ export class PostgresCommerceStore implements CommerceStore {
           (creator_id, sellable_item_id, order_id, idempotency_key_hash,
            payload_hash, purchase_handle_hash, purchase_handle_nonce_ciphertext,
            purchase_handle_key_version, provider_idempotency_key,
-           reservation_attempt_key, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+           reservation_attempt_key, checkout_nonce_hash,
+           checkout_nonce_ciphertext, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         RETURNING id`,
         [
           input.snapshot.creatorId,
           input.snapshot.sellableItemId,
@@ -386,6 +626,8 @@ export class PostgresCommerceStore implements CommerceStore {
           input.purchaseHandleKeyVersion,
           input.providerIdempotencyKey,
           input.reservationAttemptKey,
+          input.checkoutNonceHash ?? null,
+          input.checkoutNonceCiphertext ?? null,
           new Date(input.now.getTime() + 30 * 60_000),
         ],
       );
@@ -552,21 +794,31 @@ export class PostgresCommerceStore implements CommerceStore {
       provider_connection_id: string;
       confirmation_key: string | null;
       provider_session_id: string | null;
+      checkout_nonce_hash: string | null;
+      seller_owned: boolean;
     }>(
       `SELECT order_row.creator_id, order_row.project_id, order_row.snapshot,
               order_row.snapshot->>'productRef' AS product_ref,
               order_row.payment_status, order_row.fulfillment_status, order_row.reservation_id,
               order_row.creator_connection_id, order_row.provider_connection_id,
-              order_row.confirmation_key, session.provider_session_id
+              order_row.confirmation_key, session.provider_session_id,
+              session.checkout_nonce_hash,
+              (provider.provider = 'paddle'
+                AND provider.credentials_ciphertext IS NULL
+                AND provider.checkout_url IS NOT NULL) AS seller_owned
        FROM commerce_order AS order_row
        JOIN checkout_session AS session
          ON session.creator_id = order_row.creator_id AND session.order_id = order_row.id
+       JOIN provider_connection AS provider
+         ON provider.creator_id = order_row.creator_id
+        AND provider.id = order_row.provider_connection_id
        WHERE order_row.id = $1`,
       [orderId],
     );
     const row = result.rows[0];
     if (!row) return null;
     return {
+      orderId,
       creatorId: row.creator_id,
       projectId: row.project_id,
       provider: row.snapshot.provider,
@@ -580,17 +832,32 @@ export class PostgresCommerceStore implements CommerceStore {
       confirmationKey: row.confirmation_key,
       providerSessionId: row.provider_session_id,
       productRef: row.product_ref,
+      checkoutNonceHash: row.checkout_nonce_hash,
+      sellerOwned: row.seller_owned,
     };
+  }
+
+  async findOrderByCheckoutNonceHash(checkoutNonceHash: string) {
+    const found = await this.pool.query<{ order_id: string }>(
+      `SELECT order_id FROM checkout_session
+       WHERE checkout_nonce_hash = $1`,
+      [checkoutNonceHash],
+    );
+    const orderId = found.rows[0]?.order_id;
+    return orderId ? this.getOrderForPayment(orderId) : null;
   }
 
   async recordPayment(input: {
     event: VerifiedPayment;
-    order: NonNullable<
-      Awaited<ReturnType<CommerceStore['getOrderForPayment']>>
-    >;
+    order: PaymentOrder;
+    source?: 'webhook' | 'fetch';
     now: Date;
     audit: CommerceAudit;
-  }): Promise<{ duplicate: boolean; confirmationKey: string }> {
+  }): Promise<{
+    duplicate: boolean;
+    confirmationKey: string;
+    outcome: 'paid' | 'amount_mismatch';
+  }> {
     return transaction(this.pool, async (client) => {
       const orderResult = await client.query<{
         creator_id: string;
@@ -600,34 +867,56 @@ export class PostgresCommerceStore implements CommerceStore {
         confirmation_key: string | null;
         provider_connection_id: string;
         provider_session_id: string | null;
+        checkout_nonce_hash: string | null;
+        seller_owned: boolean;
       }>(
         `SELECT order_row.creator_id, order_row.project_id, order_row.snapshot,
                 order_row.payment_status,
                 order_row.confirmation_key, order_row.provider_connection_id,
-                session.provider_session_id
+                session.provider_session_id, session.checkout_nonce_hash,
+                (provider.provider = 'paddle'
+                  AND provider.credentials_ciphertext IS NULL
+                  AND provider.checkout_url IS NOT NULL) AS seller_owned
          FROM commerce_order AS order_row
          JOIN checkout_session AS session
            ON session.creator_id = order_row.creator_id AND session.order_id = order_row.id
+         JOIN provider_connection AS provider
+           ON provider.creator_id = order_row.creator_id
+          AND provider.id = order_row.provider_connection_id
          WHERE order_row.id = $1 FOR UPDATE OF order_row`,
-        [input.event.orderId],
+        [input.order.orderId],
       );
       const order = orderResult.rows[0];
       if (!order || order.creator_id !== input.order.creatorId)
         throw new CommerceError('not_found', 'order not found');
       if (
         order.provider_connection_id !== input.event.connectionId ||
-        order.provider_session_id !== input.event.providerSessionId ||
+        (!order.seller_owned &&
+          order.provider_session_id !== input.event.providerSessionId) ||
         input.order.providerConnectionId !== input.event.connectionId
       )
         throw new CommerceError('forbidden', 'payment verification failed');
-      if (
-        input.event.amountMinor !== order.snapshot.priceMinor ||
-        input.event.currency !== order.snapshot.currency
-      )
-        throw new CommerceError(
-          'forbidden',
-          'payment amount does not match order',
-        );
+
+      const transactionId =
+        input.event.providerTransactionId ?? input.event.providerSessionId;
+      const nonceMatches =
+        !order.seller_owned ||
+        order.checkout_nonce_hash === null ||
+        (input.event.checkoutNonce !== undefined &&
+          sha256(input.event.checkoutNonce) === order.checkout_nonce_hash);
+      const identityMatches =
+        input.event.orderId === input.order.orderId &&
+        input.event.provider === order.snapshot.provider;
+      const amountMatches =
+        input.event.amountMinor === order.snapshot.priceMinor &&
+        input.event.currency === order.snapshot.currency;
+      const outcome =
+        nonceMatches && identityMatches && amountMatches
+          ? 'paid'
+          : 'amount_mismatch';
+      const confirmationKey =
+        order.confirmation_key ?? `confirm:${input.order.orderId}`;
+
       const inserted = await client.query(
         `INSERT INTO provider_event
           (creator_id, order_id, provider, provider_connection_id, event_id,
@@ -636,7 +925,7 @@ export class PostgresCommerceStore implements CommerceStore {
          ON CONFLICT (provider, event_id) DO NOTHING RETURNING id`,
         [
           order.creator_id,
-          input.event.orderId,
+          input.order.orderId,
           input.event.provider,
           input.event.connectionId,
           input.event.eventId,
@@ -646,6 +935,7 @@ export class PostgresCommerceStore implements CommerceStore {
           input.now,
         ],
       );
+      let duplicateEvent = false;
       if (!inserted.rowCount) {
         const previous = await client.query<{
           payload_hash: string;
@@ -659,45 +949,221 @@ export class PostgresCommerceStore implements CommerceStore {
         if (
           !row ||
           row.payload_hash !== input.event.payloadHash ||
-          row.order_id !== input.event.orderId ||
+          row.order_id !== input.order.orderId ||
           row.provider_connection_id !== input.event.connectionId
         )
           throw new CommerceError(
             'conflict',
             'provider event id reused with different input',
           );
+        duplicateEvent = true;
+      }
+
+      const proof = await client.query(
+        `INSERT INTO payment_proof
+          (creator_id, provider, provider_transaction_id, order_id,
+           checkout_nonce_hash, amount_minor, currency, source, outcome,
+           created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (provider, provider_transaction_id) DO NOTHING
+         RETURNING id`,
+        [
+          order.creator_id,
+          input.event.provider,
+          transactionId,
+          input.order.orderId,
+          order.checkout_nonce_hash,
+          input.event.amountMinor,
+          input.event.currency,
+          input.source ?? 'webhook',
+          outcome,
+          input.now,
+        ],
+      );
+      if (!proof.rowCount) {
+        const existing = await client.query<{
+          order_id: string | null;
+          outcome: 'paid' | 'amount_mismatch' | 'unknown_order';
+        }>(
+          `SELECT order_id, outcome FROM payment_proof
+           WHERE provider = $1 AND provider_transaction_id = $2`,
+          [input.event.provider, transactionId],
+        );
+        const prior = existing.rows[0];
+        if (!prior || prior.order_id !== input.order.orderId)
+          throw new CommerceError(
+            'conflict',
+            'provider transaction reused with different input',
+          );
+        if (prior.outcome === 'paid' || outcome !== 'paid')
+          return {
+            duplicate: true,
+            confirmationKey,
+            outcome: prior.outcome === 'paid' ? 'paid' : 'amount_mismatch',
+          };
+        await client.query(
+          `UPDATE payment_proof
+           SET source = $3, amount_minor = $4, currency = $5, outcome = 'paid'
+           WHERE provider = $1 AND provider_transaction_id = $2`,
+          [
+            input.event.provider,
+            transactionId,
+            input.source ?? 'webhook',
+            input.event.amountMinor,
+            input.event.currency,
+          ],
+        );
+      }
+      if (outcome === 'amount_mismatch') {
+        await client.query(
+          `INSERT INTO commerce_alert
+            (creator_id, order_id, type, created_at, next_attempt_at)
+           VALUES ($1, $2, 'payment_amount_mismatch', $3, $3)
+           ON CONFLICT (creator_id, order_id, type) DO NOTHING`,
+          [order.creator_id, input.order.orderId, input.now],
+        );
+        await appendAudit(client, order.creator_id, input.audit);
         return {
-          duplicate: true,
-          confirmationKey:
-            order.confirmation_key ?? `confirm:${input.event.orderId}`,
+          duplicate: duplicateEvent,
+          confirmationKey,
+          outcome: 'amount_mismatch',
         };
       }
-      const confirmationKey =
-        order.payment_status === 'paid'
-          ? (order.confirmation_key ?? `confirm:${input.event.orderId}`)
-          : `confirm:${input.event.orderId}`;
+
+      await commitCoupon(client, input.order.orderId, input.now);
       if (order.payment_status !== 'paid') {
-        if (!order.snapshot || !input.event.connectionId)
-          throw new CommerceError('forbidden', 'payment verification failed');
         await client.query(
           `UPDATE commerce_order SET payment_status = 'paid',
              fulfillment_status = 'pending_confirmation', confirmation_key = $2,
              confirmation_started_at = $3, confirmation_next_attempt_at = $3,
              updated_at = $3 WHERE id = $1`,
-          [input.event.orderId, confirmationKey, input.now],
+          [input.order.orderId, confirmationKey, input.now],
         );
         await client.query(
           `INSERT INTO commerce_confirmation_audit
             (creator_id, order_id, action, occurred_at)
            VALUES ($1, $2, 'payment_recorded', $3)`,
-          [order.creator_id, input.event.orderId, input.now],
+          [order.creator_id, input.order.orderId, input.now],
         );
         await appendAudit(client, order.creator_id, {
           ...input.audit,
           projectId: order.project_id,
         });
       }
-      return { duplicate: false, confirmationKey };
+      return { duplicate: duplicateEvent, confirmationKey, outcome: 'paid' };
+    });
+  }
+
+  async recordUnknownPayment(input: {
+    event: VerifiedPayment;
+    source?: 'webhook' | 'fetch';
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<{ duplicate: boolean }> {
+    return transaction(this.pool, async (client) => {
+      const connection = await client.query<{ creator_id: string }>(
+        `SELECT creator_id FROM provider_connection WHERE id = $1`,
+        [input.event.connectionId],
+      );
+      const creatorId = connection.rows[0]?.creator_id;
+      if (!creatorId)
+        throw new CommerceError('not_found', 'provider connection not found');
+      const transactionId =
+        input.event.providerTransactionId ?? input.event.providerSessionId;
+      const inserted = await client.query(
+        `INSERT INTO payment_proof
+          (creator_id, provider, provider_transaction_id, order_id,
+           checkout_nonce_hash, amount_minor, currency, source, outcome,
+           created_at)
+         VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, 'unknown_order', $8)
+         ON CONFLICT (provider, provider_transaction_id) DO NOTHING
+         RETURNING id`,
+        [
+          creatorId,
+          input.event.provider,
+          transactionId,
+          input.event.checkoutNonce ? sha256(input.event.checkoutNonce) : null,
+          input.event.amountMinor,
+          input.event.currency,
+          input.source ?? 'webhook',
+          input.now,
+        ],
+      );
+      if (!inserted.rowCount) return { duplicate: true };
+      await appendAudit(client, creatorId, input.audit);
+      return { duplicate: false };
+    });
+  }
+
+  async quoteCoupon(input: {
+    creatorId: string;
+    sellableItemId: string;
+    planVersionId: string;
+    currency: string;
+    priceMinor: number;
+    code: string;
+    now: Date;
+  }) {
+    const result = await this.pool.query<CouponRow>(
+      `SELECT id, code, discount_type, percent, amount_minor, currency
+       FROM coupon
+       WHERE creator_id = $1 AND sellable_item_id = $2 AND normalized_code = $3
+         AND active
+         AND (starts_at IS NULL OR starts_at <= $4)
+         AND (ends_at IS NULL OR ends_at > $4)
+         AND length(provider_discount_ref) > 0
+         AND (max_redemptions IS NULL
+              OR reserved_count + redeemed_count < max_redemptions)`,
+      [
+        input.creatorId,
+        input.sellableItemId,
+        input.code.trim().toUpperCase(),
+        input.now,
+      ],
+    );
+    const row = result.rows[0];
+    return row ? couponDiscount(row, input.priceMinor, input.currency) : null;
+  }
+
+  async releaseExpiredCoupons(now: Date): Promise<number> {
+    return transaction(this.pool, async (client) => {
+      const released = await client.query<{ coupon_id: string }>(
+        `WITH expired AS (
+           UPDATE coupon_redemption SET state = 'released'
+           WHERE state = 'reserved' AND expires_at <= $1
+           RETURNING coupon_id
+         ), counted AS (
+           SELECT coupon_id, count(*)::integer AS uses
+           FROM expired GROUP BY coupon_id
+         )
+         UPDATE coupon SET reserved_count = coupon.reserved_count - counted.uses,
+           updated_at = $1
+         FROM counted WHERE coupon.id = counted.coupon_id
+         RETURNING coupon.id AS coupon_id`,
+        [now],
+      );
+      return released.rows.length;
+    });
+  }
+  async releaseCoupon(orderId: string, now: Date): Promise<void> {
+    await transaction(this.pool, async (client) => {
+      const selected = await client.query<{ coupon_id: string }>(
+        `SELECT coupon_id FROM coupon_redemption
+         WHERE order_id = $1 AND state = 'reserved' FOR UPDATE`,
+        [orderId],
+      );
+      const couponId = selected.rows[0]?.coupon_id;
+      if (!couponId) return;
+      await client.query(
+        `UPDATE coupon SET reserved_count = reserved_count - 1, updated_at = $2
+         WHERE id = $1`,
+        [couponId, now],
+      );
+      await client.query(
+        `UPDATE coupon_redemption SET state = 'released'
+         WHERE order_id = $1`,
+        [orderId],
+      );
     });
   }
 

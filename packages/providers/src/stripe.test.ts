@@ -309,4 +309,24 @@ describe('Stripe payment provider', () => {
     expect(reader.forProvider('stripe')).toBe(f.provider);
     expect(() => reader.forProvider('paddle')).toThrow(PaymentProviderError);
   });
+
+  it('creates a forever coupon on the connected account with an idempotency key', async () => {
+    const f = fixture();
+    const create = vi.spyOn(f.stripe.coupons, 'create').mockResolvedValue({
+      id: 'coupon_test_1',
+    } as Stripe.Response<Stripe.Coupon>);
+    const discount = await f.provider.createDiscount!({
+      connectionId: 'conn-1',
+      code: 'SAVE10',
+      discountType: 'percent',
+      percent: 10,
+      currency: 'USD',
+      idempotencyKey: 'coupon-key',
+    });
+    expect(create).toHaveBeenCalledWith(
+      { duration: 'forever', name: 'SAVE10', percent_off: 10 },
+      { idempotencyKey: 'coupon-key', stripeAccount: 'acct_test' },
+    );
+    expect(discount).toEqual({ id: 'coupon_test_1' });
+  });
 });

@@ -58,6 +58,7 @@ async function createCheckoutRecord(
     hash: string;
     deleteAt: Date;
   } | null = null,
+  couponCode: string | null = null,
 ) {
   const nonce = randomBytes(32).toString('base64url');
   const idempotencyKeyHash = hash(key);
@@ -74,6 +75,7 @@ async function createCheckoutRecord(
     providerIdempotencyKey: 'provider-key-1',
     reservationAttemptKey: 'reservation-key-1',
     recoveryEmail,
+    couponCode,
     now: new Date(),
     audit: audit('checkout_started', 'order', snapshot.sellableItemId),
   });
@@ -89,6 +91,7 @@ async function createPaidOrder(
 ) {
   const order = await createCheckoutRecord(eventId, recoveryEmail);
   const now = new Date();
+  const providerSessionId = `stripe-session-${eventId}`;
   await store.saveReservation({
     record: order,
     result: {
@@ -101,7 +104,7 @@ async function createPaidOrder(
   });
   await store.saveProviderCheckout({
     record: order,
-    providerSessionId: 'stripe-session-recovery',
+    providerSessionId,
     checkoutUrlCiphertext: 'ciphertext',
     expiresAt: new Date(now.getTime() + 30_000),
     now,
@@ -118,7 +121,7 @@ async function createPaidOrder(
       connectionId: snapshot.providerConnectionId,
       eventId,
       orderId: order.orderId,
-      providerSessionId: 'stripe-session-recovery',
+      providerSessionId,
       amountMinor: 500,
       currency: 'USD',
       payloadHash: hash(`payment:${eventId}`),
@@ -502,7 +505,15 @@ suite('Postgres commerce store', () => {
       'SELECT snapshot FROM commerce_order WHERE id = $1',
       [order.orderId],
     );
-    expect(saved.rows[0]?.snapshot).toEqual(snapshot);
+    expect(saved.rows[0]?.snapshot).toEqual({
+      ...snapshot,
+      originalPriceMinor: snapshot.priceMinor,
+      discountMinor: 0,
+      priceMinor: snapshot.priceMinor,
+      providerDiscountRef: null,
+      couponId: null,
+      couponCode: null,
+    });
   });
 
   it('reads the purchased product reference after the item changes', async () => {
@@ -1063,22 +1074,51 @@ suite('Postgres commerce store', () => {
       confirmationKey: `confirm:${order.orderId}`,
     });
     expect(payments.filter((result) => result.duplicate)).toHaveLength(9);
-    await expect(
-      store.recordPayment({
-        event: { ...event, amountMinor: 501 },
-        order: paymentOrder!,
-        now,
-        audit: paymentAudit,
-      }),
-    ).rejects.toThrow('payment amount does not match order');
-    await expect(
-      store.recordPayment({
-        event: { ...event, currency: 'EUR' },
-        order: paymentOrder!,
-        now,
-        audit: paymentAudit,
-      }),
-    ).rejects.toThrow('payment amount does not match order');
+    const wrongAmount = await store.recordPayment({
+      event: {
+        ...event,
+        eventId: 'event-wrong-amount',
+        providerTransactionId: 'txn-wrong-amount',
+        amountMinor: 501,
+      },
+      order: paymentOrder!,
+      now,
+      audit: audit('payment_recorded', 'provider_event', 'event-wrong-amount'),
+    });
+    expect(wrongAmount).toMatchObject({
+      duplicate: false,
+      outcome: 'amount_mismatch',
+    });
+    const wrongCurrency = await store.recordPayment({
+      event: {
+        ...event,
+        eventId: 'event-wrong-currency',
+        providerTransactionId: 'txn-wrong-currency',
+        currency: 'EUR',
+      },
+      order: paymentOrder!,
+      now,
+      audit: audit(
+        'payment_recorded',
+        'provider_event',
+        'event-wrong-currency',
+      ),
+    });
+    expect(wrongCurrency).toMatchObject({
+      duplicate: false,
+      outcome: 'amount_mismatch',
+    });
+    const mismatchAlerts = await pool.query<{ type: string }>(
+      `SELECT type FROM commerce_alert
+       WHERE creator_id = $1 AND order_id = $2`,
+      [creatorId, order.orderId],
+    );
+    expect(mismatchAlerts.rows).toEqual([{ type: 'payment_amount_mismatch' }]);
+    const stillPending = await pool.query<{ payment_status: string }>(
+      'SELECT payment_status FROM commerce_order WHERE id = $1',
+      [order.orderId],
+    );
+    expect(stillPending.rows[0]?.payment_status).toBe('paid');
     const code = 'claim-code';
     const fulfillmentAudit = audit(
       'reservation_consumed',
@@ -1753,5 +1793,299 @@ suite('Postgres commerce store', () => {
         },
       }),
     ).toBe('missing');
+  });
+
+  it('applies an item coupon once and snapshots the discount', async () => {
+    await pool.query(
+      `INSERT INTO coupon
+        (creator_id, sellable_item_id, code, normalized_code, discount_type,
+         percent, provider_discount_ref)
+       VALUES ($1, $2, 'SAVE20', 'SAVE20', 'percent', 20, 'provider-coupon-1')`,
+      [creatorId, snapshot.sellableItemId],
+    );
+
+    const order = await createCheckoutRecord('coupon-key', null, 'save20');
+    const saved = await pool.query<{ snapshot: PurchaseSnapshot }>(
+      'SELECT snapshot FROM commerce_order WHERE id = $1',
+      [order.orderId],
+    );
+    expect(saved.rows[0]?.snapshot).toMatchObject({
+      originalPriceMinor: 500,
+      discountMinor: 100,
+      priceMinor: 400,
+      providerDiscountRef: 'provider-coupon-1',
+      couponCode: 'SAVE20',
+    });
+    const uses = await pool.query<{
+      state: string;
+      discount_minor: string;
+      final_price_minor: string;
+    }>(
+      `SELECT state, discount_minor, final_price_minor
+       FROM coupon_redemption WHERE order_id = $1`,
+      [order.orderId],
+    );
+    expect(uses.rows).toEqual([
+      {
+        state: 'reserved',
+        discount_minor: '100',
+        final_price_minor: '400',
+      },
+    ]);
+    const coupon = await pool.query<{
+      reserved_count: number;
+      redeemed_count: number;
+    }>(
+      'SELECT reserved_count, redeemed_count FROM coupon WHERE normalized_code = $1',
+      ['SAVE20'],
+    );
+    expect(coupon.rows[0]).toEqual({ reserved_count: 1, redeemed_count: 0 });
+  });
+
+  it('lets exactly one of two concurrent checkouts take the last coupon use', async () => {
+    await pool.query(
+      `INSERT INTO coupon
+        (creator_id, sellable_item_id, code, normalized_code, discount_type,
+         percent, max_redemptions, provider_discount_ref)
+       VALUES ($1, $2, 'LAST', 'LAST', 'percent', 10, 1, 'provider-coupon-last')`,
+      [creatorId, snapshot.sellableItemId],
+    );
+
+    const results = await Promise.allSettled([
+      createCheckoutRecord('coupon-race-a', null, 'LAST'),
+      createCheckoutRecord('coupon-race-b', null, 'LAST'),
+    ]);
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    const refused = results.find((result) => result.status === 'rejected');
+    expect(refused).toMatchObject({
+      status: 'rejected',
+      reason: { code: 'invalid_request', message: 'coupon is not valid' },
+    });
+    const orders = await pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM commerce_order
+       WHERE creator_id = $1 AND sellable_item_id = $2`,
+      [creatorId, snapshot.sellableItemId],
+    );
+    expect(orders.rows[0]?.count).toBe(1);
+    const coupon = await pool.query<{ reserved_count: number }>(
+      'SELECT reserved_count FROM coupon WHERE normalized_code = $1',
+      ['LAST'],
+    );
+    expect(coupon.rows[0]?.reserved_count).toBe(1);
+  });
+
+  it('refuses an expired coupon before creating an order', async () => {
+    await pool.query(
+      `INSERT INTO coupon
+        (creator_id, sellable_item_id, code, normalized_code, discount_type,
+         percent, ends_at, provider_discount_ref)
+       VALUES ($1, $2, 'OLD', 'OLD', 'percent', 10, now() - interval '1 hour',
+         'provider-coupon-old')`,
+      [creatorId, snapshot.sellableItemId],
+    );
+
+    await expect(
+      createCheckoutRecord('coupon-expired', null, 'OLD'),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'coupon is not valid',
+    });
+    const orders = await pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM commerce_order
+       WHERE creator_id = $1 AND sellable_item_id = $2`,
+      [creatorId, snapshot.sellableItemId],
+    );
+    expect(orders.rows[0]?.count).toBe(0);
+  });
+
+  it('keeps a wrong-amount payment pending with one alert and no claim', async () => {
+    const order = await createCheckoutRecord();
+    const now = new Date();
+    await store.saveReservation({
+      record: order,
+      result: {
+        status: 'reserved',
+        reservationId: 'reservation-mismatch',
+        expiresAt: new Date(now.getTime() + 60_000),
+      },
+      now,
+      audit: audit('reservation_created', 'reservation_attempt', order.orderId),
+    });
+    const providerSessionId = 'stripe-session-mismatch';
+    await store.saveProviderCheckout({
+      record: order,
+      providerSessionId,
+      checkoutUrlCiphertext: 'ciphertext',
+      expiresAt: new Date(now.getTime() + 30_000),
+      now,
+      audit: audit(
+        'provider_checkout_created',
+        'checkout_session',
+        order.checkoutSessionId,
+      ),
+    });
+    const paymentOrder = await store.getOrderForPayment(order.orderId);
+
+    const result = await store.recordPayment({
+      event: {
+        provider: 'stripe',
+        connectionId: snapshot.providerConnectionId,
+        eventId: 'event-wrong-amount-pending',
+        orderId: order.orderId,
+        providerSessionId,
+        amountMinor: 499,
+        currency: 'USD',
+        payloadHash: hash('wrong-amount'),
+        verified: true,
+      },
+      order: paymentOrder!,
+      now,
+      audit: audit(
+        'payment_recorded',
+        'provider_event',
+        'event-wrong-amount-pending',
+      ),
+    });
+    expect(result).toMatchObject({
+      duplicate: false,
+      outcome: 'amount_mismatch',
+    });
+    const stored = await pool.query<{
+      payment_status: string;
+      fulfillment_status: string;
+    }>(
+      'SELECT payment_status, fulfillment_status FROM commerce_order WHERE id = $1',
+      [order.orderId],
+    );
+    expect(stored.rows[0]).toEqual({
+      payment_status: 'pending',
+      fulfillment_status: 'awaiting_payment',
+    });
+    const alerts = await pool.query<{ type: string }>(
+      `SELECT type FROM commerce_alert
+       WHERE creator_id = $1 AND order_id = $2`,
+      [creatorId, order.orderId],
+    );
+    expect(alerts.rows).toEqual([{ type: 'payment_amount_mismatch' }]);
+    const claims = await pool.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM claim_code WHERE order_id = $1',
+      [order.orderId],
+    );
+    expect(claims.rows[0]?.count).toBe(0);
+  });
+
+  it('does not rewrite an order when its coupon changes', async () => {
+    await pool.query(
+      `INSERT INTO coupon
+        (creator_id, sellable_item_id, code, normalized_code, discount_type,
+         percent, provider_discount_ref)
+       VALUES ($1, $2, 'EDIT', 'EDIT', 'percent', 20, 'provider-coupon-edit')`,
+      [creatorId, snapshot.sellableItemId],
+    );
+    const order = await createCheckoutRecord('coupon-edit', null, 'EDIT');
+    await pool.query(
+      `UPDATE coupon SET percent = 50, provider_discount_ref = 'provider-coupon-2'
+       WHERE normalized_code = 'EDIT'`,
+    );
+
+    const saved = await pool.query<{ snapshot: PurchaseSnapshot }>(
+      'SELECT snapshot FROM commerce_order WHERE id = $1',
+      [order.orderId],
+    );
+    expect(saved.rows[0]?.snapshot).toMatchObject({
+      discountMinor: 100,
+      priceMinor: 400,
+      providerDiscountRef: 'provider-coupon-edit',
+      couponCode: 'EDIT',
+    });
+  });
+
+  it('refuses new checkout for an unverified seller-owned connection', async () => {
+    const paddle = await pool.query<{ id: string }>(
+      `INSERT INTO provider_connection
+        (creator_id, provider, provider_account_id, checkout_url,
+         verification_state)
+       VALUES ($1, 'paddle', 'seller_test', 'https://seller.example/checkout',
+         'invalid')
+       RETURNING id`,
+      [creatorId],
+    );
+    await pool.query(
+      `UPDATE sellable_item SET provider = 'paddle', provider_connection_id = $3
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId, paddle.rows[0]!.id],
+    );
+    snapshot.provider = 'paddle';
+    snapshot.providerConnectionId = paddle.rows[0]!.id;
+
+    await expect(
+      createCheckoutRecord('unverified-seller'),
+    ).rejects.toMatchObject({
+      code: 'unavailable',
+      message: 'provider connection is not verified',
+    });
+  });
+
+  it('requires a price link for the item current plan version', async () => {
+    const paddle = await pool.query<{ id: string }>(
+      `INSERT INTO provider_connection
+        (creator_id, provider, provider_account_id, checkout_url,
+         verification_state, verified_at)
+       VALUES ($1, 'paddle', 'seller_test', 'https://seller.example/checkout',
+         'verified', now())
+       RETURNING id`,
+      [creatorId],
+    );
+    await pool.query(
+      `UPDATE sellable_item SET provider = 'paddle', provider_connection_id = $3
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId, paddle.rows[0]!.id],
+    );
+    snapshot.provider = 'paddle';
+    snapshot.providerConnectionId = paddle.rows[0]!.id;
+
+    await expect(createCheckoutRecord('seller-no-price')).rejects.toMatchObject(
+      {
+        code: 'invalid_request',
+        message: 'provider price link is missing',
+      },
+    );
+
+    await pool.query(
+      `INSERT INTO provider_price_link
+        (creator_id, sellable_item_id, plan_version_id, provider,
+         provider_price_id, acknowledged_at, acknowledged_by)
+       VALUES ($1, $2, $3, 'paddle', 'pri_123', now(), 'creator-test')`,
+      [creatorId, snapshot.sellableItemId, snapshot.planVersionId],
+    );
+    await expect(
+      createCheckoutRecord('seller-with-price'),
+    ).resolves.toMatchObject({ orderId: expect.any(String) });
+
+    const nextPlan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+        (creator_id, project_id, version, name, price_minor, currency, quota,
+         quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 2, 'starter', 700, 'USD', 100, 'credits', 86400,
+         '{"call":3}')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    await pool.query(
+      `UPDATE sellable_item SET plan_version_id = $3
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId, nextPlan.rows[0]!.id],
+    );
+    snapshot.planVersionId = nextPlan.rows[0]!.id;
+    snapshot.priceMinor = 700;
+
+    await expect(
+      createCheckoutRecord('seller-stale-price'),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'provider price link is missing',
+    });
   });
 });

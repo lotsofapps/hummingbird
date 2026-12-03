@@ -12,6 +12,7 @@ export {
 } from './creator-endpoint-allowlist.js';
 export {
   type ConfirmInput,
+  type CreateDiscountInput,
   type CreateCheckoutInput,
   type CreatorService,
   type PaddleConnectionCredentials,
@@ -28,6 +29,7 @@ export {
   type ReservationService,
   type VerifiedPayment,
   PaymentProviderError,
+  type ProviderDiscount,
   createPaymentProviderReader,
 } from './commerce.js';
 export type { StripePaymentProviderConfig } from './stripe.js';
