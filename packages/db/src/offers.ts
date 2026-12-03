@@ -5,6 +5,7 @@ import type {
   CouponProviderContext,
   ItemRecord,
   OfferAudit,
+  OfferOptionRecord,
   OfferStore,
   PlanRecord,
   ProjectRecord,
@@ -350,6 +351,19 @@ export class PostgresOfferStore implements OfferStore {
           creatorId,
           inserted.rows[0]!.id,
         );
+        // A new project starts with the platform template, so the plan editor
+        // never opens on an empty pick list.
+        await client.query(
+          `INSERT INTO offer_option
+            (creator_id, project_id, currencies, quota_units,
+             validity_presets, operation_names, updated_at)
+           VALUES ($1, $2, ARRAY['USD', 'EUR', 'GBP'],
+             ARRAY['credits', 'requests', 'tokens', 'minutes'],
+             ARRAY[2592000, 7776000, 31536000],
+             ARRAY['generate', 'analyze', 'render'], $3)
+           ON CONFLICT (project_id) DO NOTHING`,
+          [creatorId, record.id, now],
+        );
         await appendAudit(client, creatorId, {
           ...audit,
           entityId: record.id,
@@ -615,6 +629,79 @@ export class PostgresOfferStore implements OfferStore {
     return result.rows.map((row) =>
       planRecord(row, row.current, Number(row.items)),
     );
+  }
+
+  async getOfferOptions(
+    creatorId: string,
+    projectId: string,
+  ): Promise<OfferOptionRecord | null> {
+    const result = await this.pool.query<{
+      currencies: string[];
+      quota_units: string[];
+      validity_presets: string[];
+      operation_names: string[];
+      updated_at: Date;
+    }>(
+      `SELECT currencies, quota_units, validity_presets, operation_names,
+              updated_at
+       FROM offer_option
+       WHERE creator_id = $1 AND project_id = $2`,
+      [creatorId, projectId],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      currencies: row.currencies,
+      quotaUnits: row.quota_units,
+      validityPresets: row.validity_presets.map(Number),
+      operationNames: row.operation_names,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  async saveOfferOptions(
+    input: Parameters<NonNullable<OfferStore['saveOfferOptions']>>[0],
+  ): Promise<OfferOptionRecord> {
+    const { creatorId, projectId, options, now, audit } = input;
+    return transaction(this.pool, async (client) => {
+      const saved = await client.query<{ updated_at: Date }>(
+        `INSERT INTO offer_option
+          (creator_id, project_id, currencies, quota_units,
+           validity_presets, operation_names, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (project_id) DO UPDATE
+           SET currencies = EXCLUDED.currencies,
+               quota_units = EXCLUDED.quota_units,
+               validity_presets = EXCLUDED.validity_presets,
+               operation_names = EXCLUDED.operation_names,
+               updated_at = EXCLUDED.updated_at
+           WHERE offer_option.creator_id = EXCLUDED.creator_id
+         RETURNING updated_at`,
+        [
+          creatorId,
+          projectId,
+          options.currencies,
+          options.quota_units,
+          options.validity_presets,
+          options.operation_names,
+          now,
+        ],
+      );
+      if (!saved.rows[0])
+        throw new CommerceError('not_found', 'project not found');
+      await appendAudit(client, creatorId, {
+        ...audit,
+        projectId,
+        entityId: projectId,
+      });
+      return {
+        currencies: options.currencies,
+        quotaUnits: options.quota_units,
+        validityPresets: options.validity_presets,
+        operationNames: options.operation_names,
+        updatedAt: saved.rows[0].updated_at,
+      };
+    });
   }
 
   async createItem(input: Parameters<OfferStore['createItem']>[0]) {

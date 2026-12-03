@@ -1,8 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CreatePlanVersionRequest,
+  OfferOptionsView,
   PlanView,
   ProjectView,
+  SaveOfferOptionsRequest,
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
 import { ErrorBanner, Loading, ProjectStrip } from '../components';
@@ -23,24 +25,103 @@ function formatDuration(seconds: number): string {
   return `${seconds} second(s)`;
 }
 
+/** The pick list shows the stored value even after the option is removed. */
+function withCurrent(
+  options: readonly string[],
+  current: string,
+): { value: string; current: boolean }[] {
+  const listed = options.map((value) => ({
+    value,
+    current: value === current,
+  }));
+  if (current !== '' && !options.includes(current))
+    listed.unshift({ value: current, current: true });
+  return listed;
+}
+
+function Stepper({
+  label,
+  value,
+  onChange,
+  min = 1,
+  disabled = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  min?: number;
+  disabled?: boolean;
+}) {
+  const number = Number(value);
+  const step = (delta: number) => {
+    const next = Number.isSafeInteger(number) ? number + delta : min;
+    onChange(String(Math.max(min, next)));
+  };
+  return (
+    <label>
+      {label}
+      <span className="stepper">
+        <button
+          type="button"
+          className="stepper-key"
+          aria-label={`decrease ${label}`}
+          onClick={() => step(-1)}
+          disabled={disabled || (Number.isSafeInteger(number) && number <= min)}
+        >
+          −
+        </button>
+        <input
+          className="mono"
+          type="number"
+          min={min}
+          step="1"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
+          required
+        />
+        <button
+          type="button"
+          className="stepper-key"
+          aria-label={`increase ${label}`}
+          onClick={() => step(1)}
+          disabled={disabled}
+        >
+          +
+        </button>
+      </span>
+    </label>
+  );
+}
+
 function PlanForm({
   base,
+  options,
   onCancel,
   onSubmit,
+  onConfigure,
 }: {
   base: PlanView | null;
+  options: OfferOptionsView;
   onCancel: () => void;
   onSubmit: (input: PlanInput) => Promise<void>;
+  onConfigure: () => void;
 }) {
   const [name, setName] = useState(base?.name ?? '');
   const [price, setPrice] = useState(
     base ? String(minorToMajor(base.price_minor, base.currency)) : '5.00',
   );
-  const [currency, setCurrency] = useState(base?.currency ?? 'USD');
+  const [currency, setCurrency] = useState(
+    base?.currency ?? options.currencies[0] ?? 'USD',
+  );
   const [quota, setQuota] = useState(base ? String(base.quota) : '100');
-  const [quotaUnit, setQuotaUnit] = useState(base?.quota_unit ?? 'credits');
-  const [days, setDays] = useState(
-    base ? String(base.validity_seconds / 86_400) : '30',
+  const [quotaUnit, setQuotaUnit] = useState(
+    base?.quota_unit ?? options.quota_units[0] ?? 'credits',
+  );
+  const [validity, setValidity] = useState(
+    base
+      ? String(base.validity_seconds)
+      : String(options.validity_presets[0] ?? 2_592_000),
   );
   const [operations, setOperations] = useState<OperationRow[]>(
     base
@@ -53,6 +134,23 @@ function PlanForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const currencyChoices = withCurrent(options.currencies, currency);
+  const unitChoices = withCurrent(options.quota_units, quotaUnit);
+  const validityChoices =
+    validity !== '' && !options.validity_presets.includes(Number(validity))
+      ? [Number(validity), ...options.validity_presets]
+      : options.validity_presets;
+  const operationNames = new Set(
+    operations.map((row) => row.name).filter(Boolean),
+  );
+  const storedOperationNames = operations
+    .map((row) => row.name)
+    .filter((name) => name !== '' && !options.operation_names.includes(name));
+  const operationChoices = [
+    ...options.operation_names,
+    ...storedOperationNames,
+  ];
+
   function updateOperation(index: number, patch: Partial<OperationRow>) {
     setOperations((rows) =>
       rows.map((row, at) => (at === index ? { ...row, ...patch } : row)),
@@ -60,19 +158,15 @@ function PlanForm({
   }
 
   function buildInput(): PlanInput | string {
-    const code = currency.trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(code))
-      return 'Currency must be a three-letter code.';
-    const priceMinor = majorToMinor(Number(price), code);
+    const priceMinor = majorToMinor(Number(price), currency);
     if (!Number.isSafeInteger(priceMinor) || priceMinor <= 0)
       return 'Price must be greater than zero.';
     const quotaValue = Number(quota);
     if (!Number.isSafeInteger(quotaValue) || quotaValue <= 0)
       return 'Quota must be a positive whole number.';
-    if (!quotaUnit.trim()) return 'Quota unit is required.';
-    const validity = Math.round(Number(days) * 86_400);
-    if (!Number.isSafeInteger(validity) || validity <= 0)
-      return 'Validity must be at least one day.';
+    const validitySeconds = Number(validity);
+    if (!Number.isSafeInteger(validitySeconds) || validitySeconds <= 0)
+      return 'Choose a validity period.';
     const planName = name.trim();
     if (!planName) return 'Plan name is required.';
 
@@ -91,10 +185,10 @@ function PlanForm({
       name: planName,
       plan: {
         price_minor: priceMinor,
-        currency: code,
+        currency,
         quota: quotaValue,
-        quota_unit: quotaUnit.trim(),
-        validity_seconds: validity,
+        quota_unit: quotaUnit,
+        validity_seconds: validitySeconds,
         operations: costs,
       },
     };
@@ -119,13 +213,17 @@ function PlanForm({
 
   return (
     <form
-      className="card form"
+      className="card form plan-editor"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
       <h2>{base ? `New version of ${base.name}` : 'New plan'}</h2>
+      <p className="muted">
+        Only the name is typed. Every other value is a pick from this project's
+        offer options.
+      </p>
       <div className="grid">
         <label>
           Plan name
@@ -138,89 +236,123 @@ function PlanForm({
           />
         </label>
         <label>
-          Price ({currency.trim().toUpperCase() || 'currency'})
-          <input
-            className="mono"
-            type="number"
-            min="0"
-            step="any"
-            value={price}
-            onChange={(event) => setPrice(event.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Currency
-          <input
-            className="mono"
-            value={currency}
-            onChange={(event) => setCurrency(event.target.value)}
-            maxLength={3}
-            required
-          />
-        </label>
-        <label>
-          Quota
-          <input
-            className="mono"
-            type="number"
-            min="1"
-            step="1"
-            value={quota}
-            onChange={(event) => setQuota(event.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Quota unit
-          <input
-            value={quotaUnit}
-            onChange={(event) => setQuotaUnit(event.target.value)}
-            maxLength={64}
-            required
-          />
-        </label>
-        <label>
-          Validity (days)
-          <input
-            className="mono"
-            type="number"
-            min="0.01"
-            step="any"
-            value={days}
-            onChange={(event) => setDays(event.target.value)}
-            required
-          />
-        </label>
-      </div>
-
-      <fieldset>
-        <legend>Operation costs</legend>
-        <p className="muted">
-          Units deducted for each billable operation. Leave empty if the creator
-          service does not use the ledger.
-        </p>
-        {operations.map((row, index) => (
-          <div className="row" key={index}>
-            <input
-              className="mono"
-              placeholder="operation, for example generate"
-              value={row.name}
-              maxLength={64}
-              onChange={(event) =>
-                updateOperation(index, { name: event.target.value })
-              }
-            />
+          Price ({currency})
+          <span className="money-shell">
             <input
               className="mono"
               type="number"
-              min="1"
-              step="1"
-              placeholder="units"
+              min="0"
+              step="any"
+              value={price}
+              onChange={(event) => setPrice(event.target.value)}
+              required
+            />
+            <span className="money-unit" aria-hidden="true">
+              {currency}
+            </span>
+          </span>
+        </label>
+        <label>
+          Currency
+          <select
+            value={currency}
+            onChange={(event) => setCurrency(event.target.value)}
+            required
+          >
+            {currencyChoices.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.value}
+                {choice.current && !options.currencies.includes(choice.value)
+                  ? ' · current value'
+                  : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Stepper
+          label={`Quota (${quotaUnit})`}
+          value={quota}
+          onChange={setQuota}
+        />
+        <label>
+          Quota unit
+          <select
+            value={quotaUnit}
+            onChange={(event) => setQuotaUnit(event.target.value)}
+            required
+          >
+            {unitChoices.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.value}
+                {choice.current && !options.quota_units.includes(choice.value)
+                  ? ' · current value'
+                  : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Validity
+          <select
+            value={validity}
+            onChange={(event) => setValidity(event.target.value)}
+            required
+          >
+            {validityChoices.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {formatDuration(seconds)}
+                {!options.validity_presets.includes(seconds)
+                  ? ' · current value'
+                  : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="field-help">
+        Need another currency, unit or period?{' '}
+        <button type="button" className="link" onClick={onConfigure}>
+          configure offer options
+        </button>
+      </p>
+
+      <fieldset>
+        <legend>Operation costs</legend>
+        <p className="field-help">
+          Operation cost is the number of budget units deducted for one billable
+          call. Empty means this operation does not use the ledger.
+        </p>
+        {operations.map((row, index) => (
+          <div className="row operation-row" key={index}>
+            <label>
+              Operation
+              <select
+                className="mono"
+                value={row.name}
+                onChange={(event) =>
+                  updateOperation(index, { name: event.target.value })
+                }
+                required
+              >
+                <option value="">choose an operation</option>
+                {operationChoices.map((choice) => (
+                  <option
+                    key={choice}
+                    value={choice}
+                    disabled={choice !== row.name && operationNames.has(choice)}
+                  >
+                    {choice}
+                    {options.operation_names.includes(choice)
+                      ? ''
+                      : ' · current value'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Stepper
+              label="Operation cost (units per call)"
               value={row.units}
-              onChange={(event) =>
-                updateOperation(index, { units: event.target.value })
-              }
+              onChange={(next) => updateOperation(index, { units: next })}
             />
             <button
               type="button"
@@ -237,11 +369,32 @@ function PlanForm({
           type="button"
           className="secondary"
           onClick={() =>
-            setOperations((rows) => [...rows, { name: '', units: '' }])
+            setOperations((rows) => [
+              ...rows,
+              {
+                name:
+                  options.operation_names.find(
+                    (candidate) => !operationNames.has(candidate),
+                  ) ?? '',
+                units: '1',
+              },
+            ])
           }
+          disabled={options.operation_names.every((name) =>
+            operationNames.has(name),
+          )}
         >
           Add operation
         </button>
+        {options.operation_names.every((name) => operationNames.has(name)) ? (
+          <p className="field-help">
+            Every operation name is in use. Add a name in{' '}
+            <button type="button" className="link" onClick={onConfigure}>
+              configure offer options
+            </button>
+            .
+          </p>
+        ) : null}
       </fieldset>
 
       {error ? <ErrorBanner message={error} /> : null}
@@ -276,21 +429,424 @@ function groupPlans(plans: PlanView[]): PlanGroup[] {
   });
 }
 
+function RollbackConfirm({
+  rollback,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  rollback: Rollback;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="rollback-confirm card"
+      role="group"
+      aria-label={`Confirm rollback for ${rollback.name}`}
+    >
+      <h3>
+        Roll {rollback.name} back to v{rollback.target.version}?
+      </h3>
+      <p>
+        v{rollback.current.version} goes out and v{rollback.target.version}{' '}
+        comes back as the current version. Items keep their version.
+      </p>
+      <div className="actions">
+        <button onClick={onConfirm} disabled={busy}>
+          {busy ? 'Rolling back…' : 'Confirm rollback'}
+        </button>
+        <button className="secondary" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function VersionTable({
+  group,
+  onRollback,
+}: {
+  group: PlanGroup;
+  onRollback: (target: PlanView) => void;
+}) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>Version</th>
+          <th>Price</th>
+          <th>Quota</th>
+          <th>Items</th>
+          <th>Operations</th>
+          <th>
+            <span className="sr-only">Actions</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {group.versions.map((version) => (
+          <tr
+            key={version.id}
+            data-version={version.version}
+            aria-current={version.current ? 'true' : undefined}
+          >
+            <td>
+              v{version.version}
+              {version.current ? <span className="status">current</span> : null}
+            </td>
+            <td className="num">
+              {formatMoney(version.price_minor, version.currency)}
+            </td>
+            <td className="num">
+              {version.quota} {version.quota_unit}
+            </td>
+            <td className="num">{version.items}</td>
+            <td>
+              {Object.entries(version.operations)
+                .map(([operation, units]) => `${operation}: ${units}`)
+                .join(', ') || '—'}
+            </td>
+            <td className="numeric">
+              {version.current ? null : (
+                <button
+                  className="secondary"
+                  onClick={() => onRollback(version)}
+                >
+                  Roll back
+                </button>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function PlanDetail({
+  group,
+  onBack,
+  onNewVersion,
+  onRollback,
+  rollback,
+  rolling,
+  onConfirmRollback,
+  onCancelRollback,
+}: {
+  group: PlanGroup;
+  onBack: () => void;
+  onNewVersion: () => void;
+  onRollback: (target: PlanView) => void;
+  rollback: Rollback | null;
+  rolling: boolean;
+  onConfirmRollback: () => void;
+  onCancelRollback: () => void;
+}) {
+  const current = group.current;
+  return (
+    <section className="detail-view" data-plan-detail={group.name}>
+      <button type="button" className="back-link" onClick={onBack}>
+        ← plans
+      </button>
+      <div className="section-head">
+        <h1>{group.name}</h1>
+        <button onClick={onNewVersion}>New version</button>
+      </div>
+      <p className="muted">current v{current.version}</p>
+      <dl className="detail-figures">
+        <div>
+          <dt>Price</dt>
+          <dd className="num">
+            {formatMoney(current.price_minor, current.currency)}
+          </dd>
+        </div>
+        <div>
+          <dt>Quota</dt>
+          <dd className="num">
+            {current.quota} {current.quota_unit}
+          </dd>
+        </div>
+        <div>
+          <dt>Validity</dt>
+          <dd className="num">{formatDuration(current.validity_seconds)}</dd>
+        </div>
+        <div>
+          <dt>Items</dt>
+          <dd className="num">{current.items}</dd>
+        </div>
+      </dl>
+
+      <div className="plan-operations">
+        <h2>Operation costs</h2>
+        <p className="field-help">
+          Operation cost is the number of budget units deducted for one billable
+          call. Empty means this operation does not use the ledger.
+        </p>
+        {Object.keys(current.operations).length === 0 ? (
+          <p className="muted">
+            This version does not use the ledger. Every operation is free.
+          </p>
+        ) : (
+          <ul className="operation-list">
+            {Object.entries(current.operations).map(([operation, units]) => (
+              <li key={operation}>
+                <span className="mono">{operation}</span>
+                <span className="num">{units} units per call</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <h2>Version history</h2>
+      <div className="table-wrap">
+        <VersionTable group={group} onRollback={onRollback} />
+      </div>
+      {rollback ? (
+        <RollbackConfirm
+          rollback={rollback}
+          busy={rolling}
+          onConfirm={onConfirmRollback}
+          onCancel={onCancelRollback}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function OptionsField({
+  label,
+  help,
+  values,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  help: string;
+  values: string[];
+  onChange: (values: string[]) => void;
+  placeholder: string;
+}) {
+  const [draft, setDraft] = useState('');
+  const add = () => {
+    const value = draft.trim();
+    if (!value || values.includes(value)) return;
+    onChange([...values, value]);
+    setDraft('');
+  };
+  return (
+    <fieldset className="option-group">
+      <legend>{label}</legend>
+      <p className="field-help">{help}</p>
+      <ul className="option-list">
+        {values.map((value, index) => (
+          <li key={`${value}-${index}`}>
+            <span className="mono">{value}</span>
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => onChange(values.filter((_, at) => at !== index))}
+              disabled={values.length === 1}
+            >
+              remove
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <input
+          className="mono"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            add();
+          }}
+          placeholder={placeholder}
+          maxLength={64}
+        />
+        <button type="button" className="secondary" onClick={add}>
+          add
+        </button>
+      </div>
+    </fieldset>
+  );
+}
+
+function OfferOptionsPage({
+  project,
+  options,
+  onBack,
+  onSaved,
+  onChange,
+}: {
+  project: ProjectView;
+  options: OfferOptionsView;
+  onBack: () => void;
+  onSaved: () => void;
+  onChange: () => void;
+}) {
+  const [currencies, setCurrencies] = useState(options.currencies);
+  const [units, setUnits] = useState(options.quota_units);
+  const [validity, setValidity] = useState(
+    options.validity_presets.map((seconds) => String(seconds / 86_400)),
+  );
+  const [operations, setOperations] = useState(options.operation_names);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const input: SaveOfferOptionsRequest = {
+        currencies: currencies.map((code) => code.trim().toUpperCase()),
+        quota_units: units.map((unit) => unit.trim()).filter(Boolean),
+        validity_presets: validity
+          .map((days) => Math.round(Number(days) * 86_400))
+          .filter((seconds) => Number.isSafeInteger(seconds) && seconds > 0),
+        operation_names: operations.map((name) => name.trim()).filter(Boolean),
+      };
+      await api.saveOfferOptions(project.id, input);
+      onSaved();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="detail-view" data-offer-options={project.id}>
+      <button type="button" className="back-link" onClick={onBack}>
+        ← plans
+      </button>
+      <div className="section-head">
+        <h1>Offer options</h1>
+        <button onClick={() => void save()} disabled={saving}>
+          {saving ? 'Saving…' : 'Save options'}
+        </button>
+      </div>
+      <ProjectStrip project={project} onChange={onChange} />
+      <p className="muted">
+        These are this project's picks. A new project starts from the platform
+        template, and you edit your copy. Plans and orders keep their stored
+        values when an option is removed.
+      </p>
+      <p className="field-help">
+        Validity is stored in days. The plan editor shows it in days, hours or a
+        short phrase.
+      </p>
+      {error ? <ErrorBanner message={error} /> : null}
+      <div className="option-grid">
+        <OptionsField
+          label="Currencies"
+          help="Three-letter codes, uppercase. At least one."
+          values={currencies}
+          onChange={setCurrencies}
+          placeholder="USD"
+        />
+        <OptionsField
+          label="Quota units"
+          help="What one unit of quota means for your service."
+          values={units}
+          onChange={setUnits}
+          placeholder="credits"
+        />
+        <OptionsField
+          label="Validity presets (days)"
+          help="The periods a plan can offer. Days only here."
+          values={validity}
+          onChange={setValidity}
+          placeholder="30"
+        />
+        <OptionsField
+          label="Operation names"
+          help="The billable calls your service makes. Operation cost is set on the plan."
+          values={operations}
+          onChange={setOperations}
+          placeholder="generate"
+        />
+      </div>
+    </section>
+  );
+}
+
 export function PlansPage({
   project,
   onChange,
   onOpenTab,
+  focus = null,
+  onOpenDetail,
+  onBackToList,
 }: {
   project: ProjectView;
   onChange: () => void;
   onOpenTab: (tab: FirstRunTab) => void;
+  /** The route asks for one plan's detail, including on a cold load. */
+  focus?: { name: string; path: string } | null;
+  onOpenDetail: (name: string) => void;
+  onBackToList: () => void;
 }) {
-  const load = useCallback(() => api.listPlans(project.id), [project.id]);
-  const plans = useRemote(load);
+  const load = useCallback(async () => {
+    const [plans, options] = await Promise.all([
+      api.listPlans(project.id),
+      api.offerOptions(project.id),
+    ]);
+    return { plans, options };
+  }, [project.id]);
+  const remote = useRemote(load);
+  const [view, setView] = useState<
+    { kind: 'list' } | { kind: 'detail'; name: string } | { kind: 'options' }
+  >({ kind: 'list' });
   const [form, setForm] = useState<{ base: PlanView | null } | null>(null);
   const [rollback, setRollback] = useState<Rollback | null>(null);
   const [rollbackError, setRollbackError] = useState<string | null>(null);
   const [rolling, setRolling] = useState(false);
+  const scroll = useRef(0);
+
+  useEffect(() => {
+    scroll.current = 0;
+    setView({ kind: 'list' });
+  }, [project.id]);
+
+  const appliedFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (!remote.data) return;
+    if (focus) {
+      if (focus.path === appliedFocus.current) return;
+      appliedFocus.current = focus.path;
+      setForm(null);
+      setView({ kind: 'detail', name: focus.name });
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    if (appliedFocus.current === null) return;
+    appliedFocus.current = null;
+    setView((current) =>
+      current.kind === 'detail' ? { kind: 'list' } : current,
+    );
+    requestAnimationFrame(() => window.scrollTo({ top: scroll.current }));
+  }, [focus, remote.data]);
+
+  function openDetail(name: string) {
+    scroll.current = window.scrollY;
+    onOpenDetail(name);
+  }
+
+  function backToList() {
+    onBackToList();
+  }
+
+  function openOptions() {
+    setForm(null);
+    setView({ kind: 'options' });
+    if (focus) onBackToList();
+  }
 
   async function submit(input: PlanInput) {
     if (form?.base)
@@ -305,7 +861,7 @@ export function PlansPage({
         ...input.plan,
       });
     setForm(null);
-    plans.reload();
+    remote.reload();
   }
 
   async function confirmRollback() {
@@ -318,7 +874,7 @@ export function PlansPage({
         version: rollback.target.version,
       });
       setRollback(null);
-      plans.reload();
+      remote.reload();
     } catch (failure) {
       setRollbackError(errorMessage(failure));
     } finally {
@@ -326,13 +882,74 @@ export function PlansPage({
     }
   }
 
+  const groups = remote.data ? groupPlans(remote.data.plans) : [];
+  const detail =
+    view.kind === 'detail'
+      ? (groups.find((group) => group.name === view.name) ?? null)
+      : null;
+
+  if (view.kind === 'options' && remote.data) {
+    return (
+      <OfferOptionsPage
+        project={project}
+        options={remote.data.options}
+        onBack={() => setView({ kind: 'list' })}
+        onSaved={() => {
+          remote.reload();
+          setView({ kind: 'list' });
+        }}
+        onChange={onChange}
+      />
+    );
+  }
+
+  if (detail) {
+    return (
+      <section>
+        <PlanDetail
+          group={detail}
+          onBack={backToList}
+          onNewVersion={() => setForm({ base: detail.current })}
+          onRollback={(target) => {
+            setRollbackError(null);
+            setRollback({
+              name: detail.name,
+              target,
+              current: detail.current,
+            });
+          }}
+          rollback={rollback}
+          rolling={rolling}
+          onConfirmRollback={() => void confirmRollback()}
+          onCancelRollback={() => setRollback(null)}
+        />
+        {form ? (
+          <PlanForm
+            key={`${form.base?.id ?? 'new'}-detail`}
+            base={form.base}
+            options={remote.data!.options}
+            onCancel={() => setForm(null)}
+            onSubmit={submit}
+            onConfigure={openOptions}
+          />
+        ) : null}
+        {rollbackError ? <ErrorBanner message={rollbackError} /> : null}
+      </section>
+    );
+  }
+
   return (
     <section>
       <div className="section-head">
         <h1>Plans</h1>
-        {!form ? (
-          <button onClick={() => setForm({ base: null })}>New plan</button>
-        ) : null}
+        <div className="actions">
+          <button className="secondary" onClick={openOptions}>
+            Configure offer options
+          </button>
+          {!form ? (
+            <button onClick={() => setForm({ base: null })}>New plan</button>
+          ) : null}
+        </div>
       </div>
       <ProjectStrip project={project} onChange={onChange} />
       <p className="muted">
@@ -346,22 +963,30 @@ export function PlansPage({
         <PlanForm
           key={form.base?.id ?? 'new'}
           base={form.base}
+          options={
+            remote.data?.options ?? {
+              currencies: ['USD'],
+              quota_units: ['credits'],
+              validity_presets: [2_592_000],
+              operation_names: [],
+              updated_at: null,
+            }
+          }
           onCancel={() => setForm(null)}
           onSubmit={submit}
+          onConfigure={openOptions}
         />
       ) : null}
 
       {rollbackError ? <ErrorBanner message={rollbackError} /> : null}
-      {plans.error ? <ErrorBanner message={plans.error} /> : null}
-      {plans.loading ? (
+      {remote.error ? <ErrorBanner message={remote.error} /> : null}
+      {remote.loading ? (
         <Loading />
-      ) : plans.data === null ? null : plans.data.length === 0 ? (
-        // The cover's first-run block holds the empty state. It proves the
-        // other two reads before it makes a claim (ac-34, ac-35).
+      ) : remote.data === null ? null : remote.data.plans.length === 0 ? (
         <CoverFirstRun projectId={project.id} onOpenTab={onOpenTab} />
       ) : (
         <div className="plan-list">
-          {groupPlans(plans.data).map((group) => (
+          {groups.map((group) => (
             <article
               className="plan-block"
               data-plan={group.name}
@@ -369,7 +994,15 @@ export function PlansPage({
             >
               <div className="plan-row" data-plan-row={group.name}>
                 <div className="plan-who">
-                  <h2>{group.name}</h2>
+                  <h2>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => openDetail(group.name)}
+                    >
+                      {group.name}
+                    </button>
+                  </h2>
                   <span className="status">
                     current v{group.current.version}
                   </span>
@@ -415,95 +1048,25 @@ export function PlansPage({
                   History · {group.versions.length} version
                   {group.versions.length === 1 ? '' : 's'}
                 </summary>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Version</th>
-                      <th>Price</th>
-                      <th>Quota</th>
-                      <th>Items</th>
-                      <th>Operations</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {group.versions.map((version) => (
-                      <tr
-                        key={version.id}
-                        data-version={version.version}
-                        aria-current={version.current ? 'true' : undefined}
-                      >
-                        <td>
-                          v{version.version}
-                          {version.current ? (
-                            <span className="status">current</span>
-                          ) : null}
-                        </td>
-                        <td className="num">
-                          {formatMoney(version.price_minor, version.currency)}
-                        </td>
-                        <td className="num">
-                          {version.quota} {version.quota_unit}
-                        </td>
-                        <td className="num">{version.items}</td>
-                        <td>
-                          {Object.entries(version.operations)
-                            .map(
-                              ([operation, units]) => `${operation}: ${units}`,
-                            )
-                            .join(', ') || '—'}
-                        </td>
-                        <td className="numeric">
-                          {version.current ? null : (
-                            <button
-                              className="secondary"
-                              onClick={() => {
-                                setRollbackError(null);
-                                setRollback({
-                                  name: group.name,
-                                  target: version,
-                                  current: group.current,
-                                });
-                              }}
-                            >
-                              Roll back
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <VersionTable
+                  group={group}
+                  onRollback={(target) => {
+                    setRollbackError(null);
+                    setRollback({
+                      name: group.name,
+                      target,
+                      current: group.current,
+                    });
+                  }}
+                />
               </details>
               {rollback?.name === group.name ? (
-                <div
-                  className="rollback-confirm card"
-                  role="group"
-                  aria-label={`Confirm rollback for ${group.name}`}
-                >
-                  <h3>
-                    Roll {group.name} back to v{rollback.target.version}?
-                  </h3>
-                  <p>
-                    v{rollback.current.version} goes out and v
-                    {rollback.target.version} comes back as the current version.
-                    Items keep their version.
-                  </p>
-                  <div className="actions">
-                    <button
-                      onClick={() => void confirmRollback()}
-                      disabled={rolling}
-                    >
-                      {rolling ? 'Rolling back…' : 'Confirm rollback'}
-                    </button>
-                    <button
-                      className="secondary"
-                      onClick={() => setRollback(null)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
+                <RollbackConfirm
+                  rollback={rollback}
+                  busy={rolling}
+                  onConfirm={() => void confirmRollback()}
+                  onCancel={() => setRollback(null)}
+                />
               ) : null}
             </article>
           ))}

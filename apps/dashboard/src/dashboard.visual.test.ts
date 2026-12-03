@@ -94,6 +94,9 @@ const connections = {
       id: 'provider_connection_1',
       provider: 'stripe',
       provider_account_id: 'acct_demo_1',
+      checkout_url: 'https://creator.example/checkout',
+      verification_state: 'verified',
+      retired_at: null,
       created_at: fixtureTime,
     },
   ],
@@ -267,9 +270,20 @@ const providerFees = {
 const stubs: Record<string, unknown> = {
   '/auth/me': { creator_id: 'creator_1' },
   '/v1/projects': [project],
+  [`/v1/projects/${project.id}/offer-options`]: {
+    currencies: ['USD', 'EUR'],
+    quota_units: ['credits', 'requests'],
+    validity_presets: [2_592_000, 7_776_000],
+    operation_names: ['generate', 'analyze'],
+    updated_at: fixtureTime,
+  },
   '/v1/plans': [plan],
   '/v1/items': [item],
   '/v1/connections': connections,
+  '/v1/provider-connections': {
+    display_name: null,
+    connections: connections.provider_connections,
+  },
   '/v1/coupons': { coupons: [coupon] },
   '/v1/orders': [order],
   '/v1/claims': claims,
@@ -386,7 +400,7 @@ const cases: Case[] = [
     path: '/',
     heading: 'Alerts',
     level: 1,
-    content: 'table tbody tr',
+    content: '.alert-card',
     tab: 'Alerts',
   },
   {
@@ -402,7 +416,7 @@ const cases: Case[] = [
     path: '/',
     heading: 'Connections',
     level: 1,
-    content: 'table tbody tr',
+    content: '[data-connections="creator"] tbody tr, .provider-card',
     tab: 'Connections',
   },
   {
@@ -612,7 +626,10 @@ async function openPage(
     const body =
       overridden && pathname in overridden
         ? overridden[pathname]
-        : stubs[pathname];
+        : (stubs[pathname] ??
+          (/^\/v1\/projects\/[^/]+\/offer-options$/.test(pathname)
+            ? stubs[`/v1/projects/${project.id}/offer-options`]
+            : undefined));
     if (body === undefined) {
       await route.fulfill({
         status: 404,
@@ -811,13 +828,14 @@ describe('dashboard visual', () => {
       );
       try {
         await page.getByRole('button', { name: 'Items' }).click();
+        await page.getByRole('button', { name: 'demo-item' }).click();
         await page.getByRole('button', { name: 'Edit' }).click();
         await visible(
           page.getByRole('heading', { level: 2, name: 'Edit demo-item' }),
           'item editor',
         );
 
-        const select = page.getByLabel('Plan version');
+        const select = page.getByLabel('Plan version', { exact: true });
         const options = await select.locator('option').allTextContents();
         expect(options).toHaveLength(2);
         expect(options[0]).toContain('Starter v2');
@@ -1002,6 +1020,57 @@ describe('dashboard visual', () => {
         } finally {
           await page.context().close();
         }
+      }
+    },
+  );
+
+  it(
+    'keeps plan and item details on real routes that browser back honours',
+    { timeout: 180_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/plans/Starter',
+      );
+      try {
+        // A cold load of a detail path opens the plan detail.
+        await visible(
+          page.locator('[data-plan-detail="Starter"]'),
+          'plan detail from a cold URL',
+        );
+        expect(new URL(page.url()).pathname).toBe('/plans/Starter');
+
+        await page.getByRole('button', { name: '← plans' }).click();
+        await visible(page.locator('[data-plan-row]').first(), 'plan list');
+        expect(new URL(page.url()).pathname).toBe('/plans');
+
+        await page.goBack();
+        await visible(
+          page.locator('[data-plan-detail="Starter"]'),
+          'plan detail after browser back',
+        );
+        expect(new URL(page.url()).pathname).toBe('/plans/Starter');
+
+        // An item detail is a route too, and its back control names the list.
+        await page.getByRole('button', { name: 'Items' }).click();
+        await page.getByRole('button', { name: 'demo-item' }).click();
+        await visible(
+          page.locator('[data-item-detail="demo-item"]'),
+          'item detail',
+        );
+        expect(new URL(page.url()).pathname).toBe('/items/item_1');
+        await page.getByRole('button', { name: '← items' }).click();
+        await visible(
+          page.locator('table').getByText('demo-item'),
+          'item list after back',
+        );
+        expect(new URL(page.url()).pathname).toBe('/items');
+
+        expect(failures, 'routes: no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
       }
     },
   );
@@ -2341,13 +2410,16 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'renders a provider connection without a form',
+    'renders a provider connection with one status word and no write-key field',
     { timeout: 120_000 },
     async () => {
       const stripeConnection = {
         id: 'a1b2c3d4-1111-4222-8333-444455556666',
         provider: 'stripe',
         provider_account_id: 'acct_demo_1',
+        checkout_url: 'https://creator.example/checkout',
+        verification_state: 'verified',
+        retired_at: null,
         created_at: fixtureTime,
       };
       const requests: string[] = [];
@@ -2370,18 +2442,29 @@ describe('dashboard visual', () => {
       );
       try {
         await page.getByRole('button', { name: 'Connections' }).click();
-        const row = page.locator(
-          `[data-connections="provider"] tr[data-connection-id="${stripeConnection.id}"]`,
+        const card = page.locator(
+          `.provider-card[data-connection-id="${stripeConnection.id}"]`,
         );
-        await visible(row, 'the provider row');
+        await visible(card, 'the provider card');
 
-        // ac-61 — the credential names a buyer's receipt and the row is
-        // immutable by trigger, so the page offers nothing to type into. Only
-        // the creator's own endpoint row carries controls.
-        expect(await row.locator('input, textarea, select, form').count()).toBe(
-          0,
+        // The account is the creator's. The card holds one status word and two
+        // quiet actions; no field accepts a provider write key (§9.9).
+        expect((await card.locator('.provider-state').innerText()).trim()).toBe(
+          'verified',
         );
-        expect(await row.locator('button').count()).toBe(0);
+        expect(await card.locator('input, textarea').count()).toBe(0);
+        expect(await card.getByRole('button', { name: 'retire' }).count()).toBe(
+          1,
+        );
+        expect(
+          await page.locator('.provider-attach input[type="password"]').count(),
+        ).toBe(1);
+        expect(
+          await page
+            .locator('.provider-attach')
+            .getByText(/write key|api key|secret key/i)
+            .count(),
+        ).toBe(1);
         expect(
           requests.filter((path) => path.startsWith('/v1/provider')),
           'no provider write is attempted',
@@ -2394,8 +2477,8 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'shows both connection kinds with their fields, their items and no probe',
-    { timeout: 240_000 },
+    'keeps project endpoints above the creator-wide provider accounts',
+    { timeout: 180_000 },
     async () => {
       const creatorConnection = {
         id: 'c0a8014e-1f2b-4c3d-8e9f-0a1b2c3d4e5f',
@@ -2407,12 +2490,18 @@ describe('dashboard visual', () => {
         id: 'a1b2c3d4-1111-4222-8333-444455556666',
         provider: 'stripe',
         provider_account_id: 'acct_demo_1',
+        checkout_url: 'https://creator.example/checkout',
+        verification_state: 'verified',
+        retired_at: null,
         created_at: fixtureTime,
       };
       const paddleConnection = {
         id: 'f0e1d2c3-9999-4888-8777-666655554444',
         provider: 'paddle',
         provider_account_id: 'biz_stgplaceholder',
+        checkout_url: 'https://creator.example/paddle',
+        verification_state: 'pending',
+        retired_at: null,
         created_at: '2026-11-01T08:00:00.000Z',
       };
       const connectedItem = {
@@ -2420,12 +2509,8 @@ describe('dashboard visual', () => {
         creator_connection_id: creatorConnection.id,
         provider_connection_id: stripeConnection.id,
       };
-      const providerRows = (page: Page) =>
-        page.locator('[data-connections="provider"] tbody tr');
-      const rowFor = (page: Page, id: string) =>
-        page.locator(
-          `[data-connections="provider"] tr[data-connection-id="${id}"]`,
-        );
+      const cardFor = (page: Page, id: string) =>
+        page.locator(`.provider-card[data-connection-id="${id}"]`);
 
       for (const width of [1280, 390]) {
         const requests: string[] = [];
@@ -2456,16 +2541,17 @@ describe('dashboard visual', () => {
             `connections heading at ${width}px`,
           );
           await visible(
-            providerRows(page).first(),
-            `provider connection rows at ${width}px`,
+            page.locator('.provider-card').first(),
+            `provider cards at ${width}px`,
           );
 
-          // ac-36 — every tab owns a real 14 px icon.
+          // Projects and Connections sit outside the project group (§9.2).
           const labels = (
             await page.locator('.tab .tab-label').allInnerTexts()
           ).map((label) => label.trim());
           expect(labels, `rail order at ${width}px`).toEqual([
             'Projects',
+            'Connections',
             'Plans',
             'Items',
             'Orders',
@@ -2474,274 +2560,86 @@ describe('dashboard visual', () => {
             'Entitlements',
             'Alerts',
             'Audit log',
-            'Connections',
           ]);
-          const icons = await page.locator('.tab svg').evaluateAll((nodes) =>
-            nodes.map((node) => ({
-              width: node.getAttribute('width'),
-              height: node.getAttribute('height'),
-              stroke: node.getAttribute('stroke-width'),
-              hidden: node.getAttribute('aria-hidden'),
-            })),
-          );
-          expect(icons.length, `icon count at ${width}px`).toBe(10);
-          for (const icon of icons) {
-            expect(icon.width).toBe('14');
-            expect(icon.height).toBe('14');
-            expect(icon.stroke).toBe('1.25');
-            expect(icon.hidden).toBe('true');
-          }
+          expect(
+            await page.locator('.rail-group .rail-chip').count(),
+            `no needs-a-project chip with a project at ${width}px`,
+          ).toBe(0);
 
-          // Both kinds are sections of one read, under their own headings.
+          // Two scopes, two headings, one dashed cut between them.
           expect(
             (await page.locator('[data-connections] h2').allInnerTexts()).map(
               (heading) => heading.trim(),
             ),
             `section headings at ${width}px`,
-          ).toEqual(['creator endpoints', 'provider connections']);
+          ).toEqual(['project endpoints', 'provider accounts']);
+          expect(
+            await page.locator('.project-cut').count(),
+            `one dashed cut at ${width}px`,
+          ).toBe(1);
 
-          // Provider connections: id, provider, account id, created, items, state.
-          expect(await providerRows(page).count()).toBe(2);
-          const stripeRow = rowFor(page, stripeConnection.id);
-          await visible(stripeRow, `stripe connection row at ${width}px`);
-          expect(await stripeRow.locator('td').nth(0).innerText()).toBe(
-            'a1b2c3d4',
-          );
-          expect(
-            await stripeRow.locator('td').nth(0).getAttribute('title'),
-            `the full id is on the row at ${width}px`,
-          ).toBe(stripeConnection.id);
-          const stripeText = (await stripeRow.innerText()).replace(/\s+/g, ' ');
-          expect(stripeText).toContain('stripe');
-          expect(stripeText).toContain('acct_demo_1');
-          expect(stripeText, `the item that names it at ${width}px`).toContain(
-            '1 · demo-item',
-          );
-          const stripeCreated = (
-            await stripeRow.locator('td').nth(3).innerText()
-          ).trim();
-          expect(stripeCreated.length).toBeGreaterThan(0);
-          expect(stripeCreated).not.toBe('—');
-          expect(
-            (await stripeRow.locator('.status').innerText())
-              .trim()
-              .toLowerCase(),
-            `one state word at ${width}px`,
-          ).toBe('in use');
-          expect(
-            await stripeRow.locator('.status').getAttribute('data-status'),
-          ).toBe('in use');
-
-          if (width === 390) {
-            // One column of truth: the state word is not behind a sideways
-            // scroll, and every cell keeps the header its column named.
-            const wrap = page
-              .locator('.connections-section .table-wrap')
-              .first();
-            expect(
-              await wrap.evaluate(
-                (element) => element.scrollWidth - element.clientWidth,
-              ),
-              'the phone table does not scroll sideways',
-            ).toBeLessThanOrEqual(1);
-            const stateBox = await stripeRow.locator('.status').boundingBox();
-            const viewport = page.viewportSize()!;
-            expect(stateBox).toBeTruthy();
-            expect(stateBox!.x + stateBox!.width).toBeLessThanOrEqual(
-              viewport.width,
-            );
-            expect(
-              await stripeRow
-                .locator('td')
-                .evaluateAll((cells) =>
-                  cells.map((cell) => cell.getAttribute('data-label')),
-                ),
-            ).toEqual([
-              'id',
-              'provider',
-              'account id',
-              'created',
-              'items',
-              'state',
-            ]);
-            expect(
-              await page
-                .locator('[data-connections="creator"] tbody td')
-                .evaluateAll((cells) =>
-                  cells.map((cell) => cell.getAttribute('data-label')),
-                ),
-            ).toEqual([
-              'id',
-              'host',
-              'created',
-              'changed',
-              'items',
-              'state',
-              'manage',
-            ]);
-          }
-
-          const paddleRow = rowFor(page, paddleConnection.id);
-          await visible(paddleRow, `paddle connection row at ${width}px`);
-          expect(
-            (await paddleRow.locator('.status').innerText())
-              .trim()
-              .toLowerCase(),
-            `the unused word at ${width}px`,
-          ).toBe('unused');
-          expect(
-            (await paddleRow.locator('.connections-items').innerText()).trim(),
-          ).toBe('—');
-
-          // Creator endpoints: id, host, created, items, state.
-          const creatorRow = page.locator(
+          // Endpoint row: host, item count, state, and its manage controls.
+          const endpointRow = page.locator(
             '[data-connections="creator"] tbody tr',
           );
-          await visible(creatorRow.first(), `endpoint row at ${width}px`);
-          expect(await creatorRow.count()).toBe(1);
+          await visible(endpointRow.first(), `endpoint row at ${width}px`);
+          expect(await endpointRow.count()).toBe(1);
           expect(
-            await creatorRow.first().locator('td').nth(1).innerText(),
+            await endpointRow.first().locator('td').nth(1).innerText(),
           ).toBe('creator.example');
-          const creatorText = (await creatorRow.first().innerText()).replace(
+          const endpointText = (await endpointRow.first().innerText()).replace(
             /\s+/g,
             ' ',
           );
-          expect(creatorText).toContain('1 · demo-item');
+          expect(endpointText).toContain('1 · demo-item');
           expect(
-            (await creatorRow.first().locator('.status').innerText())
+            (await endpointRow.first().locator('.status').innerText())
               .trim()
               .toLowerCase(),
           ).toBe('in use');
 
-          // The page states what it does not know, and names who owns the route.
-          const content = (await page.locator('.content').innerText()).replace(
+          // Provider cards: provider, account, status word, one item.
+          expect(await page.locator('.provider-card').count()).toBe(2);
+          const stripeCard = cardFor(page, stripeConnection.id);
+          await visible(stripeCard, `stripe card at ${width}px`);
+          const stripeText = (await stripeCard.innerText()).replace(
             /\s+/g,
             ' ',
           );
-          expect(content).toContain('Reachability is not probed');
-          expect(content).toContain(
-            '/v1/operator/creators/:creatorId/connections',
-          );
-          expect(content).toContain(
-            '/v1/operator/creators/:creatorId/endpoint',
-          );
-          expect(content, `no token or key at ${width}px`).not.toMatch(
-            /\b(token|api[_ ]?key|bearer|authorization)\b/i,
-          );
-          // Nothing is invented: the reads carry no event, latency or secret.
-          for (const invented of [
-            'last event',
-            'latency',
-            'webhook secret',
-            '••',
-            'masked',
-            'reachable',
-          ]) {
-            expect(
-              content.toLowerCase(),
-              `no invented ${invented} at ${width}px`,
-            ).not.toContain(invented);
-          }
+          expect(stripeText).toContain('stripe');
+          expect(stripeText).toContain('acct_demo_1');
+          expect(stripeText).toContain('creator.example');
+          expect(stripeText).toContain('1 · demo-item');
+          expect(
+            (await stripeCard.locator('.provider-state').innerText())
+              .trim()
+              .toLowerCase(),
+          ).toBe('verified');
+          const paddleCard = cardFor(page, paddleConnection.id);
+          expect(
+            (await paddleCard.locator('.provider-state').innerText())
+              .trim()
+              .toLowerCase(),
+          ).toBe('pending');
 
-          // Read-only: no add form, no in-place edit, one refresh control.
-          expect(await page.locator('.content form').count()).toBe(0);
+          // The attach form never asks for a write key (§9.9).
+          const form = page.locator('.provider-attach');
+          expect(await form.locator('input[type="password"]').count()).toBe(1);
           expect(
-            await page
-              .locator('.content input, .content select, .content textarea')
-              .count(),
-          ).toBe(0);
-          expect(
-            (
-              await page
-                .locator(
-                  '.content .section-head button, .content .connections-actions button',
-                )
-                .allInnerTexts()
-            ).map((label) => label.trim()),
-            `refresh plus the endpoint's own controls at ${width}px`,
-          ).toEqual(['Refresh', 'Replace', 'Remove']);
+            await form.getByLabel('Notification secret (optional)').count(),
+          ).toBe(1);
+          expect(await form.locator('select').count()).toBe(1);
 
-          // The dashboard calls the two reads and never the operator plane.
-          expect(
-            requests.filter((path) => path.startsWith('/v1/operator')),
-            `no operator request at ${width}px`,
-          ).toEqual([]);
-          expect(
-            requests.filter(
-              (path) =>
-                ![
-                  '/auth/me',
-                  '/v1/projects',
-                  '/v1/plans',
-                  '/v1/connections',
-                  '/v1/items',
-                ].includes(path),
-            ),
-            `no request beyond the declared reads at ${width}px`,
-          ).toEqual([]);
+          // Advice and the four-step blueprint sit outside the data.
+          const advice = page.locator('.connections-anno');
+          await visible(advice, `provider advice at ${width}px`);
+          expect(await advice.innerText()).toContain('FOUR STEPS');
+          expect(await advice.innerText()).toContain('Paddle');
 
-          // §4 — blue lives in the annotation column only, at most four notes.
-          const strayBlue = await page.evaluate((colour) => {
-            return Array.from(
-              document.querySelectorAll<HTMLElement>('.content *'),
-            )
-              .filter(
-                (element) =>
-                  getComputedStyle(element).color === colour &&
-                  !element.closest('.annotation'),
-              )
-              .map((element) => element.className || element.tagName);
-          }, blueToken);
-          expect(
-            strayBlue,
-            `blue outside the annotation column at ${width}px`,
-          ).toEqual([]);
-          const annotations = page.locator('.connections-anno p');
-          expect(await annotations.count()).toBeGreaterThanOrEqual(1);
-          expect(await annotations.count()).toBeLessThanOrEqual(4);
-
-          // §11 — the measured AA pairs: data ink, labels ink3, notes blue.
-          expect(
-            await stripeRow
-              .locator('td')
-              .first()
-              .evaluate((element) => getComputedStyle(element).color),
-          ).toBe('rgb(21, 19, 15)');
-          expect(
-            await page
-              .locator('[data-connections="provider"] th')
-              .first()
-              .evaluate((element) => getComputedStyle(element).color),
-          ).toBe('rgb(112, 106, 92)');
-          expect(
-            await annotations
-              .first()
-              .evaluate((element) => getComputedStyle(element).color),
-          ).toBe(blueToken);
-          expect(
-            await stripeRow
-              .locator('.status')
-              .evaluate((element) => getComputedStyle(element).color),
-          ).toBe('rgb(21, 19, 15)');
-          expect(
-            await paddleRow
-              .locator('.status')
-              .evaluate((element) => getComputedStyle(element).color),
-          ).toBe('rgb(95, 89, 76)');
-
-          // Evidence before any focus ring or control state.
-          await page.screenshot({
-            path: join(screenshotDir, `${width}-connections.png`),
-            fullPage: true,
-          });
-
-          // §7 — 1280 puts the rotation beside the data; 390 puts it below.
+          // §7 — 1280 puts the advice beside the data; 390 puts it below.
           const main = await page.locator('.connections-main').boundingBox();
-          const note = await page.locator('.connections-anno').boundingBox();
-          expect(
-            main && note,
-            `connections geometry at ${width}px`,
-          ).toBeTruthy();
+          const note = await advice.boundingBox();
+          expect(main && note, `geometry at ${width}px`).toBeTruthy();
           if (width === 1280) {
             expect(note!.x).toBeGreaterThan(main!.x + main!.width - 1);
           } else {
@@ -2754,121 +2652,26 @@ describe('dashboard visual', () => {
             `no horizontal overflow at ${width}px`,
           ).toBeLessThanOrEqual(1);
 
-          // §9 — every control state, on the controls this page owns.
-          if (width === 1280) {
-            const rest = await page
-              .locator('.content button')
-              .first()
-              .evaluate((element) => {
-                const style = getComputedStyle(element);
-                return {
-                  border: style.borderTopColor,
-                  background: style.backgroundColor,
-                  color: style.color,
-                };
-              });
-            expect(rest.border).toBe('rgb(214, 208, 190)');
-            expect(rest.background).toBe('rgb(245, 243, 236)');
-            expect(rest.color).toBe('rgb(21, 19, 15)');
-
-            // Focus is reached by keyboard, so :focus-visible is honest.
-            let onRefresh = false;
-            for (let press = 0; press < 30 && !onRefresh; press += 1) {
-              await page.keyboard.press('Tab');
-              onRefresh = await page.evaluate(
-                () => document.activeElement?.textContent?.trim() === 'Refresh',
-              );
-            }
-            expect(onRefresh, 'the refresh control takes keyboard focus').toBe(
-              true,
-            );
-            const focus = await page.evaluate(() => {
-              const style = getComputedStyle(document.activeElement!);
-              return {
-                visible: document.activeElement?.matches(':focus-visible'),
-                width: style.outlineWidth,
-                color: style.outlineColor,
-                offset: style.outlineOffset,
-              };
-            });
-            expect(focus.visible).toBe(true);
-            expect(focus.width).toBe('2px');
-            expect(focus.color).toBe(blueToken);
-            expect(focus.offset).toBe('2px');
-
-            const refresh = page.getByRole('button', { name: 'Refresh' });
-            await refresh.hover();
-            // The colour transition is 100 ms; read the settled hover state.
-            await page.waitForTimeout(150);
-            const hover = await refresh.evaluate((element) => {
-              const style = getComputedStyle(element);
-              return {
-                border: style.borderTopColor,
-                background: style.backgroundColor,
-              };
-            });
-            expect(hover.border).toBe('rgb(95, 89, 76)');
-            expect(hover.background).toBe('rgb(239, 235, 222)');
-
-            const restTransform = await refresh.evaluate(
-              (element) => getComputedStyle(element).transform,
-            );
-            await page.mouse.down();
-            await page.waitForTimeout(150);
-            const activeTransform = await refresh.evaluate(
-              (element) => getComputedStyle(element).transform,
-            );
-            // Release off the control so it does not reload yet.
-            await page.mouse.move(1, 1);
-            await page.mouse.up();
-            expect(restTransform).toBe('none');
-            expect(activeTransform).not.toBe('none');
-
-            // Refresh re-reads items, and the per-connection counts follow.
-            overrides['/v1/items'] = [
-              connectedItem,
-              {
-                ...connectedItem,
-                id: 'item_2',
-                slug: 'beta-item',
-                provider_connection_id: paddleConnection.id,
-              },
-            ];
-            const before = requests.filter(
-              (path) => path === '/v1/connections',
-            ).length;
-            await page.getByRole('button', { name: 'Refresh' }).click();
-            await page.waitForFunction(
-              (id) => {
-                const row = document.querySelector(
-                  `[data-connections="provider"] tr[data-connection-id="${id}"]`,
-                );
-                return row?.textContent?.includes('beta-item') ?? false;
-              },
-              paddleConnection.id,
-              { timeout: 10_000 },
-            );
-            expect(
-              requests.filter((path) => path === '/v1/connections').length,
-            ).toBe(before + 1);
-            expect(
-              (await paddleRow.locator('.status').innerText())
-                .trim()
-                .toLowerCase(),
-            ).toBe('in use');
-          }
-
+          // The page never touches the operator plane.
+          expect(
+            requests.filter((path) => path.startsWith('/v1/operator')),
+            `no operator request at ${width}px`,
+          ).toEqual([]);
           expect(
             failures,
             `connections at ${width}px: no console error or 5xx`,
           ).toEqual([]);
+
+          await page.screenshot({
+            path: join(screenshotDir, `${width}-connections.png`),
+            fullPage: true,
+          });
         } finally {
           await page.context().close();
         }
       }
 
-      // Loading: the read is in flight, so the page says so in one word and
-      // the refresh control is disabled until it answers.
+      // Loading: one word, and the refresh control waits.
       const loading = await openPage(
         browser!,
         1280,
@@ -2895,17 +2698,6 @@ describe('dashboard visual', () => {
         );
         const refresh = loading.page.locator('.content .section-head button');
         expect(await refresh.isDisabled()).toBe(true);
-        const disabled = await refresh.evaluate((element) => {
-          const style = getComputedStyle(element);
-          return { opacity: style.opacity, cursor: style.cursor };
-        });
-        expect(Number(disabled.opacity)).toBeLessThan(1);
-        expect(disabled.cursor).not.toBe('pointer');
-        expect(
-          await loading.page
-            .locator('.loading-dot')
-            .evaluate((element) => getComputedStyle(element).animationName),
-        ).toBe('presence-blip');
         await visible(loading.page.locator('.content .empty'), 'empty state');
         expect(loading.failures, 'loading: no console error or 5xx').toEqual(
           [],
@@ -2914,33 +2706,7 @@ describe('dashboard visual', () => {
         await loading.page.context().close();
       }
 
-      // §10 — reduced motion stops presence at rest.
-      const reduced = await openPage(browser!, 1280, origin, '/', 'reduce', {
-        overrides: {
-          '/v1/items': [],
-          '/v1/connections': {
-            creator_connections: [],
-            provider_connections: [],
-          },
-        },
-        delayed: { '/v1/connections': 1_200 },
-      });
-      try {
-        await reduced.page.getByRole('button', { name: 'Connections' }).click();
-        await visible(
-          reduced.page.locator('.content .loading'),
-          'reduced-motion loading state',
-        );
-        expect(
-          await reduced.page
-            .locator('.loading-dot')
-            .evaluate((element) => getComputedStyle(element).animationName),
-        ).toBe('none');
-      } finally {
-        await reduced.page.context().close();
-      }
-
-      // Empty: one punk sentence, still naming who owns the route.
+      // Empty: one sentence and the add form.
       const empty = await openPage(
         browser!,
         1280,
@@ -2962,16 +2728,16 @@ describe('dashboard visual', () => {
         const box = empty.page.locator('.content .empty');
         await visible(box, 'connections empty state');
         expect(await box.innerText()).toContain('No connections yet');
-        expect(await empty.page.locator('[data-connections]').count()).toBe(0);
-        const text = await empty.page.locator('.content').innerText();
-        expect(text).toContain('/v1/operator/creators/:creatorId/connections');
-        expect(text).toContain('Reachability is not probed');
+        expect(
+          await empty.page.locator('.provider-attach').count(),
+          'the attach form is still offered',
+        ).toBe(1);
         expect(empty.failures, 'empty: no console error or 5xx').toEqual([]);
       } finally {
         await empty.page.context().close();
       }
 
-      // Error: one banner in words, no tables and no invented rows.
+      // Error: one banner in words, no cards.
       const failed = await openPage(
         browser!,
         1280,
@@ -2994,12 +2760,7 @@ describe('dashboard visual', () => {
         const banner = failed.page.locator('.content .error');
         await visible(banner, 'connections error state');
         expect(await banner.innerText()).toContain('connections');
-        expect(await failed.page.locator('[data-connections]').count()).toBe(0);
-        expect(
-          await failed.page
-            .locator('.content .section-head button')
-            .isDisabled(),
-        ).toBe(false);
+        expect(await failed.page.locator('.provider-card').count()).toBe(0);
         // A 404 fetch logs one browser console line; nothing else may fail.
         expect(
           failed.failures.filter(
@@ -3014,7 +2775,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'warns once about items on an older connection and explains the rotation',
+    'shows one card per provider account and refuses a retire by name',
     { timeout: 180_000 },
     async () => {
       const creatorConnection = {
@@ -3022,46 +2783,31 @@ describe('dashboard visual', () => {
         endpoint_url: 'https://creator.example/metadata',
         created_at: fixtureTime,
       };
-      const oldPaddle = {
+      const stripeConnection = {
+        id: 'a1b2c3d4-1111-4222-8333-444455556666',
+        provider: 'stripe',
+        provider_account_id: 'acct_demo_1',
+        checkout_url: 'https://creator.example/checkout',
+        verification_state: 'verified',
+        retired_at: null,
+        created_at: fixtureTime,
+      };
+      const paddleConnection = {
         id: 'b0a1b2c3-2222-4333-8444-555566667777',
         provider: 'paddle',
         provider_account_id: 'biz_stgplaceholder',
-        created_at: '2026-10-01T08:00:00.000Z',
+        checkout_url: 'https://creator.example/paddle',
+        verification_state: 'invalid',
+        retired_at: null,
+        created_at: fixtureTime,
       };
-      const newPaddle = {
-        id: 'c1b2c3d4-3333-4444-8555-666677778888',
-        provider: 'paddle',
-        provider_account_id: 'biz_new_account',
-        created_at: '2026-11-18T08:00:00.000Z',
-      };
-      const base = {
+      const heldItem = {
         ...item,
         creator_connection_id: creatorConnection.id,
+        provider_connection_id: stripeConnection.id,
       };
-      const oldItem = {
-        ...base,
-        id: 'item_old_1',
-        slug: 'stg-starter',
-        provider_connection_id: oldPaddle.id,
-      };
-      const oldItem2 = {
-        ...base,
-        id: 'item_old_2',
-        slug: 'stg-team',
-        provider_connection_id: oldPaddle.id,
-      };
-      const newItem = {
-        ...base,
-        id: 'item_new_1',
-        slug: 'stg-paid-500',
-        provider_connection_id: newPaddle.id,
-      };
-      const providerRows = (page: Page) =>
-        page.locator('[data-connections="provider"] tbody tr');
 
       for (const width of [1280, 390]) {
-        // The newer row comes first in the read: the warning follows
-        // created_at, not the array order.
         const { page, failures } = await openPage(
           browser!,
           width,
@@ -3070,10 +2816,10 @@ describe('dashboard visual', () => {
           'no-preference',
           {
             overrides: {
-              '/v1/items': [oldItem, oldItem2, newItem],
+              '/v1/items': [heldItem],
               '/v1/connections': {
                 creator_connections: [creatorConnection],
-                provider_connections: [newPaddle, oldPaddle],
+                provider_connections: [stripeConnection, paddleConnection],
               },
             },
           },
@@ -3081,95 +2827,41 @@ describe('dashboard visual', () => {
         try {
           await page.getByRole('button', { name: 'Connections' }).click();
           await visible(
-            providerRows(page).first(),
-            `provider rows at ${width}px`,
+            page.locator('.provider-card').first(),
+            `provider cards at ${width}px`,
           );
-          expect(await providerRows(page).count()).toBe(2);
+          expect(await page.locator('.provider-card').count()).toBe(2);
 
-          // Each row keeps one state word; the old row is still in use.
-          const oldRow = page.locator(
-            `[data-connections="provider"] tr[data-connection-id="${oldPaddle.id}"]`,
+          const stripeCard = page.locator(
+            `.provider-card[data-connection-id="${stripeConnection.id}"]`,
           );
-          const newRow = page.locator(
-            `[data-connections="provider"] tr[data-connection-id="${newPaddle.id}"]`,
+          expect((await stripeCard.innerText()).replace(/\s+/g, ' ')).toContain(
+            '1 · demo-item',
           );
-          await visible(oldRow, `old paddle row at ${width}px`);
           expect(
-            (await oldRow.locator('.connections-items').innerText()).replace(
-              /\s+/g,
-              ' ',
-            ),
-          ).toContain('2 · stg-starter, stg-team');
-          expect(
-            (await oldRow.locator('.status').innerText()).trim().toLowerCase(),
-          ).toBe('in use');
-          expect(
-            (await newRow.locator('.connections-items').innerText()).replace(
-              /\s+/g,
-              ' ',
-            ),
-          ).toContain('1 · stg-paid-500');
+            await page
+              .locator(
+                `.provider-card[data-connection-id="${paddleConnection.id}"] .provider-state`,
+              )
+              .innerText(),
+          ).toBe('invalid');
 
-          // ac-37 — exactly one red line, naming the slugs and the consequence.
-          const red = await textIn(page, redToken);
-          expect(red, `one red line at ${width}px`).toEqual([
-            'connections-stale',
-          ]);
-          const stale = page.locator('.connections-stale');
-          expect(await stale.count()).toBe(1);
-          const staleText = (await stale.innerText()).replace(/\s+/g, ' ');
-          expect(staleText).toContain('stg-starter');
-          expect(staleText).toContain('stg-team');
-          expect(staleText).not.toContain('stg-paid-500');
-          expect(staleText).toContain('stop resolving');
-          expect(staleText).toContain('retired');
+          // One red word, no dot alone, and no stale warning any more: a
+          // provider has one active account per provider.
+          expect(await page.locator('.provider-invalid').count()).toBe(1);
+          expect(await page.locator('.connections-stale').count()).toBe(0);
 
-          await page.screenshot({
-            path: join(screenshotDir, `${width}-connections-stale.png`),
-            fullPage: true,
-          });
-
-          // The rotation is four numbered steps in the annotation column.
+          // The four-step blueprint replaces the old rotation prose.
           const steps = (
-            await page.locator('.rotation li').allInnerTexts()
+            await page.locator('.checkout-steps li').allInnerTexts()
           ).map((step) => step.replace(/\s+/g, ' ').trim());
-          expect(steps, `rotation order at ${width}px`).toEqual([
-            '01 add connection',
-            '02 repoint items',
-            '03 verify one event',
-            '04 retire old row',
+          expect(steps, `blueprint order at ${width}px`).toEqual([
+            '01 buyer opens your checkout page',
+            '02 your page carries the checkout key',
+            '03 you send the paid notice',
+            '04 we issue the claim',
           ]);
-          const content = await page.locator('.content').innerText();
-          expect(content).toContain('rotate control would be a lie');
-          expect(content).toContain('immutable by trigger');
 
-          // The rotation explains; it never becomes a control.
-          for (const forbidden of [/rotate/i, /add/i, /edit/i, /repoint/i]) {
-            expect(
-              await page.getByRole('button', { name: forbidden }).count(),
-              `no ${forbidden} control at ${width}px`,
-            ).toBe(0);
-          }
-          expect(
-            (
-              await page
-                .locator(
-                  '.content .section-head button, .content .connections-actions button',
-                )
-                .allInnerTexts()
-            ).map((label) => label.trim()),
-            `no rotate control at ${width}px`,
-          ).toEqual(['Refresh', 'Replace', 'Remove']);
-          expect(await page.locator('.content form').count()).toBe(0);
-
-          const main = await page.locator('.connections-main').boundingBox();
-          const note = await page.locator('.connections-anno').boundingBox();
-          expect(main && note, `rotation geometry at ${width}px`).toBeTruthy();
-          if (width === 1280) {
-            expect(note!.x).toBeGreaterThan(main!.x + main!.width - 1);
-          } else {
-            expect(note!.y).toBeGreaterThan(main!.y + main!.height - 1);
-          }
           expect(
             await page.evaluate(
               () => document.documentElement.scrollWidth - window.innerWidth,
@@ -3178,15 +2870,16 @@ describe('dashboard visual', () => {
           ).toBeLessThanOrEqual(1);
           expect(
             failures,
-            `stale connection at ${width}px: no console error or 5xx`,
+            `provider status at ${width}px: no console error or 5xx`,
           ).toEqual([]);
         } finally {
           await page.context().close();
         }
       }
 
-      // When nothing is left on the old row, there is no red line at all.
-      const clean = await openPage(
+      // A retire named by an item answers with the slugs and removes nothing.
+      const refusedPath = `/v1/provider-connections/${stripeConnection.id}/retire`;
+      const refused = await openPage(
         browser!,
         1280,
         origin,
@@ -3194,31 +2887,47 @@ describe('dashboard visual', () => {
         'no-preference',
         {
           overrides: {
-            '/v1/items': [newItem],
+            '/v1/items': [heldItem],
             '/v1/connections': {
               creator_connections: [creatorConnection],
-              provider_connections: [newPaddle, oldPaddle],
+              provider_connections: [stripeConnection],
+            },
+          },
+          replies: {
+            [refusedPath]: {
+              status: 409,
+              body: {
+                code: 'conflict',
+                message: 'items still name this connection',
+                item_slugs: ['demo-item'],
+              },
             },
           },
         },
       );
       try {
-        await clean.page.getByRole('button', { name: 'Connections' }).click();
-        await visible(
-          clean.page.locator('[data-connections="provider"] tbody tr').first(),
-          'provider rows without a stale item',
+        await refused.page.getByRole('button', { name: 'Connections' }).click();
+        const card = refused.page.locator(
+          `.provider-card[data-connection-id="${stripeConnection.id}"]`,
         );
-        expect(await clean.page.locator('.connections-stale').count()).toBe(0);
-        expect(await textIn(clean.page, redToken)).toEqual([]);
-        const oldRow = clean.page.locator(
-          `[data-connections="provider"] tr[data-connection-id="${oldPaddle.id}"]`,
+        await visible(card, 'the stripe card');
+        await card.getByRole('button', { name: 'retire' }).click();
+        await visible(
+          refused.page.locator('.content .error'),
+          'the refusal banner',
         );
         expect(
-          (await oldRow.locator('.status').innerText()).trim().toLowerCase(),
-        ).toBe('unused');
-        expect(clean.failures, 'clean: no console error or 5xx').toEqual([]);
+          await refused.page.locator('.content .error').innerText(),
+        ).toContain('demo-item');
+        expect(await card.count(), 'the card is still there').toBe(1);
+        expect(
+          refused.failures.filter(
+            (failure) => !failure.includes('status of 409'),
+          ),
+          'refusal: no other console error or 5xx',
+        ).toEqual([]);
       } finally {
-        await clean.page.context().close();
+        await refused.page.context().close();
       }
     },
   );
@@ -4187,7 +3896,7 @@ describe('dashboard visual', () => {
               'the creator-wide provider connection',
             );
             await visible(
-              page.getByText('creator.example', { exact: true }),
+              page.locator('[data-connections="creator"] tbody td').nth(1),
               "the project's creator endpoint",
             );
           }

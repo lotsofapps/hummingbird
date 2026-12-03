@@ -332,6 +332,7 @@ export class PostgresCommerceStore implements CommerceStore {
       metadata_expires_at: Date | null;
       verification_state: 'pending' | 'verified' | 'invalid';
       seller_owned: boolean;
+      checkout_url: string | null;
       provider_price_id: string | null;
     }>(
       `SELECT item.id AS sellable_item_id, item.creator_id, item.project_id,
@@ -346,8 +347,9 @@ export class PostgresCommerceStore implements CommerceStore {
               plan.price_minor, plan.currency, plan.quota,
               plan.quota_unit, plan.validity_seconds,
               provider.verification_state,
-              (item.provider = 'paddle'
-                AND provider.credentials_ciphertext IS NULL
+              provider.checkout_url,
+              (provider.credentials_ciphertext IS NULL
+                AND provider.api_key_ciphertext IS NULL
                 AND provider.checkout_url IS NOT NULL) AS seller_owned,
               price_link.provider_price_id
        FROM sellable_item AS item
@@ -399,12 +401,14 @@ export class PostgresCommerceStore implements CommerceStore {
         quotaUnit: row.quota_unit,
         validitySeconds: Number(row.validity_seconds),
         metadata,
+        checkoutUrl: row.seller_owned ? row.checkout_url : null,
       },
       metadataExpiresAt: row.metadata_expires_at,
     };
     if (row.seller_owned) {
       published.sellerOwned = true;
       published.providerPriceId = row.provider_price_id;
+      published.checkoutUrl = row.checkout_url;
       published.providerVerificationState = row.verification_state;
     }
     return published;
@@ -796,13 +800,14 @@ export class PostgresCommerceStore implements CommerceStore {
       provider_session_id: string | null;
       checkout_nonce_hash: string | null;
       seller_owned: boolean;
+      created_at: Date;
     }>(
       `SELECT order_row.creator_id, order_row.project_id, order_row.snapshot,
               order_row.snapshot->>'productRef' AS product_ref,
               order_row.payment_status, order_row.fulfillment_status, order_row.reservation_id,
               order_row.creator_connection_id, order_row.provider_connection_id,
               order_row.confirmation_key, session.provider_session_id,
-              session.checkout_nonce_hash,
+              session.checkout_nonce_hash, order_row.created_at,
               (provider.provider = 'paddle'
                 AND provider.credentials_ciphertext IS NULL
                 AND provider.checkout_url IS NOT NULL) AS seller_owned
@@ -832,6 +837,7 @@ export class PostgresCommerceStore implements CommerceStore {
       confirmationKey: row.confirmation_key,
       providerSessionId: row.provider_session_id,
       productRef: row.product_ref,
+      createdAt: row.created_at,
       checkoutNonceHash: row.checkout_nonce_hash,
       sellerOwned: row.seller_owned,
     };
@@ -1051,6 +1057,99 @@ export class PostgresCommerceStore implements CommerceStore {
         });
       }
       return { duplicate: duplicateEvent, confirmationKey, outcome: 'paid' };
+    });
+  }
+
+  async recordPaidNotice(
+    input: Parameters<NonNullable<CommerceStore['recordPaidNotice']>>[0],
+  ) {
+    const order = input.order;
+    if (
+      order.amountMinor !== input.amountMinor ||
+      order.currency !== input.currency
+    )
+      return { outcome: 'refused' as const, reason: 'amount' as const };
+    if (input.now.getTime() - order.createdAt.getTime() > 7 * 24 * 60 * 60_000)
+      return { outcome: 'refused' as const, reason: 'late' as const };
+    if (order.paymentStatus === 'paid')
+      return {
+        outcome: 'duplicate' as const,
+        confirmationKey: order.confirmationKey ?? `confirm:${order.orderId}`,
+      };
+    if (order.paymentStatus !== 'pending')
+      return { outcome: 'refused' as const, reason: 'state' as const };
+    // A service names the key it carried through the creator's checkout page.
+    // The dashboard resend is already the authenticated seller, so the server
+    // does not need the secret to repeat the notice it stores.
+    if (
+      input.source === 'service' &&
+      (input.checkoutKey === undefined ||
+        order.checkoutNonceHash === null ||
+        order.checkoutNonceHash === undefined ||
+        sha256(input.checkoutKey) !== order.checkoutNonceHash)
+    )
+      return { outcome: 'refused' as const, reason: 'key' as const };
+
+    return transaction(this.pool, async (client) => {
+      const inserted = await client.query(
+        `INSERT INTO paid_notice
+          (creator_id, order_id, actor_id, source, received_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (creator_id, order_id) DO NOTHING
+         RETURNING id`,
+        [
+          order.creatorId,
+          order.orderId,
+          input.actorId,
+          input.source,
+          input.now,
+        ],
+      );
+      if (!inserted.rowCount)
+        return {
+          outcome: 'duplicate' as const,
+          confirmationKey: `confirm:${order.orderId}`,
+        };
+      const confirmationKey =
+        order.confirmationKey ?? `confirm:${order.orderId}`;
+      await client.query(
+        `UPDATE commerce_order
+         SET payment_status = 'paid',
+             fulfillment_status = 'pending_confirmation',
+             confirmation_key = $2,
+             confirmation_started_at = $3,
+             confirmation_next_attempt_at = $3,
+             paid_notice_actor_id = $4,
+             paid_notice_at = $3,
+             updated_at = $3
+         WHERE creator_id = $1 AND id = $5 AND payment_status = 'pending'`,
+        [
+          order.creatorId,
+          confirmationKey,
+          input.now,
+          input.actorId,
+          order.orderId,
+        ],
+      );
+      // The first matching notice is the verification for this connection.
+      await client.query(
+        `UPDATE provider_connection
+         SET verification_state = 'verified', verified_at = $2
+         WHERE creator_id = $1 AND id = $3 AND verification_state = 'pending'`,
+        [order.creatorId, input.now, order.providerConnectionId],
+      );
+      await client.query(
+        `INSERT INTO commerce_confirmation_audit
+          (creator_id, order_id, action, occurred_at)
+         VALUES ($1, $2, 'payment_recorded', $3)`,
+        [order.creatorId, order.orderId, input.now],
+      );
+      await commitCoupon(client, order.orderId, input.now);
+      await appendAudit(client, order.creatorId, {
+        ...input.audit,
+        projectId: order.projectId,
+      });
+      return { outcome: 'paid' as const, confirmationKey };
     });
   }
 

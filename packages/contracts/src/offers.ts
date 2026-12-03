@@ -104,6 +104,48 @@ export const attachCreatorEndpointRequest = z.object({
   bearer_token: providerSecret,
 });
 
+/**
+ * A creator-owned connection carries no write credential. The checkout page is
+ * the handoff, the notification secret proves a signed callback, and the
+ * transaction read key is stored write-only for a later read that V1 lacks.
+ * Strict: a body naming a write key is refused rather than ignored.
+ */
+export const attachOwnedProviderConnectionRequest = z
+  .object({
+    provider: z.enum(['stripe', 'paddle', 'paypal']),
+    provider_account_id: providerAccountId,
+    checkout_url: z
+      .string()
+      .url()
+      .max(2000)
+      .refine((value) => value.startsWith('https://'), 'https only'),
+    notification_secret: providerSecret.optional(),
+    transaction_read_key: providerSecret.optional(),
+  })
+  .strict();
+
+export const rotateProviderConnectionRequest = z
+  .object({
+    checkout_url: z
+      .string()
+      .url()
+      .max(2000)
+      .refine((value) => value.startsWith('https://'), 'https only'),
+    notification_secret: providerSecret.optional(),
+    transaction_read_key: providerSecret.optional(),
+  })
+  .strict();
+
+export const saveOfferOptionsRequest = z.object({
+  currencies: z
+    .array(z.string().regex(/^[A-Z]{3}$/))
+    .min(1)
+    .max(12),
+  quota_units: z.array(z.string().trim().min(1).max(64)).min(1).max(20),
+  validity_presets: z.array(z.number().int().positive().safe()).min(1).max(20),
+  operation_names: z.array(z.string().trim().min(1).max(64)).max(50),
+});
+
 // One display name per tenant, and blank clears it.
 export const saveProfileRequest = z.object({
   display_name: z.string().trim().max(120).nullable(),
@@ -131,6 +173,25 @@ export type AttachProviderConnectionRequest = z.infer<
 export type AttachCreatorEndpointRequest = z.infer<
   typeof attachCreatorEndpointRequest
 >;
+export type AttachOwnedProviderConnectionRequest = z.infer<
+  typeof attachOwnedProviderConnectionRequest
+>;
+export type RotateProviderConnectionRequest = z.infer<
+  typeof rotateProviderConnectionRequest
+>;
+export type SaveOfferOptionsRequest = z.infer<typeof saveOfferOptionsRequest>;
+
+/**
+ * The short lists the plan and item editors draw. A project starts with the
+ * platform template, so every pick list has a value on day one.
+ */
+export type OfferOptionsView = {
+  currencies: string[];
+  quota_units: string[];
+  validity_presets: number[];
+  operation_names: string[];
+  updated_at: string | null;
+};
 
 export type ProjectState = 'live' | 'archived';
 

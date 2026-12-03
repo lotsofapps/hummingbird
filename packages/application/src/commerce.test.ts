@@ -118,6 +118,7 @@ function fixture() {
       confirmationKey: 'confirm:order-1',
       providerSessionId: 'session-1',
       productRef: snapshot.productRef,
+      createdAt: new Date('2026-02-01T00:00:00Z'),
     })),
     recordPayment: vi.fn(async () => ({
       duplicate: false,
@@ -537,6 +538,7 @@ describe('commerce use cases', () => {
       confirmationKey: 'confirm:order-1',
       providerSessionId: 'session-1',
       productRef: snapshot.productRef,
+      createdAt: new Date('2026-02-01T00:00:00Z'),
     });
 
     await f.useCases.recordVerifiedPayment({
@@ -1409,5 +1411,94 @@ describe('support handle recovery', () => {
       code: 'conflict',
       message: 'claim is not redeemable',
     });
+  });
+
+  it('marks an order paid from a matching creator notice', async () => {
+    const f = fixture();
+    f.store.recordPaidNotice = vi.fn<
+      NonNullable<CommerceStore['recordPaidNotice']>
+    >(async () => ({ outcome: 'paid', confirmationKey: 'confirm:order-1' }));
+    expect(
+      await f.useCases.markPaidNotice({
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        actorId: 'creator-1',
+        source: 'service',
+        checkoutKey: 'checkout-key',
+        amountMinor: 500,
+        currency: 'USD',
+      }),
+    ).toEqual({ outcome: 'paid' });
+    expect(f.store.recordPaidNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        order: expect.objectContaining({ orderId: 'order-1' }),
+        actorId: 'creator-1',
+        source: 'service',
+        checkoutKey: 'checkout-key',
+        amountMinor: 500,
+        currency: 'USD',
+      }),
+    );
+  });
+
+  it('answers duplicate when the paid notice was already recorded', async () => {
+    const f = fixture();
+    f.store.recordPaidNotice = vi.fn<
+      NonNullable<CommerceStore['recordPaidNotice']>
+    >(async () => ({
+      outcome: 'duplicate',
+      confirmationKey: 'confirm:order-1',
+    }));
+    expect(
+      await f.useCases.markPaidNotice({
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        actorId: 'creator-1',
+        source: 'dashboard',
+        amountMinor: 500,
+        currency: 'USD',
+      }),
+    ).toEqual({ outcome: 'duplicate' });
+  });
+
+  it('refuses a paid notice for another tenant order', async () => {
+    const f = fixture();
+    f.store.recordPaidNotice = vi.fn<
+      NonNullable<CommerceStore['recordPaidNotice']>
+    >(async () => ({ outcome: 'paid', confirmationKey: 'confirm:order-1' }));
+    await expect(
+      f.useCases.markPaidNotice({
+        creatorId: 'creator-2',
+        orderId: 'order-1',
+        actorId: 'creator-2',
+        source: 'service',
+        amountMinor: 500,
+        currency: 'USD',
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(f.store.recordPaidNotice).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['key', 'forbidden'],
+    ['late', 'conflict'],
+    ['amount', 'invalid_request'],
+    ['state', 'conflict'],
+  ] as const)('maps a %s refusal to %s', async (reason, code) => {
+    const f = fixture();
+    f.store.recordPaidNotice = vi.fn<
+      NonNullable<CommerceStore['recordPaidNotice']>
+    >(async () => ({ outcome: 'refused', reason }));
+    await expect(
+      f.useCases.markPaidNotice({
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        actorId: 'creator-1',
+        source: 'service',
+        checkoutKey: 'checkout-key',
+        amountMinor: 500,
+        currency: 'USD',
+      }),
+    ).rejects.toMatchObject({ code });
   });
 });

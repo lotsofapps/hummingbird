@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ConnectionsView,
   ItemView,
@@ -14,7 +14,13 @@ import {
   Status,
   TableWrap,
 } from '../components';
-import { currencyDigits, formatMoney, minorToMajor, shortId } from '../format';
+import {
+  currencyDigits,
+  formatDate,
+  formatMoney,
+  minorToMajor,
+  shortId,
+} from '../format';
 import { useRemote } from '../useRemote';
 import { FeePanel } from './FeePanel';
 
@@ -80,6 +86,36 @@ function priceWords(plan: PlanView): string {
   return `${amount} ${plan.currency}`;
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
+function formatDuration(seconds: number): string {
+  if (seconds % 86_400 === 0) return `${seconds / 86_400} day(s)`;
+  if (seconds % 3_600 === 0) return `${seconds / 3_600} hour(s)`;
+  return `${seconds} second(s)`;
+}
+
+/** One reason line, in ink2, when an item cannot sell even though it exists. */
+function notSellable(
+  item: ItemView,
+  plan: PlanView | undefined,
+  connections: ConnectionsView,
+): string | null {
+  if (!plan) return 'its plan version is missing';
+  if (!item.published_at) return 'it is a draft; publish it first';
+  const connection = connections.provider_connections.find(
+    (candidate) => candidate.id === item.provider_connection_id,
+  );
+  if (!connection || connection.verification_state === 'invalid')
+    return 'its provider connection is not verified';
+  return null;
+}
+
 function ItemForm({
   projectId,
   draft,
@@ -87,13 +123,15 @@ function ItemForm({
   connections,
   onCancel,
   onSaved,
+  onConfigure,
 }: {
   projectId: string;
   draft: Draft;
   plans: PlanView[];
   connections: ConnectionsView;
   onCancel: () => void;
-  onSaved: () => void;
+  onSaved: (item: ItemView) => void;
+  onConfigure: () => void;
 }) {
   const [value, setValue] = useState(draft);
   const [error, setError] = useState<string | null>(null);
@@ -146,9 +184,10 @@ function ItemForm({
           image_url: value.image_url.trim(),
         },
       };
-      if (value.id) await api.updateItem(value.id, body);
-      else await api.createItem({ ...body, slug: value.slug.trim() });
-      onSaved();
+      const saved = value.id
+        ? await api.updateItem(value.id, body)
+        : await api.createItem({ ...body, slug: value.slug.trim() });
+      onSaved(saved);
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -206,6 +245,7 @@ function ItemForm({
         <label>
           Plan version
           <select
+            aria-label="Plan version"
             value={value.plan_version_id}
             onChange={(event) =>
               update({ plan_version_id: event.target.value })
@@ -220,6 +260,15 @@ function ItemForm({
               </option>
             ))}
           </select>
+        </label>
+        <label>
+          Currency (from the plan version)
+          <input
+            className="mono"
+            value={selectedPlan?.currency ?? '—'}
+            readOnly
+            aria-readonly="true"
+          />
         </label>
         <label>
           Provider
@@ -271,7 +320,8 @@ function ItemForm({
           >
             {providerConnections.map((connection) => (
               <option key={connection.id} value={connection.id}>
-                {connection.provider} · {connection.provider_account_id}
+                {connection.provider} · {connection.provider_account_id} ·{' '}
+                {connection.verification_state}
               </option>
             ))}
           </select>
@@ -279,16 +329,26 @@ function ItemForm({
       </div>
 
       {creatorConnections.length === 0 ? (
-        <ErrorBanner message="No creator connection is provisioned. Ask the platform operator." />
+        <p className="field-help">
+          No project endpoint yet.{' '}
+          <button type="button" className="link" onClick={onConfigure}>
+            Add one on Connections
+          </button>
+          .
+        </p>
       ) : null}
       {providerConnections.length === 0 ? (
-        <ErrorBanner
-          message={`No ${value.provider} connection is provisioned. Ask the platform operator.`}
-        />
+        <p className="field-help">
+          No {value.provider} account is attached.{' '}
+          <button type="button" className="link" onClick={onConfigure}>
+            Attach one on Connections
+          </button>
+          .
+        </p>
       ) : null}
       <p className="muted">
-        The endpoint URL is fixed by the creator connection. Provider fees are
-        paid by you, directly to the provider.
+        Currency is one fact: it comes from the plan version and is never a
+        second field. Provider fees are paid by you, directly to the provider.
       </p>
 
       {selectedPlan ? (
@@ -377,12 +437,280 @@ function ItemForm({
   );
 }
 
+function PreviewPanel({
+  item,
+  plan,
+  onClose,
+}: {
+  item: ItemView;
+  plan: PlanView | undefined;
+  onClose: () => void;
+}) {
+  const panel = useRef<HTMLElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus();
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, []);
+  return (
+    <div
+      className="preview-scrim"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="preview-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="preview-title"
+        ref={panel}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            onClose();
+          }
+        }}
+      >
+        <header className="preview-head">
+          <span className="label">private preview · writes nothing</span>
+          <button
+            type="button"
+            className="quiet alert-close"
+            aria-label="Close buyer preview"
+            onClick={onClose}
+            ref={close}
+          >
+            ×
+          </button>
+        </header>
+        <article className="buyer-shell">
+          {item.display_metadata.image_url ? (
+            <img
+              className="buyer-image"
+              src={item.display_metadata.image_url}
+              alt=""
+            />
+          ) : null}
+          <p className="label">plan</p>
+          <h2 id="preview-title">{item.display_metadata.name}</h2>
+          <p className="buyer-description">
+            {item.display_metadata.description || 'No description yet.'}
+          </p>
+          {plan ? (
+            <dl className="buyer-figures">
+              <div>
+                <dt>price</dt>
+                <dd className="num">
+                  {formatMoney(plan.price_minor, plan.currency)}
+                </dd>
+              </div>
+              <div>
+                <dt>quota</dt>
+                <dd>
+                  {plan.quota} {plan.quota_unit}
+                </dd>
+              </div>
+              <div>
+                <dt>valid for</dt>
+                <dd>{formatDuration(plan.validity_seconds)}</dd>
+              </div>
+            </dl>
+          ) : null}
+          <button type="button" disabled>
+            checkout
+          </button>
+          <p className="field-help">
+            This preview mounts no checkout and calls no write route. Buyers
+            open your own checkout page.
+          </p>
+        </article>
+      </section>
+    </div>
+  );
+}
+
+function ReferenceLink({
+  label,
+  value,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  onClick: () => void;
+}) {
+  return (
+    <div className="reference">
+      <dt>{label}</dt>
+      <dd>
+        <button type="button" className="link" onClick={onClick}>
+          {value}
+        </button>
+      </dd>
+    </div>
+  );
+}
+
+function ItemDetail({
+  item,
+  plan,
+  connections,
+  onBack,
+  onEdit,
+  onDuplicate,
+  onPublish,
+  onPreview,
+  onOpenPlan,
+  onOpenConnections,
+}: {
+  item: ItemView;
+  plan: PlanView | undefined;
+  connections: ConnectionsView;
+  onBack: () => void;
+  onEdit: () => void;
+  onDuplicate: () => void;
+  onPublish: () => void;
+  onPreview: () => void;
+  onOpenPlan: (name: string) => void;
+  onOpenConnections: () => void;
+}) {
+  const reason = notSellable(item, plan, connections);
+  const providerConnection = connections.provider_connections.find(
+    (candidate) => candidate.id === item.provider_connection_id,
+  );
+  const creatorConnection = connections.creator_connections.find(
+    (candidate) => candidate.id === item.creator_connection_id,
+  );
+  return (
+    <section className="detail-view" data-item-detail={item.slug}>
+      <button type="button" className="back-link" onClick={onBack}>
+        ← items
+      </button>
+      <div className="section-head">
+        <h1>{item.slug}</h1>
+        <div className="actions">
+          <button className="secondary" onClick={onPreview}>
+            Preview buyer view
+          </button>
+          <button className="secondary" onClick={onDuplicate}>
+            Duplicate
+          </button>
+          <button className="secondary" onClick={onEdit}>
+            Edit
+          </button>
+          {!item.published_at ? (
+            <button onClick={onPublish}>Publish</button>
+          ) : null}
+        </div>
+      </div>
+      <p className="muted mono">{shortId(item.id)}</p>
+      <p>
+        <Status value={item.published_at ? 'published' : 'draft'} />{' '}
+        {reason ? (
+          <span className="not-sellable">not sellable · {reason}</span>
+        ) : null}
+      </p>
+
+      <dl className="detail-figures">
+        <div>
+          <dt>Price</dt>
+          <dd className="num">
+            {plan ? formatMoney(plan.price_minor, plan.currency) : '—'}
+          </dd>
+        </div>
+        <div>
+          <dt>Currency</dt>
+          <dd className="num">{plan?.currency ?? '—'}</dd>
+        </div>
+        <div>
+          <dt>Quota</dt>
+          <dd className="num">
+            {plan ? `${plan.quota} ${plan.quota_unit}` : '—'}
+          </dd>
+        </div>
+        <div>
+          <dt>Published</dt>
+          <dd>{formatDate(item.published_at ?? null)}</dd>
+        </div>
+      </dl>
+
+      <div className="detail-block">
+        <h2>Display</h2>
+        <div className="item-display">
+          {item.display_metadata.image_url ? (
+            <img
+              className="item-thumb"
+              src={item.display_metadata.image_url}
+              alt=""
+            />
+          ) : null}
+          <div>
+            <h3>{item.display_metadata.name}</h3>
+            <p className="muted">
+              {item.display_metadata.description || 'No description.'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="detail-block">
+        <h2>References</h2>
+        <dl className="reference-list">
+          <ReferenceLink
+            label="plan version"
+            value={
+              plan ? `${plan.name} v${plan.version}` : item.plan_version_id
+            }
+            onClick={() => {
+              if (plan) onOpenPlan(plan.name);
+              else onOpenConnections();
+            }}
+          />
+          <ReferenceLink
+            label="provider"
+            value={
+              providerConnection
+                ? `${providerConnection.provider} · ${providerConnection.provider_account_id}`
+                : item.provider
+            }
+            onClick={onOpenConnections}
+          />
+          <ReferenceLink
+            label="endpoint"
+            value={
+              creatorConnection
+                ? hostOf(creatorConnection.endpoint_url)
+                : hostOf(item.endpoint_url)
+            }
+            onClick={onOpenConnections}
+          />
+        </dl>
+      </div>
+    </section>
+  );
+}
+
 export function ItemsPage({
   project,
   onChange,
+  focus = null,
+  onOpenDetail,
+  onBackToList,
+  onOpenPlan,
+  onOpenConnections,
 }: {
   project: ProjectView;
   onChange: () => void;
+  /** The route asks for one item's detail, including on a cold load. */
+  focus?: { id: string; path: string } | null;
+  onOpenDetail: (id: string) => void;
+  onBackToList: () => void;
+  onOpenPlan: (name: string) => void;
+  onOpenConnections: () => void;
 }) {
   const load = useCallback(async () => {
     const [items, plans, connections] = await Promise.all([
@@ -394,7 +722,43 @@ export function ItemsPage({
   }, [project.id]);
   const remote = useRemote(load);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(focus?.id ?? null);
+  const [preview, setPreview] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const scroll = useRef(0);
+
+  useEffect(() => {
+    setDetailId(null);
+    setDraft(null);
+    setPreview(false);
+  }, [project.id]);
+
+  const appliedFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (!remote.data) return;
+    if (focus) {
+      if (focus.path === appliedFocus.current) return;
+      appliedFocus.current = focus.path;
+      setDraft(null);
+      setPreview(false);
+      setDetailId(focus.id);
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    if (appliedFocus.current === null) return;
+    appliedFocus.current = null;
+    setDetailId(null);
+    requestAnimationFrame(() => window.scrollTo({ top: scroll.current }));
+  }, [focus, remote.data]);
+
+  function openDetail(id: string) {
+    scroll.current = window.scrollY;
+    onOpenDetail(id);
+  }
+
+  function backToList() {
+    onBackToList();
+  }
 
   async function publish(item: ItemView) {
     setActionError(null);
@@ -407,6 +771,66 @@ export function ItemsPage({
   }
 
   const data = remote.data;
+  const detailItem =
+    detailId && data
+      ? (data.items.find((item) => item.id === detailId) ?? null)
+      : null;
+  const planFor = useCallback(
+    (item: ItemView) =>
+      data?.plans.find((plan) => plan.id === item.plan_version_id),
+    [data],
+  );
+
+  if (detailItem && data) {
+    const plan = planFor(detailItem);
+    return (
+      <section>
+        {draft ? (
+          <ItemForm
+            key={draft.id ?? 'new'}
+            projectId={project.id}
+            draft={draft}
+            plans={data.plans}
+            connections={data.connections}
+            onCancel={() => setDraft(null)}
+            onSaved={(saved) => {
+              setDraft(null);
+              onOpenDetail(saved.id);
+              remote.reload();
+            }}
+            onConfigure={onOpenConnections}
+          />
+        ) : (
+          <ItemDetail
+            item={detailItem}
+            plan={plan}
+            connections={data.connections}
+            onBack={backToList}
+            onEdit={() => setDraft(draftFromItem(detailItem))}
+            onDuplicate={() =>
+              setDraft({
+                ...draftFromItem(detailItem),
+                id: null,
+                slug: '',
+              })
+            }
+            onPublish={() => void publish(detailItem)}
+            onPreview={() => setPreview(true)}
+            onOpenPlan={onOpenPlan}
+            onOpenConnections={onOpenConnections}
+          />
+        )}
+        {preview ? (
+          <PreviewPanel
+            item={detailItem}
+            plan={plan}
+            onClose={() => setPreview(false)}
+          />
+        ) : null}
+        {actionError ? <ErrorBanner message={actionError} /> : null}
+      </section>
+    );
+  }
 
   return (
     <section>
@@ -434,10 +858,13 @@ export function ItemsPage({
           plans={data.plans}
           connections={data.connections}
           onCancel={() => setDraft(null)}
-          onSaved={() => {
+          onSaved={(saved) => {
             setDraft(null);
+            onOpenDetail(saved.id);
             remote.reload();
+            window.scrollTo({ top: 0 });
           }}
+          onConfigure={onOpenConnections}
         />
       ) : null}
 
@@ -457,7 +884,6 @@ export function ItemsPage({
                 <th>Provider</th>
                 <th>Product ref</th>
                 <th>State</th>
-                <th />
               </tr>
             </thead>
             <tbody>
@@ -465,10 +891,17 @@ export function ItemsPage({
                 const plan = data.plans.find(
                   (candidate) => candidate.id === item.plan_version_id,
                 );
+                const reason = notSellable(item, plan, data.connections);
                 return (
                   <tr key={item.id}>
                     <td>
-                      {item.slug}
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => openDetail(item.id)}
+                      >
+                        {item.slug}
+                      </button>
                       <div className="muted mono">{shortId(item.id)}</div>
                     </td>
                     <td>
@@ -482,33 +915,8 @@ export function ItemsPage({
                       <Status
                         value={item.published_at ? 'published' : 'draft'}
                       />
-                    </td>
-                    <td className="numeric">
-                      <button
-                        className="secondary"
-                        onClick={() => setDraft(draftFromItem(item))}
-                      >
-                        Edit
-                      </button>{' '}
-                      <button
-                        className="secondary"
-                        onClick={() =>
-                          setDraft({
-                            ...draftFromItem(item),
-                            id: null,
-                            slug: '',
-                          })
-                        }
-                      >
-                        Duplicate
-                      </button>{' '}
-                      {!item.published_at ? (
-                        <button
-                          className="secondary"
-                          onClick={() => void publish(item)}
-                        >
-                          Publish
-                        </button>
+                      {reason ? (
+                        <div className="not-sellable">not sellable</div>
                       ) : null}
                     </td>
                   </tr>

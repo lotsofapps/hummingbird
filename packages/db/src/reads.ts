@@ -210,9 +210,13 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
         id: string;
         provider: ProviderConnectionRecord['provider'];
         provider_account_id: string;
+        checkout_url: string | null;
+        verification_state: ProviderConnectionRecord['verificationState'];
+        retired_at: Date | null;
         created_at: Date;
       }>(
-        `SELECT id, provider, provider_account_id, created_at
+        `SELECT id, provider, provider_account_id, checkout_url,
+                verification_state, retired_at, created_at
          FROM provider_connection
          WHERE creator_id = $1 ORDER BY created_at DESC, id DESC`,
         [creatorId],
@@ -231,6 +235,9 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
         id: row.id,
         provider: row.provider,
         providerAccountId: row.provider_account_id,
+        checkoutUrl: row.checkout_url,
+        verificationState: row.verification_state,
+        retiredAt: row.retired_at,
         createdAt: row.created_at,
       })),
     };
@@ -243,9 +250,13 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       id: string;
       provider: ProviderConnectionRecord['provider'];
       provider_account_id: string;
+      checkout_url: string | null;
+      verification_state: ProviderConnectionRecord['verificationState'];
+      retired_at: Date | null;
       created_at: Date;
     }>(
-      `SELECT id, provider, provider_account_id, created_at
+      `SELECT id, provider, provider_account_id, checkout_url,
+              verification_state, retired_at, created_at
        FROM provider_connection
        WHERE creator_id = $1 ORDER BY created_at DESC, id DESC`,
       [creatorId],
@@ -254,6 +265,9 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       id: row.id,
       provider: row.provider,
       providerAccountId: row.provider_account_id,
+      checkoutUrl: row.checkout_url,
+      verificationState: row.verification_state,
+      retiredAt: row.retired_at,
       createdAt: row.created_at,
     }));
   }

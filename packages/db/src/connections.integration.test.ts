@@ -103,7 +103,7 @@ suite('Postgres provider connections', () => {
       apiKey: 'pdl_live_api_key',
       webhookSecret: 'pdl_ntfset_secret',
       checkoutUrl: null,
-      verificationState: 'invalid',
+      verificationState: 'pending',
     });
     expect(await store.forPaypalConnection(connectionId)).toBeNull();
 

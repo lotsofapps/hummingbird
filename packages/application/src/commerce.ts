@@ -47,7 +47,7 @@ type CheckoutResult = CheckoutResponse & { purchase_handle: string };
 type IssuedPurchaseHandle = { purchase_handle: string };
 
 export type CommerceAudit = {
-  actorType: 'buyer' | 'provider' | 'system' | 'operator';
+  actorType: 'buyer' | 'provider' | 'system' | 'operator' | 'creator_service';
   actorId: string;
   entityType:
     | 'order'
@@ -91,6 +91,8 @@ export type PurchaseSnapshot = {
   metadata: object;
   providerPriceId?: string | null;
   checkoutNonceHash?: string;
+  /** The creator's own checkout page; the handoff for every provider. */
+  checkoutUrl?: string | null;
   originalPriceMinor?: number;
   discountMinor?: number;
   providerDiscountRef?: string | null;
@@ -140,6 +142,7 @@ export type PublishedItem = {
   metadataExpiresAt: Date | null;
   sellerOwned?: boolean;
   providerPriceId?: string | null;
+  checkoutUrl?: string | null;
   providerVerificationState?: 'pending' | 'verified' | 'invalid';
 };
 
@@ -194,6 +197,7 @@ export type PaymentOrder = {
   confirmationKey: string | null;
   providerSessionId: string | null;
   productRef: string;
+  createdAt: Date;
   checkoutNonceHash?: string | null;
   sellerOwned?: boolean;
 };
@@ -257,6 +261,26 @@ export type CommerceStore = {
     confirmationKey: string;
     outcome?: 'paid' | 'amount_mismatch';
   }>;
+  /**
+   * The creator's own paid notice. The store checks the key hash, amount and
+   * currency, and writes the same paid transition a signed callback writes.
+   */
+  recordPaidNotice?(input: {
+    order: PaymentOrder;
+    actorId: string;
+    source: 'service' | 'dashboard';
+    checkoutKey?: string | undefined;
+    amountMinor: number;
+    currency: string;
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<
+    | { outcome: 'paid' | 'duplicate'; confirmationKey: string }
+    | {
+        outcome: 'refused';
+        reason: 'key' | 'amount' | 'late' | 'state';
+      }
+  >;
   recordUnknownPayment?(input: {
     event: VerifiedPayment;
     source?: 'webhook' | 'fetch';
@@ -1449,7 +1473,72 @@ export function createCommerceUseCases({
       }
 
       let checkoutUrl: string;
-      if (created.providerCheckoutUrlCiphertext) {
+      if (created.snapshot.checkoutUrl) {
+        // Every provider uses the creator's own checkout page. The page reads
+        // the amount, price and order, and carries the checkout key back in the
+        // paid notice; the platform never calls the provider to start a sale.
+        let handoff: URL;
+        try {
+          handoff = new URL(created.snapshot.checkoutUrl);
+        } catch {
+          throw new CommerceError('unavailable', 'checkout page is invalid');
+        }
+        if (handoff.protocol !== 'https:')
+          throw new CommerceError('unavailable', 'checkout page is not HTTPS');
+        handoff.searchParams.set('order_id', created.orderId);
+        handoff.searchParams.set('creator_id', created.snapshot.creatorId);
+        handoff.searchParams.set('checkout_key', checkoutNonce);
+        handoff.searchParams.set(
+          'amount_minor',
+          String(created.snapshot.priceMinor),
+        );
+        handoff.searchParams.set('currency', created.snapshot.currency);
+        handoff.searchParams.set('provider', created.snapshot.provider);
+        if (created.snapshot.providerPriceId)
+          handoff.searchParams.set(
+            'price_id',
+            created.snapshot.providerPriceId,
+          );
+        if (created.snapshot.providerDiscountRef)
+          handoff.searchParams.set(
+            'discount_id',
+            created.snapshot.providerDiscountRef,
+          );
+        // Paddle-compatible names are kept so a creator page built for the
+        // Paddle handoff does not need a second shape.
+        handoff.searchParams.set('custom_data[order_id]', created.orderId);
+        handoff.searchParams.set('custom_data[checkout_nonce]', checkoutNonce);
+        handoff.searchParams.set(
+          'custom_data[creator_id]',
+          created.snapshot.creatorId,
+        );
+        checkoutUrl = handoff.toString();
+        if (!created.providerCheckoutUrlCiphertext)
+          await store.saveProviderCheckout({
+            record: created,
+            providerSessionId: `handoff:${sha256(
+              `${created.orderId}:${checkoutNonce}`,
+            )}`,
+            checkoutUrlCiphertext: encryption.encrypt(checkoutUrl),
+            expiresAt: reservationExpiresAt!,
+            now: now(),
+            audit: withRun(
+              audit(
+                'system',
+                'creator-checkout',
+                'checkout_session',
+                created.checkoutSessionId,
+                'creator_checkout_handoff',
+                {},
+                { orderId: created.orderId },
+                payloadHash,
+                idempotencyKeyHash,
+                now(),
+              ),
+              run,
+            ),
+          });
+      } else if (created.providerCheckoutUrlCiphertext) {
         checkoutUrl = encryption.decrypt(created.providerCheckoutUrlCiphertext);
       } else {
         let checkout: Awaited<ReturnType<typeof provider.createCheckout>>;
@@ -1641,6 +1730,67 @@ export function createCommerceUseCases({
     },
 
     recordVerifiedPayment,
+
+    /**
+     * A creator-authenticated notice that checkout finished. The order must be
+     * theirs and pending, the notice must be inside the seven-day key window,
+     * and the amount and currency must match the order. A refused notice writes
+     * nothing but its audit row.
+     */
+    async markPaidNotice(input: {
+      creatorId: string;
+      orderId: string;
+      actorId: string;
+      source: 'service' | 'dashboard';
+      checkoutKey?: string | undefined;
+      amountMinor: number;
+      currency: string;
+    }): Promise<{ outcome: 'paid' | 'duplicate' }> {
+      if (!store.recordPaidNotice)
+        throw new CommerceError('unavailable', 'paid notices are unavailable');
+      const order = await store.getOrderForPayment(input.orderId);
+      if (!order || order.creatorId !== input.creatorId)
+        throw new CommerceError('not_found', 'order not found');
+      const at = now();
+      const recorded = await store.recordPaidNotice({
+        order,
+        actorId: input.actorId,
+        source: input.source,
+        checkoutKey: input.checkoutKey,
+        amountMinor: input.amountMinor,
+        currency: input.currency,
+        now: at,
+        audit: audit(
+          'creator_service',
+          input.actorId,
+          'order',
+          input.orderId,
+          'paid_notice',
+          { paymentStatus: order.paymentStatus },
+          { paymentStatus: 'pending' },
+          sha256(`${input.orderId}:${input.source}`),
+          sha256(`${input.orderId}:paid-notice`),
+          at,
+        ),
+      });
+      if (recorded.outcome === 'refused') {
+        if (recorded.reason === 'key')
+          throw new CommerceError('forbidden', 'checkout key does not match');
+        if (recorded.reason === 'late')
+          throw new CommerceError(
+            'conflict',
+            'the checkout key is older than seven days',
+          );
+        if (recorded.reason === 'amount')
+          throw new CommerceError(
+            'invalid_request',
+            'the notice amount or currency does not match the order',
+          );
+        throw new CommerceError('conflict', 'the order is not pending payment');
+      }
+      return { outcome: recorded.outcome };
+    },
+
     paymentFetchVerified,
     quoteCoupon,
     releaseExpiredCoupons: async (limit = 50) => {

@@ -479,4 +479,53 @@ describe('offer use cases', () => {
       }),
     );
   });
+
+  it('seeds a project with the platform template until it saves its own', async () => {
+    const { useCases } = fixture();
+    expect(await useCases.getOfferOptions('creator-1', 'project-1')).toEqual({
+      currencies: ['USD', 'EUR', 'GBP'],
+      quota_units: ['credits', 'requests', 'tokens', 'minutes'],
+      validity_presets: [2_592_000, 7_776_000, 31_536_000],
+      operation_names: ['generate', 'analyze', 'render'],
+      updated_at: null,
+    });
+  });
+
+  it('saves the per-project picks whole, de-duplicated and sorted', async () => {
+    const { useCases, store } = fixture();
+    store.saveOfferOptions = vi.fn<NonNullable<OfferStore['saveOfferOptions']>>(
+      async ({ options }) => ({
+        currencies: options.currencies,
+        quotaUnits: options.quota_units,
+        validityPresets: options.validity_presets,
+        operationNames: options.operation_names,
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+      }),
+    );
+
+    expect(
+      await useCases.saveOfferOptions('creator-1', 'project-1', {
+        currencies: ['USD', 'USD', 'EUR'],
+        quota_units: ['credits', 'credits'],
+        validity_presets: [7_776_000, 2_592_000],
+        operation_names: ['generate'],
+      }),
+    ).toMatchObject({
+      currencies: ['USD', 'EUR'],
+      quota_units: ['credits'],
+      validity_presets: [2_592_000, 7_776_000],
+      operation_names: ['generate'],
+    });
+    expect(store.saveOfferOptions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        audit: expect.objectContaining({
+          entityType: 'offer_option',
+          entityId: 'project-1',
+          action: 'offer_options_saved',
+        }),
+      }),
+    );
+  });
 });

@@ -1,6 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import type {
-  ConnectionsView,
   CreatorConnectionView,
   ItemView,
   ProjectView,
@@ -23,12 +22,14 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : 'the request failed';
 }
 
-type Listed = { connections: ConnectionsView; items: ItemView[] };
+type Listed = {
+  displayName: string | null;
+  creator: CreatorConnectionView[];
+  provider: ProviderConnectionView[];
+  items: ItemView[];
+};
 
-/**
- * The endpoint reads carry a URL; the drawing names the host, because the path
- * is inside the connection and the console has no business inventing one.
- */
+/** The endpoint reads carry a URL; the drawing names the host. */
 function hostOf(endpointUrl: string): string {
   try {
     return new URL(endpointUrl).host || endpointUrl;
@@ -53,10 +54,6 @@ function namedBy(
     .sort();
 }
 
-/**
- * A 409 that refuses an endpoint removal names the items still holding it.
- * The refusal is data the page must show, not a sentence it must repeat.
- */
 function refusedSlugs(error: unknown): string[] | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null;
   const body = error.payload as { item_slugs?: unknown } | null | undefined;
@@ -68,74 +65,12 @@ function refusedSlugs(error: unknown): string[] | null {
   return named.length > 0 ? named : null;
 }
 
-/**
- * Provider connections of one provider are append-only rows. The newest row is
- * the live one; an older row is retired only after every item stops naming it.
- * The dashboard never writes, so it can only say which items are still behind.
- */
-type Stale = { connection: ProviderConnectionView; slugs: string[] };
-
-function staleConnections(
-  connections: readonly ProviderConnectionView[],
-  items: readonly ItemView[],
-): Stale[] {
-  const groups = new Map<string, ProviderConnectionView[]>();
-  for (const connection of connections) {
-    const group = groups.get(connection.provider) ?? [];
-    group.push(connection);
-    groups.set(connection.provider, group);
-  }
-
-  const stale: Stale[] = [];
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const [newest] = [...group].sort(
-      (a, b) =>
-        Date.parse(b.created_at) - Date.parse(a.created_at) ||
-        a.id.localeCompare(b.id),
-    );
-    if (!newest) continue;
-    for (const connection of group) {
-      if (connection.id === newest.id) continue;
-      const slugs = namedBy(items, connection.id, 'provider');
-      if (slugs.length > 0) stale.push({ connection, slugs });
-    }
-  }
-  return stale;
-}
-
-/**
- * One red line, once per screen: the blue print explains, the red line is the
- * one thing that breaks when the operator retires the old row (§4).
- */
-function StaleLine({ stale }: { stale: Stale[] }) {
-  if (stale.length === 0) return null;
-  const count = stale.reduce((sum, entry) => sum + entry.slugs.length, 0);
-  const parts = stale.map(
-    (entry) =>
-      `${entry.slugs.join(', ')} (${entry.connection.provider} ${shortId(
-        entry.connection.id,
-      )})`,
-  );
-  return (
-    <p className="connections-stale">
-      {count} {count === 1 ? 'item' : 'items'} still name an older connection:{' '}
-      {parts.join('; ')}. {count === 1 ? 'It stops' : 'They stop'} resolving
-      when the older row is retired.
-    </p>
-  );
-}
-
-/**
- * The one red line for a refused removal: which items hold the endpoint, and
- * what removing it would break (§4, the same shape as a stale provider row).
- */
-function RefusedLine({ host, slugs }: { host: string; slugs: string[] }) {
+function RefusedLine({ label, slugs }: { label: string; slugs: string[] }) {
   const count = slugs.length;
   return (
     <p className="connections-stale">
-      {count} {count === 1 ? 'item' : 'items'} still name the endpoint {host}:{' '}
-      {slugs.join(', ')}. Removing it is refused, because{' '}
+      {count} {count === 1 ? 'item' : 'items'} still name {label}:{' '}
+      {slugs.join(', ')}. Removal is refused, because{' '}
       {count === 1 ? 'it stops' : 'they stop'} resolving without it.
     </p>
   );
@@ -161,95 +96,10 @@ function Route({ path }: { path: string }) {
   );
 }
 
-function ConnectionTable({
-  kind,
-  label,
-  rows,
-  actions,
-}: {
-  kind: 'provider' | 'creator';
-  label: string;
-  rows: {
-    id: string;
-    createdAt: string;
-    values: { label: string; value: ReactNode }[];
-    slugs: string[];
-    changedAt?: string;
-  }[];
-  actions?: (host: string) => ReactNode;
-}) {
-  const state = (slugs: string[]) => (slugs.length > 0 ? 'in use' : 'unused');
-  const headingId = `${kind}-connections-heading`;
-  return (
-    <div className="connections-section" data-connections={kind}>
-      <h2 id={headingId}>{label}</h2>
-      <TableWrap>
-        <table aria-labelledby={headingId}>
-          <thead>
-            <tr>
-              <th>Id</th>
-              {kind === 'provider' ? <th>Provider</th> : null}
-              {kind === 'provider' ? <th>Account id</th> : <th>Host</th>}
-              <th>Created</th>
-              {kind === 'creator' ? <th>Changed</th> : null}
-              <th>Items</th>
-              <th>State</th>
-              {actions ? <th>Manage</th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id} data-connection-id={row.id}>
-                <td className="mono" title={row.id} data-label="id">
-                  {shortId(row.id)}
-                </td>
-                {row.values.map((cell) => (
-                  <td key={cell.label} className="mono" data-label={cell.label}>
-                    {cell.value}
-                  </td>
-                ))}
-                <td className="mono" data-label="created">
-                  {formatDate(row.createdAt)}
-                </td>
-                {kind === 'creator' ? (
-                  <td className="mono" data-label="changed">
-                    {formatDate(row.changedAt ?? row.createdAt)}
-                  </td>
-                ) : null}
-                <td className="connections-items" data-label="items">
-                  {row.slugs.length === 0
-                    ? '—'
-                    : `${row.slugs.length} · ${row.slugs.join(', ')}`}
-                </td>
-                <td data-label="state">
-                  <Status value={state(row.slugs)} />
-                </td>
-                {actions ? (
-                  <td data-label="manage">
-                    {actions(String(row.values[0]?.value ?? ''))}
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableWrap>
-      {rows.length === 0 ? (
-        <p className="muted connections-none">
-          {kind === 'provider'
-            ? 'No provider connections yet.'
-            : 'No creator endpoints yet.'}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 /**
- * The creator's own endpoint is theirs to change, so a creator row offers
- * replace and remove. A provider row does not: that credential names a buyer's
- * receipt and the row is immutable by trigger. Nothing here shows a token, and
- * nothing here writes a provider connection.
+ * The creator's own endpoint is theirs to change. The save is a test: the
+ * candidate answers metadata before anything is written, and the stored row is
+ * untouched when it does not.
  */
 function EndpointActions({
   projectId,
@@ -265,8 +115,7 @@ function EndpointActions({
   onRefused: (slugs: string[]) => void;
 }) {
   const [mode, setMode] = useState<'idle' | 'replace'>('idle');
-  // Not prefilled: the read returns the host and never the path, so any url this
-  // form started with would be one the console invented and a save would write.
+  // Not prefilled: the read returns the host and never the path.
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -299,8 +148,6 @@ function EndpointActions({
       await api.removeCreatorEndpoint(projectId, connectionId);
       onDone();
     } catch (error) {
-      // 409 names the items that still hold it: the row is not the problem, so
-      // the refusal is drawn as the screen's one red line, not as a sentence.
       const slugs = refusedSlugs(error);
       if (slugs) onRefused(slugs);
       else setProblem(messageOf(error));
@@ -356,8 +203,15 @@ function EndpointActions({
         />
       </label>
       <span className="connections-actions">
-        <button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : 'Save'}
+        <button type="submit" className={busy ? 'is-busy' : ''} disabled={busy}>
+          {busy ? (
+            <>
+              <span className="button-spinner" aria-hidden="true" />
+              save & test…
+            </>
+          ) : (
+            'save & test'
+          )}
         </button>
         <button
           type="button"
@@ -373,78 +227,374 @@ function EndpointActions({
   );
 }
 
+function EndpointTable({
+  rows,
+  actions,
+}: {
+  rows: {
+    id: string;
+    createdAt: string;
+    host: string;
+    slugs: string[];
+    changedAt?: string;
+  }[];
+  actions?: (host: string, id: string) => ReactNode;
+}) {
+  return (
+    <div className="connections-section" data-connections="creator">
+      <h2 id="creator-connections-heading">Project endpoints</h2>
+      <TableWrap>
+        <table aria-labelledby="creator-connections-heading">
+          <thead>
+            <tr>
+              <th>Id</th>
+              <th>Host</th>
+              <th>Created</th>
+              <th>Changed</th>
+              <th>Items</th>
+              <th>State</th>
+              {actions ? <th>Manage</th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id} data-connection-id={row.id}>
+                <td className="mono" title={row.id} data-label="id">
+                  {shortId(row.id)}
+                </td>
+                <td className="mono" data-label="host">
+                  {row.host}
+                </td>
+                <td className="mono" data-label="created">
+                  {formatDate(row.createdAt)}
+                </td>
+                <td className="mono" data-label="changed">
+                  {formatDate(row.changedAt ?? row.createdAt)}
+                </td>
+                <td className="connections-items" data-label="items">
+                  {row.slugs.length === 0
+                    ? '—'
+                    : `${row.slugs.length} · ${row.slugs.join(', ')}`}
+                </td>
+                <td data-label="state">
+                  <Status value={row.slugs.length > 0 ? 'in use' : 'unused'} />
+                </td>
+                {actions ? (
+                  <td data-label="manage">{actions(row.host, row.id)}</td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {rows.length === 0 ? (
+        <p className="muted connections-none">No creator endpoints yet.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function ProviderCard({
+  connection,
+  slugs,
+  onRetired,
+  onProblem,
+}: {
+  connection: ProviderConnectionView;
+  slugs: string[];
+  onRetired: () => void;
+  onProblem: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [secret, setSecret] = useState('');
+  const [adding, setAdding] = useState(false);
+  const state = connection.verification_state;
+  return (
+    <article
+      className="provider-card"
+      data-connections="provider"
+      data-connection-id={connection.id}
+      data-state={state}
+    >
+      <header className="provider-card-head">
+        <h3>{connection.provider}</h3>
+        <span className="provider-state" data-state={state}>
+          {state}
+        </span>
+      </header>
+      <dl className="provider-facts">
+        <div>
+          <dt>Account</dt>
+          <dd className="mono">{connection.provider_account_id}</dd>
+        </div>
+        <div>
+          <dt>Checkout page</dt>
+          <dd className="mono">
+            {connection.checkout_url
+              ? hostOf(connection.checkout_url)
+              : 'not set'}
+          </dd>
+        </div>
+        <div>
+          <dt>Items</dt>
+          <dd>
+            {slugs.length === 0 ? '—' : `${slugs.length} · ${slugs.join(', ')}`}
+          </dd>
+        </div>
+        <div>
+          <dt>Attached</dt>
+          <dd>{formatDate(connection.created_at)}</dd>
+        </div>
+      </dl>
+      {state === 'pending' ? (
+        <p className="provider-note">
+          Waiting for the first paid notice. That notice verifies this
+          connection.
+        </p>
+      ) : null}
+      {state === 'invalid' ? (
+        <p className="provider-note provider-invalid">
+          Checkout is refused until this connection is verified again.
+        </p>
+      ) : null}
+      <div className="provider-actions">
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => setAdding((open) => !open)}
+          disabled={busy}
+        >
+          {adding
+            ? 'cancel'
+            : state === 'invalid'
+              ? 'add secret'
+              : 'change secret'}
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await api.retireProviderConnection(connection.id);
+              onRetired();
+            } catch (error) {
+              const named = refusedSlugs(error);
+              onProblem(
+                named
+                  ? `${named.join(', ')} still name this connection. Remove it from those items first.`
+                  : messageOf(error),
+              );
+            } finally {
+              setBusy(false);
+            }
+          }}
+          disabled={busy}
+        >
+          retire
+        </button>
+      </div>
+      {adding ? (
+        <form
+          className="provider-secret"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            setBusy(true);
+            try {
+              await api.setProviderSecret(
+                connection.id,
+                'notification',
+                secret,
+              );
+              setSecret('');
+              setAdding(false);
+              onRetired();
+            } catch (error) {
+              onProblem(messageOf(error));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <label>
+            Notification secret
+            <input
+              type="password"
+              value={secret}
+              autoComplete="off"
+              onChange={(event) => setSecret(event.target.value)}
+              required
+            />
+          </label>
+          <button type="submit" disabled={busy || secret === ''}>
+            save secret
+          </button>
+        </form>
+      ) : null}
+    </article>
+  );
+}
+
+function AttachProviderForm({ onAttached }: { onAttached: () => void }) {
+  const [provider, setProvider] =
+    useState<ProviderConnectionView['provider']>('stripe');
+  const [account, setAccount] = useState('');
+  const [checkoutUrl, setCheckoutUrl] = useState('');
+  const [secret, setSecret] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="card provider-attach"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setProblem(null);
+        try {
+          await api.attachProviderConnection({
+            provider,
+            providerAccountId: account,
+            checkoutUrl,
+            ...(secret ? { notificationSecret: secret } : {}),
+          });
+          setAccount('');
+          setCheckoutUrl('');
+          setSecret('');
+          onAttached();
+        } catch (error) {
+          setProblem(messageOf(error));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <h2>Attach a provider account</h2>
+      <p className="muted">
+        Bring your own account. We never take a write key or manage the money.
+      </p>
+      <div className="grid">
+        <label>
+          Provider
+          <select
+            value={provider}
+            onChange={(event) =>
+              setProvider(
+                event.target.value as ProviderConnectionView['provider'],
+              )
+            }
+          >
+            <option value="stripe">stripe</option>
+            <option value="paddle">paddle</option>
+            <option value="paypal">paypal</option>
+          </select>
+        </label>
+        <label>
+          Account id
+          <input
+            value={account}
+            maxLength={255}
+            onChange={(event) => setAccount(event.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Checkout page
+          <input
+            type="url"
+            value={checkoutUrl}
+            placeholder="https://checkout.example.com/…"
+            onChange={(event) => setCheckoutUrl(event.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Notification secret (optional)
+          <input
+            type="password"
+            value={secret}
+            autoComplete="off"
+            onChange={(event) => setSecret(event.target.value)}
+          />
+        </label>
+      </div>
+      {problem ? <ErrorBanner message={problem} /> : null}
+      <div className="actions">
+        <button type="submit" disabled={busy}>
+          {busy ? 'attaching…' : 'attach provider'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /**
- * Connections are read-only. The operator owns both route and credential, and
- * a provider connection is immutable by trigger, so the screen explains a
- * rotation instead of offering a control the database would refuse.
- * Reachability, latency and last-event are absent on purpose: the reads do
- * not carry them, and this page never probes a provider (ac-36, ac-37).
+ * Connections are creator-owned. Project endpoints sit above the cut; provider
+ * accounts are creator-wide and sit below it. The page offers no write key:
+ * the platform reads nothing but payment evidence, and the creator's checkout
+ * page is the handoff for every provider.
  */
 export function ConnectionsPage({
   project,
   onChange,
 }: {
-  project: ProjectView;
+  project: ProjectView | null;
   onChange: () => void;
 }) {
   const load = useCallback(async (): Promise<Listed> => {
-    const [connections, items] = await Promise.all([
-      api.listConnections(project.id),
-      api.listItems(project.id),
-    ]);
-    return { connections, items };
-  }, [project.id]);
+    if (project) {
+      const [connections, items] = await Promise.all([
+        api.listConnections(project.id),
+        api.listItems(project.id),
+      ]);
+      return {
+        displayName: connections.display_name,
+        creator: connections.creator_connections,
+        provider: connections.provider_connections,
+        items,
+      };
+    }
+    const connections = await api.listProviderConnections();
+    return {
+      displayName: connections.display_name,
+      creator: [],
+      provider: connections.connections,
+      items: [],
+    };
+  }, [project?.id]);
   const remote = useRemote(load);
   const [refused, setRefused] = useState<{
-    host: string;
+    label: string;
     slugs: string[];
   } | null>(null);
-  // A reload is also how a refusal stops applying: the row changed.
+  const [problem, setProblem] = useState<string | null>(null);
   const reload = useCallback(() => {
     setRefused(null);
+    setProblem(null);
     remote.reload();
   }, [remote.reload]);
 
   const data = remote.data;
-  const stale = data
-    ? staleConnections(data.connections.provider_connections, data.items)
-    : [];
   const none =
     data !== null &&
-    data.connections.creator_connections.length === 0 &&
-    data.connections.provider_connections.length === 0;
+    data.creator.length === 0 &&
+    data.provider.length === 0 &&
+    project !== null;
 
-  const providerRows = (data?.connections.provider_connections ?? []).map(
-    (connection: ProviderConnectionView) => ({
-      id: connection.id,
-      createdAt: connection.created_at,
-      values: [
-        { label: 'provider', value: connection.provider },
-        { label: 'account id', value: connection.provider_account_id },
-      ],
-      slugs: namedBy(data?.items ?? [], connection.id, 'provider'),
-    }),
-  );
-  const creatorRows = (data?.connections.creator_connections ?? []).map(
-    (connection: CreatorConnectionView) => ({
-      id: connection.id,
-      createdAt: connection.created_at,
-      values: [{ label: 'host', value: hostOf(connection.endpoint_url) }],
-      slugs: namedBy(data?.items ?? [], connection.id, 'creator'),
-      changedAt: connection.updated_at,
-    }),
-  );
+  const creatorRows = (data?.creator ?? []).map((connection) => ({
+    id: connection.id,
+    createdAt: connection.created_at,
+    host: hostOf(connection.endpoint_url),
+    slugs: namedBy(data?.items ?? [], connection.id, 'creator'),
+    changedAt: connection.updated_at,
+  }));
 
   return (
     <section>
       <div className="section-head">
         <h1>
           Connections
-          {data?.connections.display_name ? (
-            <span className="connections-tenant">
-              {' '}
-              · {data.connections.display_name}
-            </span>
+          {data?.displayName ? (
+            <span className="connections-tenant"> · {data.displayName}</span>
           ) : null}
         </h1>
         <button
@@ -456,85 +606,119 @@ export function ConnectionsPage({
           {remote.loading ? 'Reading…' : 'Refresh'}
         </button>
       </div>
-      <ProjectStrip project={project} onChange={onChange} />
+      {project ? (
+        <ProjectStrip project={project} onChange={onChange} />
+      ) : (
+        <p className="muted">
+          Provider accounts belong to the whole creator account. Choose a
+          project to see and test its endpoints.
+        </p>
+      )}
       <p className="muted">
-        The platform operator attaches each kind: POST{' '}
-        <Route path="/v1/operator/creators/:creatorId/connections" /> and POST{' '}
-        <Route path="/v1/operator/creators/:creatorId/endpoint" />. Your own
-        endpoint is yours to replace or remove, and the save asks it for
-        metadata first. Reachability is not probed: this page reads stored rows
-        and never calls a provider.
+        You bring every provider account. The platform stores payment evidence
+        and order status, never a provider write key.{' '}
+        <Route path="/v1/provider-connections" /> is the only provider route
+        this page calls.
       </p>
 
       {remote.error ? <ErrorBanner message={remote.error} /> : null}
       {remote.loading ? <Loading label="Reading connections…" /> : null}
+      {problem ? <ErrorBanner message={problem} /> : null}
       {!remote.loading && none ? (
-        <Empty>No connections yet. The platform operator attaches both.</Empty>
+        <Empty>No connections yet. Add a provider account below.</Empty>
       ) : null}
 
-      {!remote.loading && data !== null && !none ? (
+      {!remote.loading && data !== null ? (
         <div className="ledger-layout">
           <div className="connections-main">
-            <ConnectionTable
-              kind="creator"
-              label="Creator endpoints"
-              rows={creatorRows}
-              actions={(host) => (
-                <EndpointActions
-                  projectId={project.id}
-                  connectionId={
-                    creatorRows.find(
-                      (row) => String(row.values[0]?.value ?? '') === host,
-                    )?.id ?? ''
-                  }
-                  host={host}
-                  onDone={reload}
-                  onRefused={(slugs) => setRefused({ host, slugs })}
+            {project ? (
+              <>
+                <EndpointTable
+                  rows={creatorRows}
+                  actions={(host, id) => (
+                    <EndpointActions
+                      projectId={project.id}
+                      connectionId={id}
+                      host={host}
+                      onDone={reload}
+                      onRefused={(slugs) =>
+                        setRefused({ label: `the endpoint ${host}`, slugs })
+                      }
+                    />
+                  )}
                 />
+                {refused ? (
+                  <RefusedLine label={refused.label} slugs={refused.slugs} />
+                ) : null}
+                <div className="project-cut" role="separator">
+                  <span>provider accounts · creator-wide</span>
+                </div>
+              </>
+            ) : (
+              <p className="muted">
+                Endpoints are project-owned. Choose a project on Projects to add
+                or test one.
+              </p>
+            )}
+
+            <div className="connections-section" data-connections="provider">
+              <h2 id="provider-connections-heading">Provider accounts</h2>
+              {data.provider.length === 0 ? (
+                <p className="muted connections-none">
+                  No provider connections yet.
+                </p>
+              ) : (
+                <div className="provider-grid">
+                  {data.provider.map((connection) => (
+                    <ProviderCard
+                      key={connection.id}
+                      connection={connection}
+                      slugs={namedBy(data.items, connection.id, 'provider')}
+                      onRetired={reload}
+                      onProblem={setProblem}
+                    />
+                  ))}
+                </div>
               )}
-            />
-            {refused ? (
-              <RefusedLine host={refused.host} slugs={refused.slugs} />
-            ) : null}
-            <div className="project-cut" role="separator">
-              <span>provider accounts · creator-wide</span>
             </div>
-            <ConnectionTable
-              kind="provider"
-              label="Provider connections"
-              rows={providerRows}
-            />
-            <StaleLine stale={stale} />
+            <AttachProviderForm onAttached={reload} />
           </div>
           <aside
             className="annotation connections-anno"
-            aria-label="Rotation notes"
+            aria-label="Provider advice"
           >
             <span className="tick" aria-hidden="true" />
             <p>
-              A provider connection is immutable by trigger, so this page offers
-              no edit for one. Your own endpoint is a setting: replace it or
-              remove it, as long as no item still names it.
+              You keep the account, the money and the buyer relationship. We
+              keep the order, claim and usage books.
             </p>
-            <p>
-              A rotate control would be a lie the database refuses. A rotation
-              is rows of work, in this order.
-            </p>
-            <div className="label">Rotation, in order</div>
-            <ol className="rotation">
+            <div className="label">Four steps, every provider</div>
+            <ol className="checkout-steps">
               <li>
-                <span className="rotation-no">01</span> add connection
+                <span className="rotation-no">01</span> buyer opens your
+                checkout page
               </li>
               <li>
-                <span className="rotation-no">02</span> repoint items
+                <span className="rotation-no">02</span> your page carries the
+                checkout key
               </li>
               <li>
-                <span className="rotation-no">03</span> verify one event
+                <span className="rotation-no">03</span> you send the paid notice
               </li>
               <li>
-                <span className="rotation-no">04</span> retire old row
+                <span className="rotation-no">04</span> we issue the claim
               </li>
             </ol>
+            <div className="label">Fit, not a limit</div>
+            <ul className="advice">
+              <li>Paddle — tax handled for you</li>
+              <li>Stripe — widest card coverage</li>
+              <li>PayPal — buyers without a card</li>
+            </ul>
+            <p>
+              Ranked by fit for a prepaid plan. Any provider works; none is
+              favored by the code.
+            </p>
           </aside>
         </div>
       ) : null}

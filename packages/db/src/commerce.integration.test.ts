@@ -413,6 +413,7 @@ suite('Postgres commerce store', () => {
       quotaUnit: 'credits',
       validitySeconds: 86400,
       metadata: { name: 'Starter' },
+      checkoutUrl: null,
     };
   });
 

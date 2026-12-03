@@ -6,10 +6,12 @@ import type {
   CreatePlanVersionRequest,
   CouponView,
   ItemView,
+  OfferOptionsView,
   PlanView,
   ProjectView,
   ProviderCatalogItem,
   ProviderPriceLinkView,
+  SaveOfferOptionsRequest,
   UpdateCouponRequest,
   UpdateItemRequest,
 } from '@flea-market/contracts';
@@ -29,6 +31,7 @@ export type OfferAudit = {
     | 'sellable_item'
     | 'coupon'
     | 'provider_price_link'
+    | 'offer_option'
     | 'project';
   entityId: string;
   action: string;
@@ -89,6 +92,44 @@ export type PlanInput = {
   validitySeconds: number;
   operations: Record<string, number>;
 };
+
+export type OfferOptionRecord = {
+  currencies: string[];
+  quotaUnits: string[];
+  validityPresets: number[];
+  operationNames: string[];
+  updatedAt: Date;
+};
+
+/**
+ * The platform template only seeds a project. The project owns the lists once
+ * it exists, and a stored plan or item never follows a later change.
+ */
+export const defaultOfferOptions = {
+  currencies: ['USD', 'EUR', 'GBP'],
+  quotaUnits: ['credits', 'requests', 'tokens', 'minutes'],
+  validityPresets: [2_592_000, 7_776_000, 31_536_000],
+  operationNames: ['generate', 'analyze', 'render'],
+} as const;
+
+function offerOptionsView(record: OfferOptionRecord | null): OfferOptionsView {
+  if (!record) {
+    return {
+      currencies: [...defaultOfferOptions.currencies],
+      quota_units: [...defaultOfferOptions.quotaUnits],
+      validity_presets: [...defaultOfferOptions.validityPresets],
+      operation_names: [...defaultOfferOptions.operationNames],
+      updated_at: null,
+    };
+  }
+  return {
+    currencies: record.currencies,
+    quota_units: record.quotaUnits,
+    validity_presets: record.validityPresets,
+    operation_names: record.operationNames,
+    updated_at: record.updatedAt.toISOString(),
+  };
+}
 
 export type ItemChanges = Omit<UpdateItemRequest, 'project_id'>;
 
@@ -151,6 +192,17 @@ export type OfferStore = {
     audit: OfferAudit;
   }): Promise<PlanRecord>;
   listPlans(creatorId: string, projectId: string): Promise<PlanRecord[]>;
+  getOfferOptions?(
+    creatorId: string,
+    projectId: string,
+  ): Promise<OfferOptionRecord | null>;
+  saveOfferOptions?(input: {
+    creatorId: string;
+    projectId: string;
+    options: SaveOfferOptionsRequest;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<OfferOptionRecord>;
   createItem(input: {
     creatorId: string;
     projectId: string;
@@ -531,6 +583,52 @@ export function createOfferUseCases({
         ),
       });
       return projectView(project);
+    },
+
+    async getOfferOptions(
+      creatorId: string,
+      projectId: string,
+    ): Promise<OfferOptionsView> {
+      const options = store.getOfferOptions
+        ? await store.getOfferOptions(creatorId, projectId)
+        : null;
+      return offerOptionsView(options);
+    },
+
+    /** The save replaces each list whole: a pick list is a short set, not a diff. */
+    async saveOfferOptions(
+      creatorId: string,
+      projectId: string,
+      request: SaveOfferOptionsRequest,
+    ): Promise<OfferOptionsView> {
+      if (!store.saveOfferOptions)
+        throw new CommerceError('unavailable', 'offer options are unavailable');
+      const at = now();
+      const options = await store.saveOfferOptions({
+        creatorId,
+        projectId,
+        options: {
+          ...request,
+          currencies: [...new Set(request.currencies)],
+          quota_units: [...new Set(request.quota_units)],
+          validity_presets: [...new Set(request.validity_presets)].sort(
+            (a, b) => a - b,
+          ),
+          operation_names: [...new Set(request.operation_names)],
+        },
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'offer_option',
+          projectId,
+          'offer_options_saved',
+          {},
+          { ...request },
+          at,
+        ),
+      });
+      return offerOptionsView(options);
     },
 
     async createPlan(
