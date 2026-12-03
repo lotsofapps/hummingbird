@@ -4,10 +4,43 @@ const identifier = z.string().min(1).max(255);
 
 export type ProviderName = 'stripe' | 'paddle' | 'paypal';
 
+const couponCode = z.string().trim().min(1).max(64);
+
 export const checkoutRequest = z.object({
   sellable_item_slug: z.string().min(1).max(128),
   idempotency_key: z.string().uuid(),
+  coupon_code: couponCode.optional(),
   recovery_email: z.string().email().max(320).optional(),
+});
+
+export const couponQuoteRequest = z.object({
+  sellable_item_slug: z.string().min(1).max(128),
+  code: couponCode,
+});
+
+export const createCouponRequest = z.object({
+  sellable_item_id: z.string().uuid(),
+  code: couponCode,
+  discount_type: z.enum(['percent', 'fixed']),
+  percent: z.number().int().min(1).max(99).optional(),
+  amount_minor: z.number().int().positive().safe().optional(),
+  starts_at: z.coerce.date().optional(),
+  ends_at: z.coerce.date().optional(),
+  max_redemptions: z.number().int().positive().safe().optional(),
+  provider_discount_ref: z.string().min(1).max(255).optional(),
+});
+
+export const updateCouponRequest = createCouponRequest
+  .omit({ sellable_item_id: true })
+  .partial();
+
+export const acknowledgeProviderPriceRequest = z.object({
+  plan_version_id: z.string().uuid(),
+  provider_price_id: z.string().min(1).max(255),
+});
+
+export const providerSecretRequest = z.object({
+  value: z.string().min(1).max(2000),
 });
 
 export const recoveryRequest = z.object({
@@ -65,6 +98,16 @@ export type RecoveryRequest = z.infer<typeof recoveryRequest>;
 export type RecoveryVerify = z.infer<typeof recoveryVerify>;
 export type RecoveryHandleRequest = z.infer<typeof recoveryHandleRequest>;
 export type SupportHandleRequest = z.infer<typeof supportHandleRequest>;
+export type CouponQuoteRequest = z.infer<typeof couponQuoteRequest>;
+export type CouponQuoteResponse =
+  | { valid: true; discount_minor: number; final_price_minor: number }
+  | { valid: false };
+export type CreateCouponRequest = z.infer<typeof createCouponRequest>;
+export type UpdateCouponRequest = z.infer<typeof updateCouponRequest>;
+export type AcknowledgeProviderPriceRequest = z.infer<
+  typeof acknowledgeProviderPriceRequest
+>;
+export type ProviderSecretRequest = z.infer<typeof providerSecretRequest>;
 
 export type ClaimRedemptionResponse = {
   entitlement_id: string;

@@ -9,6 +9,7 @@ import { ClaimsPage } from './pages/ClaimsPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { EntitlementsPage } from './pages/EntitlementsPage';
 import { ItemsPage } from './pages/ItemsPage';
+import { CouponsPage } from './pages/CouponsPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { PlansPage } from './pages/PlansPage';
 import { PurchasePage } from './pages/PurchasePage';
@@ -19,6 +20,7 @@ type Tab =
   | 'items'
   | 'orders'
   | 'claims'
+  | 'coupons'
   | 'entitlements'
   | 'alerts'
   | 'audit'
@@ -29,6 +31,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'items', label: 'Items' },
   { id: 'orders', label: 'Orders' },
   { id: 'claims', label: 'Claims' },
+  { id: 'coupons', label: 'Coupons' },
   { id: 'entitlements', label: 'Entitlements' },
   { id: 'alerts', label: 'Alerts' },
   { id: 'audit', label: 'Audit log' },
@@ -64,6 +67,12 @@ function TabIcon({ id }: { id: Tab }) {
         <path d="M3.5 1.5h7v11h-7z" />
         <path d="M5 4.5h4M5 7h4M5 9.5h2.5" />
         <path d="M9 9.5h1.5v2H9z" />
+      </>
+    ),
+    coupons: (
+      <>
+        <path d="M2 4.5h10v2a1.5 1.5 0 0 0 0 3v2H2v-2a1.5 1.5 0 0 0 0-3z" />
+        <path d="M5.5 4.5v5M8.5 4.5v5" />
       </>
     ),
     entitlements: (
@@ -344,6 +353,7 @@ function CreatorApp() {
         <main className="content" id="main">
           {tab === 'plans' ? <PlansPage onOpenTab={setTab} /> : null}
           {tab === 'items' ? <ItemsPage /> : null}
+          {tab === 'coupons' ? <CouponsPage /> : null}
           {tab === 'orders' ? <OrdersPage /> : null}
           {tab === 'claims' ? <ClaimsPage /> : null}
           {tab === 'entitlements' ? <EntitlementsPage /> : null}

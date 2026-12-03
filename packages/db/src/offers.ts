@@ -2,12 +2,18 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Pool, PoolClient } from 'pg';
 import type {
+  CouponProviderContext,
   ItemRecord,
   OfferAudit,
   OfferStore,
   PlanRecord,
 } from '@flea-market/application/offers';
-import type { ItemView } from '@flea-market/contracts';
+import type {
+  CouponView,
+  ItemView,
+  ProviderCatalogItem,
+  ProviderPriceLinkView,
+} from '@flea-market/contracts';
 import { CommerceError } from '@flea-market/domain/errors';
 
 async function transaction<T>(
@@ -137,6 +143,57 @@ function itemRecord(row: ItemRow): ItemRecord {
     publishedAt: row.published_at,
     createdAt: row.created_at,
   };
+}
+
+type CouponRow = {
+  id: string;
+  sellable_item_id: string;
+  code: string;
+  normalized_code: string;
+  discount_type: 'percent' | 'fixed';
+  percent: number | null;
+  amount_minor: string | null;
+  currency: string | null;
+  starts_at: Date | null;
+  ends_at: Date | null;
+  max_redemptions: number | null;
+  reserved_count: number;
+  redeemed_count: number;
+  active: boolean;
+  provider_discount_ref: string;
+};
+
+const couponColumns = `id, sellable_item_id, code, normalized_code,
+  discount_type, percent, amount_minor, currency, starts_at, ends_at,
+  max_redemptions, reserved_count, redeemed_count, active,
+  provider_discount_ref`;
+
+function couponView(row: CouponRow): CouponView {
+  return {
+    id: row.id,
+    sellable_item_id: row.sellable_item_id,
+    code: row.code,
+    discount_type: row.discount_type,
+    percent: row.percent,
+    amount_minor: row.amount_minor === null ? null : Number(row.amount_minor),
+    currency: row.currency,
+    starts_at: row.starts_at?.toISOString() ?? null,
+    ends_at: row.ends_at?.toISOString() ?? null,
+    max_redemptions: row.max_redemptions,
+    reserved_count: row.reserved_count,
+    redeemed_count: row.redeemed_count,
+    active: row.active,
+    provider_discount_ref: row.provider_discount_ref,
+  };
+}
+
+function couponError(error: unknown): never {
+  const pgError = error as { code?: string };
+  if (pgError.code === '23505')
+    throw new CommerceError('conflict', 'coupon code already exists');
+  if (pgError.code === '23514' || pgError.code === '23503')
+    throw new CommerceError('invalid_request', 'coupon is not valid');
+  throw error;
 }
 
 const itemColumns = `id, slug, plan_version_id, provider, product_ref,
@@ -574,6 +631,344 @@ export class PostgresOfferStore implements OfferStore {
       [creatorId],
     );
     return result.rows.map(itemRecord);
+  }
+  async providerCatalog(creatorId: string): Promise<ProviderCatalogItem[]> {
+    const result = await this.pool.query<{
+      id: string;
+      slug: string;
+      plan_version_id: string;
+      price_minor: string;
+      currency: string;
+      quota: string;
+      provider: ProviderCatalogItem['provider'];
+      seller_owned: boolean;
+      provider_price_id: string | null;
+    }>(
+      `SELECT item.id, item.slug, item.plan_version_id, plan.price_minor,
+              plan.currency, plan.quota, item.provider,
+              (item.provider = 'paddle'
+                AND provider.credentials_ciphertext IS NULL
+                AND provider.checkout_url IS NOT NULL) AS seller_owned,
+              link.provider_price_id
+       FROM sellable_item AS item
+       JOIN plan_version AS plan
+         ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
+       JOIN provider_connection AS provider
+         ON provider.creator_id = item.creator_id
+        AND provider.id = item.provider_connection_id
+       LEFT JOIN provider_price_link AS link
+         ON link.creator_id = item.creator_id
+        AND link.sellable_item_id = item.id
+        AND link.plan_version_id = item.plan_version_id
+        AND link.provider = item.provider
+       WHERE item.creator_id = $1
+       ORDER BY item.created_at, item.id`,
+      [creatorId],
+    );
+    return result.rows.map((row) => ({
+      sellable_item_id: row.id,
+      slug: row.slug,
+      plan_version_id: row.plan_version_id,
+      price_minor: Number(row.price_minor),
+      currency: row.currency,
+      quota: Number(row.quota),
+      provider: row.provider,
+      seller_owned: row.seller_owned,
+      provider_price_id: row.provider_price_id,
+    }));
+  }
+
+  async acknowledgeProviderPrice(
+    input: Parameters<NonNullable<OfferStore['acknowledgeProviderPrice']>>[0],
+  ): Promise<ProviderPriceLinkView> {
+    return transaction(this.pool, async (client) => {
+      const result = await client.query<{
+        plan_version_id: string;
+        provider: ProviderPriceLinkView['provider'];
+        seller_owned: boolean;
+      }>(
+        `SELECT item.plan_version_id, item.provider,
+                (item.provider = 'paddle'
+                  AND provider.credentials_ciphertext IS NULL
+                  AND provider.checkout_url IS NOT NULL) AS seller_owned
+         FROM sellable_item AS item
+         JOIN provider_connection AS provider
+           ON provider.creator_id = item.creator_id
+          AND provider.id = item.provider_connection_id
+         WHERE item.creator_id = $1 AND item.id = $2
+         FOR UPDATE OF item`,
+        [input.creatorId, input.itemId],
+      );
+      const item = result.rows[0];
+      if (!item) throw new CommerceError('not_found', 'item not found');
+      if (item.plan_version_id !== input.planVersionId)
+        throw new CommerceError('conflict', 'plan version is not current');
+      if (!item.seller_owned)
+        throw new CommerceError(
+          'invalid_request',
+          'provider price links apply only to seller-owned providers',
+        );
+      await client.query(
+        `INSERT INTO provider_price_link
+          (creator_id, sellable_item_id, plan_version_id, provider,
+           provider_price_id, acknowledged_at, acknowledged_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (sellable_item_id, plan_version_id, provider)
+         DO UPDATE SET provider_price_id = EXCLUDED.provider_price_id,
+           acknowledged_at = EXCLUDED.acknowledged_at,
+           acknowledged_by = EXCLUDED.acknowledged_by`,
+        [
+          input.creatorId,
+          input.itemId,
+          input.planVersionId,
+          item.provider,
+          input.providerPriceId,
+          input.now,
+          input.actorId,
+        ],
+      );
+      await appendAudit(client, input.creatorId, input.audit);
+      return {
+        sellable_item_id: input.itemId,
+        plan_version_id: input.planVersionId,
+        provider: item.provider,
+        provider_price_id: input.providerPriceId,
+        acknowledged_at: input.now.toISOString(),
+      };
+    });
+  }
+
+  async couponProviderContext(input: {
+    creatorId: string;
+    itemId?: string | undefined;
+    couponId?: string | undefined;
+  }): Promise<CouponProviderContext | null> {
+    const result = input.couponId
+      ? await this.pool.query<{
+          item_id: string;
+          provider: ItemView['provider'];
+          provider_connection_id: string | null;
+          seller_owned: boolean;
+          currency: string;
+        }>(
+          `SELECT item.id AS item_id, item.provider,
+                  item.provider_connection_id,
+                  (item.provider = 'paddle'
+                    AND provider.credentials_ciphertext IS NULL
+                    AND provider.checkout_url IS NOT NULL) AS seller_owned,
+                  plan.currency
+           FROM coupon
+           JOIN sellable_item AS item
+             ON item.creator_id = coupon.creator_id
+            AND item.id = coupon.sellable_item_id
+           JOIN plan_version AS plan
+             ON plan.creator_id = item.creator_id
+            AND plan.id = item.plan_version_id
+           JOIN provider_connection AS provider
+             ON provider.creator_id = item.creator_id
+            AND provider.id = item.provider_connection_id
+           WHERE coupon.creator_id = $1 AND coupon.id = $2`,
+          [input.creatorId, input.couponId],
+        )
+      : await this.pool.query<{
+          item_id: string;
+          provider: ItemView['provider'];
+          provider_connection_id: string | null;
+          seller_owned: boolean;
+          currency: string;
+        }>(
+          `SELECT item.id AS item_id, item.provider,
+                  item.provider_connection_id,
+                  (item.provider = 'paddle'
+                    AND provider.credentials_ciphertext IS NULL
+                    AND provider.checkout_url IS NOT NULL) AS seller_owned,
+                  plan.currency
+           FROM sellable_item AS item
+           JOIN plan_version AS plan
+             ON plan.creator_id = item.creator_id
+            AND plan.id = item.plan_version_id
+           JOIN provider_connection AS provider
+             ON provider.creator_id = item.creator_id
+            AND provider.id = item.provider_connection_id
+           WHERE item.creator_id = $1 AND item.id = $2`,
+          [input.creatorId, input.itemId],
+        );
+    const context = result.rows[0];
+    if (!context?.provider_connection_id) return null;
+    return {
+      itemId: context.item_id,
+      provider: context.provider,
+      connectionId: context.provider_connection_id,
+      sellerOwned: context.seller_owned,
+      currency: context.currency,
+    };
+  }
+
+  async findCoupon(
+    creatorId: string,
+    couponId: string,
+  ): Promise<CouponView | null> {
+    const result = await this.pool.query<CouponRow>(
+      `SELECT ${couponColumns} FROM coupon
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, couponId],
+    );
+    const row = result.rows[0];
+    return row ? couponView(row) : null;
+  }
+
+  async listCoupons(creatorId: string): Promise<CouponView[]> {
+    const result = await this.pool.query<CouponRow>(
+      `SELECT ${couponColumns} FROM coupon
+       WHERE creator_id = $1 ORDER BY created_at, id`,
+      [creatorId],
+    );
+    return result.rows.map(couponView);
+  }
+
+  async createCoupon(
+    input: Parameters<NonNullable<OfferStore['createCoupon']>>[0],
+  ): Promise<CouponView> {
+    try {
+      return await transaction(this.pool, async (client) => {
+        const item = await client.query<{
+          currency: string;
+          seller_owned: boolean;
+        }>(
+          `SELECT plan.currency,
+                  (item.provider = 'paddle'
+                    AND provider.credentials_ciphertext IS NULL
+                    AND provider.checkout_url IS NOT NULL) AS seller_owned
+           FROM sellable_item AS item
+           JOIN plan_version AS plan
+             ON plan.creator_id = item.creator_id
+            AND plan.id = item.plan_version_id
+           JOIN provider_connection AS provider
+             ON provider.creator_id = item.creator_id
+            AND provider.id = item.provider_connection_id
+           WHERE item.creator_id = $1 AND item.id = $2 FOR SHARE OF item`,
+          [input.creatorId, input.request.sellable_item_id],
+        );
+        const plan = item.rows[0];
+        if (!plan) throw new CommerceError('not_found', 'item not found');
+        if (plan.seller_owned && !input.request.provider_discount_ref)
+          throw new CommerceError(
+            'invalid_request',
+            'provider_discount_ref is required for a seller-owned provider',
+          );
+        const normalized = input.request.code.trim().toUpperCase();
+        const result = await client.query<CouponRow>(
+          `INSERT INTO coupon
+            (creator_id, sellable_item_id, code, normalized_code,
+             discount_type, percent, amount_minor, currency, starts_at,
+             ends_at, max_redemptions, provider_discount_ref, created_at,
+             updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+             $13, $13)
+           RETURNING ${couponColumns}`,
+          [
+            input.creatorId,
+            input.request.sellable_item_id,
+            input.request.code,
+            normalized,
+            input.request.discount_type,
+            input.request.percent ?? null,
+            input.request.amount_minor ?? null,
+            input.request.discount_type === 'fixed' ? plan.currency : null,
+            input.request.starts_at ?? null,
+            input.request.ends_at ?? null,
+            input.request.max_redemptions ?? null,
+            input.request.provider_discount_ref,
+            input.now,
+          ],
+        );
+        await appendAudit(client, input.creatorId, input.audit);
+        return couponView(result.rows[0]!);
+      });
+    } catch (error) {
+      couponError(error);
+    }
+  }
+
+  async updateCoupon(
+    input: Parameters<NonNullable<OfferStore['updateCoupon']>>[0],
+  ): Promise<CouponView> {
+    try {
+      return await transaction(this.pool, async (client) => {
+        const current = await client.query<CouponRow>(
+          `SELECT ${couponColumns} FROM coupon
+           WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+          [input.creatorId, input.couponId],
+        );
+        const coupon = current.rows[0];
+        if (!coupon) throw new CommerceError('not_found', 'coupon not found');
+        const item = await client.query<{ currency: string }>(
+          `SELECT plan.currency FROM sellable_item AS item
+           JOIN plan_version AS plan
+             ON plan.creator_id = item.creator_id
+            AND plan.id = item.plan_version_id
+           WHERE item.creator_id = $1 AND item.id = $2`,
+          [input.creatorId, coupon.sellable_item_id],
+        );
+        const currency = item.rows[0]?.currency;
+        const discountType =
+          input.request.discount_type ?? coupon.discount_type;
+        const percent =
+          input.request.percent ??
+          (discountType === coupon.discount_type ? coupon.percent : null);
+        const amountMinor =
+          input.request.amount_minor ??
+          (discountType === coupon.discount_type
+            ? coupon.amount_minor === null
+              ? null
+              : Number(coupon.amount_minor)
+            : null);
+        const result = await client.query<CouponRow>(
+          `UPDATE coupon SET code = $3, normalized_code = $4,
+             discount_type = $5, percent = $6, amount_minor = $7,
+             currency = $8, starts_at = $9, ends_at = $10,
+             max_redemptions = $11, provider_discount_ref = $12,
+             updated_at = $13
+           WHERE creator_id = $1 AND id = $2
+           RETURNING ${couponColumns}`,
+          [
+            input.creatorId,
+            input.couponId,
+            input.request.code ?? coupon.code,
+            (input.request.code ?? coupon.code).trim().toUpperCase(),
+            discountType,
+            discountType === 'percent' ? percent : null,
+            discountType === 'fixed' ? amountMinor : null,
+            discountType === 'fixed' ? currency : null,
+            input.request.starts_at ?? coupon.starts_at,
+            input.request.ends_at ?? coupon.ends_at,
+            input.request.max_redemptions ?? coupon.max_redemptions,
+            input.request.provider_discount_ref ?? coupon.provider_discount_ref,
+            input.now,
+          ],
+        );
+        await appendAudit(client, input.creatorId, input.audit);
+        return couponView(result.rows[0]!);
+      });
+    } catch (error) {
+      couponError(error);
+    }
+  }
+
+  async deactivateCoupon(
+    input: Parameters<NonNullable<OfferStore['deactivateCoupon']>>[0],
+  ): Promise<CouponView> {
+    return transaction(this.pool, async (client) => {
+      const result = await client.query<CouponRow>(
+        `UPDATE coupon SET active = false, updated_at = $3
+         WHERE creator_id = $1 AND id = $2 RETURNING ${couponColumns}`,
+        [input.creatorId, input.couponId, input.now],
+      );
+      if (!result.rows[0])
+        throw new CommerceError('not_found', 'coupon not found');
+      await appendAudit(client, input.creatorId, input.audit);
+      return couponView(result.rows[0]);
+    });
   }
 
   async provisionCreator(input: Parameters<OfferStore['provisionCreator']>[0]) {

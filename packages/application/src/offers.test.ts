@@ -1,7 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CreatorService } from '@flea-market/providers/commerce';
+import type { CouponView } from '@flea-market/contracts';
+import type {
+  CreatorService,
+  PaymentProvider,
+  PaymentProviderReader,
+} from '@flea-market/providers/commerce';
 import { CommerceError } from '@flea-market/domain/errors';
-import type { ItemRecord, OfferStore, PlanRecord } from './offers.js';
+import type {
+  CouponProviderContext,
+  ItemRecord,
+  OfferStore,
+  PlanRecord,
+} from './offers.js';
 import { createOfferUseCases } from './offers.js';
 
 const plan: PlanRecord = {
@@ -37,9 +47,37 @@ const item: ItemRecord = {
   createdAt: new Date('2026-01-01T00:00:00Z'),
 };
 
-function fixture(log?: {
-  warn: (context: Record<string, unknown>, message: string) => void;
-}) {
+const coupon: CouponView = {
+  id: 'coupon-1',
+  sellable_item_id: 'item-1',
+  code: 'SAVE10',
+  discount_type: 'percent',
+  percent: 10,
+  amount_minor: null,
+  currency: null,
+  starts_at: null,
+  ends_at: null,
+  max_redemptions: null,
+  reserved_count: 0,
+  redeemed_count: 0,
+  active: true,
+  provider_discount_ref: 'provider-coupon-1',
+};
+
+const couponContext: CouponProviderContext = {
+  itemId: 'item-1',
+  provider: 'stripe',
+  connectionId: 'provider-connection-1',
+  sellerOwned: false,
+  currency: 'USD',
+};
+
+function fixture(
+  log?: {
+    warn: (context: Record<string, unknown>, message: string) => void;
+  },
+  options: { sellerOwned?: boolean; coupon?: CouponView } = {},
+) {
   const fetchMetadata = vi.fn<CreatorService['fetchMetadata']>(async () => ({
     product_ref: 'product-1',
     name: 'Fetched',
@@ -77,16 +115,46 @@ function fixture(log?: {
       keyId: 'key-2',
     })),
     revokeCreatorKey: vi.fn<OfferStore['revokeCreatorKey']>(async () => true),
+    listCoupons: vi.fn<NonNullable<OfferStore['listCoupons']>>(async () => [
+      options.coupon ?? coupon,
+    ]),
+    createCoupon: vi.fn<NonNullable<OfferStore['createCoupon']>>(
+      async () => options.coupon ?? coupon,
+    ),
+    updateCoupon: vi.fn<NonNullable<OfferStore['updateCoupon']>>(
+      async () => options.coupon ?? coupon,
+    ),
+    deactivateCoupon: vi.fn<NonNullable<OfferStore['deactivateCoupon']>>(
+      async () => options.coupon ?? coupon,
+    ),
+    couponProviderContext: vi.fn<
+      NonNullable<OfferStore['couponProviderContext']>
+    >(async () => ({
+      ...couponContext,
+      sellerOwned: options.sellerOwned ?? false,
+    })),
+    findCoupon: vi.fn<NonNullable<OfferStore['findCoupon']>>(
+      async () => options.coupon ?? coupon,
+    ),
   };
+  const createDiscount = vi.fn<NonNullable<PaymentProvider['createDiscount']>>(
+    async () => ({ id: 'discount-1' }),
+  );
+  const providers = {
+    forProvider: vi.fn(
+      () => ({ createDiscount }) as unknown as PaymentProvider,
+    ),
+  } satisfies PaymentProviderReader;
   const useCases = createOfferUseCases({
     store,
     creator,
+    providers,
     hashKey: (raw) => `hashed:${raw}`,
     now: () => new Date('2026-01-01T00:00:00Z'),
     newKey: () => 'raw-key',
     ...(log ? { log } : {}),
   });
-  return { useCases, store, fetchMetadata };
+  return { useCases, store, fetchMetadata, createDiscount };
 }
 
 const planRequest = {
@@ -293,6 +361,69 @@ describe('offer use cases', () => {
         creatorId: 'creator-1',
         keyId: 'key-2',
         audit: expect.objectContaining({ action: 'creator_key_revoked' }),
+      }),
+    );
+  });
+
+  it('creates a provider discount when a platform-managed coupon has no reference', async () => {
+    const { useCases, store, createDiscount } = fixture();
+    await useCases.createCoupon('creator-1', {
+      sellable_item_id: 'item-1',
+      code: 'SAVE10',
+      discount_type: 'percent',
+      percent: 10,
+    });
+    expect(createDiscount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectionId: 'provider-connection-1',
+        code: 'SAVE10',
+        discountType: 'percent',
+        percent: 10,
+        currency: 'USD',
+        idempotencyKey: expect.stringMatching(/^coupon-[a-f0-9]{64}$/),
+      }),
+    );
+    expect(store.createCoupon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: expect.objectContaining({
+          provider_discount_ref: 'discount-1',
+        }),
+      }),
+    );
+  });
+
+  it('refuses a seller-owned coupon without a provider reference', async () => {
+    const { useCases, store, createDiscount } = fixture(undefined, {
+      sellerOwned: true,
+    });
+    await expect(
+      useCases.createCoupon('creator-1', {
+        sellable_item_id: 'item-1',
+        code: 'SAVE10',
+        discount_type: 'percent',
+        percent: 10,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+    expect(createDiscount).not.toHaveBeenCalled();
+    expect(store.createCoupon).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the provider discount when a platform-managed coupon changes', async () => {
+    const { useCases, store, createDiscount } = fixture();
+    await useCases.updateCoupon('creator-1', 'coupon-1', { code: 'SAVE20' });
+    expect(createDiscount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'SAVE20',
+        discountType: 'percent',
+        percent: 10,
+      }),
+    );
+    expect(store.updateCoupon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        couponId: 'coupon-1',
+        request: expect.objectContaining({
+          provider_discount_ref: 'discount-1',
+        }),
       }),
     );
   });

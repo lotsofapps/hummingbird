@@ -85,6 +85,23 @@ const connections = {
   ],
 };
 
+const coupon = {
+  id: 'coupon_1',
+  sellable_item_id: item.id,
+  code: 'SAVE10',
+  discount_type: 'percent',
+  percent: 10,
+  amount_minor: null,
+  currency: 'USD',
+  starts_at: fixtureTime,
+  ends_at: null,
+  max_redemptions: 50,
+  reserved_count: 2,
+  redeemed_count: 3,
+  active: true,
+  provider_discount_ref: 'discount_demo_1',
+};
+
 const order = {
   id: 'order_1',
   sellable_item_id: item.id,
@@ -230,6 +247,7 @@ const stubs: Record<string, unknown> = {
   '/v1/plans': [plan],
   '/v1/items': [item],
   '/v1/connections': connections,
+  '/v1/coupons': { coupons: [coupon] },
   '/v1/orders': [order],
   '/v1/claims': claims,
   '/v1/entitlements': [entitlement],
@@ -305,6 +323,25 @@ const cases: Case[] = [
     level: 1,
     content: 'table tbody tr.claim-row',
     tab: 'Claims',
+  },
+  {
+    name: 'coupons',
+    path: '/',
+    heading: 'Coupons',
+    level: 1,
+    content: 'table tbody tr',
+    tab: 'Coupons',
+  },
+  {
+    name: 'coupons-form',
+    path: '/',
+    heading: 'New coupon',
+    level: 2,
+    content: 'form.form',
+    tab: 'Coupons',
+    action: async (page) => {
+      await page.getByRole('button', { name: 'New coupon' }).click();
+    },
   },
   {
     name: 'entitlements',
@@ -1137,7 +1174,7 @@ describe('dashboard visual', () => {
         expect(style.borderLeftColor).not.toBe('rgb(158, 42, 20)');
 
         // Icons are inline SVG on the 14 px grid at 1.25 px stroke, decorative.
-        expect(await page.locator('.tab svg').count()).toBe(8);
+        expect(await page.locator('.tab svg').count()).toBe(9);
         const icons = await page.locator('.tab svg').evaluateAll((nodes) =>
           nodes.map((node) => ({
             width: node.getAttribute('width'),
@@ -2382,7 +2419,7 @@ describe('dashboard visual', () => {
             `provider connection rows at ${width}px`,
           );
 
-          // ac-36 — the tab is last in the rail and owns a real 14 px icon.
+          // ac-36 — every tab owns a real 14 px icon.
           const labels = (
             await page.locator('.tab .tab-label').allInnerTexts()
           ).map((label) => label.trim());
@@ -2391,6 +2428,7 @@ describe('dashboard visual', () => {
             'Items',
             'Orders',
             'Claims',
+            'Coupons',
             'Entitlements',
             'Alerts',
             'Audit log',
@@ -2404,7 +2442,7 @@ describe('dashboard visual', () => {
               hidden: node.getAttribute('aria-hidden'),
             })),
           );
-          expect(icons.length, `icon count at ${width}px`).toBe(8);
+          expect(icons.length, `icon count at ${width}px`).toBe(9);
           for (const icon of icons) {
             expect(icon.width).toBe('14');
             expect(icon.height).toBe('14');

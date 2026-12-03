@@ -7,9 +7,11 @@ import type {
   ClaimRevealView,
   ClaimView,
   ConnectionsView,
+  CreateCouponRequest,
   CreateItemRequest,
   CreatePlanRequest,
   CreatePlanVersionRequest,
+  CouponView,
   EntitlementView,
   ItemView,
   NotificationView,
@@ -21,6 +23,7 @@ import type {
   RecoveryHandleResponse,
   RecoveryOrders,
   RecoveryVerified,
+  UpdateCouponRequest,
   UpdateItemRequest,
 } from '@flea-market/contracts';
 
@@ -125,6 +128,13 @@ export const api = {
     request<ItemView>('PATCH', `/v1/items/${id}`, input),
   publishItem: (id: string) =>
     request<ItemView>('POST', `/v1/items/${id}/publish`),
+  listCoupons: () => request<{ coupons: CouponView[] }>('GET', '/v1/coupons'),
+  createCoupon: (input: CreateCouponRequest) =>
+    request<CouponView>('POST', '/v1/coupons', input),
+  updateCoupon: (id: string, input: UpdateCouponRequest) =>
+    request<CouponView>('PATCH', `/v1/coupons/${id}`, input),
+  deactivateCoupon: (id: string) =>
+    request<CouponView>('POST', `/v1/coupons/${id}/deactivate`),
 
   listOrders: (limit = 50) =>
     request<OrderView[]>('GET', `/v1/orders?limit=${limit}`),

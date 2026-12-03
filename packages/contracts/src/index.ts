@@ -32,23 +32,33 @@ export type ErrorResponse = {
 };
 
 export {
+  acknowledgeProviderPriceRequest,
   checkoutRequest,
   claimRedemption,
+  couponQuoteRequest,
+  createCouponRequest,
   creatorMetadata,
   paymentEvent,
+  providerSecretRequest,
   recoveryHandleRequest,
   recoveryRequest,
   recoveryVerify,
   reservationResult,
   supportHandleRequest,
+  updateCouponRequest,
 } from './commerce.js';
 export type {
+  AcknowledgeProviderPriceRequest,
   CheckoutRequest,
   CheckoutResponse,
   ClaimRedemptionRequest,
   ClaimRedemptionResponse,
+  CouponQuoteRequest,
+  CouponQuoteResponse,
+  CreateCouponRequest,
   CreatorMetadata,
   PaymentEvent,
+  ProviderSecretRequest,
   PublicItem,
   PurchaseStatus,
   ProviderName,
@@ -61,6 +71,7 @@ export type {
   RecoveryVerify,
   ReservationResult,
   SupportHandleRequest,
+  UpdateCouponRequest,
 } from './commerce.js';
 export {
   attachCreatorEndpointRequest,
@@ -87,6 +98,11 @@ export type {
   ProvisionCreatorRequest,
   RollbackPlanRequest,
   UpdateItemRequest,
+  CouponView,
+  CouponsView,
+  ProviderCatalog,
+  ProviderCatalogItem,
+  ProviderPriceLinkView,
 } from './offers.js';
 export type {
   AlertView,

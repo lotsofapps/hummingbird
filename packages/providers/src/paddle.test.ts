@@ -23,13 +23,17 @@ function fixture(overrides: { apiBase?: string; apiKey?: string } = {}) {
     connectionId === 'conn-1'
       ? {
           providerAccountId: 'seller_test',
+          sellerOwned: false,
           apiKey: overrides.apiKey ?? apiKey,
           webhookSecret,
+          checkoutUrl: null,
+          verificationState: 'verified',
         }
       : null,
   );
+  const markNotificationVerified = vi.fn(async () => undefined);
   const provider = createPaddlePaymentProvider({
-    connections: { forPaddleConnection },
+    connections: { forPaddleConnection, markNotificationVerified },
     successUrl: 'https://shop.example/purchase',
     ...(overrides.apiBase ? { apiBase: overrides.apiBase } : {}),
     fetch: fetchMock as unknown as typeof fetch,
@@ -155,6 +159,7 @@ describe('Paddle payment provider', () => {
       eventId: 'evt_1',
       orderId: 'order-1',
       providerSessionId: 'txn_1',
+      providerTransactionId: 'txn_1',
       amountMinor: 500,
       currency: 'USD',
       payloadHash: expect.stringMatching(/^[0-9a-f]{64}$/),
@@ -291,5 +296,29 @@ describe('Paddle payment provider', () => {
         headers: malformed.headers,
       }),
     ).rejects.toMatchObject({ code: 'invalid_payload' });
+  });
+
+  it('creates a checkout discount from the platform write key', async () => {
+    const f = fixture();
+    f.fetchMock.mockResolvedValueOnce(json(201, { data: { id: 'dsc_1' } }));
+    const discount = await f.provider.createDiscount!({
+      connectionId: 'conn-1',
+      code: 'SAVE2',
+      discountType: 'fixed',
+      amountMinor: 200,
+      currency: 'USD',
+      idempotencyKey: 'coupon-key',
+    });
+    expect(discount).toEqual({ id: 'dsc_1' });
+    const [url, init] = f.fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.paddle.com/discounts');
+    expect(JSON.parse(String(init.body))).toEqual({
+      description: 'Coupon SAVE2',
+      type: 'flat',
+      amount: '200',
+      enabled_for_checkout: true,
+      currency_code: 'USD',
+      custom_data: { coupon_code: 'SAVE2' },
+    });
   });
 });

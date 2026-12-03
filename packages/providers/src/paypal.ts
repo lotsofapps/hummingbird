@@ -151,6 +151,9 @@ export function createPaypalPaymentProvider(
       const connection = await resolveConnection(input.connectionId);
       const token = await accessToken(connection);
       const currency = input.currency.toUpperCase();
+      const customId = input.checkoutNonce
+        ? `${input.orderId}|${input.checkoutNonce}`
+        : input.orderId;
       const response = await fetchImpl(`${apiBase}/v2/checkout/orders`, {
         method: 'POST',
         headers: {
@@ -162,7 +165,7 @@ export function createPaypalPaymentProvider(
           intent: 'CAPTURE',
           purchase_units: [
             {
-              custom_id: input.orderId,
+              custom_id: customId,
               invoice_id: input.orderId,
               amount: {
                 currency_code: currency,
@@ -350,16 +353,19 @@ export function createPaypalPaymentProvider(
           ? resource.supplementary_data.related_ids.order_id
           : undefined;
 
+      const [orderId, checkoutNonce] = resource.custom_id.split('|', 2);
       return {
         provider: 'paypal',
         connectionId: input.connectionId,
         eventId,
-        orderId: resource.custom_id,
+        orderId: orderId!,
         providerSessionId:
           typeof related === 'string' && related ? related : resource.id,
+        providerTransactionId: resource.id,
         amountMinor: decimalToMinor(value, currency),
         currency,
         payloadHash: createHash('sha256').update(input.rawBody).digest('hex'),
+        ...(checkoutNonce ? { checkoutNonce } : {}),
         verified: true,
       };
     },

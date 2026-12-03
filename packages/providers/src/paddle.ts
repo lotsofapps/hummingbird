@@ -1,10 +1,12 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type {
   CreateCheckoutInput,
+  CreateDiscountInput,
   PaddleConnectionCredentials,
   PaddleConnectionReader,
   PaymentProvider,
   ProviderCheckout,
+  ProviderDiscount,
   VerifiedPayment,
   VerifyPaymentInput,
 } from './commerce.js';
@@ -26,13 +28,30 @@ type PaddleTransactionBody = {
   items: {
     quantity: number;
     price: {
+      id?: string;
       description: string;
-      unit_price: { amount: string; currency_code: string };
-      product: { name: string; tax_category: string };
+      unit_price?: { amount: string; currency_code: string };
+      product?: { name: string; tax_category: string };
     };
   }[];
-  custom_data: { order_id: string };
+  custom_data: {
+    order_id: string;
+    creator_id?: string;
+    checkout_nonce?: string;
+  };
   checkout: { url: string };
+  discount_id?: string;
+};
+
+type PaddleDiscountBody = {
+  description: string;
+  type: 'percentage' | 'flat';
+  amount: string;
+  enabled_for_checkout: boolean;
+  currency_code?: string;
+  usage_limit?: number;
+  expires_at?: string;
+  custom_data?: { coupon_code: string };
 };
 
 const SANDBOX_PADDLE_HOST = 'sandbox-api.paddle.com';
@@ -142,25 +161,73 @@ export function createPaddlePaymentProvider(
       input: CreateCheckoutInput & { connectionId: string },
     ): Promise<ProviderCheckout> {
       const connection = await resolveConnection(input.connectionId);
+      const description = input.itemDescription ?? `Order ${input.orderId}`;
+      const name = input.itemName ?? description;
+      if (connection.sellerOwned) {
+        if (!connection.checkoutUrl || !input.providerPriceId)
+          throw new PaymentProviderError(
+            'checkout_unavailable',
+            'the seller checkout page or price link is missing',
+          );
+        const handoff = new URL(connection.checkoutUrl);
+        handoff.searchParams.set('price_id', input.providerPriceId);
+        if (input.providerDiscountRef)
+          handoff.searchParams.set('discount_id', input.providerDiscountRef);
+        handoff.searchParams.set('custom_data[order_id]', input.orderId);
+        if (input.creatorId)
+          handoff.searchParams.set('custom_data[creator_id]', input.creatorId);
+        if (input.checkoutNonce)
+          handoff.searchParams.set(
+            'custom_data[checkout_nonce]',
+            input.checkoutNonce,
+          );
+        return {
+          sessionId: `handoff:${createHash('sha256')
+            .update(`${input.orderId}:${input.checkoutNonce ?? ''}`)
+            .digest('hex')}`,
+          checkoutUrl: handoff.toString(),
+          expiresAt: new Date(
+            now().getTime() + checkoutExpiresInSeconds * 1000,
+          ),
+        };
+      }
+      if (!connection.apiKey)
+        throw new PaymentProviderError(
+          'provider_not_configured',
+          'Paddle connection has no write key',
+        );
       assertKeyMatchesBase(connection.apiKey, apiBase);
-      const description = `Order ${input.orderId}`;
       const body: PaddleTransactionBody = {
         items: [
           {
             quantity: 1,
             price: {
+              ...(input.providerPriceId
+                ? { id: input.providerPriceId }
+                : {
+                    unit_price: {
+                      amount: String(input.amountMinor),
+                      currency_code: input.currency.toUpperCase(),
+                    },
+                    product: { name, tax_category: taxCategory },
+                  }),
               description,
-              unit_price: {
-                amount: String(input.amountMinor),
-                currency_code: input.currency.toUpperCase(),
-              },
-              product: { name: description, tax_category: taxCategory },
             },
           },
         ],
-        custom_data: { order_id: input.orderId },
+        custom_data: {
+          order_id: input.orderId,
+          ...(input.creatorId ? { creator_id: input.creatorId } : {}),
+          ...(input.checkoutNonce
+            ? { checkout_nonce: input.checkoutNonce }
+            : {}),
+        },
         checkout: { url: config.successUrl },
+        ...(input.providerDiscountRef
+          ? { discount_id: input.providerDiscountRef }
+          : {}),
       };
+
       // Paddle Billing has no client-supplied idempotency key. A retry after a
       // lost response can create a second unpaid transaction, but only the
       // recorded checkout URL is shown to the buyer.
@@ -197,18 +264,74 @@ export function createPaddlePaymentProvider(
         expiresAt: new Date(now().getTime() + checkoutExpiresInSeconds * 1000),
       };
     },
+    async createDiscount(
+      input: CreateDiscountInput,
+    ): Promise<ProviderDiscount> {
+      const connection = await resolveConnection(input.connectionId);
+      if (connection.sellerOwned)
+        throw new PaymentProviderError(
+          'provider_not_configured',
+          'a seller-owned Paddle connection has no discount write key',
+        );
+      if (!connection.apiKey)
+        throw new PaymentProviderError(
+          'provider_not_configured',
+          'Paddle connection has no write key',
+        );
+      assertKeyMatchesBase(connection.apiKey, apiBase);
+      const body: PaddleDiscountBody = {
+        description: `Coupon ${input.code}`.slice(0, 500),
+        type: input.discountType === 'percent' ? 'percentage' : 'flat',
+        amount:
+          input.discountType === 'percent'
+            ? String(input.percent)
+            : String(input.amountMinor),
+        enabled_for_checkout: true,
+        ...(input.discountType === 'fixed'
+          ? { currency_code: input.currency.toUpperCase() }
+          : {}),
+        ...(input.maxRedemptions ? { usage_limit: input.maxRedemptions } : {}),
+        ...(input.endsAt ? { expires_at: input.endsAt.toISOString() } : {}),
+        custom_data: { coupon_code: input.code },
+      };
+      const response = await fetchImpl(`${apiBase}/discounts`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${connection.apiKey}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok)
+        throw new PaymentProviderError(
+          'checkout_unavailable',
+          'Paddle discount creation failed',
+        );
+      const payload: unknown = await response.json().catch(() => null);
+      if (!isRecord(payload) || !isRecord(payload.data))
+        throw invalid('Paddle discount response is missing data');
+      if (typeof payload.data.id !== 'string' || !payload.data.id)
+        throw invalid('Paddle discount id is missing');
+      return { id: payload.data.id };
+    },
 
     async verifyPayment(
       input: VerifyPaymentInput,
     ): Promise<VerifiedPayment | null> {
       const connection = await resolveConnection(input.connectionId);
+      const secret = connection.webhookSecret;
+      if (!secret)
+        throw new PaymentProviderError(
+          'invalid_signature',
+          'Paddle notification secret is missing',
+        );
       const header = input.headers?.['paddle-signature'] ?? input.signature;
       if (
         !header ||
         !verifyPaddleSignature({
           rawBody: input.rawBody,
           header,
-          secret: connection.webhookSecret,
+          secret,
           now: now(),
           toleranceSeconds,
         })
@@ -270,6 +393,14 @@ export function createPaddlePaymentProvider(
         !/^[A-Z]{3}$/.test(data.currency_code)
       )
         throw invalid('Paddle transaction currency is missing');
+      const checkoutNonce =
+        typeof data.custom_data.checkout_nonce === 'string'
+          ? data.custom_data.checkout_nonce
+          : undefined;
+      await config.connections.markNotificationVerified?.(
+        input.connectionId,
+        now(),
+      );
 
       return {
         provider: 'paddle',
@@ -277,9 +408,93 @@ export function createPaddlePaymentProvider(
         eventId,
         orderId: data.custom_data.order_id,
         providerSessionId: data.id,
+        providerTransactionId: data.id,
         amountMinor,
         currency: data.currency_code,
         payloadHash: createHash('sha256').update(input.rawBody).digest('hex'),
+        ...(checkoutNonce ? { checkoutNonce } : {}),
+        verified: true,
+      };
+    },
+
+    async fetchPayment(input: {
+      connectionId: string;
+      providerSessionId: string;
+    }): Promise<VerifiedPayment | null> {
+      const connection = await resolveConnection(input.connectionId);
+      if (!connection.apiKey)
+        throw new PaymentProviderError(
+          'provider_not_configured',
+          'Paddle read-only transaction key is missing',
+        );
+      assertKeyMatchesBase(connection.apiKey, apiBase);
+      if (connection.verificationState === 'verified')
+        throw new PaymentProviderError(
+          'invalid_signature',
+          'read-only payment fetch is not allowed after webhook verification',
+        );
+      const response = await fetchImpl(
+        `${apiBase}/transactions/${encodeURIComponent(input.providerSessionId)}`,
+        {
+          headers: { authorization: `Bearer ${connection.apiKey}` },
+        },
+      );
+      if (response.status === 404) return null;
+      if (!response.ok)
+        throw new PaymentProviderError(
+          'checkout_unavailable',
+          'Paddle transaction fetch failed',
+        );
+      const payload: unknown = await response.json().catch(() => null);
+      if (!isRecord(payload) || !isRecord(payload.data))
+        throw invalid('Paddle response is missing data');
+      const data = payload.data;
+      if (data.status !== 'completed' && data.status !== 'paid') return null;
+      if (typeof data.id !== 'string' || !data.id)
+        throw invalid('Paddle transaction id is missing');
+      const seller = data.business_id;
+      if (
+        seller !== null &&
+        seller !== undefined &&
+        (typeof seller !== 'string' || seller !== connection.providerAccountId)
+      )
+        throw new PaymentProviderError(
+          'account_mismatch',
+          'Paddle transaction seller does not match the provisioned account',
+        );
+      if (
+        !isRecord(data.custom_data) ||
+        typeof data.custom_data.order_id !== 'string'
+      )
+        throw invalid('Paddle custom_data.order_id is missing');
+      if (
+        !isRecord(data.details) ||
+        !isRecord(data.details.totals) ||
+        typeof data.details.totals.subtotal !== 'string'
+      )
+        throw invalid('Paddle transaction subtotal is missing');
+      const amountMinor = Number(data.details.totals.subtotal);
+      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
+        throw invalid('Paddle transaction subtotal is invalid');
+      if (
+        typeof data.currency_code !== 'string' ||
+        !/^[A-Z]{3}$/.test(data.currency_code)
+      )
+        throw invalid('Paddle transaction currency is missing');
+      const serialized = JSON.stringify(payload);
+      return {
+        provider: 'paddle',
+        connectionId: input.connectionId,
+        eventId: `fetch:${data.id}`,
+        orderId: data.custom_data.order_id,
+        providerSessionId: data.id,
+        providerTransactionId: data.id,
+        amountMinor,
+        currency: data.currency_code,
+        payloadHash: createHash('sha256').update(serialized).digest('hex'),
+        ...(typeof data.custom_data.checkout_nonce === 'string'
+          ? { checkoutNonce: data.custom_data.checkout_nonce }
+          : {}),
         verified: true,
       };
     },

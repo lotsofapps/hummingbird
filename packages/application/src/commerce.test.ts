@@ -103,6 +103,7 @@ function fixture() {
       },
     ),
     getOrderForPayment: vi.fn(async () => ({
+      orderId: 'order-1',
       creatorId: 'creator-1',
       provider: 'stripe' as const,
       paymentStatus: 'pending' as const,
@@ -520,6 +521,7 @@ describe('commerce use cases', () => {
       idempotency_key: 'checkout',
     });
     vi.mocked(f.store.getOrderForPayment).mockResolvedValueOnce({
+      orderId: 'order-1',
       creatorId: 'creator-1',
       provider: 'stripe',
       paymentStatus: 'paid',

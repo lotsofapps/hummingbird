@@ -52,12 +52,15 @@ import {
   sessionTtlMs,
 } from '@flea-market/application/session';
 import {
+  acknowledgeProviderPriceRequest,
   attachCreatorEndpointRequest,
   saveCreatorEndpointRequest,
   saveProfileRequest,
   attachProviderConnectionRequest,
   checkoutRequest,
   claimRedemption,
+  couponQuoteRequest,
+  createCouponRequest,
   createItemRequest,
   createPlanRequest,
   createPlanVersionRequest,
@@ -68,7 +71,9 @@ import {
   recoveryRequest,
   recoveryVerify,
   rollbackPlanRequest,
+  providerSecretRequest,
   supportHandleRequest,
+  updateCouponRequest,
   updateItemRequest,
   updateNotificationRequest,
 } from '@flea-market/contracts';
@@ -415,6 +420,7 @@ export function createServer({
   const offersUseCases = createOfferUseCases({
     store: offers,
     creator,
+    providers,
     hashKey,
     log: {
       warn: (context, message) =>
@@ -613,6 +619,7 @@ export function createServer({
   const sweep = async () => {
     try {
       await commerce.retryConfirmations();
+      await commerce.releaseExpiredCoupons();
       if (alert) await commerce.deliverAlerts();
       await commerce.purgeRecoveryData();
     } catch (error) {
@@ -782,6 +789,120 @@ export function createServer({
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
       try {
         return await offersUseCases.publishItem(creatorId, request.params.id);
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get('/v1/provider/catalog', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    try {
+      return {
+        items: await offersUseCases.providerCatalog(creatorId),
+      };
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.put<{ Params: { id: string } }>(
+    '/v1/items/:id/provider-price',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
+      const parsed = acknowledgeProviderPriceRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      try {
+        return await offersUseCases.acknowledgeProviderPrice(
+          creatorId,
+          request.params.id,
+          creatorId,
+          parsed.data,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get('/v1/coupons', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    try {
+      return { coupons: await offersUseCases.listCoupons(creatorId) };
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post('/v1/coupons', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = createCouponRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return reply
+        .code(201)
+        .send(await offersUseCases.createCoupon(creatorId, parsed.data));
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.patch<{ Params: { id: string } }>(
+    '/v1/coupons/:id',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'coupon');
+      const parsed = updateCouponRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      try {
+        return await offersUseCases.updateCoupon(
+          creatorId,
+          request.params.id,
+          parsed.data,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/coupons/:id/deactivate',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'coupon');
+      try {
+        return await offersUseCases.deactivateCoupon(
+          creatorId,
+          request.params.id,
+        );
       } catch (error) {
         return sendError(reply, error);
       }
@@ -1174,7 +1295,7 @@ export function createServer({
                     ? await connections.provisionPaddle({
                         creatorId,
                         providerAccountId: body.provider_account_id,
-                        apiKey: body.api_key,
+                        checkoutUrl: body.checkout_url,
                         webhookSecret: body.webhook_secret,
                         actorId: operatorId,
                       })
@@ -1187,6 +1308,68 @@ export function createServer({
                         actorId: operatorId,
                       });
               return reply.code(201).send({ connection_id: connectionId });
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
+        operator.put<{
+          Params: { id: string; purpose: string };
+        }>(
+          '/provider-connections/:id/secrets/:purpose',
+          async (request, reply) => {
+            if (!uuidPattern.test(request.params.id)) return invalid(reply);
+            const purpose = request.params.purpose;
+            if (
+              purpose !== 'notification' &&
+              purpose !== 'transaction_read' &&
+              purpose !== 'catalog_read'
+            )
+              return invalid(reply);
+            const parsed = providerSecretRequest.safeParse(request.body);
+            if (!parsed.success) return invalid(reply);
+            if (!connections.saveProviderSecret)
+              return reply.code(501).send({ error: 'not_implemented' });
+            try {
+              await connections.saveProviderSecret({
+                connectionId: request.params.id,
+                purpose,
+                value: parsed.data.value,
+                actorId: operatorId,
+              });
+              return reply.code(200).send({
+                purpose,
+                key_version: 'commerce-v1',
+                updated_at: new Date().toISOString(),
+              });
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
+
+        operator.delete<{
+          Params: { id: string; purpose: string };
+        }>(
+          '/provider-connections/:id/secrets/:purpose',
+          async (request, reply) => {
+            if (!uuidPattern.test(request.params.id)) return invalid(reply);
+            const purpose = request.params.purpose;
+            if (
+              purpose !== 'notification' &&
+              purpose !== 'transaction_read' &&
+              purpose !== 'catalog_read'
+            )
+              return invalid(reply);
+            if (!connections.deleteProviderSecret)
+              return reply.code(501).send({ error: 'not_implemented' });
+            try {
+              await connections.deleteProviderSecret({
+                connectionId: request.params.id,
+                purpose,
+                actorId: operatorId,
+              });
+              return reply.code(204).send();
             } catch (error) {
               return sendError(reply, error);
             }
@@ -1320,6 +1503,41 @@ export function createServer({
       }
     },
   );
+
+  app.post('/v1/public/coupons/quote', async (request, reply) => {
+    const parsed = couponQuoteRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return await commerce.quoteCoupon(parsed.data, runLogFor(request));
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post('/v1/public/payments/fetch', async (request, reply) => {
+    const body = request.body;
+    if (
+      typeof body !== 'object' ||
+      body === null ||
+      !('provider' in body) ||
+      !('connection_id' in body) ||
+      !('provider_session_id' in body) ||
+      typeof body.provider !== 'string' ||
+      typeof body.connection_id !== 'string' ||
+      typeof body.provider_session_id !== 'string'
+    )
+      return invalid(reply);
+    try {
+      return await commerce.paymentFetchVerified(
+        body.provider,
+        body.connection_id,
+        body.provider_session_id,
+        runLogFor(request),
+      );
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
 
   app.post('/v1/public/claims/redeem', async (request, reply) => {
     const parsed = claimRedemption.safeParse(request.body);

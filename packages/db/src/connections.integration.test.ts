@@ -89,8 +89,11 @@ suite('Postgres provider connections', () => {
     expect(await store.forPaddleConnection(connectionId)).toEqual({
       creatorId,
       providerAccountId: 'seller-1',
+      sellerOwned: false,
       apiKey: 'pdl_live_api_key',
       webhookSecret: 'pdl_ntfset_secret',
+      checkoutUrl: null,
+      verificationState: 'invalid',
     });
     expect(await store.forPaypalConnection(connectionId)).toBeNull();
 
