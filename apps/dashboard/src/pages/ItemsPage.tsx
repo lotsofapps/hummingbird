@@ -3,9 +3,17 @@ import type {
   ConnectionsView,
   ItemView,
   PlanView,
+  ProjectView,
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
-import { Empty, ErrorBanner, Loading, Status, TableWrap } from '../components';
+import {
+  Empty,
+  ErrorBanner,
+  Loading,
+  ProjectStrip,
+  Status,
+  TableWrap,
+} from '../components';
 import { currencyDigits, formatMoney, minorToMajor, shortId } from '../format';
 import { useRemote } from '../useRemote';
 import { FeePanel } from './FeePanel';
@@ -73,12 +81,14 @@ function priceWords(plan: PlanView): string {
 }
 
 function ItemForm({
+  projectId,
   draft,
   plans,
   connections,
   onCancel,
   onSaved,
 }: {
+  projectId: string;
   draft: Draft;
   plans: PlanView[];
   connections: ConnectionsView;
@@ -123,6 +133,7 @@ function ItemForm({
     setConfirming(null);
     try {
       const body = {
+        project_id: projectId,
         plan_version_id: value.plan_version_id,
         provider: value.provider,
         product_ref: value.product_ref.trim(),
@@ -366,15 +377,21 @@ function ItemForm({
   );
 }
 
-export function ItemsPage() {
+export function ItemsPage({
+  project,
+  onChange,
+}: {
+  project: ProjectView;
+  onChange: () => void;
+}) {
   const load = useCallback(async () => {
     const [items, plans, connections] = await Promise.all([
-      api.listItems(),
-      api.listPlans(),
-      api.listConnections(),
+      api.listItems(project.id),
+      api.listPlans(project.id),
+      api.listConnections(project.id),
     ]);
     return { items, plans, connections };
-  }, []);
+  }, [project.id]);
   const remote = useRemote(load);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -382,7 +399,7 @@ export function ItemsPage() {
   async function publish(item: ItemView) {
     setActionError(null);
     try {
-      await api.publishItem(item.id);
+      await api.publishItem(project.id, item.id);
       remote.reload();
     } catch (failure) {
       setActionError(errorMessage(failure));
@@ -403,6 +420,7 @@ export function ItemsPage() {
           </button>
         ) : null}
       </div>
+      <ProjectStrip project={project} onChange={onChange} />
       <p className="muted">
         Publishing fetches display metadata from the creator endpoint. An item
         is purchasable only after it is published.
@@ -411,6 +429,7 @@ export function ItemsPage() {
       {draft && data ? (
         <ItemForm
           key={draft.id ?? 'new'}
+          projectId={project.id}
           draft={draft}
           plans={data.plans}
           connections={data.connections}

@@ -705,8 +705,11 @@ export class PostgresLedger implements Ledger {
         expires_at: Date;
         revoked_at: Date | null;
       }>(
-        `SELECT quota, expires_at, revoked_at FROM entitlement WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
-        [input.creatorId, input.entitlementId],
+        `SELECT quota, expires_at, revoked_at FROM entitlement
+         WHERE creator_id = $1 AND id = $2
+           AND ($3::uuid IS NULL OR project_id = $3)
+         FOR UPDATE`,
+        [input.creatorId, input.entitlementId, input.projectId ?? null],
       );
       const row = entitlement.rows[0];
       if (!row) throw new LedgerError('not_found', 'entitlement not found');

@@ -16,6 +16,7 @@ import { createOfferUseCases } from './offers.js';
 
 const plan: PlanRecord = {
   id: 'plan-1',
+  projectId: 'project-1',
   name: 'starter',
   version: 1,
   priceMinor: 500,
@@ -31,6 +32,7 @@ const plan: PlanRecord = {
 
 const item: ItemRecord = {
   id: 'item-1',
+  projectId: 'project-1',
   slug: 'item-one',
   planVersionId: 'plan-1',
   provider: 'stripe',
@@ -94,6 +96,38 @@ function fixture(
     findActiveCreatorKey: vi.fn<OfferStore['findActiveCreatorKey']>(
       async () => 'creator-1',
     ),
+    listProjects: vi.fn<OfferStore['listProjects']>(async () => []),
+    findProject: vi.fn<OfferStore['findProject']>(async () => null),
+    createProject: vi.fn<OfferStore['createProject']>(async () => ({
+      id: 'project-1',
+      name: 'Default',
+      state: 'live',
+      endpointCount: 0,
+      planCount: 0,
+      itemCount: 0,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    })),
+    renameProject: vi.fn<OfferStore['renameProject']>(async () => ({
+      id: 'project-1',
+      name: 'Renamed',
+      state: 'live',
+      endpointCount: 0,
+      planCount: 0,
+      itemCount: 0,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    })),
+    archiveProject: vi.fn<OfferStore['archiveProject']>(async () => ({
+      id: 'project-1',
+      name: 'Default',
+      state: 'archived',
+      endpointCount: 0,
+      planCount: 0,
+      itemCount: 0,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    })),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
@@ -158,6 +192,7 @@ function fixture(
 }
 
 const planRequest = {
+  project_id: 'project-1',
   name: 'starter',
   price_minor: 500,
   currency: 'USD',
@@ -169,6 +204,7 @@ const planRequest = {
 
 function itemRequest() {
   return {
+    project_id: 'project-1',
     slug: 'item-one',
     plan_version_id: 'plan-1',
     provider: 'stripe' as const,
@@ -189,7 +225,11 @@ describe('offer use cases', () => {
 
   it('creates a plan with an operator-visible audit record', async () => {
     const { useCases, store } = fixture();
-    const view = await useCases.createPlan('creator-1', planRequest);
+    const view = await useCases.createPlan(
+      'creator-1',
+      'project-1',
+      planRequest,
+    );
     expect(view).toMatchObject({
       id: 'plan-1',
       name: 'starter',
@@ -200,6 +240,7 @@ describe('offer use cases', () => {
     });
     expect(store.createPlan).toHaveBeenCalledWith({
       creatorId: 'creator-1',
+      projectId: 'project-1',
       name: 'starter',
       plan: {
         priceMinor: 500,
@@ -221,7 +262,8 @@ describe('offer use cases', () => {
 
   it('adds a plan version for the creator', async () => {
     const { useCases, store } = fixture();
-    await useCases.addPlanVersion('creator-1', 'starter', {
+    await useCases.addPlanVersion('creator-1', 'project-1', 'starter', {
+      project_id: 'project-1',
       price_minor: 900,
       currency: 'USD',
       quota: 200,
@@ -232,6 +274,7 @@ describe('offer use cases', () => {
     expect(store.addPlanVersion).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
+        projectId: 'project-1',
         name: 'starter',
         plan: expect.objectContaining({ priceMinor: 900, quota: 200 }),
         audit: expect.objectContaining({ action: 'plan_version_created' }),
@@ -241,16 +284,24 @@ describe('offer use cases', () => {
 
   it('creates an unpublished item scoped to the creator', async () => {
     const { useCases, store } = fixture();
-    const view = await useCases.createItem('creator-1', itemRequest());
+    const view = await useCases.createItem(
+      'creator-1',
+      'project-1',
+      itemRequest(),
+    );
     expect(view).toMatchObject({ id: 'item-1', published_at: null });
     expect(store.createItem).toHaveBeenCalledWith(
-      expect.objectContaining({ creatorId: 'creator-1', item: itemRequest() }),
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        item: itemRequest(),
+      }),
     );
   });
 
   it('publishes an item only after creator metadata validates', async () => {
     const { useCases, store, fetchMetadata } = fixture();
-    const view = await useCases.publishItem('creator-1', 'item-1');
+    const view = await useCases.publishItem('creator-1', 'project-1', 'item-1');
     expect(fetchMetadata).toHaveBeenCalledWith({
       connectionId: 'creator-connection-1',
       productRef: 'product-1',
@@ -258,6 +309,7 @@ describe('offer use cases', () => {
     expect(store.publishItem).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
+        projectId: 'project-1',
         itemId: 'item-1',
         displayMetadata: {
           name: 'Fetched',
@@ -277,9 +329,9 @@ describe('offer use cases', () => {
       description: '',
       image_url: 'https://creator.example/fetched.png',
     });
-    await expect(useCases.publishItem('creator-1', 'item-1')).rejects.toThrow(
-      'item metadata unavailable',
-    );
+    await expect(
+      useCases.publishItem('creator-1', 'project-1', 'item-1'),
+    ).rejects.toThrow('item metadata unavailable');
     expect(store.publishItem).not.toHaveBeenCalled();
   });
 
@@ -289,9 +341,9 @@ describe('offer use cases', () => {
     fetchMetadata.mockRejectedValueOnce(
       new Error('invalid creator metadata response'),
     );
-    await expect(useCases.publishItem('creator-1', 'item-1')).rejects.toThrow(
-      'item metadata unavailable',
-    );
+    await expect(
+      useCases.publishItem('creator-1', 'project-1', 'item-1'),
+    ).rejects.toThrow('item metadata unavailable');
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
       {
@@ -310,9 +362,9 @@ describe('offer use cases', () => {
       ...item,
       creatorConnectionId: null,
     });
-    await expect(useCases.publishItem('creator-1', 'item-1')).rejects.toThrow(
-      CommerceError,
-    );
+    await expect(
+      useCases.publishItem('creator-1', 'project-1', 'item-1'),
+    ).rejects.toThrow(CommerceError);
     expect(store.publishItem).not.toHaveBeenCalled();
   });
 

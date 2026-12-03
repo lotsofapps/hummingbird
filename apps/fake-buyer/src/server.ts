@@ -357,9 +357,20 @@ export async function runFakeBuyer(
           'POST',
           '/v1/operator/creators',
         );
+        const creatorId = stringField(result.payload, 'creator_id');
+        const key = stringField(result.payload, 'api_key');
+        const project = accepted(
+          await request(options.creatorApiUrl, 'POST', '/v1/projects', {
+            body: { name: `fake-buyer-${runId}` },
+            headers: { authorization: `Bearer ${key}` },
+          }),
+          'POST',
+          '/v1/projects',
+        );
         return {
-          creatorId: stringField(result.payload, 'creator_id'),
-          key: stringField(result.payload, 'api_key'),
+          creatorId,
+          key,
+          projectId: stringField(project.payload, 'id'),
         };
       },
       (value) => ({ creator_id: value.creatorId }),
@@ -402,6 +413,7 @@ export async function runFakeBuyer(
             `/v1/operator/creators/${creator.creatorId}/endpoint`,
             {
               body: {
+                project_id: creator.projectId,
                 url: options.creatorEndpoint,
                 bearer_token: options.creatorBearerToken,
               },
@@ -421,6 +433,7 @@ export async function runFakeBuyer(
       accepted(
         await request(options.creatorApiUrl, 'POST', '/v1/plans', {
           body: {
+            project_id: creator.projectId,
             name: planName,
             price_minor: priceMinor,
             currency,
@@ -447,6 +460,7 @@ export async function runFakeBuyer(
             `/v1/plans/${encodeURIComponent(planName)}/versions`,
             {
               body: {
+                project_id: creator.projectId,
                 price_minor: priceMinor,
                 currency,
                 quota,
@@ -472,6 +486,7 @@ export async function runFakeBuyer(
         const result = accepted(
           await request(options.creatorApiUrl, 'POST', '/v1/items', {
             body: {
+              project_id: creator.projectId,
               slug,
               plan_version_id: planVersion,
               provider: 'paddle',
@@ -505,7 +520,7 @@ export async function runFakeBuyer(
           await request(
             options.creatorApiUrl,
             'POST',
-            `/v1/items/${item.itemId}/publish`,
+            `/v1/items/${item.itemId}/publish?project_id=${creator.projectId}`,
             { headers: creatorAuth },
           ),
           'POST',

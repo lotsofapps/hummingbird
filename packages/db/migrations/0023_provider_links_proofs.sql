@@ -86,5 +86,5 @@ ALTER TABLE audit_log ADD CONSTRAINT audit_log_entity_type_check
   CHECK (entity_type IN ('entitlement', 'budget_hold', 'order', 'claim',
     'checkout_session', 'reservation_attempt', 'provider_event', 'creator',
     'creator_key', 'plan_version', 'sellable_item', 'coupon',
-    'coupon_redemption', 'provider_secret', 'provider_price_link',
-    'payment_proof'));
+    'coupon_redemption', 'provider_secret', 'project',
+    'provider_price_link', 'payment_proof'));

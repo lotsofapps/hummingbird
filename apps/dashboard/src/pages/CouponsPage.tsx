@@ -4,6 +4,7 @@ import type {
   CreateCouponRequest,
   ItemView,
   PlanView,
+  ProjectView,
   UpdateCouponRequest,
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
@@ -269,15 +270,22 @@ function CouponForm({
   );
 }
 
-export function CouponsPage() {
+export function CouponsPage({ project }: { project: ProjectView }) {
   const load = useCallback(async (): Promise<List> => {
     const [coupons, items, plans] = await Promise.all([
       api.listCoupons(),
-      api.listItems(),
-      api.listPlans(),
+      api.listItems(project.id),
+      api.listPlans(project.id),
     ]);
-    return { coupons: coupons.coupons, items, plans };
-  }, []);
+    const itemIds = new Set(items.map((item) => item.id));
+    return {
+      coupons: coupons.coupons.filter((coupon) =>
+        itemIds.has(coupon.sellable_item_id),
+      ),
+      items,
+      plans,
+    };
+  }, [project.id]);
   const remote = useRemote(load);
   const [editing, setEditing] = useState<CouponView | null>(null);
   const [creating, setCreating] = useState(false);

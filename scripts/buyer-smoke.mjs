@@ -264,8 +264,13 @@ try {
   const creatorAuth = { authorization: `Bearer ${creator.api_key}` };
   pass('creator', creator.creator_id);
 
+  const project = (
+    await call('POST', '/v1/projects', { name: `smoke ${runId}` }, creatorAuth)
+  ).payload;
+  pass('project', project.id);
+
   const creatorConnectionId = provision(
-    ['creator', creator.creator_id, 'smoke', creatorEndpoint],
+    ['creator', creator.creator_id, 'smoke', project.id, creatorEndpoint],
     { CREATOR_BEARER_TOKEN: fakeToken },
   );
   pass('creator connection', creatorConnectionId);
@@ -284,6 +289,7 @@ try {
       'POST',
       '/v1/plans',
       {
+        project_id: project.id,
         name: `smoke plan ${runId}`,
         price_minor: 500,
         currency: 'USD',
@@ -305,6 +311,7 @@ try {
       'POST',
       '/v1/items',
       {
+        project_id: project.id,
         slug: `smoke-${runId}`,
         plan_version_id: plan.id,
         provider: 'paddle',
@@ -324,7 +331,12 @@ try {
   pass('item', item.slug);
 
   const published = (
-    await call('POST', `/v1/items/${item.id}/publish`, undefined, creatorAuth)
+    await call(
+      'POST',
+      `/v1/items/${item.id}/publish?project_id=${project.id}`,
+      undefined,
+      creatorAuth,
+    )
   ).payload;
   if (!published.published_at)
     throw new Error('publish returned no published_at');

@@ -312,11 +312,9 @@ describe('Stripe payment provider', () => {
 
   it('creates a forever coupon on the connected account with an idempotency key', async () => {
     const f = fixture();
-    const create = vi
-      .spyOn(f.stripe.coupons, 'create')
-      .mockResolvedValue({
-        id: 'coupon_test_1',
-      } as Stripe.Response<Stripe.Coupon>);
+    const create = vi.spyOn(f.stripe.coupons, 'create').mockResolvedValue({
+      id: 'coupon_test_1',
+    } as Stripe.Response<Stripe.Coupon>);
     const discount = await f.provider.createDiscount!({
       connectionId: 'conn-1',
       code: 'SAVE10',

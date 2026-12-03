@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ProjectView } from '@flea-market/contracts';
 import { api, errorMessage, type SignInProvider } from './api';
-import { ErrorBanner, Ghost, Loading } from './components';
+import { Empty, ErrorBanner, Ghost, Loading } from './components';
 import { shortId } from './format';
 import { AuditPage } from './pages/AuditPage';
 import { AlertsPage } from './pages/AlertsPage';
@@ -12,10 +13,12 @@ import { ItemsPage } from './pages/ItemsPage';
 import { CouponsPage } from './pages/CouponsPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { PlansPage } from './pages/PlansPage';
+import { ProjectsPage } from './pages/ProjectsPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { RecoverPage } from './pages/RecoverPage';
 
 type Tab =
+  | 'projects'
   | 'plans'
   | 'items'
   | 'orders'
@@ -27,6 +30,7 @@ type Tab =
   | 'connections';
 
 const tabs: { id: Tab; label: string }[] = [
+  { id: 'projects', label: 'Projects' },
   { id: 'plans', label: 'Plans' },
   { id: 'items', label: 'Items' },
   { id: 'orders', label: 'Orders' },
@@ -38,12 +42,31 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'connections', label: 'Connections' },
 ];
 
+const tabLabels: Record<Tab, string> = {
+  projects: 'Projects',
+  plans: 'Plans',
+  items: 'Sellable items',
+  orders: 'Orders',
+  claims: 'Claims',
+  coupons: 'Coupons',
+  entitlements: 'Entitlements',
+  alerts: 'Alerts',
+  audit: 'Audit log',
+  connections: 'Connections',
+};
+
 /**
  * Hand-drawn inline icons on the 14 px grid at 1.25 px stroke
  * (docs/design-system.md §9.2). Decorative: the label carries the name.
  */
 function TabIcon({ id }: { id: Tab }) {
   const paths: Record<Tab, ReactNode> = {
+    projects: (
+      <>
+        <path d="M2 3.5h4l1.2 1.5H12v6.5H2z" />
+        <path d="M2 6.5h10" />
+      </>
+    ),
     plans: (
       <>
         <path d="M3 1.75h8v10.5H3z" />
@@ -241,7 +264,21 @@ function CreatorApp() {
     undefined,
   );
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('plans');
+  const [tab, setTab] = useState<Tab>('projects');
+  const [projects, setProjects] = useState<ProjectView[] | null>(null);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectsVersion, setProjectsVersion] = useState(0);
+
+  const reloadProjects = () => setProjectsVersion((value) => value + 1);
+  const selected =
+    projects?.find((project) => project.id === projectId) ?? null;
+
+  function chooseProject(id: string) {
+    setProjectId(id);
+    setTab('plans');
+  }
 
   // At 390 the rail is a horizontal strip, so the section you pick can start
   // off-screen. Move only the strip, never the page (§9.2).
@@ -271,6 +308,36 @@ function CreatorApp() {
       current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (creatorId === undefined || creatorId === null) return;
+    let current = true;
+    setProjectsLoading(true);
+    setProjectsError(null);
+    api.listProjects().then(
+      (list) => {
+        if (!current) return;
+        setProjects(list);
+        setProjectId((existing) => {
+          if (list.length === 0) return null;
+          if (existing && list.some((project) => project.id === existing)) {
+            return existing;
+          }
+          return (list.find((project) => project.state === 'live') ?? list[0]!)
+            .id;
+        });
+        setProjectsLoading(false);
+      },
+      (failure: unknown) => {
+        if (!current) return;
+        setProjectsError(errorMessage(failure));
+        setProjectsLoading(false);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [creatorId, projectsVersion]);
 
   if (error) {
     return (
@@ -313,6 +380,9 @@ function CreatorApp() {
         <span className="who">
           console · <span className="mono">{shortId(creatorId)}</span>
         </span>
+        {selected ? (
+          <span className="topbar-project">project · {selected.name}</span>
+        ) : null}
         <button className="secondary" onClick={() => void signOut()}>
           Sign out
         </button>
@@ -351,19 +421,91 @@ function CreatorApp() {
       </aside>
       <div className="workspace">
         <main className="content" id="main">
-          {tab === 'plans' ? <PlansPage onOpenTab={setTab} /> : null}
-          {tab === 'items' ? <ItemsPage /> : null}
-          {tab === 'coupons' ? <CouponsPage /> : null}
-          {tab === 'orders' ? <OrdersPage /> : null}
-          {tab === 'claims' ? <ClaimsPage /> : null}
-          {tab === 'entitlements' ? <EntitlementsPage /> : null}
-          {tab === 'alerts' ? <AlertsPage /> : null}
-          {tab === 'audit' ? <AuditPage /> : null}
-          {tab === 'connections' ? <ConnectionsPage /> : null}
+          {tab === 'projects' ? (
+            <ProjectsPage
+              projects={projects}
+              error={projectsError}
+              loading={projectsLoading}
+              selectedId={projectId}
+              onSelect={chooseProject}
+              onReload={reloadProjects}
+            />
+          ) : null}
+          {tab !== 'projects' && selected === null ? (
+            projectsLoading ? (
+              <Loading />
+            ) : (
+              <section>
+                <div className="section-head">
+                  <h1>{tabLabels[tab]}</h1>
+                </div>
+                <Empty>
+                  A project scopes every tab. Create one on Projects first.
+                </Empty>
+                <button onClick={() => setTab('projects')}>Projects</button>
+              </section>
+            )
+          ) : null}
+          {selected !== null ? (
+            <>
+              {tab === 'plans' ? (
+                <PlansPage
+                  project={selected}
+                  onChange={() => setTab('projects')}
+                  onOpenTab={setTab}
+                />
+              ) : null}
+              {tab === 'items' ? (
+                <ItemsPage
+                  project={selected}
+                  onChange={() => setTab('projects')}
+                />
+              ) : null}
+              {tab === 'coupons' ? <CouponsPage project={selected} /> : null}
+              {tab === 'orders' ? (
+                <OrdersPage
+                  project={selected}
+                  onChange={() => setTab('projects')}
+                />
+              ) : null}
+              {tab === 'claims' ? (
+                <ClaimsPage
+                  project={selected}
+                  onChange={() => setTab('projects')}
+                />
+              ) : null}
+              {tab === 'entitlements' ? (
+                <EntitlementsPage
+                  project={selected}
+                  onChange={() => setTab('projects')}
+                />
+              ) : null}
+              {tab === 'alerts' ? (
+                <AlertsPage
+                  project={selected}
+                  onChange={() => setTab('projects')}
+                />
+              ) : null}
+              {tab === 'audit' ? (
+                <AuditPage
+                  project={selected}
+                  onChange={() => setTab('projects')}
+                />
+              ) : null}
+              {tab === 'connections' ? (
+                <ConnectionsPage
+                  project={selected}
+                  onChange={() => setTab('projects')}
+                />
+              ) : null}
+            </>
+          ) : null}
           {/* §1/§9 — punk owns the cover and the empty state, never a data
               page. In flow at the foot of the page it cannot collide with a
               control, and it cannot be cut by an overlay's clipping. */}
-          {tab === 'plans' ? <Ghost>hummingbird</Ghost> : null}
+          {tab === 'plans' && selected !== null ? (
+            <Ghost>hummingbird</Ghost>
+          ) : null}
         </main>
       </div>
     </div>

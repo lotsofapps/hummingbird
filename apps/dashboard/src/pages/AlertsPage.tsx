@@ -1,11 +1,24 @@
 import { useCallback, useState } from 'react';
+import type { ProjectView } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
-import { Empty, ErrorBanner, Loading, TableWrap } from '../components';
+import {
+  Empty,
+  ErrorBanner,
+  Loading,
+  ProjectStrip,
+  TableWrap,
+} from '../components';
 import { formatDate, shortId } from '../format';
 import { useRemote } from '../useRemote';
 
-export function AlertsPage() {
-  const load = useCallback(() => api.listAlerts(100), []);
+export function AlertsPage({
+  project,
+  onChange,
+}: {
+  project: ProjectView;
+  onChange: () => void;
+}) {
+  const load = useCallback(() => api.listAlerts(project.id, 100), [project.id]);
   const alerts = useRemote(load);
   const [email, setEmail] = useState('');
   const [saving, setSaving] = useState(false);
@@ -38,6 +51,7 @@ export function AlertsPage() {
           Refresh
         </button>
       </div>
+      <ProjectStrip project={project} onChange={onChange} />
       <p className="muted">
         Order problems recorded for this creator account, newest first. The
         platform operator is notified separately.

@@ -44,12 +44,19 @@ suite('run events', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+       RETURNING id`,
+      [creatorId],
+    );
+    const projectId = project.rows[0]!.id;
     const connections = new PostgresConnectionStore(
       pool,
       createAesGcmEncryption('11'.repeat(32)),
     );
     const creatorConnectionId = await connections.provisionCreator({
       creatorId,
+      projectId,
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
@@ -63,23 +70,33 @@ suite('run events', () => {
     });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
-        (creator_id, version, name, price_minor, currency, quota,
+        (creator_id, project_id, version, name, price_minor, currency, quota,
          quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{"call":3}')
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+         '{"call":3}')
        RETURNING id`,
-      [creatorId],
+      [creatorId, projectId],
     );
     const item = await pool.query<{ id: string }>(
       `INSERT INTO sellable_item
-        (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
-         creator_connection_id, provider_connection_id, display_metadata, published_at)
-       VALUES ($1, 'item-one', $2, 'stripe', 'product-1', 'https://creator.example/api',
-         $3, $4, '{"name":"Starter"}', now()) RETURNING id`,
-      [creatorId, plan.rows[0]!.id, creatorConnectionId, providerConnectionId],
+        (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+         endpoint_url, creator_connection_id, provider_connection_id,
+         display_metadata, published_at)
+       VALUES ($1, $2, 'item-one', $3, 'stripe', 'product-1',
+         'https://creator.example/api', $4, $5, '{"name":"Starter"}', now())
+       RETURNING id`,
+      [
+        creatorId,
+        projectId,
+        plan.rows[0]!.id,
+        creatorConnectionId,
+        providerConnectionId,
+      ],
     );
     snapshot = {
       sellableItemId: item.rows[0]!.id,
       creatorId,
+      projectId,
       slug: 'item-one',
       productRef: 'product-1',
       planVersionId: plan.rows[0]!.id,
@@ -117,13 +134,17 @@ suite('run events', () => {
       }),
       probeEndpoint: async () => {},
     };
+    let checkoutNonce: string | undefined;
     const provider: PaymentProvider = {
       name: 'stripe',
-      createCheckout: async () => ({
-        sessionId: 'session-1',
-        checkoutUrl: 'https://pay.example/session-1',
-        expiresAt: new Date(at.getTime() + 1_800_000),
-      }),
+      createCheckout: async (input) => {
+        checkoutNonce = input.checkoutNonce;
+        return {
+          sessionId: 'session-1',
+          checkoutUrl: 'https://pay.example/session-1',
+          expiresAt: new Date(at.getTime() + 1_800_000),
+        };
+      },
       verifyPayment: async () => null,
     };
     const providers: PaymentProviderReader = { forProvider: () => provider };
@@ -160,6 +181,7 @@ suite('run events', () => {
       amountMinor: 500,
       currency: 'USD',
       payloadHash: hash('payment'),
+      ...(checkoutNonce ? { checkoutNonce } : {}),
       verified: true,
     };
     await useCases.recordVerifiedPayment(payment, run);

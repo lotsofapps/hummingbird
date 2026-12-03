@@ -10,6 +10,7 @@ import {
 
 export type CreatorConnectionInput = {
   creatorId: string;
+  projectId: string;
   endpointUrl: string;
   bearerToken: string;
   actorId: string;
@@ -22,6 +23,7 @@ export type CreatorConnectionInput = {
  */
 export type CreatorEndpointSaveInput = {
   creatorId: string;
+  projectId: string;
   /** The signed-in creator's platform-user id, recorded as the actor. */
   actorId: string;
   connectionId?: string | undefined;
@@ -99,6 +101,7 @@ export type ConnectionStore = CreatorConnectionReader & {
   }): Promise<void>;
   forCreatorEndpoint(
     creatorId: string,
+    projectId: string,
     connectionId: string,
   ): Promise<{ endpointUrl: string; bearerToken: string } | null>;
   saveCreatorEndpoint(input: CreatorEndpointSaveInput): Promise<string | null>;
@@ -108,6 +111,7 @@ export type ConnectionStore = CreatorConnectionReader & {
   }): Promise<void>;
   removeCreatorEndpoint(input: {
     creatorId: string;
+    projectId: string;
     connectionId: string;
     actorId: string;
   }): Promise<CreatorEndpointRemoval>;
@@ -176,9 +180,9 @@ export class PostgresConnectionStore implements ConnectionStore {
     return transaction(this.pool, async (client) => {
       const existing = await client.query<{ id: string }>(
         `SELECT id FROM creator_connection
-         WHERE creator_id = $1 AND endpoint_url = $2
+         WHERE creator_id = $1 AND project_id = $2 AND endpoint_url = $3
          LIMIT 1`,
-        [input.creatorId, endpoint.toString()],
+        [input.creatorId, input.projectId, endpoint.toString()],
       );
       if (existing.rows[0])
         throw new ConnectionExistsError(
@@ -186,10 +190,12 @@ export class PostgresConnectionStore implements ConnectionStore {
           existing.rows[0].id,
         );
       const result = await client.query<{ id: string }>(
-        `INSERT INTO creator_connection (creator_id, endpoint_url, bearer_token_ciphertext)
-         VALUES ($1, $2, $3) RETURNING id`,
+        `INSERT INTO creator_connection
+          (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+         VALUES ($1, $2, $3, $4) RETURNING id`,
         [
           input.creatorId,
+          input.projectId,
           endpoint.toString(),
           this.encryption.encrypt(input.bearerToken),
         ],
@@ -224,10 +230,15 @@ export class PostgresConnectionStore implements ConnectionStore {
     return transaction(this.pool, async (client) => {
       const duplicate = await client.query<{ id: string }>(
         `SELECT id FROM creator_connection
-          WHERE creator_id = $1 AND endpoint_url = $2
-            AND ($3::uuid IS NULL OR id <> $3::uuid)
+          WHERE creator_id = $1 AND project_id = $2 AND endpoint_url = $3
+            AND ($4::uuid IS NULL OR id <> $4::uuid)
           LIMIT 1`,
-        [input.creatorId, endpoint.toString(), input.connectionId ?? null],
+        [
+          input.creatorId,
+          input.projectId,
+          endpoint.toString(),
+          input.connectionId ?? null,
+        ],
       );
       if (duplicate.rows[0])
         throw new ConnectionExistsError(
@@ -238,21 +249,27 @@ export class PostgresConnectionStore implements ConnectionStore {
       if (input.connectionId) {
         const updated = await client.query<{ id: string }>(
           `UPDATE creator_connection
-              SET endpoint_url = $3,
-                  bearer_token_ciphertext = COALESCE($4, bearer_token_ciphertext),
+              SET endpoint_url = $4,
+                  bearer_token_ciphertext = COALESCE($5, bearer_token_ciphertext),
                   updated_at = now()
-            WHERE creator_id = $1 AND id = $2
+            WHERE creator_id = $1 AND project_id = $2 AND id = $3
             RETURNING id`,
-          [input.creatorId, input.connectionId, endpoint.toString(), token],
+          [
+            input.creatorId,
+            input.projectId,
+            input.connectionId,
+            endpoint.toString(),
+            token,
+          ],
         );
         if (!updated.rows[0]) return null;
         id = updated.rows[0].id;
       } else {
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO creator_connection
-            (creator_id, endpoint_url, bearer_token_ciphertext)
-           VALUES ($1, $2, $3) RETURNING id`,
-          [input.creatorId, endpoint.toString(), token],
+            (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+           VALUES ($1, $2, $3, $4) RETURNING id`,
+          [input.creatorId, input.projectId, endpoint.toString(), token],
         );
         id = inserted.rows[0]!.id;
       }
@@ -271,15 +288,17 @@ export class PostgresConnectionStore implements ConnectionStore {
    */
   async removeCreatorEndpoint(input: {
     creatorId: string;
+    projectId: string;
     connectionId: string;
     actorId: string;
   }): Promise<CreatorEndpointRemoval> {
     return transaction(this.pool, async (client) => {
       const holding = await client.query<{ slug: string }>(
         `SELECT slug FROM sellable_item
-          WHERE creator_id = $1 AND creator_connection_id = $2
+          WHERE creator_id = $1 AND project_id = $2
+            AND creator_connection_id = $3
           ORDER BY slug`,
-        [input.creatorId, input.connectionId],
+        [input.creatorId, input.projectId, input.connectionId],
       );
       if (holding.rows.length)
         return {
@@ -288,8 +307,8 @@ export class PostgresConnectionStore implements ConnectionStore {
         };
       const removed = await client.query<{ id: string }>(
         `DELETE FROM creator_connection
-          WHERE creator_id = $1 AND id = $2 RETURNING id`,
-        [input.creatorId, input.connectionId],
+          WHERE creator_id = $1 AND project_id = $2 AND id = $3 RETURNING id`,
+        [input.creatorId, input.projectId, input.connectionId],
       );
       if (!removed.rows[0]) return { outcome: 'not_found' };
       await auditConnection(
@@ -475,14 +494,18 @@ export class PostgresConnectionStore implements ConnectionStore {
   }
 
   /** The tenant's own row, for a save that may keep the stored token. */
-  async forCreatorEndpoint(creatorId: string, connectionId: string) {
+  async forCreatorEndpoint(
+    creatorId: string,
+    projectId: string,
+    connectionId: string,
+  ) {
     const result = await this.pool.query<{
       endpoint_url: string;
       bearer_token_ciphertext: string;
     }>(
       `SELECT endpoint_url, bearer_token_ciphertext FROM creator_connection
-       WHERE creator_id = $1 AND id = $2`,
-      [creatorId, connectionId],
+       WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+      [creatorId, projectId, connectionId],
     );
     const row = result.rows[0];
     if (!row) return null;

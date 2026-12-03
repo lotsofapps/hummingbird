@@ -8,6 +8,7 @@ const suite = databaseUrl ? describe : describe.skip;
 const pool = new Pool({ connectionString: databaseUrl });
 const policies = new PostgresOperationPolicies(pool);
 let creatorId = '';
+let projectId = '';
 let firstPlanVersionId = '';
 let secondPlanVersionId = '';
 let firstEntitlementId = '';
@@ -25,22 +26,27 @@ suite('Postgres operation policies', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default') RETURNING id`,
+      [creatorId],
+    );
+    projectId = project.rows[0]!.id;
     const first = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
-        (creator_id, version, name, price_minor, currency, quota,
+        (creator_id, project_id, version, name, price_minor, currency, quota,
          quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
          '{"generate":3,"summarize":1}') RETURNING id`,
-      [creatorId],
+      [creatorId, projectId],
     );
     firstPlanVersionId = first.rows[0]!.id;
     const second = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
-        (creator_id, version, name, price_minor, currency, quota,
+        (creator_id, project_id, version, name, price_minor, currency, quota,
          quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, 2, 'starter', 900, 'USD', 25, 'credits', 86400,
+       VALUES ($1, $2, 2, 'starter', 900, 'USD', 25, 'credits', 86400,
          '{"generate":9}') RETURNING id`,
-      [creatorId],
+      [creatorId, projectId],
     );
     secondPlanVersionId = second.rows[0]!.id;
     firstEntitlementId = await insertEntitlement(firstPlanVersionId);
@@ -51,9 +57,9 @@ suite('Postgres operation policies', () => {
   async function insertEntitlement(planVersionId: string | null) {
     const entitlement = await pool.query<{ id: string }>(
       `INSERT INTO entitlement
-        (creator_id, quota, expires_at, plan_version_id, created_at)
-       VALUES ($1, 100, '2027-01-01T00:00:00Z', $2, now()) RETURNING id`,
-      [creatorId, planVersionId],
+        (creator_id, project_id, quota, expires_at, plan_version_id, created_at)
+       VALUES ($1, $2, 100, '2027-01-01T00:00:00Z', $3, now()) RETURNING id`,
+      [creatorId, projectId, planVersionId],
     );
     return entitlement.rows[0]!.id;
   }

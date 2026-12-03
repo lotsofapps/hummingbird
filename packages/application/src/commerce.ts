@@ -66,6 +66,8 @@ export type CommerceAudit = {
   payloadHash: string;
   idempotencyKeyHash: string;
   occurredAt: Date;
+  /** The project a project-owned audit row belongs to. */
+  projectId?: string | null;
   /** The buyer run this step belongs to; null when no run is known. */
   correlationId?: string | null;
 };
@@ -73,6 +75,7 @@ export type CommerceAudit = {
 export type PurchaseSnapshot = {
   sellableItemId: string;
   creatorId: string;
+  projectId: string;
   slug: string;
   productRef: string;
   planVersionId: string;
@@ -179,6 +182,7 @@ export type RecoveryChallengeResult =
 export type PaymentOrder = {
   orderId: string;
   creatorId: string;
+  projectId: string;
   provider: PurchaseSnapshot['provider'];
   paymentStatus: PaymentStatus;
   fulfillmentStatus: FulfillmentStatus;
@@ -962,21 +966,24 @@ export function createCommerceUseCases({
       source,
       now: at,
       audit: withRun(
-        audit(
-          'provider',
-          event.provider,
-          'provider_event',
-          event.eventId,
-          'payment_recorded',
-          { paymentStatus: order.paymentStatus },
-          {
-            paymentStatus:
-              paymentOutcome(event, order) === 'paid' ? 'paid' : 'pending',
-          },
-          event.payloadHash,
-          sha256(event.eventId),
-          at,
-        ),
+        {
+          ...audit(
+            'provider',
+            event.provider,
+            'provider_event',
+            event.eventId,
+            'payment_recorded',
+            { paymentStatus: order.paymentStatus },
+            {
+              paymentStatus:
+                paymentOutcome(event, order) === 'paid' ? 'paid' : 'pending',
+            },
+            event.payloadHash,
+            sha256(event.eventId),
+            at,
+          ),
+          projectId: order.projectId,
+        },
         run,
       ),
     });
@@ -1300,21 +1307,24 @@ export function createCommerceUseCases({
           checkoutNonceCiphertext: encryption.encrypt(checkoutNonce),
           now: at,
           audit: withRun(
-            audit(
-              'buyer',
-              'public-checkout',
-              'order',
-              snapshot.sellableItemId,
-              'checkout_started',
-              {},
-              {
-                paymentStatus: 'pending',
-                fulfillmentStatus: 'awaiting_reservation',
-              },
-              payloadHash,
-              idempotencyKeyHash,
-              at,
-            ),
+            {
+              ...audit(
+                'buyer',
+                'public-checkout',
+                'order',
+                snapshot.sellableItemId,
+                'checkout_started',
+                {},
+                {
+                  paymentStatus: 'pending',
+                  fulfillmentStatus: 'awaiting_reservation',
+                },
+                payloadHash,
+                idempotencyKeyHash,
+                at,
+              ),
+              projectId: snapshot.projectId,
+            },
             run,
           ),
         });

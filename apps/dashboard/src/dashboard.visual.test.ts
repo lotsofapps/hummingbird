@@ -34,8 +34,20 @@ const fixtureTime = '2026-11-18T08:00:00.000Z';
 const onePixelGif =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
+const project = {
+  id: 'project_1',
+  name: 'Default',
+  state: 'live',
+  endpoint_count: 1,
+  plan_count: 1,
+  item_count: 1,
+  created_at: fixtureTime,
+  updated_at: fixtureTime,
+};
+
 const plan = {
   id: 'plan_version_1',
+  project_id: project.id,
   name: 'Starter',
   version: 1,
   price_minor: 2000,
@@ -51,6 +63,7 @@ const plan = {
 
 const item = {
   id: 'item_1',
+  project_id: project.id,
   slug: 'demo-item',
   plan_version_id: plan.id,
   provider: 'stripe',
@@ -71,6 +84,7 @@ const connections = {
   creator_connections: [
     {
       id: 'connection_1',
+      project_id: project.id,
       endpoint_url: 'https://creator.example/metadata',
       created_at: fixtureTime,
     },
@@ -104,6 +118,7 @@ const coupon = {
 
 const order = {
   id: 'order_1',
+  project_id: project.id,
   sellable_item_id: item.id,
   slug: item.slug,
   plan_version_id: plan.id,
@@ -122,6 +137,7 @@ const order = {
 
 const entitlement = {
   id: 'entitlement_1',
+  project_id: project.id,
   order_id: order.id,
   plan_version_id: plan.id,
   quota: 100,
@@ -138,6 +154,7 @@ const entitlement = {
 
 const auditEntry = {
   id: 'audit_1',
+  project_id: project.id,
   actor_type: 'creator',
   actor_id: 'creator_1',
   entity_type: 'plan',
@@ -150,6 +167,7 @@ const auditEntry = {
 
 const auditEntry2 = {
   id: 'audit_2',
+  project_id: project.id,
   actor_type: 'buyer',
   actor_id: 'buyer_1',
   entity_type: 'order',
@@ -162,6 +180,7 @@ const auditEntry2 = {
 
 const issuedClaim = {
   id: '9f2c0000-1111-4222-8333-444444444444',
+  project_id: project.id,
   order_id: order.id,
   slug: item.slug,
   issued_at: fixtureTime,
@@ -174,6 +193,7 @@ const issuedClaim = {
 
 const redeemedClaim = {
   id: '7710a000-1111-4222-8333-444444444444',
+  project_id: project.id,
   order_id: order.id,
   slug: item.slug,
   issued_at: fixtureTime,
@@ -186,6 +206,7 @@ const redeemedClaim = {
 
 const expiredClaim = {
   id: '30d4b000-1111-4222-8333-444444444444',
+  project_id: project.id,
   order_id: order.id,
   slug: item.slug,
   issued_at: fixtureTime,
@@ -198,6 +219,7 @@ const expiredClaim = {
 
 const voidClaim = {
   id: '55a1c000-1111-4222-8333-444444444444',
+  project_id: project.id,
   order_id: order.id,
   slug: item.slug,
   issued_at: fixtureTime,
@@ -244,6 +266,7 @@ const providerFees = {
 
 const stubs: Record<string, unknown> = {
   '/auth/me': { creator_id: 'creator_1' },
+  '/v1/projects': [project],
   '/v1/plans': [plan],
   '/v1/items': [item],
   '/v1/connections': connections,
@@ -281,6 +304,13 @@ type Case = {
 };
 
 const cases: Case[] = [
+  {
+    name: 'projects',
+    path: '/',
+    heading: 'Projects',
+    level: 1,
+    content: '[data-project-row]',
+  },
   {
     name: 'plans',
     path: '/',
@@ -1174,7 +1204,7 @@ describe('dashboard visual', () => {
         expect(style.borderLeftColor).not.toBe('rgb(158, 42, 20)');
 
         // Icons are inline SVG on the 14 px grid at 1.25 px stroke, decorative.
-        expect(await page.locator('.tab svg').count()).toBe(9);
+        expect(await page.locator('.tab svg').count()).toBe(10);
         const icons = await page.locator('.tab svg').evaluateAll((nodes) =>
           nodes.map((node) => ({
             width: node.getAttribute('width'),
@@ -1203,6 +1233,7 @@ describe('dashboard visual', () => {
     async () => {
       const { page, failures } = await openPage(browser!, 1280, origin, '/');
       try {
+        await page.getByRole('button', { name: 'Plans' }).click();
         await page.getByRole('button', { name: 'New plan' }).click();
         const name = page.locator('form.card input').first();
         await visible(name, 'plan name input');
@@ -1684,6 +1715,7 @@ describe('dashboard visual', () => {
           },
         );
         try {
+          await page.getByRole('button', { name: 'Plans' }).click();
           const block = page.locator('.first-run');
           await visible(block, `first-run block at ${width}px`);
           await visible(
@@ -2003,6 +2035,7 @@ describe('dashboard visual', () => {
         { overrides },
       );
       try {
+        await empty.page.getByRole('button', { name: 'Plans' }).click();
         const block = empty.page.locator('.first-run');
         await visible(block, 'first-run block for an empty tenant');
         await empty.page
@@ -2049,6 +2082,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
+        await withPlan.page.getByRole('button', { name: 'Plans' }).click();
         await visible(
           withPlan.page.locator('[data-plan-row]').first(),
           'plan row when a plan exists',
@@ -2079,6 +2113,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
+        await withOrder.page.getByRole('button', { name: 'Plans' }).click();
         await visible(
           withOrder.page.locator('.empty'),
           'plans empty state when an order exists',
@@ -2113,6 +2148,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
+        await oneConnection.page.getByRole('button', { name: 'Plans' }).click();
         await visible(oneConnection.page.locator('.first-run'), 'block');
         await oneConnection.page.waitForFunction(
           () =>
@@ -2155,6 +2191,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
+        await loading.page.getByRole('button', { name: 'Plans' }).click();
         const block = loading.page.locator('.first-run');
         await visible(block, 'first-run block while connections load');
         expect(
@@ -2202,6 +2239,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
+        await failed.page.getByRole('button', { name: 'Plans' }).click();
         const block = failed.page.locator('.first-run');
         await visible(block, 'first-run block after a failed read');
         const line = block.locator('.first-run-error');
@@ -2287,7 +2325,10 @@ describe('dashboard visual', () => {
         );
         const put = written.find((entry) => entry.method === 'PUT');
         expect(put?.path).toBe(`/v1/connections/${creatorConnection.id}`);
-        expect(put?.body).toEqual({ url: 'https://moved.example/api' });
+        expect(put?.body).toEqual({
+          project_id: project.id,
+          url: 'https://moved.example/api',
+        });
         // Nothing was sent to the operator plane, and the read was refreshed.
         expect(
           requests.filter((path) => path.startsWith('/v1/operator')),
@@ -2424,6 +2465,7 @@ describe('dashboard visual', () => {
             await page.locator('.tab .tab-label').allInnerTexts()
           ).map((label) => label.trim());
           expect(labels, `rail order at ${width}px`).toEqual([
+            'Projects',
             'Plans',
             'Items',
             'Orders',
@@ -2442,7 +2484,7 @@ describe('dashboard visual', () => {
               hidden: node.getAttribute('aria-hidden'),
             })),
           );
-          expect(icons.length, `icon count at ${width}px`).toBe(9);
+          expect(icons.length, `icon count at ${width}px`).toBe(10);
           for (const icon of icons) {
             expect(icon.width).toBe('14');
             expect(icon.height).toBe('14');
@@ -2456,7 +2498,7 @@ describe('dashboard visual', () => {
               (heading) => heading.trim(),
             ),
             `section headings at ${width}px`,
-          ).toEqual(['provider connections', 'creator endpoints']);
+          ).toEqual(['creator endpoints', 'provider connections']);
 
           // Provider connections: id, provider, account id, created, items, state.
           expect(await providerRows(page).count()).toBe(2);
@@ -2609,9 +2651,13 @@ describe('dashboard visual', () => {
               .count(),
           ).toBe(0);
           expect(
-            (await page.locator('.content button').allInnerTexts()).map(
-              (label) => label.trim(),
-            ),
+            (
+              await page
+                .locator(
+                  '.content .section-head button, .content .connections-actions button',
+                )
+                .allInnerTexts()
+            ).map((label) => label.trim()),
             `refresh plus the endpoint's own controls at ${width}px`,
           ).toEqual(['Refresh', 'Replace', 'Remove']);
 
@@ -2625,6 +2671,7 @@ describe('dashboard visual', () => {
               (path) =>
                 ![
                   '/auth/me',
+                  '/v1/projects',
                   '/v1/plans',
                   '/v1/connections',
                   '/v1/items',
@@ -2846,7 +2893,7 @@ describe('dashboard visual', () => {
         expect((await status.innerText()).trim().toLowerCase()).toContain(
           'reading connections',
         );
-        const refresh = loading.page.locator('.content button');
+        const refresh = loading.page.locator('.content .section-head button');
         expect(await refresh.isDisabled()).toBe(true);
         const disabled = await refresh.evaluate((element) => {
           const style = getComputedStyle(element);
@@ -2948,9 +2995,11 @@ describe('dashboard visual', () => {
         await visible(banner, 'connections error state');
         expect(await banner.innerText()).toContain('connections');
         expect(await failed.page.locator('[data-connections]').count()).toBe(0);
-        expect(await failed.page.locator('.content button').isDisabled()).toBe(
-          false,
-        );
+        expect(
+          await failed.page
+            .locator('.content .section-head button')
+            .isDisabled(),
+        ).toBe(false);
         // A 404 fetch logs one browser console line; nothing else may fail.
         expect(
           failed.failures.filter(
@@ -3102,9 +3151,13 @@ describe('dashboard visual', () => {
             ).toBe(0);
           }
           expect(
-            (await page.locator('.content button').allInnerTexts()).map(
-              (label) => label.trim(),
-            ),
+            (
+              await page
+                .locator(
+                  '.content .section-head button, .content .connections-actions button',
+                )
+                .allInnerTexts()
+            ).map((label) => label.trim()),
             `no rotate control at ${width}px`,
           ).toEqual(['Refresh', 'Replace', 'Remove']);
           expect(await page.locator('.content form').count()).toBe(0);
@@ -3582,7 +3635,7 @@ describe('dashboard visual', () => {
         expect((await status.innerText()).trim().toLowerCase()).toContain(
           'reading claims',
         );
-        const refresh = loading.page.locator('.content button');
+        const refresh = loading.page.locator('.content .section-head button');
         expect(await refresh.isDisabled()).toBe(true);
         expect(
           Number(
@@ -4009,6 +4062,151 @@ describe('dashboard visual', () => {
         expect(await failed.page.locator('tr.sub').count()).toBe(0);
       } finally {
         await failed.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'lists projects and scopes every tab to the chosen one',
+    { timeout: 180_000 },
+    async () => {
+      const second = {
+        ...project,
+        id: 'project_2',
+        name: 'Second',
+        endpoint_count: 0,
+        plan_count: 0,
+        item_count: 0,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: { '/v1/projects': [project, second] },
+          written,
+          replies: {
+            '/v1/projects': { status: 201, body: project },
+            '/v1/projects/project_1': { status: 200, body: project },
+          },
+        },
+      );
+      try {
+        await visible(
+          page.getByRole('heading', {
+            level: 1,
+            name: 'Projects',
+            exact: true,
+          }),
+          'the projects surface after sign-in',
+        );
+        const rows = page.locator('[data-project-row]');
+        await visible(rows.first(), 'project rows');
+        expect(await rows.count()).toBe(2);
+        const first = (await rows.nth(0).innerText()).toLowerCase();
+        expect(first).toContain('default');
+        expect(first).toContain('live');
+        expect(first).toContain('1');
+
+        // Create and rename are offered, and each sends the name it holds.
+        await page.getByRole('button', { name: 'New project' }).click();
+        await page.getByLabel('Project name').fill('Billing');
+        await page.getByRole('button', { name: 'Save' }).click();
+        await page.getByLabel('Project name').waitFor({ state: 'detached' });
+        await rows.first().getByRole('button', { name: 'rename' }).click();
+        await page.getByLabel('Project name').fill('Primary');
+        await page.getByRole('button', { name: 'Save' }).click();
+        await page.getByLabel('Project name').waitFor({ state: 'detached' });
+        expect(written).toContainEqual({
+          path: '/v1/projects',
+          method: 'POST',
+          body: { name: 'Billing' },
+        });
+        expect(written).toContainEqual({
+          path: '/v1/projects/project_1',
+          method: 'PATCH',
+          body: { name: 'Primary' },
+        });
+
+        const scoped: string[] = [];
+        page.on('request', (request) => {
+          const url = new URL(request.url());
+          if (url.pathname.startsWith('/v1/')) {
+            scoped.push(`${url.pathname}${url.search}`);
+          }
+        });
+
+        // Choosing a row sets the working project and opens Plans.
+        await rows.nth(1).click();
+        await visible(
+          page.getByRole('heading', { level: 1, name: 'Plans', exact: true }),
+          'Plans after choosing a project',
+        );
+        expect(
+          scoped.filter((url) => url.startsWith('/v1/plans?')),
+          'the plan read is scoped to the chosen project',
+        ).toContain('/v1/plans?project_id=project_2');
+
+        const tabs = [
+          ['Plans', '/v1/plans?'],
+          ['Items', '/v1/items?'],
+          ['Orders', '/v1/orders?'],
+          ['Claims', '/v1/claims?'],
+          ['Entitlements', '/v1/entitlements?'],
+          ['Alerts', '/v1/alerts?'],
+          ['Audit log', '/v1/audit?'],
+          ['Connections', '/v1/connections?'],
+        ] as const;
+        for (const [tab, read] of tabs) {
+          await page.getByRole('button', { name: tab }).click();
+          const strip = page.locator('[data-project-strip]').first();
+          await visible(strip, `the project strip on ${tab}`);
+          expect((await strip.innerText()).toLowerCase()).toContain(
+            'project · second',
+          );
+          expect((await strip.innerText()).toLowerCase()).toContain('live');
+          const urls = scoped.filter((url) => url.startsWith(read));
+          expect(
+            urls.some(
+              (url) =>
+                new URLSearchParams(url.split('?')[1]).get('project_id') ===
+                'project_2',
+            ),
+            `${tab} reads with the chosen project`,
+          ).toBe(true);
+          if (tab === 'Connections') {
+            await visible(
+              page.getByText('provider accounts · creator-wide'),
+              'the creator-wide provider label',
+            );
+            await visible(
+              page.getByText('acct_demo_1', { exact: true }),
+              'the creator-wide provider connection',
+            );
+            await visible(
+              page.getByText('creator.example', { exact: true }),
+              "the project's creator endpoint",
+            );
+          }
+        }
+
+        // The quiet change control returns to the Projects list.
+        await page.locator('[data-project-strip] button').first().click();
+        await visible(
+          page.getByRole('heading', {
+            level: 1,
+            name: 'Projects',
+            exact: true,
+          }),
+          'Projects after change',
+        );
+
+        expect(failures, 'projects: no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
       }
     },
   );

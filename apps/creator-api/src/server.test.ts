@@ -48,8 +48,21 @@ import { parseTrustProxy } from './deployment.js';
 import { createServer, type CreatorApiDependencies } from './server.js';
 import { createSignInAuth } from './sign-in.js';
 
+const projectId = '11111111-1111-4111-8111-111111111111';
+const project = {
+  id: projectId,
+  name: 'Default',
+  state: 'live' as const,
+  endpointCount: 0,
+  planCount: 0,
+  itemCount: 0,
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+  updatedAt: new Date('2026-01-01T00:00:00Z'),
+};
+
 const plan = {
   id: 'plan-1',
+  projectId,
   name: 'starter',
   version: 1,
   priceMinor: 500,
@@ -70,6 +83,14 @@ function offers(): OfferStore {
     findActiveCreatorKey: vi.fn<OfferStore['findActiveCreatorKey']>(
       async (hash) => (hash === 'hashed:creator-key' ? 'creator-1' : null),
     ),
+    listProjects: vi.fn<OfferStore['listProjects']>(async () => [project]),
+    findProject: vi.fn<OfferStore['findProject']>(async () => project),
+    createProject: vi.fn<OfferStore['createProject']>(async () => project),
+    renameProject: vi.fn<OfferStore['renameProject']>(async () => project),
+    archiveProject: vi.fn<OfferStore['archiveProject']>(async () => ({
+      ...project,
+      state: 'archived',
+    })),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
@@ -106,6 +127,9 @@ function emptyReads(): CreatorReadStore {
       creatorConnections: [],
       providerConnections: [],
     })),
+    listProviderConnections: vi.fn<CreatorReadStore['listProviderConnections']>(
+      async () => [],
+    ),
     listAudit: vi.fn<CreatorReadStore['listAudit']>(async () => []),
     listAlerts: vi.fn<CreatorReadStore['listAlerts']>(async () => []),
     listClaims: vi.fn<CreatorReadStore['listClaims']>(async () => []),
@@ -122,6 +146,7 @@ function inMemoryConnections(
   const creatorRows: Array<{
     id: string;
     creatorId: string;
+    projectId: string;
     endpointUrl: string;
     bearerToken: string;
   }> = [];
@@ -176,7 +201,9 @@ function inMemoryConnections(
       const endpointUrl = new URL(input.endpointUrl).toString();
       const existing = creatorRows.find(
         (row) =>
-          row.creatorId === input.creatorId && row.endpointUrl === endpointUrl,
+          row.creatorId === input.creatorId &&
+          row.projectId === input.projectId &&
+          row.endpointUrl === endpointUrl,
       );
       if (existing)
         throw new ConnectionExistsError(
@@ -187,6 +214,7 @@ function inMemoryConnections(
       creatorRows.push({
         id,
         creatorId: input.creatorId,
+        projectId: input.projectId,
         endpointUrl,
         bearerToken: input.bearerToken,
       });
@@ -196,10 +224,12 @@ function inMemoryConnections(
       // The name lives on the tenant row, which this double does not model; the
       // routes are proved through the application use case's own test.
     },
-    async forCreatorEndpoint(creatorId, connectionId) {
+    async forCreatorEndpoint(creatorId, projectId, connectionId) {
       const row = creatorRows.find(
         (candidate) =>
-          candidate.id === connectionId && candidate.creatorId === creatorId,
+          candidate.id === connectionId &&
+          candidate.creatorId === creatorId &&
+          candidate.projectId === projectId,
       );
       return row
         ? { endpointUrl: row.endpointUrl, bearerToken: row.bearerToken }
@@ -211,7 +241,8 @@ function inMemoryConnections(
         ? creatorRows.find(
             (candidate) =>
               candidate.id === input.connectionId &&
-              candidate.creatorId === input.creatorId,
+              candidate.creatorId === input.creatorId &&
+              candidate.projectId === input.projectId,
           )
         : undefined;
       if (input.connectionId && !row) return null;
@@ -224,6 +255,7 @@ function inMemoryConnections(
       creatorRows.push({
         id,
         creatorId: input.creatorId,
+        projectId: input.projectId,
         endpointUrl,
         bearerToken: input.bearerToken ?? '',
       });
@@ -233,7 +265,8 @@ function inMemoryConnections(
       const index = creatorRows.findIndex(
         (candidate) =>
           candidate.id === input.connectionId &&
-          candidate.creatorId === input.creatorId,
+          candidate.creatorId === input.creatorId &&
+          candidate.projectId === input.projectId,
       );
       if (index < 0) return { outcome: 'not_found' as const };
       const slugs = heldByItems[input.connectionId] ?? [];
@@ -408,6 +441,7 @@ describe('creator API routes', () => {
       url: '/v1/plans',
       headers: { authorization: 'Bearer creator-key' },
       payload: {
+        project_id: projectId,
         name: 'starter',
         price_minor: 500,
         currency: 'USD',
@@ -420,7 +454,11 @@ describe('creator API routes', () => {
     expect(response.statusCode).toBe(201);
     expect(response.json()).toMatchObject({ id: 'plan-1', name: 'starter' });
     expect(store.createPlan).toHaveBeenCalledWith(
-      expect.objectContaining({ creatorId: 'creator-1' }),
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId,
+        name: 'starter',
+      }),
     );
   });
 
@@ -537,6 +575,7 @@ describe('creator API routes', () => {
 describe('creator read routes', () => {
   const order: OrderRecord = {
     id: '33333333-3333-3333-3333-333333333333',
+    projectId,
     sellableItemId: 'item-1',
     slug: 'item-one',
     planVersionId: 'plan-1',
@@ -558,6 +597,7 @@ describe('creator read routes', () => {
   };
   const entitlement: EntitlementRecord = {
     id: '44444444-4444-4444-4444-444444444444',
+    projectId,
     orderId: order.id,
     planVersionId: 'plan-1',
     quota: 100,
@@ -571,6 +611,7 @@ describe('creator read routes', () => {
   };
   const claim: ClaimRecord = {
     id: '66666666-6666-4666-8666-666666666666',
+    projectId,
     orderId: order.id,
     slug: 'item-one',
     issuedAt: new Date('2026-03-01T00:00:00Z'),
@@ -600,8 +641,9 @@ describe('creator read routes', () => {
       listOrders: vi.fn<CreatorReadStore['listOrders']>(
         async () => records.orders ?? [],
       ),
-      findOrder: vi.fn<CreatorReadStore['findOrder']>(async (_creatorId, id) =>
-        records.order?.id === id ? records.order : null,
+      findOrder: vi.fn<CreatorReadStore['findOrder']>(
+        async (_creatorId, _projectId, id) =>
+          records.order?.id === id ? records.order : null,
       ),
       listEntitlements: vi.fn<CreatorReadStore['listEntitlements']>(
         async () => records.entitlements ?? [],
@@ -614,6 +656,9 @@ describe('creator read routes', () => {
             providerConnections: [],
           },
       ),
+      listProviderConnections: vi.fn<
+        CreatorReadStore['listProviderConnections']
+      >(async () => records.connections?.providerConnections ?? []),
       listAudit: vi.fn<CreatorReadStore['listAudit']>(
         async () => records.audit ?? [],
       ),
@@ -624,7 +669,7 @@ describe('creator read routes', () => {
         async () => records.claims ?? [],
       ),
       findClaimCode: vi.fn<CreatorReadStore['findClaimCode']>(
-        async (_creatorId, id) =>
+        async (_creatorId, _projectId, id) =>
           records.claimCode?.id === id ? records.claimCode : null,
       ),
       recordClaimReveal: vi.fn<CreatorReadStore['recordClaimReveal']>(
@@ -660,7 +705,7 @@ describe('creator read routes', () => {
     server = app(offers(), undefined, store);
     const response = await server.inject({
       method: 'GET',
-      url: '/v1/orders?limit=10',
+      url: `/v1/orders?limit=10&project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(200);
@@ -674,11 +719,11 @@ describe('creator read routes', () => {
         created_at: '2026-03-01T00:00:00.000Z',
       }),
     ]);
-    expect(store.listOrders).toHaveBeenCalledWith('creator-1', 10);
+    expect(store.listOrders).toHaveBeenCalledWith('creator-1', projectId, 10);
 
     const invalid = await server.inject({
       method: 'GET',
-      url: '/v1/orders?limit=0',
+      url: `/v1/orders?limit=0&project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(invalid.statusCode).toBe(400);
@@ -689,7 +734,7 @@ describe('creator read routes', () => {
     server = app(offers(), undefined, store);
     const response = await server.inject({
       method: 'GET',
-      url: `/v1/orders/${order.id}`,
+      url: `/v1/orders/${order.id}?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(200);
@@ -701,7 +746,7 @@ describe('creator read routes', () => {
 
     const missing = await server.inject({
       method: 'GET',
-      url: '/v1/orders/55555555-5555-5555-5555-555555555555',
+      url: `/v1/orders/55555555-5555-5555-5555-555555555555?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(missing.statusCode).toBe(404);
@@ -730,7 +775,7 @@ describe('creator read routes', () => {
     server = app(offers(), undefined, store);
     const response = await server.inject({
       method: 'GET',
-      url: '/v1/claims?limit=10',
+      url: `/v1/claims?limit=10&project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(200);
@@ -738,6 +783,7 @@ describe('creator read routes', () => {
     expect(body).toEqual([
       {
         id: claim.id,
+        project_id: projectId,
         order_id: order.id,
         slug: 'item-one',
         issued_at: '2026-03-01T00:00:00.000Z',
@@ -756,12 +802,12 @@ describe('creator read routes', () => {
     ]);
     expect(JSON.stringify(body)).not.toContain('HB-9F2C');
     expect(JSON.stringify(body)).not.toContain('ciphertext');
-    expect(store.listClaims).toHaveBeenCalledWith('creator-1', 10);
+    expect(store.listClaims).toHaveBeenCalledWith('creator-1', projectId, 10);
 
     // The same id in another tenant is not found, never revealed.
     const hidden = await server.inject({
       method: 'POST',
-      url: `/v1/claims/${claim.id}/reveal`,
+      url: `/v1/claims/${claim.id}/reveal?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(hidden.statusCode).toBe(404);
@@ -779,7 +825,7 @@ describe('creator read routes', () => {
     server = app(offers(), undefined, store);
     const response = await server.inject({
       method: 'POST',
-      url: `/v1/claims/${claim.id}/reveal`,
+      url: `/v1/claims/${claim.id}/reveal?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(200);
@@ -791,6 +837,7 @@ describe('creator read routes', () => {
     expect(store.recordClaimReveal).toHaveBeenCalledTimes(1);
     expect(store.recordClaimReveal).toHaveBeenCalledWith(
       'creator-1',
+      projectId,
       claim.id,
       'creator-1',
       expect.any(Date),
@@ -798,7 +845,7 @@ describe('creator read routes', () => {
 
     const list = await server.inject({
       method: 'GET',
-      url: '/v1/claims',
+      url: `/v1/claims?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(JSON.stringify(list.json())).not.toContain('HB-9F2C-4471');
@@ -816,13 +863,14 @@ describe('creator read routes', () => {
     server = app(offers(), undefined, store);
     const response = await server.inject({
       method: 'GET',
-      url: '/v1/entitlements',
+      url: `/v1/entitlements?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([
       {
         id: entitlement.id,
+        project_id: projectId,
         order_id: order.id,
         plan_version_id: 'plan-1',
         quota: 100,
@@ -837,7 +885,11 @@ describe('creator read routes', () => {
         state: 'active',
       },
     ]);
-    expect(store.listEntitlements).toHaveBeenCalledWith('creator-1', 50);
+    expect(store.listEntitlements).toHaveBeenCalledWith(
+      'creator-1',
+      projectId,
+      50,
+    );
   });
 
   it('reads an entitlement balance for the tenant', async () => {
@@ -852,7 +904,7 @@ describe('creator read routes', () => {
     const entitlementId = '44444444-4444-4444-4444-444444444444';
     const response = await server.inject({
       method: 'GET',
-      url: `/v1/entitlements/${entitlementId}/balance`,
+      url: `/v1/entitlements/${entitlementId}/balance?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(200);
@@ -861,6 +913,7 @@ describe('creator read routes', () => {
       expect.objectContaining({
         creatorId: 'creator-1',
         entitlementId,
+        projectId,
         now: expect.any(Date),
       }),
     );
@@ -883,7 +936,7 @@ describe('creator read routes', () => {
     } as unknown as Ledger);
     const response = await server.inject({
       method: 'GET',
-      url: '/v1/entitlements/44444444-4444-4444-4444-444444444444/balance',
+      url: `/v1/entitlements/44444444-4444-4444-4444-444444444444/balance?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(404);
@@ -901,6 +954,7 @@ describe('creator read routes', () => {
         creatorConnections: [
           {
             id: 'creator-connection-1',
+            projectId,
             endpointUrl: 'https://creator.example/api',
             createdAt: new Date('2026-02-01T00:00:00Z'),
             updatedAt: new Date('2026-02-01T00:00:00Z'),
@@ -919,7 +973,7 @@ describe('creator read routes', () => {
     server = app(offers(), undefined, store);
     const response = await server.inject({
       method: 'GET',
-      url: '/v1/connections',
+      url: `/v1/connections?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(200);
@@ -928,6 +982,7 @@ describe('creator read routes', () => {
       creator_connections: [
         {
           id: 'creator-connection-1',
+          project_id: projectId,
           endpoint_url: 'https://creator.example/api',
           created_at: '2026-02-01T00:00:00.000Z',
           updated_at: '2026-02-01T00:00:00.000Z',
@@ -942,7 +997,7 @@ describe('creator read routes', () => {
         },
       ],
     });
-    expect(store.listConnections).toHaveBeenCalledWith('creator-1');
+    expect(store.listConnections).toHaveBeenCalledWith('creator-1', projectId);
   });
 
   it('a creator saves their own endpoint and reads the host back', async () => {
@@ -953,7 +1008,11 @@ describe('creator read routes', () => {
       method: 'POST',
       url: '/v1/connections',
       headers: { authorization: 'Bearer creator-key' },
-      payload: { url: 'https://creator.example/api', bearer_token: 'token-1' },
+      payload: {
+        project_id: projectId,
+        url: 'https://creator.example/api',
+        bearer_token: 'token-1',
+      },
     });
     expect(saved.statusCode).toBe(201);
     const { connection_id } = saved.json() as { connection_id: string };
@@ -968,6 +1027,7 @@ describe('creator read routes', () => {
     // The row is there for the tenant, with the token stored and never returned.
     const stored = await connections.forCreatorEndpoint(
       'creator-1',
+      projectId,
       connection_id,
     );
     expect(stored).toEqual({
@@ -985,6 +1045,7 @@ describe('creator read routes', () => {
           creatorConnections: [
             {
               id: connection_id,
+              projectId,
               endpointUrl: 'https://creator.example/api',
               createdAt: new Date('2026-02-01T00:00:00Z'),
               updatedAt: new Date('2026-02-01T00:00:00Z'),
@@ -996,7 +1057,7 @@ describe('creator read routes', () => {
     );
     const listed = await server.inject({
       method: 'GET',
-      url: '/v1/connections',
+      url: `/v1/connections?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(listed.statusCode).toBe(200);
@@ -1060,6 +1121,7 @@ describe('creator read routes', () => {
     const connections = inMemoryConnections();
     const existing = await connections.provisionCreator({
       creatorId: 'creator-1',
+      projectId,
       endpointUrl: 'https://old.example/api',
       bearerToken: 'old-token',
       actorId: 'operator-1',
@@ -1070,16 +1132,16 @@ describe('creator read routes', () => {
     server = creatorServer(connections, { probeEndpoint });
     const response = await server.inject({
       method: 'PUT',
-      url: `/v1/connections/${existing}`,
+      url: `/v1/connections/${existing}?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
-      payload: { url: 'https://new.example/api' },
+      payload: { project_id: projectId, url: 'https://new.example/api' },
     });
     expect(response.statusCode).toBe(422);
     expect(response.json()).toMatchObject({ code: 'endpoint_unreachable' });
     // One read, no retry loop, and the stored row still serves the items.
     expect(probeEndpoint).toHaveBeenCalledTimes(1);
     await expect(
-      connections.forCreatorEndpoint('creator-1', existing),
+      connections.forCreatorEndpoint('creator-1', projectId, existing),
     ).resolves.toEqual({
       endpointUrl: 'https://old.example/api',
       bearerToken: 'old-token',
@@ -1090,6 +1152,7 @@ describe('creator read routes', () => {
     const connections = inMemoryConnections();
     const foreign = await connections.provisionCreator({
       creatorId: 'creator-2',
+      projectId,
       endpointUrl: 'https://other.example/api',
       bearerToken: 'other-token',
       actorId: 'operator-1',
@@ -1100,19 +1163,19 @@ describe('creator read routes', () => {
     // rather than forbidden: it must not confirm the row exists.
     const replace = await server.inject({
       method: 'PUT',
-      url: `/v1/connections/${foreign}`,
+      url: `/v1/connections/${foreign}?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
-      payload: { url: 'https://mine.example/api' },
+      payload: { project_id: projectId, url: 'https://mine.example/api' },
     });
     expect(replace.statusCode).toBe(404);
     const remove = await server.inject({
       method: 'DELETE',
-      url: `/v1/connections/${foreign}`,
+      url: `/v1/connections/${foreign}?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(remove.statusCode).toBe(404);
     await expect(
-      connections.forCreatorEndpoint('creator-2', foreign),
+      connections.forCreatorEndpoint('creator-2', projectId, foreign),
     ).resolves.toEqual({
       endpointUrl: 'https://other.example/api',
       bearerToken: 'other-token',
@@ -1132,7 +1195,7 @@ describe('creator read routes', () => {
     );
     const listed = await server.inject({
       method: 'GET',
-      url: '/v1/connections',
+      url: `/v1/connections?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(listed.statusCode).toBe(200);
@@ -1151,6 +1214,7 @@ describe('creator read routes', () => {
       url: '/v1/connections',
       headers: { authorization: 'Bearer creator-key' },
       payload: {
+        project_id: projectId,
         provider: 'paddle',
         provider_account_id: 'seller-1',
         api_key: 'pdl_live_key',
@@ -1183,6 +1247,7 @@ describe('creator read routes', () => {
     const connections = inMemoryConnections();
     const existing = await connections.provisionCreator({
       creatorId: 'creator-1',
+      projectId,
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'token-1',
       actorId: 'operator-1',
@@ -1192,6 +1257,7 @@ describe('creator read routes', () => {
     });
     await held.provisionCreator({
       creatorId: 'creator-1',
+      projectId,
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'token-1',
       actorId: 'operator-1',
@@ -1199,7 +1265,7 @@ describe('creator read routes', () => {
     server = creatorServer(held);
     const response = await server.inject({
       method: 'DELETE',
-      url: `/v1/connections/${existing}`,
+      url: `/v1/connections/${existing}?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(409);
@@ -1208,7 +1274,7 @@ describe('creator read routes', () => {
       item_slugs: ['stg-paid-500', 'stg-pro-2000'],
     });
     await expect(
-      held.forCreatorEndpoint('creator-1', existing),
+      held.forCreatorEndpoint('creator-1', projectId, existing),
     ).resolves.not.toBeNull();
   });
 
@@ -1314,6 +1380,7 @@ describe('creator read routes', () => {
   it('lists audit history with a bounded limit', async () => {
     const entry: AuditEntryRecord = {
       id: '9',
+      projectId,
       actorType: 'creator_service',
       actorId: 'creator-1',
       entityType: 'plan_version',
@@ -1327,13 +1394,14 @@ describe('creator read routes', () => {
     server = app(offers(), undefined, store);
     const response = await server.inject({
       method: 'GET',
-      url: '/v1/audit?limit=10',
+      url: `/v1/audit?limit=10&project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([
       {
         id: '9',
+        project_id: projectId,
         actor_type: 'creator_service',
         actor_id: 'creator-1',
         entity_type: 'plan_version',
@@ -1344,19 +1412,23 @@ describe('creator read routes', () => {
         occurred_at: '2026-03-01T00:00:00.000Z',
       },
     ]);
-    expect(store.listAudit).toHaveBeenCalledWith('creator-1', 10);
+    expect(store.listAudit).toHaveBeenCalledWith('creator-1', projectId, 10);
 
     const defaulted = await server.inject({
       method: 'GET',
-      url: '/v1/audit',
+      url: `/v1/audit?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(defaulted.statusCode).toBe(200);
-    expect(store.listAudit).toHaveBeenLastCalledWith('creator-1', 50);
+    expect(store.listAudit).toHaveBeenLastCalledWith(
+      'creator-1',
+      projectId,
+      50,
+    );
 
     const invalid = await server.inject({
       method: 'GET',
-      url: '/v1/audit?limit=0',
+      url: `/v1/audit?limit=0&project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(invalid.statusCode).toBe(400);
@@ -1473,7 +1545,7 @@ describe('dashboard sign-in routes', () => {
     const token = sessionToken(response);
     const orders = await server.inject({
       method: 'GET',
-      url: '/v1/orders',
+      url: `/v1/orders?project_id=${projectId}`,
       headers: { cookie: `fm_session=${encodeURIComponent(token)}` },
     });
     expect(orders.statusCode).toBe(200);
@@ -1905,11 +1977,15 @@ describe('creator-api server', () => {
     expect(token).toBeDefined();
     const orders = await server.inject({
       method: 'GET',
-      url: '/v1/orders',
+      url: `/v1/orders?project_id=${projectId}`,
       headers: { cookie: `fm_session=${encodeURIComponent(token!)}` },
     });
     expect(orders.statusCode).toBe(200);
-    expect(reads.listOrders).toHaveBeenCalledWith('creator-github', 50);
+    expect(reads.listOrders).toHaveBeenCalledWith(
+      'creator-github',
+      projectId,
+      50,
+    );
 
     const me = await server.inject({
       method: 'GET',
@@ -2299,6 +2375,7 @@ describe('creator-api server', () => {
       url: `/v1/operator/creators/${operatorCreatorId}/endpoint`,
       headers: operatorHeaders(),
       payload: {
+        project_id: projectId,
         url: 'https://creator.example/api',
         bearer_token: 'creator-bearer-fixture',
       },
@@ -2381,6 +2458,7 @@ describe('creator-api server', () => {
       url: `/v1/operator/creators/${operatorCreatorId}/endpoint`,
       headers: operatorHeaders(),
       payload: {
+        project_id: projectId,
         url: 'http://127.0.0.1:4100/creator',
         bearer_token: 'creator-bearer-fixture',
       },
@@ -2393,6 +2471,7 @@ describe('creator-api server', () => {
       url: '/v1/operator/creators/not-a-uuid/endpoint',
       headers: operatorHeaders(),
       payload: {
+        project_id: projectId,
         url: 'https://creator.example/api',
         bearer_token: 'creator-bearer-fixture',
       },
@@ -2449,6 +2528,7 @@ describe('creator-api server', () => {
       url: '/v1/plans/starter/versions',
       headers: { authorization: 'Bearer creator-key' },
       payload: {
+        project_id: projectId,
         price_minor: 900,
         currency: 'USD',
         quota: 100,
@@ -2461,6 +2541,7 @@ describe('creator-api server', () => {
     expect(store.addPlanVersion).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
+        projectId,
         name: 'starter',
         audit: expect.objectContaining({
           action: 'plan_version_created',
@@ -2494,7 +2575,7 @@ describe('creator-api server', () => {
       method: 'POST',
       url: '/v1/plans/starter/rollback',
       headers: { authorization: 'Bearer creator-key' },
-      payload: { version: 2 },
+      payload: { project_id: projectId, version: 2 },
     });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({
@@ -2502,6 +2583,105 @@ describe('creator-api server', () => {
       message: 'version is already current',
     });
     expect(store.rollbackPlan).not.toHaveBeenCalled();
+  });
+  it("hides another project's and another creator's rows from a project-scoped read", async () => {
+    const otherProjectId = '22222222-2222-4222-8222-222222222222';
+    const foreignProjectId = '33333333-3333-4333-8333-333333333333';
+    const owned = new Map([
+      [`creator-1:${projectId}`, project],
+      [
+        `creator-1:${otherProjectId}`,
+        { ...project, id: otherProjectId, name: 'Other' },
+      ],
+      [
+        `creator-2:${foreignProjectId}`,
+        { ...project, id: foreignProjectId, name: 'Foreign' },
+      ],
+    ]);
+    const store = offers();
+    store.findProject = vi.fn<OfferStore['findProject']>(
+      async (creatorId, id) => owned.get(`${creatorId}:${id}`) ?? null,
+    );
+    const order = (id: string, ownerProjectId: string): OrderRecord => ({
+      id,
+      projectId: ownerProjectId,
+      sellableItemId: 'item-1',
+      slug: 'item-one',
+      planVersionId: 'plan-1',
+      provider: 'stripe',
+      paymentStatus: 'paid',
+      fulfillmentStatus: 'fulfilled',
+      priceMinor: 500,
+      currency: 'USD',
+      quota: 100,
+      quotaUnit: 'credits',
+      validitySeconds: 86_400,
+      productRef: 'product-1',
+      displayMetadata: {
+        name: 'Starter',
+        description: '',
+        image_url: '',
+      },
+      createdAt: new Date('2026-03-01T00:00:00Z'),
+    });
+    const rows: Array<{ creatorId: string; order: OrderRecord }> = [
+      {
+        creatorId: 'creator-1',
+        order: order('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', projectId),
+      },
+      {
+        creatorId: 'creator-1',
+        order: order('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', otherProjectId),
+      },
+      {
+        creatorId: 'creator-2',
+        order: order('cccccccc-cccc-4ccc-8ccc-cccccccccccc', foreignProjectId),
+      },
+    ];
+    const reads: CreatorReadStore = {
+      ...emptyReads(),
+      listOrders: vi.fn<CreatorReadStore['listOrders']>(
+        async (creatorId, id, limit) =>
+          rows
+            .filter(
+              (row) =>
+                row.creatorId === creatorId && row.order.projectId === id,
+            )
+            .slice(0, limit)
+            .map((row) => row.order),
+      ),
+    };
+    server = app(store, undefined, reads);
+
+    const mine = await server.inject({
+      method: 'GET',
+      url: `/v1/orders?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json().map((row: { id: string }) => row.id)).toEqual([
+      rows[0]!.order.id,
+    ]);
+
+    const other = await server.inject({
+      method: 'GET',
+      url: `/v1/orders?project_id=${otherProjectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(other.statusCode).toBe(200);
+    expect(other.json().map((row: { id: string }) => row.id)).toEqual([
+      rows[1]!.order.id,
+    ]);
+
+    // Another creator's project is not visible even when its id is guessed.
+    const foreign = await server.inject({
+      method: 'GET',
+      url: `/v1/orders?project_id=${foreignProjectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(foreign.statusCode).toBe(404);
+    expect(foreign.json()).toMatchObject({ code: 'not_found' });
+    expect(reads.listOrders).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -2653,6 +2833,7 @@ function purchaseServer(
   const snapshot = {
     sellableItemId: 'item-id',
     creatorId: 'creator-id',
+    projectId,
     slug: 'starter-pack',
     productRef: 'starter-product',
     planVersionId: 'plan-v1',
@@ -3125,7 +3306,7 @@ describe('creator alert and notification routes', () => {
     server = serverWith({ set: vi.fn(async () => ({ email: null })) }, [alert]);
     const response = await server.inject({
       method: 'GET',
-      url: '/v1/alerts?limit=10',
+      url: `/v1/alerts?limit=10&project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(response.statusCode).toBe(200);

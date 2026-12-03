@@ -13,6 +13,7 @@ const store = new PostgresConnectionStore(
   createAesGcmEncryption('33'.repeat(32)),
 );
 let creatorId = '';
+let projectId = '';
 let planVersionId = '';
 let creatorConnectionId = '';
 
@@ -23,12 +24,14 @@ async function linkItem(
 ) {
   await pool.query(
     `INSERT INTO sellable_item
-       (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
-        creator_connection_id, provider_connection_id, display_metadata)
-     VALUES ($1, $2, $3, $4, 'product-1', 'https://creator.example/api',
-       $5, $6, '{"name":"Item"}')`,
+       (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+        endpoint_url, creator_connection_id, provider_connection_id,
+        display_metadata)
+     VALUES ($1, $2, $3, $4, $5, 'product-1', 'https://creator.example/api',
+       $6, $7, '{"name":"Item"}')`,
     [
       creatorId,
+      projectId,
       slug,
       planVersionId,
       provider,
@@ -49,19 +52,26 @@ suite('Postgres provider connections', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+       RETURNING id`,
+      [creatorId],
+    );
+    projectId = project.rows[0]!.id;
     creatorConnectionId = await store.provisionCreator({
       creatorId,
+      projectId,
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
     });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
-         (creator_id, version, name, price_minor, currency, quota,
+         (creator_id, project_id, version, name, price_minor, currency, quota,
           quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
        RETURNING id`,
-      [creatorId],
+      [creatorId, projectId],
     );
     planVersionId = plan.rows[0]!.id;
   });
@@ -194,6 +204,7 @@ suite('Postgres provider connections', () => {
     await expect(
       store.provisionCreator({
         creatorId,
+        projectId,
         endpointUrl: 'https://creator.example/api',
         bearerToken: 'creator-secret-fixture',
         actorId: 'operator-2',
@@ -214,6 +225,7 @@ suite('Postgres provider connections', () => {
     await expect(
       store.provisionCreator({
         creatorId,
+        projectId,
         endpointUrl: loopback,
         bearerToken: 'creator-secret-fixture',
         actorId: 'operator-1',
@@ -227,17 +239,18 @@ suite('Postgres provider connections', () => {
     );
     const connectionId = await allowing.provisionCreator({
       creatorId,
+      projectId,
       endpointUrl: loopback,
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-1',
     });
     await pool.query(
       `INSERT INTO sellable_item
-         (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
-          creator_connection_id, display_metadata)
-       VALUES ($1, 'item-loopback', $2, 'paddle', 'product-1', $3, $4,
+         (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+          endpoint_url, creator_connection_id, display_metadata)
+       VALUES ($1, $2, 'item-loopback', $3, 'paddle', 'product-1', $4, $5,
          '{"name":"Item"}')`,
-      [creatorId, planVersionId, loopback, connectionId],
+      [creatorId, projectId, planVersionId, loopback, connectionId],
     );
     expect(await allowing.forCreatorConnection(connectionId)).toEqual({
       endpointUrl: loopback,
@@ -249,9 +262,9 @@ suite('Postgres provider connections', () => {
     await expect(
       pool.query(
         `INSERT INTO creator_connection
-           (creator_id, endpoint_url, bearer_token_ciphertext)
-         VALUES ($1, 'http://creator.example/api', 'ciphertext')`,
-        [creatorId],
+           (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+         VALUES ($1, $2, 'http://creator.example/api', 'ciphertext')`,
+        [creatorId, projectId],
       ),
     ).rejects.toThrow('creator_connection_endpoint_url_check');
   });
@@ -281,8 +294,15 @@ suite('db connection store', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     creatorId = creator.rows[0]!.id;
+    const project = await ownPool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+       RETURNING id`,
+      [creatorId],
+    );
+    projectId = project.rows[0]!.id;
     creatorConnectionId = await ownStore.provisionCreator({
       creatorId,
+      projectId,
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
@@ -297,6 +317,7 @@ suite('db connection store', () => {
     await ownStore.saveCreatorEndpoint({
       creatorId,
       connectionId: creatorConnectionId,
+      projectId,
       endpointUrl: 'https://moved.example/api',
       bearerToken: 'creator-token-2',
       actorId: creatorId,
@@ -320,7 +341,11 @@ suite('db connection store', () => {
     );
     expect(row.rows[0]?.same).toBe(true);
     expect(
-      await ownStore.forCreatorEndpoint(creatorId, creatorConnectionId),
+      await ownStore.forCreatorEndpoint(
+        creatorId,
+        projectId,
+        creatorConnectionId,
+      ),
     ).toEqual({
       endpointUrl: 'https://moved.example/api',
       bearerToken: 'creator-token-2',
@@ -331,6 +356,7 @@ suite('db connection store', () => {
     await ownStore.saveCreatorEndpoint({
       creatorId,
       connectionId: creatorConnectionId,
+      projectId,
       endpointUrl: 'https://moved.example/api',
       actorId: creatorId,
     });
@@ -338,7 +364,11 @@ suite('db connection store', () => {
     // The token is write-only: a creator moving the host does not retype a
     // secret, and the coalesce must not write null over the stored one.
     expect(
-      await ownStore.forCreatorEndpoint(creatorId, creatorConnectionId),
+      await ownStore.forCreatorEndpoint(
+        creatorId,
+        projectId,
+        creatorConnectionId,
+      ),
     ).toEqual({
       endpointUrl: 'https://moved.example/api',
       bearerToken: 'creator-secret-fixture',
@@ -349,6 +379,7 @@ suite('db connection store', () => {
     await expect(
       ownStore.saveCreatorEndpoint({
         creatorId,
+        projectId,
         endpointUrl: 'https://creator.example/api',
         bearerToken: 'creator-token-2',
         actorId: creatorId,
@@ -366,20 +397,27 @@ suite('db connection store', () => {
     });
     const plan = await ownPool.query<{ id: string }>(
       `INSERT INTO plan_version
-         (creator_id, version, name, price_minor, currency, quota,
+         (creator_id, project_id, version, name, price_minor, currency, quota,
           quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
        RETURNING id`,
-      [creatorId],
+      [creatorId, projectId],
     );
     planVersionId = plan.rows[0]!.id;
     await ownPool.query(
       `INSERT INTO sellable_item
-         (creator_id, slug, plan_version_id, provider, product_ref, endpoint_url,
-          creator_connection_id, provider_connection_id, display_metadata)
-       VALUES ($1, 'stg-held-500', $2, 'stripe', 'product-1',
-         'https://creator.example/api', $3, $4, '{"name":"Item"}')`,
-      [creatorId, planVersionId, creatorConnectionId, providerConnection],
+         (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+          endpoint_url, creator_connection_id, provider_connection_id,
+          display_metadata)
+       VALUES ($1, $2, 'stg-held-500', $3, 'stripe', 'product-1',
+         'https://creator.example/api', $4, $5, '{"name":"Item"}')`,
+      [
+        creatorId,
+        projectId,
+        planVersionId,
+        creatorConnectionId,
+        providerConnection,
+      ],
     );
 
     // A row that names it is not deleted out from under the item: the store
@@ -388,6 +426,7 @@ suite('db connection store', () => {
       ownStore.removeCreatorEndpoint({
         creatorId,
         connectionId: creatorConnectionId,
+        projectId,
         actorId: creatorId,
       }),
     ).resolves.toEqual({
@@ -395,7 +434,11 @@ suite('db connection store', () => {
       itemSlugs: ['stg-held-500'],
     });
     expect(
-      await ownStore.forCreatorEndpoint(creatorId, creatorConnectionId),
+      await ownStore.forCreatorEndpoint(
+        creatorId,
+        projectId,
+        creatorConnectionId,
+      ),
     ).not.toBeNull();
 
     await ownPool.query('DELETE FROM sellable_item WHERE slug = $1', [
@@ -405,6 +448,7 @@ suite('db connection store', () => {
       ownStore.removeCreatorEndpoint({
         creatorId,
         connectionId: creatorConnectionId,
+        projectId,
         actorId: creatorId,
       }),
     ).resolves.toEqual({ outcome: 'removed' });

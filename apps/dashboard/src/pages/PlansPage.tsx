@@ -2,16 +2,20 @@ import { useCallback, useState } from 'react';
 import type {
   CreatePlanVersionRequest,
   PlanView,
+  ProjectView,
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
-import { ErrorBanner, Loading } from '../components';
+import { ErrorBanner, Loading, ProjectStrip } from '../components';
 import { formatMoney, majorToMinor, minorToMajor } from '../format';
 import { useRemote } from '../useRemote';
 import { CoverFirstRun, type FirstRunTab } from './FirstRun';
 
 type OperationRow = { name: string; units: string };
 
-type PlanInput = { name: string; plan: CreatePlanVersionRequest };
+type PlanInput = {
+  name: string;
+  plan: Omit<CreatePlanVersionRequest, 'project_id'>;
+};
 
 function formatDuration(seconds: number): string {
   if (seconds % 86_400 === 0) return `${seconds / 86_400} day(s)`;
@@ -273,11 +277,15 @@ function groupPlans(plans: PlanView[]): PlanGroup[] {
 }
 
 export function PlansPage({
+  project,
+  onChange,
   onOpenTab,
 }: {
+  project: ProjectView;
+  onChange: () => void;
   onOpenTab: (tab: FirstRunTab) => void;
 }) {
-  const load = useCallback(() => api.listPlans(), []);
+  const load = useCallback(() => api.listPlans(project.id), [project.id]);
   const plans = useRemote(load);
   const [form, setForm] = useState<{ base: PlanView | null } | null>(null);
   const [rollback, setRollback] = useState<Rollback | null>(null);
@@ -285,8 +293,17 @@ export function PlansPage({
   const [rolling, setRolling] = useState(false);
 
   async function submit(input: PlanInput) {
-    if (form?.base) await api.addPlanVersion(form.base.name, input.plan);
-    else await api.createPlan({ name: input.name, ...input.plan });
+    if (form?.base)
+      await api.addPlanVersion(form.base.name, {
+        project_id: project.id,
+        ...input.plan,
+      });
+    else
+      await api.createPlan({
+        project_id: project.id,
+        name: input.name,
+        ...input.plan,
+      });
     setForm(null);
     plans.reload();
   }
@@ -296,7 +313,10 @@ export function PlansPage({
     setRolling(true);
     setRollbackError(null);
     try {
-      await api.rollbackPlan(rollback.name, rollback.target.version);
+      await api.rollbackPlan(rollback.name, {
+        project_id: project.id,
+        version: rollback.target.version,
+      });
       setRollback(null);
       plans.reload();
     } catch (failure) {
@@ -314,6 +334,7 @@ export function PlansPage({
           <button onClick={() => setForm({ base: null })}>New plan</button>
         ) : null}
       </div>
+      <ProjectStrip project={project} onChange={onChange} />
       <p className="muted">
         A plan is immutable once created. Editing creates a new version; past
         orders keep the version they bought. Each plan has one current version;
@@ -337,7 +358,7 @@ export function PlansPage({
       ) : plans.data === null ? null : plans.data.length === 0 ? (
         // The cover's first-run block holds the empty state. It proves the
         // other two reads before it makes a claim (ac-34, ac-35).
-        <CoverFirstRun onOpenTab={onOpenTab} />
+        <CoverFirstRun projectId={project.id} onOpenTab={onOpenTab} />
       ) : (
         <div className="plan-list">
           {groupPlans(plans.data).map((group) => (

@@ -52,6 +52,7 @@ const now = new Date('2026-02-01T00:00:00Z');
 const rawKey = 'raw-creator-key';
 
 let creatorId = '';
+let projectId = '';
 let creatorConnectionId = '';
 let providerConnectionId = '';
 let itemId = '';
@@ -109,7 +110,7 @@ function refreshWarnings(): Record<string, unknown>[] {
 function publish() {
   return server!.inject({
     method: 'POST',
-    url: `/v1/items/${itemId}/publish`,
+    url: `/v1/items/${itemId}/publish?project_id=${projectId}`,
     headers: { authorization: `Bearer ${rawKey}` },
   });
 }
@@ -219,15 +220,24 @@ async function completePurchase(
   if (!purchaseHandle)
     throw new Error('checkout did not set a purchase handle');
 
-  const transactionId = fake!.report().last_transaction?.id;
-  if (!transactionId) throw new Error('paddle checkout was not created');
+  const transaction = fake!.report().last_transaction;
+  if (!transaction) throw new Error('paddle checkout was not created');
+  const transactionId = transaction.id;
+  const customData = (transaction.custom_data ?? {}) as Record<string, unknown>;
+  const checkoutNonce =
+    typeof customData.checkout_nonce === 'string'
+      ? customData.checkout_nonce
+      : undefined;
   const raw = JSON.stringify({
     event_id: `evt-${randomUUID()}`,
     event_type: 'transaction.completed',
     data: {
       id: transactionId,
       business_id: 'seller_test',
-      custom_data: { order_id: orderId },
+      custom_data: {
+        order_id: orderId,
+        ...(checkoutNonce ? { checkout_nonce: checkoutNonce } : {}),
+      },
       details: { totals: { subtotal: '500' } },
       currency_code: 'USD',
     },
@@ -300,8 +310,17 @@ suite('publish against the fake creator', () => {
       now,
     });
     creatorId = provisioned.creatorId;
+    projectId = (
+      await offers.createProject({
+        creatorId,
+        name: 'Default',
+        now,
+        audit: audit('project_created', 'project', creatorId),
+      })
+    ).id;
     creatorConnectionId = await connections.provisionCreator({
       creatorId,
+      projectId,
       endpointUrl: `${url}/creator`,
       bearerToken: 'fake-token',
       actorId: 'operator-test',
@@ -316,6 +335,7 @@ suite('publish against the fake creator', () => {
 
     const plan = await offers.createPlan({
       creatorId,
+      projectId,
       name: 'starter',
       plan: {
         priceMinor: 500,
@@ -330,7 +350,9 @@ suite('publish against the fake creator', () => {
     });
     const item = await offers.createItem({
       creatorId,
+      projectId,
       item: {
+        project_id: projectId,
         slug: 'item-one',
         plan_version_id: plan.id,
         provider: 'paddle',

@@ -20,10 +20,14 @@ async function createExpiredHold(expiresAt: Date): Promise<string> {
     'INSERT INTO creator DEFAULT VALUES RETURNING id',
   );
   const creatorId = creator.rows[0]!.id;
-  const entitlement = await pool.query<{ id: string }>(
-    `INSERT INTO entitlement (creator_id, quota, expires_at)
-     VALUES ($1, 100, now() + interval '1 day') RETURNING id`,
+  const project = await pool.query<{ id: string }>(
+    `INSERT INTO project (creator_id, name) VALUES ($1, 'Default') RETURNING id`,
     [creatorId],
+  );
+  const entitlement = await pool.query<{ id: string }>(
+    `INSERT INTO entitlement (creator_id, project_id, quota, expires_at)
+     VALUES ($1, $2, 100, now() + interval '1 day') RETURNING id`,
+    [creatorId, project.rows[0]!.id],
   );
   const hold = await pool.query<{ id: string }>(
     `INSERT INTO budget_hold (creator_id, entitlement_id, units, expires_at, state)

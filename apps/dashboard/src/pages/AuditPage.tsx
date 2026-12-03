@@ -1,12 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ProjectView } from '@flea-market/contracts';
 import { api } from '../api';
-import { Empty, ErrorBanner, Loading, TableWrap } from '../components';
+import {
+  Empty,
+  ErrorBanner,
+  Loading,
+  ProjectStrip,
+  TableWrap,
+} from '../components';
 import { formatDate, formatJson } from '../format';
 import { useRemote } from '../useRemote';
 
-export function AuditPage() {
+export function AuditPage({
+  project,
+  onChange,
+}: {
+  project: ProjectView;
+  onChange: () => void;
+}) {
   const [limit, setLimit] = useState(50);
-  const load = useCallback(() => api.listAudit(limit), [limit]);
+  const load = useCallback(
+    () => api.listAudit(project.id, limit),
+    [project.id, limit],
+  );
   const entries = useRemote(load);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -58,6 +74,7 @@ export function AuditPage() {
           </select>
         </label>
       </div>
+      <ProjectStrip project={project} onChange={onChange} />
       <p className="muted">
         Append-only history of state changes for this creator account, newest
         first.

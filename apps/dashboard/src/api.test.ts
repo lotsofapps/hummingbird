@@ -53,6 +53,7 @@ describe('dashboard API client', () => {
     );
     await expect(
       api.createPlan({
+        project_id: 'project-1',
         name: 'starter',
         price_minor: 500,
         currency: 'USD',
@@ -72,6 +73,7 @@ describe('dashboard API client', () => {
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        project_id: 'project-1',
         name: 'starter',
         price_minor: 500,
         currency: 'USD',
@@ -85,24 +87,171 @@ describe('dashboard API client', () => {
 
   it('posts actions without a body and reads a balance', async () => {
     fetchMock.mockReturnValueOnce(json(200, { id: 'item-1' }));
-    await api.publishItem('item-1');
-    expect(fetchMock).toHaveBeenLastCalledWith('/v1/items/item-1/publish', {
-      method: 'POST',
-      credentials: 'include',
-      headers: {},
-    });
+    await api.publishItem('project-1', 'item-1');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/items/item-1/publish?project_id=project-1',
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {},
+      },
+    );
 
     fetchMock.mockReturnValueOnce(
       json(200, { remaining: 7, held: 5, state: 'active' }),
     );
-    expect(await api.balance('entitlement-1')).toEqual({
+    expect(await api.balance('project-1', 'entitlement-1')).toEqual({
       remaining: 7,
       held: 5,
       state: 'active',
     });
     expect(fetchMock).toHaveBeenLastCalledWith(
-      '/v1/entitlements/entitlement-1/balance',
+      '/v1/entitlements/entitlement-1/balance?project_id=project-1',
       expect.objectContaining({ method: 'GET' }),
+    );
+  });
+
+  it('reads projects and scopes every collection read to one', async () => {
+    fetchMock.mockReturnValueOnce(
+      json(200, [
+        {
+          id: 'project-1',
+          name: 'Default',
+          state: 'live',
+          endpoint_count: 1,
+          plan_count: 2,
+          item_count: 3,
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: '2026-01-01T00:00:00.000Z',
+        },
+      ]),
+    );
+    expect(await api.listProjects()).toEqual([
+      expect.objectContaining({ id: 'project-1', item_count: 3 }),
+    ]);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/projects',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, []));
+    await api.listPlans('project-1');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/plans?project_id=project-1',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, []));
+    await api.listItems('project-1');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/items?project_id=project-1',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, []));
+    await api.listOrders('project-1', 25);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/orders?project_id=project-1&limit=25',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, []));
+    await api.listClaims('project-1', 25);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/claims?project_id=project-1&limit=25',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, []));
+    await api.listEntitlements('project-1', 25);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/entitlements?project_id=project-1&limit=25',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, []));
+    await api.listAudit('project-1', 25);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/audit?project_id=project-1&limit=25',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, { alerts: [] }));
+    await api.listAlerts('project-1', 25);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/alerts?project_id=project-1&limit=25',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockReturnValueOnce(
+      json(200, { creator_connections: [], provider_connections: [] }),
+    );
+    await api.listConnections('project-1');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/connections?project_id=project-1',
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
+
+  it('creates, renames and archives a project', async () => {
+    fetchMock.mockReturnValueOnce(
+      json(201, {
+        id: 'project-1',
+        name: 'Default',
+        state: 'live',
+        endpoint_count: 0,
+        plan_count: 0,
+        item_count: 0,
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      }),
+    );
+    await api.createProject({ name: 'Default' });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/projects',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ name: 'Default' }),
+      }),
+    );
+
+    fetchMock.mockReturnValueOnce(
+      json(200, {
+        id: 'project-1',
+        name: 'Renamed',
+        state: 'live',
+        endpoint_count: 0,
+        plan_count: 0,
+        item_count: 0,
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      }),
+    );
+    await api.renameProject('project-1', { name: 'Renamed' });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/projects/project-1',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ name: 'Renamed' }),
+      }),
+    );
+
+    fetchMock.mockReturnValueOnce(
+      json(200, {
+        id: 'project-1',
+        name: 'Renamed',
+        state: 'archived',
+        endpoint_count: 0,
+        plan_count: 0,
+        item_count: 0,
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      }),
+    );
+    await api.archiveProject('project-1');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/projects/project-1/archive',
+      expect.objectContaining({ method: 'POST' }),
     );
   });
 

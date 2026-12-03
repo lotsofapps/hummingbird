@@ -63,12 +63,13 @@ async function appendAudit(
 ): Promise<void> {
   await client.query(
     `INSERT INTO audit_log
-      (creator_id, entitlement_id, actor_type, actor_id, entity_type, entity_id,
-       action, before_state, after_state, payload_hash, idempotency_key_hash,
-       occurred_at, correlation_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      (creator_id, project_id, entitlement_id, actor_type, actor_id,
+       entity_type, entity_id, action, before_state, after_state, payload_hash,
+       idempotency_key_hash, occurred_at, correlation_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
     [
       creatorId,
+      audit.projectId ?? null,
       entitlementId,
       audit.actorType,
       audit.actorId,
@@ -311,6 +312,7 @@ export class PostgresCommerceStore implements CommerceStore {
     const result = await this.pool.query<{
       sellable_item_id: string;
       creator_id: string;
+      project_id: string;
       slug: string;
       product_ref: string;
       plan_version_id: string;
@@ -332,7 +334,8 @@ export class PostgresCommerceStore implements CommerceStore {
       seller_owned: boolean;
       provider_price_id: string | null;
     }>(
-      `SELECT item.id AS sellable_item_id, item.creator_id, item.slug,
+      `SELECT item.id AS sellable_item_id, item.creator_id, item.project_id,
+              item.slug,
               item.product_ref, item.plan_version_id, item.provider,
               item.creator_connection_id, item.provider_connection_id,
               connection.endpoint_url, item.display_metadata,
@@ -348,6 +351,10 @@ export class PostgresCommerceStore implements CommerceStore {
                 AND provider.checkout_url IS NOT NULL) AS seller_owned,
               price_link.provider_price_id
        FROM sellable_item AS item
+       JOIN project
+         ON project.creator_id = item.creator_id
+        AND project.id = item.project_id
+        AND project.state = 'live'
        JOIN plan_version AS plan
          ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
        JOIN creator_connection AS connection
@@ -378,6 +385,7 @@ export class PostgresCommerceStore implements CommerceStore {
       snapshot: {
         sellableItemId: row.sellable_item_id,
         creatorId: row.creator_id,
+        projectId: row.project_id,
         slug: row.slug,
         productRef: row.product_ref,
         planVersionId: row.plan_version_id,
@@ -545,15 +553,17 @@ export class PostgresCommerceStore implements CommerceStore {
 
       const order = await client.query<{ id: string }>(
         `INSERT INTO commerce_order
-          (creator_id, sellable_item_id, plan_version_id, creator_connection_id,
-           provider_connection_id, snapshot, payment_status, fulfillment_status,
+          (creator_id, project_id, sellable_item_id, plan_version_id,
+           creator_connection_id, provider_connection_id, snapshot,
+           payment_status, fulfillment_status,
            recovery_email_ciphertext, recovery_email_hash, recovery_email_delete_at,
            created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'awaiting_reservation',
-           $7, $8, $9, $10, $10)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', 'awaiting_reservation',
+           $8, $9, $10, $11, $11)
          RETURNING id`,
         [
           input.snapshot.creatorId,
+          input.snapshot.projectId,
           input.snapshot.sellableItemId,
           input.snapshot.planVersionId,
           input.snapshot.creatorConnectionId,
@@ -718,7 +728,10 @@ export class PostgresCommerceStore implements CommerceStore {
           ],
         );
       }
-      await appendAudit(client, creatorId, input.audit);
+      await appendAudit(client, creatorId, {
+        ...input.audit,
+        projectId: input.record.snapshot.projectId,
+      });
     });
   }
 
@@ -761,13 +774,17 @@ export class PostgresCommerceStore implements CommerceStore {
           new Date(input.expiresAt.getTime() + 30 * 60_000),
         ],
       );
-      await appendAudit(client, creatorId, input.audit);
+      await appendAudit(client, creatorId, {
+        ...input.audit,
+        projectId: input.record.snapshot.projectId,
+      });
     });
   }
 
   async getOrderForPayment(orderId: string) {
     const result = await this.pool.query<{
       creator_id: string;
+      project_id: string;
       snapshot: PurchaseSnapshot;
       product_ref: string;
       payment_status: PaymentStatus;
@@ -780,7 +797,7 @@ export class PostgresCommerceStore implements CommerceStore {
       checkout_nonce_hash: string | null;
       seller_owned: boolean;
     }>(
-      `SELECT order_row.creator_id, order_row.snapshot,
+      `SELECT order_row.creator_id, order_row.project_id, order_row.snapshot,
               order_row.snapshot->>'productRef' AS product_ref,
               order_row.payment_status, order_row.fulfillment_status, order_row.reservation_id,
               order_row.creator_connection_id, order_row.provider_connection_id,
@@ -803,6 +820,7 @@ export class PostgresCommerceStore implements CommerceStore {
     return {
       orderId,
       creatorId: row.creator_id,
+      projectId: row.project_id,
       provider: row.snapshot.provider,
       paymentStatus: row.payment_status,
       fulfillmentStatus: row.fulfillment_status,
@@ -843,6 +861,7 @@ export class PostgresCommerceStore implements CommerceStore {
     return transaction(this.pool, async (client) => {
       const orderResult = await client.query<{
         creator_id: string;
+        project_id: string;
         snapshot: PurchaseSnapshot;
         payment_status: PaymentStatus;
         confirmation_key: string | null;
@@ -851,7 +870,8 @@ export class PostgresCommerceStore implements CommerceStore {
         checkout_nonce_hash: string | null;
         seller_owned: boolean;
       }>(
-        `SELECT order_row.creator_id, order_row.snapshot, order_row.payment_status,
+        `SELECT order_row.creator_id, order_row.project_id, order_row.snapshot,
+                order_row.payment_status,
                 order_row.confirmation_key, order_row.provider_connection_id,
                 session.provider_session_id, session.checkout_nonce_hash,
                 (provider.provider = 'paddle'
@@ -880,6 +900,7 @@ export class PostgresCommerceStore implements CommerceStore {
       const transactionId =
         input.event.providerTransactionId ?? input.event.providerSessionId;
       const nonceMatches =
+        !order.seller_owned ||
         order.checkout_nonce_hash === null ||
         (input.event.checkoutNonce !== undefined &&
           sha256(input.event.checkoutNonce) === order.checkout_nonce_hash);
@@ -1024,7 +1045,10 @@ export class PostgresCommerceStore implements CommerceStore {
            VALUES ($1, $2, 'payment_recorded', $3)`,
           [order.creator_id, input.order.orderId, input.now],
         );
-        await appendAudit(client, order.creator_id, input.audit);
+        await appendAudit(client, order.creator_id, {
+          ...input.audit,
+          projectId: order.project_id,
+        });
       }
       return { duplicate: duplicateEvent, confirmationKey, outcome: 'paid' };
     });
@@ -1152,8 +1176,8 @@ export class PostgresCommerceStore implements CommerceStore {
     audit: CommerceAudit;
   }) {
     return transaction(this.pool, async (client) => {
-      const order = await client.query(
-        `SELECT id FROM commerce_order WHERE creator_id = $1 AND id = $2
+      const order = await client.query<{ id: string; project_id: string }>(
+        `SELECT id, project_id FROM commerce_order WHERE creator_id = $1 AND id = $2
            AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'
          FOR UPDATE`,
         [input.creatorId, input.orderId],
@@ -1210,7 +1234,10 @@ export class PostgresCommerceStore implements CommerceStore {
          WHERE creator_id = $1 AND id = $2`,
         [input.creatorId, input.orderId, input.now],
       );
-      await appendAudit(client, input.creatorId, input.audit);
+      await appendAudit(client, input.creatorId, {
+        ...input.audit,
+        projectId: order.rows[0]!.project_id,
+      });
       return {
         attemptKey: input.attemptKey,
         confirmationKey: input.confirmationKey,
@@ -1231,8 +1258,8 @@ export class PostgresCommerceStore implements CommerceStore {
     audit: CommerceAudit;
   }) {
     return transaction(this.pool, async (client) => {
-      const order = await client.query(
-        `SELECT id FROM commerce_order WHERE creator_id = $1 AND id = $2
+      const order = await client.query<{ id: string; project_id: string }>(
+        `SELECT id, project_id FROM commerce_order WHERE creator_id = $1 AND id = $2
            AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'
          FOR UPDATE`,
         [input.creatorId, input.orderId],
@@ -1309,7 +1336,10 @@ export class PostgresCommerceStore implements CommerceStore {
           'conflict',
           'order is not pending confirmation',
         );
-      await appendAudit(client, input.creatorId, input.audit);
+      await appendAudit(client, input.creatorId, {
+        ...input.audit,
+        projectId: order.rows[0]!.project_id,
+      });
       return {
         attemptKey: input.attemptKey,
         confirmationKey: input.confirmationKey,
@@ -1329,8 +1359,8 @@ export class PostgresCommerceStore implements CommerceStore {
     audit: CommerceAudit;
   }): Promise<void> {
     return transaction(this.pool, async (client) => {
-      const order = await client.query(
-        `SELECT id FROM commerce_order WHERE creator_id = $1 AND id = $2
+      const order = await client.query<{ id: string; project_id: string }>(
+        `SELECT id, project_id FROM commerce_order WHERE creator_id = $1 AND id = $2
            AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'
          FOR UPDATE`,
         [input.creatorId, input.orderId],
@@ -1380,7 +1410,10 @@ export class PostgresCommerceStore implements CommerceStore {
          ON CONFLICT (creator_id, order_id, type) DO NOTHING`,
         [input.creatorId, input.orderId, input.now],
       );
-      await appendAudit(client, input.creatorId, input.audit);
+      await appendAudit(client, input.creatorId, {
+        ...input.audit,
+        projectId: order.rows[0]!.project_id,
+      });
     });
   }
 
@@ -1392,11 +1425,12 @@ export class PostgresCommerceStore implements CommerceStore {
     audit: CommerceAudit;
   }): Promise<void> {
     return transaction(this.pool, async (client) => {
-      const changed = await client.query(
+      const changed = await client.query<{ project_id: string }>(
         `UPDATE commerce_order SET fulfillment_status = 'resolution_required',
            confirmation_next_attempt_at = NULL, confirmation_last_error = $3,
            updated_at = $4 WHERE creator_id = $1 AND id = $2
-             AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'`,
+             AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'
+         RETURNING project_id`,
         [input.creatorId, input.orderId, input.reason.slice(0, 500), input.now],
       );
       if (!changed.rowCount) return;
@@ -1411,7 +1445,10 @@ export class PostgresCommerceStore implements CommerceStore {
          ON CONFLICT (creator_id, order_id, type) DO NOTHING`,
         [input.creatorId, input.orderId, input.now],
       );
-      await appendAudit(client, input.creatorId, input.audit);
+      await appendAudit(client, input.creatorId, {
+        ...input.audit,
+        projectId: changed.rows[0]!.project_id,
+      });
     });
   }
 
@@ -1596,13 +1633,15 @@ export class PostgresCommerceStore implements CommerceStore {
   }): Promise<{ claimId: string }> {
     return transaction(this.pool, async (client) => {
       const result = await client.query<{
+        project_id: string;
         payment_status: PaymentStatus;
         fulfillment_status: FulfillmentStatus;
         reservation_id: string | null;
         confirmation_key: string | null;
         claim_id: string | null;
       }>(
-        `SELECT payment_status, fulfillment_status, reservation_id, confirmation_key, claim_id
+        `SELECT project_id, payment_status, fulfillment_status, reservation_id,
+                confirmation_key, claim_id
          FROM commerce_order WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
         [input.creatorId, input.orderId],
       );
@@ -1635,7 +1674,10 @@ export class PostgresCommerceStore implements CommerceStore {
            VALUES ($1, $2, 'reservation_consumed', $3)`,
           [input.creatorId, input.orderId, input.now],
         );
-        await appendAudit(client, input.creatorId, input.audit);
+        await appendAudit(client, input.creatorId, {
+          ...input.audit,
+          projectId: order.project_id,
+        });
       }
       if (order.claim_id) return { claimId: order.claim_id };
       const claim = await client.query<{ id: string }>(
@@ -1700,13 +1742,14 @@ export class PostgresCommerceStore implements CommerceStore {
       const claim = await client.query<{
         id: string;
         creator_id: string;
+        project_id: string;
         redeemed_at: Date | null;
         order_id: string;
         plan_version_id: string;
         quota: string;
         validity_seconds: string;
       }>(
-        `SELECT claim.id, claim.creator_id, claim.redeemed_at,
+        `SELECT claim.id, claim.creator_id, order_row.project_id, claim.redeemed_at,
                 order_row.id AS order_id, order_row.plan_version_id,
                 order_row.snapshot->>'quota' AS quota,
                 order_row.snapshot->>'validitySeconds' AS validity_seconds
@@ -1764,12 +1807,13 @@ export class PostgresCommerceStore implements CommerceStore {
       );
       const entitlement = await client.query<{ id: string }>(
         `INSERT INTO entitlement
-          (creator_id, order_id, plan_version_id, quota, expires_at,
+          (creator_id, project_id, order_id, plan_version_id, quota, expires_at,
            access_secret_hash, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING id`,
         [
           row.creator_id,
+          row.project_id,
           row.order_id,
           row.plan_version_id,
           row.quota,
@@ -1791,6 +1835,7 @@ export class PostgresCommerceStore implements CommerceStore {
         payloadHash: input.audit.payloadHash,
         idempotencyKeyHash: input.audit.idempotencyKeyHash,
         occurredAt: input.now,
+        projectId: row.project_id,
         correlationId: input.audit.correlationId ?? null,
       });
       await appendAudit(
@@ -1807,6 +1852,7 @@ export class PostgresCommerceStore implements CommerceStore {
           payloadHash: input.audit.payloadHash,
           idempotencyKeyHash: input.audit.idempotencyKeyHash,
           occurredAt: input.now,
+          projectId: row.project_id,
           correlationId: input.audit.correlationId ?? null,
         },
         entitlementId,
@@ -2051,9 +2097,10 @@ export class PostgresCommerceStore implements CommerceStore {
       async (client) => {
         const order = await client.query<{
           creator_id: string;
+          project_id: string;
           claim_id: string | null;
         }>(
-          `SELECT creator_id, claim_id
+          `SELECT creator_id, project_id, claim_id
            FROM commerce_order
            WHERE id = $1
            FOR UPDATE`,
@@ -2093,7 +2140,10 @@ export class PostgresCommerceStore implements CommerceStore {
             input.orderId,
           ],
         );
-        await appendAudit(client, row.creator_id, input.audit);
+        await appendAudit(client, row.creator_id, {
+          ...input.audit,
+          projectId: row.project_id,
+        });
         return 'ok';
       },
     );
@@ -2112,10 +2162,11 @@ export class PostgresCommerceStore implements CommerceStore {
     return transaction<SupportHandleOutcome>(this.pool, async (client) => {
       const order = await client.query<{
         creator_id: string;
+        project_id: string;
         payment_status: string;
         claim_id: string | null;
       }>(
-        `SELECT creator_id, payment_status, claim_id
+        `SELECT creator_id, project_id, payment_status, claim_id
          FROM commerce_order
          WHERE id = $1
          FOR UPDATE`,
@@ -2168,6 +2219,7 @@ export class PostgresCommerceStore implements CommerceStore {
         actorId: input.actorId,
         entityType: 'order',
         entityId: input.orderId,
+        projectId: row.project_id,
         action: 'purchase_handle_reissued',
         before: {
           keyVersion: currentRow.key_version,

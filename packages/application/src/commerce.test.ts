@@ -20,6 +20,7 @@ import { PaymentProviderError } from '@flea-market/providers/commerce';
 const snapshot: PurchaseSnapshot = {
   sellableItemId: 'item-1',
   creatorId: 'creator-1',
+  projectId: 'project-1',
   slug: 'starter',
   productRef: 'product-1',
   planVersionId: 'plan-1',
@@ -105,6 +106,7 @@ function fixture() {
     getOrderForPayment: vi.fn(async () => ({
       orderId: 'order-1',
       creatorId: 'creator-1',
+      projectId: 'project-1',
       provider: 'stripe' as const,
       paymentStatus: 'pending' as const,
       fulfillmentStatus: 'awaiting_payment' as const,
@@ -523,6 +525,7 @@ describe('commerce use cases', () => {
     vi.mocked(f.store.getOrderForPayment).mockResolvedValueOnce({
       orderId: 'order-1',
       creatorId: 'creator-1',
+      projectId: 'project-1',
       provider: 'stripe',
       paymentStatus: 'paid',
       fulfillmentStatus: 'resolution_required',
