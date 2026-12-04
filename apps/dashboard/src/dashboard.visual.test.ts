@@ -4209,7 +4209,21 @@ describe('dashboard visual', () => {
     'opens a plan detail and uses pick lists in the editor',
     { timeout: 120_000 },
     async () => {
-      const { page, failures } = await openPage(browser!, 1280, origin, '/');
+      const otherPlanItem = {
+        ...item,
+        id: 'item_other_plan',
+        slug: 'team-item',
+        plan_version_id: 'plan_version_team',
+        display_metadata: { name: 'Team item' },
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        { overrides: { '/v1/items': [item, otherPlanItem] } },
+      );
       try {
         await page.getByRole('button', { name: 'Plans' }).click();
         const row = page.locator('[data-plan-row]').first();
@@ -4228,6 +4242,10 @@ describe('dashboard visual', () => {
         const planItemsText = (await planItems.innerText()).toLowerCase();
         expect(planItemsText).toContain('demo-item');
         expect(planItemsText).toContain('v1');
+        expect(
+          planItemsText,
+          'an item on another plan version is excluded',
+        ).not.toContain('team-item');
 
         await detail.getByRole('button', { name: 'New version' }).click();
         await visible(

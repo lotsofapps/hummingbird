@@ -3020,6 +3020,59 @@ describe('creator-api server', () => {
     expect(foreignRotate.statusCode).toBe(404);
   });
 
+  it('rotates a provider connection and returns the replacement id', async () => {
+    const connections = inMemoryConnections();
+    const rotate = connections.rotateOwnedConnection as NonNullable<
+      ConnectionStore['rotateOwnedConnection']
+    >;
+    const calls: Parameters<typeof rotate>[0][] = [];
+    connections.rotateOwnedConnection = async (input) => {
+      calls.push(input);
+      return rotate(input);
+    };
+    server = creatorServer(connections);
+
+    const attached = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        checkout_url: 'https://mine.example/one',
+      },
+    });
+    expect(attached.statusCode).toBe(201);
+    const connectionId = attached.json().connection_id as string;
+
+    const rotated = await server.inject({
+      method: 'POST',
+      url: `/v1/provider-connections/${connectionId}/rotate`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        checkout_url: 'https://mine.example/two',
+        notification_secret: 'notify-2',
+      },
+    });
+    expect(rotated.statusCode).toBe(201);
+    const body = rotated.json() as { connection_id: string };
+    expect(Object.keys(body)).toEqual(['connection_id']);
+    expect(body.connection_id).toEqual(expect.any(String));
+    expect(body.connection_id).not.toBe(connectionId);
+    expect(rotated.body).not.toContain('notify-2');
+    expect(calls).toEqual([
+      {
+        creatorId: 'creator-1',
+        connectionId,
+        providerAccountId: undefined,
+        checkoutUrl: 'https://mine.example/two',
+        notificationSecret: 'notify-2',
+        transactionReadKey: undefined,
+        actorId: 'creator-1',
+      },
+    ]);
+  });
+
   it('refuses new checkout for an invalid provider connection', async () => {
     const payment = {
       sellableItemId: 'item-1',

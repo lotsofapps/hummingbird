@@ -115,6 +115,32 @@ suite('Postgres provider connections', () => {
     expect(audit.rowCount).toBe(1);
   });
 
+  it('starts an operator-provisioned Paddle checkout connection pending', async () => {
+    const connectionId = await store.provisionPaddle({
+      creatorId,
+      providerAccountId: 'seller-1',
+      checkoutUrl: 'https://checkout.example/one',
+      actorId: 'operator-1',
+    });
+    const row = await pool.query<{
+      checkout_url: string;
+      verification_state: string;
+      verified_at: Date | null;
+      credentials_ciphertext: string | null;
+    }>(
+      `SELECT checkout_url, verification_state, verified_at,
+              credentials_ciphertext
+       FROM provider_connection WHERE id = $1`,
+      [connectionId],
+    );
+    expect(row.rows[0]).toMatchObject({
+      checkout_url: 'https://checkout.example/one',
+      verification_state: 'pending',
+      verified_at: null,
+      credentials_ciphertext: null,
+    });
+  });
+
   it('provisions PayPal credentials and keeps the Stripe columns separate', async () => {
     const paypalId = await store.provisionPaypal({
       creatorId,
