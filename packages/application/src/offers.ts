@@ -5,12 +5,15 @@ import type {
   CreatePlanRequest,
   CreatePlanVersionRequest,
   CouponView,
+  ItemDetailView,
   ItemView,
   OfferOptionsView,
+  PlanDetailView,
   PlanView,
   ProjectView,
   ProviderCatalogItem,
   ProviderPriceLinkView,
+  PublicItem,
   SaveOfferOptionsRequest,
   UpdateCouponRequest,
   UpdateItemRequest,
@@ -232,6 +235,12 @@ export type OfferStore = {
     audit: OfferAudit;
   }): Promise<ItemRecord>;
   listItems(creatorId: string, projectId: string): Promise<ItemRecord[]>;
+  findProviderPriceLink?(input: {
+    creatorId: string;
+    itemId: string;
+    planVersionId: string;
+    provider: ItemView['provider'];
+  }): Promise<string | null>;
   providerCatalog?(creatorId: string): Promise<ProviderCatalogItem[]>;
   acknowledgeProviderPrice?(input: {
     creatorId: string;
@@ -760,6 +769,22 @@ export function createOfferUseCases({
       return (await store.listPlans(creatorId, projectId)).map(planView);
     },
 
+    async getPlan(
+      creatorId: string,
+      projectId: string,
+      planId: string,
+    ): Promise<PlanDetailView> {
+      const records = await store.listPlans(creatorId, projectId);
+      const target = records.find((record) => record.id === planId);
+      if (!target) throw new CommerceError('not_found', 'plan not found');
+      const versions = records.filter((record) => record.name === target.name);
+      const current = versions.find((version) => version.current) ?? target;
+      return {
+        plan: planView(current),
+        versions: versions.map(planView),
+      };
+    },
+
     async createItem(
       creatorId: string,
       projectId: string,
@@ -885,6 +910,61 @@ export function createOfferUseCases({
 
     async listItems(creatorId: string, projectId: string): Promise<ItemView[]> {
       return (await store.listItems(creatorId, projectId)).map(itemView);
+    },
+
+    async getItem(
+      creatorId: string,
+      projectId: string,
+      itemId: string,
+    ): Promise<ItemDetailView> {
+      const item = await store.findItem(creatorId, projectId, itemId);
+      if (!item) throw new CommerceError('not_found', 'item not found');
+      const version = (await store.listPlans(creatorId, projectId)).find(
+        (record) => record.id === item.planVersionId,
+      );
+      if (!version)
+        throw new CommerceError('not_found', 'plan version not found');
+      const providerPriceId =
+        (await store.findProviderPriceLink?.({
+          creatorId,
+          itemId: item.id,
+          planVersionId: item.planVersionId,
+          provider: item.provider,
+        })) ?? null;
+      return {
+        item: itemView(item),
+        plan_version: planView(version),
+        provider_price_id: providerPriceId,
+      };
+    },
+
+    /**
+     * The buyer's view of one of the creator's own items. Reads only: it does
+     * not refresh the metadata cache, so opening a preview writes nothing.
+     */
+    async previewItem(
+      creatorId: string,
+      projectId: string,
+      itemId: string,
+    ): Promise<PublicItem> {
+      const item = await store.findItem(creatorId, projectId, itemId);
+      if (!item) throw new CommerceError('not_found', 'item not found');
+      const version = (await store.listPlans(creatorId, projectId)).find(
+        (record) => record.id === item.planVersionId,
+      );
+      if (!version)
+        throw new CommerceError('not_found', 'plan version not found');
+      return {
+        slug: item.slug,
+        name: item.displayMetadata.name,
+        description: item.displayMetadata.description,
+        image_url: item.displayMetadata.image_url,
+        price_minor: version.priceMinor,
+        currency: version.currency,
+        quota: version.quota,
+        quota_unit: version.quotaUnit,
+        validity_seconds: version.validitySeconds,
+      };
     },
     async providerCatalog(creatorId: string): Promise<ProviderCatalogItem[]> {
       return (await store.providerCatalog?.(creatorId)) ?? [];

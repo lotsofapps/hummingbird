@@ -175,6 +175,26 @@ export function createFakeCreator(
     write: options.log ?? (() => undefined),
   });
 
+  function writeAnswer(
+    request: IncomingMessage,
+    route: string,
+    result: Result,
+  ): void {
+    const answer = result.body as { status?: unknown } | undefined;
+    const runId = request.headers['x-run-id'];
+    log.write({
+      event: 'creator.request',
+      ...(typeof runId === 'string' ? { run_id: runId } : {}),
+      route,
+      outcome:
+        typeof answer?.status === 'string'
+          ? answer.status
+          : result.status < 300
+            ? 'ok'
+            : 'refused',
+    });
+  }
+
   const reservations = new Map<string, Reservation>();
   const counters = new Map<string, number>();
   let granted = 0;
@@ -393,11 +413,15 @@ export function createFakeCreator(
 
     const mode = creatorCall ? takeFault(route) : null;
     if (mode === '500') {
-      send(response, 500, { error: 'injected 500' });
+      const result: Result = { status: 500, body: { error: 'injected 500' } };
+      if (creatorCall) writeAnswer(request, route, result);
+      send(response, result.status, result.body);
       return;
     }
     if (mode === '429') {
-      send(response, 429, { error: 'rate limited' });
+      const result: Result = { status: 429, body: { error: 'rate limited' } };
+      if (creatorCall) writeAnswer(request, route, result);
+      send(response, result.status, result.body);
       return;
     }
     if (mode === 'slow') {
@@ -413,21 +437,7 @@ export function createFakeCreator(
       result = reserve(body, mode === 'dup-reservation');
     else if (route === confirmRoute) result = confirm(body);
     else result = transaction(body);
-    if (creatorCall) {
-      const answer = result.body as { status?: unknown } | undefined;
-      const runId = request.headers['x-run-id'];
-      log.write({
-        event: 'creator.request',
-        ...(typeof runId === 'string' ? { run_id: runId } : {}),
-        route,
-        outcome:
-          typeof answer?.status === 'string'
-            ? answer.status
-            : result.status < 300
-              ? 'ok'
-              : 'refused',
-      });
-    }
+    if (creatorCall) writeAnswer(request, route, result);
     send(response, result.status, result.body);
   }
 

@@ -124,6 +124,7 @@ function fixture() {
       duplicate: false,
       confirmationKey: 'confirm:order-1',
     })),
+    markProviderConnectionInvalid: vi.fn(async () => undefined),
     completeFulfillment: vi.fn(async () => ({ claimId: 'claim-1' })),
     findOrderRunId: vi.fn(async () => null),
     startReplacementReservation: vi.fn(async (input) => ({
@@ -257,6 +258,7 @@ function fixture() {
     creator,
     paymentProvider,
     createCheckout,
+    verifyPayment,
     reserve,
     confirm,
     fetchMetadata,
@@ -1500,5 +1502,47 @@ describe('support handle recovery', () => {
         currency: 'USD',
       }),
     ).rejects.toMatchObject({ code });
+  });
+
+  it('marks the provider connection invalid when the callback signature fails', async () => {
+    const f = fixture();
+    f.verifyPayment.mockRejectedValueOnce(
+      new PaymentProviderError('invalid_signature', 'bad signature'),
+    );
+    await expect(
+      f.useCases.paymentNotification('stripe', {
+        connectionId: snapshot.providerConnectionId,
+        rawBody: Buffer.from('{}'),
+        signature: 'bad',
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_signature' });
+    expect(f.store.markProviderConnectionInvalid).toHaveBeenCalledWith(
+      snapshot.providerConnectionId,
+    );
+  });
+
+  it('marks the provider connection invalid when the verified event names another provider', async () => {
+    const f = fixture();
+    f.verifyPayment.mockResolvedValueOnce({
+      provider: 'paddle',
+      connectionId: snapshot.providerConnectionId,
+      eventId: 'evt-1',
+      orderId: 'order-1',
+      providerSessionId: 'session-1',
+      amountMinor: 500,
+      currency: 'USD',
+      payloadHash: id('event'),
+      verified: true,
+    });
+    await expect(
+      f.useCases.paymentNotification('stripe', {
+        connectionId: snapshot.providerConnectionId,
+        rawBody: Buffer.from('{}'),
+        signature: 'sig',
+      }),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(f.store.markProviderConnectionInvalid).toHaveBeenCalledWith(
+      snapshot.providerConnectionId,
+    );
   });
 });

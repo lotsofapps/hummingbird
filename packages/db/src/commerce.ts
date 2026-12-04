@@ -1064,6 +1064,8 @@ export class PostgresCommerceStore implements CommerceStore {
     input: Parameters<NonNullable<CommerceStore['recordPaidNotice']>>[0],
   ) {
     const order = input.order;
+    if (input.creatorId !== order.creatorId)
+      return { outcome: 'refused' as const, reason: 'tenant' as const };
     if (
       order.amountMinor !== input.amountMinor ||
       order.currency !== input.currency
@@ -1151,6 +1153,15 @@ export class PostgresCommerceStore implements CommerceStore {
       });
       return { outcome: 'paid' as const, confirmationKey };
     });
+  }
+
+  async markProviderConnectionInvalid(connectionId: string) {
+    await this.pool.query(
+      `UPDATE provider_connection
+       SET verification_state = 'invalid', verified_at = NULL
+       WHERE id = $1 AND retired_at IS NULL`,
+      [connectionId],
+    );
   }
 
   async recordUnknownPayment(input: {

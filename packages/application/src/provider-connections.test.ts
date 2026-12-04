@@ -24,6 +24,9 @@ function fixture() {
     retireOwnedConnection: vi.fn<
       ProviderConnectionStore['retireOwnedConnection']
     >(async () => ({ outcome: 'retired' })),
+    rotateOwnedConnection: vi.fn<
+      ProviderConnectionStore['rotateOwnedConnection']
+    >(async () => ({ outcome: 'rotated', id: 'connection-2' })),
   };
   return { useCases: createProviderConnectionUseCases({ store }), store };
 }

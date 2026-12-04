@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type {
   CommerceAudit,
+  PaymentOrder,
   PurchaseSnapshot,
 } from '@flea-market/application/commerce';
 import {
@@ -132,6 +133,87 @@ async function createPaidOrder(
     audit: audit('payment_recorded', 'provider_event', eventId),
   });
   return { order, now, payment };
+}
+
+/**
+ * An order that started checkout with a checkout key, so a creator paid notice
+ * can present the matching key. The reservation is stored but not consumed.
+ */
+async function createKeyedOrder(
+  idempotencyKey: string,
+  checkoutKey: string,
+  at: Date = new Date(),
+) {
+  const nonce = randomBytes(32).toString('base64url');
+  const order = await store.beginCheckout({
+    snapshot,
+    idempotencyKeyHash: hash(idempotencyKey),
+    payloadHash: hash(`${idempotencyKey}:payload`),
+    purchaseHandleHash: hash(`handle:${nonce}`),
+    purchaseHandleNonceCiphertext: `cipher:${nonce}`,
+    purchaseHandleKeyVersion: 'v1',
+    providerIdempotencyKey: `provider-${idempotencyKey}`,
+    reservationAttemptKey: `reservation-${idempotencyKey}`,
+    checkoutNonceHash: hash(checkoutKey),
+    checkoutNonceCiphertext: `cipher:${checkoutKey}`,
+    recoveryEmail: null,
+    couponCode: null,
+    now: at,
+    audit: audit('checkout_started', 'order', snapshot.sellableItemId),
+  });
+  await store.saveReservation({
+    record: order,
+    result: {
+      status: 'reserved',
+      reservationId: `reservation-${idempotencyKey}`,
+      expiresAt: new Date(at.getTime() + 60_000),
+    },
+    now: at,
+    audit: audit('reservation_created', 'reservation_attempt', order.orderId),
+  });
+  await store.saveProviderCheckout({
+    record: order,
+    providerSessionId: `stripe-session-${idempotencyKey}`,
+    checkoutUrlCiphertext: 'ciphertext',
+    expiresAt: new Date(at.getTime() + 30_000),
+    now: at,
+    audit: audit(
+      'provider_checkout_created',
+      'checkout_session',
+      order.checkoutSessionId,
+    ),
+  });
+  const paymentOrder = await store.getOrderForPayment(order.orderId);
+  return {
+    order,
+    paymentOrder: paymentOrder!,
+    reservationId: `reservation-${idempotencyKey}`,
+  };
+}
+
+function paidNotice(
+  input: {
+    creatorId?: string;
+    orderId: string;
+    checkoutKey?: string;
+    amountMinor?: number;
+    currency?: string;
+    now?: Date;
+  },
+  paymentOrder: PaymentOrder,
+) {
+  const at = input.now ?? new Date();
+  return store.recordPaidNotice({
+    creatorId: input.creatorId ?? creatorId,
+    order: paymentOrder,
+    actorId: input.creatorId ?? creatorId,
+    source: 'service',
+    checkoutKey: input.checkoutKey,
+    amountMinor: input.amountMinor ?? 500,
+    currency: input.currency ?? 'USD',
+    now: at,
+    audit: audit('paid_notice', 'order', input.orderId),
+  });
 }
 
 async function createClaimedOrder(eventId: string, code: string) {
@@ -2003,7 +2085,7 @@ suite('Postgres commerce store', () => {
     });
   });
 
-  it('refuses new checkout for an unverified seller-owned connection', async () => {
+  it('refuses new checkout for an invalid provider connection', async () => {
     const paddle = await pool.query<{ id: string }>(
       `INSERT INTO provider_connection
         (creator_id, provider, provider_account_id, checkout_url,
@@ -2088,5 +2170,170 @@ suite('Postgres commerce store', () => {
       code: 'invalid_request',
       message: 'provider price link is missing',
     });
+  });
+
+  it('moves a provider connection from pending to verified on a matching payment', async () => {
+    const before = await pool.query<{ verification_state: string }>(
+      'SELECT verification_state FROM provider_connection WHERE id = $1',
+      [snapshot.providerConnectionId],
+    );
+    expect(before.rows[0]?.verification_state).toBe('pending');
+
+    const keyed = await createKeyedOrder('verify-key', 'checkout-key');
+    const recorded = await paidNotice(
+      { orderId: keyed.order.orderId, checkoutKey: 'checkout-key' },
+      keyed.paymentOrder,
+    );
+    expect(recorded.outcome).toBe('paid');
+
+    const after = await pool.query<{
+      verification_state: string;
+      verified_at: Date | null;
+    }>(
+      `SELECT verification_state, verified_at FROM provider_connection
+       WHERE id = $1`,
+      [snapshot.providerConnectionId],
+    );
+    expect(after.rows[0]?.verification_state).toBe('verified');
+    expect(after.rows[0]?.verified_at).not.toBeNull();
+  });
+
+  it('marks a provider connection invalid when verification fails', async () => {
+    await store.markProviderConnectionInvalid(snapshot.providerConnectionId);
+    const row = await pool.query<{
+      verification_state: string;
+      verified_at: Date | null;
+    }>(
+      `SELECT verification_state, verified_at FROM provider_connection
+       WHERE id = $1`,
+      [snapshot.providerConnectionId],
+    );
+    expect(row.rows[0]).toMatchObject({
+      verification_state: 'invalid',
+      verified_at: null,
+    });
+  });
+
+  it('refuses a forged, mismatched, other-tenant or expired paid notice and keeps one claim', async () => {
+    const keyed = await createKeyedOrder('notice-refusals', 'notice-key');
+    const otherOrder = await createKeyedOrder('notice-other', 'other-key');
+
+    await expect(
+      paidNotice(
+        { orderId: keyed.order.orderId, checkoutKey: 'not-the-key' },
+        keyed.paymentOrder,
+      ),
+    ).resolves.toMatchObject({ outcome: 'refused', reason: 'key' });
+    await expect(
+      paidNotice(
+        { orderId: keyed.order.orderId, checkoutKey: 'other-key' },
+        keyed.paymentOrder,
+      ),
+    ).resolves.toMatchObject({ outcome: 'refused', reason: 'key' });
+    expect(otherOrder.order.orderId).not.toBe(keyed.order.orderId);
+    await expect(
+      paidNotice(
+        {
+          orderId: keyed.order.orderId,
+          checkoutKey: 'notice-key',
+          amountMinor: 501,
+        },
+        keyed.paymentOrder,
+      ),
+    ).resolves.toMatchObject({ outcome: 'refused', reason: 'amount' });
+    await expect(
+      paidNotice(
+        {
+          creatorId: '00000000-0000-4000-8000-000000000000',
+          orderId: keyed.order.orderId,
+          checkoutKey: 'notice-key',
+        },
+        keyed.paymentOrder,
+      ),
+    ).resolves.toMatchObject({ outcome: 'refused', reason: 'tenant' });
+
+    const old = await createKeyedOrder(
+      'notice-late',
+      'late-key',
+      new Date(Date.now() - 8 * 24 * 60 * 60_000),
+    );
+    await expect(
+      paidNotice(
+        {
+          orderId: old.order.orderId,
+          checkoutKey: 'late-key',
+          now: new Date(),
+        },
+        old.paymentOrder,
+      ),
+    ).resolves.toMatchObject({ outcome: 'refused', reason: 'late' });
+
+    const untouched = await pool.query<{ payment_status: string }>(
+      'SELECT payment_status FROM commerce_order WHERE id = $1',
+      [keyed.order.orderId],
+    );
+    expect(untouched.rows[0]?.payment_status).toBe('pending');
+    const notices = await pool.query(
+      'SELECT 1 FROM paid_notice WHERE order_id = $1',
+      [keyed.order.orderId],
+    );
+    expect(notices.rowCount).toBe(0);
+
+    const recorded = await paidNotice(
+      { orderId: keyed.order.orderId, checkoutKey: 'notice-key' },
+      keyed.paymentOrder,
+    );
+    expect(recorded.outcome).toBe('paid');
+    await store.completeFulfillment({
+      creatorId,
+      orderId: keyed.order.orderId,
+      reservationId: keyed.reservationId,
+      confirmationKey: recorded.confirmationKey!,
+      codeHash: hash('notice-code'),
+      codeCiphertext: 'encrypted:notice-code',
+      now: new Date(),
+      audit: audit('reservation_consumed', 'order', keyed.order.orderId),
+    });
+    const claims = await pool.query(
+      'SELECT 1 FROM claim_code WHERE creator_id = $1 AND order_id = $2',
+      [creatorId, keyed.order.orderId],
+    );
+    expect(claims.rowCount).toBe(1);
+  });
+
+  it('returns the first claim for a duplicate paid notice', async () => {
+    const keyed = await createKeyedOrder('notice-duplicate', 'dup-key');
+    const first = await paidNotice(
+      { orderId: keyed.order.orderId, checkoutKey: 'dup-key' },
+      keyed.paymentOrder,
+    );
+    expect(first.outcome).toBe('paid');
+    const second = await paidNotice(
+      { orderId: keyed.order.orderId, checkoutKey: 'dup-key' },
+      keyed.paymentOrder,
+    );
+    expect(second.outcome).toBe('duplicate');
+    expect(second.confirmationKey).toBe(first.confirmationKey);
+
+    await store.completeFulfillment({
+      creatorId,
+      orderId: keyed.order.orderId,
+      reservationId: keyed.reservationId,
+      confirmationKey: first.confirmationKey!,
+      codeHash: hash('dup-code'),
+      codeCiphertext: 'encrypted:dup-code',
+      now: new Date(),
+      audit: audit('reservation_consumed', 'order', keyed.order.orderId),
+    });
+    const claims = await pool.query(
+      'SELECT 1 FROM claim_code WHERE creator_id = $1 AND order_id = $2',
+      [creatorId, keyed.order.orderId],
+    );
+    expect(claims.rowCount).toBe(1);
+    const notices = await pool.query(
+      'SELECT 1 FROM paid_notice WHERE order_id = $1',
+      [keyed.order.orderId],
+    );
+    expect(notices.rowCount).toBe(1);
   });
 });

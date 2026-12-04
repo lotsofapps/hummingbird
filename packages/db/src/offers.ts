@@ -950,6 +950,18 @@ export class PostgresOfferStore implements OfferStore {
     }));
   }
 
+  async findProviderPriceLink(
+    input: Parameters<NonNullable<OfferStore['findProviderPriceLink']>>[0],
+  ): Promise<string | null> {
+    const result = await this.pool.query<{ provider_price_id: string }>(
+      `SELECT provider_price_id FROM provider_price_link
+       WHERE creator_id = $1 AND sellable_item_id = $2
+         AND plan_version_id = $3 AND provider = $4`,
+      [input.creatorId, input.itemId, input.planVersionId, input.provider],
+    );
+    return result.rows[0]?.provider_price_id ?? null;
+  }
+
   async acknowledgeProviderPrice(
     input: Parameters<NonNullable<OfferStore['acknowledgeProviderPrice']>>[0],
   ): Promise<ProviderPriceLinkView> {

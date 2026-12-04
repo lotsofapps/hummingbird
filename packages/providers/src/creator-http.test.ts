@@ -18,7 +18,7 @@ function makeRequester() {
   return { request, options };
 }
 
-describe('Creator HTTP adapter', () => {
+describe('providers creator http', () => {
   it('pins the connection to the validated public address and keeps TLS verification enabled', async () => {
     const { request, options } = makeRequester();
     const service = createCreatorService(

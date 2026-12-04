@@ -283,140 +283,142 @@ async function completePurchase(
   };
 }
 
-suite('publish against the fake creator', () => {
+async function startHarness(): Promise<void> {
+  await pool.query('TRUNCATE creator CASCADE');
+  await pool.query('DELETE FROM platform_user');
+
+  fake = createFakeCreator({
+    creatorToken: 'fake-token',
+    capacity: 10,
+    faults: true,
+  });
+  const { url } = await fake.listen();
+  fakeUrl = url;
+  allowlist = parseCreatorEndpointAllowlist(url);
+  connections = new PostgresConnectionStore(pool, encryption, allowlist);
+
+  const provisioned = await offers.provisionCreator({
+    issuer: 'https://issuer.example',
+    subject: `publish-${Date.now()}`,
+    keyHash: hashCreatorKey(rawKey),
+    actorId: 'operator-test',
+    now,
+  });
+  creatorId = provisioned.creatorId;
+  projectId = (
+    await offers.createProject({
+      creatorId,
+      name: 'Default',
+      now,
+      audit: audit('project_created', 'project', creatorId),
+    })
+  ).id;
+  creatorConnectionId = await connections.provisionCreator({
+    creatorId,
+    projectId,
+    endpointUrl: `${url}/creator`,
+    bearerToken: 'fake-token',
+    actorId: 'operator-test',
+  });
+  providerConnectionId = await connections.provisionPaddle({
+    creatorId,
+    providerAccountId: 'seller_test',
+    apiKey: 'pdl_test_fixture',
+    webhookSecret: 'pdl_ntfset_fixture',
+    actorId: 'operator-test',
+  });
+
+  const plan = await offers.createPlan({
+    creatorId,
+    projectId,
+    name: 'starter',
+    plan: {
+      priceMinor: 500,
+      currency: 'USD',
+      quota: 100,
+      quotaUnit: 'credits',
+      validitySeconds: 86_400,
+      operations: { call: 3 },
+    },
+    now,
+    audit: audit('plan_created', 'plan_version', 'starter'),
+  });
+  const item = await offers.createItem({
+    creatorId,
+    projectId,
+    item: {
+      project_id: projectId,
+      slug: 'item-one',
+      plan_version_id: plan.id,
+      provider: 'paddle',
+      product_ref: 'product-1',
+      endpoint_url: `${url}/creator`,
+      creator_connection_id: creatorConnectionId,
+      provider_connection_id: providerConnectionId,
+      display_metadata: {
+        name: 'Placeholder',
+        description: 'Replaced on publish.',
+        image_url: 'https://img.example/placeholder.png',
+      },
+    },
+    now,
+    audit: audit('item_created', 'sellable_item', 'item-one'),
+  });
+  itemId = item.id;
+
+  const creator = createCreatorService(connections, {
+    allowlist,
+    log: (line) => lines.push(JSON.stringify(line)),
+  });
+  lines = [];
+  const paddle = createPaddlePaymentProvider({
+    connections,
+    successUrl: 'https://dashboard.example/checkout',
+    apiBase: `${url}/paddle`,
+  });
+  server = createServer({
+    store: new PostgresCommerceStore(pool),
+    offers,
+    reads: {} as CreatorReadStore,
+    ledger: { balance: async () => null } as unknown as Ledger,
+    fees: { listFeeModels: async () => [] },
+    notifications: { set: async () => ({ email: null }) },
+    creator,
+    connections,
+    providers: createPaymentProviderReader([paddle]),
+    handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
+    encryption,
+    hashKey: hashCreatorKey,
+    creatorEndpoints: allowlist,
+    logger: {
+      level: 'info',
+      stream: {
+        write: (line: string) => {
+          lines.push(line);
+        },
+      },
+    },
+  });
+  await server.ready();
+}
+
+async function stopHarness(): Promise<void> {
+  await server?.close();
+  server = undefined;
+  await fake?.close();
+  fake = undefined;
+}
+
+function startSuite(): void {
   beforeAll(async () => {
     await applyMigrations(pool);
   });
+  beforeEach(startHarness);
+  afterEach(stopHarness);
+}
 
-  beforeEach(async () => {
-    await pool.query('TRUNCATE creator CASCADE');
-    await pool.query('DELETE FROM platform_user');
-
-    fake = createFakeCreator({
-      creatorToken: 'fake-token',
-      capacity: 10,
-      faults: true,
-    });
-    const { url } = await fake.listen();
-    fakeUrl = url;
-    allowlist = parseCreatorEndpointAllowlist(url);
-    connections = new PostgresConnectionStore(pool, encryption, allowlist);
-
-    const provisioned = await offers.provisionCreator({
-      issuer: 'https://issuer.example',
-      subject: `publish-${Date.now()}`,
-      keyHash: hashCreatorKey(rawKey),
-      actorId: 'operator-test',
-      now,
-    });
-    creatorId = provisioned.creatorId;
-    projectId = (
-      await offers.createProject({
-        creatorId,
-        name: 'Default',
-        now,
-        audit: audit('project_created', 'project', creatorId),
-      })
-    ).id;
-    creatorConnectionId = await connections.provisionCreator({
-      creatorId,
-      projectId,
-      endpointUrl: `${url}/creator`,
-      bearerToken: 'fake-token',
-      actorId: 'operator-test',
-    });
-    providerConnectionId = await connections.provisionPaddle({
-      creatorId,
-      providerAccountId: 'seller_test',
-      apiKey: 'pdl_test_fixture',
-      webhookSecret: 'pdl_ntfset_fixture',
-      actorId: 'operator-test',
-    });
-
-    const plan = await offers.createPlan({
-      creatorId,
-      projectId,
-      name: 'starter',
-      plan: {
-        priceMinor: 500,
-        currency: 'USD',
-        quota: 100,
-        quotaUnit: 'credits',
-        validitySeconds: 86_400,
-        operations: { call: 3 },
-      },
-      now,
-      audit: audit('plan_created', 'plan_version', 'starter'),
-    });
-    const item = await offers.createItem({
-      creatorId,
-      projectId,
-      item: {
-        project_id: projectId,
-        slug: 'item-one',
-        plan_version_id: plan.id,
-        provider: 'paddle',
-        product_ref: 'product-1',
-        endpoint_url: `${url}/creator`,
-        creator_connection_id: creatorConnectionId,
-        provider_connection_id: providerConnectionId,
-        display_metadata: {
-          name: 'Placeholder',
-          description: 'Replaced on publish.',
-          image_url: 'https://img.example/placeholder.png',
-        },
-      },
-      now,
-      audit: audit('item_created', 'sellable_item', 'item-one'),
-    });
-    itemId = item.id;
-
-    const creator = createCreatorService(connections, {
-      allowlist,
-      log: (line) => lines.push(JSON.stringify(line)),
-    });
-    lines = [];
-    const paddle = createPaddlePaymentProvider({
-      connections,
-      successUrl: 'https://dashboard.example/checkout',
-      apiBase: `${url}/paddle`,
-    });
-    server = createServer({
-      store: new PostgresCommerceStore(pool),
-      offers,
-      reads: {} as CreatorReadStore,
-      ledger: { balance: async () => null } as unknown as Ledger,
-      fees: { listFeeModels: async () => [] },
-      notifications: { set: async () => ({ email: null }) },
-      creator,
-      connections,
-      providers: createPaymentProviderReader([paddle]),
-      handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
-      encryption,
-      hashKey: hashCreatorKey,
-      creatorEndpoints: allowlist,
-      logger: {
-        level: 'info',
-        stream: {
-          write: (line: string) => {
-            lines.push(line);
-          },
-        },
-      },
-    });
-    await server.ready();
-  });
-
-  afterEach(async () => {
-    await server?.close();
-    server = undefined;
-    await fake?.close();
-    fake = undefined;
-  });
-
-  afterAll(async () => {
-    await pool.end();
-  });
+suite('publish against the fake creator', () => {
+  startSuite();
 
   it('publishes when the creator answers the metadata contract', async () => {
     const response = await publish();
@@ -594,6 +596,10 @@ suite('publish against the fake creator', () => {
       throw new Error('expected two reservations');
     expect(second.reservationId).not.toBe(first.reservationId);
   });
+});
+
+suite('creator-api publish integration', () => {
+  startSuite();
 
   it('logs one line per money-path step under one run id', async () => {
     const runId = `run-${randomUUID()}`;
@@ -691,4 +697,8 @@ suite('publish against the fake creator', () => {
     expect(events.every((line) => line.run_id === runId)).toBe(true);
     expect(events.map((line) => line.event)).toContain('entitlement.created');
   });
+});
+
+afterAll(async () => {
+  await pool.end();
 });

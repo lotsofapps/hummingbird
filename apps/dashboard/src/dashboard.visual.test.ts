@@ -2410,7 +2410,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'renders a provider connection with one status word and no write-key field',
+    'renders a provider connection without a form',
     { timeout: 120_000 },
     async () => {
       const stripeConnection = {
@@ -2633,7 +2633,7 @@ describe('dashboard visual', () => {
           // Advice and the four-step blueprint sit outside the data.
           const advice = page.locator('.connections-anno');
           await visible(advice, `provider advice at ${width}px`);
-          expect(await advice.innerText()).toContain('FOUR STEPS');
+          expect(await advice.innerText()).toContain('ROTATION, FOUR STEPS');
           expect(await advice.innerText()).toContain('Paddle');
 
           // §7 — 1280 puts the advice beside the data; 390 puts it below.
@@ -2775,6 +2775,227 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'shows both connection kinds with their fields, their items and no probe',
+    { timeout: 120_000 },
+    async () => {
+      const creatorConnection = connections.creator_connections[0]!;
+      const providerConnection = connections.provider_connections[0]!;
+      const heldItem = {
+        ...item,
+        creator_connection_id: creatorConnection.id,
+        provider_connection_id: providerConnection.id,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const requests: string[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          requests,
+          written,
+          overrides: {
+            '/v1/items': [heldItem],
+            '/v1/connections': {
+              creator_connections: [creatorConnection],
+              provider_connections: [providerConnection],
+            },
+          },
+        },
+      );
+      try {
+        await page.getByRole('button', { name: 'Connections' }).click();
+        const endpoint = page.locator(
+          `[data-connections="creator"] tr[data-connection-id="${creatorConnection.id}"]`,
+        );
+        await visible(endpoint, 'the project endpoint row');
+        for (const field of [
+          'id',
+          'host',
+          'created',
+          'changed',
+          'items',
+          'state',
+        ])
+          expect(
+            await endpoint.locator(`td[data-label="${field}"]`).count(),
+            `the endpoint shows ${field}`,
+          ).toBe(1);
+        const endpointText = (await endpoint.innerText()).toLowerCase();
+        expect(
+          await endpoint.locator('td[data-label="id"]').getAttribute('title'),
+          'the endpoint id is shown',
+        ).toBe(creatorConnection.id);
+        expect(endpointText).toContain('creator.example');
+        expect(endpointText).toContain('1 · demo-item');
+        expect(endpointText).toContain('in use');
+
+        const card = page.locator(
+          `.provider-card[data-connection-id="${providerConnection.id}"]`,
+        );
+        await visible(card, 'the provider connection card');
+        const cardFields = (await card.innerText()).toLowerCase();
+        for (const field of [
+          'account',
+          'checkout page',
+          'items',
+          'state',
+          'attached',
+        ])
+          expect(cardFields, `the card shows ${field}`).toContain(field);
+        expect(cardFields).toContain('acct_demo_1');
+        expect(cardFields).toContain('stripe');
+        expect(cardFields).toContain('creator.example');
+        expect(cardFields).toContain('1 · demo-item');
+        expect(cardFields).toContain('verified');
+        for (const control of [/^replace$/i, /^rotate$/i])
+          expect(
+            await card.getByRole('button', { name: control }).count(),
+            `the provider card offers ${control}`,
+          ).toBe(1);
+        expect(
+          await page
+            .getByRole('button', { name: /^attach provider$/i })
+            .count(),
+          'the page offers attach',
+        ).toBe(1);
+        for (const control of [/^replace$/i, /^remove$/i])
+          expect(
+            await endpoint.getByRole('button', { name: control }).count(),
+            `the endpoint row offers ${control}`,
+          ).toBe(1);
+        expect(
+          (
+            await page.locator('[data-connections="creator"]').innerText()
+          ).toLowerCase(),
+          'the endpoint section states the reachability test',
+        ).toContain('tested once for reachability');
+
+        // Reading the page probes nothing: no write and no reachability test.
+        expect(written, 'the read sends no write').toEqual([]);
+        expect(
+          requests.filter((path) => /probe|test|reach/i.test(path)),
+          'the page probes no connection',
+        ).toEqual([]);
+        expect(failures, 'no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'warns once about items on an older connection and explains the rotation',
+    { timeout: 120_000 },
+    async () => {
+      const older = {
+        id: 'a1b2c3d4-0000-4000-8000-000000000001',
+        provider: 'stripe',
+        provider_account_id: 'acct_demo_1',
+        checkout_url: 'https://old.example/checkout',
+        verification_state: 'verified',
+        retired_at: '2026-11-20T00:00:00.000Z',
+        created_at: fixtureTime,
+      };
+      const active = {
+        ...older,
+        id: 'a1b2c3d4-0000-4000-8000-000000000002',
+        checkout_url: 'https://new.example/checkout',
+        verification_state: 'pending',
+        retired_at: null,
+      };
+      const stale = { ...item, provider_connection_id: older.id };
+      const fresh = {
+        ...item,
+        id: 'item_2',
+        slug: 'fresh-item',
+        provider_connection_id: active.id,
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/items': [stale, fresh],
+            '/v1/connections': {
+              creator_connections: connections.creator_connections,
+              provider_connections: [older, active],
+            },
+          },
+        },
+      );
+      try {
+        await page.getByRole('button', { name: 'Connections' }).click();
+        const warning = page.locator('.connections-stale');
+        await visible(warning, 'the stale connection warning');
+        // Exactly one line names every item that still points at the history.
+        expect(await warning.count()).toBe(1);
+        const words = (await warning.innerText()).replace(/\s+/g, ' ');
+        expect(words).toContain('demo-item');
+        expect(words).toContain('older connection of the same provider');
+        expect(words).not.toContain('fresh-item');
+
+        const advice = page.locator('.connections-anno');
+        await visible(advice, 'the rotation blueprint');
+        const adviceText = await advice.innerText();
+        expect(adviceText).toContain('ROTATION, FOUR STEPS');
+        expect(adviceText).toContain('add connection');
+        expect(adviceText).toContain('repoint items');
+        expect(adviceText).toContain('verify one event');
+        expect(adviceText).toContain('retire old row');
+        for (const number of ['01', '02', '03', '04'])
+          expect(adviceText, `the steps are numbered ${number}`).toContain(
+            number,
+          );
+        expect(adviceText).toContain('identity fields are immutable');
+
+        expect(failures, 'no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+
+      // With no item on an older row, the red line is absent.
+      const clean = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/items': [fresh],
+            '/v1/connections': {
+              creator_connections: connections.creator_connections,
+              provider_connections: [active],
+            },
+          },
+        },
+      );
+      try {
+        await clean.page.getByRole('button', { name: 'Connections' }).click();
+        await visible(
+          clean.page.locator(
+            `.provider-card[data-connection-id="${active.id}"]`,
+          ),
+          'the only connection card',
+        );
+        expect(
+          await clean.page.locator('.connections-stale').count(),
+          'no red line when no item names an older connection',
+        ).toBe(0);
+        expect(clean.failures, 'no console error or 5xx').toEqual([]);
+      } finally {
+        await clean.page.context().close();
+      }
+    },
+  );
+
+  it(
     'shows one card per provider account and refuses a retire by name',
     { timeout: 180_000 },
     async () => {
@@ -2851,16 +3072,20 @@ describe('dashboard visual', () => {
           expect(await page.locator('.provider-invalid').count()).toBe(1);
           expect(await page.locator('.connections-stale').count()).toBe(0);
 
-          // The four-step blueprint replaces the old rotation prose.
+          // The blueprint explains rotation: how a row is replaced, never
+          // edited, and how its items follow.
           const steps = (
             await page.locator('.checkout-steps li').allInnerTexts()
           ).map((step) => step.replace(/\s+/g, ' ').trim());
           expect(steps, `blueprint order at ${width}px`).toEqual([
-            '01 buyer opens your checkout page',
-            '02 your page carries the checkout key',
-            '03 you send the paid notice',
-            '04 we issue the claim',
+            '01 add connection',
+            '02 repoint items',
+            '03 verify one event',
+            '04 retire old row',
           ]);
+          expect(
+            await page.locator('.connections-anno .label').first().innerText(),
+          ).toContain('ROTATION, FOUR STEPS');
 
           expect(
             await page.evaluate(
@@ -3916,6 +4141,324 @@ describe('dashboard visual', () => {
         expect(failures, 'projects: no console error or 5xx').toEqual([]);
       } finally {
         await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'edits a project option and shows it in the plan editor',
+    { timeout: 120_000 },
+    async () => {
+      const options = {
+        currencies: ['USD'],
+        quota_units: ['credits'],
+        validity_presets: [2_592_000],
+        operation_names: ['generate'],
+        updated_at: fixtureTime,
+      };
+      const optionsPath = `/v1/projects/${project.id}/offer-options`;
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        { written, overrides: { [optionsPath]: options, '/v1/plans': [plan] } },
+      );
+      try {
+        await page.getByRole('button', { name: 'Plans' }).click();
+        await visible(page.locator('[data-plan-row]').first(), 'the plan list');
+        await page
+          .getByRole('button', { name: 'Configure offer options' })
+          .click();
+        await visible(
+          page.getByRole('heading', { name: 'Offer options', exact: true }),
+          'the offer options editor',
+        );
+
+        const currencies = page
+          .locator('fieldset.option-group')
+          .filter({ hasText: 'Currencies' });
+        await currencies.getByPlaceholder('USD').fill('JPY');
+        await currencies.getByRole('button', { name: 'add' }).click();
+        expect(await currencies.innerText()).toContain('JPY');
+
+        // The read after the save reflects what the creator just wrote.
+        options.currencies = ['USD', 'JPY'];
+        await page.getByRole('button', { name: 'Save options' }).click();
+        await visible(
+          page.getByRole('heading', { name: 'Plans', exact: true }),
+          'the plan list after saving options',
+        );
+        expect(written).toContainEqual({
+          path: optionsPath,
+          method: 'PUT',
+          body: {
+            currencies: ['USD', 'JPY'],
+            quota_units: ['credits'],
+            validity_presets: [2_592_000],
+            operation_names: ['generate'],
+          },
+        });
+
+        // The editor takes the pick list from the saved project option.
+        await page.getByRole('button', { name: 'New version' }).click();
+        await visible(
+          page.getByRole('heading', { name: /New version of Starter/ }),
+          'the plan editor',
+        );
+        expect(
+          await page
+            .locator('.plan-editor label')
+            .filter({ hasText: 'Currency' })
+            .locator('select')
+            .innerText(),
+        ).toContain('JPY');
+        expect(failures, 'offer options: no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'opens a plan detail and uses pick lists in the editor',
+    { timeout: 120_000 },
+    async () => {
+      const otherPlanItem = {
+        ...item,
+        id: 'item_other_plan',
+        slug: 'team-item',
+        plan_version_id: 'plan_version_team',
+        display_metadata: { name: 'Team item' },
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        { overrides: { '/v1/items': [item, otherPlanItem] } },
+      );
+      try {
+        await page.getByRole('button', { name: 'Plans' }).click();
+        const row = page.locator('[data-plan-row]').first();
+        await visible(row, 'the plan row');
+        await row.getByRole('button', { name: 'Starter' }).click();
+        const detail = page.locator('[data-plan-detail="Starter"]');
+        await visible(detail, 'the plan detail');
+        expect(new URL(page.url()).pathname).toBe('/plans/Starter');
+        expect((await detail.innerText()).toLowerCase()).toContain(
+          'version history',
+        );
+        expect(await detail.locator('tbody tr').count()).toBeGreaterThan(0);
+        const planItems = detail.locator('.plan-items');
+        await visible(planItems, 'the items that use the plan');
+        expect(await planItems.locator('li').count()).toBe(1);
+        const planItemsText = (await planItems.innerText()).toLowerCase();
+        expect(planItemsText).toContain('demo-item');
+        expect(planItemsText).toContain('v1');
+        expect(
+          planItemsText,
+          'an item on another plan version is excluded',
+        ).not.toContain('team-item');
+
+        await detail.getByRole('button', { name: 'New version' }).click();
+        await visible(
+          page.getByRole('heading', { name: /New version of Starter/ }),
+          'the plan editor',
+        );
+        // Every few-choice value is a pick list; only the name is typed.
+        for (const label of ['Currency', 'Quota unit', 'Validity']) {
+          const field = page
+            .locator('.plan-editor label')
+            .filter({ hasText: label })
+            .locator('select');
+          expect(
+            await field.evaluate((element) => element.tagName),
+            `${label} is a pick list`,
+          ).toBe('SELECT');
+        }
+        expect(
+          await page
+            .locator('.plan-editor .operation-row select')
+            .first()
+            .evaluate((element) => element.tagName),
+        ).toBe('SELECT');
+        expect(await page.getByLabel('Plan name').isDisabled()).toBe(true);
+        expect(failures, 'plan detail: no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    "links an item's references and opens a private preview",
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/items/item_1',
+        'no-preference',
+        { written },
+      );
+      try {
+        const detail = page.locator('[data-item-detail="demo-item"]');
+        await visible(detail, 'the item detail');
+        const references = (await detail.locator('.reference-list').innerText())
+          .replace(/\s+/g, ' ')
+          .toLowerCase();
+        expect(references).toContain('plan version');
+        expect(references).toContain('starter v1');
+        expect(references).toContain('stripe · acct_demo_1');
+        expect(references).toContain('creator.example');
+
+        // The preview mounts the buyer view and writes nothing.
+        await page.getByRole('button', { name: 'Preview buyer view' }).click();
+        const preview = page.getByRole('dialog');
+        await visible(preview, 'the private preview');
+        expect((await preview.innerText()).toLowerCase()).toContain(
+          'private preview · writes nothing',
+        );
+        expect(
+          await preview.getByRole('heading', { name: 'Demo item' }).count(),
+        ).toBe(1);
+        expect(
+          await preview.getByRole('button', { name: 'checkout' }).isDisabled(),
+        ).toBe(true);
+        expect(written, 'the preview posts nothing').toEqual([]);
+        await page.getByRole('button', { name: 'Close buyer preview' }).click();
+        await page.getByRole('dialog').waitFor({ state: 'detached' });
+
+        // The plan reference opens the plan detail; the others name the page
+        // that owns them.
+        await page.getByRole('button', { name: 'Starter v1' }).click();
+        await visible(
+          page.locator('[data-plan-detail="Starter"]'),
+          'the plan detail from the item reference',
+        );
+        expect(failures, 'item references: no console error or 5xx').toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'groups the project tabs and disables them until a project is chosen',
+    { timeout: 120_000 },
+    async () => {
+      const empty = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        { overrides: { '/v1/projects': [] } },
+      );
+      try {
+        await visible(
+          empty.page.locator('.projects-empty'),
+          'Projects with no project',
+        );
+        const labels = (
+          await empty.page.locator('.tab .tab-label').allInnerTexts()
+        ).map((label) => label.trim());
+        expect(labels).toEqual([
+          'Projects',
+          'Connections',
+          'Plans',
+          'Items',
+          'Orders',
+          'Claims',
+          'Coupons',
+          'Entitlements',
+          'Alerts',
+          'Audit log',
+        ]);
+        expect(
+          await empty.page.locator('.rail-cut, .rail-group').count(),
+          'the group rule sits between Connections and Plans',
+        ).toBe(2);
+        expect(
+          (await empty.page.locator('.rail-group').innerText()).toLowerCase(),
+        ).toContain('in a project');
+        expect(
+          (await empty.page.locator('.rail-chip').innerText()).toLowerCase(),
+        ).toBe('needs a project');
+
+        for (const tab of [
+          'Plans',
+          'Items',
+          'Orders',
+          'Claims',
+          'Coupons',
+          'Entitlements',
+          'Alerts',
+          'Audit log',
+        ]) {
+          const button = empty.page.getByRole('button', {
+            name: `${tab} needs a project`,
+            exact: true,
+          });
+          expect(
+            await button.getAttribute('aria-disabled'),
+            `${tab} is disabled`,
+          ).toBe('true');
+        }
+        // A gated tab does not move the page. Playwright refuses to click an
+        // aria-disabled button, so dispatch the DOM click the rail guards.
+        await empty.page
+          .getByRole('button', { name: 'Plans needs a project', exact: true })
+          .evaluate((element) => (element as HTMLElement).click());
+        await visible(
+          empty.page.locator('.projects-empty'),
+          'Projects after a gated click',
+        );
+        expect(empty.failures, 'gated rail: no console error or 5xx').toEqual(
+          [],
+        );
+      } finally {
+        await empty.page.context().close();
+      }
+
+      const loaded = await openPage(browser!, 1280, origin, '/');
+      try {
+        await visible(
+          loaded.page.getByRole('heading', {
+            level: 1,
+            name: 'Projects',
+            exact: true,
+          }),
+          'Projects with a project',
+        );
+        expect(await loaded.page.locator('.rail-chip').count()).toBe(0);
+        expect(
+          await loaded.page
+            .getByRole('button', { name: 'Plans', exact: true })
+            .getAttribute('aria-disabled'),
+        ).toBeNull();
+        await loaded.page.getByRole('button', { name: 'Plans' }).click();
+        await visible(
+          loaded.page.getByRole('heading', {
+            level: 1,
+            name: 'Plans',
+            exact: true,
+          }),
+          'Plans once a project is chosen',
+        );
+        expect(loaded.failures, 'open rail: no console error or 5xx').toEqual(
+          [],
+        );
+      } finally {
+        await loaded.page.context().close();
       }
     },
   );

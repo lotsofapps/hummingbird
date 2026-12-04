@@ -61,6 +61,8 @@ export type ProviderSecretSaveInput = {
   purpose: ProviderSecretPurpose;
   value: string;
   actorId: string;
+  /** Set when a creator writes; the row must belong to this creator. */
+  creatorId?: string | undefined;
 };
 
 export type PaypalConnectionInput = {
@@ -133,6 +135,15 @@ export type ConnectionStore = CreatorConnectionReader & {
     | { outcome: 'not_found' }
     | { outcome: 'referenced'; itemSlugs: string[] }
   >;
+  rotateOwnedConnection?(input: {
+    creatorId: string;
+    connectionId: string;
+    providerAccountId?: string | undefined;
+    checkoutUrl: string;
+    notificationSecret?: string | undefined;
+    transactionReadKey?: string | undefined;
+    actorId: string;
+  }): Promise<{ outcome: 'rotated'; id: string } | { outcome: 'not_found' }>;
   forPaypalConnection(id: string): Promise<{
     creatorId: string;
     providerAccountId: string;
@@ -401,7 +412,7 @@ export class PostgresConnectionStore implements ConnectionStore {
             input.creatorId,
             input.providerAccountId,
             input.checkoutUrl,
-            input.webhookSecret ? 'pending' : 'invalid',
+            'pending',
           ],
         );
         if (!result.rows[0])
@@ -656,6 +667,7 @@ export class PostgresConnectionStore implements ConnectionStore {
       const creatorId = await this.lockSellerOwnedConnection(
         client,
         input.connectionId,
+        input.creatorId,
       );
       const wrappedDek = this.encryption.encrypt(
         `local:${creatorId}:${input.purpose}`,
@@ -722,16 +734,18 @@ export class PostgresConnectionStore implements ConnectionStore {
   private async lockSellerOwnedConnection(
     client: PoolClient,
     connectionId: string,
+    creatorId?: string,
   ): Promise<string> {
     const found = await client.query<{ creator_id: string }>(
       `SELECT creator_id FROM provider_connection
        WHERE id = $1
+         AND ($2::uuid IS NULL OR creator_id = $2::uuid)
          AND credentials_ciphertext IS NULL
          AND api_key_ciphertext IS NULL
          AND checkout_url IS NOT NULL
          AND retired_at IS NULL
        FOR UPDATE`,
-      [connectionId],
+      [connectionId, creatorId ?? null],
     );
     const row = found.rows[0];
     if (!row)
@@ -882,6 +896,117 @@ export class PostgresConnectionStore implements ConnectionStore {
       );
       return { outcome: 'retired' };
     });
+  }
+
+  /**
+   * Rotate a creator-owned connection. Identity fields are immutable, so a
+   * rotation retires the old row, inserts the replacement and repoints every
+   * item that named the old row — one transaction, so no item ever names a
+   * retired row. A secret in the request is written to the replacement; the
+   * old row keeps its own secrets for history.
+   */
+  async rotateOwnedConnection(
+    input: Parameters<NonNullable<ConnectionStore['rotateOwnedConnection']>>[0],
+  ): Promise<{ outcome: 'rotated'; id: string } | { outcome: 'not_found' }> {
+    if (!/^https:\/\//.test(input.checkoutUrl))
+      throw new ConnectionInputError('checkout page must be HTTPS');
+    return transaction(this.pool, async (client) => {
+      const found = await client.query<{
+        provider: 'stripe' | 'paddle' | 'paypal';
+        provider_account_id: string;
+        credentials_ciphertext: string | null;
+        api_key_ciphertext: string | null;
+      }>(
+        `SELECT provider, provider_account_id, credentials_ciphertext,
+                api_key_ciphertext
+         FROM provider_connection
+         WHERE creator_id = $1 AND id = $2 AND retired_at IS NULL
+         FOR UPDATE`,
+        [input.creatorId, input.connectionId],
+      );
+      const old = found.rows[0];
+      if (!old) return { outcome: 'not_found' };
+      if (
+        old.credentials_ciphertext !== null ||
+        old.api_key_ciphertext !== null
+      )
+        throw new ConnectionInputError(
+          'only a creator-owned connection can be rotated',
+        );
+      await client.query(
+        `UPDATE provider_connection SET retired_at = now() WHERE id = $1`,
+        [input.connectionId],
+      );
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO provider_connection
+          (creator_id, provider, provider_account_id, checkout_url,
+           verification_state)
+         VALUES ($1, $2, $3, $4, 'pending')
+         RETURNING id`,
+        [
+          input.creatorId,
+          old.provider,
+          input.providerAccountId ?? old.provider_account_id,
+          input.checkoutUrl,
+        ],
+      );
+      const id = inserted.rows[0]!.id;
+      await client.query(
+        `UPDATE sellable_item SET provider_connection_id = $2
+         WHERE creator_id = $1 AND provider_connection_id = $3`,
+        [input.creatorId, id, input.connectionId],
+      );
+      if (input.notificationSecret)
+        await this.upsertSecret(
+          client,
+          id,
+          input.creatorId,
+          'notification',
+          input.notificationSecret,
+        );
+      if (input.transactionReadKey)
+        await this.upsertSecret(
+          client,
+          id,
+          input.creatorId,
+          'transaction_read',
+          input.transactionReadKey,
+        );
+      await auditConnection(client, input.creatorId, old.provider, id, {
+        id: input.actorId,
+        kind: 'creator',
+      });
+      return { outcome: 'rotated', id };
+    });
+  }
+
+  private async upsertSecret(
+    client: PoolClient,
+    connectionId: string,
+    creatorId: string,
+    purpose: ProviderSecretPurpose,
+    value: string,
+  ) {
+    await client.query(
+      `INSERT INTO provider_secret
+        (creator_id, provider_connection_id, purpose, ciphertext, wrapped_dek,
+         key_version, aad)
+       VALUES ($1, $2, $3, $4, $5, 'commerce-v1', $6)
+       ON CONFLICT (provider_connection_id, purpose) DO UPDATE
+       SET ciphertext = EXCLUDED.ciphertext,
+           wrapped_dek = EXCLUDED.wrapped_dek,
+           key_version = EXCLUDED.key_version,
+           aad = EXCLUDED.aad,
+           rotated_at = now()`,
+      [
+        creatorId,
+        connectionId,
+        purpose,
+        this.encryption.encrypt(value),
+        this.encryption.encrypt(`local:${creatorId}:${purpose}`),
+        `${creatorId}:${purpose}`,
+      ],
+    );
   }
 
   async forPaypalConnection(id: string) {

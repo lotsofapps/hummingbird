@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CreatePlanVersionRequest,
+  ItemView,
   OfferOptionsView,
   PlanView,
   ProjectView,
@@ -528,6 +529,7 @@ function VersionTable({
 
 function PlanDetail({
   group,
+  items,
   onBack,
   onNewVersion,
   onRollback,
@@ -537,6 +539,7 @@ function PlanDetail({
   onCancelRollback,
 }: {
   group: PlanGroup;
+  items: ItemView[];
   onBack: () => void;
   onNewVersion: () => void;
   onRollback: (target: PlanView) => void;
@@ -597,6 +600,30 @@ function PlanDetail({
                 <span className="num">{units} units per call</span>
               </li>
             ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="plan-items">
+        <h2>Items</h2>
+        {items.length === 0 ? (
+          <p className="muted">No item uses this plan yet.</p>
+        ) : (
+          <ul>
+            {items.map((item) => {
+              const version = group.versions.find(
+                (candidate) => candidate.id === item.plan_version_id,
+              );
+              return (
+                <li key={item.id}>
+                  <span>{item.display_metadata.name}</span>{' '}
+                  <span className="mono">{item.slug}</span>{' '}
+                  <span className="num">
+                    {version ? `v${version.version}` : 'unknown version'}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
@@ -793,11 +820,12 @@ export function PlansPage({
   onBackToList: () => void;
 }) {
   const load = useCallback(async () => {
-    const [plans, options] = await Promise.all([
+    const [plans, options, items] = await Promise.all([
       api.listPlans(project.id),
       api.offerOptions(project.id),
+      api.listItems(project.id),
     ]);
-    return { plans, options };
+    return { plans, options, items };
   }, [project.id]);
   const remote = useRemote(load);
   const [view, setView] = useState<
@@ -908,6 +936,11 @@ export function PlansPage({
       <section>
         <PlanDetail
           group={detail}
+          items={remote.data!.items.filter((item) =>
+            detail.versions.some(
+              (version) => version.id === item.plan_version_id,
+            ),
+          )}
           onBack={backToList}
           onNewVersion={() => setForm({ base: detail.current })}
           onRollback={(target) => {

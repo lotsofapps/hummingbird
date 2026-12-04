@@ -41,7 +41,7 @@ import {
   noCreatorEndpoints,
 } from '@flea-market/providers';
 import type { ConnectionStore } from '@flea-market/db';
-import { ConnectionExistsError } from '@flea-market/db';
+import { ConnectionExistsError, ConnectionInputError } from '@flea-market/db';
 import { LedgerError } from '@flea-market/domain/errors';
 import type { DashboardAuth } from './server.js';
 import { parseTrustProxy } from './deployment.js';
@@ -300,6 +300,17 @@ function inMemoryConnections(
         webhookId: input.webhookId,
       }),
     async attachOwnedConnection(input) {
+      const existing = ownedRows.find(
+        (row) =>
+          row.creatorId === input.creatorId &&
+          row.provider === input.provider &&
+          row.retiredAt === null,
+      );
+      if (existing)
+        throw new ConnectionExistsError(
+          `${input.provider} connection ${existing.id} already exists for creator ${input.creatorId}`,
+          existing.id,
+        );
       const id = nextId();
       ownedRows.push({
         id,
@@ -321,6 +332,39 @@ function inMemoryConnections(
       if (!row) return { outcome: 'not_found' as const };
       row.retiredAt = new Date();
       return { outcome: 'retired' as const };
+    },
+    async rotateOwnedConnection(input) {
+      const row = ownedRows.find(
+        (candidate) =>
+          candidate.id === input.connectionId &&
+          candidate.creatorId === input.creatorId &&
+          candidate.retiredAt === null,
+      );
+      if (!row) return { outcome: 'not_found' as const };
+      row.retiredAt = new Date();
+      const id = nextId();
+      ownedRows.push({
+        id,
+        creatorId: row.creatorId,
+        provider: row.provider,
+        providerAccountId: input.providerAccountId ?? row.providerAccountId,
+        checkoutUrl: input.checkoutUrl,
+        retiredAt: null,
+      });
+      return { outcome: 'rotated' as const, id };
+    },
+    async saveProviderSecret(input) {
+      const row = ownedRows.find(
+        (candidate) =>
+          candidate.id === input.connectionId &&
+          candidate.retiredAt === null &&
+          (input.creatorId === undefined ||
+            candidate.creatorId === input.creatorId),
+      );
+      if (!row)
+        throw new ConnectionInputError(
+          'creator-owned provider connection not found',
+        );
     },
     async forCreatorConnection(id) {
       const row = creatorRows.find((candidate) => candidate.id === id);
@@ -373,11 +417,16 @@ function inMemoryConnections(
 function creatorServer(
   connections: ConnectionStore,
   creator: Partial<CreatorService> = {},
+  options: {
+    store?: CommerceStore;
+    offers?: OfferStore;
+    reads?: CreatorReadStore;
+  } = {},
 ): FastifyInstance {
   return createServer({
-    store: {} as CommerceStore,
-    offers: offers(),
-    reads: emptyReads(),
+    store: options.store ?? ({} as CommerceStore),
+    offers: options.offers ?? offers(),
+    reads: options.reads ?? emptyReads(),
     ledger: { balance: vi.fn() } as unknown as Ledger,
     fees: { listFeeModels: vi.fn(async () => []) },
     notifications: { set: vi.fn(async () => ({ email: null })) },
@@ -603,7 +652,7 @@ describe('creator API routes', () => {
   });
 });
 
-describe('creator read routes', () => {
+describe('creator-api server', () => {
   const order: OrderRecord = {
     id: '33333333-3333-3333-3333-333333333333',
     projectId,
@@ -1258,52 +1307,6 @@ describe('creator read routes', () => {
       },
     });
     expect(attempt.statusCode).toBe(400);
-    expect(provisionPaddle).not.toHaveBeenCalled();
-  });
-
-  it('attaches a creator-owned provider account and refuses any write key', async () => {
-    const connections = inMemoryConnections();
-    const provisionPaddle = vi.fn(connections.provisionPaddle);
-    connections.provisionPaddle = provisionPaddle;
-    server = creatorServer(connections);
-
-    const attached = await server.inject({
-      method: 'POST',
-      url: '/v1/provider-connections',
-      headers: { authorization: 'Bearer creator-key' },
-      payload: {
-        provider: 'paddle',
-        provider_account_id: 'seller-1',
-        checkout_url: 'https://creator.example/checkout',
-      },
-    });
-    expect(attached.statusCode).toBe(201);
-    expect(attached.json()).toMatchObject({
-      connection_id: '00000000-0000-4000-8000-000000000001',
-    });
-    expect(provisionPaddle).not.toHaveBeenCalled();
-
-    // The strict contract has no write-key field, so the request is refused.
-    const withKey = await server.inject({
-      method: 'POST',
-      url: '/v1/provider-connections',
-      headers: { authorization: 'Bearer creator-key' },
-      payload: {
-        provider: 'paddle',
-        provider_account_id: 'seller-1',
-        checkout_url: 'https://creator.example/checkout',
-        api_key: 'pdl_live_key',
-      },
-    });
-    expect(withKey.statusCode).toBe(400);
-
-    const operator = await server.inject({
-      method: 'POST',
-      url: '/v1/operator/creators/creator-1/connections',
-      headers: { authorization: 'Bearer creator-key' },
-      payload: { provider: 'paddle' },
-    });
-    expect(operator.statusCode).toBe(404);
     expect(provisionPaddle).not.toHaveBeenCalled();
   });
 
@@ -2824,6 +2827,584 @@ describe('creator-api server', () => {
     expect(foreign.statusCode).toBe(404);
     expect(foreign.json()).toMatchObject({ code: 'not_found' });
     expect(reads.listOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a provider connection that carries a write key', async () => {
+    const connections = inMemoryConnections();
+    const provisionPaddle = vi.fn(connections.provisionPaddle);
+    connections.provisionPaddle = provisionPaddle;
+    server = creatorServer(connections);
+
+    const attached = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        checkout_url: 'https://creator.example/checkout',
+      },
+    });
+    expect(attached.statusCode).toBe(201);
+    expect(attached.json()).toMatchObject({
+      connection_id: '00000000-0000-4000-8000-000000000001',
+    });
+    expect(provisionPaddle).not.toHaveBeenCalled();
+
+    // The strict contract has no write-key field, so the request is refused.
+    const withKey = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        checkout_url: 'https://creator.example/checkout',
+        api_key: 'pdl_live_key',
+      },
+    });
+    expect(withKey.statusCode).toBe(400);
+    expect(provisionPaddle).not.toHaveBeenCalled();
+  });
+
+  it('exposes no creator route that writes a provider connection', async () => {
+    const connections = inMemoryConnections();
+    const provisionPaddle = vi.fn(connections.provisionPaddle);
+    connections.provisionPaddle = provisionPaddle;
+    const saveSecret = vi.fn(async () => {});
+    connections.saveProviderSecret = saveSecret;
+    const deleteSecret = vi.fn(async () => {});
+    connections.deleteProviderSecret = deleteSecret;
+    server = creatorServer(connections);
+    const connectionId = '00000000-0000-4000-8000-000000000001';
+
+    const writes = [
+      {
+        method: 'POST' as const,
+        url: `/v1/operator/creators/${projectId}/connections`,
+        payload: {
+          provider: 'paddle',
+          provider_account_id: 'seller-1',
+          api_key: 'pdl_live_key',
+          webhook_secret: 'pdl_ntfset_secret',
+        },
+      },
+      {
+        method: 'PUT' as const,
+        url: `/v1/operator/provider-connections/${connectionId}/secrets/notification`,
+        payload: { value: 'pdl_ntfset_secret' },
+      },
+      {
+        method: 'DELETE' as const,
+        url: `/v1/operator/provider-connections/${connectionId}/secrets/notification`,
+      },
+    ];
+    for (const write of writes) {
+      const response = await server.inject({
+        ...write,
+        headers: { authorization: 'Bearer creator-key' },
+      });
+      expect(response.statusCode).toBe(404);
+    }
+    expect(provisionPaddle).not.toHaveBeenCalled();
+    expect(saveSecret).not.toHaveBeenCalled();
+    expect(deleteSecret).not.toHaveBeenCalled();
+  });
+
+  it('scopes provider connections to the creator and refuses a duplicate', async () => {
+    const connections = inMemoryConnections();
+    const keyed = offers();
+    vi.mocked(keyed.findActiveCreatorKey).mockImplementation(async (hash) =>
+      hash === 'hashed:creator-key'
+        ? 'creator-1'
+        : hash === 'hashed:other-key'
+          ? 'creator-2'
+          : null,
+    );
+    const reads = emptyReads();
+    const rows = new Map<
+      string,
+      {
+        creatorId: string;
+        row: {
+          id: string;
+          provider: 'paddle';
+          providerAccountId: string;
+          checkoutUrl: string;
+          verificationState: 'pending';
+          retiredAt: null;
+          createdAt: Date;
+        };
+      }
+    >();
+    vi.mocked(reads.listProviderConnections).mockImplementation(
+      async (creatorId) =>
+        [...rows.values()]
+          .filter((entry) => entry.creatorId === creatorId)
+          .map((entry) => entry.row),
+    );
+    server = creatorServer(connections, {}, { offers: keyed, reads });
+
+    const mine = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        checkout_url: 'https://mine.example/checkout',
+      },
+    });
+    expect(mine.statusCode).toBe(201);
+    const mineId = mine.json().connection_id as string;
+    rows.set(mineId, {
+      creatorId: 'creator-1',
+      row: {
+        id: mineId,
+        provider: 'paddle',
+        providerAccountId: 'seller-1',
+        checkoutUrl: 'https://mine.example/checkout',
+        verificationState: 'pending',
+        retiredAt: null,
+        createdAt: new Date('2026-02-01T00:00:00Z'),
+      },
+    });
+
+    const theirs = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer other-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-2',
+        checkout_url: 'https://theirs.example/checkout',
+      },
+    });
+    expect(theirs.statusCode).toBe(201);
+    const theirsId = theirs.json().connection_id as string;
+    rows.set(theirsId, {
+      creatorId: 'creator-2',
+      row: {
+        id: theirsId,
+        provider: 'paddle',
+        providerAccountId: 'seller-2',
+        checkoutUrl: 'https://theirs.example/checkout',
+        verificationState: 'pending',
+        retiredAt: null,
+        createdAt: new Date('2026-02-02T00:00:00Z'),
+      },
+    });
+
+    const listed = await server.inject({
+      method: 'GET',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(
+      listed.json().connections.map((row: { id: string }) => row.id),
+    ).toEqual([mineId]);
+
+    const duplicate = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-3',
+        checkout_url: 'https://mine.example/other',
+      },
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json()).toMatchObject({ connection_id: mineId });
+
+    const foreignRetire = await server.inject({
+      method: 'POST',
+      url: `/v1/provider-connections/${theirsId}/retire`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(foreignRetire.statusCode).toBe(404);
+    const foreignRotate = await server.inject({
+      method: 'POST',
+      url: `/v1/provider-connections/${theirsId}/rotate`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { checkout_url: 'https://mine.example/rotated' },
+    });
+    expect(foreignRotate.statusCode).toBe(404);
+  });
+
+  it('rotates a provider connection and returns the replacement id', async () => {
+    const connections = inMemoryConnections();
+    const rotate = connections.rotateOwnedConnection as NonNullable<
+      ConnectionStore['rotateOwnedConnection']
+    >;
+    const calls: Parameters<typeof rotate>[0][] = [];
+    connections.rotateOwnedConnection = async (input) => {
+      calls.push(input);
+      return rotate(input);
+    };
+    server = creatorServer(connections);
+
+    const attached = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        checkout_url: 'https://mine.example/one',
+      },
+    });
+    expect(attached.statusCode).toBe(201);
+    const connectionId = attached.json().connection_id as string;
+
+    const rotated = await server.inject({
+      method: 'POST',
+      url: `/v1/provider-connections/${connectionId}/rotate`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        checkout_url: 'https://mine.example/two',
+        notification_secret: 'notify-2',
+      },
+    });
+    expect(rotated.statusCode).toBe(201);
+    const body = rotated.json() as { connection_id: string };
+    expect(Object.keys(body)).toEqual(['connection_id']);
+    expect(body.connection_id).toEqual(expect.any(String));
+    expect(body.connection_id).not.toBe(connectionId);
+    expect(rotated.body).not.toContain('notify-2');
+    expect(calls).toEqual([
+      {
+        creatorId: 'creator-1',
+        connectionId,
+        providerAccountId: undefined,
+        checkoutUrl: 'https://mine.example/two',
+        notificationSecret: 'notify-2',
+        transactionReadKey: undefined,
+        actorId: 'creator-1',
+      },
+    ]);
+  });
+
+  it("refuses a secret write on another creator's provider connection", async () => {
+    const connections = inMemoryConnections();
+    const save = connections.saveProviderSecret as NonNullable<
+      ConnectionStore['saveProviderSecret']
+    >;
+    const calls: Parameters<typeof save>[0][] = [];
+    connections.saveProviderSecret = async (input) => {
+      calls.push(input);
+      return save(input);
+    };
+    const keyed = offers();
+    keyed.findActiveCreatorKey = vi.fn(async (hash) =>
+      hash === 'hashed:creator-key'
+        ? 'creator-1'
+        : hash === 'hashed:other-key'
+          ? 'creator-2'
+          : null,
+    );
+    server = creatorServer(connections, {}, { offers: keyed });
+
+    const attached = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        checkout_url: 'https://mine.example/checkout',
+      },
+    });
+    expect(attached.statusCode).toBe(201);
+    const connectionId = attached.json().connection_id as string;
+
+    const foreign = await server.inject({
+      method: 'PUT',
+      url: `/v1/provider-connections/${connectionId}/secrets/notification`,
+      headers: { authorization: 'Bearer other-key' },
+      payload: { value: 'notify-foreign' },
+    });
+    expect(foreign.statusCode).toBe(404);
+    expect(foreign.json()).toMatchObject({
+      code: 'not_found',
+      message: 'provider connection not found',
+    });
+
+    const owned = await server.inject({
+      method: 'PUT',
+      url: `/v1/provider-connections/${connectionId}/secrets/notification`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { value: 'notify-mine' },
+    });
+    expect(owned.statusCode).toBe(200);
+
+    // The route hands the session creator to the store; the store refuses a
+    // row owned by another creator, so the foreign write changes nothing.
+    expect(calls).toEqual([
+      {
+        connectionId,
+        creatorId: 'creator-2',
+        purpose: 'notification',
+        value: 'notify-foreign',
+        actorId: 'creator-2',
+      },
+      {
+        connectionId,
+        creatorId: 'creator-1',
+        purpose: 'notification',
+        value: 'notify-mine',
+        actorId: 'creator-1',
+      },
+    ]);
+  });
+
+  it('refuses new checkout for an invalid provider connection', async () => {
+    const payment = {
+      sellableItemId: 'item-1',
+      creatorId: 'creator-1',
+      projectId,
+      slug: 'item-one',
+      productRef: 'product-1',
+      planVersionId: 'plan-1',
+      provider: 'paddle' as const,
+      creatorConnectionId: 'creator-connection-1',
+      providerConnectionId: 'provider-connection-1',
+      endpointUrl: 'https://creator.example/api',
+      priceMinor: 500,
+      currency: 'USD',
+      quota: 100,
+      quotaUnit: 'credits',
+      validitySeconds: 86_400,
+      metadata: { name: 'Starter' },
+      checkoutUrl: 'https://seller.example/checkout',
+    };
+    const findCheckout = vi.fn(async () => null);
+    const store = {
+      findPublishedItem: vi.fn(async () => ({
+        snapshot: payment,
+        metadataExpiresAt: null,
+        sellerOwned: true,
+        providerVerificationState: 'invalid' as const,
+        providerPriceId: 'pri_1',
+      })),
+      findCheckout,
+    } as unknown as CommerceStore;
+    server = creatorServer(inMemoryConnections(), {}, { store });
+
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/checkouts',
+      payload: {
+        sellable_item_slug: 'item-one',
+        idempotency_key: '99999999-9999-4999-8999-999999999999',
+      },
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({
+      code: 'unavailable',
+      message: 'provider connection is not verified',
+    });
+    expect(findCheckout).toHaveBeenCalled();
+  });
+
+  it('serves the item preview to the creator alone and writes nothing', async () => {
+    const store = offers();
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    vi.mocked(store.findItem).mockImplementation(
+      async (_creator, _project, id) =>
+        id === itemId
+          ? {
+              id: itemId,
+              projectId,
+              slug: 'item-one',
+              planVersionId: plan.id,
+              provider: 'stripe',
+              productRef: 'product-1',
+              endpointUrl: 'https://creator.example/api',
+              creatorConnectionId: null,
+              providerConnectionId: null,
+              displayMetadata: {
+                name: 'Starter',
+                description: 'A starter item',
+                image_url: 'https://creator.example/image.png',
+              },
+              publishedAt: null,
+              createdAt: new Date('2026-01-01T00:00:00Z'),
+            }
+          : null,
+    );
+    vi.mocked(store.listPlans).mockResolvedValue([plan]);
+    server = app(store);
+
+    const response = await server.inject({
+      method: 'GET',
+      url: `/v1/items/${itemId}/preview?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      slug: 'item-one',
+      name: 'Starter',
+      description: 'A starter item',
+      image_url: 'https://creator.example/image.png',
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+    });
+    expect(store.findItem).toHaveBeenCalledWith('creator-1', projectId, itemId);
+    expect(store.createItem).not.toHaveBeenCalled();
+    expect(store.updateItem).not.toHaveBeenCalled();
+    expect(store.publishItem).not.toHaveBeenCalled();
+
+    const anonymous = await server.inject({
+      method: 'GET',
+      url: `/v1/items/${itemId}/preview?project_id=${projectId}`,
+    });
+    expect(anonymous.statusCode).toBe(401);
+
+    const missing = await server.inject({
+      method: 'GET',
+      url: `/v1/items/33333333-3333-4333-8333-333333333333/preview?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it('serves an item and a plan by id, scoped to the project', async () => {
+    const store = offers();
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    const planId = '55555555-5555-4555-8555-555555555555';
+    vi.mocked(store.findItem).mockResolvedValue({
+      id: itemId,
+      projectId,
+      slug: 'item-one',
+      planVersionId: planId,
+      provider: 'stripe',
+      productRef: 'product-1',
+      endpointUrl: 'https://creator.example/api',
+      creatorConnectionId: null,
+      providerConnectionId: null,
+      displayMetadata: {
+        name: 'Starter',
+        description: 'A starter item',
+        image_url: 'https://creator.example/image.png',
+      },
+      publishedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    vi.mocked(store.listPlans).mockResolvedValue([{ ...plan, id: planId }]);
+    store.findProviderPriceLink = vi.fn(async () => 'price_1');
+    server = app(store);
+
+    const itemResponse = await server.inject({
+      method: 'GET',
+      url: `/v1/items/${itemId}?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(itemResponse.statusCode).toBe(200);
+    expect(itemResponse.json()).toMatchObject({
+      item: { id: itemId, slug: 'item-one', plan_version_id: planId },
+      plan_version: { id: planId, version: 1 },
+      provider_price_id: 'price_1',
+    });
+
+    const planResponse = await server.inject({
+      method: 'GET',
+      url: `/v1/plans/${planId}?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(planResponse.statusCode).toBe(200);
+    expect(planResponse.json()).toMatchObject({
+      plan: { id: planId, name: 'starter' },
+      versions: [{ id: planId }],
+    });
+
+    const foreign = await server.inject({
+      method: 'GET',
+      url: `/v1/plans/33333333-3333-4333-8333-333333333333?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(foreign.statusCode).toBe(404);
+
+    const anonymous = await server.inject({
+      method: 'GET',
+      url: `/v1/items/${itemId}?project_id=${projectId}`,
+    });
+    expect(anonymous.statusCode).toBe(401);
+  });
+
+  it('marks an order paid from a creator notice with the matching key', async () => {
+    const orderId = '44444444-4444-4444-8444-444444444444';
+    const order = {
+      orderId,
+      creatorId: 'creator-1',
+      projectId,
+      provider: 'paddle' as const,
+      paymentStatus: 'pending' as const,
+      fulfillmentStatus: 'awaiting_payment' as const,
+      amountMinor: 500,
+      currency: 'USD',
+      reservationId: null,
+      creatorConnectionId: 'creator-connection-1',
+      providerConnectionId: 'provider-connection-1',
+      confirmationKey: null,
+      providerSessionId: null,
+      productRef: 'product-1',
+      createdAt: new Date(),
+      checkoutNonceHash: createHash('sha256')
+        .update('notice-key-0123456789')
+        .digest('hex'),
+      sellerOwned: true,
+    };
+    const recordPaidNotice = vi.fn(
+      async (input: { checkoutKey?: string | undefined }) =>
+        input.checkoutKey === 'notice-key-0123456789'
+          ? { outcome: 'paid' as const }
+          : { outcome: 'refused' as const, reason: 'key' as const },
+    );
+    const store = {
+      getOrderForPayment: vi.fn(async () => order),
+      recordPaidNotice,
+    } as unknown as CommerceStore;
+    server = creatorServer(inMemoryConnections(), {}, { store });
+
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/orders/${orderId}/paid-notice`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        checkout_key: 'notice-key-0123456789',
+        amount_minor: 500,
+        currency: 'USD',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ outcome: 'paid' });
+    expect(recordPaidNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        order,
+        source: 'service',
+        checkoutKey: 'notice-key-0123456789',
+        amountMinor: 500,
+        currency: 'USD',
+      }),
+    );
+
+    const forged = await server.inject({
+      method: 'POST',
+      url: `/v1/orders/${orderId}/paid-notice`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        checkout_key: 'wrong-key-0123456789',
+        amount_minor: 500,
+        currency: 'USD',
+      },
+    });
+    expect(forged.statusCode).toBe(400);
   });
 });
 

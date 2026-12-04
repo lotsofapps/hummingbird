@@ -126,6 +126,7 @@ export const attachOwnedProviderConnectionRequest = z
 
 export const rotateProviderConnectionRequest = z
   .object({
+    provider_account_id: providerAccountId.optional(),
     checkout_url: z
       .string()
       .url()
@@ -239,6 +240,19 @@ export type ItemView = {
   };
   published_at: string | null;
   created_at: string;
+};
+
+/** A Plan and every stored version of it, newest first. */
+export type PlanDetailView = {
+  plan: PlanView;
+  versions: PlanView[];
+};
+
+/** One item with the Plan version it names and its provider price link. */
+export type ItemDetailView = {
+  item: ItemView;
+  plan_version: PlanView;
+  provider_price_id: string | null;
 };
 
 export type ProviderCatalogItem = {
