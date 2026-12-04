@@ -453,4 +453,132 @@ suite('db connection store', () => {
       }),
     ).resolves.toEqual({ outcome: 'removed' });
   });
+
+  it('records the creator as the actor of a provider connection change', async () => {
+    const connectionId = await ownStore.attachOwnedConnection!({
+      creatorId,
+      provider: 'paddle',
+      providerAccountId: 'seller-1',
+      checkoutUrl: 'https://checkout.example/one',
+      notificationSecret: 'notify-1',
+      actorId: creatorId,
+    });
+    const plan = await ownPool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    await ownPool.query(
+      `INSERT INTO sellable_item
+         (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+          endpoint_url, creator_connection_id, provider_connection_id,
+          display_metadata)
+       VALUES ($1, $2, 'rotated-item', $3, 'paddle', 'product-1',
+         'https://creator.example/api', $4, $5, '{"name":"Item"}')`,
+      [
+        creatorId,
+        projectId,
+        plan.rows[0]!.id,
+        creatorConnectionId,
+        connectionId,
+      ],
+    );
+
+    const rotated = await ownStore.rotateOwnedConnection!({
+      creatorId,
+      connectionId,
+      checkoutUrl: 'https://checkout.example/two',
+      notificationSecret: 'notify-2',
+      actorId: creatorId,
+    });
+    if (rotated.outcome !== 'rotated') throw new Error('rotation refused');
+    expect(rotated.id).not.toBe(connectionId);
+
+    const rows = await ownPool.query<{
+      id: string;
+      provider_account_id: string;
+      verification_state: string;
+      retired_at: Date | null;
+    }>(
+      `SELECT id, provider_account_id, verification_state, retired_at
+       FROM provider_connection WHERE creator_id = $1 ORDER BY created_at`,
+      [creatorId],
+    );
+    expect(rows.rows).toHaveLength(2);
+    expect(rows.rows[0]?.id).toBe(connectionId);
+    expect(rows.rows[0]?.retired_at).not.toBeNull();
+    expect(rows.rows[1]).toMatchObject({
+      id: rotated.id,
+      provider_account_id: 'seller-1',
+      verification_state: 'pending',
+      retired_at: null,
+    });
+
+    const item = await ownPool.query<{ provider_connection_id: string }>(
+      'SELECT provider_connection_id FROM sellable_item WHERE slug = $1',
+      ['rotated-item'],
+    );
+    expect(item.rows[0]?.provider_connection_id).toBe(rotated.id);
+    const secrets = await ownPool.query<{ purpose: string }>(
+      `SELECT purpose FROM provider_secret
+       WHERE provider_connection_id = $1 ORDER BY purpose`,
+      [rotated.id],
+    );
+    // The replacement gets the secret the request carries, not the old row's.
+    expect(secrets.rows).toEqual([{ purpose: 'notification' }]);
+    const auditRow = await ownPool.query<{
+      actor_id: string;
+      actor_kind: string;
+      connection_type: string;
+    }>(
+      `SELECT actor_id, actor_kind, connection_type
+       FROM operator_connection_audit
+       WHERE connection_id = $1 ORDER BY id DESC LIMIT 1`,
+      [rotated.id],
+    );
+    expect(auditRow.rows[0]).toEqual({
+      actor_id: creatorId,
+      actor_kind: 'creator',
+      connection_type: 'paddle',
+    });
+  });
+
+  it('never stores a provider write key', async () => {
+    const connectionId = await ownStore.attachOwnedConnection!({
+      creatorId,
+      provider: 'paddle',
+      providerAccountId: 'seller-1',
+      checkoutUrl: 'https://checkout.example/one',
+      notificationSecret: 'notify-1',
+      transactionReadKey: 'read-key',
+      actorId: creatorId,
+    });
+    const row = await ownPool.query<{
+      credentials_ciphertext: string | null;
+      api_key_ciphertext: string | null;
+      webhook_secret_ciphertext: string | null;
+    }>(
+      `SELECT credentials_ciphertext, api_key_ciphertext,
+              webhook_secret_ciphertext
+       FROM provider_connection WHERE id = $1`,
+      [connectionId],
+    );
+    expect(row.rows[0]).toEqual({
+      credentials_ciphertext: null,
+      api_key_ciphertext: null,
+      webhook_secret_ciphertext: null,
+    });
+    const secrets = await ownPool.query<{ purpose: string }>(
+      `SELECT purpose FROM provider_secret
+       WHERE provider_connection_id = $1 ORDER BY purpose`,
+      [connectionId],
+    );
+    expect(secrets.rows).toEqual([
+      { purpose: 'notification' },
+      { purpose: 'transaction_read' },
+    ]);
+  });
 });

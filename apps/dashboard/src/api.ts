@@ -252,6 +252,32 @@ export const api = {
       'POST',
       `/v1/provider-connections/${encodeURIComponent(id)}/retire`,
     ),
+  /** Rotation replaces the identity fields; the old row stays for history. */
+  rotateProviderConnection: (
+    id: string,
+    input: {
+      checkoutUrl: string;
+      providerAccountId?: string;
+      notificationSecret?: string;
+      transactionReadKey?: string;
+    },
+  ) =>
+    request<{ connection_id: string }>(
+      'POST',
+      `/v1/provider-connections/${encodeURIComponent(id)}/rotate`,
+      {
+        checkout_url: input.checkoutUrl,
+        ...(input.providerAccountId
+          ? { provider_account_id: input.providerAccountId }
+          : {}),
+        ...(input.notificationSecret
+          ? { notification_secret: input.notificationSecret }
+          : {}),
+        ...(input.transactionReadKey
+          ? { transaction_read_key: input.transactionReadKey }
+          : {}),
+      },
+    ),
   setProviderSecret: (
     id: string,
     purpose: 'notification' | 'transaction_read',

@@ -61,6 +61,7 @@ import {
   acknowledgeProviderPriceRequest,
   attachCreatorEndpointRequest,
   attachOwnedProviderConnectionRequest,
+  rotateProviderConnectionRequest,
   saveCreatorEndpointRequest,
   saveOfferOptionsRequest,
   saveProfileRequest,
@@ -835,6 +836,31 @@ export function createServer({
     }
   });
 
+  app.get<{ Params: { id: string } }>(
+    '/v1/plans/:id',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'plan');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.getPlan(
+          creatorId,
+          parsed.data.project_id,
+          request.params.id,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
   app.post<{ Params: { name: string } }>(
     '/v1/plans/:name/versions',
     async (request, reply) => {
@@ -932,6 +958,56 @@ export function createServer({
       return sendError(reply, error);
     }
   });
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/items/:id',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.getItem(
+          creatorId,
+          parsed.data.project_id,
+          request.params.id,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/items/:id/preview',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.previewItem(
+          creatorId,
+          parsed.data.project_id,
+          request.params.id,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
 
   app.patch<{ Params: { id: string } }>(
     '/v1/items/:id',
@@ -1309,6 +1385,13 @@ export function createServer({
           );
         return connections.retireOwnedConnection(input);
       },
+      rotateOwnedConnection: async (input) => {
+        if (!connections.rotateOwnedConnection)
+          throw new ConnectionInputError(
+            'provider connections are unavailable in this build',
+          );
+        return connections.rotateOwnedConnection(input);
+      },
     },
   });
 
@@ -1348,6 +1431,35 @@ export function createServer({
       return sendError(reply, error);
     }
   });
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/provider-connections/:id/rotate',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'provider connection');
+      const parsed = rotateProviderConnectionRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      try {
+        const rotated = await providerConnectionUseCases.rotate({
+          creatorId,
+          connectionId: request.params.id,
+          providerAccountId: parsed.data.provider_account_id,
+          checkoutUrl: parsed.data.checkout_url,
+          notificationSecret: parsed.data.notification_secret,
+          transactionReadKey: parsed.data.transaction_read_key,
+          actorId: creatorId,
+        });
+        return reply.code(201).send({ connection_id: rotated.id });
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
 
   app.post<{ Params: { id: string } }>(
     '/v1/provider-connections/:id/retire',

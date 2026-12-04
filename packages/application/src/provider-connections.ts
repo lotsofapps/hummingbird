@@ -21,6 +21,15 @@ export type ProviderConnectionStore = {
     | { outcome: 'not_found' }
     | { outcome: 'referenced'; itemSlugs: string[] }
   >;
+  rotateOwnedConnection(input: {
+    creatorId: string;
+    connectionId: string;
+    providerAccountId?: string | undefined;
+    checkoutUrl: string;
+    notificationSecret?: string | undefined;
+    transactionReadKey?: string | undefined;
+    actorId: string;
+  }): Promise<{ outcome: 'rotated'; id: string } | { outcome: 'not_found' }>;
 };
 
 /** An item still names the connection, so retiring it would break that item. */
@@ -88,6 +97,28 @@ export function createProviderConnectionUseCases({
       if (result.outcome === 'referenced')
         throw new ProviderConnectionInUseError(result.itemSlugs);
       return { id: input.connectionId };
+    },
+
+    /**
+     * Replace the connection's identity fields. The store does it as one
+     * transaction: insert the replacement, repoint items, retire the old row.
+     */
+    async rotate(input: {
+      creatorId: string;
+      connectionId: string;
+      providerAccountId?: string | undefined;
+      checkoutUrl: string;
+      notificationSecret?: string | undefined;
+      transactionReadKey?: string | undefined;
+      actorId: string;
+    }): Promise<{ id: string }> {
+      const result = await store.rotateOwnedConnection({
+        ...input,
+        checkoutUrl: httpsUrl(input.checkoutUrl),
+      });
+      if (result.outcome === 'not_found')
+        throw new ProviderConnectionNotFoundError();
+      return { id: result.id };
     },
   };
 }

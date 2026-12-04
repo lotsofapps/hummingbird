@@ -948,6 +948,42 @@ suite('db offers integration', () => {
     ]);
   });
 
+  it('seeds a project option set from the template and leaves saved plans unchanged', async () => {
+    const useCases = offersUseCases();
+    const created = await useCases.createProject(creatorId, {
+      name: 'Options',
+    });
+    expect(await useCases.getOfferOptions(creatorId, created.id)).toMatchObject(
+      {
+        currencies: ['USD', 'EUR', 'GBP'],
+        quota_units: ['credits', 'requests', 'tokens', 'minutes'],
+        validity_presets: [2_592_000, 7_776_000, 31_536_000],
+        operation_names: ['generate', 'analyze', 'render'],
+        updated_at: expect.any(String),
+      },
+    );
+
+    const planBefore = await useCases.createPlan(creatorId, created.id, {
+      ...planBody(),
+      project_id: created.id,
+      name: 'starter',
+      currency: 'USD',
+    });
+    await useCases.saveOfferOptions(creatorId, created.id, {
+      currencies: ['JPY'],
+      quota_units: ['seconds'],
+      validity_presets: [60],
+      operation_names: ['run'],
+    });
+    expect(
+      (await useCases.getOfferOptions(creatorId, created.id)).currencies,
+    ).toEqual(['JPY']);
+    const saved = (await useCases.listPlans(creatorId, created.id)).find(
+      (plan) => plan.id === planBefore.id,
+    );
+    expect(saved?.currency).toBe('USD');
+  });
+
   it('refuses an item whose endpoint or plan version belongs to another project', async () => {
     const useCases = offersUseCases();
     const first = await useCases.createPlan(creatorId, projectId, {

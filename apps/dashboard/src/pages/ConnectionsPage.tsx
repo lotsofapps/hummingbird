@@ -65,6 +65,35 @@ function refusedSlugs(error: unknown): string[] | null {
   return named.length > 0 ? named : null;
 }
 
+/**
+ * Items that still name an older connection of the same provider. Only one
+ * connection per provider is active; the rest are history and will be retired.
+ */
+function staleProviderSlugs(
+  connections: readonly ProviderConnectionView[],
+  items: readonly ItemView[],
+): string[] {
+  const byProvider = new Map<string, ProviderConnectionView[]>();
+  for (const connection of connections) {
+    const group = byProvider.get(connection.provider) ?? [];
+    group.push(connection);
+    byProvider.set(connection.provider, group);
+  }
+  const stale = new Set<string>();
+  for (const group of byProvider.values()) {
+    const active = group.find((connection) => !connection.retired_at);
+    const older = new Set(
+      group
+        .filter((connection) => connection !== active)
+        .map((connection) => connection.id),
+    );
+    for (const item of items)
+      if (item.provider_connection_id && older.has(item.provider_connection_id))
+        stale.add(item.slug);
+  }
+  return [...stale].sort();
+}
+
 function RefusedLine({ label, slugs }: { label: string; slugs: string[] }) {
   const count = slugs.length;
   return (
@@ -243,6 +272,10 @@ function EndpointTable({
   return (
     <div className="connections-section" data-connections="creator">
       <h2 id="creator-connections-heading">Project endpoints</h2>
+      <p className="muted">
+        A saved endpoint is tested once for reachability; nothing is written
+        when the test fails.
+      </p>
       <TableWrap>
         <table aria-labelledby="creator-connections-heading">
           <thead>
@@ -308,6 +341,10 @@ function ProviderCard({
   const [busy, setBusy] = useState(false);
   const [secret, setSecret] = useState('');
   const [adding, setAdding] = useState(false);
+  const [rotation, setRotation] = useState<'replace' | 'rotate' | null>(null);
+  const [account, setAccount] = useState(connection.provider_account_id);
+  const [checkoutUrl, setCheckoutUrl] = useState('');
+  const [rotateSecret, setRotateSecret] = useState('');
   const state = connection.verification_state;
   return (
     <article
@@ -342,6 +379,12 @@ function ProviderCard({
           </dd>
         </div>
         <div>
+          <dt>State</dt>
+          <dd>
+            <Status value={slugs.length > 0 ? 'in use' : 'unused'} />
+          </dd>
+        </div>
+        <div>
           <dt>Attached</dt>
           <dd>{formatDate(connection.created_at)}</dd>
         </div>
@@ -369,6 +412,22 @@ function ProviderCard({
             : state === 'invalid'
               ? 'add secret'
               : 'change secret'}
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => setRotation('replace')}
+          disabled={busy || connection.retired_at !== null}
+        >
+          replace
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => setRotation('rotate')}
+          disabled={busy || connection.retired_at !== null}
+        >
+          rotate
         </button>
         <button
           type="button"
@@ -429,6 +488,85 @@ function ProviderCard({
           <button type="submit" disabled={busy || secret === ''}>
             save secret
           </button>
+        </form>
+      ) : null}
+      {rotation ? (
+        <form
+          className="provider-rotate"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            setBusy(true);
+            try {
+              await api.rotateProviderConnection(connection.id, {
+                checkoutUrl,
+                ...(rotation === 'rotate'
+                  ? { providerAccountId: account }
+                  : {}),
+                ...(rotateSecret ? { notificationSecret: rotateSecret } : {}),
+              });
+              setCheckoutUrl('');
+              setRotateSecret('');
+              setRotation(null);
+              onRetired();
+            } catch (error) {
+              onProblem(messageOf(error));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <p className="muted">
+            {rotation === 'replace'
+              ? 'The account id stays. A new checkout page starts a fresh row; every item is repointed and the old row is retired.'
+              : 'A new account rotates the whole connection. Every item is repointed and the old row is retired.'}
+          </p>
+          {rotation === 'rotate' ? (
+            <label>
+              Account id
+              <input
+                value={account}
+                maxLength={255}
+                onChange={(event) => setAccount(event.target.value)}
+                required
+              />
+            </label>
+          ) : null}
+          <label>
+            Checkout page
+            <input
+              type="url"
+              value={checkoutUrl}
+              placeholder="https://checkout.example.com/…"
+              onChange={(event) => setCheckoutUrl(event.target.value)}
+              required
+            />
+          </label>
+          <label>
+            Notification secret (optional)
+            <input
+              type="password"
+              value={rotateSecret}
+              autoComplete="off"
+              onChange={(event) => setRotateSecret(event.target.value)}
+            />
+          </label>
+          <span className="provider-actions">
+            <button type="submit" disabled={busy}>
+              {busy
+                ? 'rotating…'
+                : rotation === 'replace'
+                  ? 'replace'
+                  : 'rotate'}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setRotation(null)}
+              disabled={busy}
+            >
+              cancel
+            </button>
+          </span>
         </form>
       ) : null}
     </article>
@@ -588,6 +726,11 @@ export function ConnectionsPage({
     changedAt: connection.updated_at,
   }));
 
+  const staleSlugs = staleProviderSlugs(
+    data?.provider ?? [],
+    data?.items ?? [],
+  );
+
   return (
     <section>
       <div className="section-head">
@@ -663,6 +806,15 @@ export function ConnectionsPage({
 
             <div className="connections-section" data-connections="provider">
               <h2 id="provider-connections-heading">Provider accounts</h2>
+              {staleSlugs.length > 0 ? (
+                <p className="connections-stale">
+                  {staleSlugs.length}{' '}
+                  {staleSlugs.length === 1 ? 'item' : 'items'} still name an
+                  older connection of the same provider: {staleSlugs.join(', ')}
+                  . They stop resolving when the older row is retired. Rotate
+                  that connection to repoint them.
+                </p>
+              ) : null}
               {data.provider.length === 0 ? (
                 <p className="muted connections-none">
                   No provider connections yet.
@@ -692,23 +844,25 @@ export function ConnectionsPage({
               You keep the account, the money and the buyer relationship. We
               keep the order, claim and usage books.
             </p>
-            <div className="label">Four steps, every provider</div>
+            <div className="label">Rotation, four steps</div>
             <ol className="checkout-steps">
               <li>
-                <span className="rotation-no">01</span> buyer opens your
-                checkout page
+                <span className="rotation-no">01</span> add connection
               </li>
               <li>
-                <span className="rotation-no">02</span> your page carries the
-                checkout key
+                <span className="rotation-no">02</span> repoint items
               </li>
               <li>
-                <span className="rotation-no">03</span> you send the paid notice
+                <span className="rotation-no">03</span> verify one event
               </li>
               <li>
-                <span className="rotation-no">04</span> we issue the claim
+                <span className="rotation-no">04</span> retire old row
               </li>
             </ol>
+            <p>
+              A connection's identity fields are immutable, so a rotation adds a
+              row and retires the old one.
+            </p>
             <div className="label">Fit, not a limit</div>
             <ul className="advice">
               <li>Paddle — tax handled for you</li>
