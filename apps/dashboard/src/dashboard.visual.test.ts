@@ -4222,6 +4222,12 @@ describe('dashboard visual', () => {
           'version history',
         );
         expect(await detail.locator('tbody tr').count()).toBeGreaterThan(0);
+        const planItems = detail.locator('.plan-items');
+        await visible(planItems, 'the items that use the plan');
+        expect(await planItems.locator('li').count()).toBe(1);
+        const planItemsText = (await planItems.innerText()).toLowerCase();
+        expect(planItemsText).toContain('demo-item');
+        expect(planItemsText).toContain('v1');
 
         await detail.getByRole('button', { name: 'New version' }).click();
         await visible(
