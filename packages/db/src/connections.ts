@@ -61,6 +61,8 @@ export type ProviderSecretSaveInput = {
   purpose: ProviderSecretPurpose;
   value: string;
   actorId: string;
+  /** Set when a creator writes; the row must belong to this creator. */
+  creatorId?: string | undefined;
 };
 
 export type PaypalConnectionInput = {
@@ -665,6 +667,7 @@ export class PostgresConnectionStore implements ConnectionStore {
       const creatorId = await this.lockSellerOwnedConnection(
         client,
         input.connectionId,
+        input.creatorId,
       );
       const wrappedDek = this.encryption.encrypt(
         `local:${creatorId}:${input.purpose}`,
@@ -731,16 +734,18 @@ export class PostgresConnectionStore implements ConnectionStore {
   private async lockSellerOwnedConnection(
     client: PoolClient,
     connectionId: string,
+    creatorId?: string,
   ): Promise<string> {
     const found = await client.query<{ creator_id: string }>(
       `SELECT creator_id FROM provider_connection
        WHERE id = $1
+         AND ($2::uuid IS NULL OR creator_id = $2::uuid)
          AND credentials_ciphertext IS NULL
          AND api_key_ciphertext IS NULL
          AND checkout_url IS NOT NULL
          AND retired_at IS NULL
        FOR UPDATE`,
-      [connectionId],
+      [connectionId, creatorId ?? null],
     );
     const row = found.rows[0];
     if (!row)

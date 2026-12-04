@@ -1155,6 +1155,15 @@ export class PostgresCommerceStore implements CommerceStore {
     });
   }
 
+  async markProviderConnectionInvalid(connectionId: string) {
+    await this.pool.query(
+      `UPDATE provider_connection
+       SET verification_state = 'invalid', verified_at = NULL
+       WHERE id = $1 AND retired_at IS NULL`,
+      [connectionId],
+    );
+  }
+
   async recordUnknownPayment(input: {
     event: VerifiedPayment;
     source?: 'webhook' | 'fetch';

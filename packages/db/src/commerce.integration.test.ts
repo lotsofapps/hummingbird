@@ -2198,6 +2198,22 @@ suite('Postgres commerce store', () => {
     expect(after.rows[0]?.verified_at).not.toBeNull();
   });
 
+  it('marks a provider connection invalid when verification fails', async () => {
+    await store.markProviderConnectionInvalid(snapshot.providerConnectionId);
+    const row = await pool.query<{
+      verification_state: string;
+      verified_at: Date | null;
+    }>(
+      `SELECT verification_state, verified_at FROM provider_connection
+       WHERE id = $1`,
+      [snapshot.providerConnectionId],
+    );
+    expect(row.rows[0]).toMatchObject({
+      verification_state: 'invalid',
+      verified_at: null,
+    });
+  });
+
   it('refuses a forged, mismatched, other-tenant or expired paid notice and keeps one claim', async () => {
     const keyed = await createKeyedOrder('notice-refusals', 'notice-key');
     const otherOrder = await createKeyedOrder('notice-other', 'other-key');

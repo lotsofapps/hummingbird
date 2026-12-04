@@ -2811,12 +2811,23 @@ describe('dashboard visual', () => {
           `[data-connections="creator"] tr[data-connection-id="${creatorConnection.id}"]`,
         );
         await visible(endpoint, 'the project endpoint row');
-        for (const field of ['host', 'created', 'changed', 'items', 'state'])
+        for (const field of [
+          'id',
+          'host',
+          'created',
+          'changed',
+          'items',
+          'state',
+        ])
           expect(
             await endpoint.locator(`td[data-label="${field}"]`).count(),
             `the endpoint shows ${field}`,
           ).toBe(1);
         const endpointText = (await endpoint.innerText()).toLowerCase();
+        expect(
+          await endpoint.locator('td[data-label="id"]').getAttribute('title'),
+          'the endpoint id is shown',
+        ).toBe(creatorConnection.id);
         expect(endpointText).toContain('creator.example');
         expect(endpointText).toContain('1 · demo-item');
         expect(endpointText).toContain('in use');
@@ -2835,6 +2846,7 @@ describe('dashboard visual', () => {
         ])
           expect(cardFields, `the card shows ${field}`).toContain(field);
         expect(cardFields).toContain('acct_demo_1');
+        expect(cardFields).toContain('stripe');
         expect(cardFields).toContain('creator.example');
         expect(cardFields).toContain('1 · demo-item');
         expect(cardFields).toContain('verified');
@@ -2930,12 +2942,17 @@ describe('dashboard visual', () => {
 
         const advice = page.locator('.connections-anno');
         await visible(advice, 'the rotation blueprint');
-        expect(await advice.innerText()).toContain('ROTATION, FOUR STEPS');
-        expect(await advice.innerText()).toContain('repoint items');
-        expect(await advice.innerText()).toContain('retire old row');
-        expect(await advice.innerText()).toContain(
-          'identity fields are immutable',
-        );
+        const adviceText = await advice.innerText();
+        expect(adviceText).toContain('ROTATION, FOUR STEPS');
+        expect(adviceText).toContain('add connection');
+        expect(adviceText).toContain('repoint items');
+        expect(adviceText).toContain('verify one event');
+        expect(adviceText).toContain('retire old row');
+        for (const number of ['01', '02', '03', '04'])
+          expect(adviceText, `the steps are numbered ${number}`).toContain(
+            number,
+          );
+        expect(adviceText).toContain('identity fields are immutable');
 
         expect(failures, 'no console error or 5xx').toEqual([]);
       } finally {

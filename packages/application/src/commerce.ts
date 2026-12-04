@@ -347,6 +347,8 @@ export type CommerceStore = {
   }): Promise<{ claimId: string }>;
   /** The run id that opened this order, recovered from its audit rows. */
   findOrderRunId(orderId: string): Promise<string | null>;
+  /** An explicit signature or identity failure marks the connection invalid. */
+  markProviderConnectionInvalid?(connectionId: string): Promise<void>;
   claimDueConfirmations(now: Date, limit: number): Promise<ConfirmationWork[]>;
   recordConfirmationFailure(input: {
     creatorId: string;
@@ -1697,6 +1699,12 @@ export function createCommerceUseCases({
           headers,
         });
       } catch (error) {
+        if (
+          error instanceof PaymentProviderError &&
+          (error.code === 'invalid_signature' ||
+            error.code === 'account_mismatch')
+        )
+          await store.markProviderConnectionInvalid?.(rawEvent.connectionId);
         const active = run ?? runFor('callback-unverified');
         active.event('provider.callback.received', {
           outcome: 'invalid_signature',
@@ -1712,6 +1720,7 @@ export function createCommerceUseCases({
         return { duplicate: true };
       }
       if (!event.verified || event.provider !== providerName) {
+        await store.markProviderConnectionInvalid?.(rawEvent.connectionId);
         const active = run ?? runFor('callback-unverified');
         active.event('provider.callback.received', {
           outcome: 'invalid_signature',

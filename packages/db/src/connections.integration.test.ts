@@ -607,4 +607,46 @@ suite('db connection store', () => {
       { purpose: 'transaction_read' },
     ]);
   });
+
+  it("refuses a secret write on another creator's connection", async () => {
+    const connectionId = await ownStore.attachOwnedConnection!({
+      creatorId,
+      provider: 'paddle',
+      providerAccountId: 'seller-1',
+      checkoutUrl: 'https://checkout.example/one',
+      actorId: creatorId,
+    });
+    const other = await ownPool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const otherCreatorId = other.rows[0]!.id;
+
+    await expect(
+      ownStore.saveProviderSecret({
+        connectionId,
+        creatorId: otherCreatorId,
+        purpose: 'notification',
+        value: 'notify-foreign',
+        actorId: otherCreatorId,
+      }),
+    ).rejects.toThrow('creator-owned provider connection not found');
+    const untouched = await ownPool.query(
+      'SELECT 1 FROM provider_secret WHERE provider_connection_id = $1',
+      [connectionId],
+    );
+    expect(untouched.rowCount).toBe(0);
+
+    await ownStore.saveProviderSecret({
+      connectionId,
+      creatorId,
+      purpose: 'notification',
+      value: 'notify-mine',
+      actorId: creatorId,
+    });
+    const written = await ownPool.query<{ purpose: string }>(
+      'SELECT purpose FROM provider_secret WHERE provider_connection_id = $1',
+      [connectionId],
+    );
+    expect(written.rows).toEqual([{ purpose: 'notification' }]);
+  });
 });

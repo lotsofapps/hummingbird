@@ -1502,12 +1502,15 @@ export function createServer({
       try {
         await connections.saveProviderSecret({
           connectionId: request.params.id,
+          creatorId,
           purpose,
           value: parsed.data.value,
           actorId: creatorId,
         });
         return reply.code(200).send({ purpose });
       } catch (error) {
+        if (error instanceof ConnectionInputError)
+          return notFound(reply, 'provider connection');
         return sendError(reply, error);
       }
     },

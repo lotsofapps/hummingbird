@@ -41,7 +41,7 @@ import {
   noCreatorEndpoints,
 } from '@flea-market/providers';
 import type { ConnectionStore } from '@flea-market/db';
-import { ConnectionExistsError } from '@flea-market/db';
+import { ConnectionExistsError, ConnectionInputError } from '@flea-market/db';
 import { LedgerError } from '@flea-market/domain/errors';
 import type { DashboardAuth } from './server.js';
 import { parseTrustProxy } from './deployment.js';
@@ -352,6 +352,19 @@ function inMemoryConnections(
         retiredAt: null,
       });
       return { outcome: 'rotated' as const, id };
+    },
+    async saveProviderSecret(input) {
+      const row = ownedRows.find(
+        (candidate) =>
+          candidate.id === input.connectionId &&
+          candidate.retiredAt === null &&
+          (input.creatorId === undefined ||
+            candidate.creatorId === input.creatorId),
+      );
+      if (!row)
+        throw new ConnectionInputError(
+          'creator-owned provider connection not found',
+        );
     },
     async forCreatorConnection(id) {
       const row = creatorRows.find((candidate) => candidate.id === id);
@@ -3068,6 +3081,79 @@ describe('creator-api server', () => {
         checkoutUrl: 'https://mine.example/two',
         notificationSecret: 'notify-2',
         transactionReadKey: undefined,
+        actorId: 'creator-1',
+      },
+    ]);
+  });
+
+  it("refuses a secret write on another creator's provider connection", async () => {
+    const connections = inMemoryConnections();
+    const save = connections.saveProviderSecret as NonNullable<
+      ConnectionStore['saveProviderSecret']
+    >;
+    const calls: Parameters<typeof save>[0][] = [];
+    connections.saveProviderSecret = async (input) => {
+      calls.push(input);
+      return save(input);
+    };
+    const keyed = offers();
+    keyed.findActiveCreatorKey = vi.fn(async (hash) =>
+      hash === 'hashed:creator-key'
+        ? 'creator-1'
+        : hash === 'hashed:other-key'
+          ? 'creator-2'
+          : null,
+    );
+    server = creatorServer(connections, {}, { offers: keyed });
+
+    const attached = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        provider: 'paddle',
+        provider_account_id: 'seller-1',
+        checkout_url: 'https://mine.example/checkout',
+      },
+    });
+    expect(attached.statusCode).toBe(201);
+    const connectionId = attached.json().connection_id as string;
+
+    const foreign = await server.inject({
+      method: 'PUT',
+      url: `/v1/provider-connections/${connectionId}/secrets/notification`,
+      headers: { authorization: 'Bearer other-key' },
+      payload: { value: 'notify-foreign' },
+    });
+    expect(foreign.statusCode).toBe(404);
+    expect(foreign.json()).toMatchObject({
+      code: 'not_found',
+      message: 'provider connection not found',
+    });
+
+    const owned = await server.inject({
+      method: 'PUT',
+      url: `/v1/provider-connections/${connectionId}/secrets/notification`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { value: 'notify-mine' },
+    });
+    expect(owned.statusCode).toBe(200);
+
+    // The route hands the session creator to the store; the store refuses a
+    // row owned by another creator, so the foreign write changes nothing.
+    expect(calls).toEqual([
+      {
+        connectionId,
+        creatorId: 'creator-2',
+        purpose: 'notification',
+        value: 'notify-foreign',
+        actorId: 'creator-2',
+      },
+      {
+        connectionId,
+        creatorId: 'creator-1',
+        purpose: 'notification',
+        value: 'notify-mine',
         actorId: 'creator-1',
       },
     ]);
