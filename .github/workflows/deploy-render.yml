@@ -72,9 +72,10 @@ jobs:
       # promotion re-points before this job runs. Used when no digest arrived.
       ENVIRONMENT_TAG: ${{ inputs.environment }}
       # A hook is per service, so it already names the service and carries the
-      # token. Two secrets, no ids, no account key.
+      # token. Three secrets, no ids, no account key.
       CREATOR_HOOK: ${{ secrets.RENDER_HOOK_CREATOR_API }}
       USAGE_HOOK: ${{ secrets.RENDER_HOOK_USAGE_API }}
+      DASHBOARD_HOOK: ${{ secrets.RENDER_HOOK_DASHBOARD }}
       CREATOR_DIGEST: ${{ inputs.creatorDigest }}
       USAGE_DIGEST: ${{ inputs.usageDigest }}
     steps:
@@ -166,9 +167,12 @@ jobs:
           # their boot order harmless.
           deploy creator-api "$CREATOR_HOOK" "${CREATOR_DIGEST:-}"
           deploy usage-api "$USAGE_HOOK" "${USAGE_DIGEST:-}"
-          # No dashboard call. It is a static site on the same branch, and the
-          # blueprint sets autoDeploy, so Render rebuilds it from the commit CI
-          # just verified. A hook would build the same commit twice.
+          # The dashboard last. It is a static site with no image digest, so the
+          # hook takes no imgURL and builds master when the deploy starts.
+          # autoDeploy used to do this, but its commit trigger stopped reaching
+          # the site after the repository moved to the lotsofapps org. One
+          # verified path beats a silent second build that may never fire.
+          deploy dashboard "$DASHBOARD_HOOK" "" master
 
       - name: Prove the fleet serves
         shell: bash
@@ -233,11 +237,9 @@ jobs:
           fi
           echo "${version_url} reports ${EXPECTED_COMMIT}"
 
-          # The dashboard is not deployed here: it is a static site on the same
-          # branch and the blueprint sets autoDeploy, so Render rebuilds it from
-          # this commit. A 200 proves a build is served, not that it is this
-          # commit's - Render keeps the previous one live until the new one
-          # publishes.
+          # The dashboard was deployed above, but a 200 only proves a build is
+          # served, not that it is this commit's - Render keeps the previous one
+          # live until the new one publishes.
           dcode=$(curl --silent --show-error --location --max-time 15 \
             --output /dev/null --write-out '%{http_code}' \
             "${DASHBOARD_URL%/}/" 2>/dev/null || true)
@@ -260,6 +262,7 @@ jobs:
             echo "| --- | --- |"
             echo "| \`creator-api\` | \`flea-market-creator-api\` |"
             echo "| \`usage-api\` | \`flea-market-usage-api\` |"
+            echo "| \`dashboard\` | \`flea-market-dashboard\` |"
             echo "| \`jobs\` (migrate) | runs in each service at startup |"
             echo "| \`jobs\` (sweep) | \`.github/workflows/sweep-stg.yml\`, every ten minutes |"
             echo "| \`jobs\` (purge) | not scheduled on this target |"

@@ -655,15 +655,20 @@ describe('stack contract', () => {
     expect(creator).toBeGreaterThan(-1);
     expect(creator).toBeLessThan(workflow.indexOf('deploy usage-api'));
 
-    // Two services are pulled by a hook. The dashboard is not one of them: it is
-    // a static site on the same branch with autoDeploy set, so Render rebuilds it
-    // from the commit CI just verified, and a hook would build that commit twice.
-    // It has no secret, and the run proves it is *served* rather than deploying it.
-    expect(workflow).not.toMatch(/RENDER_HOOK_DASHBOARD/);
-    expect(workflow).not.toMatch(/deploy dashboard/);
+    // Three services are pulled by a hook. The dashboard is a static site with
+    // no image digest, so it is POSTed with no imgURL and builds master from
+    // the commit CI just verified. The run still probes the site, because a
+    // hook only says the build was accepted.
+    expect(workflow).toMatch(
+      /DASHBOARD_HOOK: \$\{\{ secrets\.RENDER_HOOK_DASHBOARD \}\}/,
+    );
+    expect(workflow.indexOf('deploy dashboard')).toBeGreaterThan(
+      workflow.indexOf('deploy usage-api'),
+    );
+    expect(workflow).toMatch(/deploy dashboard "\$DASHBOARD_HOOK" "" master/);
     expect(workflow).toMatch(/vars\.RENDER_DASHBOARD_URL/);
 
-    // Two hooks, so a hook for a role this target does not
+    // Three hooks, so a hook for a role this target does not
     // run would name a service that does not exist.
     expect(workflow).not.toMatch(/RENDER_HOOK_EXPIRE_HOLDS/);
     expect(workflow).not.toMatch(/RENDER_HOOK_PURGE_RUN_EVENTS/);
