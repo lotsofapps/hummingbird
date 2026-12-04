@@ -53,7 +53,36 @@ async function report(url: string) {
   };
 }
 
-describe('fake creator', () => {
+describe('fake-creator server', () => {
+  it('serves each fault face and logs it under one run id', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const url = await start({ log: (line) => lines.push(line) });
+
+    for (const mode of ['500', '429'] as const) {
+      await post(url, '/fake/fault', { mode, count: 1 });
+      const response = await fetch(`${url}/creator/v1/reservations`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          'x-run-id': 'run-faults',
+        },
+        body: JSON.stringify({ product_ref: 'product-1', attempt_key: mode }),
+      });
+      expect(response.status, `the ${mode} face answers`).toBe(Number(mode));
+    }
+
+    // Every creator call writes one line, including the fault branches that
+    // answer before the route handler runs. Both lines join the same run.
+    expect(lines).toHaveLength(2);
+    for (const line of lines)
+      expect(line).toMatchObject({
+        event: 'creator.request',
+        run_id: 'run-faults',
+        route: 'POST /creator/v1/reservations',
+        outcome: 'refused',
+      });
+  });
   it('logs the run id with the answer it gives', async () => {
     const lines: Record<string, unknown>[] = [];
     const url = await start({ log: (line) => lines.push(line) });

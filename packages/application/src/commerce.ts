@@ -266,6 +266,8 @@ export type CommerceStore = {
    * currency, and writes the same paid transition a signed callback writes.
    */
   recordPaidNotice?(input: {
+    /** The tenant taken from the caller's credential, never the payload. */
+    creatorId: string;
     order: PaymentOrder;
     actorId: string;
     source: 'service' | 'dashboard';
@@ -278,7 +280,7 @@ export type CommerceStore = {
     | { outcome: 'paid' | 'duplicate'; confirmationKey: string }
     | {
         outcome: 'refused';
-        reason: 'key' | 'amount' | 'late' | 'state';
+        reason: 'key' | 'amount' | 'late' | 'state' | 'tenant';
       }
   >;
   recordUnknownPayment?(input: {
@@ -1753,6 +1755,7 @@ export function createCommerceUseCases({
         throw new CommerceError('not_found', 'order not found');
       const at = now();
       const recorded = await store.recordPaidNotice({
+        creatorId: input.creatorId,
         order,
         actorId: input.actorId,
         source: input.source,
@@ -1774,6 +1777,8 @@ export function createCommerceUseCases({
         ),
       });
       if (recorded.outcome === 'refused') {
+        if (recorded.reason === 'tenant')
+          throw new CommerceError('not_found', 'order not found');
         if (recorded.reason === 'key')
           throw new CommerceError('forbidden', 'checkout key does not match');
         if (recorded.reason === 'late')

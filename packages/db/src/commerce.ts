@@ -1064,6 +1064,8 @@ export class PostgresCommerceStore implements CommerceStore {
     input: Parameters<NonNullable<CommerceStore['recordPaidNotice']>>[0],
   ) {
     const order = input.order;
+    if (input.creatorId !== order.creatorId)
+      return { outcome: 'refused' as const, reason: 'tenant' as const };
     if (
       order.amountMinor !== input.amountMinor ||
       order.currency !== input.currency

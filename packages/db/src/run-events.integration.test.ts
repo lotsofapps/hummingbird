@@ -29,7 +29,7 @@ function hash(value: string) {
   return createHash('sha256').update(value).digest('hex');
 }
 
-suite('run events', () => {
+suite('db run events integration', () => {
   let creatorId = '';
   let snapshot: PurchaseSnapshot;
 
