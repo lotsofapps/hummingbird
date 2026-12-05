@@ -41,6 +41,49 @@ export function shortId(id: string): string {
   return id.slice(0, 8);
 }
 
+export function pluralize(
+  count: number,
+  singular: string,
+  plural = `${singular}s`,
+): string {
+  return count === 1 ? singular : plural;
+}
+
+/** A duration in the words the console uses, never `day(s)`. */
+export function formatDuration(seconds: number): string {
+  if (seconds % 86_400 === 0) {
+    const days = seconds / 86_400;
+    return `${days} ${pluralize(days, 'day')}`;
+  }
+  if (seconds % 3_600 === 0) {
+    const hours = seconds / 3_600;
+    return `${hours} ${pluralize(hours, 'hour')}`;
+  }
+  return `${seconds} ${pluralize(seconds, 'second')}`;
+}
+
+/** The public buy route this app serves, never a concept-only host. */
+export function buyLink(slug: string, origin: string): string {
+  return `${origin.replace(/\/+$/, '')}/buy/${encodeURIComponent(slug)}`;
+}
+
+const providerNames: Record<string, string> = {
+  stripe: 'Stripe',
+  paddle: 'Paddle',
+  paypal: 'PayPal',
+};
+
+export function providerName(provider: string): string {
+  return providerNames[provider] ?? provider;
+}
+
+export function providerStateLabel(state: string): string {
+  if (state === 'verified') return 'Verified';
+  if (state === 'pending') return 'Waiting on Hummingbird';
+  if (state === 'invalid') return 'Needs attention';
+  return state.replaceAll('_', ' ');
+}
+
 export function formatJson(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }

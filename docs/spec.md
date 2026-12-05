@@ -1,4 +1,4 @@
-<!-- specs:locked:fdeb901 2026-12-04 type=spec -->
+<!-- specs:locked:e339763 2026-12-05 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -349,7 +349,7 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ac-35-test: test dashboard visual > shows the first-run block only while plans, items and orders are empty passes
   ```
 
-- `ac-36` Given a creator with provider connections and creator endpoints, when the Connections page renders, then each provider connection shows its provider, provider account id, status (`invalid`, `pending` or `verified`) and creation time, and each creator endpoint shows its id, endpoint-url host and creation time, all read from `GET /v1/connections`; each row shows the count and slugs of the sellable items that name it, computed from `GET /v1/items`, with one state word, `in use` or `unused`; the page offers attach, replace and rotate for a provider connection and replace and remove for a creator endpoint, and states that a saved endpoint is tested once for reachability; no token or secret is shown.
+- `ac-36` Given a creator with provider connections and creator endpoints, when the Connections page renders, then each provider connection shows its provider, provider account id, status (`Verified`, `Waiting on Hummingbird` or `Needs attention`) and creation time, and each creator endpoint shows its id, endpoint-url host and creation time, all read from `GET /v1/connections`; each row shows the count and slugs of the sellable items that name it, computed from `GET /v1/items`, with one state word, `in use` or `unused`; the page offers attach, replace and rotate for a provider connection and replace and remove for a creator endpoint, and states that a saved endpoint is tested once for reachability; no token or secret is shown.
 
   ```check
   ac-36-test: test dashboard visual > shows both connection kinds with their fields, their items and no probe passes

@@ -7,20 +7,26 @@ import type {
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
 import {
+  CopyBuyLink,
   Empty,
   ErrorBanner,
   Loading,
+  PaymentsWarning,
   ProjectStrip,
   Status,
   TableWrap,
 } from '../components';
 import {
+  buyLink,
   currencyDigits,
   formatDate,
+  formatDuration,
   formatMoney,
   minorToMajor,
+  providerStateLabel,
   shortId,
 } from '../format';
+import { itemStatus, paymentBlocker } from '../payments';
 import { useRemote } from '../useRemote';
 import { FeePanel } from './FeePanel';
 
@@ -94,10 +100,10 @@ function hostOf(url: string): string {
   }
 }
 
-function formatDuration(seconds: number): string {
-  if (seconds % 86_400 === 0) return `${seconds / 86_400} day(s)`;
-  if (seconds % 3_600 === 0) return `${seconds / 3_600} hour(s)`;
-  return `${seconds} second(s)`;
+function connectionFor(item: ItemView, connections: ConnectionsView) {
+  return connections.provider_connections.find(
+    (candidate) => candidate.id === item.provider_connection_id,
+  );
 }
 
 /** One reason line, in ink2, when an item cannot sell even though it exists. */
@@ -106,13 +112,17 @@ function notSellable(
   plan: PlanView | undefined,
   connections: ConnectionsView,
 ): string | null {
-  if (!plan) return 'its plan version is missing';
-  if (!item.published_at) return 'it is a draft; publish it first';
-  const connection = connections.provider_connections.find(
-    (candidate) => candidate.id === item.provider_connection_id,
-  );
-  if (!connection || connection.verification_state === 'invalid')
-    return 'its provider connection is not verified';
+  if (!plan) return 'No plan version is attached.';
+  if (!item.published_at) {
+    return 'Not published yet. Publishing makes it buyable and opens its buy link.';
+  }
+  const connection = connectionFor(item, connections);
+  if (connection?.verification_state === 'invalid') {
+    return 'Its payment account failed verification, so checkout is refused.';
+  }
+  if (connection?.verification_state === 'pending') {
+    return 'Its payment account is not verified, so payment is paused. The offer is live; buyers can open it, but Buy now is off.';
+  }
   return null;
 }
 
@@ -321,7 +331,7 @@ function ItemForm({
             {providerConnections.map((connection) => (
               <option key={connection.id} value={connection.id}>
                 {connection.provider} · {connection.provider_account_id} ·{' '}
-                {connection.verification_state}
+                {providerStateLabel(connection.verification_state)}
               </option>
             ))}
           </select>
@@ -477,7 +487,7 @@ function PreviewPanel({
         }}
       >
         <header className="preview-head">
-          <span className="label">private preview · writes nothing</span>
+          <span className="label">Buyer preview</span>
           <button
             type="button"
             className="quiet alert-close"
@@ -522,11 +532,10 @@ function PreviewPanel({
             </dl>
           ) : null}
           <button type="button" disabled>
-            checkout
+            Buy now
           </button>
           <p className="field-help">
-            This preview mounts no checkout and calls no write route. Buyers
-            open your own checkout page.
+            This is what buyers see. No account, no project, no plan.
           </p>
         </article>
       </section>
@@ -579,9 +588,11 @@ function ItemDetail({
   onOpenConnections: () => void;
 }) {
   const reason = notSellable(item, plan, connections);
-  const providerConnection = connections.provider_connections.find(
-    (candidate) => candidate.id === item.provider_connection_id,
+  const providerConnection = connectionFor(item, connections);
+  const blocker = paymentBlocker(
+    providerConnection ? [providerConnection] : [],
   );
+  const state = itemStatus(Boolean(item.published_at), providerConnection);
   const creatorConnection = connections.creator_connections.find(
     (candidate) => candidate.id === item.creator_connection_id,
   );
@@ -593,8 +604,13 @@ function ItemDetail({
       <div className="section-head">
         <h1>{item.slug}</h1>
         <div className="actions">
+          <CopyBuyLink
+            url={buyLink(item.slug, window.location.origin)}
+            label="Copy buy link"
+            className=""
+          />
           <button className="secondary" onClick={onPreview}>
-            Preview buyer view
+            Preview
           </button>
           <button className="secondary" onClick={onDuplicate}>
             Duplicate
@@ -609,11 +625,21 @@ function ItemDetail({
       </div>
       <p className="muted mono">{shortId(item.id)}</p>
       <p>
-        <Status value={item.published_at ? 'published' : 'draft'} />{' '}
-        {reason ? (
-          <span className="not-sellable">not sellable · {reason}</span>
-        ) : null}
+        <Status value={state.value} label={state.label} />{' '}
+        {reason ? <span className="not-sellable">{reason}</span> : null}
       </p>
+
+      {blocker ? (
+        <PaymentsWarning blocker={blocker} onFix={onOpenConnections} />
+      ) : null}
+
+      <div className="buy-link-block">
+        <p className="label">Your buy link</p>
+        <p className="muted">Send this to buyers. They need no account.</p>
+        <code className="buy-link-url">
+          {buyLink(item.slug, window.location.origin)}
+        </code>
+      </div>
 
       <dl className="detail-figures">
         <div>
@@ -723,14 +749,14 @@ export function ItemsPage({
   const remote = useRemote(load);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [detailId, setDetailId] = useState<string | null>(focus?.id ?? null);
-  const [preview, setPreview] = useState(false);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const scroll = useRef(0);
 
   useEffect(() => {
     setDetailId(null);
     setDraft(null);
-    setPreview(false);
+    setPreviewId(null);
   }, [project.id]);
 
   const appliedFocus = useRef<string | null>(null);
@@ -740,7 +766,7 @@ export function ItemsPage({
       if (focus.path === appliedFocus.current) return;
       appliedFocus.current = focus.path;
       setDraft(null);
-      setPreview(false);
+      setPreviewId(null);
       setDetailId(focus.id);
       window.scrollTo({ top: 0 });
       return;
@@ -780,6 +806,17 @@ export function ItemsPage({
       data?.plans.find((plan) => plan.id === item.plan_version_id),
     [data],
   );
+  const previewItem =
+    previewId && data
+      ? (data.items.find((item) => item.id === previewId) ?? null)
+      : null;
+  const previewPanel = previewItem ? (
+    <PreviewPanel
+      item={previewItem}
+      plan={planFor(previewItem)}
+      onClose={() => setPreviewId(null)}
+    />
+  ) : null;
 
   if (detailItem && data) {
     const plan = planFor(detailItem);
@@ -815,22 +852,20 @@ export function ItemsPage({
               })
             }
             onPublish={() => void publish(detailItem)}
-            onPreview={() => setPreview(true)}
+            onPreview={() => setPreviewId(detailItem.id)}
             onOpenPlan={onOpenPlan}
             onOpenConnections={onOpenConnections}
           />
         )}
-        {preview ? (
-          <PreviewPanel
-            item={detailItem}
-            plan={plan}
-            onClose={() => setPreview(false)}
-          />
-        ) : null}
+        {previewPanel}
         {actionError ? <ErrorBanner message={actionError} /> : null}
       </section>
     );
   }
+
+  const pageBlocker = paymentBlocker(
+    data?.connections.provider_connections ?? [],
+  );
 
   return (
     <section>
@@ -845,6 +880,9 @@ export function ItemsPage({
         ) : null}
       </div>
       <ProjectStrip project={project} onChange={onChange} />
+      {pageBlocker ? (
+        <PaymentsWarning blocker={pageBlocker} onFix={onOpenConnections} />
+      ) : null}
       <p className="muted">
         Publishing fetches display metadata from the creator endpoint. An item
         is purchasable only after it is published.
@@ -876,14 +914,15 @@ export function ItemsPage({
         <Empty>No sellable items yet.</Empty>
       ) : (
         <TableWrap>
-          <table>
+          <table className="offer-table">
             <thead>
               <tr>
-                <th>Slug</th>
+                <th>Offer</th>
                 <th>Plan</th>
                 <th>Provider</th>
                 <th>Product ref</th>
                 <th>State</th>
+                <th>Share</th>
               </tr>
             </thead>
             <tbody>
@@ -891,10 +930,14 @@ export function ItemsPage({
                 const plan = data.plans.find(
                   (candidate) => candidate.id === item.plan_version_id,
                 );
-                const reason = notSellable(item, plan, data.connections);
+                const connection = connectionFor(item, data.connections);
+                const state = itemStatus(
+                  Boolean(item.published_at),
+                  connection,
+                );
                 return (
                   <tr key={item.id}>
-                    <td>
+                    <td data-label="offer">
                       <button
                         type="button"
                         className="link"
@@ -904,20 +947,29 @@ export function ItemsPage({
                       </button>
                       <div className="muted mono">{shortId(item.id)}</div>
                     </td>
-                    <td>
+                    <td data-label="plan">
                       {plan
                         ? `${plan.name} v${plan.version}`
                         : shortId(item.plan_version_id)}
                     </td>
-                    <td>{item.provider}</td>
-                    <td className="mono">{item.product_ref}</td>
-                    <td>
-                      <Status
-                        value={item.published_at ? 'published' : 'draft'}
+                    <td data-label="provider">{item.provider}</td>
+                    <td className="mono" data-label="product ref">
+                      {item.product_ref}
+                    </td>
+                    <td data-label="state">
+                      <Status value={state.value} label={state.label} />
+                    </td>
+                    <td className="offer-share" data-label="share">
+                      <CopyBuyLink
+                        url={buyLink(item.slug, window.location.origin)}
                       />
-                      {reason ? (
-                        <div className="not-sellable">not sellable</div>
-                      ) : null}
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setPreviewId(item.id)}
+                      >
+                        Preview
+                      </button>
                     </td>
                   </tr>
                 );
@@ -926,6 +978,7 @@ export function ItemsPage({
           </table>
         </TableWrap>
       )}
+      {previewPanel}
     </section>
   );
 }

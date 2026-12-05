@@ -176,17 +176,8 @@ export function OrdersPage({
           </div>
           <aside className="annotation" aria-label="Ledger notes">
             <span className="tick" aria-hidden="true" />
-            <p>Sheet 1 of 1 · rev 04</p>
-            <p>
-              Daily subtotals are the receipt&rsquo;s own trick: no wall of
-              rows, one verifiable sum per band.
-            </p>
-            <span className="label">Density ceilings</span>
-            <p>
-              Receipt ≤ 9 columns. Blueprint ≤ 4 annotations. Punk = 1 mark.
-            </p>
-            <span className="label">Selected row</span>
-            <p>Expands in place, 220 ms. The ledger never leaves your place.</p>
+            <p>Daily subtotals keep the ledger verifiable: one sum per band.</p>
+            <p>Select a row to see its order details in place.</p>
           </aside>
         </div>
       )}
@@ -279,9 +270,7 @@ function FragmentRow({
         <tr className="row-detail" id={detailId}>
           <td colSpan={6}>
             <div className="row-detail-inner">
-              <p className="label">
-                Order {shortId(order.id)} · expanded inline, 34 px → 96 px
-              </p>
+              <p className="label">Order {shortId(order.id)} details</p>
               <div className="detail-grid">
                 <div>
                   <span>Item</span>

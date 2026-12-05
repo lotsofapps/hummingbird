@@ -8,8 +8,13 @@ import type {
   SaveOfferOptionsRequest,
 } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
-import { ErrorBanner, Loading, ProjectStrip } from '../components';
-import { formatMoney, majorToMinor, minorToMajor } from '../format';
+import { ErrorBanner, Loading, ProjectStrip, TableWrap } from '../components';
+import {
+  formatDuration,
+  formatMoney,
+  majorToMinor,
+  minorToMajor,
+} from '../format';
 import { useRemote } from '../useRemote';
 import { CoverFirstRun, type FirstRunTab } from './FirstRun';
 
@@ -19,12 +24,6 @@ type PlanInput = {
   name: string;
   plan: Omit<CreatePlanVersionRequest, 'project_id'>;
 };
-
-function formatDuration(seconds: number): string {
-  if (seconds % 86_400 === 0) return `${seconds / 86_400} day(s)`;
-  if (seconds % 3_600 === 0) return `${seconds / 3_600} hour(s)`;
-  return `${seconds} second(s)`;
-}
 
 /** The pick list shows the stored value even after the option is removed. */
 function withCurrent(
@@ -474,56 +473,60 @@ function VersionTable({
   onRollback: (target: PlanView) => void;
 }) {
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Version</th>
-          <th>Price</th>
-          <th>Quota</th>
-          <th>Items</th>
-          <th>Operations</th>
-          <th>
-            <span className="sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {group.versions.map((version) => (
-          <tr
-            key={version.id}
-            data-version={version.version}
-            aria-current={version.current ? 'true' : undefined}
-          >
-            <td>
-              v{version.version}
-              {version.current ? <span className="status">current</span> : null}
-            </td>
-            <td className="num">
-              {formatMoney(version.price_minor, version.currency)}
-            </td>
-            <td className="num">
-              {version.quota} {version.quota_unit}
-            </td>
-            <td className="num">{version.items}</td>
-            <td>
-              {Object.entries(version.operations)
-                .map(([operation, units]) => `${operation}: ${units}`)
-                .join(', ') || '—'}
-            </td>
-            <td className="numeric">
-              {version.current ? null : (
-                <button
-                  className="secondary"
-                  onClick={() => onRollback(version)}
-                >
-                  Roll back
-                </button>
-              )}
-            </td>
+    <TableWrap>
+      <table>
+        <thead>
+          <tr>
+            <th>Version</th>
+            <th>Price</th>
+            <th>Quota</th>
+            <th>Items</th>
+            <th>Operations</th>
+            <th>
+              <span className="sr-only">Actions</span>
+            </th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {group.versions.map((version) => (
+            <tr
+              key={version.id}
+              data-version={version.version}
+              aria-current={version.current ? 'true' : undefined}
+            >
+              <td>
+                v{version.version}
+                {version.current ? (
+                  <span className="status">current</span>
+                ) : null}
+              </td>
+              <td className="num">
+                {formatMoney(version.price_minor, version.currency)}
+              </td>
+              <td className="num">
+                {version.quota} {version.quota_unit}
+              </td>
+              <td className="num">{version.items}</td>
+              <td>
+                {Object.entries(version.operations)
+                  .map(([operation, units]) => `${operation}: ${units}`)
+                  .join(', ') || '—'}
+              </td>
+              <td className="numeric">
+                {version.current ? null : (
+                  <button
+                    className="secondary"
+                    onClick={() => onRollback(version)}
+                  >
+                    Roll back
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableWrap>
   );
 }
 

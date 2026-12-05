@@ -23,6 +23,9 @@
   --ink2: #5f594c;
   --ink3: #706a5c;
   --red: #9e2a14;
+  --waiting: #8a5a11;
+  --waiting-fill: #fbf3e4;
+  --broken-fill: #fbf1ec;
   --blue: #12587f;
   --green: #16714c;
   --rule: #d6d0be;
@@ -3007,7 +3010,7 @@ button.project-pick:hover:not(:disabled) {
 .topbar-project {
   display: none;
   color: var(--ink2);
-  font: 600 9px/14px var(--mono);
+  font: 600 11px/15px var(--mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -3023,7 +3026,7 @@ button.project-pick:hover:not(:disabled) {
 }
 
 @media (max-width: 680px) {
-  .projects-table {
+  .table-wrap .projects-table {
     min-width: 0;
   }
 
@@ -3040,13 +3043,13 @@ button.project-pick:hover:not(:disabled) {
   }
 
   .projects-table tr.project-row {
-    padding: 8px 0;
+    padding: 12px 0;
     border-bottom: 1px solid var(--rule);
   }
 
   .projects-table td {
     height: auto;
-    padding: 3px 8px;
+    padding: 5px 0;
     border: 0;
     border-left: 0;
   }
@@ -3060,17 +3063,22 @@ button.project-pick:hover:not(:disabled) {
   .projects-table td:not(.project-name)::before {
     content: attr(data-label);
     color: var(--ink3);
-    font: 600 8.5px/11px var(--mono);
+    font: 600 11px/15px var(--mono);
     letter-spacing: 0.16em;
     text-transform: uppercase;
   }
 
   .projects-table td.project-name {
-    font-size: 15px;
+    font-size: 16px;
   }
 
   .projects-table td.project-name::before {
     content: none;
+  }
+
+  .projects-table button.project-pick {
+    font-size: 16px;
+    font-weight: 700;
   }
 
   .project-row.is-selected td:first-child {
@@ -3663,5 +3671,209 @@ button.project-pick:hover:not(:disabled) {
 
   .item-display {
     flex-direction: column;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Phase 0 — unblock selling: the one warning, the buy link and the phone
+   offers list.
+--------------------------------------------------------------------------- */
+
+.payment-warning {
+  margin: 16px 0;
+  padding: 16px 18px;
+  border: 1.5px solid;
+}
+
+.payment-warning-operator {
+  border-color: var(--waiting);
+  background: var(--waiting-fill);
+}
+
+.payment-warning-seller {
+  border-color: var(--red);
+  background: var(--broken-fill);
+}
+
+.payment-warning-owner {
+  margin: 0 0 6px;
+  color: var(--ink2);
+  font: 700 11px/15px var(--ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.payment-warning h2 {
+  font-size: 19px;
+  line-height: 24px;
+  text-transform: none;
+}
+
+.payment-warning p {
+  max-width: 68ch;
+}
+
+.payment-warning-second {
+  color: var(--ink2);
+}
+
+.payment-warning-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.payment-warning-next {
+  margin: 0;
+  font-weight: 700;
+}
+
+.buy-link-block {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  background: var(--slip);
+}
+
+.buy-link-block p:last-of-type {
+  margin-bottom: 8px;
+}
+
+.buy-link-url {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font: 500 12px/18px var(--mono);
+}
+
+.offer-share {
+  white-space: nowrap;
+}
+
+.offer-share button + button {
+  margin-left: 6px;
+}
+
+.status-live {
+  color: var(--green);
+}
+
+.status-waiting {
+  color: var(--waiting);
+}
+
+.status-attention {
+  color: var(--red);
+}
+
+/* The system's label floor: nothing that carries a label drops below 11px. */
+.label,
+.k,
+label,
+legend,
+.status,
+th,
+.annotation p,
+.annotation-text,
+.who,
+.rail-chip,
+.identity-foot,
+.loading,
+button.quiet,
+.not-sellable,
+.project-strip,
+.detail-figures dt,
+.reference dt,
+.provider-facts dt,
+.buyer-figures dt,
+.provider-state {
+  font-size: 11px;
+  line-height: 15px;
+}
+
+@media (max-width: 680px) {
+  .table-wrap .offer-table {
+    min-width: 0;
+  }
+
+  .offer-table thead {
+    display: none;
+  }
+
+  .offer-table,
+  .offer-table tbody,
+  .offer-table tr,
+  .offer-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .offer-table tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .offer-table td {
+    height: auto;
+    padding: 5px 0;
+    border: 0;
+    border-left: 0;
+  }
+
+  .offer-table td[data-label='offer'] {
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .offer-table td[data-label]:not([data-label='offer']) {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .offer-table td[data-label]:not([data-label='offer'])::before {
+    content: attr(data-label);
+    color: var(--ink3);
+    font: 600 11px/15px var(--mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  .offer-table .offer-share {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+    padding-top: 10px;
+  }
+
+  .offer-table .offer-share::before {
+    content: none;
+  }
+
+  /* Phone controls meet the 44px touch target. */
+  button,
+  .button {
+    min-height: 44px;
+  }
+
+  .tabs .tab {
+    height: 44px;
+  }
+
+  button.quiet,
+  button.link,
+  .link,
+  button.project-pick,
+  .back-link {
+    min-height: 44px;
+  }
+
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    min-height: 44px;
   }
 }
