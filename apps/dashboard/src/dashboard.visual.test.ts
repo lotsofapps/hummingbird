@@ -1713,6 +1713,140 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'reads a paid order whose fulfilment is still retrying as paid · awaiting',
+    { timeout: 180_000 },
+    async () => {
+      const waiting = {
+        ...order,
+        id: 'order_waiting',
+        payment_status: 'paid',
+        fulfillment_status: 'pending_confirmation',
+      };
+      const awaiting = {
+        ...order,
+        id: 'order_awaiting',
+        payment_status: 'pending',
+        fulfillment_status: 'pending',
+      };
+      const green = 'rgb(22, 113, 76)';
+      const amber = 'rgb(138, 90, 17)';
+
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/sales',
+          'no-preference',
+          {
+            overrides: {
+              '/v1/orders': [order, waiting, awaiting],
+              '/v1/claims': [issuedClaim],
+            },
+          },
+        );
+        try {
+          await visible(
+            page.locator('tr.ledger-row').first(),
+            `ledger rows at ${width}px`,
+          );
+
+          // Payment and fulfilment are separate columns.
+          expect(
+            await page
+              .locator('table.sales-ledger thead th')
+              .evaluateAll((headings) =>
+                headings.map((heading) => (heading.textContent ?? '').trim()),
+              ),
+            `ledger columns at ${width}px`,
+          ).toEqual([
+            'Order',
+            'Offer',
+            'Buyer',
+            'Provider',
+            'Time',
+            'Amount',
+            'Payment',
+            'Fulfilment',
+          ]);
+
+          const paidRow = page.locator(`[data-order-row="${order.id}"]`);
+          const paidStatus = paidRow.locator('.sale-payment .status');
+          expect((await paidStatus.innerText()).trim()).toBe('Paid');
+          expect(await paidStatus.getAttribute('data-status')).toBe('paid');
+          expect(
+            await paidStatus.evaluate(
+              (element) => getComputedStyle(element).color,
+            ),
+          ).toBe(green);
+
+          const waitingRow = page.locator(`[data-order-row="${waiting.id}"]`);
+          const waitingStatus = waitingRow.locator('.sale-payment .status');
+          expect((await waitingStatus.innerText()).trim()).toBe(
+            'Paid · awaiting fulfilment',
+          );
+          expect(await waitingStatus.getAttribute('data-status')).toBe(
+            'paid-awaiting',
+          );
+          expect(
+            await waitingStatus.evaluate(
+              (element) => getComputedStyle(element).color,
+            ),
+            `the wait is amber at ${width}px`,
+          ).toBe(amber);
+          const waitingFulfilment = waitingRow.locator('.sale-fulfilment');
+          expect((await waitingFulfilment.innerText()).trim()).toBe(
+            'pending confirmation',
+          );
+          expect(
+            await waitingRow.locator('.sale-payment').count(),
+            `payment stays its own cell at ${width}px`,
+          ).toBe(1);
+          expect(
+            await waitingRow.locator('.sale-fulfilment').count(),
+            `fulfilment stays its own cell at ${width}px`,
+          ).toBe(1);
+
+          // The inspector agrees, and offers no claim action.
+          await waitingRow.click();
+          const inspector = page.locator('[data-sales-inspector]');
+          await visible(inspector, `the waiting inspector at ${width}px`);
+          const facts = await inspector.innerText();
+          expect(facts).toContain('Paid · awaiting fulfilment');
+          expect(facts).toContain('pending_confirmation');
+          expect(facts).toContain('none');
+          expect(
+            await inspector.getByRole('button', { name: 'View claim' }).count(),
+            `no claim action at ${width}px`,
+          ).toBe(0);
+          expect(
+            await inspector
+              .getByRole('button', { name: 'Copy order id' })
+              .count(),
+          ).toBe(1);
+
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `no overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+          await page.screenshot({
+            path: join(screenshotDir, `${width}-sales-awaiting.png`),
+            fullPage: true,
+          });
+          expect(
+            failures,
+            `sales awaiting at ${width}px: no console error`,
+          ).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
     'replaces an endpoint without retyping its token',
     { timeout: 120_000 },
     async () => {
@@ -1985,7 +2119,8 @@ describe('dashboard visual', () => {
             ' ',
           );
           expect(stripeText).toContain('Stripe');
-          expect(stripeText).toContain('acct_demo_1');
+          expect(stripeText).toContain('acct_••••DEMO');
+          expect(stripeText).not.toContain('acct_demo_1');
           expect(stripeText).toContain('creator.example');
           expect(stripeText).toContain('1 · demo-item');
           expect(
@@ -2228,7 +2363,8 @@ describe('dashboard visual', () => {
           'attached',
         ])
           expect(cardFields, `the card shows ${field}`).toContain(field);
-        expect(cardFields).toContain('acct_demo_1');
+        expect(cardFields).toContain('acct_••••demo');
+        expect(cardFields).not.toContain('acct_demo_1');
         expect(cardFields).toContain('stripe');
         expect(cardFields).toContain('creator.example');
         expect(cardFields).toContain('1 · demo-item');
@@ -3128,7 +3264,7 @@ describe('dashboard visual', () => {
           expect(await page.locator('tr.entitlement-row').count()).toBe(3);
           const first = page.locator('tr.entitlement-row').first();
           expect((await first.locator('td').nth(0).innerText()).trim()).toBe(
-            'buyer ••••9f2c1a2b',
+            '9F2C ••••',
           );
           expect((await first.locator('td').nth(1).innerText()).trim()).toBe(
             'stg-paid-500',
@@ -3190,7 +3326,7 @@ describe('dashboard visual', () => {
               viewport.width,
             );
             expect((await first.locator('td').nth(0).innerText()).trim()).toBe(
-              'buyer ••••9f2c1a2b',
+              '9F2C ••••',
             );
           }
 
@@ -3697,15 +3833,33 @@ describe('dashboard visual', () => {
           .click();
         const preview = page.getByRole('dialog');
         await visible(preview, 'the buyer preview');
-        expect((await preview.innerText()).toLowerCase()).toContain(
-          'buyer preview',
-        );
+        const previewText = (await preview.innerText()).replace(/\s+/g, ' ');
+        expect(previewText.toLowerCase()).toContain('buyer preview');
         expect(
           await preview.getByRole('heading', { name: 'Demo item' }).count(),
         ).toBe(1);
-        expect(
-          await preview.getByRole('button', { name: 'Buy now' }).isDisabled(),
-        ).toBe(true);
+
+        // The preview is the buyer page, not a summary card: sample request,
+        // seller line, live provider box and a live buy button.
+        expect(previewText).toContain('POST /v1/classify');
+        expect(previewText).toContain('{ "image": "flower.jpg" }');
+        expect(previewText).toContain('{ "label": "daisy", "score": 0.97 }');
+        expect(previewText).toContain('SAMPLE REQUEST · 100 PER PACK');
+        expect(previewText).toContain('Sold by Willow Labs');
+        expect(previewText).toContain('Contact');
+        expect(previewText).toContain('Terms');
+        expect(previewText).toContain('Stripe · secure');
+        expect(previewText).not.toContain('BUYING IS PAUSED');
+
+        const buy = preview.getByRole('button', {
+          name: 'Buy now',
+          exact: true,
+        });
+        expect(await buy.isDisabled()).toBe(false);
+        const buyBox = await buy.boundingBox();
+        expect(buyBox).toBeTruthy();
+        expect(Math.round(buyBox!.height)).toBe(44);
+
         expect(written, 'the preview posts nothing').toEqual([]);
         await page.getByRole('button', { name: 'Close buyer preview' }).click();
         await page.getByRole('dialog').waitFor({ state: 'detached' });
@@ -3722,6 +3876,139 @@ describe('dashboard visual', () => {
         );
       } finally {
         await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'draws the buyer page in the preview and pauses only an unsellable item',
+    { timeout: 240_000 },
+    async () => {
+      const paddleConnection = {
+        ...connections.provider_connections[0]!,
+        id: 'provider_paddle',
+        provider: 'paddle' as const,
+        provider_account_id: 'acct_7F3Q',
+        verification_state: 'verified' as const,
+      };
+      const paddleItem = {
+        ...item,
+        id: 'item_paddle',
+        slug: 'paddle-item',
+        provider: 'paddle' as const,
+        provider_connection_id: paddleConnection.id,
+      };
+      const variants = [
+        {
+          name: 'live',
+          connection: paddleConnection,
+          item: paddleItem,
+          project: project,
+          paused: false,
+        },
+        {
+          name: 'invalid connection',
+          connection: {
+            ...paddleConnection,
+            verification_state: 'invalid' as const,
+          },
+          item: paddleItem,
+          project: project,
+          paused: true,
+        },
+        {
+          name: 'no acknowledged price',
+          connection: paddleConnection,
+          item: { ...paddleItem, product_ref: '' },
+          project: project,
+          paused: true,
+        },
+        {
+          name: 'archived project',
+          connection: paddleConnection,
+          item: paddleItem,
+          project: { ...project, state: 'archived' as const },
+          paused: true,
+        },
+      ];
+
+      for (const width of [1280, 390]) {
+        for (const variant of variants) {
+          const label = `${variant.name} at ${width}px`;
+          const { page, failures } = await openPage(
+            browser!,
+            width,
+            origin,
+            `/offers/${variant.item.id}`,
+            'no-preference',
+            {
+              overrides: {
+                '/v1/items': [variant.item],
+                '/v1/projects': [variant.project],
+                '/v1/connections': {
+                  ...connections,
+                  provider_connections: [variant.connection],
+                },
+              },
+            },
+          );
+          try {
+            await visible(
+              page.locator(`[data-item-detail="${variant.item.slug}"]`),
+              `${label}: item detail`,
+            );
+            await page
+              .getByRole('button', { name: 'Preview', exact: true })
+              .click();
+            const preview = page.getByRole('dialog');
+            await visible(preview, `${label}: buyer preview`);
+            const text = (await preview.innerText()).replace(/\s+/g, ' ');
+            expect(text).toContain('SAMPLE REQUEST · 100 PER PACK');
+            expect(text).toContain('POST /v1/classify');
+            expect(text).toContain('Sold by Willow Labs');
+            expect(text).toContain('Contact');
+            expect(text).toContain('Terms');
+            expect(text).toContain('Paddle · secure');
+
+            if (variant.paused) {
+              expect(text).toContain('BUYING IS PAUSED');
+              expect(text).toContain('No payment can be taken right now.');
+              const buy = preview.getByRole('button', {
+                name: 'Buy now · paused',
+              });
+              expect(await buy.isDisabled(), label).toBe(true);
+              const box = await buy.boundingBox();
+              expect(box, label).toBeTruthy();
+              expect(Math.round(box!.height), label).toBe(44);
+              expect(
+                await preview
+                  .getByRole('button', { name: 'Buy now', exact: true })
+                  .count(),
+                label,
+              ).toBe(0);
+            } else {
+              expect(text).not.toContain('BUYING IS PAUSED');
+              const buy = preview.getByRole('button', {
+                name: 'Buy now',
+                exact: true,
+              });
+              expect(await buy.isDisabled(), label).toBe(false);
+              const box = await buy.boundingBox();
+              expect(box, label).toBeTruthy();
+              expect(Math.round(box!.height), label).toBe(44);
+            }
+
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth - window.innerWidth,
+              ),
+              `${label}: no horizontal overflow`,
+            ).toBeLessThanOrEqual(1);
+            expect(failures, `${label}: no console error`).toEqual([]);
+          } finally {
+            await page.context().close();
+          }
+        }
       }
     },
   );
@@ -3984,6 +4271,145 @@ describe('dashboard visual', () => {
         );
       } finally {
         await loaded.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps the review-named text at or above the 12px information floor',
+    { timeout: 240_000 },
+    async () => {
+      expect(
+        readFileSync(join(dashboardRoot, 'src', 'styles.css'), 'utf8'),
+        'no 10.5px text rule survives',
+      ).not.toContain('10.5px');
+
+      const pendingConnection = {
+        ...connections.provider_connections[0]!,
+        verification_state: 'pending' as const,
+      };
+      const draftItem = { ...item, published_at: null };
+      const revealPath = `/v1/claims/${issuedClaim.id}/reveal`;
+
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/',
+          'no-preference',
+          {
+            overrides: {
+              '/v1/items': [draftItem],
+              '/v1/connections': {
+                ...connections,
+                provider_connections: [pendingConnection],
+              },
+              '/v1/claims': [issuedClaim],
+            },
+            replies: {
+              [revealPath]: {
+                status: 409,
+                body: {
+                  code: 'conflict',
+                  message: 'The code was not revealed.',
+                },
+              },
+            },
+          },
+        );
+        const size = (locator: Locator) =>
+          locator
+            .first()
+            .evaluate((element) =>
+              parseFloat(getComputedStyle(element).fontSize),
+            );
+        try {
+          // A pending connection explains itself in a readable note.
+          await openSection(page, 'Shop');
+          const note = page.locator('.provider-note');
+          await visible(note, `provider note at ${width}px`);
+          expect(
+            await size(note),
+            `provider note at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+
+          // A draft explains why it cannot sell yet.
+          await openSection(page, 'Offers');
+          await page.getByRole('button', { name: 'Demo item' }).click();
+          const reason = page.locator('.not-sellable');
+          await visible(reason, `not-sellable reason at ${width}px`);
+          expect(
+            await size(reason),
+            `not-sellable reason at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+
+          // The preview's own help line clears the floor too.
+          await page
+            .getByRole('button', { name: 'Preview', exact: true })
+            .click();
+          const preview = page.getByRole('dialog');
+          await visible(preview, `buyer preview at ${width}px`);
+          expect(
+            await size(preview.locator('.field-help')),
+            `preview help at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+          await page
+            .getByRole('button', { name: 'Close buyer preview' })
+            .click();
+
+          // Claim ids and the reveal error are information, not labels.
+          await openAccess(page, 'Claims');
+          const claimRow = page.locator('tr.claim-row').first();
+          await visible(claimRow, `claim row at ${width}px`);
+          await claimRow.locator('.row-toggle').click();
+          const slip = page.locator('.claim-slip');
+          await visible(slip, `claim slip at ${width}px`);
+          expect(
+            await size(slip.locator('.claim-detail-grid span.mono')),
+            `claim id at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+          await slip.getByRole('button', { name: 'Reveal code' }).click();
+          const revealError = page.locator('.claim-reveal-error');
+          await visible(revealError, `reveal error at ${width}px`);
+          expect(
+            await size(revealError),
+            `reveal error at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+
+          // The option remove control is a control, not a caption.
+          await openOffers(page, 'Plans');
+          await visible(
+            page.locator('[data-plan-row]').first(),
+            `plan rows at ${width}px`,
+          );
+          await page
+            .getByRole('button', { name: 'Configure offer options' })
+            .click();
+          await visible(
+            page.getByRole('heading', { name: 'Offer options', exact: true }),
+            `offer options at ${width}px`,
+          );
+          const quiet = page.locator('.option-list .quiet');
+          await visible(quiet.first(), `option control at ${width}px`);
+          expect(
+            await size(quiet),
+            `option control at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `no overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+          expect(
+            failures.filter((failure) => !failure.includes('409')),
+            `text floor at ${width}px: no unexpected console error`,
+          ).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
       }
     },
   );

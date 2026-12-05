@@ -43,6 +43,17 @@ function hostOf(endpointUrl: string): string {
   }
 }
 
+/** The provider account, masked to the design's `acct_••••7F3Q` shape. */
+function maskAccount(id: string): string {
+  const prefix = id.match(/^[a-z]+_/i)?.[0] ?? '';
+  const visible = id
+    .slice(prefix.length)
+    .replace(/[^0-9a-z]/gi, '')
+    .slice(0, 4)
+    .toUpperCase();
+  return visible ? `${prefix}••••${visible}` : id;
+}
+
 /** The slugs that name a connection, sorted so the column reads the same twice. */
 function namedBy(
   items: readonly ItemView[],
@@ -347,7 +358,9 @@ function ProviderCard({
       <dl className="provider-facts">
         <div>
           <dt>Account</dt>
-          <dd className="mono">{connection.provider_account_id}</dd>
+          <dd className="mono">
+            {maskAccount(connection.provider_account_id)}
+          </dd>
         </div>
         <div>
           <dt>Checkout page</dt>

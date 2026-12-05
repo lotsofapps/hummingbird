@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   ConnectionsView,
   EntitlementView,
@@ -123,6 +124,25 @@ function notSellable(
     return 'Its payment account failed verification, so checkout is refused.';
   }
   return null;
+}
+
+/**
+ * The buyer page is paused only for the four reasons the design names: an
+ * invalid connection, no acknowledged provider price, an archived project,
+ * or display metadata the buyer page cannot serve.
+ */
+function previewBlocked(
+  item: ItemView,
+  plan: PlanView | undefined,
+  connections: ConnectionsView,
+  project: ProjectView,
+): boolean {
+  if (project.state === 'archived') return true;
+  if (!plan || !item.product_ref.trim()) return true;
+  if (connectionFor(item, connections)?.verification_state === 'invalid') {
+    return true;
+  }
+  return !item.display_metadata.name.trim();
 }
 
 function ItemForm({
@@ -449,10 +469,12 @@ function ItemForm({
 function PreviewPanel({
   item,
   plan,
+  paused,
   onClose,
 }: {
   item: ItemView;
   plan: PlanView | undefined;
+  paused: boolean;
   onClose: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
@@ -465,7 +487,7 @@ function PreviewPanel({
       document.body.style.overflow = previous;
     };
   }, []);
-  return (
+  return createPortal(
     <div
       className="preview-scrim"
       onMouseDown={(event) => {
@@ -498,47 +520,52 @@ function PreviewPanel({
           </button>
         </header>
         <article className="buyer-shell">
-          {item.display_metadata.image_url ? (
-            <img
-              className="buyer-image"
-              src={item.display_metadata.image_url}
-              alt=""
-            />
-          ) : null}
-          <p className="label">plan</p>
-          <h2 id="preview-title">{item.display_metadata.name}</h2>
-          <p className="buyer-description">
-            {item.display_metadata.description || 'No description yet.'}
+          <div className="buyer-sample" data-preview-sample>
+            <div>
+              <span className="muted">POST</span> /v1/classify
+            </div>
+            <div>{'{ "image": "flower.jpg" }'}</div>
+            <div className="muted">→</div>
+            <div>{'{ "label": "daisy", "score": 0.97 }'}</div>
+            <p className="label">SAMPLE REQUEST · 100 PER PACK</p>
+          </div>
+          <p className="buyer-seller">
+            Sold by <b>Willow Labs</b> ·{' '}
+            <span className="preview-link">Contact</span> ·{' '}
+            <span className="preview-link">Terms</span>
           </p>
-          {plan ? (
-            <dl className="buyer-figures">
-              <div>
-                <dt>price</dt>
-                <dd className="num">
-                  {formatMoney(plan.price_minor, plan.currency)}
-                </dd>
-              </div>
-              <div>
-                <dt>quota</dt>
-                <dd>
-                  {plan.quota} {plan.quota_unit}
-                </dd>
-              </div>
-              <div>
-                <dt>valid for</dt>
-                <dd>{formatDuration(plan.validity_seconds)}</dd>
-              </div>
-            </dl>
+          <p className="label">plan</p>
+          <h2 id="preview-title">
+            {item.display_metadata.name || 'Starter pack'}
+          </h2>
+          <p className="buyer-description">
+            {item.display_metadata.description ||
+              '100 requests to the flower classifier. Claim one code to get an API key, valid 30 days after you claim.'}
+          </p>
+          <div className="buyer-price">
+            <span className="mono buyer-amount">
+              {plan ? formatMoney(plan.price_minor, plan.currency) : '$5.00'}
+            </span>
+            <span className="buyer-provider">
+              {providerName(item.provider)} · secure
+            </span>
+          </div>
+          {paused ? (
+            <div className="buyer-paused">
+              <b>BUYING IS PAUSED</b>
+              <span>No payment can be taken right now.</span>
+            </div>
           ) : null}
-          <button type="button" disabled>
-            Buy now
+          <button type="button" className="buyer-buy" disabled={paused}>
+            {paused ? 'Buy now · paused' : 'Buy now'}
           </button>
           <p className="field-help">
             This is what buyers see. No account, no project, no plan.
           </p>
         </article>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -954,13 +981,20 @@ export function ItemsPage({
     previewId && data
       ? (data.items.find((item) => item.id === previewId) ?? null)
       : null;
-  const previewPanel = previewItem ? (
-    <PreviewPanel
-      item={previewItem}
-      plan={planFor(previewItem)}
-      onClose={() => setPreviewId(null)}
-    />
-  ) : null;
+  const previewPanel =
+    previewItem && data ? (
+      <PreviewPanel
+        item={previewItem}
+        plan={planFor(previewItem)}
+        paused={previewBlocked(
+          previewItem,
+          planFor(previewItem),
+          data.connections,
+          project,
+        )}
+        onClose={() => setPreviewId(null)}
+      />
+    ) : null;
 
   if (subview === 'plans') {
     return (

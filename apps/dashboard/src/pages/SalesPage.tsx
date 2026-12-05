@@ -64,7 +64,11 @@ function currencyOf(orders: readonly OrderView[]): string {
 }
 
 function paymentStatus(order: OrderView): { value: string; label: string } {
-  if (order.payment_status === 'paid') return { value: 'paid', label: 'Paid' };
+  if (order.payment_status === 'paid') {
+    return order.fulfillment_status === 'pending_confirmation'
+      ? { value: 'paid-awaiting', label: 'Paid · awaiting fulfilment' }
+      : { value: 'paid', label: 'Paid' };
+  }
   if (order.payment_status === 'pending') {
     return { value: 'awaiting', label: 'Awaiting payment' };
   }

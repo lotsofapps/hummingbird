@@ -27,6 +27,13 @@ function barWidth(entitlement: EntitlementView): number {
   );
 }
 
+/** The buyer reference, masked to the design's `A3F2 ••••` shape. */
+function buyerMask(ref: string | null | undefined): string {
+  if (!ref) return '—';
+  const tail = ref.replace(/[^0-9a-f]/gi, '').slice(-8);
+  return tail ? `${tail.slice(0, 4).toUpperCase()} ••••` : ref;
+}
+
 /** One verifiable sum per band keeps a long receipt honest (§8). */
 function footer(rows: readonly EntitlementView[]): {
   used: number;
@@ -107,7 +114,7 @@ export function EntitlementsPage({
                   data-state={entitlement.state}
                 >
                   <td className="entitlement-buyer" data-label="buyer">
-                    {entitlement.buyer_ref ?? '—'}
+                    {buyerMask(entitlement.buyer_ref)}
                   </td>
                   <td className="entitlement-item" data-label="item">
                     {entitlement.slug ?? '—'}
