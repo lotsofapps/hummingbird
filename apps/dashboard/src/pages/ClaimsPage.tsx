@@ -13,7 +13,7 @@ import {
   Status,
   TableWrap,
 } from '../components';
-import { formatDate, shortId } from '../format';
+import { formatDate, pluralize, shortId } from '../format';
 import { useRemote } from '../useRemote';
 
 /**
@@ -124,7 +124,10 @@ export function ClaimsPage({
       <div className="section-head">
         <h1>Claims</h1>
         <div className="ledger-total">
-          {rows.length} <span>claims · {unused} unused</span>
+          {rows.length}{' '}
+          <span>
+            {pluralize(rows.length, 'claim')} · {unused} unused
+          </span>
         </div>
         <button
           className="secondary"
@@ -194,11 +197,9 @@ export function ClaimsPage({
           </div>
           <aside className="annotation claims-anno" aria-label="Receipt notes">
             <span className="tick" aria-hidden="true" />
-            <p>Sheet 1 of 1 · rev 04</p>
             <p>
-              The list carries the mask, never the code. The first four
-              characters are the claim id; Reveal fetches the code once and
-              writes one audit row.
+              The list shows a mask, never the code. Reveal fetches the code
+              once.
             </p>
             <p>
               Budget reads remaining / total. It is empty until a buyer redeems,
@@ -272,9 +273,7 @@ function ClaimRow({
         <tr className="row-detail" id={detailId}>
           <td colSpan={7}>
             <div className="row-detail-inner claim-slip">
-              <p className="label">
-                Claim {mask} · expanded in place, 34 px → 96 px
-              </p>
+              <p className="label">Claim {mask}</p>
               <div className="detail-grid claim-detail-grid">
                 <div>
                   <span>Claim id</span>

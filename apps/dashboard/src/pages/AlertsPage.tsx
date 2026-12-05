@@ -222,7 +222,7 @@ export function AlertsPage({
       {alerts.loading ? (
         <Loading />
       ) : alerts.data === null ? null : alerts.data.alerts.length === 0 ? (
-        <Empty>nothing needs you</Empty>
+        <Empty>No alerts. No action from you or Hummingbird.</Empty>
       ) : (
         <div className="alert-list">
           {alerts.data.alerts.map((alert) => (

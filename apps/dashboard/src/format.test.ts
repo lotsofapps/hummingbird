@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buyLink,
   currencyDigits,
   formatDate,
+  formatDuration,
   formatMoney,
   majorToMinor,
   minorToMajor,
+  pluralize,
+  providerName,
+  providerStateLabel,
   shortId,
 } from './format';
 
@@ -26,5 +31,35 @@ describe('dashboard formatting', () => {
   it('formats missing dates and short ids', () => {
     expect(formatDate(null)).toBe('—');
     expect(shortId('12345678-aaaa-bbbb-cccc-ddddeeeeffff')).toBe('12345678');
+  });
+
+  it('uses one claim for one and claims for many', () => {
+    expect(pluralize(1, 'claim')).toBe('claim');
+    expect(pluralize(0, 'claim')).toBe('claims');
+    expect(pluralize(2, 'claim')).toBe('claims');
+  });
+
+  it('spells durations without day(s)', () => {
+    expect(formatDuration(86_400)).toBe('1 day');
+    expect(formatDuration(2_592_000)).toBe('30 days');
+    expect(formatDuration(3_600)).toBe('1 hour');
+    expect(formatDuration(2)).toBe('2 seconds');
+    expect(formatDuration(86_400)).not.toContain('(s)');
+  });
+
+  it('builds the buy link on the real buy route', () => {
+    expect(buyLink('starter-pack', 'https://shop.example')).toBe(
+      'https://shop.example/buy/starter-pack',
+    );
+    expect(buyLink('two words', 'https://shop.example/')).toBe(
+      'https://shop.example/buy/two%20words',
+    );
+  });
+
+  it('shows provider states as words, never raw keys', () => {
+    expect(providerName('stripe')).toBe('Stripe');
+    expect(providerStateLabel('verified')).toBe('Verified');
+    expect(providerStateLabel('pending')).toBe('Waiting on Hummingbird');
+    expect(providerStateLabel('invalid')).toBe('Needs attention');
   });
 });

@@ -1,8 +1,16 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { ProjectView } from '@flea-market/contracts';
 import { api, errorMessage } from '../api';
-import { ErrorBanner, Ghost, Loading, TableWrap } from '../components';
+import {
+  ErrorBanner,
+  Ghost,
+  Loading,
+  PaymentsWarning,
+  TableWrap,
+} from '../components';
 import { formatDate } from '../format';
+import { paymentBlocker } from '../payments';
+import { useRemote } from '../useRemote';
 
 type Form = { mode: 'new' } | { mode: 'rename'; project: ProjectView };
 
@@ -17,6 +25,7 @@ export function ProjectsPage({
   selectedId,
   onSelect,
   onReload,
+  onOpenConnections,
 }: {
   projects: ProjectView[] | null;
   error: string | null;
@@ -24,6 +33,7 @@ export function ProjectsPage({
   selectedId: string | null;
   onSelect: (id: string) => void;
   onReload: () => void;
+  onOpenConnections: () => void;
 }) {
   const [form, setForm] = useState<Form | null>(null);
   const [name, setName] = useState('');
@@ -31,6 +41,15 @@ export function ProjectsPage({
   const [formError, setFormError] = useState<string | null>(null);
   const [archive, setArchive] = useState<ProjectView | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const loadConnections = useCallback(
+    () =>
+      selectedId === null
+        ? Promise.resolve(null)
+        : api.listConnections(selectedId),
+    [selectedId],
+  );
+  const connections = useRemote(loadConnections);
+  const blocker = paymentBlocker(connections.data?.provider_connections ?? []);
 
   function open(formValue: Form) {
     setForm(formValue);
@@ -99,6 +118,10 @@ export function ProjectsPage({
         <h1>Projects</h1>
         <button onClick={() => open({ mode: 'new' })}>New project</button>
       </div>
+
+      {blocker ? (
+        <PaymentsWarning blocker={blocker} onFix={onOpenConnections} />
+      ) : null}
 
       {form ? (
         <ProjectForm

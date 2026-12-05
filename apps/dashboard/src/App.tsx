@@ -331,9 +331,8 @@ export function SignInOptions({
       <div className="identity-foot">
         <span>
           <span className="live-dot" aria-hidden="true" />
-          live · creator console
+          creator console
         </span>
-        <span>build · paper system</span>
       </div>
     </main>
   );
@@ -602,6 +601,7 @@ function CreatorApp({
               selectedId={projectId}
               onSelect={chooseProject}
               onReload={reloadProjects}
+              onOpenConnections={() => go('connections')}
             />
           ) : null}
           {tab !== 'projects' && tab !== 'connections' && selected === null ? (

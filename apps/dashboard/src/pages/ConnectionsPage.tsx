@@ -14,7 +14,7 @@ import {
   Status,
   TableWrap,
 } from '../components';
-import { formatDate, shortId } from '../format';
+import { formatDate, providerStateLabel, shortId } from '../format';
 import { useRemote } from '../useRemote';
 
 /** An ApiError already carries the sentence the API chose; anything else does not. */
@@ -102,26 +102,6 @@ function RefusedLine({ label, slugs }: { label: string; slugs: string[] }) {
       {slugs.join(', ')}. Removal is refused, because{' '}
       {count === 1 ? 'it stops' : 'they stop'} resolving without it.
     </p>
-  );
-}
-
-/** A POST route breaks after each segment, never inside one (see FirstRun). */
-function Route({ path }: { path: string }) {
-  const segments = path.split('/');
-  return (
-    <span className="connections-route">
-      {segments.map((segment, index) => (
-        <span key={index}>
-          {index > 0 ? (
-            <>
-              <wbr />/{segment}
-            </>
-          ) : (
-            segment
-          )}
-        </span>
-      ))}
-    </span>
   );
 }
 
@@ -356,7 +336,7 @@ function ProviderCard({
       <header className="provider-card-head">
         <h3>{connection.provider}</h3>
         <span className="provider-state" data-state={state}>
-          {state}
+          {providerStateLabel(state)}
         </span>
       </header>
       <dl className="provider-facts">
@@ -759,9 +739,7 @@ export function ConnectionsPage({
       )}
       <p className="muted">
         You bring every provider account. The platform stores payment evidence
-        and order status, never a provider write key.{' '}
-        <Route path="/v1/provider-connections" /> is the only provider route
-        this page calls.
+        and order status, never a provider write key.
       </p>
 
       {remote.error ? <ErrorBanner message={remote.error} /> : null}

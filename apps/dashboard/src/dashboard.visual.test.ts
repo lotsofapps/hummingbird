@@ -2450,7 +2450,7 @@ describe('dashboard visual', () => {
         // The account is the creator's. The card holds one status word and two
         // quiet actions; no field accepts a provider write key (§9.9).
         expect((await card.locator('.provider-state').innerText()).trim()).toBe(
-          'verified',
+          'Verified',
         );
         expect(await card.locator('input, textarea').count()).toBe(0);
         expect(await card.getByRole('button', { name: 'retire' }).count()).toBe(
@@ -2620,7 +2620,7 @@ describe('dashboard visual', () => {
             (await paddleCard.locator('.provider-state').innerText())
               .trim()
               .toLowerCase(),
-          ).toBe('pending');
+          ).toBe('waiting on hummingbird');
 
           // The attach form never asks for a write key (§9.9).
           const form = page.locator('.provider-attach');
@@ -3065,7 +3065,7 @@ describe('dashboard visual', () => {
                 `.provider-card[data-connection-id="${paddleConnection.id}"] .provider-state`,
               )
               .innerText(),
-          ).toBe('invalid');
+          ).toBe('Needs attention');
 
           // One red word, no dot alone, and no stale warning any more: a
           // provider has one active account per provider.
@@ -3171,6 +3171,9 @@ describe('dashboard visual', () => {
         id: 'a1b2c3d4-1111-4222-8333-444455556666',
         provider: 'stripe',
         provider_account_id: 'acct_demo_1',
+        checkout_url: null,
+        verification_state: 'verified',
+        retired_at: null,
         created_at: fixtureTime,
       };
       const held = ['stg-paid-500', 'stg-pro-2000'];
@@ -4319,17 +4322,19 @@ describe('dashboard visual', () => {
         expect(references).toContain('creator.example');
 
         // The preview mounts the buyer view and writes nothing.
-        await page.getByRole('button', { name: 'Preview buyer view' }).click();
+        await detail
+          .getByRole('button', { name: 'Preview', exact: true })
+          .click();
         const preview = page.getByRole('dialog');
-        await visible(preview, 'the private preview');
+        await visible(preview, 'the buyer preview');
         expect((await preview.innerText()).toLowerCase()).toContain(
-          'private preview · writes nothing',
+          'buyer preview',
         );
         expect(
           await preview.getByRole('heading', { name: 'Demo item' }).count(),
         ).toBe(1);
         expect(
-          await preview.getByRole('button', { name: 'checkout' }).isDisabled(),
+          await preview.getByRole('button', { name: 'Buy now' }).isDisabled(),
         ).toBe(true);
         expect(written, 'the preview posts nothing').toEqual([]);
         await page.getByRole('button', { name: 'Close buyer preview' }).click();
@@ -4347,6 +4352,174 @@ describe('dashboard visual', () => {
         );
       } finally {
         await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'blocks selling with one warning and puts the buy link on every offer',
+    { timeout: 240_000 },
+    async () => {
+      const pending = {
+        ...connections,
+        provider_connections: [
+          {
+            ...connections.provider_connections[0]!,
+            verification_state: 'pending',
+          },
+        ],
+      };
+      const refused = {
+        ...connections,
+        provider_connections: [
+          {
+            ...connections.provider_connections[0]!,
+            verification_state: 'invalid',
+          },
+        ],
+      };
+
+      for (const width of [1280, 390]) {
+        for (const [name, path] of [
+          ['today', '/'],
+          ['offers', '/items'],
+          ['offer-detail', '/items/item_1'],
+        ] as const) {
+          const { page, failures } = await openPage(
+            browser!,
+            width,
+            origin,
+            path,
+            'no-preference',
+            { overrides: { '/v1/connections': pending } },
+          );
+          try {
+            const warning = page.locator('.payment-warning');
+            await visible(warning, `the payment warning on ${name}`);
+            expect(await page.locator('.payment-warning').count()).toBe(1);
+            expect(
+              await warning
+                .getByRole('heading', { name: 'Payments are paused' })
+                .count(),
+            ).toBe(1);
+            const text = (await warning.innerText()).replace(/\s+/g, ' ');
+            expect(text).toContain('Hummingbird owns this step.');
+            expect(text).toContain('No action from you');
+
+            if (name === 'offers') {
+              expect(
+                await page.getByRole('button', { name: 'Copy link' }).count(),
+              ).toBe(1);
+              expect(
+                await page
+                  .locator('.offer-table')
+                  .getByRole('button', { name: 'Preview', exact: true })
+                  .count(),
+              ).toBe(1);
+              const listOverflow = await page.evaluate(() => {
+                const table = document.querySelector('.offer-table');
+                const wrap = table?.closest('.table-wrap');
+                return wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
+              });
+              expect(
+                listOverflow,
+                'the offer list does not scroll sideways',
+              ).toBeLessThanOrEqual(1);
+            }
+
+            if (name === 'offer-detail') {
+              expect(
+                await page
+                  .getByRole('button', { name: 'Copy buy link' })
+                  .count(),
+              ).toBe(1);
+              expect(
+                await page
+                  .getByRole('button', { name: 'Preview', exact: true })
+                  .count(),
+              ).toBe(1);
+              expect(
+                (await page.locator('.buy-link-url').innerText()).trim(),
+              ).toMatch(/\/buy\/demo-item$/);
+            }
+
+            await page.screenshot({
+              path: join(screenshotDir, `${width}-unblock-${name}.png`),
+              fullPage: true,
+            });
+            expect(failures, `${name} at ${width}px: no console error`).toEqual(
+              [],
+            );
+          } finally {
+            await page.context().close();
+          }
+        }
+      }
+
+      const red = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/items',
+        'no-preference',
+        { overrides: { '/v1/connections': refused } },
+      );
+      try {
+        const warning = red.page.locator('.payment-warning-seller');
+        await visible(warning, 'the refused checkout warning');
+        expect(
+          await warning
+            .getByRole('heading', { name: 'Checkout is refused' })
+            .count(),
+        ).toBe(1);
+        expect(
+          await warning
+            .getByRole('button', { name: 'Open Connections' })
+            .count(),
+        ).toBe(1);
+        await red.page.screenshot({
+          path: join(screenshotDir, '1280-unblock-offers-refused.png'),
+          fullPage: true,
+        });
+      } finally {
+        await red.page.context().close();
+      }
+
+      const alerts = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/alerts',
+        'no-preference',
+        { overrides: { '/v1/alerts': { alerts: [] } } },
+      );
+      try {
+        await visible(
+          alerts.page.getByText(
+            'No alerts. No action from you or Hummingbird.',
+          ),
+          'the empty alerts copy',
+        );
+      } finally {
+        await alerts.page.context().close();
+      }
+
+      const claims = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/claims',
+        'no-preference',
+        { overrides: { '/v1/claims': [issuedClaim] } },
+      );
+      try {
+        const total = claims.page.locator('.ledger-total');
+        await visible(total, 'the claim count');
+        expect((await total.innerText()).replace(/\s+/g, ' ')).toContain(
+          '1 claim · 1 unused',
+        );
+      } finally {
+        await claims.page.context().close();
       }
     },
   );

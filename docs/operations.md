@@ -464,6 +464,7 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
 | `FM_COMMIT`               | Baked into the image by the release; unset in development | Baked into the image by the release                                   | Same: the rollout poll cannot tell the new container from the old one, which is exactly how `v0.0.12` shipped while the fleet kept serving `v0.0.11`.                             |
 | `VITE_CREATOR_API_URL`    | unset, same origin                                        | unset, same origin                                                    | The dashboard calls the wrong API origin or breaks same-origin routing.                                                                                                           |
 | `VITE_PADDLE_CLIENT_TOKEN` | Paddle sandbox client-side token                         | Paddle live client-side token                                         | Baked into the bundle at build; unset, Paddle.js never loads and checkout links open no payment form.                                                                              |
+| `VITE_SUPPORT_URL`        | unset, the warning has no `Contact support` link          | unset, the warning has no `Contact support` link                      | Baked into the bundle at build. Unset omits the link; a wrong URL sends a blocked seller nowhere.                                                                                   |
 | `CREATOR_API_PROXY`       | unset, Vite dev server default                            | unset, not part of a deployment                                       | The dev server proxies to the wrong port.                                                                                                                                         |
 
 Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
@@ -1152,6 +1153,10 @@ Four values have to agree, or the page loads and then fails silently:
 | `VITE_PADDLE_CLIENT_TOKEN`       | static site env, `sync: false`            | the Paddle client-side token     |
 | `DASHBOARD_ORIGIN`               | creator API env, `sync: false`            | the static site's origin exactly |
 | `CHECKOUT_SUCCESS_URL`, `_CANCEL` | creator API env, `sync: false`           | `<site>/purchase`                |
+
+`VITE_SUPPORT_URL` is optional. Set it to the support page's URL and the
+payment warning shows a `Contact support` link; leave it unset and the link is
+omitted.
 
 Paddle's checkout link lands on `<site>/purchase?_ptxn=<transaction>`, and only
 Paddle.js opens the payment overlay from that query parameter. Without the
