@@ -9,19 +9,19 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Instrument+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
 :root{
-  --bg:var(--background,#F2EFE6);
-  --panel:var(--card,#FAF8F1);
+  --bg:var(--background,#F5F3EC);
+  --panel:var(--card,#FCFAF3);
   --panel2:var(--muted,#EFEBDE);
-  --ink:var(--foreground,#17140E);
-  --ink2:var(--muted-foreground,#5D574A);
-  --ink3:var(--muted-foreground,#6E6759);
+  --ink:var(--foreground,#15130F);
+  --ink2:var(--muted-foreground,#5F594C);
+  --ink3:var(--muted-foreground,#706A5C);
   --line:var(--border,#D6D0BE);
-  --line2:var(--border,#E7E1D1);
+  --line2:var(--border,#E9E4D4);
   --blue:var(--accent,#12587F);
-  --onaccent:var(--accent-foreground,#F2EFE6);
+  --onaccent:var(--accent-foreground,#F5F3EC);
   --red:var(--destructive,#9E2A14);
-  --green:#2E8B62; --amber:#A06A14;
-  --sel:var(--secondary,#FBF6E7);
+  --green:#16714C; --amber:#8A5A11;
+  --sel:var(--secondary,#FBF7E9);
   --shadow:0 18px 40px rgb(60 50 30 / 14%);
   --serif:"Fraunces",Georgia,"Times New Roman",serif;
   --sans:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
@@ -241,11 +241,11 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
 .desk .cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 
 /* mockup primitives */
-.b{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 15px;font:600 12.5px var(--sans);border:1px solid var(--i);background:var(--i);color:var(--p);cursor:pointer;white-space:nowrap}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:40px;padding:0 15px;font:600 12.5px var(--sans);border:1px solid var(--i);background:var(--i);color:var(--p);cursor:pointer;white-space:nowrap}
 .b.ghost{background:transparent;color:var(--i)}
-.b.quiet{background:transparent;border-color:transparent;color:var(--i);font-weight:500;padding:0 6px;height:32px}
+.b.quiet{background:transparent;border-color:transparent;color:var(--i);font-weight:500;padding:0 6px;height:40px}
 .b:disabled{opacity:.4;cursor:not-allowed}
-.b.sm{height:32px;padding:0 11px;font-size:11.5px}
+.b.sm{height:40px;padding:0 11px;font-size:11.5px}
 .b svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6}
 .b.block{width:100%}
 .stt{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;letter-spacing:.01em;white-space:nowrap}
@@ -291,7 +291,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
 .kv dd{margin:0}
 .frame .chip{display:inline-flex;align-items:center;padding:3px 7px;border:1px solid var(--r);font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--i2);background:var(--p2,#FCFAF3)}
 .frame .chip.on{background:var(--i);color:var(--p);border-color:var(--i)}
-.offercard{border:1px solid var(--r);background:var(--p2);padding:16px 18px;display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,.6fr)) minmax(0,.7fr);gap:14px;align-items:center}
+.offercard{border:1px solid var(--r);background:var(--p2);padding:16px 18px;display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,.6fr)) minmax(0,.55fr) minmax(0,.7fr);gap:14px;align-items:center}
 .offercard .nm b{font-size:14.5px;display:block}
 .offercard .nm span{font-size:11.5px;color:var(--i2)}
 .offercard .cell .k{margin-bottom:3px}
@@ -371,8 +371,8 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
       <div class="rrow"><span>Orders this week</span><span>3</span></div>
     </div>
     <div class="rneeds">
-      <strong style="color:var(--am)">Waiting on Hummingbird</strong>
-      Payments paused while Hummingbird verifies the account. No action from you.
+      <strong style="color:var(--am)">Paid · awaiting fulfilment</strong>
+      Order 27462966 is paid. Hummingbird is still confirming fulfilment. No action from you.
     </div>
   </aside>
 </section>
@@ -389,7 +389,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
   <div class="grid2">
     <div class="findings">
       <div class="finding"><b>P0</b><div><h3>Ten tabs, no map</h3><p>Plans, items, claims and entitlements are four nouns for two jobs: what I sell, and who can use it. Sellers learn the data model before they can sell.</p></div></div>
-      <div class="finding"><b>P0</b><div><h3>Blocked checkout looks fine</h3><p>The only live offer reads "PUBLISHED" with "not sellable" in grey. The reason sits one screen deeper and offers no action, because the creator cannot verify a payment account.</p></div></div>
+      <div class="finding"><b>P0</b><div><h3>A paid order has no next step</h3><p>The only live offer reads "PUBLISHED" with "not sellable" in grey, and a paid order reads plain "Paid" while fulfilment is still pending. The reason sits one screen deeper and offers no next step, because the creator cannot verify a payment account.</p></div></div>
       <div class="finding"><b>P1</b><div><h3>The buy link does not exist</h3><p>Preview, Duplicate, Edit. No copy link, no public URL. The first-run copy says publishing opens the buy link; nothing opens it.</p></div></div>
       <div class="finding"><b>P1</b><div><h3>Built for a desktop, read at 8.5px</h3><p>On a phone the Projects table loses its values and the nav is a clipped scroll strip. Labels are 8–11px and the build notes are visible to the seller.</p></div></div>
     </div>
@@ -414,8 +414,8 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
                 <div style="font-size:10px;color:#5F594C">paid today · 1 awaiting · 1 access</div>
               </div>
               <div style="margin:0 14px 12px;border:1px solid #8A5A11;padding:10px;font-size:11px">
-                <b style="color:#8A5A11;font-size:10px;letter-spacing:.1em;text-transform:uppercase">Waiting on Hummingbird</b><br>
-                Payments paused. Hummingbird is verifying the account. No action from you.
+                <b style="color:#8A5A11;font-size:10px;letter-spacing:.1em;text-transform:uppercase">Paid · awaiting fulfilment</b><br>
+                Order 27462966 is paid. Hummingbird is still confirming fulfilment. No action from you.
               </div>
               <div style="margin:0 14px 14px;font-family:var(--mono);font-size:10px;border:1px solid #D6D0BE;padding:9px;display:flex;justify-content:space-between">
                 <span>hummingbird.market/b/starter-pack</span><span>copy</span>
@@ -450,15 +450,15 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
     </div>
     <div class="card">
       <span class="tag">Operator · behind the glass</span>
-      <h3>"Which account do I need to verify, and for whom?"</h3>
-      <p>Provisioning and payment verification are operator-only. The creator sees the wait and who owns it; the operator sees the request and the owner.</p>
-      <p><b>Gets:</b> a request queue with creator, project and account. <b>Never gets:</b> a UI that pretends the creator can fix it.</p>
+      <h3>"Which paid order is waiting for fulfilment, and for whom?"</h3>
+      <p>Provisioning, payment verification and fulfilment recovery are operator-only. The creator sees the wait and who owns it; the operator sees the order, the creator and the provider.</p>
+      <p><b>Gets:</b> a queue with creator, order and provider. <b>Never gets:</b> a UI that pretends the creator can fix it.</p>
     </div>
     <div class="card">
       <span class="tag">Agent buyer · no human</span>
-      <h3>"Is it buyable now, at what price, and what credential do I get?"</h3>
-      <p>Reads the page without eyes. Needs state, currency, unit, validity and a typed credential — never prose.</p>
-      <p><b>Gets:</b> structured offer data, availability, a typed receipt. <b>Never gets:</b> anything it must guess.</p>
+      <h3>"What do I get, at what price, and what credential do I get?"</h3>
+      <p>Reads the page without eyes. Needs currency, unit, validity and a typed credential — never prose. Availability is read live at checkout, never cached in the item view.</p>
+      <p><b>Gets:</b> structured offer data and a typed receipt. <b>Never gets:</b> anything it must guess.</p>
     </div>
   </div>
 </section>
@@ -466,7 +466,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
 <section class="sec" id="shape">
   <div class="sec-head">
     <div><p class="eyebrow">03 · Shape</p><h2>Five destinations. Two new ideas.</h2></div>
-    <p>Group the ten tabs by the job they serve. Then add the two things the current console never names: the shop link, and the queue of things only a human can fix.</p>
+    <p>Group the ten tabs by the job they serve. Then add the two things the current console never names: the buy link, and the queue of things only a human can fix.</p>
   </div>
   <div class="ia">
     <div class="navcol old">
@@ -498,8 +498,8 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
     </div>
     <div class="card">
       <span class="tag">New idea 02</span>
-      <h3>The shop link is a first-class control</h3>
-      <p>Every offer carries its public link with Copy and Preview. Today shows the link for the project. This is the seller's real job after setup, and today the console gives them no way to do it.</p>
+      <h3>The buy link is a first-class control</h3>
+      <p>Every offer carries its public link with Copy and Preview. Today shows the item's link. This is the seller's real job after setup, and today the console gives them no way to do it. There is no store URL: the link is the whole shop.</p>
       <p class="footnote">Spec mapping: public item slug. No new route required.</p>
     </div>
   </div>
@@ -528,7 +528,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
     <div class="typerow"><div><div class="name">Display</div><div class="spec">Fraunces 600 · 32</div></div><div class="t-display">Today, and who acts next.</div></div>
     <div class="typerow"><div><div class="name">Body</div><div class="spec">Instrument Sans 400 · 14/22</div></div><div class="t-body">An offer is one price version plus what buyers see. Publishing it opens the buy link; buyers need no account.</div></div>
     <div class="typerow"><div><div class="name">Data</div><div class="spec">IBM Plex Mono 500 · 30, tabular</div></div><div class="t-data">$5.00 · 34 / 100 · 12/2 11:15 PM</div></div>
-    <div class="typerow"><div><div class="name">Label</div><div class="spec">Mono 500 · 11 · tracking .14em</div></div><div class="t-label">Payment account · awaiting verification</div></div>
+    <div class="typerow"><div><div class="name">Label</div><div class="spec">Mono 500 · 11 · tracking .14em</div></div><div class="t-label">Provider connection · pending</div></div>
   </div>
 
   <div class="grid2" style="margin-top:34px">
@@ -539,12 +539,12 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
         <span class="sc live"><i></i>Live</span>
         <span class="sc draft"><i></i>Draft</span>
         <span class="sc wait"><i></i>Awaiting payment</span>
-        <span class="sc wait"><i></i>Waiting on Hummingbird</span>
         <span class="sc bad"><i></i>Needs attention</span>
         <span class="sc live"><i></i>Paid</span>
+        <span class="sc wait"><i></i>Paid · awaiting fulfilment</span>
         <span class="sc draft"><i></i>Expired</span>
       </div>
-      <p style="margin-top:14px">Exact state words stay in the detail panel for support and audit. The list always shows the human word plus what to do. Colour never carries the meaning alone.</p>
+      <p style="margin-top:14px">Exact state words stay in the detail panel for support and audit. The list always shows the human word plus what to do. Colour never carries the meaning alone. Connection rows use the spec's own words: <span class="mono">Verified</span>, <span class="mono">Waiting on Hummingbird</span> (pending, checkout open) and <span class="mono">Needs attention</span>.</p>
     </div>
     <div class="card">
       <span class="tag">Scale</span>
@@ -584,8 +584,8 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
         <tbody>
           <tr><td>Button</td><td>primary · secondary · quiet · disabled</td><td>One primary per screen. 40px desktop, 44px touch. Focus ring 2px blue.</td></tr>
           <tr><td>Link field</td><td>idle · copied · error</td><td>URL truncates; Copy is a real button; Preview sits beside it.</td></tr>
-          <tr><td>Status</td><td>live · draft · waiting · blocked · ended</td><td>Word first, 7px mark second. Exact state word lives in the detail panel.</td></tr>
-          <tr><td>Warning</td><td>creator-owned · operator-owned</td><td>Names the object, the consequence and the owner: one action, or "No action from you".</td></tr>
+          <tr><td>Status</td><td>live; draft; awaiting payment; needs attention; paid; paid · awaiting fulfilment; expired</td><td>Word first, 7px mark second. Exact state word lives in the detail panel.</td></tr>
+          <tr><td>Warning</td><td>seller-owned · operator-owned</td><td>Names the object, the consequence and the owner: one action, or "No action from you".</td></tr>
           <tr><td>Data table</td><td>default · hover · selected</td><td>Whole row opens; 48px rows; day bands and subtotals; no inline expansion.</td></tr>
           <tr><td>Panel</td><td>default · flat · dashed</td><td>Groups one idea. No nested cards, no decorative titles.</td></tr>
           <tr><td>Ticket</td><td>claim · access · receipt</td><td>Masked by default; reveal is audited; the code leaves the screen on close.</td></tr>
@@ -638,11 +638,11 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
           <main class="main">
             <div class="topbar">
               <div class="crumbs">Wednesday, 25 November · 21:20</div>
-              <div class="acts"><button class="b ghost sm">Preview shop</button><button class="b sm">Copy buy link</button></div>
+              <div class="acts"><button class="b ghost sm">Preview offer</button><button class="b sm">Copy buy link</button></div>
             </div>
             <div class="body">
               <div class="phead">
-                <div><h2>Today</h2><div class="sub">Your shop is live. Payments are paused while Hummingbird verifies your account.</div></div>
+                <div><h2>Today</h2><div class="sub">Your shop is live.</div></div>
               </div>
 
               <div class="numbers" style="padding:4px 0 2px">
@@ -657,8 +657,8 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
                   <div class="warnbox wait">
                     <div class="ico">!</div>
                     <div>
-                      <h4>Payments are paused</h4>
-                      <p>Hummingbird is verifying this shop's payment account, so nobody can buy right now. Orders paid before 21:20 are unaffected. <b>No action from you</b> — we will email willa@willow-labs.dev when it is fixed. <a href="#" style="color:inherit">Contact support</a></p>
+                      <h4>A paid order is waiting for fulfilment</h4>
+                      <p>Order 27462966 is paid. We are still confirming fulfilment with your service and retry every minute. Hummingbird owns this step. <b>No action from you.</b> <a href="#" style="color:inherit">Contact support</a></p>
                     </div>
                   </div>
 
@@ -678,9 +678,9 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
                     <table class="table">
                       <thead><tr><th>Order</th><th>Offer</th><th>Buyer</th><th>Time</th><th class="r">Amount</th><th>Status</th></tr></thead>
                       <tbody>
-                        <tr><td class="mono">83c2636e</td><td>Starter pack</td><td class="mono muted">7B56</td><td class="mono">21:13</td><td class="mono r">$5.00</td><td><span class="stt ok"><i></i>Paid</span></td></tr>
-                        <tr><td class="mono">27462966</td><td>Starter pack</td><td class="mono muted">C41D</td><td class="mono">21:12</td><td class="mono r">$5.00</td><td><span class="stt ok"><i></i>Paid</span></td></tr>
-                        <tr><td class="mono">dee54d29</td><td>Starter pack</td><td class="mono muted">9E2A</td><td class="mono">20:02</td><td class="mono r">$5.00</td><td><span class="stt warn"><i></i>Awaiting</span></td></tr>
+                        <tr><td class="mono">83c2636e</td><td>Starter pack</td><td class="mono muted">A3F2</td><td class="mono">21:13</td><td class="mono r">$5.00</td><td><span class="stt ok"><i></i>Paid</span></td></tr>
+                        <tr><td class="mono">27462966</td><td>Starter pack</td><td class="mono muted">C41D</td><td class="mono">21:12</td><td class="mono r">$5.00</td><td><span class="stt wait"><i></i>Paid · awaiting fulfilment</span></td></tr>
+                        <tr><td class="mono">dee54d29</td><td>Starter pack</td><td class="mono muted">9E2A</td><td class="mono">20:02</td><td class="mono r">$5.00</td><td><span class="stt warn"><i></i>Awaiting payment</span></td></tr>
                       </tbody>
                     </table>
                   </div>
@@ -691,12 +691,12 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
                     <div class="k" style="margin-bottom:10px">Access today</div>
                     <div style="display:flex;flex-direction:column;gap:12px">
                       <div>
-                        <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px"><span>7B56 · Starter pack</span><span class="mono">34 / 100</span></div>
+                        <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px"><span>A3F2 · Starter pack</span><span class="mono">34 / 100</span></div>
                         <div class="bar"><i style="width:34%"></i></div>
-                        <div class="footnote" style="margin-top:5px">66 requests left · active · ends 25 Dec</div>
+                        <div class="footnote" style="margin-top:5px">60 left · 6 held · active · ends 25 Dec</div>
                       </div>
                       <hr class="dash">
-                      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px"><span>1 paid code not claimed</span><span class="stt off"><i></i>Issued</span></div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px"><span>1 paid code not claimed</span><span class="mono" style="font-size:12px;color:var(--i2)">issued</span></div>
                     </div>
                   </div>
                   <div class="panel">
@@ -711,7 +711,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
                   </div>
                   <div class="panel flat" style="border-style:dashed">
                     <div class="k" style="margin-bottom:6px">Project</div>
-                    <div style="display:flex;justify-content:space-between;align-items:center"><b>Default</b><span class="tiny">1 →</span></div>
+                    <div style="display:flex;justify-content:space-between;align-items:center"><b>Default</b><span class="tiny">live</span></div>
                     <p class="footnote" style="margin:6px 0 0">2 offers · 3 sales.</p>
                   </div>
                 </div>
@@ -722,14 +722,14 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
       </div>
       <div class="notes">
         <div class="note"><b>Money first</b><p>Four figures, one line each. No chart grammar, no KPI cards: the receipt is the dashboard.</p></div>
-        <div class="note"><b>One blocker</b><p>The warning names the object, the consequence and the owner. "Waiting on Hummingbird" is a legitimate status, not an error.</p></div>
-        <div class="note"><b>The link</b><p>The shop link is visible before any table. Copy is the primary action on this screen.</p></div>
+        <div class="note"><b>One blocker</b><p>The warning names the order, the consequence and the owner. A pending connection sells and never raises this warning.</p></div>
+        <div class="note"><b>The link</b><p>The buy link is visible before any table. Copy is the primary action on this screen.</p></div>
       </div>
     </div>
 
     <!-- OFFERS -->
     <div class="screen" id="s-offers" role="tabpanel" aria-labelledby="t-offers" hidden>
-      <div class="screen-head"><h3>Offers</h3><p>Plans and items become one list of things for sale. Each row carries its link, its price, its state and its sales.</p></div>
+      <div class="screen-head"><h3>Offers</h3><p>Plans and items become one list of things for sale. Each row carries its link, its price, its provider and its state. Plans and coupons are sub-views.</p></div>
       <div class="device-scroll"><p class="hint">Swipe to pan the desktop frame</p>
         <div class="frame desk">
           <aside class="rail">
@@ -748,13 +748,13 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
           <main class="main">
             <div class="topbar">
               <div class="crumbs">Default · 2 offers</div>
-              <div class="acts"><button class="b ghost sm">Pricing options</button><button class="b sm">New offer</button></div>
+              <div class="acts"><button class="b ghost sm">Offer options</button><button class="b sm">New offer</button></div>
             </div>
             <div class="body">
               <div class="phead">
                 <div><h2>Offers</h2><div class="sub">What buyers can buy, and what they get.</div></div>
                 <div style="display:flex;gap:6px">
-                  <span class="chip on">All 2</span><span class="chip">Live 1</span><span class="chip">Draft 1</span><span class="chip">Waiting on Hummingbird 1</span>
+                  <span class="chip on">All 2</span><span class="chip">Live 1</span><span class="chip">Draft 1</span><span class="chip">Needs attention 0</span>
                 </div>
               </div>
 
@@ -764,22 +764,24 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
                   <div class="cell"><div class="k">Price</div><div class="v">$5.00</div></div>
                   <div class="cell"><div class="k">Quota</div><div class="v">100 requests</div></div>
                   <div class="cell"><div class="k">Validity</div><div class="v">30 days</div></div>
-                  <div class="cell"><div class="k">State</div><div class="stt warn"><i></i>Waiting on Hummingbird</div></div>
+                  <div class="cell"><div class="k">Provider</div><div class="v">Paddle <span class="mono" style="font-size:11px;color:var(--i2)">· pending</span></div></div>
+                  <div class="cell"><div class="k">State</div><div class="stt ok"><i></i>Live</div></div>
                 </div>
                 <div class="offercard" style="background:transparent">
                   <div class="nm"><b>Team pack</b><span class="copyrow"><svg viewBox="0 0 16 16"><path d="M6 2h8v8H6z"/><path d="M2 6v8h8"/></svg>Not published yet</span></div>
                   <div class="cell"><div class="k">Price</div><div class="v">$29.00</div></div>
                   <div class="cell"><div class="k">Quota</div><div class="v">1,000 requests</div></div>
                   <div class="cell"><div class="k">Validity</div><div class="v">90 days</div></div>
+                  <div class="cell"><div class="k">Provider</div><div class="v">Stripe</div></div>
                   <div class="cell"><div class="k">State</div><div class="stt off"><i></i>Draft</div></div>
                 </div>
               </div>
 
               <div class="grid cols-2">
                 <div class="panel">
-                  <div class="k" style="margin-bottom:8px">Why the first offer is waiting</div>
-                  <p class="lead" style="margin:0">Its payment account is not verified, so payment is paused. The offer itself is live; buyers can open it, but the Buy button is off.</p>
-                  <div style="display:flex;gap:8px;margin-top:12px"><button class="b sm ghost">Open offer</button><button class="b sm quiet">Contact support</button></div>
+                  <div class="k" style="margin-bottom:8px">Each item picks its provider</div>
+                  <p class="lead" style="margin:0">Starter pack uses Paddle · <span class="mono">acct_7F3Q</span>, which is pending. The first signed payment verifies it and checkout stays open. Team pack uses Stripe · <span class="mono">acct_9K4M</span>, verified. The provider cannot change after the first order; duplicate the item instead.</p>
+                  <div style="display:flex;gap:8px;margin-top:12px"><button class="b sm ghost">Open offer</button><button class="b sm quiet">View connections</button></div>
                 </div>
                 <div class="panel">
                   <div class="k" style="margin-bottom:8px">Team pack</div>
@@ -789,12 +791,27 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
               </div>
 
               <div>
-                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><h3>Pricing versions in use</h3><span class="tiny">Across 2 offers</span></div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><h3>Plans</h3><span class="tiny">One row per plan · current version and history</span></div>
                 <table class="table">
-                  <thead><tr><th>Offer</th><th>Current version</th><th>Price</th><th>Quota</th><th>Used by</th><th>Updated</th></tr></thead>
+                  <thead><tr><th>Plan</th><th>Current version</th><th>Price</th><th>Items using</th><th>History</th></tr></thead>
                   <tbody>
-                    <tr><td>Starter pack</td><td class="mono">v1</td><td class="mono">$5.00</td><td class="mono">100 requests</td><td class="mono">1 order</td><td class="mono">25 Nov, 11:15 PM</td></tr>
-                    <tr><td>Team pack</td><td class="mono">v2</td><td class="mono">$29.00</td><td class="mono">1,000 requests</td><td class="mono">0 orders</td><td class="mono">25 Nov, 8:26 AM</td></tr>
+                    <tr><td>Starter plan</td><td class="mono">v1 · current</td><td class="mono">$5.00</td><td class="mono">Starter pack</td><td class="mono">v1 · 25 Nov, 11:15 PM</td></tr>
+                    <tr><td>Team plan</td><td class="mono">v2 · current</td><td class="mono">$29.00</td><td class="mono">Team pack</td><td class="mono">v1 → v2 · 25 Nov, 8:26 AM</td></tr>
+                  </tbody>
+                </table>
+                <p class="footnote" style="margin:6px 0 0">Buyers keep the version they bought. A rollback moves the pointer, not the purchase.</p>
+              </div>
+
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
+                  <h3>Coupons</h3>
+                  <div style="display:flex;gap:8px"><button class="b sm">New coupon</button><button class="b ghost sm">Edit</button><button class="b quiet sm">Deactivate</button></div>
+                </div>
+                <table class="table">
+                  <thead><tr><th>Code</th><th>Item</th><th>Value</th><th>Dates</th><th>Used / limit</th><th>State</th></tr></thead>
+                  <tbody>
+                    <tr><td class="mono">LAUNCH20</td><td>Starter pack</td><td class="mono">20% off</td><td class="mono">1 – 30 Nov</td><td class="mono">12 / 50</td><td class="mono">active</td></tr>
+                    <tr><td class="mono">FRIENDS</td><td>Starter pack</td><td class="mono">$1 off</td><td class="mono">1 – 31 Oct</td><td class="mono">3 / 10</td><td class="mono">expired</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -803,15 +820,15 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
         </div>
       </div>
       <div class="notes">
-        <div class="note"><b>One noun</b><p>"Offer" is what the seller sells. Plans and items remain underneath, available in the detail and audit.</p></div>
-        <div class="note"><b>Link on the row</b><p>Every offer can be shared without opening it. The row states the public URL, not an internal id.</p></div>
-        <div class="note"><b>State and reason</b><p>"Needs attention" is never alone: the reason sits beside it and the row links to the fix.</p></div>
+        <div class="note"><b>One noun</b><p>"Offer" is what the seller sells. Plans and coupons are sub-views, one row per plan, with version history inside.</p></div>
+        <div class="note"><b>Link on the row</b><p>Every offer can be shared without opening it. The row states the public URL, not an internal id. There is no store URL.</p></div>
+        <div class="note"><b>Provider per item</b><p>Paddle and Stripe sit side by side. "Live" on a pending connection is correct: the first paid notice verifies it.</p></div>
       </div>
     </div>
 
     <!-- OFFER DETAIL -->
     <div class="screen" id="s-offer" role="tabpanel" aria-labelledby="t-offer" hidden>
-      <div class="screen-head"><h3>Offer detail</h3><p>What a buyer sees, the link to send, the price versions, and the one blocker. Editing is secondary to sharing.</p></div>
+      <div class="screen-head"><h3>Offer detail</h3><p>What a buyer sees, the link to send, the provider it uses and the price versions. Editing is secondary to sharing.</p></div>
       <div class="device-scroll"><p class="hint">Swipe to pan the desktop frame</p>
         <div class="frame desk">
           <aside class="rail">
@@ -835,12 +852,14 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
             <div class="body">
               <div class="phead">
                 <div><h2>Starter pack</h2><div class="sub">100 requests · 30 days · $5.00 · for Default</div></div>
-                <span class="stt warn" style="font-size:13px"><i></i>Waiting on Hummingbird</span>
+                <span class="stt ok" style="font-size:13px"><i></i>Live</span>
               </div>
 
-              <div class="warnbox wait">
-                <div class="ico">!</div>
-                <div><h4>Payments are paused</h4><p>Hummingbird is verifying the payment account (Paddle · acct_7F3Q). Buyers can still see the offer, but Buy now is paused on their page. No action from you; we will email willa@willow-labs.dev when payment is back. <a href="#" style="color:inherit">Contact support</a></p></div>
+              <div class="panel">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+                  <div class="k">Provider · this item</div>
+                </div>
+                <p class="lead" style="margin:6px 0 0">Paddle · <span class="mono">acct_7F3Q</span> · <span class="mono">pending</span>. Pending does not block checkout. Each item picks its provider. It cannot change after the first order; duplicate the item instead.</p>
               </div>
 
               <div class="panel">
@@ -866,8 +885,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
                     <div style="display:flex;align-items:baseline;justify-content:space-between;border-top:1px solid var(--r2);padding-top:10px">
                       <span class="mono" style="font-size:22px">$5.00</span><span class="tiny">Paddle · secure</span>
                     </div>
-                    <div style="border:1px solid var(--am);background:#FBF3E4;padding:8px 9px;font-size:9.5px;line-height:1.4;margin-top:10px"><b style="display:block;font-family:var(--mono);font-size:8px;letter-spacing:.1em;color:var(--am);margin-bottom:2px">BUYING IS PAUSED</b>No payment can be taken right now.</div>
-                    <button class="b block" style="height:36px;margin-top:8px" disabled>Buy now · paused</button>
+                    <button class="b block" style="height:44px;margin-top:10px">Buy now</button>
                   </div>
                 </div>
                 <div style="display:flex;flex-direction:column;gap:14px">
@@ -901,7 +919,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
       </div>
       <div class="notes">
         <div class="note"><b>Share before edit</b><p>Share is the primary action. Editing is a secondary control because most visits are about the link.</p></div>
-        <div class="note"><b>Operator-owned fix</b><p>The warning says who owns the step. The creator is not sent to a form they cannot use.</p></div>
+        <div class="note"><b>Provider per item</b><p>Paddle is pending, not broken. The offer is Live and the buyer page is open; only an invalid connection refuses checkout.</p></div>
         <div class="note"><b>Honest fee</b><p>The exact fee sentence from the spec sits where the price is set, not in a billing page.</p></div>
       </div>
     </div>
@@ -934,40 +952,41 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
                 <div><h2>Sales</h2><div class="sub">3 orders · $10.00 paid · $5.00 awaiting</div></div>
                 <div class="numbers" style="gap:24px">
                   <div class="n"><b style="font-size:22px">$10.00</b><span>Paid</span></div>
-                  <div class="n"><b style="font-size:22px">$5.00</b><span>Awaiting</span></div>
+                  <div class="n"><b style="font-size:22px">$5.00</b><span>Awaiting payment</span></div>
                 </div>
               </div>
 
               <div class="grid" style="grid-template-columns:minmax(0,1fr) 300px;gap:16px">
                 <div>
                   <table class="table">
-                    <thead><tr><th>Order</th><th>Offer</th><th>Buyer</th><th>Provider</th><th>Time</th><th class="r">Amount</th><th>Status</th></tr></thead>
+                    <thead><tr><th>Order</th><th>Offer</th><th>Buyer</th><th>Provider</th><th>Time</th><th class="r">Amount</th><th>Payment</th><th>Fulfilment</th></tr></thead>
                     <tbody>
-                      <tr class="band"><td colspan="7">Wednesday, 25 November</td></tr>
-                      <tr class="sel"><td class="mono">83c2636e</td><td>Starter pack</td><td class="mono">7B56</td><td>Paddle</td><td class="mono">21:13</td><td class="mono r">$5.00</td><td><span class="stt ok"><i></i>Paid</span></td></tr>
-                      <tr><td class="mono">27462966</td><td>Starter pack</td><td class="mono">C41D</td><td>Paddle</td><td class="mono">21:12</td><td class="mono r">$5.00</td><td><span class="stt ok"><i></i>Paid</span></td></tr>
-                      <tr><td class="mono">dee54d29</td><td>Starter pack</td><td class="mono">9E2A</td><td>Paddle</td><td class="mono">20:02</td><td class="mono r">$5.00</td><td><span class="stt warn"><i></i>Awaiting</span></td></tr>
-                      <tr><td class="mono" colspan="4" style="color:var(--i3);font-size:10px;letter-spacing:.1em;text-transform:uppercase">Subtotal · 2 paid · 1 awaiting</td><td></td><td class="mono r">$15.00</td><td></td></tr>
+                      <tr class="band"><td colspan="8">Wednesday, 25 November</td></tr>
+                      <tr><td class="mono">83c2636e</td><td>Starter pack</td><td class="mono">A3F2</td><td>Paddle</td><td class="mono">21:13</td><td class="mono r">$5.00</td><td class="mono">paid</td><td class="mono">fulfilled</td></tr>
+                      <tr class="sel"><td class="mono">27462966</td><td>Starter pack</td><td class="mono">C41D</td><td>Paddle</td><td class="mono">21:12</td><td class="mono r">$5.00</td><td class="mono">paid</td><td class="mono">pending_confirmation</td></tr>
+                      <tr><td class="mono">dee54d29</td><td>Starter pack</td><td class="mono">9E2A</td><td>Paddle</td><td class="mono">20:02</td><td class="mono r">$5.00</td><td class="mono">awaiting_payment</td><td class="mono">none</td></tr>
+                      <tr><td class="mono" colspan="5" style="color:var(--i3);font-size:10px;letter-spacing:.1em;text-transform:uppercase">Subtotal · 2 paid · 1 awaiting</td><td class="mono r">$15.00</td><td colspan="2"></td></tr>
                     </tbody>
                   </table>
                   <p class="footnote" style="margin-top:8px">All times are shown in your local time. Day totals include every order, paid or not.</p>
                 </div>
 
                 <div class="panel" style="align-self:start">
-                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><div class="k">Order 83c2636e</div><span class="stt ok"><i></i>Paid</span></div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><div class="k">Order 27462966</div><span class="stt warn"><i></i>Paid · awaiting fulfilment</span></div>
                   <div class="kv" style="grid-template-columns:96px minmax(0,1fr)">
                     <dt>Offer</dt><dd>Starter pack · v1</dd>
-                    <dt>Buyer ref</dt><dd class="mono">7B56 · masked</dd>
-                    <dt>Payment</dt><dd>paid · 25 Nov 21:13</dd>
-                    <dt>Fulfilment</dt><dd>fulfilled</dd>
-                    <dt>Claim</dt><dd class="mono">7B56 •••• · issued</dd>
-                    <dt>Access</dt><dd>active · 34 / 100</dd>
-                    <dt>Provider</dt><dd>Paddle · ch_8K2M</dd>
+                    <dt>Buyer ref</dt><dd class="mono">C41D · masked</dd>
+                    <dt>Payment</dt><dd>paid · 25 Nov 21:12</dd>
+                    <dt>Fulfilment</dt><dd class="mono">pending_confirmation</dd>
+                    <dt>Claim</dt><dd class="mono">none</dd>
+                    <dt>Access</dt><dd class="mono">none</dd>
+                    <dt>Provider</dt><dd>Paddle · acct_7F3Q</dd>
                   </div>
                   <hr class="dash" style="margin:12px 0">
                   <div class="k" style="margin-bottom:5px">Money</div>
                   <p class="mono" style="font-size:11.5px;line-height:1.6;margin:0">Buyer pays $5.00.<br>Paddle keeps $0.45.<br>You receive $4.55.<br>That is 9.0% of the sale.</p>
-                  <div style="display:flex;gap:8px;margin-top:14px"><button class="b sm ghost">View claim</button><button class="b sm quiet">Copy order id</button></div>
+                  <p class="footnote" style="margin:10px 0 0">Hummingbird retries confirmation every minute. No action from you. A claim is issued only after payment is verified and fulfilment is confirmed.</p>
+                  <div style="display:flex;gap:8px;margin-top:14px"><button class="b sm ghost">Copy order id</button><button class="b sm quiet">Contact support</button></div>
                 </div>
               </div>
             </div>
@@ -976,7 +995,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
       </div>
       <div class="notes">
         <div class="note"><b>Fixed inspector</b><p>The detail panel is a column, not an inline row. Opening an order never shifts the ledger under the pointer.</p></div>
-        <div class="note"><b>Human then exact</b><p>"Paid" leads; payment and fulfilment words sit in the panel for support. Nothing internal is hidden, nothing raw is shouted.</p></div>
+        <div class="note"><b>Exact, not softened</b><p>A paid order with unconfirmed fulfilment reads "Paid · awaiting fulfilment". Payment and fulfilment stay separate, and "View claim" appears only when a claim exists.</p></div>
         <div class="note"><b>Buyer ref, never email</b><p>The masked reference is the identity. The raw email never appears on the page.</p></div>
       </div>
     </div>
@@ -1007,42 +1026,40 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
             <div class="body">
               <div class="phead">
                 <div><h2>Access</h2><div class="sub">1 access in use · 1 code not claimed</div></div>
-                <div style="display:flex;gap:6px"><span class="chip on">In use 1</span><span class="chip">Claims 1</span><span class="chip">Ended 0</span></div>
+                <div style="display:flex;gap:6px"><span class="chip on">Entitlements 4</span><span class="chip">Claims 7</span><span class="chip">Ended 2</span></div>
               </div>
 
-              <div class="panel" style="padding:18px 20px">
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px">
-                  <div>
-                    <div class="k">Access</div>
-                    <div style="display:flex;align-items:baseline;gap:10px;margin-top:4px"><b style="font-size:15px">7B56 · Starter pack</b><span class="stt ok"><i></i>Active</span></div>
-                    <div class="footnote" style="margin-top:4px">Order 83c2636e · issued 25 Nov · ends 25 Dec</div>
-                  </div>
-                  <div style="width:280px">
-                    <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:6px"><span>34 / 100 used</span><span style="color:var(--i2)">66 left</span></div>
-                    <div class="bar"><i style="width:34%"></i></div>
-                    <div class="footnote" style="margin-top:6px">Last request 12 min ago · 100 requests</div>
-                  </div>
-                  <div style="display:flex;gap:8px"><button class="b ghost sm">View usage</button><button class="b quiet sm">Reveal code</button></div>
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><h3>Entitlements</h3><span class="tiny">Used · remaining · held</span></div>
+                <table class="table">
+                  <thead><tr><th>Buyer</th><th>Offer</th><th>Budget</th><th>Held</th><th>State</th><th>Window</th></tr></thead>
+                  <tbody>
+                    <tr><td class="mono">A3F2 ••••</td><td>Starter pack</td><td><div style="display:flex;align-items:center;gap:8px"><div class="bar" style="width:64px;margin:0"><i style="width:34%"></i></div><span class="mono">34 / 100 · 60 left</span></div></td><td class="mono">6</td><td class="mono">active</td><td class="mono">25 Nov – 25 Dec</td></tr>
+                    <tr><td class="mono">B7E9 ••••</td><td>Flower batch</td><td><div style="display:flex;align-items:center;gap:8px"><div class="bar" style="width:64px;margin:0"><i style="width:82%"></i></div><span class="mono">82 / 100 · 18 left</span></div></td><td class="mono">0</td><td class="mono">nearly spent</td><td class="mono">20 Nov – 20 Dec</td></tr>
+                    <tr><td class="mono">C7D1 ••••</td><td>Old pack</td><td><div style="display:flex;align-items:center;gap:8px"><div class="bar" style="width:64px;margin:0"><i style="width:100%;background:#9E2A14"></i></div><span class="mono">25 / 25 · 0 left</span></div></td><td class="mono">0</td><td class="mono" style="color:#9E2A14">spent</td><td class="mono">1 – 31 Oct</td></tr>
+                    <tr><td class="mono">D2A8 ••••</td><td>New pack</td><td><div style="display:flex;align-items:center;gap:8px"><div class="bar" style="width:64px;margin:0"><i style="width:0%"></i></div><span class="mono">0 / 100 · 100 left</span></div></td><td class="mono">0</td><td class="mono">issued</td><td class="mono">24 Nov – 24 Dec</td></tr>
+                  </tbody>
+                </table>
+                <div class="panel" style="margin-top:10px;padding:14px 16px">
+                  <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:6px"><span>Across 4 entitlements · 141 / 325 spent · 43%</span><span style="color:var(--i2)">178 left · 6 held</span></div>
+                  <div class="bar"><i style="width:43%"></i></div>
                 </div>
               </div>
 
               <div>
                 <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><h3>Claims</h3><span class="tiny">Masked · never the code</span></div>
-                <div class="ticket">
-                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px">
-                    <div>
-                      <div class="k">Claim · order 27462966</div>
-                      <div class="mask">9F3A ••••</div>
-                      <div class="footnote" style="margin-top:4px">Issued 25 Nov 21:12 · Starter pack · not claimed</div>
-                    </div>
-                    <div style="display:flex;gap:16px;text-align:left">
-                      <div><div class="k">Requests</div><div class="mono" style="font-size:13px">100</div></div>
-                      <div><div class="k">Window</div><div class="mono" style="font-size:13px">starts on claim</div></div>
-                      <div><div class="k">State</div><div class="stt off"><i></i>Issued</div></div>
-                    </div>
-                    <button class="b sm">Reveal code</button>
-                  </div>
-                </div>
+                <table class="table">
+                  <thead><tr><th>Claim</th><th>Order</th><th>Item</th><th>Issued</th><th>Window end</th><th>Budget</th><th>State</th><th class="r">Action</th></tr></thead>
+                  <tbody>
+                    <tr><td class="mono">9F3A ••••</td><td class="mono">5A1C0B2E</td><td>Starter pack</td><td class="mono">25 Nov 21:12</td><td class="mono">—</td><td class="mono">—</td><td class="mono">issued</td><td class="r"><button class="b sm">Reveal code</button></td></tr>
+                    <tr><td class="mono">E80C ••••</td><td class="mono">83c2636e</td><td>Starter pack</td><td class="mono">25 Nov 21:13</td><td class="mono">25 Dec</td><td class="mono">66 / 100</td><td class="mono">redeemed</td><td class="r" style="color:var(--i3)">—</td></tr>
+                    <tr><td class="mono">2E6B ••••</td><td class="mono">6E0D9A31</td><td>Flower batch</td><td class="mono">20 Nov 09:40</td><td class="mono">20 Dec</td><td class="mono">18 / 100</td><td class="mono">redeemed</td><td class="r" style="color:var(--i3)">—</td></tr>
+                    <tr><td class="mono">A7D0 ••••</td><td class="mono">3B7C5E12</td><td>Old pack</td><td class="mono">1 Oct 10:02</td><td class="mono">31 Oct</td><td class="mono">0 / 25</td><td class="mono">redeemed</td><td class="r" style="color:var(--i3)">—</td></tr>
+                    <tr><td class="mono">B619 ••••</td><td class="mono">7F2A4C90</td><td>New pack</td><td class="mono">24 Nov 18:30</td><td class="mono">24 Dec</td><td class="mono">100 / 100</td><td class="mono">redeemed</td><td class="r" style="color:var(--i3)">—</td></tr>
+                    <tr><td class="mono">6F05 ••••</td><td class="mono">9B3E1D70</td><td>Starter pack</td><td class="mono">2 Oct 14:07</td><td class="mono">—</td><td class="mono">—</td><td class="mono">expired</td><td class="r" style="color:var(--i3)">—</td></tr>
+                    <tr><td class="mono">4D07 ••••</td><td class="mono">0C5A8E44</td><td>Starter pack</td><td class="mono">3 Oct 08:15</td><td class="mono">—</td><td class="mono">—</td><td class="mono">void</td><td class="r" style="color:var(--i3)">—</td></tr>
+                  </tbody>
+                </table>
                 <p class="footnote" style="margin-top:8px">Revealing a code is recorded in the audit log and shown only until you close the row.</p>
               </div>
 
@@ -1051,14 +1068,14 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
                   <div class="k" style="margin-bottom:8px">Across all access</div>
                   <div class="numbers" style="gap:28px">
                     <div class="n"><b style="font-size:24px">1</b><span>Active access</span></div>
-                    <div class="n"><b style="font-size:24px">34 / 100</b><span>Requests used · 34%</span></div>
+                    <div class="n"><b style="font-size:24px">7</b><span>Claims</span></div>
                     <div class="n"><b style="font-size:24px">1</b><span>Code not claimed</span></div>
                   </div>
                 </div>
                 <div class="panel flat" style="border:1px solid var(--r2)">
                   <div class="k" style="margin-bottom:6px">Ended access</div>
                   <p class="footnote" style="margin:0">Expired and used-up codes stay readable. A revoked code shows who revoked it and when.</p>
-                  <div style="display:flex;gap:8px;margin-top:10px"><span class="chip">Ended 0</span><span class="chip">Revoked 0</span></div>
+                  <div style="display:flex;gap:8px;margin-top:10px"><span class="chip">Ended 2</span><span class="chip">Revoked 0</span></div>
                 </div>
               </div>
             </div>
@@ -1066,15 +1083,15 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
         </div>
       </div>
       <div class="notes">
-        <div class="note"><b>Code, not two nouns</b><p>A claimed code is the access. The claim list holds only codes still waiting to be claimed.</p></div>
-        <div class="note"><b>The number is the figure</b><p>Used, left and percent sit together on one bar. The state word never hides the remaining amount.</p></div>
+        <div class="note"><b>Every claim, every state</b><p>Claims lists issued, redeemed, expired and void. Entitlements list used, remaining and held, with the exact state word.</p></div>
+        <div class="note"><b>The number is the figure</b><p>Used, left, held and percent sit together on one bar. The state word never hides the remaining amount.</p></div>
         <div class="note"><b>Reveal is work</b><p>The code is masked everywhere, revealed on demand, and the audit consequence is stated before the click.</p></div>
       </div>
     </div>
 
     <!-- SHOP -->
     <div class="screen" id="s-shop" role="tabpanel" aria-labelledby="t-shop" hidden>
-      <div class="screen-head"><h3>Shop</h3><p>Where the shop lives and how it gets paid. Connections, pricing options and history in one place, with the operator's part named.</p></div>
+      <div class="screen-head"><h3>Shop</h3><p>Creator-wide connections, the endpoint buyers call, offer options, history and the notification email. Each item picks its provider; there is no store URL.</p></div>
       <div class="device-scroll"><p class="hint">Swipe to pan the desktop frame</p>
         <div class="frame desk">
           <aside class="rail">
@@ -1096,38 +1113,48 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
               <div class="acts"><button class="b ghost sm">Refresh</button></div>
             </div>
             <div class="body">
-              <div class="phead"><div><h2>Shop</h2><div class="sub">One service, one payment account, one set of prices.</div></div></div>
+              <div class="phead"><div><h2>Shop</h2><div class="sub">Creator-wide connections. Each item picks its provider.</div></div></div>
 
               <div class="grid cols-2">
                 <div style="display:flex;flex-direction:column;gap:16px">
                   <div class="panel">
-                    <div style="display:flex;justify-content:space-between;align-items:center"><div class="k">Store URL</div><span class="stt ok"><i></i>In use</span></div>
-                    <div style="font-family:var(--mono);font-size:14px;margin:6px 0 2px">hummingbird.market/s/willow-labs</div>
-                    <p class="footnote" style="margin:0">The service behind your offers. Hummingbird checked it once; it does not poll.</p>
-                    <div style="display:flex;gap:8px;margin-top:10px"><button class="b ghost sm">Replace</button><button class="b quiet sm">Remove</button></div>
-                  </div>
+                    <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="k">Connections</div><span class="tiny">Creator-wide</span></div>
+                    <p class="footnote" style="margin:6px 0 10px">Each item picks its provider when it is created or edited. The provider cannot change after the first order; duplicate the item instead.</p>
 
-                  <div class="warnbox wait">
-                    <div class="ico">!</div>
-                    <div><h4>Payment account not verified</h4><p>Paddle · <span class="mono">acct_7F3Q</span> · attached 18 Nov. Payments are paused until Hummingbird verifies it. Requested 25 Nov; Hummingbird owns this step and no action is needed from you. <a href="#" style="color:inherit">Contact support</a></p></div>
+                    <div style="border-top:1px solid var(--r2);padding-top:10px">
+                      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><b style="font-size:13px">Paddle</b><span class="stt warn"><i></i>Waiting on Hummingbird</span></div>
+                      <div class="mono" style="font-size:11.5px;color:var(--i2);margin-top:3px">acct_7F3Q · 1 item · starter-pack</div>
+                      <p class="footnote" style="margin:6px 0 0">Pending. The first signed payment verifies it. Checkout is open.</p>
+                      <div style="display:flex;gap:8px;margin-top:8px"><button class="b ghost sm">Replace</button><button class="b quiet sm">Rotate</button><button class="b quiet sm">Open Paddle</button></div>
+                    </div>
+
+                    <div style="border-top:1px solid var(--r2);padding-top:10px;margin-top:10px">
+                      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><b style="font-size:13px">Stripe</b><span class="stt ok"><i></i>Verified</span></div>
+                      <div class="mono" style="font-size:11.5px;color:var(--i2);margin-top:3px">acct_9K4M · 1 item · team-pack</div>
+                      <p class="footnote" style="margin:6px 0 0">Verified. Checkout is open.</p>
+                      <div style="display:flex;gap:8px;margin-top:8px"><button class="b ghost sm">Replace</button><button class="b quiet sm">Rotate</button></div>
+                    </div>
+
+                    <p class="footnote" style="margin:10px 0 0">Rotating stops the old connection at once. Open orders keep the provider they paid with.</p>
+                    <button class="b ghost sm" style="margin-top:10px">Attach connection</button>
                   </div>
 
                   <div class="panel">
-                    <div class="k" style="margin-bottom:8px">Pricing options</div>
+                    <div style="display:flex;justify-content:space-between;align-items:center"><div class="k">Endpoint</div><span class="stt ok"><i></i>in use</span></div>
+                    <div style="font-family:var(--mono);font-size:14px;margin:6px 0 2px">api.willow-labs.dev</div>
+                    <p class="footnote" style="margin:0">1 item · starter-pack. Saved 18 Nov · tested once for reachability. This is the address buyers use; the platform does not proxy requests.</p>
+                    <div style="display:flex;gap:8px;margin-top:10px"><button class="b ghost sm">Attach endpoint</button><button class="b quiet sm">Remove</button></div>
+                  </div>
+
+                  <div class="panel">
+                    <div class="k" style="margin-bottom:8px">Offer options</div>
                     <div class="kv" style="grid-template-columns:96px minmax(0,1fr)">
                       <dt>Currencies</dt><dd>USD · EUR · GBP</dd>
                       <dt>Quota units</dt><dd>credits · requests · tokens · minutes</dd>
                       <dt>Validity</dt><dd>30 · 90 · 365 days</dd>
                       <dt>Operations</dt><dd>generate · analyze · render</dd>
                     </div>
-                    <button class="b ghost sm" style="margin-top:12px">Edit pricing options</button>
-                  </div>
-
-                  <div class="panel">
-                    <div style="display:flex;justify-content:space-between;align-items:center"><div class="k">Payouts</div><span class="stt ok"><i></i>On schedule</span></div>
-                    <div style="display:flex;justify-content:space-between;align-items:baseline;margin:6px 0 2px"><span style="font-size:14px">Next payout · 1 Dec</span><span class="mono" style="font-size:14px">$9.10</span></div>
-                    <p class="footnote" style="margin:0">Paddle pays out to your bank 3 days after the sale, minus the fee. Orders still waiting on payment are not included.</p>
-                    <button class="b ghost sm" style="margin-top:10px">Open payouts in Paddle</button>
+                    <button class="b ghost sm" style="margin-top:12px">Edit offer options</button>
                   </div>
                 </div>
 
@@ -1145,13 +1172,13 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
                   <div class="panel">
                     <div class="k" style="margin-bottom:8px">Alerts</div>
                     <p class="footnote" style="margin:0 0 10px">Order problems arrive here and by email. One alert per type per order; the platform operator is notified separately.</p>
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span style="font-size:12.5px">Payments paused — Hummingbird is verifying your account. No action from you.</span><span class="stt warn"><i></i>Waiting</span></div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span style="font-size:12.5px">Paid order 27462966 is waiting for fulfilment. We retry every minute. No action from you.</span><span class="stt warn"><i></i>Waiting</span></div>
                   </div>
 
                   <div class="panel flat" style="border:1px dashed var(--r)">
                     <div class="k" style="margin-bottom:6px">Notification email</div>
                     <p class="footnote" style="margin:0">Used only for creator account notices. Order alerts never use this address.</p>
-                    <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><span class="mono" style="font-size:12px">willa@willow-labs.dev</span><button class="b ghost sm">Change</button></div>
+                    <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><span class="mono" style="font-size:12px">w•••@willow-labs.dev</span><button class="b ghost sm">Change</button></div>
                   </div>
                 </div>
               </div>
@@ -1160,8 +1187,8 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
         </div>
       </div>
       <div class="notes">
-        <div class="note"><b>One shop page</b><p>Connections, prices and history stop being four tabs. The service URL and the payment account sit together.</p></div>
-        <div class="note"><b>Ownership is visible</b><p>Every blocked state names who can clear it. Creator actions are separate from operator actions.</p></div>
+        <div class="note"><b>No store URL</b><p>Connections are creator-wide, and the buy link is the only share object. There is no storefront page, no payout panel and no payout date.</p></div>
+        <div class="note"><b>Per item, not per shop</b><p>Two providers can sit together. A pending connection sells; only an invalid one refuses checkout and says "Needs attention".</p></div>
         <div class="note"><b>History in words</b><p>"You revealed a claim code" replaces snake_case and full UUIDs. The exact before/after stays one click deeper.</p></div>
       </div>
     </div>
@@ -1197,7 +1224,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
               <div style="display:flex;gap:10px"><span style="color:var(--gr)">✓</span><span>100 requests, counted per call</span></div>
               <div style="display:flex;gap:10px"><span style="color:var(--gr)">✓</span><span>Starts when you claim, not when you pay</span></div>
               <div style="display:flex;gap:10px"><span style="color:var(--gr)">✓</span><span>One code, one buyer, no account</span></div>
-              <div style="display:flex;gap:10px"><span style="color:var(--gr)">✓</span><span>Endpoint api.hummingbird.market/v1/classify · <span style="text-decoration:underline">Docs, limits and error codes</span></span></div>
+              <div style="display:flex;gap:10px"><span style="color:var(--gr)">✓</span><span>Endpoint api.willow-labs.dev/v1/classify · <span style="text-decoration:underline">Docs, limits and error codes</span></span></div>
             </div>
           </div>
           <div>
@@ -1208,9 +1235,8 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
               <hr class="dash" style="margin:16px 0">
               <label style="display:block;font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--i3);margin-bottom:6px">Email · for recovery only</label>
               <div style="border:1px solid var(--i);background:var(--p2);padding:10px 11px;font-size:12px;color:var(--i3)">you@example.com</div>
-              <details style="margin-top:8px"><summary style="font-size:11.5px;color:var(--i2);cursor:pointer">Why we ask</summary><p style="font-size:11px;color:var(--i2);line-height:1.5;margin:6px 0 0">Without it, we cannot help you find this purchase again. It is not an account and we do not use it for marketing.</p></details>
-              <div style="border:1px solid var(--am);background:#FBF3E4;padding:10px 11px;font-size:11.5px;line-height:1.45;margin-top:14px"><b style="display:block;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--am);margin-bottom:3px">BUYING IS PAUSED</b>The seller is verifying their payment account. No payment can be taken right now. Check back soon.</div>
-              <button class="b block" style="margin-top:10px;height:44px" disabled>Buy now · paused</button>
+              <details style="margin-top:8px"><summary style="font-size:11.5px;color:var(--i2);cursor:pointer">Why add an email?</summary><p style="font-size:11px;color:var(--i2);line-height:1.5;margin:6px 0 0">We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.</p></details>
+              <button class="b block" style="margin-top:14px;height:44px">Buy now</button>
               <p class="footnote" style="margin:10px 0 0">Payment is handled by Paddle. You do not need an account. If anything goes wrong, recover your purchase by email.</p>
               <hr class="dash" style="margin:16px 0">
               <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--i2)"><span>Have a coupon?</span><span style="color:var(--bl)">Apply</span></div>
@@ -1241,11 +1267,11 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
           <p style="font-size:11.5px;color:#5F594C;line-height:1.5;margin:0 0 10px">100 requests to the flower classifier. Valid 30 days after you claim.</p>
           <div style="display:flex;align-items:baseline;justify-content:space-between;border-top:1px solid #E9E4D4;padding-top:10px"><span style="font-family:var(--mono);font-size:26px">$5.00</span><span style="font-family:var(--mono);font-size:9px;color:#5F594C">30 days</span></div>
           <div style="display:grid;gap:6px;font-size:10.5px;margin-top:10px;color:#5F594C">
-            <div>✓ 100 requests, counted per call</div><div>✓ Starts when you claim</div><div>✓ No account needed</div><div>✓ <span style="text-decoration:underline">Docs, limits and errors</span></div>
+            <div>✓ 100 requests, counted per call</div><div>✓ Starts when you claim</div><div>✓ No account needed</div><div>✓ <span style="text-decoration:underline">Docs, limits and error codes</span></div>
           </div>
-          <div style="margin-top:12px"><div style="font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#706A5C;margin-bottom:4px">EMAIL · RECOVERY ONLY</div><div style="border:1px solid #15130F;background:#FCFAF3;padding:9px 10px;font-size:11px;color:#706A5C">you@example.com</div></div>
-          <div style="border:1px solid #8A5A11;background:#FBF3E4;padding:8px 9px;font-size:9.5px;line-height:1.4;margin-top:10px"><b style="display:block;font-family:var(--mono);font-size:8px;letter-spacing:.1em;color:#8A5A11;margin-bottom:2px">BUYING IS PAUSED</b>The seller is verifying their payment account. Check back soon.</div>
-          <button class="b block" style="margin-top:10px;height:44px" disabled>Buy now · paused</button>
+          <div style="margin-top:12px"><div style="font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#706A5C;margin-bottom:4px">EMAIL · FOR RECOVERY ONLY</div><div style="border:1px solid #15130F;background:#FCFAF3;padding:9px 10px;font-size:11px;color:#706A5C">you@example.com</div></div>
+          <details style="margin-top:6px"><summary style="font-size:9px;color:#5F594C;cursor:pointer">Why add an email?</summary><p style="font-size:9px;color:#5F594C;line-height:1.45;margin:4px 0 0">We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.</p></details>
+          <button class="b block" style="margin-top:12px;height:44px">Buy now</button>
           <p style="font-size:9px;color:#5F594C;line-height:1.45;margin:8px 0 0">Payment by Paddle. No account needed.</p>
         </div>
         <div style="margin-top:auto;border-top:1px solid #D6D0BE;display:flex;justify-content:space-around;padding:10px 0 12px;font-size:9px;color:#5F594C">
@@ -1290,9 +1316,9 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
           <h3 style="font-family:var(--serif);font-size:26px;font-weight:600;line-height:1.05;margin:6px 0 2px">Starter pack</h3>
           <p style="font-size:10.5px;color:#5F594C;margin:0 0 14px">Your access is live. Use this key with the endpoint.</p>
           <div style="font-family:var(--mono);font-size:8px;letter-spacing:.1em;color:#706A5C;margin-bottom:4px">API KEY</div>
-          <div style="display:flex;gap:6px;margin-bottom:10px"><div style="flex:1;min-width:0;border:1px solid #15130F;background:#FCFAF3;padding:8px;font-family:var(--mono);font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">hb_live_••••••7B56</div><button class="b sm" style="height:34px;padding:0 9px;font-size:9px">Copy</button></div>
+          <div style="display:flex;gap:6px;margin-bottom:10px"><div style="flex:1;min-width:0;border:1px solid #15130F;background:#FCFAF3;padding:8px;font-family:var(--mono);font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">hb_live_••••••7B56</div><button class="b sm" style="height:44px;padding:0 9px;font-size:9px">Copy</button></div>
           <div style="border-top:1px solid #E9E4D4;padding-top:10px">
-            <div style="display:flex;justify-content:space-between;font-size:10.5px;padding:4px 0"><span style="color:#5F594C">Endpoint</span><span class="mono" style="font-size:9px">api.hummingbird.market</span></div>
+            <div style="display:flex;justify-content:space-between;font-size:10.5px;padding:4px 0"><span style="color:#5F594C">Endpoint</span><span class="mono" style="font-size:9px">api.willow-labs.dev/v1/classify</span></div>
             <div style="display:flex;justify-content:space-between;font-size:10.5px;padding:4px 0"><span style="color:#5F594C">Requests left</span><span class="mono">100 / 100</span></div>
             <div style="display:flex;justify-content:space-between;font-size:10.5px;padding:4px 0"><span style="color:#5F594C">Expires</span><span class="mono">25 Dec 2026</span></div>
           </div>
@@ -1316,15 +1342,15 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
           <div class="mono" style="font-size:40px;line-height:1">$10.00</div>
           <div style="font-size:10px;color:#5F594C;margin-bottom:14px">paid today · 1 awaiting · 1 access</div>
           <div style="border:1px solid #8A5A11;padding:11px;font-size:10.5px;margin-bottom:12px">
-            <b style="display:block;font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#8A5A11;margin-bottom:4px">WAITING ON HUMMINGBIRD</b>
-            Payments paused. Hummingbird is verifying the account. No action from you.
+            <b style="display:block;font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#8A5A11;margin-bottom:4px">PAID · AWAITING FULFILMENT</b>
+            Order 27462966 is paid. Hummingbird is still confirming fulfilment. No action from you.
           </div>
           <div style="font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#706A5C;margin-bottom:5px">BUY LINK</div>
-          <div style="display:flex;gap:6px;margin-bottom:12px"><div style="flex:1;min-width:0;border:1px solid #D6D0BE;background:#FCFAF3;padding:8px;font-family:var(--mono);font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">hummingbird.market/b/starter-pack</div><button class="b sm" style="height:34px;padding:0 10px;font-size:10px">Copy</button></div>
+          <div style="display:flex;gap:6px;margin-bottom:12px"><div style="flex:1;min-width:0;border:1px solid #D6D0BE;background:#FCFAF3;padding:8px;font-family:var(--mono);font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">hummingbird.market/b/starter-pack</div><button class="b sm" style="height:44px;padding:0 10px;font-size:10px">Copy</button></div>
           <div style="font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#706A5C;margin-bottom:6px">RECENT SALES</div>
-          <div style="display:flex;justify-content:space-between;font-size:10.5px;border-top:1px solid #E9E4D4;padding:7px 0"><span class="mono">83c2636e · 7B56</span><span style="color:#16714C;font-weight:600">Paid $5.00</span></div>
-          <div style="display:flex;justify-content:space-between;font-size:10.5px;border-top:1px solid #E9E4D4;padding:7px 0"><span class="mono">27462966 · C41D</span><span style="color:#16714C;font-weight:600">Paid $5.00</span></div>
-          <div style="display:flex;justify-content:space-between;font-size:10.5px;border-top:1px solid #E9E4D4;padding:7px 0"><span class="mono">dee54d29 · 9E2A</span><span style="color:#8A5A11;font-weight:600">Awaiting</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;border-top:1px solid #E9E4D4;padding:7px 0"><span class="mono">83c2636e · A3F2</span><span style="color:#16714C;font-weight:600">Paid $5.00</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;border-top:1px solid #E9E4D4;padding:7px 0"><span class="mono">27462966 · C41D</span><span style="color:#8A5A11;font-weight:600">Paid · awaiting fulfilment</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;border-top:1px solid #E9E4D4;padding:7px 0"><span class="mono">dee54d29 · 9E2A</span><span style="color:#8A5A11;font-weight:600">Awaiting payment</span></div>
         </div>
         <div style="margin-top:auto;border-top:1px solid #D6D0BE;display:flex;justify-content:space-around;padding:10px 0 12px;font-size:9px;color:#5F594C">
           <span style="color:#15130F;font-weight:600">Today</span><span>Offers</span><span>Sales</span><span>Access</span><span>Shop</span>
@@ -1348,30 +1374,36 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
   "quantity": 100,
   "validity_days": 30,
   "starts": "on_claim",
-  "delivery": "api_key",
-  "availability": "paused",
-  "reason": "seller_payment_unverified"
+  "delivery": "api_key"
 }</pre>
       </div>
       <div>
-        <div class="k" style="margin-bottom:8px">Receipt fields</div>
+        <div class="k" style="margin-bottom:8px">Receipt · ready to claim</div>
         <pre class="mono" style="margin:0;font-size:12px;line-height:1.55;white-space:pre-wrap;color:var(--ink2);background:var(--panel2);border:1px solid var(--line);padding:14px">{
   "order": "83c2636e",
   "claim_code": "7B56-ED2E-FC4B",
-  "api_key": "hb_live_…7B56",
-  "endpoint": "api.hummingbird.market",
+  "endpoint": "api.willow-labs.dev/v1/classify",
   "requests": 100,
   "expires_at": "2026-12-25",
   "state": "ready_to_claim"
 }</pre>
+        <div class="k" style="margin:12px 0 8px">Receipt · after claim</div>
+        <pre class="mono" style="margin:0;font-size:12px;line-height:1.55;white-space:pre-wrap;color:var(--ink2);background:var(--panel2);border:1px solid var(--line);padding:14px">{
+  "order": "83c2636e",
+  "endpoint": "api.willow-labs.dev/v1/classify",
+  "api_key": "hb_live_…7B56",
+  "requests": 100,
+  "expires_at": "2026-12-25",
+  "state": "claimed"
+}</pre>
       </div>
     </div>
-    <p class="footnote" style="margin:12px 0 0">An agent reads availability before it pays, and receives a typed credential instead of prose. The human page and the machine page are the same offer.</p>
+    <p class="footnote" style="margin:12px 0 0">Availability is read live at checkout and is never cached in the item view. An agent receives a typed credential instead of prose. The human page and the machine page are the same offer.</p>
   </div>
 
   <div class="notes" style="margin-top:26px">
     <div class="note"><b>Four answers</b><p>What is it, what do I get, what does it cost, how do I start. In that order, on both widths.</p></div>
-    <div class="note"><b>One account, one code</b><p>The receipt is the account. The claim code is the access. Email is for recovery only, and the page says so.</p></div>
+    <div class="note"><b>No account, one code</b><p>The receipt is the record. The claim code is the access. Email is optional, masked in the console, and disclosed with the exact approved words.</p></div>
     <div class="note"><b>No console cues</b><p>No project, plan version, sidebar or internal state word reaches the buyer. The page is titled by the offer.</p></div>
   </div>
 </section>
@@ -1391,9 +1423,9 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
         <tr><td>One thing to sell</td><td>Product with variants, versions and license keys.</td><td>One offer: an item and its current price. Versions stay internal.</td><td><span class="v beat">Beat</span></td></tr>
         <tr><td>Shareable link</td><td>Checkout link on the product page.</td><td>Copy buy link on every offer, before publish.</td><td><span class="v par">Match</span></td></tr>
         <tr><td>Blocked checkout</td><td>A warning in payouts or settings; the listing can still read Published.</td><td>Today names the blocker and its owner, with one action or "No action from you".</td><td><span class="v beat">Beat</span></td></tr>
-        <tr><td>What the buyer keeps</td><td>License key by email; an account is optional or required.</td><td>A receipt with the claim code on screen and by email. No account.</td><td><span class="v beat">Beat</span></td></tr>
+        <tr><td>What the buyer keeps</td><td>License key by email; an account is optional or required.</td><td>A purchase status page with the claim code, then a receipt with the access key. No account.</td><td><span class="v beat">Beat</span></td></tr>
         <tr><td>Phone seller</td><td>Desktop-first dashboards; tables collapse or scroll badly.</td><td>Cards and a tab bar; every action at 44px.</td><td><span class="v beat">Beat</span></td></tr>
-        <tr><td>Payouts, tax, integrations</td><td>Deep: payout schedules, tax handling, API and app ecosystem.</td><td>Payouts run through Paddle. No tax tooling, no app store.</td><td><span class="v lose">Loses</span></td></tr>
+        <tr><td>Payouts, tax, integrations</td><td>Deep: payout schedules, tax handling, API and app ecosystem.</td><td>Money out runs inside Paddle. The console shows no payout ledger, no tax tooling and no app store.</td><td><span class="v lose">Loses</span></td></tr>
         <tr><td>Comfort</td><td>Generic SaaS admin chrome.</td><td>Paper ledger and receipt; the same document for seller and buyer.</td><td><span class="v beat">Beat</span></td></tr>
       </tbody>
     </table>
@@ -1418,7 +1450,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
       <div class="when">Phase 0 · now, 1–2 weeks</div>
       <h3>Unblock selling</h3>
       <ul>
-        <li>One warning component with owner and next step, on Today, Offers and the offer page.</li>
+        <li>One warning on Today for a paid order awaiting fulfilment, with its owner and next step.</li>
         <li>Copy buy link and Preview on every offer.</li>
         <li>Mobile Projects as cards; no horizontal scroll.</li>
         <li>Remove build notes; status words; 12px floor; 44px touch.</li>
@@ -1432,7 +1464,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
         <li>Five destinations; account menu for alerts, audit and email.</li>
         <li>Offer as one object with pricing versions inside.</li>
         <li>Today screen with the day's figures and one queue.</li>
-        <li>Access screen; claim list for unclaimed codes only.</li>
+        <li>Access screen: every claim with its state; entitlements show used, left and held.</li>
         <li>Fixed inspector; whole-row selection; mobile tab bar.</li>
       </ul>
     </div>
@@ -1443,7 +1475,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
         <li>Buyer page and receipt rebuilt to this system.</li>
         <li>Offer wizard: one step creates the plan version and item.</li>
         <li>New offer flow with fee preview and buy link before publish.</li>
-        <li>Shop page: one URL that lists live offers (scope proposal).</li>
+        <li>Connections: creator-wide credentials, and each item picks its provider.</li>
         <li>Operator request view for verification and support.</li>
       </ul>
     </div>
@@ -1459,7 +1491,7 @@ footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;c
 
 <footer>
   <span>Hummingbird · design direction v2 · 5 December 2026</span>
-  <span>Evidence: buyer and console UX reviews, Orca item 9 · Product rules: docs/spec.md (locked)</span>
+  <span>Evidence: buyer and console UX reviews, Orca item 9 · Product rules: docs/spec.md lock e339763</span>
 </footer>
 
 </div>
