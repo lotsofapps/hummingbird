@@ -8,7 +8,7 @@
 - **Supersedes:** `docs/design-system.md` for every surface this file covers. The earlier document is retired for new work.
 - **Upstream:** `docs/spec.md` is locked and wins on product rules. This file wins on interface and copy.
 - **Evidence:** `design/current/concept.html` is the current evidence. When it and this file disagree, this file wins.
-- **Evidence note:** the nine captures in `design/current/screens/` were taken before this correction. All nine are stale and will be re-captured; §12 lists them. Do not judge this revision from them.
+- **Evidence note:** the nine captures in `design/current/screens/` were re-taken from `concept.html` at commit `78271d9` and match its copy. §12 lists them.
 - **Checklists:** every item in §9 is written to be judged from a screenshot at 1280 and 390.
 
 ## 1. Design goals and accepted references
@@ -613,13 +613,12 @@
 - A pending buy-button state after the click is not drawn.
 - What happens to an order stuck in `Awaiting payment` is a product decision, not interface.
 - `Contact support` has no destination in the concept.
-- The nine screen captures listed in §12 predate this correction and must be re-captured.
 
 ## 12. Freshness
 
 - Corrected on 2026-12-05 against `docs/spec.md` lock `e339763` and `docs/system-design.md` lock `7d9130a`.
 - Line 1 names the commit that added this file. The stamp changes only through a new acceptance round, never through an edit.
-- Evidence: `concept.html`, sha256 `93f058d60f3ef64b6216d01cacabcd0fe064725f8ddc828f8db5dbbfb76534aa`; nine PNGs under `design/current/screens/`, all stale:
+- Evidence: `concept.html`, sha256 `93f058d60f3ef64b6216d01cacabcd0fe064725f8ddc828f8db5dbbfb76534aa`. The nine PNGs under `design/current/screens/` were re-taken from it at commit `78271d9` and match its copy:
   `buyer-desktop.png`, `console-access.png`, `console-offer-detail.png`, `console-offers.png`, `console-sales.png`, `console-shop.png`, `console-today.png`, `machine-readable.png`, `phones.png`.
 - Re-check when `docs/spec.md` is re-locked, the concept is re-accepted, or a new usability round runs.
 - N/A: automatic staleness detection.
