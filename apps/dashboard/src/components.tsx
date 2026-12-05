@@ -121,7 +121,7 @@ export function PaymentsWarning({
 /** The one share action every offer carries. */
 export function CopyBuyLink({
   url,
-  label = 'Copy link',
+  label = 'Copy buy link',
   className = 'secondary',
 }: {
   url: string;

@@ -4171,6 +4171,14 @@ describe('dashboard visual', () => {
           overflow,
           'the projects list does not scroll sideways',
         ).toBeLessThanOrEqual(1);
+        const pick = await phone.page
+          .locator('button.project-pick')
+          .first()
+          .boundingBox();
+        expect(
+          pick!.height,
+          'the phone project name meets 44px',
+        ).toBeGreaterThanOrEqual(44);
       } finally {
         await phone.page.context().close();
       }
@@ -4437,7 +4445,9 @@ describe('dashboard visual', () => {
 
             if (name === 'offers') {
               expect(
-                await page.getByRole('button', { name: 'Copy link' }).count(),
+                await page
+                  .getByRole('button', { name: 'Copy buy link' })
+                  .count(),
               ).toBe(1);
               expect(
                 await page
@@ -4470,6 +4480,13 @@ describe('dashboard visual', () => {
               expect(
                 (await page.locator('.buy-link-url').innerText()).trim(),
               ).toMatch(/\/buy\/demo-item$/);
+              if (width === 390) {
+                const back = await page.locator('.back-link').boundingBox();
+                expect(
+                  back!.height,
+                  'the phone back control meets 44px',
+                ).toBeGreaterThanOrEqual(44);
+              }
             }
 
             await page.screenshot({

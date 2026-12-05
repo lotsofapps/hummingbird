@@ -3865,7 +3865,9 @@ button.quiet,
 
   button.quiet,
   button.link,
-  .link {
+  .link,
+  button.project-pick,
+  .back-link {
     min-height: 44px;
   }
 
