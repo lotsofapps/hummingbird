@@ -4394,7 +4394,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'blocks selling with one warning and puts the buy link on every offer',
+    'lets a pending connection sell and blocks only a refused one',
     { timeout: 240_000 },
     async () => {
       const pending = {
@@ -4431,19 +4431,17 @@ describe('dashboard visual', () => {
             { overrides: { '/v1/connections': pending } },
           );
           try {
-            const warning = page.locator('.payment-warning');
-            await visible(warning, `the payment warning on ${name}`);
-            expect(await page.locator('.payment-warning').count()).toBe(1);
             expect(
-              await warning
-                .getByRole('heading', { name: 'Payments are paused' })
-                .count(),
-            ).toBe(1);
-            const text = (await warning.innerText()).replace(/\s+/g, ' ');
-            expect(text).toContain('Hummingbird owns this step.');
-            expect(text).toContain('No action from you');
+              await page.locator('.payment-warning').count(),
+              `no payment warning on ${name} at ${width}px`,
+            ).toBe(0);
 
             if (name === 'offers') {
+              const state = page.locator('.offer-table [data-status]');
+              await visible(state.first(), 'the offer state word');
+              expect(
+                (await state.first().innerText()).trim().toLowerCase(),
+              ).toBe('live');
               expect(
                 await page
                   .getByRole('button', { name: 'Copy buy link' })
@@ -4467,6 +4465,11 @@ describe('dashboard visual', () => {
             }
 
             if (name === 'offer-detail') {
+              const state = page.locator('.detail-view [data-status]');
+              await visible(state, 'the offer state word');
+              expect((await state.innerText()).trim().toLowerCase()).toBe(
+                'live',
+              );
               expect(
                 await page
                   .getByRole('button', { name: 'Copy buy link' })
@@ -4490,7 +4493,7 @@ describe('dashboard visual', () => {
             }
 
             await page.screenshot({
-              path: join(screenshotDir, `${width}-unblock-${name}.png`),
+              path: join(screenshotDir, `${width}-pending-${name}.png`),
               fullPage: true,
             });
             expect(failures, `${name} at ${width}px: no console error`).toEqual(
@@ -4502,33 +4505,45 @@ describe('dashboard visual', () => {
         }
       }
 
-      const red = await openPage(
-        browser!,
-        1280,
-        origin,
-        '/items',
-        'no-preference',
-        { overrides: { '/v1/connections': refused } },
-      );
-      try {
-        const warning = red.page.locator('.payment-warning-seller');
-        await visible(warning, 'the refused checkout warning');
-        expect(
-          await warning
-            .getByRole('heading', { name: 'Checkout is refused' })
-            .count(),
-        ).toBe(1);
-        expect(
-          await warning
-            .getByRole('button', { name: 'Open Connections' })
-            .count(),
-        ).toBe(1);
-        await red.page.screenshot({
-          path: join(screenshotDir, '1280-unblock-offers-refused.png'),
-          fullPage: true,
-        });
-      } finally {
-        await red.page.context().close();
+      for (const width of [1280, 390]) {
+        const red = await openPage(
+          browser!,
+          width,
+          origin,
+          '/items',
+          'no-preference',
+          { overrides: { '/v1/connections': refused } },
+        );
+        try {
+          const warning = red.page.locator('.payment-warning-seller');
+          await visible(warning, `the refused checkout warning at ${width}px`);
+          expect(await red.page.locator('.payment-warning').count()).toBe(1);
+          expect(
+            await warning
+              .getByRole('heading', { name: 'Checkout is refused' })
+              .count(),
+          ).toBe(1);
+          expect(
+            await warning
+              .getByRole('button', { name: 'Open Connections' })
+              .count(),
+          ).toBe(1);
+          const state = red.page.locator('.offer-table [data-status]');
+          await visible(state.first(), 'the refused offer state word');
+          expect((await state.first().innerText()).trim().toLowerCase()).toBe(
+            'needs attention',
+          );
+          await red.page.screenshot({
+            path: join(screenshotDir, `${width}-invalid-offers.png`),
+            fullPage: true,
+          });
+          expect(
+            red.failures,
+            `refused at ${width}px: no console error`,
+          ).toEqual([]);
+        } finally {
+          await red.page.context().close();
+        }
       }
 
       const alerts = await openPage(

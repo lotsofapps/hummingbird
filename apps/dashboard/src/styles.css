@@ -3760,10 +3760,6 @@ button.project-pick:hover:not(:disabled) {
   color: var(--green);
 }
 
-.status-waiting {
-  color: var(--waiting);
-}
-
 .status-attention {
   color: var(--red);
 }

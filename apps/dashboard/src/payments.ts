@@ -27,8 +27,8 @@ function account(connection: ProviderConnectionView): string {
 }
 
 /**
- * One blocker per screen. A seller-owned red problem renders first; when an
- * operator-owned amber problem also exists, the red warning names it.
+ * One blocker per screen. Only an explicit verification failure refuses
+ * checkout; a pending connection may still sell.
  */
 export function paymentBlocker(
   connections: readonly ProviderConnectionView[],
@@ -36,9 +36,6 @@ export function paymentBlocker(
   const live = active(connections);
   const refused = live.find(
     (connection) => connection.verification_state === 'invalid',
-  );
-  const waiting = live.find(
-    (connection) => connection.verification_state === 'pending',
   );
 
   if (refused) {
@@ -49,20 +46,6 @@ export function paymentBlocker(
       owner: 'You own this step.',
       next: 'Open Connections',
       action: true,
-      second: waiting
-        ? `${account(waiting)} is also waiting on Hummingbird.`
-        : null,
-    };
-  }
-
-  if (waiting) {
-    return {
-      tone: 'operator',
-      heading: 'Payments are paused',
-      body: `Hummingbird is verifying ${account(waiting)}, so no buyer can pay right now. Buyers can still see your offers.`,
-      owner: 'Hummingbird owns this step.',
-      next: 'No action from you. Hummingbird will email you when it is fixed.',
-      action: false,
       second: null,
     };
   }
@@ -78,9 +61,6 @@ export function itemStatus(
   if (!published) return { value: 'draft', label: 'Draft' };
   if (connection?.verification_state === 'invalid') {
     return { value: 'attention', label: 'Needs attention' };
-  }
-  if (connection?.verification_state === 'pending') {
-    return { value: 'waiting', label: 'Waiting on Hummingbird' };
   }
   return { value: 'live', label: 'Live' };
 }
