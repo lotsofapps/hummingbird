@@ -4741,6 +4741,66 @@ hr.dash {
   margin-top: 12px;
 }
 
+/* Eight columns stay visible at desktop width, even when the payment status
+   is the two-word wait. The inspector keeps its fixed reserve. */
+@media (min-width: 1272px) {
+  .content table.sales-ledger {
+    table-layout: fixed;
+  }
+
+  .content table.sales-ledger th,
+  .content table.sales-ledger td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .content table.sales-ledger th:nth-child(1) {
+    width: 86px;
+  }
+
+  .content table.sales-ledger th:nth-child(2) {
+    width: 80px;
+  }
+
+  .content table.sales-ledger th:nth-child(3) {
+    width: 70px;
+  }
+
+  .content table.sales-ledger th:nth-child(4) {
+    width: 80px;
+  }
+
+  .content table.sales-ledger th:nth-child(5) {
+    width: 54px;
+  }
+
+  .content table.sales-ledger th:nth-child(6) {
+    width: 64px;
+  }
+
+  .content table.sales-ledger th:nth-child(7) {
+    width: 122px;
+  }
+
+  .content table.sales-ledger th:nth-child(8) {
+    width: 116px;
+  }
+
+  .content table.sales-ledger .sale-payment .status {
+    white-space: normal;
+    align-items: flex-start;
+  }
+
+  .content table.sales-ledger .sale-payment .status::before {
+    margin-top: 4px;
+  }
+
+  .content table.sales-ledger .row-mark {
+    display: block;
+    margin-left: 0;
+  }
+}
+
 .row-mark {
   margin-left: 6px;
   font: 500 11px/1 var(--mono);

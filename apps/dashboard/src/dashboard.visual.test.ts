@@ -1751,6 +1751,63 @@ describe('dashboard visual', () => {
             `ledger rows at ${width}px`,
           );
 
+          // At desktop width the fixed inspector leaves no room to hide a
+          // column: every header and the fulfilment cell sit inside the wrap.
+          if (width === 1280) {
+            const bounds = await page.evaluate(() => {
+              const wrap = document.querySelector<HTMLElement>('.table-wrap')!;
+              const box = wrap.getBoundingClientRect();
+              const right = (element: Element) =>
+                element.getBoundingClientRect().right;
+              const left = (element: Element) =>
+                element.getBoundingClientRect().left;
+              const heads = Array.from(
+                wrap.querySelectorAll('table.sales-ledger thead th'),
+              ).map((heading) => ({
+                label: (heading.textContent ?? '').trim(),
+                left: left(heading),
+                right: right(heading),
+              }));
+              const fulfilment = wrap.querySelector(
+                '[data-order-row="order_waiting"] .sale-fulfilment',
+              )!;
+              return {
+                wrapLeft: box.left,
+                wrapRight: box.right,
+                clientWidth: wrap.clientWidth,
+                scrollWidth: wrap.scrollWidth,
+                heads,
+                fulfilment: {
+                  left: left(fulfilment),
+                  right: right(fulfilment),
+                },
+              };
+            });
+            expect(bounds.heads).toHaveLength(8);
+            for (const heading of bounds.heads) {
+              expect(
+                heading.left,
+                `${heading.label} starts inside the ledger`,
+              ).toBeGreaterThanOrEqual(bounds.wrapLeft - 0.5);
+              expect(
+                heading.right,
+                `${heading.label} ends inside the ledger`,
+              ).toBeLessThanOrEqual(bounds.wrapRight + 0.5);
+            }
+            expect(
+              bounds.fulfilment.left,
+              'the fulfilment cell starts inside the ledger',
+            ).toBeGreaterThanOrEqual(bounds.wrapLeft - 0.5);
+            expect(
+              bounds.fulfilment.right,
+              'the fulfilment cell ends inside the ledger',
+            ).toBeLessThanOrEqual(bounds.wrapRight + 0.5);
+            expect(
+              bounds.scrollWidth,
+              'the ledger fits its wrapper without sideways scroll',
+            ).toBeLessThanOrEqual(bounds.clientWidth + 1);
+          }
+
           // Payment and fulfilment are separate columns.
           expect(
             await page
