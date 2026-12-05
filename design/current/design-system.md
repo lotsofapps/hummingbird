@@ -8,7 +8,7 @@
 - **Supersedes:** `docs/design-system.md` for every surface this file covers. The earlier document is retired for new work.
 - **Upstream:** `docs/spec.md` is locked and wins on product rules. This file wins on interface and copy.
 - **Evidence:** `design/current/concept.html` and the nine captures in `design/current/screens/`. When an evidence file and this file disagree, this file wins.
-- **Evidence caveat:** the captures were taken before the last round-2 copy fixes. They show `Orders placed before 21:20 were paid`, `Set email`, and `Buy now` where this file requires `Orders paid before 21:20 are unaffected`, `willa@willow-labs.dev` with `Change`, and `Buy now · paused`. The copy in §8 is binding.
+- **Evidence note:** `console-today.png`, `console-shop.png`, `console-offer-detail.png`, `buyer-desktop.png` and `phones.png` were re-captured from the frozen concept at HEAD and now match its copy: `willa@willow-labs.dev` with `Change`, `Orders paid before 21:20 are unaffected`, `Hummingbird owns this step`, `Buy now · paused`, and the buyer `Docs, limits and error codes` line. The other four captures are unchanged. The copy in §8 stays binding.
 - **Checklists:** every item in §9 is written to be judged from a screenshot at 1280 and 390.
 
 ## 1. Design goals and accepted references
