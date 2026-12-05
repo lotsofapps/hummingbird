@@ -914,8 +914,15 @@ describe('stack contract', () => {
     // Readiness is not enough: Render keeps the old container serving while the
     // new one warms, so v0.0.12 went green while the fleet still answered
     // v0.0.11. The image bakes the commit it was built from, and the rollout poll
-    // compares it, so a deploy that did not take fails the run.
-    expect(deploy).toMatch(/EXPECTED_COMMIT: \$\{\{ github\.sha \}\}/);
+    // compares it, so a deploy that did not take fails the run. The expected
+    // commit is the tag's, not github.sha: a run started by a completed CI run
+    // sees github.sha as master's head at that moment, which is a later commit
+    // when two merges land close together - v0.0.37 released the parent commit
+    // correctly and still went red.
+    expect(deploy).toMatch(
+      /EXPECTED_COMMIT: \$\{\{ steps\.release\.outputs\.commit \}\}/,
+    );
+    expect(deploy).toMatch(/git rev-parse --verify "\$\{TAG\}\^\{commit\}"/);
     expect(deploy).toMatch(/\$\{READY_URL%\/\}\/version/);
     expect(deploy).toMatch(/never reported commit/);
     const release = read('.github/workflows/release.yml');

@@ -79,6 +79,28 @@ jobs:
       CREATOR_DIGEST: ${{ inputs.creatorDigest }}
       USAGE_DIGEST: ${{ inputs.usageDigest }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          # The tag names the commit this release was built from, so the
+          # rollout poll below asks for that commit. It is not github.sha: this
+          # workflow is called by a Pipeline run that a completed CI run starts,
+          # and github.sha there is master's head at that moment - a later
+          # commit when two merges landed close together.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolve the commit the release names
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The image bakes the commit it was built from, and the tag names
+          # that commit however the tag came to exist: cut by the pipeline for
+          # the CI run it follows, or pushed by hand.
+          commit=$(git rev-parse --verify "${TAG}^{commit}")
+          echo "commit=${commit}" >>"$GITHUB_OUTPUT"
+          echo "${TAG} names ${commit}"
+
       - uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -179,7 +201,7 @@ jobs:
         env:
           READY_URL: ${{ vars.RENDER_READY_URL }}
           DASHBOARD_URL: ${{ vars.RENDER_DASHBOARD_URL }}
-          EXPECTED_COMMIT: ${{ github.sha }}
+          EXPECTED_COMMIT: ${{ steps.release.outputs.commit }}
         run: |
           set -euo pipefail
           # The deploy call only says "accepted". A service that boots into a
