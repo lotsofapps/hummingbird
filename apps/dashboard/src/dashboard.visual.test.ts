@@ -319,105 +319,101 @@ type Case = {
 
 const cases: Case[] = [
   {
-    name: 'projects',
+    name: 'today',
     path: '/',
-    heading: 'Projects',
+    heading: 'Today',
     level: 1,
-    content: '[data-project-row]',
+    content: '.numbers',
   },
   {
-    name: 'plans',
-    path: '/',
-    heading: 'Plans',
+    name: 'offers',
+    path: '/offers',
+    heading: 'Offers',
     level: 1,
-    content: '[data-plan-row]',
-    tab: 'Plans',
+    content: '[data-offer-row]',
   },
   {
-    name: 'items',
-    path: '/',
-    heading: 'Sellable items',
+    name: 'offer-detail',
+    path: `/offers/${item.id}`,
+    heading: 'Demo item',
     level: 1,
-    content: 'table tbody tr',
-    tab: 'Items',
+    content: '[data-price-versions]',
   },
   {
-    name: 'items-editor',
-    path: '/',
-    heading: 'New sellable item',
+    name: 'offer-editor',
+    path: '/offers',
+    heading: 'New offer',
     level: 2,
-    content: 'h3:has-text("Provider fees")',
-    tab: 'Items',
+    content: 'form.form',
     action: async (page) => {
-      await page.getByRole('button', { name: 'New item' }).click();
+      await page.getByRole('button', { name: 'New offer' }).click();
     },
   },
   {
-    name: 'orders',
-    path: '/',
-    heading: 'Orders',
-    level: 1,
-    content: 'table tbody tr',
-    tab: 'Orders',
-  },
-  {
-    name: 'claims',
-    path: '/',
-    heading: 'Claims',
-    level: 1,
-    content: 'table tbody tr.claim-row',
-    tab: 'Claims',
+    name: 'plans',
+    path: '/offers/plans',
+    heading: 'Plans',
+    level: 2,
+    content: '[data-plan-row]',
   },
   {
     name: 'coupons',
-    path: '/',
+    path: '/offers/coupons',
     heading: 'Coupons',
-    level: 1,
+    level: 2,
     content: 'table tbody tr',
-    tab: 'Coupons',
   },
   {
     name: 'coupons-form',
-    path: '/',
+    path: '/offers/coupons',
     heading: 'New coupon',
     level: 2,
     content: 'form.form',
-    tab: 'Coupons',
     action: async (page) => {
       await page.getByRole('button', { name: 'New coupon' }).click();
     },
   },
   {
-    name: 'entitlements',
-    path: '/',
-    heading: 'Entitlements',
+    name: 'sales',
+    path: '/sales',
+    heading: 'Sales',
     level: 1,
-    content: 'table tbody tr',
-    tab: 'Entitlements',
+    content: 'tr.ledger-row',
+  },
+  {
+    name: 'access',
+    path: '/access',
+    heading: 'Access',
+    level: 1,
+    content: '[data-entitlement-row], table tbody tr',
+  },
+  {
+    name: 'claims',
+    path: '/access/claims',
+    heading: 'Claims',
+    level: 2,
+    content: 'table tbody tr.claim-row',
+  },
+  {
+    name: 'shop',
+    path: '/shop',
+    heading: 'Shop',
+    level: 1,
+    content: '[data-connections="creator"] tbody tr, .provider-card',
   },
   {
     name: 'alerts',
-    path: '/',
+    path: '/alerts',
     heading: 'Alerts',
     level: 1,
     content: '.alert-card',
-    tab: 'Alerts',
   },
   {
     name: 'audit',
-    path: '/',
+    path: '/audit',
     heading: 'Audit log',
     level: 1,
     content: 'table tbody tr',
-    tab: 'Audit log',
-  },
-  {
-    name: 'connections',
-    path: '/',
-    heading: 'Connections',
-    level: 1,
-    content: '[data-connections="creator"] tbody tr, .provider-card',
-    tab: 'Connections',
   },
   {
     name: 'buy',
@@ -522,6 +518,29 @@ function chromiumExecutable(): string {
   throw new Error(
     'No Chromium found. Install Chrome, run `pnpm exec playwright install chromium`, or set DASHBOARD_TEST_CHROMIUM.',
   );
+}
+
+async function openSection(page: Page, name: string): Promise<void> {
+  const width = page.viewportSize()?.width ?? 1280;
+  const tabs =
+    width <= 900 ? page.locator('.mobile-tabs') : page.locator('.destinations');
+  await tabs.getByRole('button', { name }).first().click();
+}
+
+async function openOffers(
+  page: Page,
+  view: 'Plans' | 'Coupons',
+): Promise<void> {
+  await openSection(page, 'Offers');
+  await page.getByRole('tab', { name: view, exact: true }).click();
+}
+
+async function openAccess(
+  page: Page,
+  view: 'Claims' | 'Entitlements',
+): Promise<void> {
+  await openSection(page, 'Access');
+  await page.getByRole('tab', { name: view, exact: true }).click();
 }
 
 async function visible(locator: Locator, label: string): Promise<void> {
@@ -734,6 +753,40 @@ describe('dashboard visual', () => {
               `${label}: content "${testCase.content}"`,
             );
 
+            if (!['buy', 'purchase', 'recover'].includes(testCase.name)) {
+              const small = await page.evaluate(() => {
+                const hits: {
+                  text: string;
+                  size: string;
+                  className: string;
+                }[] = [];
+                const walker = document.createTreeWalker(
+                  document.querySelector('.app') ?? document.body,
+                  NodeFilter.SHOW_TEXT,
+                );
+                while (walker.nextNode()) {
+                  const node = walker.currentNode;
+                  const text = node.textContent?.trim() ?? '';
+                  const element = node.parentElement;
+                  if (!text || !element) continue;
+                  if (element.closest('[aria-hidden="true"], .sr-only'))
+                    continue;
+                  const box = element.getBoundingClientRect();
+                  if (box.width === 0 || box.height === 0) continue;
+                  const size = parseFloat(getComputedStyle(element).fontSize);
+                  if (size > 0 && size < 11) {
+                    hits.push({
+                      text: text.slice(0, 40),
+                      size: getComputedStyle(element).fontSize,
+                      className: element.className || element.tagName,
+                    });
+                  }
+                }
+                return hits;
+              });
+              expect(small, `${label}: no text below 11px`).toEqual([]);
+            }
+
             const overflow = await page.evaluate(
               () => document.documentElement.scrollWidth - window.innerWidth,
             );
@@ -764,33 +817,111 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'aligns every rail row on one icon column and one label inset',
+    'shows exactly five destinations in order, with the account foot',
     { timeout: 120_000 },
     async () => {
       const { page, failures } = await openPage(browser!, 1280, origin, '/');
       try {
-        // evaluateAll does not auto-wait; every click in these tests does.
-        await visible(
-          page.getByRole('navigation', { name: 'Sections' }),
-          'rail',
+        const rail = page.getByRole('navigation', { name: 'Console' }).first();
+        await visible(rail, 'rail');
+        const labels = await rail.locator('.tab-label').allInnerTexts();
+        expect(labels).toEqual(['Today', 'Offers', 'Sales', 'Access', 'Shop']);
+
+        const dots = await rail
+          .locator('.tab')
+          .evaluateAll((rows) => rows.map((row) => row.className));
+        expect(dots[0]).toContain('active');
+
+        const foot = page.locator('.railfoot');
+        expect(await foot.getByRole('button').allInnerTexts()).toEqual([
+          'Alerts',
+          'Audit log',
+          'Notification email',
+          'Sign out',
+        ]);
+        expect(await page.locator('.rail [role="tab"]').count()).toBe(0);
+        expect(await page.locator('.project-caption').innerText()).toContain(
+          'change',
         );
+        expect(failures, 'shell: no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'selects a destination with an ink rule, band tint and 16 px icons',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+      );
+      try {
+        const active = page.locator('.destinations .tab.active');
+        await visible(active, 'selected destination');
+        await page.waitForTimeout(200);
+
+        expect(await active.getAttribute('aria-current')).toBe('page');
+        const style = await active.evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            borderLeftWidth: computed.borderLeftWidth,
+            borderLeftColor: computed.borderLeftColor,
+            background: computed.backgroundColor,
+            height: computed.height,
+          };
+        });
+        expect(style.borderLeftWidth).toBe('2px');
+        expect(style.borderLeftColor).toBe('rgb(21, 19, 15)');
+        expect(style.background).toBe('rgb(239, 235, 222)');
+        expect(style.height).toBe('40px');
+
         const icons = await page
-          .locator('.tabs .tab-icon')
-          .evaluateAll((els) =>
-            els.map((el) => el.getBoundingClientRect().left),
+          .locator('.destinations .tab svg')
+          .evaluateAll((nodes) =>
+            nodes.map((node) => ({
+              width: node.getAttribute('width'),
+              height: node.getAttribute('height'),
+              stroke: node.getAttribute('stroke-width'),
+              hidden: node.getAttribute('aria-hidden'),
+            })),
           );
-        const labels = await page
-          .locator('.tabs .tab-label')
-          .evaluateAll((els) =>
-            els.map((el) => el.getBoundingClientRect().left),
-          );
-        expect(icons.length).toBeGreaterThan(4);
-        // One column: a centred row would move its icon with its label's length.
-        expect(Math.max(...icons) - Math.min(...icons)).toBeLessThan(0.6);
-        expect(Math.max(...labels) - Math.min(...labels)).toBeLessThan(0.6);
-        expect(failures, 'no console error while measuring the rail').toEqual(
-          [],
-        );
+        expect(icons).toHaveLength(5);
+        for (const icon of icons) {
+          expect(icon.width).toBe('16');
+          expect(icon.height).toBe('16');
+          expect(icon.stroke).toBe('1.25');
+          expect(icon.hidden).toBe('true');
+        }
+
+        // At 390 the rail is gone and the five destinations are a fixed bar.
+        const mobile = await openPage(browser!, 390, origin, '/sales');
+        try {
+          await visible(mobile.page.locator('.mobile-tabs'), 'mobile tabs');
+          const tabs = await mobile.page
+            .locator('.mobile-tabs .tab-label')
+            .allInnerTexts();
+          expect(tabs).toEqual(['Today', 'Offers', 'Sales', 'Access', 'Shop']);
+          expect(
+            await mobile.page
+              .locator('.mobile-tabs')
+              .evaluate((element) => getComputedStyle(element).position),
+          ).toBe('fixed');
+          expect(
+            await mobile.page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+          ).toBeLessThanOrEqual(1);
+          expect(mobile.failures, 'mobile shell: no console error').toEqual([]);
+        } finally {
+          await mobile.page.context().close();
+        }
+
+        expect(failures, 'rail: no console error or 5xx').toEqual([]);
       } finally {
         await page.context().close();
       }
@@ -827,8 +958,8 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await page.getByRole('button', { name: 'Items' }).click();
-        await page.getByRole('button', { name: 'demo-item' }).click();
+        await openSection(page, 'Offers');
+        await page.getByRole('button', { name: 'Demo item' }).click();
         await page.getByRole('button', { name: 'Edit' }).click();
         await visible(
           page.getByRole('heading', { level: 2, name: 'Edit demo-item' }),
@@ -919,7 +1050,7 @@ describe('dashboard visual', () => {
           { overrides: { '/v1/plans': [starterV2, starterV1, teamV1] } },
         );
         try {
-          await page.getByRole('button', { name: 'Plans' }).click();
+          await openOffers(page, 'Plans');
           await visible(
             page.locator('[data-plan-row]').first(),
             `plan rows at ${width}px`,
@@ -1032,7 +1163,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/plans/Starter',
+        '/offers/plans/Starter',
       );
       try {
         // A cold load of a detail path opens the plan detail.
@@ -1040,33 +1171,33 @@ describe('dashboard visual', () => {
           page.locator('[data-plan-detail="Starter"]'),
           'plan detail from a cold URL',
         );
-        expect(new URL(page.url()).pathname).toBe('/plans/Starter');
+        expect(new URL(page.url()).pathname).toBe('/offers/plans/Starter');
 
         await page.getByRole('button', { name: '← plans' }).click();
         await visible(page.locator('[data-plan-row]').first(), 'plan list');
-        expect(new URL(page.url()).pathname).toBe('/plans');
+        expect(new URL(page.url()).pathname).toBe('/offers/plans');
 
         await page.goBack();
         await visible(
           page.locator('[data-plan-detail="Starter"]'),
           'plan detail after browser back',
         );
-        expect(new URL(page.url()).pathname).toBe('/plans/Starter');
+        expect(new URL(page.url()).pathname).toBe('/offers/plans/Starter');
 
         // An item detail is a route too, and its back control names the list.
-        await page.getByRole('button', { name: 'Items' }).click();
-        await page.getByRole('button', { name: 'demo-item' }).click();
+        await openSection(page, 'Offers');
+        await page.getByRole('button', { name: 'Demo item' }).click();
         await visible(
           page.locator('[data-item-detail="demo-item"]'),
           'item detail',
         );
-        expect(new URL(page.url()).pathname).toBe('/items/item_1');
-        await page.getByRole('button', { name: '← items' }).click();
+        expect(new URL(page.url()).pathname).toBe('/offers/item_1');
+        await page.getByRole('button', { name: '← Offers' }).click();
         await visible(
           page.locator('table').getByText('demo-item'),
           'item list after back',
         );
-        expect(new URL(page.url()).pathname).toBe('/items');
+        expect(new URL(page.url()).pathname).toBe('/offers');
 
         expect(failures, 'routes: no console error or 5xx').toEqual([]);
       } finally {
@@ -1081,7 +1212,7 @@ describe('dashboard visual', () => {
     async () => {
       const { page, failures } = await openPage(browser!, 1280, origin, '/');
       try {
-        await page.getByRole('button', { name: 'Orders' }).click();
+        await openSection(page, 'Sales');
         await visible(page.locator('tr.ledger-row').first(), 'ledger row');
 
         // §4 — every colour token is the measured value in the document.
@@ -1143,36 +1274,28 @@ describe('dashboard visual', () => {
         expect(await page.locator('tr.sub').count()).toBeGreaterThanOrEqual(1);
         expect(await page.locator('thead th').count()).toBeLessThanOrEqual(9);
 
-        // §5 — every number is mono and tabular; headings are lowercase.
+        // §5 — every number is mono and tabular; headings are sentence case.
         const numeric = await page
-          .locator('td.num')
+          .locator('td.sale-amount')
           .first()
           .evaluate((cell) => getComputedStyle(cell).fontFamily);
         expect(numeric.toLowerCase()).toContain('mono');
         const transform = await page
-          .getByRole('heading', { level: 1, name: 'Orders', exact: true })
+          .getByRole('heading', { level: 1, name: 'Sales', exact: true })
           .evaluate((heading) => getComputedStyle(heading).textTransform);
-        expect(transform).toBe('lowercase');
+        expect(transform).not.toBe('uppercase');
 
         // §4/§9 — status is a word, never colour alone.
         const statusText = await page.locator('td .status').first().innerText();
         expect(statusText.trim().length).toBeGreaterThan(0);
-        // §1/§9 — punk owns the cover, never a data page: on the ledger the
-        // watermark collided with the toolbar and doubled the heading.
+        // Build notes and watermarks stay off the product screens.
         expect(await page.locator('.content > .ghost').count()).toBe(0);
-        await page.getByRole('button', { name: 'Plans' }).click();
-        const ghost = page.locator('.content > .ghost');
-        expect(await ghost.count()).toBe(1);
-        expect((await ghost.innerText()).trim()).toBe('hummingbird');
-        expect(await ghost.getAttribute('aria-hidden')).toBe('true');
-        expect(await ghost.getAttribute('aria-hidden')).toBe('true');
-        const ghostBox = await ghost.boundingBox();
-        expect(ghostBox?.y ?? -1).toBeGreaterThanOrEqual(0);
-        await page.getByRole('button', { name: 'Orders' }).click();
+        await openOffers(page, 'Plans');
+        expect(await page.locator('.content > .ghost').count()).toBe(0);
+        await openSection(page, 'Sales');
         expect(await page.locator('.content > .ghost').count()).toBe(0);
 
-        // §11 — keyboard focus paints a 2 px blue outline. Rail items are
-        // inset by 2 px (§9.2); every other focusable keeps the 2 px offset.
+        // §11 — keyboard focus paints a 2 px blue outline at a 3 px offset.
         await page.keyboard.press('Tab');
         const focus = await page.evaluate(() => {
           const style = getComputedStyle(document.activeElement!);
@@ -1180,12 +1303,11 @@ describe('dashboard visual', () => {
             width: style.outlineWidth,
             color: style.outlineColor,
             offset: style.outlineOffset,
-            onRail: document.activeElement?.classList.contains('tab') ?? false,
           };
         });
         expect(focus.width).toBe('2px');
         expect(focus.color).toBe('rgb(18, 88, 127)');
-        expect(focus.offset).toBe(focus.onRail ? '-2px' : '2px');
+        expect(focus.offset).toBe('3px');
 
         expect(failures, 'tokens: no console error or 5xx').toEqual([]);
       } finally {
@@ -1195,20 +1317,17 @@ describe('dashboard visual', () => {
       // §10 — reduced motion stops presence and caps travel at a 120 ms crossfade.
       const reduced = await openPage(browser!, 390, origin, '/', 'reduce');
       try {
-        await reduced.page.getByRole('button', { name: 'Orders' }).click();
+        await openSection(reduced.page, 'Sales');
         await visible(
           reduced.page.locator('tr.ledger-row').first(),
           'reduced-motion ledger row',
         );
         const motion = await reduced.page.evaluate(() => {
-          const dot = document.querySelector('.live-dot');
           const row = document.querySelector('tr.ledger-row');
           return {
-            dot: dot ? getComputedStyle(dot).animationName : '',
             row: row ? getComputedStyle(row).animationDuration : '',
           };
         });
-        expect(motion.dot).toBe('none');
         expect(parseFloat(motion.row)).toBeLessThanOrEqual(0.13);
       } finally {
         await reduced.page.context().close();
@@ -1240,69 +1359,13 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'rail selection is an ink rule, band tint, 700 label and 14 px icons',
-    { timeout: 120_000 },
-    async () => {
-      const { page, failures } = await openPage(browser!, 1280, origin, '/');
-      try {
-        await page.getByRole('button', { name: 'Orders' }).click();
-        const active = page.locator('.tab.active');
-        await visible(active, 'selected rail item');
-        // Let the 120 ms tint settle before reading the computed colour.
-        await page.waitForTimeout(200);
-
-        expect(await active.getAttribute('aria-current')).toBe('page');
-        const style = await active.evaluate((element) => {
-          const computed = getComputedStyle(element);
-          return {
-            borderLeftWidth: computed.borderLeftWidth,
-            borderLeftColor: computed.borderLeftColor,
-            background: computed.backgroundColor,
-            color: computed.color,
-            fontWeight: computed.fontWeight,
-            height: computed.height,
-          };
-        });
-        // §9.2 — 2 px ink rule, band tint, ink label at 700. Never red.
-        expect(style.borderLeftWidth).toBe('2px');
-        expect(style.borderLeftColor).toBe('rgb(21, 19, 15)');
-        expect(style.background).toBe('rgb(239, 235, 222)');
-        expect(style.color).toBe('rgb(21, 19, 15)');
-        expect(Number(style.fontWeight)).toBeGreaterThanOrEqual(700);
-        expect(style.height).toBe('30px');
-        expect(style.borderLeftColor).not.toBe('rgb(158, 42, 20)');
-
-        // Icons are inline SVG on the 14 px grid at 1.25 px stroke, decorative.
-        expect(await page.locator('.tab svg').count()).toBe(10);
-        const icons = await page.locator('.tab svg').evaluateAll((nodes) =>
-          nodes.map((node) => ({
-            width: node.getAttribute('width'),
-            height: node.getAttribute('height'),
-            stroke: node.getAttribute('stroke-width'),
-            hidden: node.getAttribute('aria-hidden'),
-          })),
-        );
-        for (const icon of icons) {
-          expect(icon.width).toBe('14');
-          expect(icon.height).toBe('14');
-          expect(icon.stroke).toBe('1.25');
-          expect(icon.hidden).toBe('true');
-        }
-
-        expect(failures, 'rail: no console error or 5xx').toEqual([]);
-      } finally {
-        await page.context().close();
-      }
-    },
-  );
-
-  it(
     'every control renders the §9.1 shell and its states',
     { timeout: 180_000 },
     async () => {
       const { page, failures } = await openPage(browser!, 1280, origin, '/');
       try {
-        await page.getByRole('button', { name: 'Plans' }).click();
+        await openSection(page, 'Offers');
+        await openOffers(page, 'Plans');
         await page.getByRole('button', { name: 'New plan' }).click();
         const name = page.locator('form.card input').first();
         await visible(name, 'plan name input');
@@ -1317,7 +1380,7 @@ describe('dashboard visual', () => {
             background: computed.backgroundColor,
           };
         });
-        expect(rest.height).toBe('36px');
+        expect(rest.height).toBe('40px');
         // Chrome reports a 1.5 px border as 1 px at an integer device pixel;
         // the declaration is 1.5 px and the ink boundary is drawn.
         expect(parseFloat(rest.borderTopWidth)).toBeGreaterThanOrEqual(1);
@@ -1337,7 +1400,7 @@ describe('dashboard visual', () => {
         });
         expect(focus.width).toBe('2px');
         expect(focus.color).toBe('rgb(18, 88, 127)');
-        expect(focus.offset).toBe('1px');
+        expect(focus.offset).toBe('3px');
 
         // Disabled: rule border, ink3 text, paper fill, not-allowed.
         await page.getByRole('button', { name: 'Cancel' }).click();
@@ -1425,37 +1488,42 @@ describe('dashboard visual', () => {
         expect(selectStyle.radius).toBe('0px');
         expect(selectStyle.background).toBe('rgb(252, 250, 243)');
 
-        await page.getByRole('button', { name: 'Items' }).click();
+        await openSection(page, 'Offers');
 
-        // The trailing action sits right: a header with an action and a title
-        // spreads, and the action ends where the header ends.
+        // The trailing action sits right: the offers toolbar spreads, and the
+        // action ends where the toolbar ends.
         const actionBox = await page
-          .locator('.section-head > button')
+          .locator('.offers-head > button')
           .last()
           .boundingBox();
         const headBox = await page
-          .locator('.section-head')
+          .locator('.offers-head')
           .first()
           .boundingBox();
         expect(
           Math.abs(
             headBox!.x + headBox!.width - (actionBox!.x + actionBox!.width),
           ),
-          'trailing action ends at the header edge',
+          'trailing action ends at the toolbar edge',
         ).toBeLessThanOrEqual(2);
 
-        await page.getByRole('button', { name: 'New item' }).click();
+        await page.getByRole('button', { name: 'New offer' }).click();
 
-        // With the draft open the title is the header's only child. A
-        // `:last-child` rule would match it and push the title right, so the
-        // rule must skip the title and the title must stay flush left.
+        // The form title starts at the card's content edge, never pushed right.
+        const card = await page
+          .locator('form.card')
+          .first()
+          .evaluate((element) => ({
+            x: element.getBoundingClientRect().x,
+            padLeft: parseFloat(getComputedStyle(element).paddingLeft),
+          }));
         const titleBox = await page
-          .locator('.section-head h1')
+          .locator('form.card h2')
           .first()
           .boundingBox();
         expect(
-          titleBox!.x - headBox!.x,
-          'title stays flush left with no action beside it',
+          titleBox!.x - card.x - card.padLeft,
+          'title stays flush left inside the card',
         ).toBeLessThanOrEqual(1);
         const textarea = page.locator('form.card textarea');
         await visible(textarea, 'item description textarea');
@@ -1498,272 +1566,29 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'the audit inspector never moves the page and keeps its keyboard contract',
+    'puts the four Today figures in order with one warning and the buy link',
     { timeout: 180_000 },
     async () => {
-      const { page, failures } = await openPage(browser!, 1280, origin, '/');
-      try {
-        await page.getByRole('button', { name: 'Audit log' }).click();
-        const rows = page.locator('tr[data-audit-row]');
-        await visible(rows.first(), 'audit row');
-
-        const before = await page.evaluate(() => ({
-          height: document.documentElement.scrollHeight,
-          width: document.documentElement.scrollWidth,
-          scrollY: window.scrollY,
-        }));
-
-        await rows.first().click();
-        const inspector = page.locator('[data-audit-inspector]');
-        await visible(inspector, 'audit inspector');
-
-        const after = await page.evaluate(() => ({
-          height: document.documentElement.scrollHeight,
-          width: document.documentElement.scrollWidth,
-          scrollY: window.scrollY,
-        }));
-        // §9.3 — opening the inspector does not change list height or scroll.
-        expect(after.height).toBe(before.height);
-        expect(after.width).toBe(before.width);
-        expect(after.scrollY).toBe(before.scrollY);
-        expect(
-          await inspector.evaluate(
-            (element) => getComputedStyle(element).position,
-          ),
-        ).toBe('fixed');
-
-        // The selected row takes the band tint; let the 120 ms tint settle.
-        await page.waitForTimeout(200);
-        await page.screenshot({
-          path: join(screenshotDir, '1280-audit-inspector.png'),
-          fullPage: true,
-        });
-        expect(await rows.first().getAttribute('class')).toContain(
-          'is-selected',
-        );
-        expect(
-          await rows
-            .first()
-            .locator('td')
-            .first()
-            .evaluate((cell) => getComputedStyle(cell).backgroundColor),
-        ).toBe('rgb(239, 235, 222)');
-
-        // Before and after are mono JSON blocks, one per side.
-        expect(
-          await inspector.locator('[data-audit-side="before"]').innerText(),
-        ).toContain('{}');
-        expect(
-          await inspector.locator('[data-audit-side="after"]').innerText(),
-        ).toContain('"name"');
-
-        // ArrowDown moves the selection and the inspector follows.
-        await page.keyboard.press('ArrowDown');
-        expect(await rows.nth(1).getAttribute('class')).toContain(
-          'is-selected',
-        );
-        expect(
-          await inspector.locator('[data-audit-side="after"]').innerText(),
-        ).toContain('"quota"');
-        await page.keyboard.press('ArrowUp');
-        expect(await rows.first().getAttribute('class')).toContain(
-          'is-selected',
-        );
-
-        // Escape closes without moving the page.
-        await page.keyboard.press('Escape');
-        expect(await page.locator('[data-audit-inspector]').count()).toBe(0);
-        const closed = await page.evaluate(() => ({
-          height: document.documentElement.scrollHeight,
-          scrollY: window.scrollY,
-        }));
-        expect(closed.height).toBe(before.height);
-        expect(closed.scrollY).toBe(before.scrollY);
-
-        // Enter on a focused row opens it again.
-        await rows.nth(1).focus();
-        await page.keyboard.press('Enter');
-        await visible(inspector, 'audit inspector after Enter');
-        expect(await rows.nth(1).getAttribute('class')).toContain(
-          'is-selected',
-        );
-
-        expect(failures, 'inspector: no console error or 5xx').toEqual([]);
-      } finally {
-        await page.context().close();
-      }
-
-      // Below 900 px the inspector is a fixed bottom sheet, still out of flow.
-      const mobile = await openPage(browser!, 390, origin, '/');
-      try {
-        await mobile.page.getByRole('button', { name: 'Audit log' }).click();
-        const rows = mobile.page.locator('tr[data-audit-row]');
-        await visible(rows.first(), 'mobile audit row');
-        const before = await mobile.page.evaluate(() => ({
-          height: document.documentElement.scrollHeight,
-          scrollY: window.scrollY,
-        }));
-        await rows.first().click();
-        const inspector = mobile.page.locator('[data-audit-inspector]');
-        await visible(inspector, 'mobile audit inspector');
-        const after = await mobile.page.evaluate(() => ({
-          height: document.documentElement.scrollHeight,
-          scrollY: window.scrollY,
-        }));
-        await mobile.page.waitForTimeout(300);
-        await mobile.page.screenshot({
-          path: join(screenshotDir, '390-audit-inspector.png'),
-          fullPage: true,
-        });
-        expect(after.height).toBe(before.height);
-        expect(after.scrollY).toBe(before.scrollY);
-
-        // §9.1/§9.3 — the header and the cell agree: the column that holds the
-        // Inspect action is not labelled "State", and the hidden name says what
-        // it opens. The list keeps no unfindable column.
-        const headers = await mobile.page
-          .locator('table.audit-table th')
-          .allInnerTexts();
-        expect(headers.map((header) => header.trim())).not.toContain('State');
-        const actionHeader = mobile.page.locator(
-          'table.audit-table th.cell-action',
-        );
-        // The label exists for a screen reader and takes no visible space.
-        expect(await actionHeader.locator('.sr-only').count()).toBe(1);
-        const hiddenLabel = await actionHeader
-          .locator('.sr-only')
-          .evaluate((element) => ({
-            width: element.getBoundingClientRect().width,
-            clip: getComputedStyle(element).clipPath,
-          }));
-        expect(hiddenLabel.width).toBeLessThanOrEqual(1);
-        expect(hiddenLabel.clip).toContain('inset');
-        expect(
-          await rows.first().locator('button').getAttribute('aria-label'),
-        ).toContain('before and after state');
-
-        // §9.3 — at 390 the table is wider than the screen, so its right edge is
-        // faded to say "there is more" instead of silently cutting a column.
-        const wrapFade = await mobile.page
-          .locator('.table-wrap')
-          .first()
-          .evaluate((element) => getComputedStyle(element).maskImage);
-        expect(wrapFade).toContain('linear-gradient');
-        const scrolls = await mobile.page
-          .locator('.table-wrap')
-          .first()
-          .evaluate((element) => element.scrollWidth > element.clientWidth);
-        expect(scrolls, 'the audit table is reachable by scroll').toBe(true);
-        const sheet = await inspector.evaluate((element) => {
-          const computed = getComputedStyle(element);
-          return {
-            position: computed.position,
-            left: computed.left,
-            right: computed.right,
-            bottom: computed.bottom,
-            maxHeight: computed.maxHeight,
-            overflow: computed.overflowY,
-          };
-        });
-        expect(sheet.position).toBe('fixed');
-        expect(sheet.left).toBe('0px');
-        expect(sheet.right).toBe('0px');
-        expect(sheet.bottom).toBe('0px');
-        expect(parseFloat(sheet.maxHeight)).toBeGreaterThan(0);
-        expect(sheet.overflow).toBe('auto');
-        expect(
-          mobile.failures,
-          'mobile inspector: no console error or 5xx',
-        ).toEqual([]);
-
-        // §9.2 — the strip scrolls the section you picked into view, and it owns
-        // that scroll: the page itself never moves.
-        const strip = mobile.page.locator('nav.tabs');
-        await strip.evaluate((nav) => {
-          nav.scrollLeft = 0;
-        });
-        const pageScrollBefore = await mobile.page.evaluate(
-          () => window.scrollY,
-        );
-        await mobile.page.getByRole('button', { name: 'Audit log' }).click();
-        await mobile.page.waitForTimeout(200);
-        const stripState = await strip.evaluate((nav) => {
-          const active = nav.querySelector('.tab.active')!;
-          const navBox = nav.getBoundingClientRect();
-          const item = active.getBoundingClientRect();
-          return {
-            inside:
-              item.left >= navBox.left - 1 && item.right <= navBox.right + 1,
-            scrolled: nav.scrollLeft > 0,
-            scrollable: nav.scrollWidth > nav.clientWidth,
-            fade: getComputedStyle(nav).maskImage,
-          };
-        });
-        expect(stripState.scrollable, 'the strip holds more than fits').toBe(
-          true,
-        );
-        expect(stripState.scrolled, 'the strip moved to the selection').toBe(
-          true,
-        );
-        expect(stripState.inside, 'the selection is fully visible').toBe(true);
-        expect(stripState.fade).toContain('linear-gradient');
-        expect(
-          await mobile.page.evaluate(() => window.scrollY),
-          'the strip scrolls itself, not the page',
-        ).toBe(pageScrollBefore);
-
-        // The header names the tenant; it clips with an ellipsis rather than
-        // cutting a word in half.
-        const who = await mobile.page.locator('.who').evaluate((element) => {
-          const computed = getComputedStyle(element);
-          return {
-            textOverflow: computed.textOverflow,
-            whiteSpace: computed.whiteSpace,
-            insideBar:
-              element.getBoundingClientRect().right <= window.innerWidth,
-          };
-        });
-        expect(who.textOverflow).toBe('ellipsis');
-        expect(who.whiteSpace).toBe('nowrap');
-        expect(who.insideBar, 'the tenant label stays inside the screen').toBe(
-          true,
-        );
-      } finally {
-        await mobile.page.context().close();
-      }
-
-      // Reduced motion crossfades the inspector instead of sliding it.
-      const reduced = await openPage(browser!, 1280, origin, '/', 'reduce');
-      try {
-        await reduced.page.getByRole('button', { name: 'Audit log' }).click();
-        await visible(
-          reduced.page.locator('tr[data-audit-row]').first(),
-          'reduced-motion audit row',
-        );
-        await reduced.page.locator('tr[data-audit-row]').first().click();
-        const inspector = reduced.page.locator('[data-audit-inspector]');
-        await visible(inspector, 'reduced-motion inspector');
-        expect(
-          await inspector.evaluate(
-            (element) => getComputedStyle(element).animationName,
-          ),
-        ).toBe('inspector-fade');
-        expect(
-          reduced.failures,
-          'reduced inspector: no console error or 5xx',
-        ).toEqual([]);
-      } finally {
-        await reduced.page.context().close();
-      }
-    },
-  );
-
-  it(
-    'names the four first-run steps, their owners and their live state',
-    { timeout: 180_000 },
-    async () => {
+      const paidToday = {
+        ...order,
+        id: 'order_today',
+        created_at: new Date().toISOString(),
+      };
+      const pendingToday = {
+        ...order,
+        id: 'order_pending',
+        created_at: new Date().toISOString(),
+        payment_status: 'paid',
+        fulfillment_status: 'pending_confirmation',
+      };
+      const awaitingToday = {
+        ...order,
+        id: 'order_awaiting',
+        created_at: new Date().toISOString(),
+        payment_status: 'pending',
+        fulfillment_status: 'pending',
+      };
       for (const width of [1280, 390]) {
-        const requests: string[] = [];
         const { page, failures } = await openPage(
           browser!,
           width,
@@ -1771,306 +1596,63 @@ describe('dashboard visual', () => {
           '/',
           'no-preference',
           {
-            requests,
             overrides: {
-              '/v1/plans': [],
-              '/v1/items': [],
-              '/v1/orders': [],
-              '/v1/connections': {
-                creator_connections: [],
-                provider_connections: [],
-              },
+              '/v1/orders': [paidToday, pendingToday, awaitingToday],
             },
           },
         );
         try {
-          await page.getByRole('button', { name: 'Plans' }).click();
-          const block = page.locator('.first-run');
-          await visible(block, `first-run block at ${width}px`);
-          await visible(
-            block.locator('.first-run-state').first(),
-            `first-run state word at ${width}px`,
-          );
-          // Let the connections read answer before reading the state words.
-          await page.waitForFunction(
-            () =>
-              Array.from(document.querySelectorAll('.first-run-state')).every(
-                (node) => node.textContent?.trim() !== 'reading',
+          const numbers = page.locator('.numbers .n');
+          await visible(numbers.first(), `Today figures at ${width}px`);
+          expect(
+            await numbers
+              .locator('span')
+              .evaluateAll((items) =>
+                items.map((item) => item.textContent?.trim() ?? ''),
               ),
-            undefined,
-            { timeout: 10_000 },
-          );
-
-          // ac-34 — four steps in order, with an owner and one state word.
-          const names = (
-            await block.locator('.first-run-name').allInnerTexts()
-          ).map((name) => name.trim());
-          expect(names, `step order at ${width}px`).toEqual([
-            'Creator endpoint',
-            'Payment provider',
-            'First plan',
-            'First sellable item',
+          ).toEqual([
+            'Paid today',
+            'Awaiting payment · 1',
+            'Access in use',
+            'Orders this week',
           ]);
-          const numbers = (
-            await block.locator('.first-run-no').allInnerTexts()
-          ).map((number) => number.trim());
-          expect(numbers, `step numbers at ${width}px`).toEqual([
-            '01',
-            '02',
-            '03',
-            '04',
-          ]);
-          const owners = (
-            await block.locator('.first-run-owner').allInnerTexts()
-          ).map((owner) => owner.trim());
-          expect(owners, `step owners at ${width}px`).toEqual([
-            'OPERATOR',
-            'OPERATOR',
-            'YOU',
-            'YOU',
-          ]);
-          const states = (
-            await block.locator('.first-run-state').allInnerTexts()
-          ).map((state) => state.trim());
-          expect(states, `empty reads at ${width}px`).toEqual([
-            'open',
-            'open',
-            'open',
-            'open',
-          ]);
-          for (const state of states) {
-            // One state word, never a sentence or a checklist percentage.
-            expect(state).toMatch(/^[a-z]+$/);
-          }
 
-          // The two connection steps name the operator route in prose, send
-          // no operator request, and carry no token or key.
-          const text = await block.innerText();
-          expect(text).toContain(
-            'POST /v1/operator/creators/:creatorId/endpoint',
+          expect(await page.locator('.warnbox').count()).toBe(1);
+          await visible(
+            page.getByRole('heading', {
+              name: 'A paid order is waiting for fulfilment',
+            }),
+            `the one warning at ${width}px`,
           );
-          expect(text).toContain(
-            'POST /v1/operator/creators/:creatorId/connections',
+
+          const link = page.locator('.linkfield');
+          await visible(link, `buy link at ${width}px`);
+          expect(await link.getByRole('button', { name: 'Copy' }).count()).toBe(
+            1,
           );
-          expect(text).not.toMatch(
-            /\b(token|api[_ ]?key|bearer|authorization)\b/i,
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'Recent sales' }),
+            `recent sales at ${width}px`,
           );
-          expect(
-            requests.filter((path) => path.startsWith('/v1/operator')),
-            `the dashboard never calls the operator route at ${width}px`,
-          ).toEqual([]);
-
-          // The route breaks at its segment boundaries: no annotation
-          // paragraph overflows its column, and no line ends inside a segment.
-          const notes = await block
-            .locator('.first-run-anno p')
-            .evaluateAll((nodes) =>
-              nodes.map((node) => ({
-                overflow: node.scrollWidth - node.clientWidth,
-                wrap: getComputedStyle(node).overflowWrap,
-                segments: Array.from(node.querySelectorAll('wbr')).length,
-              })),
-            );
-          expect(notes.length, 'four annotations').toBe(4);
-          for (const note of notes) {
-            expect(
-              note.overflow,
-              `the annotation fits its column at ${width}px`,
-            ).toBeLessThanOrEqual(1);
-            expect(note.wrap, 'no arbitrary mid-word break').toBe('normal');
-          }
-          expect(
-            notes.slice(0, 2).map((note) => note.segments),
-            'the two routes break after each segment',
-          ).toEqual([4, 4]);
-
-          // The corner mark belongs to a side column; stacked it marks nothing.
-          const corner = await block
-            .locator('.first-run-anno .tick')
-            .evaluate((node) => getComputedStyle(node).display);
-          expect(corner).toBe(width >= 900 ? 'block' : 'none');
-
-          // §2 — numbered document steps with an ink rule between them.
-          for (const number of await block
-            .locator('.first-run-no')
-            .evaluateAll((nodes) =>
-              nodes.map((node) => getComputedStyle(node).fontFamily),
-            )) {
-            expect(number.toLowerCase()).toContain('mono');
-          }
-          const rules = await block
-            .locator('.first-run-step')
-            .evaluateAll((nodes) =>
-              nodes.slice(1).map((node) => {
-                const style = getComputedStyle(node);
-                return {
-                  width: parseFloat(style.borderTopWidth),
-                  color: style.borderTopColor,
-                };
-              }),
-            );
-          expect(rules.length, `three rules between four steps`).toBe(3);
-          for (const rule of rules) {
-            expect(rule.width).toBeGreaterThanOrEqual(1);
-            expect(rule.color).toBe('rgb(21, 19, 15)');
-          }
-
-          // §4 — blue lives in the annotation column only, and at most four
-          // annotations explain the four steps.
-          const blue = 'rgb(18, 88, 127)';
-          const strayBlue = await block.evaluate((root, token) => {
-            const hits: string[] = [];
-            for (const element of root.querySelectorAll<HTMLElement>('*')) {
-              if (
-                getComputedStyle(element).color === token &&
-                !element.closest('.annotation')
-              ) {
-                hits.push(element.className || element.tagName);
-              }
-            }
-            return hits;
-          }, blue);
-          expect(
-            strayBlue,
-            `blue outside the annotation column at ${width}px`,
-          ).toEqual([]);
-          const annotations = block.locator('.annotation p');
-          expect(await annotations.count()).toBeLessThanOrEqual(4);
-          expect(await annotations.count()).toBeGreaterThanOrEqual(1);
-
-          // §11 — the measured AA pairs: data ink, labels ink3, notes blue.
-          expect(
-            await block
-              .locator('.first-run-state')
-              .first()
-              .evaluate((element) => getComputedStyle(element).color),
-          ).toBe('rgb(21, 19, 15)');
-          expect(
-            await block
-              .locator('.first-run-owner')
-              .first()
-              .evaluate((element) => getComputedStyle(element).color),
-          ).toBe('rgb(112, 106, 92)');
-          expect(
-            await annotations
-              .first()
-              .evaluate((element) => getComputedStyle(element).color),
-          ).toBe(blue);
-
-          // Evidence before any focus ring or tab change: the settled cover.
-          await page.screenshot({
-            path: join(screenshotDir, `${width}-first-run.png`),
-            fullPage: true,
-          });
-
-          // No checklist chrome and no disabled form: the block reads, it
-          // does not imply progress it cannot measure.
-          expect(
-            await block
-              .locator(
-                'input[type="checkbox"], input[type="radio"], progress, [role="progressbar"], [aria-checked]',
-              )
-              .count(),
-          ).toBe(0);
-          expect(await block.locator(':disabled').count()).toBe(0);
-
-          // The step links carry rest, hover, focus-visible and active.
-          const itemLink = block.getByRole('button', {
-            name: 'First sellable item',
-          });
-          await visible(itemLink, `item step link at ${width}px`);
-          expect(
-            await itemLink.evaluate(
-              (element) => getComputedStyle(element).textDecorationThickness,
-            ),
-          ).toBe('1px');
-          await itemLink.hover();
-          expect(
-            await itemLink.evaluate(
-              (element) => getComputedStyle(element).textDecorationThickness,
-            ),
-          ).toBe('2px');
-          await page.mouse.down();
-          // The colour transition is 100 ms; read the settled active state.
-          await page.waitForTimeout(150);
-          const active = await itemLink.evaluate(
-            (element) => getComputedStyle(element).color,
+          await visible(
+            page.getByText('Access today', { exact: true }),
+            `access today at ${width}px`,
           );
-          // Release off the button so the step does not navigate yet.
-          await page.mouse.move(1, 1);
-          await page.mouse.up();
-          expect(active).toBe('rgb(95, 89, 76)');
+          await visible(
+            page.getByText('This week', { exact: true }),
+            `this week at ${width}px`,
+          );
 
-          let onLink = false;
-          for (let press = 0; press < 30 && !onLink; press += 1) {
-            await page.keyboard.press('Tab');
-            onLink = await page.evaluate(
-              () =>
-                document.activeElement?.classList.contains('first-run-link') ??
-                false,
-            );
-          }
-          expect(onLink, `a step link takes keyboard focus`).toBe(true);
-          const focus = await page.evaluate(() => {
-            const style = getComputedStyle(document.activeElement!);
-            return {
-              width: style.outlineWidth,
-              color: style.outlineColor,
-              offset: style.outlineOffset,
-            };
-          });
-          expect(focus.width).toBe('2px');
-          expect(focus.color).toBe('rgb(18, 88, 127)');
-          expect(focus.offset).toBe('2px');
-
-          // §7 — 1280 puts the annotation beside the steps; 390 puts it below.
-          const main = await block.locator('.first-run-main').boundingBox();
-          const note = await block.locator('.annotation').boundingBox();
-          expect(main && note, `first-run geometry at ${width}px`).toBeTruthy();
-          if (width === 1280) {
-            expect(note!.x).toBeGreaterThan(main!.x + main!.width - 1);
-          } else {
-            expect(note!.y).toBeGreaterThan(main!.y + main!.height - 1);
-          }
           expect(
             await page.evaluate(
               () => document.documentElement.scrollWidth - window.innerWidth,
             ),
-            `no horizontal overflow at ${width}px`,
           ).toBeLessThanOrEqual(1);
-
-          // The plan and item steps link to their tabs.
-          await itemLink.click();
-          await visible(
-            page.getByRole('heading', {
-              level: 1,
-              name: 'Sellable items',
-              exact: true,
-            }),
-            `item step reaches the Items tab at ${width}px`,
-          );
-          await page.getByRole('button', { name: 'Plans' }).click();
-          await visible(
-            page.locator('.first-run'),
-            `first-run block after returning at ${width}px`,
-          );
-          await page
-            .locator('.first-run')
-            .getByRole('button', { name: 'First plan' })
-            .click();
-          await visible(
-            page.getByRole('heading', {
-              level: 1,
-              name: 'Plans',
-              exact: true,
-            }),
-            `plan step reaches the Plans tab at ${width}px`,
-          );
-
-          expect(
-            failures,
-            `first-run at ${width}px: no console error or 5xx`,
-          ).toEqual([]);
+          await page.screenshot({
+            path: join(screenshotDir, `${width}-today.png`),
+            fullPage: true,
+          });
+          expect(failures, `Today at ${width}px: no console error`).toEqual([]);
         } finally {
           await page.context().close();
         }
@@ -2079,255 +1661,244 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'shows the first-run block only while plans, items and orders are empty',
+    'selects a whole sales row and keeps the inspector fixed',
     { timeout: 180_000 },
     async () => {
-      const emptyConnections = {
-        creator_connections: [],
-        provider_connections: [],
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/sales',
+        );
+        try {
+          const row = page.locator('tr.ledger-row').first();
+          await visible(row, `sales row at ${width}px`);
+          const ledger = page.locator('table.sales-ledger');
+          await row.scrollIntoViewIfNeeded();
+          const before = await ledger.boundingBox();
+          const scrollBefore = await page.evaluate(() => window.scrollY);
+          await row.click();
+          const inspector = page.locator('.sales-inspector');
+          await visible(inspector, `sales inspector at ${width}px`);
+          expect(await row.getAttribute('aria-selected')).toBe('true');
+          expect(await row.getAttribute('class')).toContain('is-selected');
+          const after = await ledger.boundingBox();
+          const scrollAfter = await page.evaluate(() => window.scrollY);
+          expect(after).toEqual(before);
+          expect(scrollAfter).toBe(scrollBefore);
+          expect(
+            await inspector.evaluate(
+              (element) => getComputedStyle(element).position,
+            ),
+          ).toBe(width === 1280 ? 'sticky' : 'static');
+
+          // The keyboard selects the same row, and Enter opens it.
+          await page.keyboard.press('Escape');
+          await row.focus();
+          await page.keyboard.press('Enter');
+          await visible(inspector, `inspector after Enter at ${width}px`);
+          expect(await row.getAttribute('aria-selected')).toBe('true');
+
+          await page.screenshot({
+            path: join(screenshotDir, `${width}-sales-inspector.png`),
+            fullPage: true,
+          });
+          expect(failures, `Sales at ${width}px: no console error`).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'reads a paid order whose fulfilment is still retrying as paid · awaiting',
+    { timeout: 180_000 },
+    async () => {
+      const waiting = {
+        ...order,
+        id: 'order_waiting',
+        payment_status: 'paid',
+        fulfillment_status: 'pending_confirmation',
       };
-
-      // The item step links to its tab, and one item is enough to retire the
-      // block on the next read of the cover.
-      const overrides: Record<string, unknown> = {
-        '/v1/plans': [],
-        '/v1/items': [],
-        '/v1/orders': [],
-        '/v1/connections': emptyConnections,
+      const awaiting = {
+        ...order,
+        id: 'order_awaiting',
+        payment_status: 'pending',
+        fulfillment_status: 'pending',
       };
-      const empty = await openPage(
-        browser!,
-        1280,
-        origin,
-        '/',
-        'no-preference',
-        { overrides },
-      );
-      try {
-        await empty.page.getByRole('button', { name: 'Plans' }).click();
-        const block = empty.page.locator('.first-run');
-        await visible(block, 'first-run block for an empty tenant');
-        await empty.page
-          .locator('.first-run')
-          .getByRole('button', { name: 'First sellable item' })
-          .click();
-        await visible(
-          empty.page.getByRole('heading', {
-            level: 1,
-            name: 'Sellable items',
-            exact: true,
-          }),
-          'item step reaches the Items tab',
-        );
-        overrides['/v1/items'] = [item];
-        await empty.page.getByRole('button', { name: 'Plans' }).click();
-        await visible(
-          empty.page.locator('.empty'),
-          'plans empty state after one item exists',
-        );
-        expect(await empty.page.locator('.first-run').count()).toBe(0);
-        expect(await empty.page.locator('.empty').innerText()).toContain(
-          'No plans yet.',
-        );
-        expect(empty.failures, 'gate: no console error or 5xx').toEqual([]);
-      } finally {
-        await empty.page.context().close();
-      }
+      const green = 'rgb(22, 113, 76)';
+      const amber = 'rgb(138, 90, 17)';
 
-      // A plan on its own retires the block.
-      const withPlan = await openPage(
-        browser!,
-        1280,
-        origin,
-        '/',
-        'no-preference',
-        {
-          overrides: {
-            '/v1/plans': [plan],
-            '/v1/items': [],
-            '/v1/orders': [],
-            '/v1/connections': emptyConnections,
-          },
-        },
-      );
-      try {
-        await withPlan.page.getByRole('button', { name: 'Plans' }).click();
-        await visible(
-          withPlan.page.locator('[data-plan-row]').first(),
-          'plan row when a plan exists',
-        );
-        expect(await withPlan.page.locator('.first-run').count()).toBe(0);
-        expect(withPlan.failures, 'plan gate: no console error or 5xx').toEqual(
-          [],
-        );
-      } finally {
-        await withPlan.page.context().close();
-      }
-
-      // Orders on their own retire it too: a tenant with trade is not a
-      // first run, whatever the plan read says.
-      const withOrder = await openPage(
-        browser!,
-        1280,
-        origin,
-        '/',
-        'no-preference',
-        {
-          overrides: {
-            '/v1/plans': [],
-            '/v1/items': [],
-            '/v1/orders': [order],
-            '/v1/connections': emptyConnections,
-          },
-        },
-      );
-      try {
-        await withOrder.page.getByRole('button', { name: 'Plans' }).click();
-        await visible(
-          withOrder.page.locator('.empty'),
-          'plans empty state when an order exists',
-        );
-        expect(await withOrder.page.locator('.first-run').count()).toBe(0);
-        expect(
-          withOrder.failures,
-          'order gate: no console error or 5xx',
-        ).toEqual([]);
-      } finally {
-        await withOrder.page.context().close();
-      }
-
-      // The connection steps read the real answer: one attached endpoint
-      // says ready while the provider step still says open.
-      const oneConnection = await openPage(
-        browser!,
-        1280,
-        origin,
-        '/',
-        'no-preference',
-        {
-          overrides: {
-            '/v1/plans': [],
-            '/v1/items': [],
-            '/v1/orders': [],
-            '/v1/connections': {
-              creator_connections: connections.creator_connections,
-              provider_connections: [],
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/sales',
+          'no-preference',
+          {
+            overrides: {
+              '/v1/orders': [order, waiting, awaiting],
+              '/v1/claims': [issuedClaim],
             },
           },
-        },
-      );
-      try {
-        await oneConnection.page.getByRole('button', { name: 'Plans' }).click();
-        await visible(oneConnection.page.locator('.first-run'), 'block');
-        await oneConnection.page.waitForFunction(
-          () =>
-            document
-              .querySelector(
-                '.first-run-step[data-step="endpoint"] .first-run-state',
-              )
-              ?.textContent?.trim() !== 'reading',
-          undefined,
-          { timeout: 10_000 },
         );
-        const states = (
-          await oneConnection.page.locator('.first-run-state').allInnerTexts()
-        ).map((state) => state.trim());
-        expect(states).toEqual(['ready', 'open', 'open', 'open']);
-        expect(
-          oneConnection.failures,
-          'connection state: no console error or 5xx',
-        ).toEqual([]);
-      } finally {
-        await oneConnection.page.context().close();
-      }
+        try {
+          await visible(
+            page.locator('tr.ledger-row').first(),
+            `ledger rows at ${width}px`,
+          );
 
-      // Loading: the gate is proven, the connection read is still in flight,
-      // so the step says so in one word instead of guessing.
-      const loading = await openPage(
-        browser!,
-        1280,
-        origin,
-        '/',
-        'no-preference',
-        {
-          overrides: {
-            '/v1/plans': [],
-            '/v1/items': [],
-            '/v1/orders': [],
-            '/v1/connections': emptyConnections,
-          },
-          delayed: { '/v1/connections': 1_500 },
-        },
-      );
-      try {
-        await loading.page.getByRole('button', { name: 'Plans' }).click();
-        const block = loading.page.locator('.first-run');
-        await visible(block, 'first-run block while connections load');
-        expect(
-          (
-            await block
-              .locator('.first-run-step[data-step="endpoint"] .first-run-state')
-              .innerText()
-          ).trim(),
-        ).toBe('reading');
-        await loading.page.waitForFunction(
-          () =>
-            document
-              .querySelector(
-                '.first-run-step[data-step="endpoint"] .first-run-state',
-              )
-              ?.textContent?.trim() === 'open',
-          undefined,
-          { timeout: 10_000 },
-        );
-        expect(
-          loading.failures,
-          'loading state: no console error or 5xx',
-        ).toEqual([]);
-      } finally {
-        await loading.page.context().close();
-      }
+          // At desktop width the fixed inspector leaves no room to hide a
+          // column: every header and the fulfilment cell sit inside the wrap.
+          if (width === 1280) {
+            const bounds = await page.evaluate(() => {
+              const wrap = document.querySelector<HTMLElement>('.table-wrap')!;
+              const box = wrap.getBoundingClientRect();
+              const right = (element: Element) =>
+                element.getBoundingClientRect().right;
+              const left = (element: Element) =>
+                element.getBoundingClientRect().left;
+              const heads = Array.from(
+                wrap.querySelectorAll('table.sales-ledger thead th'),
+              ).map((heading) => ({
+                label: (heading.textContent ?? '').trim(),
+                left: left(heading),
+                right: right(heading),
+              }));
+              const fulfilment = wrap.querySelector(
+                '[data-order-row="order_waiting"] .sale-fulfilment',
+              )!;
+              return {
+                wrapLeft: box.left,
+                wrapRight: box.right,
+                clientWidth: wrap.clientWidth,
+                scrollWidth: wrap.scrollWidth,
+                heads,
+                fulfilment: {
+                  left: left(fulfilment),
+                  right: right(fulfilment),
+                },
+              };
+            });
+            expect(bounds.heads).toHaveLength(8);
+            for (const heading of bounds.heads) {
+              expect(
+                heading.left,
+                `${heading.label} starts inside the ledger`,
+              ).toBeGreaterThanOrEqual(bounds.wrapLeft - 0.5);
+              expect(
+                heading.right,
+                `${heading.label} ends inside the ledger`,
+              ).toBeLessThanOrEqual(bounds.wrapRight + 0.5);
+            }
+            expect(
+              bounds.fulfilment.left,
+              'the fulfilment cell starts inside the ledger',
+            ).toBeGreaterThanOrEqual(bounds.wrapLeft - 0.5);
+            expect(
+              bounds.fulfilment.right,
+              'the fulfilment cell ends inside the ledger',
+            ).toBeLessThanOrEqual(bounds.wrapRight + 0.5);
+            expect(
+              bounds.scrollWidth,
+              'the ledger fits its wrapper without sideways scroll',
+            ).toBeLessThanOrEqual(bounds.clientWidth + 1);
+          }
 
-      // Error: the connection read fails, so the two operator steps say
-      // unknown in one word and one red line explains it. The plan step keeps
-      // its own answer, and the annotation column keeps four notes.
-      const failed = await openPage(
-        browser!,
-        1280,
-        origin,
-        '/',
-        'no-preference',
-        {
-          overrides: {
-            '/v1/plans': [],
-            '/v1/items': [],
-            '/v1/orders': [],
-            '/v1/connections': emptyConnections,
-          },
-          notFound: ['/v1/connections'],
-        },
-      );
-      try {
-        await failed.page.getByRole('button', { name: 'Plans' }).click();
-        const block = failed.page.locator('.first-run');
-        await visible(block, 'first-run block after a failed read');
-        const line = block.locator('.first-run-error');
-        await visible(line, 'connection read error line');
-        expect(await line.innerText()).toContain('connection read');
-        const states = (
-          await block.locator('.first-run-state').allInnerTexts()
-        ).map((state) => state.trim());
-        expect(states).toEqual(['unknown', 'unknown', 'open', 'open']);
-        expect(await block.locator('.annotation p').count()).toBe(4);
-        // A 404 fetch logs one browser console line; nothing else may fail.
-        expect(
-          failed.failures.filter(
-            (failure) => !failure.includes('status of 404'),
-          ),
-          'error state: no other console error or 5xx',
-        ).toEqual([]);
-      } finally {
-        await failed.page.context().close();
+          // Payment and fulfilment are separate columns.
+          expect(
+            await page
+              .locator('table.sales-ledger thead th')
+              .evaluateAll((headings) =>
+                headings.map((heading) => (heading.textContent ?? '').trim()),
+              ),
+            `ledger columns at ${width}px`,
+          ).toEqual([
+            'Order',
+            'Offer',
+            'Buyer',
+            'Provider',
+            'Time',
+            'Amount',
+            'Payment',
+            'Fulfilment',
+          ]);
+
+          const paidRow = page.locator(`[data-order-row="${order.id}"]`);
+          const paidStatus = paidRow.locator('.sale-payment .status');
+          expect((await paidStatus.innerText()).trim()).toBe('Paid');
+          expect(await paidStatus.getAttribute('data-status')).toBe('paid');
+          expect(
+            await paidStatus.evaluate(
+              (element) => getComputedStyle(element).color,
+            ),
+          ).toBe(green);
+
+          const waitingRow = page.locator(`[data-order-row="${waiting.id}"]`);
+          const waitingStatus = waitingRow.locator('.sale-payment .status');
+          expect((await waitingStatus.innerText()).trim()).toBe(
+            'Paid · awaiting fulfilment',
+          );
+          expect(await waitingStatus.getAttribute('data-status')).toBe(
+            'paid-awaiting',
+          );
+          expect(
+            await waitingStatus.evaluate(
+              (element) => getComputedStyle(element).color,
+            ),
+            `the wait is amber at ${width}px`,
+          ).toBe(amber);
+          const waitingFulfilment = waitingRow.locator('.sale-fulfilment');
+          expect((await waitingFulfilment.innerText()).trim()).toBe(
+            'pending confirmation',
+          );
+          expect(
+            await waitingRow.locator('.sale-payment').count(),
+            `payment stays its own cell at ${width}px`,
+          ).toBe(1);
+          expect(
+            await waitingRow.locator('.sale-fulfilment').count(),
+            `fulfilment stays its own cell at ${width}px`,
+          ).toBe(1);
+
+          // The inspector agrees, and offers no claim action.
+          await waitingRow.click();
+          const inspector = page.locator('[data-sales-inspector]');
+          await visible(inspector, `the waiting inspector at ${width}px`);
+          const facts = await inspector.innerText();
+          expect(facts).toContain('Paid · awaiting fulfilment');
+          expect(facts).toContain('pending_confirmation');
+          expect(facts).toContain('none');
+          expect(
+            await inspector.getByRole('button', { name: 'View claim' }).count(),
+            `no claim action at ${width}px`,
+          ).toBe(0);
+          expect(
+            await inspector
+              .getByRole('button', { name: 'Copy order id' })
+              .count(),
+          ).toBe(1);
+
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `no overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+          await page.screenshot({
+            path: join(screenshotDir, `${width}-sales-awaiting.png`),
+            fullPage: true,
+          });
+          expect(
+            failures,
+            `sales awaiting at ${width}px: no console error`,
+          ).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
       }
     },
   );
@@ -2364,7 +1935,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await page.getByRole('button', { name: 'Connections' }).click();
+        await openSection(page, 'Shop');
         const row = page.locator(
           `[data-connections="creator"] tr[data-connection-id="${creatorConnection.id}"]`,
         );
@@ -2372,7 +1943,7 @@ describe('dashboard visual', () => {
         // The name the creator set is shown; nothing about the token is.
         expect(
           (
-            await page.getByRole('heading', { level: 1 }).innerText()
+            await page.getByRole('heading', { name: /Connections/ }).innerText()
           ).toLowerCase(),
         ).toContain('acme');
 
@@ -2389,7 +1960,7 @@ describe('dashboard visual', () => {
         await form.getByRole('button', { name: 'Save' }).click();
 
         await visible(
-          page.getByRole('heading', { level: 1, name: /Connections/ }),
+          page.getByRole('heading', { name: /Connections/ }),
           'the page after the save',
         );
         const put = written.find((entry) => entry.method === 'PUT');
@@ -2441,7 +2012,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await page.getByRole('button', { name: 'Connections' }).click();
+        await openSection(page, 'Shop');
         const card = page.locator(
           `.provider-card[data-connection-id="${stripeConnection.id}"]`,
         );
@@ -2531,10 +2102,18 @@ describe('dashboard visual', () => {
           { requests, overrides },
         );
         try {
-          await page.getByRole('button', { name: 'Connections' }).click();
+          await openSection(page, 'Shop');
           await visible(
             page.getByRole('heading', {
               level: 1,
+              name: 'Shop',
+              exact: true,
+            }),
+            `shop heading at ${width}px`,
+          );
+          await visible(
+            page.getByRole('heading', {
+              level: 2,
               name: 'Connections',
               exact: true,
             }),
@@ -2545,26 +2124,16 @@ describe('dashboard visual', () => {
             `provider cards at ${width}px`,
           );
 
-          // Projects and Connections sit outside the project group (§9.2).
           const labels = (
-            await page.locator('.tab .tab-label').allInnerTexts()
+            await page.locator('.destinations .tab-label').allInnerTexts()
           ).map((label) => label.trim());
           expect(labels, `rail order at ${width}px`).toEqual([
-            'Projects',
-            'Connections',
-            'Plans',
-            'Items',
-            'Orders',
-            'Claims',
-            'Coupons',
-            'Entitlements',
-            'Alerts',
-            'Audit log',
+            'Today',
+            'Offers',
+            'Sales',
+            'Access',
+            'Shop',
           ]);
-          expect(
-            await page.locator('.rail-group .rail-chip').count(),
-            `no needs-a-project chip with a project at ${width}px`,
-          ).toBe(0);
 
           // Two scopes, two headings, one dashed cut between them.
           expect(
@@ -2572,7 +2141,7 @@ describe('dashboard visual', () => {
               (heading) => heading.trim(),
             ),
             `section headings at ${width}px`,
-          ).toEqual(['project endpoints', 'provider accounts']);
+          ).toEqual(['Project endpoints', 'Provider accounts']);
           expect(
             await page.locator('.project-cut').count(),
             `one dashed cut at ${width}px`,
@@ -2606,8 +2175,9 @@ describe('dashboard visual', () => {
             /\s+/g,
             ' ',
           );
-          expect(stripeText).toContain('stripe');
-          expect(stripeText).toContain('acct_demo_1');
+          expect(stripeText).toContain('Stripe');
+          expect(stripeText).toContain('acct_••••DEMO');
+          expect(stripeText).not.toContain('acct_demo_1');
           expect(stripeText).toContain('creator.example');
           expect(stripeText).toContain('1 · demo-item');
           expect(
@@ -2690,13 +2260,18 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await loading.page.getByRole('button', { name: 'Connections' }).click();
-        const status = loading.page.locator('.content .loading');
+        await openSection(loading.page, 'Shop');
+        const status = loading.page
+          .locator('.content .loading')
+          .filter({ hasText: /reading connections/i })
+          .first();
         await visible(status, 'connections loading state');
         expect((await status.innerText()).trim().toLowerCase()).toContain(
           'reading connections',
         );
-        const refresh = loading.page.locator('.content .section-head button');
+        const refresh = loading.page.getByRole('button', {
+          name: 'Reading…',
+        });
         expect(await refresh.isDisabled()).toBe(true);
         await visible(loading.page.locator('.content .empty'), 'empty state');
         expect(loading.failures, 'loading: no console error or 5xx').toEqual(
@@ -2724,7 +2299,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await empty.page.getByRole('button', { name: 'Connections' }).click();
+        await openSection(empty.page, 'Shop');
         const box = empty.page.locator('.content .empty');
         await visible(box, 'connections empty state');
         expect(await box.innerText()).toContain('No connections yet');
@@ -2756,8 +2331,8 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await failed.page.getByRole('button', { name: 'Connections' }).click();
-        const banner = failed.page.locator('.content .error');
+        await openSection(failed.page, 'Shop');
+        const banner = failed.page.locator('.content .error').first();
         await visible(banner, 'connections error state');
         expect(await banner.innerText()).toContain('connections');
         expect(await failed.page.locator('.provider-card').count()).toBe(0);
@@ -2806,7 +2381,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await page.getByRole('button', { name: 'Connections' }).click();
+        await openSection(page, 'Shop');
         const endpoint = page.locator(
           `[data-connections="creator"] tr[data-connection-id="${creatorConnection.id}"]`,
         );
@@ -2845,7 +2420,8 @@ describe('dashboard visual', () => {
           'attached',
         ])
           expect(cardFields, `the card shows ${field}`).toContain(field);
-        expect(cardFields).toContain('acct_demo_1');
+        expect(cardFields).toContain('acct_••••demo');
+        expect(cardFields).not.toContain('acct_demo_1');
         expect(cardFields).toContain('stripe');
         expect(cardFields).toContain('creator.example');
         expect(cardFields).toContain('1 · demo-item');
@@ -2857,7 +2433,7 @@ describe('dashboard visual', () => {
           ).toBe(1);
         expect(
           await page
-            .getByRole('button', { name: /^attach provider$/i })
+            .getByRole('button', { name: /^attach connection$/i })
             .count(),
           'the page offers attach',
         ).toBe(1);
@@ -2930,7 +2506,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await page.getByRole('button', { name: 'Connections' }).click();
+        await openSection(page, 'Shop');
         const warning = page.locator('.connections-stale');
         await visible(warning, 'the stale connection warning');
         // Exactly one line names every item that still points at the history.
@@ -2977,7 +2553,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await clean.page.getByRole('button', { name: 'Connections' }).click();
+        await openSection(clean.page, 'Shop');
         await visible(
           clean.page.locator(
             `.provider-card[data-connection-id="${active.id}"]`,
@@ -3046,7 +2622,7 @@ describe('dashboard visual', () => {
           },
         );
         try {
-          await page.getByRole('button', { name: 'Connections' }).click();
+          await openSection(page, 'Shop');
           await visible(
             page.locator('.provider-card').first(),
             `provider cards at ${width}px`,
@@ -3131,7 +2707,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await refused.page.getByRole('button', { name: 'Connections' }).click();
+        await openSection(refused.page, 'Shop');
         const card = refused.page.locator(
           `.provider-card[data-connection-id="${stripeConnection.id}"]`,
         );
@@ -3223,7 +2799,7 @@ describe('dashboard visual', () => {
           },
         );
         try {
-          await page.getByRole('button', { name: 'Connections' }).click();
+          await openSection(page, 'Shop');
           await visible(
             page.locator('[data-connections="creator"] tbody tr').first(),
             `endpoint row at ${width}px`,
@@ -3349,10 +2925,10 @@ describe('dashboard visual', () => {
           },
         );
         try {
-          await page.getByRole('button', { name: 'Claims' }).click();
+          await openAccess(page, 'Claims');
           await visible(
             page.getByRole('heading', {
-              level: 1,
+              level: 2,
               name: 'Claims',
               exact: true,
             }),
@@ -3566,13 +3142,15 @@ describe('dashboard visual', () => {
         { delayed: { '/v1/claims': 1_200 } },
       );
       try {
-        await loading.page.getByRole('button', { name: 'Claims' }).click();
+        await openAccess(loading.page, 'Claims');
         const status = loading.page.locator('.content .loading');
         await visible(status, 'claims loading state');
         expect((await status.innerText()).trim().toLowerCase()).toContain(
           'reading claims',
         );
-        const refresh = loading.page.locator('.content .section-head button');
+        const refresh = loading.page.getByRole('button', {
+          name: 'Reading…',
+        });
         expect(await refresh.isDisabled()).toBe(true);
         expect(
           Number(
@@ -3598,7 +3176,7 @@ describe('dashboard visual', () => {
         { overrides: { '/v1/claims': [] } },
       );
       try {
-        await empty.page.getByRole('button', { name: 'Claims' }).click();
+        await openAccess(empty.page, 'Claims');
         const box = empty.page.locator('.content .empty');
         await visible(box, 'claims empty state');
         expect(await box.innerText()).toContain('No claims yet');
@@ -3618,8 +3196,8 @@ describe('dashboard visual', () => {
         { notFound: ['/v1/claims'] },
       );
       try {
-        await failed.page.getByRole('button', { name: 'Claims' }).click();
-        const banner = failed.page.locator('.content .error');
+        await openAccess(failed.page, 'Claims');
+        const banner = failed.page.locator('.content .error').first();
         await visible(banner, 'claims error state');
         expect(await failed.page.locator('tr.claim-row').count()).toBe(0);
         expect(
@@ -3635,7 +3213,7 @@ describe('dashboard visual', () => {
       // §10 — reduced motion: the slip crossfades in 120 ms, it never travels.
       const reduced = await openPage(browser!, 1280, origin, '/', 'reduce');
       try {
-        await reduced.page.getByRole('button', { name: 'Claims' }).click();
+        await openAccess(reduced.page, 'Claims');
         await visible(
           reduced.page.locator('tr.claim-row').first(),
           'reduced-motion claim row',
@@ -3708,7 +3286,7 @@ describe('dashboard visual', () => {
           },
         );
         try {
-          await page.getByRole('button', { name: 'Entitlements' }).click();
+          await openAccess(page, 'Entitlements');
 
           // Loading reads as itself while the one read is in flight.
           await visible(
@@ -3717,7 +3295,7 @@ describe('dashboard visual', () => {
           );
           await visible(
             page.getByRole('heading', {
-              level: 1,
+              level: 2,
               name: 'Entitlements',
               exact: true,
             }),
@@ -3743,7 +3321,7 @@ describe('dashboard visual', () => {
           expect(await page.locator('tr.entitlement-row').count()).toBe(3);
           const first = page.locator('tr.entitlement-row').first();
           expect((await first.locator('td').nth(0).innerText()).trim()).toBe(
-            'buyer ••••9f2c1a2b',
+            '9F2C ••••',
           );
           expect((await first.locator('td').nth(1).innerText()).trim()).toBe(
             'stg-paid-500',
@@ -3805,7 +3383,7 @@ describe('dashboard visual', () => {
               viewport.width,
             );
             expect((await first.locator('td').nth(0).innerText()).trim()).toBe(
-              'buyer ••••9f2c1a2b',
+              '9F2C ••••',
             );
           }
 
@@ -3875,7 +3453,7 @@ describe('dashboard visual', () => {
           { overrides: { '/v1/entitlements': rows } },
         );
         try {
-          await page.getByRole('button', { name: 'Entitlements' }).click();
+          await openAccess(page, 'Entitlements');
           await visible(
             page.locator('tr.entitlement-row').first(),
             `entitlement rows at ${width}px`,
@@ -3967,7 +3545,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await empty.page.getByRole('button', { name: 'Entitlements' }).click();
+        await openAccess(empty.page, 'Entitlements');
         await visible(
           empty.page.getByText('No entitlements yet.'),
           'entitlements empty state',
@@ -3990,7 +3568,7 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await failed.page.getByRole('button', { name: 'Entitlements' }).click();
+        await openAccess(failed.page, 'Entitlements');
         await visible(
           failed.page.locator('.content .error'),
           'entitlements error state',
@@ -4004,7 +3582,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'lists projects and scopes every tab to the chosen one',
+    'changes the project from a caption, never a tab',
     { timeout: 180_000 },
     async () => {
       const second = {
@@ -4016,6 +3594,7 @@ describe('dashboard visual', () => {
         item_count: 0,
       };
       const written: { path: string; method: string; body: unknown }[] = [];
+      const requests: string[] = [];
       const { page, failures } = await openPage(
         browser!,
         1280,
@@ -4025,160 +3604,107 @@ describe('dashboard visual', () => {
         {
           overrides: { '/v1/projects': [project, second] },
           written,
+          requests,
           replies: {
             '/v1/projects': { status: 201, body: project },
             '/v1/projects/project_1': { status: 200, body: project },
+            '/v1/projects/project_1/archive': { status: 200, body: project },
           },
         },
       );
       try {
-        await visible(
-          page.getByRole('heading', {
-            level: 1,
-            name: 'Projects',
-            exact: true,
-          }),
-          'the projects surface after sign-in',
-        );
-        const rows = page.locator('[data-project-row]');
-        await visible(rows.first(), 'project rows');
-        expect(await rows.count()).toBe(2);
-        const first = (await rows.nth(0).innerText()).toLowerCase();
-        expect(first).toContain('default');
-        expect(first).toContain('live');
-        expect(first).toContain('1');
+        expect(
+          await page.getByRole('button', { name: 'Projects' }).count(),
+        ).toBe(0);
+        const caption = page.locator('.project-caption');
+        await visible(caption, 'project caption');
+        await caption
+          .filter({ hasText: 'Default' })
+          .waitFor({ state: 'visible', timeout: 15_000 });
+        expect(await caption.innerText()).toContain('Default');
 
-        // Create and rename are offered, and each sends the name it holds.
-        await page.getByRole('button', { name: 'New project' }).click();
-        await page.getByLabel('Project name').fill('Billing');
-        await page.getByRole('button', { name: 'Save' }).click();
-        await page.getByLabel('Project name').waitFor({ state: 'detached' });
-        await rows.first().getByRole('button', { name: 'rename' }).click();
-        await page.getByLabel('Project name').fill('Primary');
-        await page.getByRole('button', { name: 'Save' }).click();
-        await page.getByLabel('Project name').waitFor({ state: 'detached' });
+        await caption.click();
+        const dialog = page.getByRole('dialog', { name: 'Choose project' });
+        await visible(dialog, 'project switcher');
+        expect(await dialog.locator('.switcher-pick').count()).toBe(2);
+        await page.screenshot({
+          path: join(screenshotDir, '1280-project-switcher.png'),
+          fullPage: true,
+        });
+
+        await dialog.getByRole('button', { name: 'Create project' }).click();
+        await dialog.getByLabel('Project name').fill('Billing');
+        await dialog.getByRole('button', { name: 'Save' }).click();
+        await dialog.getByLabel('Project name').waitFor({ state: 'detached' });
         expect(written).toContainEqual({
           path: '/v1/projects',
           method: 'POST',
           body: { name: 'Billing' },
         });
+
+        await dialog
+          .locator('li', { hasText: 'Default' })
+          .getByRole('button', { name: 'Rename' })
+          .click();
+        await dialog.getByLabel('Project name').fill('Primary');
+        await dialog.getByRole('button', { name: 'Save' }).click();
+        await dialog.getByLabel('Project name').waitFor({ state: 'detached' });
         expect(written).toContainEqual({
           path: '/v1/projects/project_1',
           method: 'PATCH',
           body: { name: 'Primary' },
         });
 
-        const scoped: string[] = [];
-        page.on('request', (request) => {
-          const url = new URL(request.url());
-          if (url.pathname.startsWith('/v1/')) {
-            scoped.push(`${url.pathname}${url.search}`);
-          }
+        await dialog
+          .locator('li', { hasText: 'Default' })
+          .getByRole('button', { name: 'Archive' })
+          .click();
+        await dialog.getByRole('button', { name: 'Confirm archive' }).click();
+        expect(written).toContainEqual({
+          path: '/v1/projects/project_1/archive',
+          method: 'POST',
+          body: null,
         });
 
-        // Choosing a row sets the working project and opens Plans.
-        await rows.nth(1).click();
+        // Choosing another project closes the switcher and scopes reads.
+        requests.length = 0;
+        await dialog.locator('.switcher-pick', { hasText: 'Second' }).click();
         await visible(
-          page.getByRole('heading', { level: 1, name: 'Plans', exact: true }),
-          'Plans after choosing a project',
+          page.getByRole('heading', { level: 1, name: 'Today', exact: true }),
+          'Today after choosing a project',
         );
-        expect(
-          scoped.filter((url) => url.startsWith('/v1/plans?')),
-          'the plan read is scoped to the chosen project',
-        ).toContain('/v1/plans?project_id=project_2');
-
-        const tabs = [
-          ['Plans', '/v1/plans?'],
-          ['Items', '/v1/items?'],
-          ['Orders', '/v1/orders?'],
-          ['Claims', '/v1/claims?'],
-          ['Entitlements', '/v1/entitlements?'],
-          ['Alerts', '/v1/alerts?'],
-          ['Audit log', '/v1/audit?'],
-          ['Connections', '/v1/connections?'],
-        ] as const;
-        for (const [tab, read] of tabs) {
-          await page.getByRole('button', { name: tab }).click();
-          const strip = page.locator('[data-project-strip]').first();
-          await visible(strip, `the project strip on ${tab}`);
-          expect((await strip.innerText()).toLowerCase()).toContain(
-            'project · second',
-          );
-          expect((await strip.innerText()).toLowerCase()).toContain('live');
-          const urls = scoped.filter((url) => url.startsWith(read));
-          expect(
-            urls.some(
-              (url) =>
-                new URLSearchParams(url.split('?')[1]).get('project_id') ===
-                'project_2',
-            ),
-            `${tab} reads with the chosen project`,
-          ).toBe(true);
-          if (tab === 'Connections') {
-            await visible(
-              page.getByText('provider accounts · creator-wide'),
-              'the creator-wide provider label',
-            );
-            await visible(
-              page.getByText('acct_demo_1', { exact: true }),
-              'the creator-wide provider connection',
-            );
-            await visible(
-              page.locator('[data-connections="creator"] tbody td').nth(1),
-              "the project's creator endpoint",
-            );
-          }
-        }
-
-        // The quiet change control returns to the Projects list.
-        await page.locator('[data-project-strip] button').first().click();
-        await visible(
-          page.getByRole('heading', {
-            level: 1,
-            name: 'Projects',
-            exact: true,
-          }),
-          'Projects after change',
+        expect(await page.locator('.project-caption').innerText()).toContain(
+          'Second',
         );
-
+        expect(await dialog.count()).toBe(0);
+        await openSection(page, 'Offers');
+        await visible(page.locator('[data-offer-row]').first(), 'offers');
+        expect(requests, 'offers read for the chosen project').toContain(
+          '/v1/items',
+        );
         expect(failures, 'projects: no console error or 5xx').toEqual([]);
       } finally {
         await page.context().close();
       }
 
-      // The phone renders projects as cards, not a 560px table in a scroller.
-      const phone = await openPage(
-        browser!,
-        390,
-        origin,
-        '/',
-        'no-preference',
-        {
-          overrides: { '/v1/projects': [project, second] },
-        },
-      );
+      const phone = await openPage(browser!, 390, origin, '/');
       try {
+        const caption = phone.page.locator('.mobile-project');
+        await visible(caption, 'phone project caption');
+        await caption.click();
         await visible(
-          phone.page.locator('[data-project-row]').first(),
-          'project cards on a phone',
+          phone.page.getByRole('dialog', { name: 'Choose project' }),
+          'phone project switcher',
         );
-        const overflow = await phone.page.evaluate(() => {
-          const table = document.querySelector('.projects-table');
-          const wrap = table?.closest('.table-wrap');
-          return wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
+        await phone.page.screenshot({
+          path: join(screenshotDir, '390-project-switcher.png'),
+          fullPage: true,
         });
         expect(
-          overflow,
-          'the projects list does not scroll sideways',
+          await phone.page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          ),
         ).toBeLessThanOrEqual(1);
-        const pick = await phone.page
-          .locator('button.project-pick')
-          .first()
-          .boundingBox();
-        expect(
-          pick!.height,
-          'the phone project name meets 44px',
-        ).toBeGreaterThanOrEqual(44);
       } finally {
         await phone.page.context().close();
       }
@@ -4207,7 +3733,7 @@ describe('dashboard visual', () => {
         { written, overrides: { [optionsPath]: options, '/v1/plans': [plan] } },
       );
       try {
-        await page.getByRole('button', { name: 'Plans' }).click();
+        await openOffers(page, 'Plans');
         await visible(page.locator('[data-plan-row]').first(), 'the plan list');
         await page
           .getByRole('button', { name: 'Configure offer options' })
@@ -4282,13 +3808,13 @@ describe('dashboard visual', () => {
         { overrides: { '/v1/items': [item, otherPlanItem] } },
       );
       try {
-        await page.getByRole('button', { name: 'Plans' }).click();
+        await openOffers(page, 'Plans');
         const row = page.locator('[data-plan-row]').first();
         await visible(row, 'the plan row');
         await row.getByRole('button', { name: 'Starter' }).click();
         const detail = page.locator('[data-plan-detail="Starter"]');
         await visible(detail, 'the plan detail');
-        expect(new URL(page.url()).pathname).toBe('/plans/Starter');
+        expect(new URL(page.url()).pathname).toBe('/offers/plans/Starter');
         expect((await detail.innerText()).toLowerCase()).toContain(
           'version history',
         );
@@ -4343,7 +3869,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/items/item_1',
+        '/offers/item_1',
         'no-preference',
         { written },
       );
@@ -4364,15 +3890,33 @@ describe('dashboard visual', () => {
           .click();
         const preview = page.getByRole('dialog');
         await visible(preview, 'the buyer preview');
-        expect((await preview.innerText()).toLowerCase()).toContain(
-          'buyer preview',
-        );
+        const previewText = (await preview.innerText()).replace(/\s+/g, ' ');
+        expect(previewText.toLowerCase()).toContain('buyer preview');
         expect(
           await preview.getByRole('heading', { name: 'Demo item' }).count(),
         ).toBe(1);
-        expect(
-          await preview.getByRole('button', { name: 'Buy now' }).isDisabled(),
-        ).toBe(true);
+
+        // The preview is the buyer page, not a summary card: sample request,
+        // seller line, live provider box and a live buy button.
+        expect(previewText).toContain('POST /v1/classify');
+        expect(previewText).toContain('{ "image": "flower.jpg" }');
+        expect(previewText).toContain('{ "label": "daisy", "score": 0.97 }');
+        expect(previewText).toContain('SAMPLE REQUEST · 100 PER PACK');
+        expect(previewText).toContain('Sold by Willow Labs');
+        expect(previewText).toContain('Contact');
+        expect(previewText).toContain('Terms');
+        expect(previewText).toContain('Stripe · secure');
+        expect(previewText).not.toContain('BUYING IS PAUSED');
+
+        const buy = preview.getByRole('button', {
+          name: 'Buy now',
+          exact: true,
+        });
+        expect(await buy.isDisabled()).toBe(false);
+        const buyBox = await buy.boundingBox();
+        expect(buyBox).toBeTruthy();
+        expect(Math.round(buyBox!.height)).toBe(44);
+
         expect(written, 'the preview posts nothing').toEqual([]);
         await page.getByRole('button', { name: 'Close buyer preview' }).click();
         await page.getByRole('dialog').waitFor({ state: 'detached' });
@@ -4389,6 +3933,139 @@ describe('dashboard visual', () => {
         );
       } finally {
         await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'draws the buyer page in the preview and pauses only an unsellable item',
+    { timeout: 240_000 },
+    async () => {
+      const paddleConnection = {
+        ...connections.provider_connections[0]!,
+        id: 'provider_paddle',
+        provider: 'paddle' as const,
+        provider_account_id: 'acct_7F3Q',
+        verification_state: 'verified' as const,
+      };
+      const paddleItem = {
+        ...item,
+        id: 'item_paddle',
+        slug: 'paddle-item',
+        provider: 'paddle' as const,
+        provider_connection_id: paddleConnection.id,
+      };
+      const variants = [
+        {
+          name: 'live',
+          connection: paddleConnection,
+          item: paddleItem,
+          project: project,
+          paused: false,
+        },
+        {
+          name: 'invalid connection',
+          connection: {
+            ...paddleConnection,
+            verification_state: 'invalid' as const,
+          },
+          item: paddleItem,
+          project: project,
+          paused: true,
+        },
+        {
+          name: 'no acknowledged price',
+          connection: paddleConnection,
+          item: { ...paddleItem, product_ref: '' },
+          project: project,
+          paused: true,
+        },
+        {
+          name: 'archived project',
+          connection: paddleConnection,
+          item: paddleItem,
+          project: { ...project, state: 'archived' as const },
+          paused: true,
+        },
+      ];
+
+      for (const width of [1280, 390]) {
+        for (const variant of variants) {
+          const label = `${variant.name} at ${width}px`;
+          const { page, failures } = await openPage(
+            browser!,
+            width,
+            origin,
+            `/offers/${variant.item.id}`,
+            'no-preference',
+            {
+              overrides: {
+                '/v1/items': [variant.item],
+                '/v1/projects': [variant.project],
+                '/v1/connections': {
+                  ...connections,
+                  provider_connections: [variant.connection],
+                },
+              },
+            },
+          );
+          try {
+            await visible(
+              page.locator(`[data-item-detail="${variant.item.slug}"]`),
+              `${label}: item detail`,
+            );
+            await page
+              .getByRole('button', { name: 'Preview', exact: true })
+              .click();
+            const preview = page.getByRole('dialog');
+            await visible(preview, `${label}: buyer preview`);
+            const text = (await preview.innerText()).replace(/\s+/g, ' ');
+            expect(text).toContain('SAMPLE REQUEST · 100 PER PACK');
+            expect(text).toContain('POST /v1/classify');
+            expect(text).toContain('Sold by Willow Labs');
+            expect(text).toContain('Contact');
+            expect(text).toContain('Terms');
+            expect(text).toContain('Paddle · secure');
+
+            if (variant.paused) {
+              expect(text).toContain('BUYING IS PAUSED');
+              expect(text).toContain('No payment can be taken right now.');
+              const buy = preview.getByRole('button', {
+                name: 'Buy now · paused',
+              });
+              expect(await buy.isDisabled(), label).toBe(true);
+              const box = await buy.boundingBox();
+              expect(box, label).toBeTruthy();
+              expect(Math.round(box!.height), label).toBe(44);
+              expect(
+                await preview
+                  .getByRole('button', { name: 'Buy now', exact: true })
+                  .count(),
+                label,
+              ).toBe(0);
+            } else {
+              expect(text).not.toContain('BUYING IS PAUSED');
+              const buy = preview.getByRole('button', {
+                name: 'Buy now',
+                exact: true,
+              });
+              expect(await buy.isDisabled(), label).toBe(false);
+              const box = await buy.boundingBox();
+              expect(box, label).toBeTruthy();
+              expect(Math.round(box!.height), label).toBe(44);
+            }
+
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth - window.innerWidth,
+              ),
+              `${label}: no horizontal overflow`,
+            ).toBeLessThanOrEqual(1);
+            expect(failures, `${label}: no console error`).toEqual([]);
+          } finally {
+            await page.context().close();
+          }
+        }
       }
     },
   );
@@ -4419,8 +4096,8 @@ describe('dashboard visual', () => {
       for (const width of [1280, 390]) {
         for (const [name, path] of [
           ['today', '/'],
-          ['offers', '/items'],
-          ['offer-detail', '/items/item_1'],
+          ['offers', '/offers'],
+          ['offer-detail', '/offers/item_1'],
         ] as const) {
           const { page, failures } = await openPage(
             browser!,
@@ -4443,9 +4120,7 @@ describe('dashboard visual', () => {
                 (await state.first().innerText()).trim().toLowerCase(),
               ).toBe('live');
               expect(
-                await page
-                  .getByRole('button', { name: 'Copy buy link' })
-                  .count(),
+                await page.getByRole('button', { name: 'Copy link' }).count(),
               ).toBe(1);
               expect(
                 await page
@@ -4510,7 +4185,7 @@ describe('dashboard visual', () => {
           browser!,
           width,
           origin,
-          '/items',
+          '/offers',
           'no-preference',
           { overrides: { '/v1/connections': refused } },
         );
@@ -4569,7 +4244,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/claims',
+        '/access/claims',
         'no-preference',
         { overrides: { '/v1/claims': [issuedClaim] } },
       );
@@ -4593,7 +4268,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'groups the project tabs and disables them until a project is chosen',
+    'keeps the five destinations and asks for a project when none exists',
     { timeout: 120_000 },
     async () => {
       const empty = await openPage(
@@ -4606,64 +4281,23 @@ describe('dashboard visual', () => {
       );
       try {
         await visible(
-          empty.page.locator('.projects-empty'),
-          'Projects with no project',
+          empty.page.getByRole('heading', {
+            level: 1,
+            name: 'No project yet',
+            exact: true,
+          }),
+          'Today with no project',
         );
         const labels = (
-          await empty.page.locator('.tab .tab-label').allInnerTexts()
+          await empty.page.locator('.destinations .tab-label').allInnerTexts()
         ).map((label) => label.trim());
-        expect(labels).toEqual([
-          'Projects',
-          'Connections',
-          'Plans',
-          'Items',
-          'Orders',
-          'Claims',
-          'Coupons',
-          'Entitlements',
-          'Alerts',
-          'Audit log',
-        ]);
+        expect(labels).toEqual(['Today', 'Offers', 'Sales', 'Access', 'Shop']);
         expect(
-          await empty.page.locator('.rail-cut, .rail-group').count(),
-          'the group rule sits between Connections and Plans',
-        ).toBe(2);
-        expect(
-          (await empty.page.locator('.rail-group').innerText()).toLowerCase(),
-        ).toContain('in a project');
-        expect(
-          (await empty.page.locator('.rail-chip').innerText()).toLowerCase(),
-        ).toBe('needs a project');
-
-        for (const tab of [
-          'Plans',
-          'Items',
-          'Orders',
-          'Claims',
-          'Coupons',
-          'Entitlements',
-          'Alerts',
-          'Audit log',
-        ]) {
-          const button = empty.page.getByRole('button', {
-            name: `${tab} needs a project`,
-            exact: true,
-          });
-          expect(
-            await button.getAttribute('aria-disabled'),
-            `${tab} is disabled`,
-          ).toBe('true');
-        }
-        // A gated tab does not move the page. Playwright refuses to click an
-        // aria-disabled button, so dispatch the DOM click the rail guards.
-        await empty.page
-          .getByRole('button', { name: 'Plans needs a project', exact: true })
-          .evaluate((element) => (element as HTMLElement).click());
-        await visible(
-          empty.page.locator('.projects-empty'),
-          'Projects after a gated click',
-        );
-        expect(empty.failures, 'gated rail: no console error or 5xx').toEqual(
+          await empty.page
+            .getByRole('button', { name: 'Create project' })
+            .count(),
+        ).toBe(1);
+        expect(empty.failures, 'no project: no console error or 5xx').toEqual(
           [],
         );
       } finally {
@@ -4675,31 +4309,164 @@ describe('dashboard visual', () => {
         await visible(
           loaded.page.getByRole('heading', {
             level: 1,
-            name: 'Projects',
+            name: 'Today',
             exact: true,
           }),
-          'Projects with a project',
+          'Today with a project',
         );
-        expect(await loaded.page.locator('.rail-chip').count()).toBe(0);
-        expect(
-          await loaded.page
-            .getByRole('button', { name: 'Plans', exact: true })
-            .getAttribute('aria-disabled'),
-        ).toBeNull();
-        await loaded.page.getByRole('button', { name: 'Plans' }).click();
+        await openSection(loaded.page, 'Offers');
         await visible(
           loaded.page.getByRole('heading', {
             level: 1,
-            name: 'Plans',
+            name: 'Offers',
             exact: true,
           }),
-          'Plans once a project is chosen',
+          'Offers once a project is chosen',
         );
         expect(loaded.failures, 'open rail: no console error or 5xx').toEqual(
           [],
         );
       } finally {
         await loaded.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps the review-named text at or above the 12px information floor',
+    { timeout: 240_000 },
+    async () => {
+      expect(
+        readFileSync(join(dashboardRoot, 'src', 'styles.css'), 'utf8'),
+        'no 10.5px text rule survives',
+      ).not.toContain('10.5px');
+
+      const pendingConnection = {
+        ...connections.provider_connections[0]!,
+        verification_state: 'pending' as const,
+      };
+      const draftItem = { ...item, published_at: null };
+      const revealPath = `/v1/claims/${issuedClaim.id}/reveal`;
+
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/',
+          'no-preference',
+          {
+            overrides: {
+              '/v1/items': [draftItem],
+              '/v1/connections': {
+                ...connections,
+                provider_connections: [pendingConnection],
+              },
+              '/v1/claims': [issuedClaim],
+            },
+            replies: {
+              [revealPath]: {
+                status: 409,
+                body: {
+                  code: 'conflict',
+                  message: 'The code was not revealed.',
+                },
+              },
+            },
+          },
+        );
+        const size = (locator: Locator) =>
+          locator
+            .first()
+            .evaluate((element) =>
+              parseFloat(getComputedStyle(element).fontSize),
+            );
+        try {
+          // A pending connection explains itself in a readable note.
+          await openSection(page, 'Shop');
+          const note = page.locator('.provider-note');
+          await visible(note, `provider note at ${width}px`);
+          expect(
+            await size(note),
+            `provider note at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+
+          // A draft explains why it cannot sell yet.
+          await openSection(page, 'Offers');
+          await page.getByRole('button', { name: 'Demo item' }).click();
+          const reason = page.locator('.not-sellable');
+          await visible(reason, `not-sellable reason at ${width}px`);
+          expect(
+            await size(reason),
+            `not-sellable reason at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+
+          // The preview's own help line clears the floor too.
+          await page
+            .getByRole('button', { name: 'Preview', exact: true })
+            .click();
+          const preview = page.getByRole('dialog');
+          await visible(preview, `buyer preview at ${width}px`);
+          expect(
+            await size(preview.locator('.field-help')),
+            `preview help at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+          await page
+            .getByRole('button', { name: 'Close buyer preview' })
+            .click();
+
+          // Claim ids and the reveal error are information, not labels.
+          await openAccess(page, 'Claims');
+          const claimRow = page.locator('tr.claim-row').first();
+          await visible(claimRow, `claim row at ${width}px`);
+          await claimRow.locator('.row-toggle').click();
+          const slip = page.locator('.claim-slip');
+          await visible(slip, `claim slip at ${width}px`);
+          expect(
+            await size(slip.locator('.claim-detail-grid span.mono')),
+            `claim id at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+          await slip.getByRole('button', { name: 'Reveal code' }).click();
+          const revealError = page.locator('.claim-reveal-error');
+          await visible(revealError, `reveal error at ${width}px`);
+          expect(
+            await size(revealError),
+            `reveal error at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+
+          // The option remove control is a control, not a caption.
+          await openOffers(page, 'Plans');
+          await visible(
+            page.locator('[data-plan-row]').first(),
+            `plan rows at ${width}px`,
+          );
+          await page
+            .getByRole('button', { name: 'Configure offer options' })
+            .click();
+          await visible(
+            page.getByRole('heading', { name: 'Offer options', exact: true }),
+            `offer options at ${width}px`,
+          );
+          const quiet = page.locator('.option-list .quiet');
+          await visible(quiet.first(), `option control at ${width}px`);
+          expect(
+            await size(quiet),
+            `option control at ${width}px`,
+          ).toBeGreaterThanOrEqual(12);
+
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `no overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+          expect(
+            failures.filter((failure) => !failure.includes('409')),
+            `text floor at ${width}px: no unexpected console error`,
+          ).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
       }
     },
   );

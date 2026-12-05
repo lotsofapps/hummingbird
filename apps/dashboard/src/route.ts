@@ -1,34 +1,31 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export const tabIds = [
-  'projects',
-  'plans',
-  'items',
-  'orders',
-  'claims',
-  'coupons',
-  'entitlements',
-  'alerts',
-  'audit',
-  'connections',
+/** The five rail destinations, in design order (design-system §3). */
+export const destinations = [
+  { id: 'today', label: 'Today' },
+  { id: 'offers', label: 'Offers' },
+  { id: 'sales', label: 'Sales' },
+  { id: 'access', label: 'Access' },
+  { id: 'shop', label: 'Shop' },
 ] as const;
 
-export type Tab = (typeof tabIds)[number];
+export type Destination = (typeof destinations)[number]['id'];
 
-const tabSet = new Set<string>(tabIds);
+const destinationSet = new Set<string>(destinations.map((entry) => entry.id));
 
 function normalize(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/';
 }
 
-/** A tab is a real path, so browser back moves between sections too. */
-export function pathForTab(tab: Tab): string {
-  return tab === 'projects' ? '/' : `/${tab}`;
+export function pathForDestination(destination: Destination): string {
+  return destination === 'today' ? '/' : `/${destination}`;
 }
 
-export function tabFromPath(path: string): Tab {
+/** A detail route keeps its parent destination selected. */
+export function destinationFromPath(path: string): Destination {
   const first = path.split('/')[1] ?? '';
-  return tabSet.has(first) ? (first as Tab) : 'projects';
+  if (destinationSet.has(first)) return first as Destination;
+  return 'today';
 }
 
 function segment(path: string, prefix: string): string | null {
@@ -41,17 +38,28 @@ function segment(path: string, prefix: string): string | null {
   }
 }
 
+/** `/offers/plans/:name` is the plan sub-view. */
 export function planNameFromPath(path: string): string | null {
-  return segment(path, 'plans');
+  return segment(path, 'offers/plans');
 }
 
-export function itemIdFromPath(path: string): string | null {
-  return segment(path, 'items');
+/** `/offers/:id` is an offer detail route, never a destination. */
+export function offerIdFromPath(path: string): string | null {
+  if (path === '/offers/plans' || path.startsWith('/offers/plans/'))
+    return null;
+  if (path === '/offers/coupons') return null;
+  return segment(path, 'offers');
+}
+
+export type AccessView = 'entitlements' | 'claims';
+
+export function accessViewFromPath(path: string): AccessView {
+  return path === '/access/claims' ? 'claims' : 'entitlements';
 }
 
 /**
- * Detail views are real routes (§9.7, §9.8): the `←` control and the browser
- * back button agree. The hook keeps one path state for the whole console.
+ * Detail views are real routes: the `←` control and the browser back button
+ * agree. The hook keeps one path state for the whole console.
  */
 export function useRoute(): {
   path: string;

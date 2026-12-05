@@ -1,144 +1,72 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ProjectView } from '@flea-market/contracts';
 import { api, errorMessage, type SignInProvider } from './api';
-import { Empty, ErrorBanner, Ghost, Loading } from './components';
-import { shortId } from './format';
+import { CopyBuyLink, Empty, ErrorBanner, Ghost, Loading } from './components';
 import {
-  itemIdFromPath,
-  pathForTab,
+  accessViewFromPath,
+  destinationFromPath,
+  destinations,
+  offerIdFromPath,
+  pathForDestination,
   planNameFromPath,
-  tabFromPath,
   useRoute,
-  type Tab,
+  type Destination,
 } from './route';
 import { AuditPage } from './pages/AuditPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { BuyPage } from './pages/BuyPage';
-import { ClaimsPage } from './pages/ClaimsPage';
-import { ConnectionsPage } from './pages/ConnectionsPage';
-import { EntitlementsPage } from './pages/EntitlementsPage';
 import { ItemsPage } from './pages/ItemsPage';
-import { CouponsPage } from './pages/CouponsPage';
-import { OrdersPage } from './pages/OrdersPage';
-import { PlansPage } from './pages/PlansPage';
-import { ProjectsPage } from './pages/ProjectsPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { RecoverPage } from './pages/RecoverPage';
-
-const tabs: { id: Tab; label: string }[] = [
-  { id: 'projects', label: 'Projects' },
-  { id: 'connections', label: 'Connections' },
-  { id: 'plans', label: 'Plans' },
-  { id: 'items', label: 'Items' },
-  { id: 'orders', label: 'Orders' },
-  { id: 'claims', label: 'Claims' },
-  { id: 'coupons', label: 'Coupons' },
-  { id: 'entitlements', label: 'Entitlements' },
-  { id: 'alerts', label: 'Alerts' },
-  { id: 'audit', label: 'Audit log' },
-];
-
-/** These tabs read project-owned rows, so the rail gates them on a project. */
-const projectTabs = new Set<Tab>([
-  'plans',
-  'items',
-  'orders',
-  'claims',
-  'coupons',
-  'entitlements',
-  'alerts',
-  'audit',
-]);
-
-const tabLabels: Record<Tab, string> = {
-  projects: 'Projects',
-  plans: 'Plans',
-  items: 'Sellable items',
-  orders: 'Orders',
-  claims: 'Claims',
-  coupons: 'Coupons',
-  entitlements: 'Entitlements',
-  alerts: 'Alerts',
-  audit: 'Audit log',
-  connections: 'Connections',
-};
+import { TodayPage } from './pages/TodayPage';
+import { SalesPage } from './pages/SalesPage';
+import { AccessPage } from './pages/AccessPage';
+import { ShopPage } from './pages/ShopPage';
+import { buyLink } from './format';
 
 /**
- * Hand-drawn inline icons on the 14 px grid at 1.25 px stroke
- * (docs/design-system.md §9.2). Decorative: the label carries the name.
+ * Hand-drawn inline icons on the 16 px grid at 1.25 px stroke.
+ * Decorative: the label carries the name.
  */
-function TabIcon({ id }: { id: Tab }) {
-  const paths: Record<Tab, ReactNode> = {
-    projects: (
+function TabIcon({ id }: { id: Destination }) {
+  const paths: Record<Destination, ReactNode> = {
+    today: (
       <>
-        <path d="M2 3.5h4l1.2 1.5H12v6.5H2z" />
-        <path d="M2 6.5h10" />
+        <path d="M2 6.5 8 2l6 4.5V14H2z" />
+        <path d="M6 14V9h4v5" />
       </>
     ),
-    plans: (
+    offers: (
       <>
-        <path d="M3 1.75h8v10.5H3z" />
-        <path d="M5 4.5h4M5 7h4M5 9.5h2.5" />
+        <path d="M2 3h7l5 5-6 6-6-6z" />
+        <circle cx="5.5" cy="5.5" r="1" />
       </>
     ),
-    items: (
+    sales: (
       <>
-        <path d="M2.5 4.5 7 2l4.5 2.5v5L7 12 2.5 9.5z" />
-        <path d="M2.5 4.5 7 7l4.5-2.5M7 7v5" />
+        <path d="M3 2h10v12H3z" />
+        <path d="M5 5h6M5 8h6M5 11h3" />
       </>
     ),
-    orders: (
+    access: (
       <>
-        <path d="M3 1.5h8v11l-2-1.5-2 1.5-2-1.5-2 1.5z" />
-        <path d="M5 4.5h4M5 7h4" />
+        <circle cx="5" cy="8" r="3" />
+        <path d="M8 8h6M12 8v3" />
       </>
     ),
-    claims: (
+    shop: (
       <>
-        <path d="M3.5 1.5h7v11h-7z" />
-        <path d="M5 4.5h4M5 7h4M5 9.5h2.5" />
-        <path d="M9 9.5h1.5v2H9z" />
-      </>
-    ),
-    coupons: (
-      <>
-        <path d="M2 4.5h10v2a1.5 1.5 0 0 0 0 3v2H2v-2a1.5 1.5 0 0 0 0-3z" />
-        <path d="M5.5 4.5v5M8.5 4.5v5" />
-      </>
-    ),
-    entitlements: (
-      <>
-        <circle cx="4.5" cy="9.5" r="2.5" />
-        <path d="M6.5 7.5 11 3M9 5l1.5 1.5M10.5 3.5 12 5" />
-      </>
-    ),
-    alerts: (
-      <>
-        <path d="M3.5 9.5V6.5a3.5 3.5 0 0 1 7 0v3" />
-        <path d="M2.5 9.5h9M6 11.5h2" />
-      </>
-    ),
-    audit: (
-      <>
-        <path d="M2 7a5 5 0 1 1 1.5 3.6" />
-        <path d="M2 3.5V7h3.5" />
-        <path d="M7 4.5V7l1.8 1.2" />
-      </>
-    ),
-    connections: (
-      <>
-        <path d="M5 2.5v2.5M9 2.5v2.5" />
-        <path d="M3.5 5h7v1.5A3.5 3.5 0 0 1 7 10 3.5 3.5 0 0 1 3.5 6.5z" />
-        <path d="M7 10v1.5" />
+        <path d="M2 6 8 2l6 4v1H2z" />
+        <path d="M4 7v6M8 7v6M12 7v6M2 14h12" />
       </>
     ),
   };
   return (
     <svg
       className="tab-icon"
-      width="14"
-      height="14"
-      viewBox="0 0 14 14"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.25"
@@ -380,12 +308,222 @@ export function App() {
   return <CreatorApp route={path} onNavigate={navigate} />;
 }
 
-function creatorDate(): string {
-  return new Date().toLocaleDateString(undefined, {
-    weekday: 'short',
+function chromeDate(): string {
+  const now = new Date();
+  const date = now.toLocaleDateString(undefined, {
+    weekday: 'long',
     day: 'numeric',
-    month: 'short',
+    month: 'long',
   });
+  const time = now.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `${date} · ${time}`;
+}
+
+type Summary = {
+  items: Awaited<ReturnType<typeof api.listItems>>;
+  orders: Awaited<ReturnType<typeof api.listOrders>>;
+  claims: Awaited<ReturnType<typeof api.listClaims>>;
+};
+
+function ProjectSwitcher({
+  projects,
+  selectedId,
+  onSelect,
+  onReload,
+  onClose,
+}: {
+  projects: ProjectView[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onReload: () => void;
+  onClose: () => void;
+}) {
+  const [form, setForm] = useState<
+    | { mode: 'new' }
+    | { mode: 'rename'; project: ProjectView }
+    | { mode: 'archive'; project: ProjectView }
+    | null
+  >(null);
+  const [name, setName] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function open(next: NonNullable<typeof form>) {
+    setForm(next);
+    setName(next.mode === 'rename' ? next.project.name : '');
+    setError(null);
+  }
+
+  async function save() {
+    if (!form || form.mode === 'archive') return;
+    setSaving(true);
+    setError(null);
+    try {
+      if (form.mode === 'new') {
+        await api.createProject({ name: name.trim() });
+      } else {
+        await api.renameProject(form.project.id, { name: name.trim() });
+      }
+      setForm(null);
+      onReload();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function archive() {
+    if (!form || form.mode !== 'archive') return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.archiveProject(form.project.id);
+      setForm(null);
+      onReload();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className="switcher-scrim"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="switcher-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Choose project"
+      >
+        <header className="switcher-head">
+          <h2>Projects</h2>
+          <button
+            type="button"
+            className="quiet"
+            aria-label="Close project switcher"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </header>
+        <ul className="switcher-list">
+          {projects.map((project) => (
+            <li
+              key={project.id}
+              className={project.id === selectedId ? 'is-selected' : undefined}
+            >
+              <button
+                type="button"
+                className="switcher-pick"
+                onClick={() => onSelect(project.id)}
+              >
+                <b>{project.name}</b>
+                <span className="state">
+                  {project.state === 'live' ? 'Live' : 'Archived'}
+                </span>
+              </button>
+              <span className="switcher-actions">
+                <button
+                  type="button"
+                  className="quiet"
+                  onClick={() => open({ mode: 'rename', project })}
+                >
+                  Rename
+                </button>
+                {project.state === 'live' ? (
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={() => open({ mode: 'archive', project })}
+                  >
+                    Archive
+                  </button>
+                ) : null}
+              </span>
+            </li>
+          ))}
+          {projects.length === 0 ? (
+            <li className="muted">No projects yet.</li>
+          ) : null}
+        </ul>
+
+        {form?.mode === 'archive' ? (
+          <div className="switcher-form">
+            <h3>Archive {form.project.name}?</h3>
+            <p>
+              Items in {form.project.name} stop selling. The project and its
+              history stay readable.
+            </p>
+            {error ? <ErrorBanner message={error} /> : null}
+            <div className="actions">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void archive()}
+              >
+                {saving ? 'Archiving…' : 'Confirm archive'}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setForm(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : form ? (
+          <form
+            className="switcher-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save();
+            }}
+          >
+            <label>
+              Project name
+              <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={200}
+                required
+              />
+            </label>
+            {error ? <ErrorBanner message={error} /> : null}
+            <div className="actions">
+              <button type="submit" disabled={saving || name.trim() === ''}>
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setForm(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : (
+          <button
+            type="button"
+            className="switcher-create"
+            onClick={() => open({ mode: 'new' })}
+          >
+            Create project
+          </button>
+        )}
+      </section>
+    </div>
+  );
 }
 
 function CreatorApp({
@@ -399,15 +537,23 @@ function CreatorApp({
     undefined,
   );
   const [error, setError] = useState<string | null>(null);
-  const tab = tabFromPath(route);
+  const destination = destinationFromPath(route);
   const planName = planNameFromPath(route);
-  const itemId = itemIdFromPath(route);
-  const go = (next: Tab) => onNavigate(pathForTab(next));
+  const offerId = offerIdFromPath(route);
+  const subview: 'offers' | 'plans' | 'coupons' =
+    planName !== null || route === '/offers/plans'
+      ? 'plans'
+      : route === '/offers/coupons'
+        ? 'coupons'
+        : 'offers';
   const [projects, setProjects] = useState<ProjectView[] | null>(null);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectsVersion, setProjectsVersion] = useState(0);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const tabsRef = useRef<HTMLElement>(null);
 
   const reloadProjects = () => setProjectsVersion((value) => value + 1);
   const selected =
@@ -415,12 +561,10 @@ function CreatorApp({
 
   function chooseProject(id: string) {
     setProjectId(id);
-    go('plans');
+    setSwitcherOpen(false);
+    onNavigate('/');
   }
 
-  // At 390 the rail is a horizontal strip, so the section you pick can start
-  // off-screen. Move only the strip, never the page (§9.2).
-  const tabsRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const nav = tabsRef.current;
     const active = nav?.querySelector<HTMLElement>('.tab.active');
@@ -430,7 +574,7 @@ function CreatorApp({
     if (item.left < strip.left) nav.scrollLeft += item.left - strip.left - 8;
     else if (item.right > strip.right)
       nav.scrollLeft += item.right - strip.right + 8;
-  }, [tab]);
+  }, [destination]);
 
   useEffect(() => {
     let current = true;
@@ -477,6 +621,29 @@ function CreatorApp({
     };
   }, [creatorId, projectsVersion]);
 
+  useEffect(() => {
+    if (!projectId) {
+      setSummary(null);
+      return;
+    }
+    let current = true;
+    Promise.all([
+      api.listItems(projectId),
+      api.listOrders(projectId, 100),
+      api.listClaims(projectId, 100),
+    ]).then(
+      ([items, orders, claims]) => {
+        if (current) setSummary({ items, orders, claims });
+      },
+      () => {
+        if (current) setSummary(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [projectId]);
+
   if (error) {
     return (
       <main className="auth">
@@ -509,190 +676,236 @@ function CreatorApp({
     }
   }
 
+  const published = summary?.items.find((item) => item.published_at) ?? null;
+  const focusedItem = offerId
+    ? (summary?.items.find((entry) => entry.id === offerId) ?? null)
+    : null;
+  const shareItem = focusedItem ?? published;
+  const primaryBuyUrl = shareItem
+    ? buyLink(shareItem.slug, window.location.origin)
+    : null;
+  const counts: Partial<Record<Destination, number | undefined>> = {
+    offers: summary?.items.length,
+    sales: summary?.orders.length,
+    access: summary
+      ? summary.claims.filter(
+          (claim) => claim.state === 'issued' || claim.state === 'redeemed',
+        ).length
+      : undefined,
+  };
+  const account =
+    route === '/alerts' ? 'alerts' : route === '/audit' ? 'audit' : null;
+
+  const onSubView = (view: 'offers' | 'plans' | 'coupons') =>
+    onNavigate(
+      view === 'offers'
+        ? '/offers'
+        : view === 'plans'
+          ? '/offers/plans'
+          : '/offers/coupons',
+    );
+
   return (
     <div className="app">
-      <header className="topbar">
-        <a className="brand" href="/">
-          Hummingbird
-        </a>
-        <span className="who">
-          console · <span className="mono">{shortId(creatorId)}</span>
-        </span>
-        {selected ? (
-          <span className="topbar-project">project · {selected.name}</span>
-        ) : null}
-        <button className="secondary" onClick={() => void signOut()}>
-          Sign out
-        </button>
-      </header>
       <aside className="rail">
-        <div className="rail-top">
-          <a className="brand" href="/">
-            Hummingbird
-          </a>
-          <p className="rail-tag">The money loop, at a glance.</p>
-          <p className="label">
-            <span className="live-dot" aria-hidden="true" />
-            live · {creatorDate()}
-          </p>
-        </div>
-        <nav className="tabs" aria-label="Sections" ref={tabsRef}>
-          {tabs
-            .filter((entry) => !projectTabs.has(entry.id))
-            .map((entry) => {
-              return (
-                <button
-                  key={entry.id}
-                  className={entry.id === tab ? 'tab active' : 'tab'}
-                  aria-current={entry.id === tab ? 'page' : undefined}
-                  onClick={() => go(entry.id)}
-                >
-                  <TabIcon id={entry.id} />
-                  <span className="tab-label">{entry.label}</span>
-                </button>
-              );
-            })}
-          <p className="rail-cut" aria-hidden="true" />
-          <p className="rail-group">
-            <span className="label">in a project</span>
-            {selected === null ? (
-              <span className="rail-chip">needs a project</span>
-            ) : null}
-          </p>
-          {tabs
-            .filter((entry) => projectTabs.has(entry.id))
-            .map((entry) => {
-              const gated = selected === null;
-              return (
-                <button
-                  key={entry.id}
-                  className={entry.id === tab ? 'tab active' : 'tab'}
-                  aria-current={entry.id === tab ? 'page' : undefined}
-                  aria-disabled={gated || undefined}
-                  aria-label={
-                    gated ? `${entry.label} needs a project` : undefined
-                  }
-                  title={gated ? 'Choose a project first' : undefined}
-                  onClick={() => {
-                    if (!gated) go(entry.id);
-                  }}
-                >
-                  <TabIcon id={entry.id} />
-                  <span className="tab-label">{entry.label}</span>
-                </button>
-              );
-            })}
+        <a className="rail-brand" href="/">
+          <span className="wordmark">HUMMINGBIRD</span>
+          <span className="rail-sub">
+            The money loop,
+            <br />
+            at a glance.
+          </span>
+        </a>
+        <button
+          type="button"
+          className="project-caption"
+          onClick={() => setSwitcherOpen(true)}
+        >
+          <span className="dot" aria-hidden="true" />
+          <b>{selected?.name ?? 'No project'}</b>
+          <span className="ch">change</span>
+        </button>
+        <nav className="destinations" aria-label="Console" ref={tabsRef}>
+          {destinations.map((entry) => (
+            <button
+              key={entry.id}
+              className={entry.id === destination ? 'tab active' : 'tab'}
+              aria-current={entry.id === destination ? 'page' : undefined}
+              onClick={() => onNavigate(pathForDestination(entry.id))}
+            >
+              <TabIcon id={entry.id} />
+              <span className="tab-label">{entry.label}</span>
+              {counts[entry.id] !== undefined ? (
+                <span className="ct">{counts[entry.id]}</span>
+              ) : null}
+            </button>
+          ))}
         </nav>
-        <div className="rail-foot">
-          <span className="label">creator</span>
-          <span className="mono">{shortId(creatorId)}</span>
-          <button className="quiet" onClick={() => void signOut()}>
+        <div className="railfoot">
+          <button type="button" onClick={() => onNavigate('/alerts')}>
+            Alerts
+          </button>
+          <button type="button" onClick={() => onNavigate('/audit')}>
+            Audit log
+          </button>
+          <button type="button" onClick={() => onNavigate('/shop')}>
+            Notification email
+          </button>
+          <button type="button" onClick={() => void signOut()}>
             Sign out
           </button>
         </div>
       </aside>
+
       <div className="workspace">
+        <header className="topbar">
+          <span className="mobile-brand">Hummingbird</span>
+          <span className="crumbs">{chromeDate()}</span>
+          <div className="acts">
+            <button
+              type="button"
+              className="mobile-project"
+              onClick={() => setSwitcherOpen(true)}
+            >
+              {selected?.name ?? 'No project'} ▾
+            </button>
+            <details className="account-menu">
+              <summary>Account</summary>
+              <div>
+                <button onClick={() => onNavigate('/alerts')}>Alerts</button>
+                <button onClick={() => onNavigate('/audit')}>Audit log</button>
+                <button onClick={() => onNavigate('/shop')}>
+                  Notification email
+                </button>
+                <button onClick={() => void signOut()}>Sign out</button>
+              </div>
+            </details>
+            {destination === 'today' && primaryBuyUrl ? (
+              <CopyBuyLink
+                url={primaryBuyUrl}
+                label="Copy buy link"
+                className="primary"
+              />
+            ) : null}
+          </div>
+        </header>
         <main className="content" id="main">
-          {tab === 'projects' ? (
-            <ProjectsPage
-              projects={projects}
-              error={projectsError}
-              loading={projectsLoading}
-              selectedId={projectId}
-              onSelect={chooseProject}
-              onReload={reloadProjects}
-              onOpenConnections={() => go('connections')}
+          {projectsError ? <ErrorBanner message={projectsError} /> : null}
+          {account === 'alerts' && selected ? (
+            <AlertsPage
+              project={selected}
+              onChange={() => setSwitcherOpen(true)}
+              onOpenOrders={() => onNavigate('/sales')}
             />
           ) : null}
-          {tab !== 'projects' && tab !== 'connections' && selected === null ? (
-            projectsLoading ? (
-              <Loading />
-            ) : (
-              <section>
-                <div className="section-head">
-                  <h1>{tabLabels[tab]}</h1>
-                </div>
-                <Empty>
-                  A project scopes every tab. Create one on Projects first.
-                </Empty>
-                <button onClick={() => go('projects')}>Projects</button>
-              </section>
-            )
+          {account === 'audit' && selected ? (
+            <AuditPage
+              project={selected}
+              onChange={() => setSwitcherOpen(true)}
+            />
           ) : null}
-          {selected !== null ? (
+          {account === null && projectsLoading && selected === null ? (
+            <Loading />
+          ) : null}
+          {account === null && !projectsLoading && selected === null ? (
+            <section>
+              <div className="phead">
+                <h1>No project yet</h1>
+                <p className="sub">A project is one AI service.</p>
+              </div>
+              <Empty>
+                Create a project to open your shop, offers and sales.
+              </Empty>
+              <button type="button" onClick={() => setSwitcherOpen(true)}>
+                Create project
+              </button>
+            </section>
+          ) : null}
+          {account === null && selected !== null ? (
             <>
-              {tab === 'plans' ? (
-                <PlansPage
+              {destination === 'today' ? (
+                <TodayPage
                   project={selected}
-                  onChange={() => go('projects')}
-                  onOpenTab={go}
-                  focus={planName ? { name: planName, path: route } : null}
-                  onOpenDetail={(name) =>
-                    onNavigate(`/plans/${encodeURIComponent(name)}`)
-                  }
-                  onBackToList={() => onNavigate('/plans')}
+                  buyUrl={primaryBuyUrl}
+                  onAllSales={() => onNavigate('/sales')}
                 />
               ) : null}
-              {tab === 'items' ? (
+              {destination === 'offers' ? (
                 <ItemsPage
                   project={selected}
-                  onChange={() => go('projects')}
-                  focus={itemId ? { id: itemId, path: route } : null}
+                  onChange={() => setSwitcherOpen(true)}
+                  subview={subview}
+                  focus={offerId ? { id: offerId, path: route } : null}
+                  planFocus={planName ? { name: planName, path: route } : null}
+                  onSubView={onSubView}
                   onOpenDetail={(id) =>
-                    onNavigate(`/items/${encodeURIComponent(id)}`)
+                    onNavigate(`/offers/${encodeURIComponent(id)}`)
                   }
-                  onBackToList={() => onNavigate('/items')}
+                  onBackToList={() => onNavigate('/offers')}
                   onOpenPlan={(name) =>
-                    onNavigate(`/plans/${encodeURIComponent(name)}`)
+                    onNavigate(`/offers/plans/${encodeURIComponent(name)}`)
                   }
-                  onOpenConnections={() => go('connections')}
+                  onOpenPlanDetail={(name) =>
+                    onNavigate(`/offers/plans/${encodeURIComponent(name)}`)
+                  }
+                  onBackToPlans={() => onNavigate('/offers/plans')}
+                  onOpenConnections={() => onNavigate('/shop')}
                 />
               ) : null}
-              {tab === 'coupons' ? <CouponsPage project={selected} /> : null}
-              {tab === 'orders' ? (
-                <OrdersPage
+              {destination === 'sales' ? (
+                <SalesPage
                   project={selected}
-                  onChange={() => go('projects')}
+                  onOpenClaims={() => onNavigate('/access/claims')}
                 />
               ) : null}
-              {tab === 'claims' ? (
-                <ClaimsPage
+              {destination === 'access' ? (
+                <AccessPage
                   project={selected}
-                  onChange={() => go('projects')}
+                  view={accessViewFromPath(route)}
+                  onChange={() => setSwitcherOpen(true)}
+                  onChangeView={(view) =>
+                    onNavigate(view === 'claims' ? '/access/claims' : '/access')
+                  }
                 />
               ) : null}
-              {tab === 'entitlements' ? (
-                <EntitlementsPage
+              {destination === 'shop' ? (
+                <ShopPage
                   project={selected}
-                  onChange={() => go('projects')}
+                  onChange={() => setSwitcherOpen(true)}
+                  onEditOptions={() => onNavigate('/offers/plans')}
+                  onOpenAudit={() => onNavigate('/audit')}
+                  onOpenOrders={() => onNavigate('/sales')}
                 />
-              ) : null}
-              {tab === 'alerts' ? (
-                <AlertsPage
-                  project={selected}
-                  onChange={() => go('projects')}
-                  onOpenOrders={() => go('orders')}
-                />
-              ) : null}
-              {tab === 'audit' ? (
-                <AuditPage project={selected} onChange={() => go('projects')} />
               ) : null}
             </>
           ) : null}
-          {tab === 'connections' ? (
-            <ConnectionsPage
-              project={selected}
-              onChange={() => go('projects')}
-            />
-          ) : null}
-          {/* §1/§9 — punk owns the cover and the empty state, never a data
-              page. In flow at the foot of the page it cannot collide with a
-              control, and it cannot be cut by an overlay's clipping. */}
-          {tab === 'plans' && selected !== null ? (
-            <Ghost>hummingbird</Ghost>
-          ) : null}
         </main>
       </div>
+
+      <nav className="mobile-tabs" aria-label="Console">
+        {destinations.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            className={entry.id === destination ? 'tab active' : 'tab'}
+            aria-current={entry.id === destination ? 'page' : undefined}
+            onClick={() => onNavigate(pathForDestination(entry.id))}
+          >
+            <TabIcon id={entry.id} />
+            <span className="tab-label">{entry.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      {switcherOpen && projects !== null ? (
+        <ProjectSwitcher
+          projects={projects}
+          selectedId={projectId}
+          onSelect={chooseProject}
+          onReload={reloadProjects}
+          onClose={() => setSwitcherOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

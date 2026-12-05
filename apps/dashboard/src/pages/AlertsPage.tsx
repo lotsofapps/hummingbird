@@ -125,10 +125,12 @@ export function AlertsPage({
   project,
   onChange,
   onOpenOrders,
+  embedded = false,
 }: {
   project: ProjectView;
   onChange: () => void;
   onOpenOrders: () => void;
+  embedded?: boolean;
 }) {
   const load = useCallback(() => api.listAlerts(project.id, 100), [project.id]);
   const alerts = useRemote(load);
@@ -170,15 +172,15 @@ export function AlertsPage({
   return (
     <section>
       <div className="section-head">
-        <h1>Alerts</h1>
+        {embedded ? <h2>Alerts</h2> : <h1>Alerts</h1>}
         <button className="secondary" onClick={alerts.reload}>
           Refresh
         </button>
       </div>
-      <ProjectStrip project={project} onChange={onChange} />
+      {embedded ? null : <ProjectStrip project={project} onChange={onChange} />}
       <p className="muted">
-        Order problems recorded for this creator account, newest first. The
-        platform operator is notified separately.
+        One alert per type per order. Order alerts never use the notification
+        email; the platform operator is notified separately.
       </p>
 
       <form

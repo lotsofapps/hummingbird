@@ -27,6 +27,13 @@ function barWidth(entitlement: EntitlementView): number {
   );
 }
 
+/** The buyer reference, masked to the design's `A3F2 ••••` shape. */
+function buyerMask(ref: string | null | undefined): string {
+  if (!ref) return '—';
+  const tail = ref.replace(/[^0-9a-f]/gi, '').slice(-8);
+  return tail ? `${tail.slice(0, 4).toUpperCase()} ••••` : ref;
+}
+
 /** One verifiable sum per band keeps a long receipt honest (§8). */
 function footer(rows: readonly EntitlementView[]): {
   used: number;
@@ -45,9 +52,11 @@ function footer(rows: readonly EntitlementView[]): {
 export function EntitlementsPage({
   project,
   onChange,
+  embedded = false,
 }: {
   project: ProjectView;
   onChange: () => void;
+  embedded?: boolean;
 }) {
   const load = useCallback(
     () => api.listEntitlements(project.id, 100),
@@ -60,7 +69,7 @@ export function EntitlementsPage({
   return (
     <section className="entitlements-section" data-entitlements="list">
       <div className="section-head">
-        <h1>Entitlements</h1>
+        {embedded ? <h2>Entitlements</h2> : <h1>Entitlements</h1>}
         <button
           className="secondary"
           onClick={entitlements.reload}
@@ -70,12 +79,14 @@ export function EntitlementsPage({
           {entitlements.loading ? 'Reading…' : 'Refresh'}
         </button>
       </div>
-      <ProjectStrip project={project} onChange={onChange} />
-      <p className="lede">
-        One request fills every row: budget used, what is left, and one state
-        word. Green has area on this screen only. The buyer column is a masked
-        reference, never an email.
-      </p>
+      {embedded ? null : <ProjectStrip project={project} onChange={onChange} />}
+      {embedded ? null : (
+        <p className="lede">
+          One request fills every row: budget used, what is left, and one state
+          word. Green has area on this screen only. The buyer column is a masked
+          reference, never an email.
+        </p>
+      )}
 
       {entitlements.error ? <ErrorBanner message={entitlements.error} /> : null}
       {entitlements.loading ? (
@@ -103,7 +114,7 @@ export function EntitlementsPage({
                   data-state={entitlement.state}
                 >
                   <td className="entitlement-buyer" data-label="buyer">
-                    {entitlement.buyer_ref ?? '—'}
+                    {buyerMask(entitlement.buyer_ref)}
                   </td>
                   <td className="entitlement-item" data-label="item">
                     {entitlement.slug ?? '—'}

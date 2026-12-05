@@ -14,7 +14,12 @@ import {
   Status,
   TableWrap,
 } from '../components';
-import { formatDate, providerStateLabel, shortId } from '../format';
+import {
+  formatDate,
+  providerName,
+  providerStateLabel,
+  shortId,
+} from '../format';
 import { useRemote } from '../useRemote';
 
 /** An ApiError already carries the sentence the API chose; anything else does not. */
@@ -36,6 +41,17 @@ function hostOf(endpointUrl: string): string {
   } catch {
     return endpointUrl;
   }
+}
+
+/** The provider account, masked to the design's `acct_••••7F3Q` shape. */
+function maskAccount(id: string): string {
+  const prefix = id.match(/^[a-z]+_/i)?.[0] ?? '';
+  const visible = id
+    .slice(prefix.length)
+    .replace(/[^0-9a-z]/gi, '')
+    .slice(0, 4)
+    .toUpperCase();
+  return visible ? `${prefix}••••${visible}` : id;
 }
 
 /** The slugs that name a connection, sorted so the column reads the same twice. */
@@ -334,7 +350,7 @@ function ProviderCard({
       data-state={state}
     >
       <header className="provider-card-head">
-        <h3>{connection.provider}</h3>
+        <h3>{providerName(connection.provider)}</h3>
         <span className="provider-state" data-state={state}>
           {providerStateLabel(state)}
         </span>
@@ -342,7 +358,9 @@ function ProviderCard({
       <dl className="provider-facts">
         <div>
           <dt>Account</dt>
-          <dd className="mono">{connection.provider_account_id}</dd>
+          <dd className="mono">
+            {maskAccount(connection.provider_account_id)}
+          </dd>
         </div>
         <div>
           <dt>Checkout page</dt>
@@ -371,8 +389,7 @@ function ProviderCard({
       </dl>
       {state === 'pending' ? (
         <p className="provider-note">
-          Waiting for the first paid notice. That notice verifies this
-          connection.
+          Pending. The first signed payment verifies it. Checkout is open.
         </p>
       ) : null}
       {state === 'invalid' ? (
@@ -399,7 +416,7 @@ function ProviderCard({
           onClick={() => setRotation('replace')}
           disabled={busy || connection.retired_at !== null}
         >
-          replace
+          Replace
         </button>
         <button
           type="button"
@@ -407,7 +424,7 @@ function ProviderCard({
           onClick={() => setRotation('rotate')}
           disabled={busy || connection.retired_at !== null}
         >
-          rotate
+          Rotate
         </button>
         <button
           type="button"
@@ -498,7 +515,7 @@ function ProviderCard({
           <p className="muted">
             {rotation === 'replace'
               ? 'The account id stays. A new checkout page starts a fresh row; every item is repointed and the old row is retired.'
-              : 'A new account rotates the whole connection. Every item is repointed and the old row is retired.'}
+              : 'A new account rotates the whole connection. Every item is repointed and the old row is retired. The old connection stops at once.'}
           </p>
           {rotation === 'rotate' ? (
             <label>
@@ -638,7 +655,7 @@ function AttachProviderForm({ onAttached }: { onAttached: () => void }) {
       {problem ? <ErrorBanner message={problem} /> : null}
       <div className="actions">
         <button type="submit" disabled={busy}>
-          {busy ? 'attaching…' : 'attach provider'}
+          {busy ? 'Attaching…' : 'Attach connection'}
         </button>
       </div>
     </form>
@@ -654,9 +671,11 @@ function AttachProviderForm({ onAttached }: { onAttached: () => void }) {
 export function ConnectionsPage({
   project,
   onChange,
+  embedded = false,
 }: {
   project: ProjectView | null;
   onChange: () => void;
+  embedded?: boolean;
 }) {
   const load = useCallback(async (): Promise<Listed> => {
     if (project) {
@@ -714,12 +733,21 @@ export function ConnectionsPage({
   return (
     <section>
       <div className="section-head">
-        <h1>
-          Connections
-          {data?.displayName ? (
-            <span className="connections-tenant"> · {data.displayName}</span>
-          ) : null}
-        </h1>
+        {embedded ? (
+          <h2>
+            Connections
+            {data?.displayName ? (
+              <span className="connections-tenant"> · {data.displayName}</span>
+            ) : null}
+          </h2>
+        ) : (
+          <h1>
+            Connections
+            {data?.displayName ? (
+              <span className="connections-tenant"> · {data.displayName}</span>
+            ) : null}
+          </h1>
+        )}
         <button
           className="secondary"
           onClick={remote.reload}
@@ -729,14 +757,15 @@ export function ConnectionsPage({
           {remote.loading ? 'Reading…' : 'Refresh'}
         </button>
       </div>
-      {project ? (
+      {project && !embedded ? (
         <ProjectStrip project={project} onChange={onChange} />
-      ) : (
+      ) : null}
+      {!project ? (
         <p className="muted">
           Provider accounts belong to the whole creator account. Choose a
           project to see and test its endpoints.
         </p>
-      )}
+      ) : null}
       <p className="muted">
         You bring every provider account. The platform stores payment evidence
         and order status, never a provider write key.
