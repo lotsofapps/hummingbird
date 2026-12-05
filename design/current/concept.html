@@ -1,0 +1,1496 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hummingbird Counter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Instrument+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:var(--background,#F2EFE6);
+  --panel:var(--card,#FAF8F1);
+  --panel2:var(--muted,#EFEBDE);
+  --ink:var(--foreground,#17140E);
+  --ink2:var(--muted-foreground,#5D574A);
+  --ink3:var(--muted-foreground,#6E6759);
+  --line:var(--border,#D6D0BE);
+  --line2:var(--border,#E7E1D1);
+  --blue:var(--accent,#12587F);
+  --onaccent:var(--accent-foreground,#F2EFE6);
+  --red:var(--destructive,#9E2A14);
+  --green:#2E8B62; --amber:#A06A14;
+  --sel:var(--secondary,#FBF6E7);
+  --shadow:0 18px 40px rgb(60 50 30 / 14%);
+  --serif:"Fraunces",Georgia,"Times New Roman",serif;
+  --sans:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:var(--sans); font-size:16px; line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1240px;margin:0 auto}
+a{color:var(--blue)}
+::selection{background:var(--blue);color:var(--bg)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+
+/* ---- top bar ---- */
+.top{display:flex;align-items:center;justify-content:space-between;gap:24px;padding-block:22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brandline{display:flex;align-items:center;gap:14px;font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase}
+.brandline b{font-weight:600;letter-spacing:.2em}
+.brandline span{color:var(--ink2)}
+.topnav{display:flex;gap:22px;flex-wrap:wrap;font-size:13px}
+.topnav a{color:var(--ink2);text-decoration:none}
+.topnav a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+
+/* ---- hero ---- */
+.hero{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:56px;align-items:center;padding-block:72px 64px}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);margin:0 0 18px}
+h1{font-family:var(--serif);font-weight:600;font-size:clamp(44px,6.4vw,78px);line-height:.98;letter-spacing:-.02em;margin:0 0 22px;text-wrap:balance}
+h1 em{font-style:italic;font-weight:500}
+.deck{font-size:19px;line-height:1.5;color:var(--ink2);max-width:54ch;margin:0 0 26px}
+.hero-meta{display:flex;gap:26px;flex-wrap:wrap;font-family:var(--mono);font-size:11px;color:var(--ink2);letter-spacing:.06em;text-transform:uppercase}
+.receipt{background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);padding:26px 26px 22px;max-width:380px;justify-self:end;width:100%}
+.receipt .rhead{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1.5px solid var(--ink);padding-bottom:12px;margin-bottom:16px}
+.receipt .rhead b{font-family:var(--mono);font-size:11px;letter-spacing:.18em}
+.receipt .rhead span{font-family:var(--mono);font-size:10px;color:var(--ink2)}
+.rfig{font-family:var(--mono);font-size:44px;line-height:1;font-weight:500;letter-spacing:-.02em}
+.rlab{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2);margin-top:6px}
+.rrows{margin-top:18px;border-top:1px dashed var(--line);padding-top:14px;display:grid;gap:10px}
+.rrow{display:flex;justify-content:space-between;gap:12px;font-family:var(--mono);font-size:12px}
+.rrow span:first-child{color:var(--ink2)}
+.rneeds{margin-top:18px;border-top:1.5px solid var(--ink);padding-top:14px;font-size:13px;line-height:1.4}
+.rneeds strong{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--red);margin-bottom:6px}
+
+/* ---- sections ---- */
+.sec{padding-block:58px;border-top:1px solid var(--line)}
+.sec-head{display:grid;grid-template-columns:minmax(0,.34fr) minmax(0,.66fr);gap:40px;margin-bottom:38px}
+.sec-head h2{font-family:var(--serif);font-weight:600;font-size:clamp(28px,3.4vw,40px);line-height:1.08;letter-spacing:-.015em;margin:0;text-wrap:balance}
+.sec-head p{margin:0;color:var(--ink2);max-width:66ch}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+.card{background:var(--panel);border:1px solid var(--line);padding:24px;min-width:0}
+.card h3{font-size:17px;margin:0 0 8px;letter-spacing:-.01em}
+.card p{margin:0 0 10px;color:var(--ink2);font-size:14.5px;line-height:1.5}
+.card p:last-child{margin-bottom:0}
+.tag{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2);border:1px solid var(--line);padding:4px 7px;margin-bottom:12px}
+
+/* findings */
+.findings{display:grid;gap:0;border-top:1.5px solid var(--ink)}
+.finding{display:grid;grid-template-columns:56px minmax(0,1fr);gap:16px;padding-block:18px;border-bottom:1px solid var(--line)}
+.finding b{font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--red);padding-top:3px}
+.finding h3{margin:0 0 4px;font-size:16px}
+.finding p{margin:0;color:var(--ink2);font-size:14px;line-height:1.45}
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.ba figure{margin:0}
+.ba figcaption{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);margin-top:10px}
+
+/* before card */
+.before{background:#F5F3EC;color:#15130F;border:1px solid #D6D0BE;padding:14px;font-family:var(--sans);font-size:11px}
+.before .btop{display:flex;justify-content:space-between;border-bottom:1px solid #D6D0BE;padding-bottom:8px;margin-bottom:10px;font-size:9px;letter-spacing:.08em;text-transform:uppercase}
+.before table{width:100%;border-collapse:collapse;font-size:10px}
+.before th{font-family:var(--mono);font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:#706A5C;text-align:left;padding:6px 4px;border-bottom:1px solid #D6D0BE}
+.before td{padding:5px 4px;border-bottom:1px solid #E7E1D1;white-space:nowrap}
+.before .cut{color:#9E2A14;font-family:var(--mono);font-size:8px;letter-spacing:.1em;margin-top:8px;display:block}
+
+/* mapping */
+.ia{display:grid;grid-template-columns:.9fr 1.1fr;gap:28px}
+.navcol{border:1px solid var(--line);background:var(--panel);padding:18px}
+.navcol h3{font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);margin:0 0 12px}
+.navcol ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.navcol li{display:flex;align-items:center;gap:10px;font-size:14px;padding:9px 10px;border-left:2px solid transparent}
+.navcol li.on{background:var(--sel);border-left-color:var(--ink);font-weight:600}
+.navcol li .cnt{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--ink2)}
+.navcol.old li{color:var(--ink2)}
+.mapnote{font-family:var(--mono);font-size:11px;color:var(--ink2);letter-spacing:.04em;margin-top:12px}
+
+/* principles */
+.prin{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border-top:1px solid var(--line)}
+.prin > div{padding:22px 24px 22px 0;border-bottom:1px solid var(--line)}
+.prin > div:nth-child(odd){border-right:1px solid var(--line)}
+.prin > div:nth-child(even){padding-left:24px}
+.prin h3{margin:0 0 6px;font-size:16px}
+.prin p{margin:0;color:var(--ink2);font-size:14px;line-height:1.5}
+
+/* system bits */
+.swatches{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.sw{border:1px solid var(--line);background:var(--panel)}
+.sw .chip{height:74px}
+.sw .meta{padding:10px 12px}
+.sw b{display:block;font-size:12px;font-weight:600}
+.sw span{display:block;font-family:var(--mono);font-size:10.5px;color:var(--ink2);margin-top:2px}
+.typerow{display:grid;grid-template-columns:150px minmax(0,1fr);gap:20px;align-items:baseline;padding-block:16px;border-bottom:1px solid var(--line)}
+.typerow:first-child{border-top:1px solid var(--line)}
+.typerow .name{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2)}
+.typerow .spec{font-size:13px;color:var(--ink2);margin-top:2px}
+.t-display{font-family:var(--serif);font-weight:600;font-size:40px;line-height:1.05;letter-spacing:-.02em}
+.t-body{font-size:15px;max-width:60ch}
+.t-data{font-family:var(--mono);font-size:24px;font-variant-numeric:tabular-nums}
+.t-label{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2)}
+.statuslist{display:flex;flex-wrap:wrap;gap:8px}
+.sc{display:inline-flex;align-items:center;gap:7px;font-size:12px;border:1px solid var(--line);background:var(--panel);padding:6px 10px}
+.sc i{width:7px;height:7px;background:var(--ink3);display:block}
+.sc.live i{background:var(--green)} .sc.live{color:var(--ink)}
+.sc.wait i{background:var(--amber)} .sc.wait{color:var(--ink)}
+.sc.bad i{background:var(--red)} .sc.bad{color:var(--ink)}
+.sc.draft{color:var(--ink2)}
+.compstrip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:22px}
+.comp{--i:#15130F;--p:#F5F3EC;--p2:#FCFAF3;--p3:#EFEBDE;--r:#D6D0BE;--i2:#5F594C;--gr:#16714C;border:1px solid #D6D0BE;background:#F5F3EC;color:#15130F;padding:16px;min-width:0}
+.comp .cap{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#5F594C;margin-bottom:12px}
+.comp .demo{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+.inv{width:100%;border-collapse:collapse;font-size:14px}
+.inv th{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);font-weight:500;text-align:left;padding:10px 10px;border-bottom:1.5px solid var(--ink);white-space:nowrap}
+.inv td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45}
+.inv td:first-child{font-weight:600;white-space:nowrap}
+.inv td:nth-child(2){color:var(--ink2);font-family:var(--mono);font-size:12px}
+/* benchmark */
+.bench{width:100%;border-collapse:collapse;font-size:13.5px;min-width:780px}
+.bench th{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);font-weight:500;text-align:left;padding:10px;border-bottom:1.5px solid var(--ink);white-space:nowrap}
+.bench td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45}
+.bench td:first-child{font-weight:600;white-space:nowrap}
+.bench .v{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+.bench .beat{color:var(--green)}
+.bench .par{color:var(--ink2)}
+.bench .lose{color:var(--red)}
+/* screens */
+.screens{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.screentabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:12px}
+.screentabs button{font:inherit;font-size:13px;background:transparent;border:1px solid var(--line);color:var(--ink2);padding:8px 13px;cursor:pointer}
+.screentabs button[aria-selected="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.screen{display:none;min-width:0}
+.screen.on{display:block}
+.screen-head{display:flex;justify-content:space-between;align-items:baseline;gap:20px;flex-wrap:wrap;margin:18px 0 14px}
+.screen-head h3{font-family:var(--serif);font-size:24px;font-weight:600;margin:0}
+.screen-head p{margin:0;color:var(--ink2);font-size:14px;max-width:60ch}
+.device-scroll{overflow-x:auto;max-width:100%;min-width:0;padding-bottom:12px}
+.device-scroll .hint{display:none;font-family:var(--mono);font-size:10px;color:var(--ink2);letter-spacing:.1em;text-transform:uppercase;margin:0 0 8px}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}
+.note{border-top:1.5px solid var(--ink);padding-top:10px}
+.note b{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);margin-bottom:4px}
+.note p{margin:0;font-size:13.5px;line-height:1.45;color:var(--ink2)}
+
+/* phones */
+.phones{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;align-items:start}
+.phone{width:100%;max-width:390px;justify-self:center}
+.phone .cap{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);margin:0 0 8px}
+.phone .bezel{border:1px solid #D6D0BE;box-shadow:var(--shadow);background:#F5F3EC;overflow:hidden}
+.phone .inner{--i:#15130F;--p:#F5F3EC;--p2:#FCFAF3;--p3:#EFEBDE;--r:#D6D0BE;--i2:#5F594C;--gr:#16714C;width:100%;background:#F5F3EC;color:#15130F;font-family:var(--sans);font-size:13px;line-height:1.4;min-height:560px;display:flex;flex-direction:column}
+
+/* rollout */
+.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.phase{border-top:1.5px solid var(--ink);padding-top:14px}
+.phase .when{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2)}
+.phase h3{font-size:17px;margin:6px 0 8px}
+.phase ul{margin:0;padding-left:18px;color:var(--ink2);font-size:14px;line-height:1.5}
+.phase li{margin-bottom:5px}
+.measure{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:24px;border-top:1px solid var(--line);padding-top:20px}
+.measure div b{display:block;font-family:var(--mono);font-size:26px;font-weight:500;letter-spacing:-.01em}
+.measure div span{font-size:12.5px;color:var(--ink2)}
+
+footer{padding-block:38px 52px;border-top:1px solid var(--line);font-size:13px;color:var(--ink2);display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
+
+/* ============ MOCKUP SYSTEM ============ */
+.frame{
+  --p:#F5F3EC; --p2:#FCFAF3; --p3:#EFEBDE; --p4:#FBF7E9; --p5:#F1ECDD;
+  --i:#15130F; --i2:#5F594C; --i3:#706A5C; --r:#D6D0BE; --r2:#E9E4D4;
+  --bl:#12587F; --rd:#9E2A14; --gr:#16714C; --am:#8A5A11;
+  background:var(--p); color:var(--i); font-family:var(--sans); font-size:13px; line-height:1.45;
+  border:1px solid #D6D0BE; box-shadow:var(--shadow); overflow:hidden; text-align:left;
+}
+.frame *{box-sizing:border-box}
+.frame .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.frame .muted{color:var(--i2)}
+.frame .tiny{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--i3)}
+.frame h2{font-family:var(--serif);font-weight:600;font-size:32px;line-height:1;letter-spacing:-.02em;margin:0}
+.frame h3{font-size:15px;font-weight:600;margin:0}
+.frame a{color:var(--bl);text-decoration:none}
+.desk{width:1180px;min-height:720px;display:flex}
+.desk .rail{width:212px;flex:0 0 212px;border-right:1px solid var(--r);display:flex;flex-direction:column;padding:22px 16px 18px;background:var(--p)}
+.desk .logo{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.2em;padding:0 10px;margin-bottom:4px}
+.desk .logo-sub{font-size:11px;color:var(--i2);padding:0 10px;margin-bottom:18px;line-height:1.35}
+.desk .proj{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--r);background:var(--p2);margin-bottom:18px}
+.desk .proj b{font-size:12.5px;font-weight:600}
+.desk .proj .sw{width:6px;height:6px;background:var(--gr);display:block}
+.desk .proj .ch{margin-left:auto;font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--i2);text-transform:uppercase}
+.desk nav{display:grid;gap:2px}
+.desk nav .nv{display:flex;align-items:center;gap:10px;padding:9px 10px;font-size:13px;color:var(--i2);border-left:2px solid transparent}
+.desk nav .nv svg{width:15px;height:15px;flex:0 0 15px;stroke:currentColor;fill:none;stroke-width:1.5}
+.desk nav .nv.on{background:var(--p4);border-left-color:var(--i);color:var(--i);font-weight:600}
+.desk nav .nv .ct{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--i3)}
+.desk .railfoot{margin-top:auto;display:grid;gap:1px;padding-top:18px;border-top:1px solid var(--r2)}
+.desk .railfoot a{font-size:11.5px;color:var(--i2);padding:6px 10px;display:flex;justify-content:space-between}
+.desk .main{flex:1;min-width:0;display:flex;flex-direction:column}
+.desk .topbar{height:64px;flex:0 0 64px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 30px;border-bottom:1px solid var(--r)}
+.desk .topbar .crumbs{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--i2)}
+.desk .topbar .acts{display:flex;gap:8px;align-items:center}
+.desk .body{padding:28px 30px 34px;display:flex;flex-direction:column;gap:22px;min-height:0}
+.desk .body.flush{padding-top:24px}
+.desk .phead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.desk .phead .sub{font-size:12px;color:var(--i2);margin-top:6px}
+.desk .grid{display:grid;gap:18px}
+.desk .cols-2{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}
+.desk .cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* mockup primitives */
+.b{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 15px;font:600 12.5px var(--sans);border:1px solid var(--i);background:var(--i);color:var(--p);cursor:pointer;white-space:nowrap}
+.b.ghost{background:transparent;color:var(--i)}
+.b.quiet{background:transparent;border-color:transparent;color:var(--i);font-weight:500;padding:0 6px;height:32px}
+.b:disabled{opacity:.4;cursor:not-allowed}
+.b.sm{height:32px;padding:0 11px;font-size:11.5px}
+.b svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6}
+.b.block{width:100%}
+.stt{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;letter-spacing:.01em;white-space:nowrap}
+.stt i{width:7px;height:7px;display:block;background:var(--i3)}
+.stt.ok{color:var(--gr)} .stt.ok i{background:var(--gr)}
+.stt.warn{color:var(--am)} .stt.warn i{background:var(--am)}
+.stt.bad{color:var(--rd)} .stt.bad i{background:var(--rd)}
+.stt.off{color:var(--i2)}
+.panel{background:var(--p2);border:1px solid var(--r);padding:18px}
+.panel.flat{background:transparent}
+.panel h3{font-size:14px;margin-bottom:4px}
+.panel .lead{font-size:12.5px;color:var(--i2);line-height:1.5}
+.rule{height:1px;background:var(--r2);border:0;margin:0}
+.dash{height:0;border:0;border-top:1px dashed var(--r);margin:0}
+.big{font-family:var(--mono);font-size:40px;line-height:1;font-weight:500;letter-spacing:-.02em}
+.big small{font-size:15px;letter-spacing:0;color:var(--i2);font-weight:500;margin-left:5px}
+.k{font-family:var(--mono);font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--i3)}
+.val{font-size:13px}
+.linkfield{display:flex;align-items:center;gap:8px}
+.linkfield .url{flex:1;min-width:0;border:1px solid var(--r);background:var(--p2);padding:8px 10px;font-family:var(--mono);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.table{width:100%;border-collapse:collapse}
+.table th{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--i3);font-weight:500;text-align:left;padding:8px 8px;border-bottom:1.5px solid var(--i);white-space:nowrap}
+.table td{padding:10px 8px;border-bottom:1px solid var(--r2);vertical-align:middle;font-size:12.5px}
+.table tr.sel td{background:var(--p5)}
+.table .r{text-align:right}
+.band td{background:var(--p3)!important;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--i2);padding:6px 8px!important}
+.bar{height:7px;background:var(--p3);position:relative;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--gr)}
+.numbers{display:flex;gap:30px;flex-wrap:wrap}
+.numbers .n b{display:block;font-family:var(--mono);font-size:30px;font-weight:500;line-height:1;letter-spacing:-.02em}
+.numbers .n span{display:block;font-size:11px;color:var(--i2);margin-top:5px}
+.warnbox{border:1px solid var(--rd);background:#FBF1EC;padding:14px 16px;display:flex;gap:14px;align-items:flex-start}
+.warnbox .ico{width:20px;height:20px;flex:0 0 20px;border:1px solid var(--rd);color:var(--rd);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:12px;margin-top:1px}
+.warnbox h4{margin:0 0 3px;font-size:13.5px;color:var(--rd)}
+.warnbox p{margin:0;font-size:12px;color:var(--i2);line-height:1.45}
+.warnbox .fix{margin-left:auto;align-self:center}
+.warnbox.wait{border-color:var(--am);background:#FBF3E4}
+.warnbox.wait .ico{border-color:var(--am);color:var(--am)}
+.warnbox.wait h4{color:var(--am)}
+.okbox{border:1px solid var(--gr);background:#F0F6F1;padding:12px 14px;font-size:12px;color:var(--i2)}
+.kv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 12px;font-size:12px}
+.kv dt{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--i3);padding-top:2px}
+.kv dd{margin:0}
+.frame .chip{display:inline-flex;align-items:center;padding:3px 7px;border:1px solid var(--r);font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--i2);background:var(--p2,#FCFAF3)}
+.frame .chip.on{background:var(--i);color:var(--p);border-color:var(--i)}
+.offercard{border:1px solid var(--r);background:var(--p2);padding:16px 18px;display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,.6fr)) minmax(0,.7fr);gap:14px;align-items:center}
+.offercard .nm b{font-size:14.5px;display:block}
+.offercard .nm span{font-size:11.5px;color:var(--i2)}
+.offercard .cell .k{margin-bottom:3px}
+.offercard .cell .v{font-family:var(--mono);font-size:13px}
+.copyrow{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--i2)}
+.copyrow svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6}
+.ticket{background:var(--p2);border:1px solid var(--r);padding:16px 18px;position:relative}
+.ticket:before,.ticket:after{content:"";position:absolute;width:12px;height:12px;background:var(--p);border:1px solid var(--r);border-radius:50%;top:50%;transform:translateY(-50%)}
+.ticket:before{left:-7px;border-right-color:transparent;border-top-color:transparent;transform:translateY(-50%) rotate(45deg)}
+.ticket:after{right:-7px;border-left-color:transparent;border-bottom-color:transparent;transform:translateY(-50%) rotate(45deg)}
+.ticket .code{font-family:var(--mono);font-size:22px;letter-spacing:.16em;font-weight:500;margin:6px 0 4px}
+.ticket .mask{font-family:var(--mono);font-size:16px;letter-spacing:.2em;color:var(--i2)}
+.avatar{width:26px;height:26px;background:var(--p3);border:1px solid var(--r);display:inline-flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:10px;color:var(--i2);flex:0 0 26px}
+.arr{display:flex;gap:12px;align-items:center}
+.arr .arrow{color:var(--i3);font-family:var(--mono);font-size:12px}
+.footnote{font-size:11px;color:var(--i2);line-height:1.45}
+
+/* desktop scaling hint on phones */
+@media (max-width:760px){
+  .hero{grid-template-columns:1fr;gap:36px;padding-block:46px 40px}
+  .receipt{justify-self:start;max-width:100%}
+  .sec-head{grid-template-columns:1fr;gap:12px}
+  .grid2,.grid3,.grid4,.principles,.prin,.ia,.swatches,.compstrip,.notes,.phases,.measure,.phones,.ba{grid-template-columns:1fr}
+  .prin > div:nth-child(odd){border-right:0}
+  .prin > div:nth-child(even){padding-left:0}
+  .device-scroll .hint{display:block}
+  .frame.desk{transform-origin:top left}
+  h1{font-size:46px}
+  .topnav{gap:14px;font-size:12px}
+  .sec{padding-block:40px}
+  .typerow{grid-template-columns:1fr;gap:4px}
+  .screen-head{flex-direction:column;align-items:flex-start;gap:6px}
+  .kv{grid-template-columns:100px minmax(0,1fr)}
+}
+@media (min-width:761px) and (max-width:1080px){
+  .phones{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid3,.grid4,.compstrip,.phases,.measure{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .swatches{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+</style>
+
+<div class="wrap">
+
+<header class="top">
+  <div class="brandline"><b>Hummingbird</b><span>/ The Counter</span></div>
+  <nav class="topnav" aria-label="Sections">
+    <a href="#diagnosis">Diagnosis</a>
+    <a href="#people">People</a>
+    <a href="#shape">Shape</a>
+    <a href="#system">System</a>
+    <a href="#screens">Screens</a>
+    <a href="#buyer">Buyer</a>
+    <a href="#bench">Benchmark</a>
+    <a href="#plan">Rollout</a>
+  </nav>
+</header>
+
+<section class="hero">
+  <div>
+    <p class="eyebrow">Design direction · 5 December 2026</p>
+    <h1>The <em>counter</em>, not the dashboard.</h1>
+    <p class="deck">Hummingbird becomes a shop ledger you can run from your phone: see the day, share the offer, settle the one thing that is blocked. Same paper. Fewer nouns. Every number tells you who acts next.</p>
+    <div class="hero-meta">
+      <span>Creator console · Buyer pages</span>
+      <span>Built from the two UX reviews</span>
+      <span>Desktop 1280 · Mobile 390</span>
+    </div>
+  </div>
+  <aside class="receipt" aria-label="Today at a glance">
+    <div class="rhead"><b>HUMMINGBIRD · DEFAULT</b><span>WED 25 NOV</span></div>
+    <div class="rfig">$10.00</div>
+    <div class="rlab">Paid today</div>
+    <div class="rrows">
+      <div class="rrow"><span>Awaiting payment</span><span>1 · $5.00</span></div>
+      <div class="rrow"><span>Access in use</span><span>1</span></div>
+      <div class="rrow"><span>Orders this week</span><span>3</span></div>
+    </div>
+    <div class="rneeds">
+      <strong style="color:var(--am)">Waiting on Hummingbird</strong>
+      Payments paused while Hummingbird verifies the account. No action from you.
+    </div>
+  </aside>
+</section>
+
+<section class="sec" id="diagnosis">
+  <div class="sec-head">
+    <div>
+      <p class="eyebrow">01 · Diagnosis</p>
+      <h2>The design is strong. The product is hiding behind it.</h2>
+    </div>
+    <p>Both reviews point at the same root: a beautiful document that explains itself instead of doing the seller's work. The fix is not a new skin. It is a smaller set of nouns, a status you can trust, and the one link that turns a page into a shop.</p>
+  </div>
+
+  <div class="grid2">
+    <div class="findings">
+      <div class="finding"><b>P0</b><div><h3>Ten tabs, no map</h3><p>Plans, items, claims and entitlements are four nouns for two jobs: what I sell, and who can use it. Sellers learn the data model before they can sell.</p></div></div>
+      <div class="finding"><b>P0</b><div><h3>Blocked checkout looks fine</h3><p>The only live offer reads "PUBLISHED" with "not sellable" in grey. The reason sits one screen deeper and offers no action, because the creator cannot verify a payment account.</p></div></div>
+      <div class="finding"><b>P1</b><div><h3>The buy link does not exist</h3><p>Preview, Duplicate, Edit. No copy link, no public URL. The first-run copy says publishing opens the buy link; nothing opens it.</p></div></div>
+      <div class="finding"><b>P1</b><div><h3>Built for a desktop, read at 8.5px</h3><p>On a phone the Projects table loses its values and the nav is a clipped scroll strip. Labels are 8–11px and the build notes are visible to the seller.</p></div></div>
+    </div>
+    <div>
+      <div class="ba">
+        <figure>
+          <div class="before">
+            <div class="btop"><span>Projects</span><span>Sign out</span></div>
+            <table><thead><tr><th>Project</th><th>State</th><th>Endpoints</th><th>Plans</th></tr></thead>
+            <tbody><tr><td>Default</td><td>LIVE</td><td>3</td><td>2</td></tr><tr><td>test</td><td>LIVE</td><td>0</td><td>0</td></tr></tbody></table>
+            <span class="cut">← values clipped; horizontal scroll required</span>
+          </div>
+          <figcaption>Before · the values are off-screen</figcaption>
+        </figure>
+        <figure>
+          <div class="before" style="padding:0;border:0">
+            <div class="m-phonelet">
+              <div style="font-family:var(--mono);font-size:9px;letter-spacing:.14em;padding:12px 14px;border-bottom:1px solid #D6D0BE">H U M M I N G B I R D · DEFAULT</div>
+              <div style="padding:12px 14px;font-family:var(--serif);font-size:22px;font-weight:600">Today</div>
+              <div style="margin:0 14px 12px;border:1px solid #D6D0BE;padding:12px">
+                <div style="font-family:var(--mono);font-size:26px">$10.00</div>
+                <div style="font-size:10px;color:#5F594C">paid today · 1 awaiting · 1 access</div>
+              </div>
+              <div style="margin:0 14px 12px;border:1px solid #8A5A11;padding:10px;font-size:11px">
+                <b style="color:#8A5A11;font-size:10px;letter-spacing:.1em;text-transform:uppercase">Waiting on Hummingbird</b><br>
+                Payments paused. Hummingbird is verifying the account. No action from you.
+              </div>
+              <div style="margin:0 14px 14px;font-family:var(--mono);font-size:10px;border:1px solid #D6D0BE;padding:9px;display:flex;justify-content:space-between">
+                <span>hummingbird.market/b/starter-pack</span><span>copy</span>
+              </div>
+            </div>
+          </div>
+          <figcaption>After · the day, the blocker, the link</figcaption>
+        </figure>
+      </div>
+      <p style="font-size:13px;color:var(--ink2);margin-top:18px">Same paper, same ink. The change is what earns the first screen: a total, one blocker, and a link you can send.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="people">
+  <div class="sec-head">
+    <div><p class="eyebrow">02 · People</p><h2>Four people, four different first questions.</h2></div>
+    <p>The console has one signed-in user in v1, but the product serves a buyer, an operator and now a machine buyer. Design each surface for the question that person actually asks.</p>
+  </div>
+  <div class="grid4">
+    <div class="card">
+      <span class="tag">Creator · daily</span>
+      <h3>"Is my shop making money, and what is broken?"</h3>
+      <p>Opens on a phone between other work. Needs today's total, pending payments, access in use, and one fix. Rarely edits a plan; often shares a link.</p>
+      <p><b>Gets:</b> Today, Offers, Sales, Access, Shop. <b>Never gets:</b> a payment secret, a bearer token, a buyer email.</p>
+    </div>
+    <div class="card">
+      <span class="tag">Buyer · once</span>
+      <h3>"What do I get, for how long, and how do I start?"</h3>
+      <p>Arrives from a link with no account. Cares about price, the quota in plain units, validity, and a receipt they can keep or recover.</p>
+      <p><b>Gets:</b> one product page, a provider checkout, a claim ticket, a status page. <b>Never gets:</b> a project, a plan version, an internal state word.</p>
+    </div>
+    <div class="card">
+      <span class="tag">Operator · behind the glass</span>
+      <h3>"Which account do I need to verify, and for whom?"</h3>
+      <p>Provisioning and payment verification are operator-only. The creator sees the wait and who owns it; the operator sees the request and the owner.</p>
+      <p><b>Gets:</b> a request queue with creator, project and account. <b>Never gets:</b> a UI that pretends the creator can fix it.</p>
+    </div>
+    <div class="card">
+      <span class="tag">Agent buyer · no human</span>
+      <h3>"Is it buyable now, at what price, and what credential do I get?"</h3>
+      <p>Reads the page without eyes. Needs state, currency, unit, validity and a typed credential — never prose.</p>
+      <p><b>Gets:</b> structured offer data, availability, a typed receipt. <b>Never gets:</b> anything it must guess.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="shape">
+  <div class="sec-head">
+    <div><p class="eyebrow">03 · Shape</p><h2>Five destinations. Two new ideas.</h2></div>
+    <p>Group the ten tabs by the job they serve. Then add the two things the current console never names: the shop link, and the queue of things only a human can fix.</p>
+  </div>
+  <div class="ia">
+    <div class="navcol old">
+      <h3>Today · ten tabs</h3>
+      <ul>
+        <li>Projects</li><li>Connections</li><li>Plans</li><li>Items</li><li>Orders</li><li>Claims</li><li>Coupons</li><li>Entitlements</li><li>Alerts</li><li>Audit log</li>
+      </ul>
+      <p class="mapnote">The seller has to know which noun holds the answer.</p>
+    </div>
+    <div class="navcol">
+      <h3>Proposed · five</h3>
+      <ul>
+        <li class="on">Today <span class="cnt">the day + who acts</span></li>
+        <li>Offers <span class="cnt">plans · items · coupons</span></li>
+        <li>Sales <span class="cnt">orders</span></li>
+        <li>Access <span class="cnt">codes · what is left</span></li>
+        <li>Shop <span class="cnt">connections · pricing · history</span></li>
+      </ul>
+      <p class="mapnote">Alerts, audit and the notification email move to the account menu. Every old surface is still one click away; none needs its own tab.</p>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:26px">
+    <div class="card">
+      <span class="tag">New idea 01</span>
+      <h3>The offer is the object</h3>
+      <p>An offer is one item, its current price version and what a buyer sees. Plans and items become two parts of one thing, with pricing history inside. "New offer" creates both in one guided flow, so the seller never has to learn the split.</p>
+      <p class="footnote">Spec mapping: plan version + sellable item + provider product ref. No data model change.</p>
+    </div>
+    <div class="card">
+      <span class="tag">New idea 02</span>
+      <h3>The shop link is a first-class control</h3>
+      <p>Every offer carries its public link with Copy and Preview. Today shows the link for the project. This is the seller's real job after setup, and today the console gives them no way to do it.</p>
+      <p class="footnote">Spec mapping: public item slug. No new route required.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="system">
+  <div class="sec-head">
+    <div><p class="eyebrow">04 · System</p><h2>Paper stays. The rules get humane.</h2></div>
+    <p>Same warm paper, ink and stamp blue. The change is a readable type scale, one status language, a 44px touch floor, and no build notes in the product. Titles stop rewriting what the seller typed.</p>
+  </div>
+
+  <div class="swatches">
+    <div class="sw"><div class="chip" style="background:#F5F3EC"></div><div class="meta"><b>Paper</b><span>#F5F3EC</span></div></div>
+    <div class="sw"><div class="chip" style="background:#15130F"></div><div class="meta"><b>Ink</b><span>#15130F · 16.7:1</span></div></div>
+    <div class="sw"><div class="chip" style="background:#5F594C"></div><div class="meta"><b>Ink 2</b><span>#5F594C · 6.3:1</span></div></div>
+    <div class="sw"><div class="chip" style="background:#12587F"></div><div class="meta"><b>Stamp</b><span>#12587F · 6.9:1</span></div></div>
+    <div class="sw"><div class="chip" style="background:#9E2A14"></div><div class="meta"><b>Broken</b><span>#9E2A14 · 6.8:1</span></div></div>
+    <div class="sw"><div class="chip" style="background:#8A5A11"></div><div class="meta"><b>Waiting</b><span>#8A5A11 · 5.3:1</span></div></div>
+    <div class="sw"><div class="chip" style="background:#16714C"></div><div class="meta"><b>Verified</b><span>#16714C · 5.4:1</span></div></div>
+    <div class="sw"><div class="chip" style="background:#EFEBDE"></div><div class="meta"><b>Band</b><span>#EFEBDE</span></div></div>
+    <div class="sw"><div class="chip" style="background:#D6D0BE"></div><div class="meta"><b>Rule</b><span>#D6D0BE</span></div></div>
+    <div class="sw"><div class="chip" style="background:#FCFAF3"></div><div class="meta"><b>Slip</b><span>#FCFAF3</span></div></div>
+  </div>
+
+  <div style="margin-top:34px">
+    <div class="typerow"><div><div class="name">Display</div><div class="spec">Fraunces 600 · 32</div></div><div class="t-display">Today, and who acts next.</div></div>
+    <div class="typerow"><div><div class="name">Body</div><div class="spec">Instrument Sans 400 · 14/22</div></div><div class="t-body">An offer is one price version plus what buyers see. Publishing it opens the buy link; buyers need no account.</div></div>
+    <div class="typerow"><div><div class="name">Data</div><div class="spec">IBM Plex Mono 500 · 30, tabular</div></div><div class="t-data">$5.00 · 34 / 100 · 12/2 11:15 PM</div></div>
+    <div class="typerow"><div><div class="name">Label</div><div class="spec">Mono 500 · 11 · tracking .14em</div></div><div class="t-label">Payment account · awaiting verification</div></div>
+  </div>
+
+  <div class="grid2" style="margin-top:34px">
+    <div class="card">
+      <span class="tag">Status language</span>
+      <h3>One word, one mark, one next step.</h3>
+      <div class="statuslist">
+        <span class="sc live"><i></i>Live</span>
+        <span class="sc draft"><i></i>Draft</span>
+        <span class="sc wait"><i></i>Awaiting payment</span>
+        <span class="sc wait"><i></i>Waiting on Hummingbird</span>
+        <span class="sc bad"><i></i>Needs attention</span>
+        <span class="sc live"><i></i>Paid</span>
+        <span class="sc draft"><i></i>Expired</span>
+      </div>
+      <p style="margin-top:14px">Exact state words stay in the detail panel for support and audit. The list always shows the human word plus what to do. Colour never carries the meaning alone.</p>
+    </div>
+    <div class="card">
+      <span class="tag">Scale</span>
+      <h3>Readable at arm's length.</h3>
+      <p>Body 14/22. Rows 13. Labels 11. Nothing below 11px, and no information below 12px. Page titles 32–40 in Fraunces. Money is mono, tabular, 30–44.</p>
+      <p>Controls 40px on desktop and 44px on touch. Focus is a 2px blue ring. Line length stops at 68 characters. User content is never transformed.</p>
+    </div>
+  </div>
+
+  <div class="compstrip">
+    <div class="comp">
+      <div class="cap">Buttons</div>
+      <div class="demo">
+        <button class="b">Copy buy link</button>
+        <button class="b ghost">Preview</button>
+        <button class="b quiet">Copy link</button>
+      </div>
+    </div>
+    <div class="comp">
+      <div class="cap">Link field</div>
+      <div class="linkfield"><div class="url">hummingbird.market/b/starter</div><button class="b sm">Copy</button></div>
+    </div>
+    <div class="comp">
+      <div class="cap">Budget bar</div>
+      <div style="font-family:var(--mono);font-size:23px;margin-bottom:7px">34 <span style="color:var(--ink2);font-size:13px">/ 100 used</span></div>
+      <div class="bar"><i style="width:34%"></i></div>
+    </div>
+  </div>
+  <div style="margin-top:34px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:10px">
+      <h3 style="font-family:var(--serif);font-size:24px;font-weight:600;margin:0">Inventory</h3>
+      <span class="t-label">10 components</span>
+    </div>
+    <div class="device-scroll">
+      <table class="inv">
+        <thead><tr><th>Component</th><th>States</th><th>Rule</th></tr></thead>
+        <tbody>
+          <tr><td>Button</td><td>primary · secondary · quiet · disabled</td><td>One primary per screen. 40px desktop, 44px touch. Focus ring 2px blue.</td></tr>
+          <tr><td>Link field</td><td>idle · copied · error</td><td>URL truncates; Copy is a real button; Preview sits beside it.</td></tr>
+          <tr><td>Status</td><td>live · draft · waiting · blocked · ended</td><td>Word first, 7px mark second. Exact state word lives in the detail panel.</td></tr>
+          <tr><td>Warning</td><td>creator-owned · operator-owned</td><td>Names the object, the consequence and the owner: one action, or "No action from you".</td></tr>
+          <tr><td>Data table</td><td>default · hover · selected</td><td>Whole row opens; 48px rows; day bands and subtotals; no inline expansion.</td></tr>
+          <tr><td>Panel</td><td>default · flat · dashed</td><td>Groups one idea. No nested cards, no decorative titles.</td></tr>
+          <tr><td>Ticket</td><td>claim · access · receipt</td><td>Masked by default; reveal is audited; the code leaves the screen on close.</td></tr>
+          <tr><td>Field</td><td>label · hint · error</td><td>Label above, hint below, error in red with the fix. 44px on touch.</td></tr>
+          <tr><td>Empty state</td><td>no data · no results</td><td>One plain sentence and one action. Never a zero total.</td></tr>
+          <tr><td>Navigation</td><td>rail · tab bar · account</td><td>Five destinations. Alerts, audit and email live in the account menu.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</section>
+
+<section class="sec" id="screens">
+  <div class="sec-head">
+    <div><p class="eyebrow">05 · Console</p><h2>Six screens, one document.</h2></div>
+    <p>Switch screens below. Each frame is drawn at 1180px with real content from the account. Notes under each name the decision that matters.</p>
+  </div>
+
+  <div class="screens">
+    <div class="screentabs" role="tablist" aria-label="Console screens">
+      <button role="tab" aria-selected="true" aria-controls="s-today" id="t-today" data-screen="s-today">Today</button>
+      <button role="tab" aria-selected="false" aria-controls="s-offers" id="t-offers" data-screen="s-offers">Offers</button>
+      <button role="tab" aria-selected="false" aria-controls="s-offer" id="t-offer" data-screen="s-offer">Offer detail</button>
+      <button role="tab" aria-selected="false" aria-controls="s-sales" id="t-sales" data-screen="s-sales">Sales</button>
+      <button role="tab" aria-selected="false" aria-controls="s-access" id="t-access" data-screen="s-access">Access</button>
+      <button role="tab" aria-selected="false" aria-controls="s-shop" id="t-shop" data-screen="s-shop">Shop</button>
+    </div>
+
+    <!-- TODAY -->
+    <div class="screen on" id="s-today" role="tabpanel" aria-labelledby="t-today">
+      <div class="screen-head"><h3>Today</h3><p>The whole shop in one screen: money, access, the blocker, the link. Project switching is a caption, not a tab.</p></div>
+      <div class="device-scroll"><p class="hint">Swipe to pan the desktop frame</p>
+        <div class="frame desk">
+          <aside class="rail">
+            <div class="logo">HUMMINGBIRD</div>
+            <div class="logo-sub">The money loop,<br>at a glance.</div>
+            <div class="proj"><span class="sw"></span><b>Default</b><span class="ch">change</span></div>
+            <nav aria-label="Console">
+              <div class="nv on"><svg viewBox="0 0 16 16"><path d="M2 6.5 8 2l6 4.5V14H2z"/><path d="M6 14V9h4v5"/></svg>Today</div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 3h7l5 5-6 6-6-6z"/><circle cx="5.5" cy="5.5" r="1"/></svg>Offers<span class="ct">2</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M3 2h10v12H3z"/><path d="M5 5h6M5 8h6M5 11h3"/></svg>Sales<span class="ct">3</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><circle cx="5" cy="8" r="3"/><path d="M8 8h6M12 8v3"/></svg>Access<span class="ct">2</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 6 8 2l6 4v1H2z"/><path d="M4 7v6M8 7v6M12 7v6M2 14h12"/></svg>Shop</div>
+            </nav>
+            <div class="railfoot">
+              <a href="#">Alerts</a><a href="#">Audit log</a><a href="#">Notification email</a><a href="#">Sign out</a>
+            </div>
+          </aside>
+          <main class="main">
+            <div class="topbar">
+              <div class="crumbs">Wednesday, 25 November · 21:20</div>
+              <div class="acts"><button class="b ghost sm">Preview shop</button><button class="b sm">Copy buy link</button></div>
+            </div>
+            <div class="body">
+              <div class="phead">
+                <div><h2>Today</h2><div class="sub">Your shop is live. Payments are paused while Hummingbird verifies your account.</div></div>
+              </div>
+
+              <div class="numbers" style="padding:4px 0 2px">
+                <div class="n"><b>$10.00</b><span>Paid today</span></div>
+                <div class="n"><b>$5.00</b><span>Awaiting payment · 1</span></div>
+                <div class="n"><b>1</b><span>Access in use</span></div>
+                <div class="n"><b>3</b><span>Orders this week</span></div>
+              </div>
+
+              <div class="grid cols-2">
+                <div style="display:flex;flex-direction:column;gap:18px">
+                  <div class="warnbox wait">
+                    <div class="ico">!</div>
+                    <div>
+                      <h4>Payments are paused</h4>
+                      <p>Hummingbird is verifying this shop's payment account, so nobody can buy right now. Orders paid before 21:20 are unaffected. <b>No action from you</b> — we will email willa@willow-labs.dev when it is fixed. <a href="#" style="color:inherit">Contact support</a></p>
+                    </div>
+                  </div>
+
+                  <div class="panel">
+                    <div class="k" style="margin-bottom:8px">Your buy link</div>
+                    <div class="linkfield">
+                      <div class="url">hummingbird.market/b/starter-pack</div>
+                      <button class="b sm">Copy</button>
+                    </div>
+                    <p class="footnote" style="margin:8px 0 0">Send this to buyers. They need no account. Every order on this page came from it.</p>
+                  </div>
+
+                  <div>
+                    <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px">
+                      <h3>Recent sales</h3><span class="tiny" style="color:var(--bl)">All sales →</span>
+                    </div>
+                    <table class="table">
+                      <thead><tr><th>Order</th><th>Offer</th><th>Buyer</th><th>Time</th><th class="r">Amount</th><th>Status</th></tr></thead>
+                      <tbody>
+                        <tr><td class="mono">83c2636e</td><td>Starter pack</td><td class="mono muted">7B56</td><td class="mono">21:13</td><td class="mono r">$5.00</td><td><span class="stt ok"><i></i>Paid</span></td></tr>
+                        <tr><td class="mono">27462966</td><td>Starter pack</td><td class="mono muted">C41D</td><td class="mono">21:12</td><td class="mono r">$5.00</td><td><span class="stt ok"><i></i>Paid</span></td></tr>
+                        <tr><td class="mono">dee54d29</td><td>Starter pack</td><td class="mono muted">9E2A</td><td class="mono">20:02</td><td class="mono r">$5.00</td><td><span class="stt warn"><i></i>Awaiting</span></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:18px">
+                  <div class="panel">
+                    <div class="k" style="margin-bottom:10px">Access today</div>
+                    <div style="display:flex;flex-direction:column;gap:12px">
+                      <div>
+                        <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px"><span>7B56 · Starter pack</span><span class="mono">34 / 100</span></div>
+                        <div class="bar"><i style="width:34%"></i></div>
+                        <div class="footnote" style="margin-top:5px">66 requests left · active · ends 25 Dec</div>
+                      </div>
+                      <hr class="dash">
+                      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px"><span>1 paid code not claimed</span><span class="stt off"><i></i>Issued</span></div>
+                    </div>
+                  </div>
+                  <div class="panel">
+                    <div class="k" style="margin-bottom:8px">This week</div>
+                    <div class="kv">
+                      <dt>Paid</dt><dd class="mono">$10.00</dd>
+                      <dt>Fees</dt><dd class="mono">−$0.90</dd>
+                      <dt>You receive</dt><dd class="mono">$9.10</dd>
+                      <dt>Payment rate</dt><dd>2 of 3 paid</dd>
+                    </div>
+                    <p class="footnote" style="margin:10px 0 0">1 of 3 orders is still waiting on payment.</p>
+                  </div>
+                  <div class="panel flat" style="border-style:dashed">
+                    <div class="k" style="margin-bottom:6px">Project</div>
+                    <div style="display:flex;justify-content:space-between;align-items:center"><b>Default</b><span class="tiny">1 →</span></div>
+                    <p class="footnote" style="margin:6px 0 0">2 offers · 3 sales.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+      <div class="notes">
+        <div class="note"><b>Money first</b><p>Four figures, one line each. No chart grammar, no KPI cards: the receipt is the dashboard.</p></div>
+        <div class="note"><b>One blocker</b><p>The warning names the object, the consequence and the owner. "Waiting on Hummingbird" is a legitimate status, not an error.</p></div>
+        <div class="note"><b>The link</b><p>The shop link is visible before any table. Copy is the primary action on this screen.</p></div>
+      </div>
+    </div>
+
+    <!-- OFFERS -->
+    <div class="screen" id="s-offers" role="tabpanel" aria-labelledby="t-offers" hidden>
+      <div class="screen-head"><h3>Offers</h3><p>Plans and items become one list of things for sale. Each row carries its link, its price, its state and its sales.</p></div>
+      <div class="device-scroll"><p class="hint">Swipe to pan the desktop frame</p>
+        <div class="frame desk">
+          <aside class="rail">
+            <div class="logo">HUMMINGBIRD</div>
+            <div class="logo-sub">The money loop,<br>at a glance.</div>
+            <div class="proj"><span class="sw"></span><b>Default</b><span class="ch">change</span></div>
+            <nav aria-label="Console">
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 6.5 8 2l6 4.5V14H2z"/><path d="M6 14V9h4v5"/></svg>Today</div>
+              <div class="nv on"><svg viewBox="0 0 16 16"><path d="M2 3h7l5 5-6 6-6-6z"/><circle cx="5.5" cy="5.5" r="1"/></svg>Offers<span class="ct">2</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M3 2h10v12H3z"/><path d="M5 5h6M5 8h6M5 11h3"/></svg>Sales<span class="ct">3</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><circle cx="5" cy="8" r="3"/><path d="M8 8h6M12 8v3"/></svg>Access<span class="ct">2</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 6 8 2l6 4v1H2z"/><path d="M4 7v6M8 7v6M12 7v6M2 14h12"/></svg>Shop</div>
+            </nav>
+            <div class="railfoot"><a href="#">Alerts</a><a href="#">Audit log</a><a href="#">Notification email</a><a href="#">Sign out</a></div>
+          </aside>
+          <main class="main">
+            <div class="topbar">
+              <div class="crumbs">Default · 2 offers</div>
+              <div class="acts"><button class="b ghost sm">Pricing options</button><button class="b sm">New offer</button></div>
+            </div>
+            <div class="body">
+              <div class="phead">
+                <div><h2>Offers</h2><div class="sub">What buyers can buy, and what they get.</div></div>
+                <div style="display:flex;gap:6px">
+                  <span class="chip on">All 2</span><span class="chip">Live 1</span><span class="chip">Draft 1</span><span class="chip">Waiting on Hummingbird 1</span>
+                </div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:10px">
+                <div class="offercard">
+                  <div class="nm"><b>Starter pack</b><span class="copyrow"><svg viewBox="0 0 16 16"><path d="M6 2h8v8H6z"/><path d="M2 6v8h8"/></svg>hummingbird.market/b/starter-pack <span style="text-decoration:underline;margin-left:6px">Copy link</span></span></div>
+                  <div class="cell"><div class="k">Price</div><div class="v">$5.00</div></div>
+                  <div class="cell"><div class="k">Quota</div><div class="v">100 requests</div></div>
+                  <div class="cell"><div class="k">Validity</div><div class="v">30 days</div></div>
+                  <div class="cell"><div class="k">State</div><div class="stt warn"><i></i>Waiting on Hummingbird</div></div>
+                </div>
+                <div class="offercard" style="background:transparent">
+                  <div class="nm"><b>Team pack</b><span class="copyrow"><svg viewBox="0 0 16 16"><path d="M6 2h8v8H6z"/><path d="M2 6v8h8"/></svg>Not published yet</span></div>
+                  <div class="cell"><div class="k">Price</div><div class="v">$29.00</div></div>
+                  <div class="cell"><div class="k">Quota</div><div class="v">1,000 requests</div></div>
+                  <div class="cell"><div class="k">Validity</div><div class="v">90 days</div></div>
+                  <div class="cell"><div class="k">State</div><div class="stt off"><i></i>Draft</div></div>
+                </div>
+              </div>
+
+              <div class="grid cols-2">
+                <div class="panel">
+                  <div class="k" style="margin-bottom:8px">Why the first offer is waiting</div>
+                  <p class="lead" style="margin:0">Its payment account is not verified, so payment is paused. The offer itself is live; buyers can open it, but the Buy button is off.</p>
+                  <div style="display:flex;gap:8px;margin-top:12px"><button class="b sm ghost">Open offer</button><button class="b sm quiet">Contact support</button></div>
+                </div>
+                <div class="panel">
+                  <div class="k" style="margin-bottom:8px">Team pack</div>
+                  <p class="lead" style="margin:0">Draft. Publishing makes it buyable and opens its buy link.</p>
+                  <div style="display:flex;gap:8px;margin-top:12px"><button class="b sm">Publish offer</button><button class="b sm ghost">Open draft</button></div>
+                </div>
+              </div>
+
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><h3>Pricing versions in use</h3><span class="tiny">Across 2 offers</span></div>
+                <table class="table">
+                  <thead><tr><th>Offer</th><th>Current version</th><th>Price</th><th>Quota</th><th>Used by</th><th>Updated</th></tr></thead>
+                  <tbody>
+                    <tr><td>Starter pack</td><td class="mono">v1</td><td class="mono">$5.00</td><td class="mono">100 requests</td><td class="mono">1 order</td><td class="mono">25 Nov, 11:15 PM</td></tr>
+                    <tr><td>Team pack</td><td class="mono">v2</td><td class="mono">$29.00</td><td class="mono">1,000 requests</td><td class="mono">0 orders</td><td class="mono">25 Nov, 8:26 AM</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+      <div class="notes">
+        <div class="note"><b>One noun</b><p>"Offer" is what the seller sells. Plans and items remain underneath, available in the detail and audit.</p></div>
+        <div class="note"><b>Link on the row</b><p>Every offer can be shared without opening it. The row states the public URL, not an internal id.</p></div>
+        <div class="note"><b>State and reason</b><p>"Needs attention" is never alone: the reason sits beside it and the row links to the fix.</p></div>
+      </div>
+    </div>
+
+    <!-- OFFER DETAIL -->
+    <div class="screen" id="s-offer" role="tabpanel" aria-labelledby="t-offer" hidden>
+      <div class="screen-head"><h3>Offer detail</h3><p>What a buyer sees, the link to send, the price versions, and the one blocker. Editing is secondary to sharing.</p></div>
+      <div class="device-scroll"><p class="hint">Swipe to pan the desktop frame</p>
+        <div class="frame desk">
+          <aside class="rail">
+            <div class="logo">HUMMINGBIRD</div>
+            <div class="logo-sub">The money loop,<br>at a glance.</div>
+            <div class="proj"><span class="sw"></span><b>Default</b><span class="ch">change</span></div>
+            <nav aria-label="Console">
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 6.5 8 2l6 4.5V14H2z"/><path d="M6 14V9h4v5"/></svg>Today</div>
+              <div class="nv on"><svg viewBox="0 0 16 16"><path d="M2 3h7l5 5-6 6-6-6z"/><circle cx="5.5" cy="5.5" r="1"/></svg>Offers<span class="ct">2</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M3 2h10v12H3z"/><path d="M5 5h6M5 8h6M5 11h3"/></svg>Sales<span class="ct">3</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><circle cx="5" cy="8" r="3"/><path d="M8 8h6M12 8v3"/></svg>Access<span class="ct">2</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 6 8 2l6 4v1H2z"/><path d="M4 7v6M8 7v6M12 7v6M2 14h12"/></svg>Shop</div>
+            </nav>
+            <div class="railfoot"><a href="#">Alerts</a><a href="#">Audit log</a><a href="#">Notification email</a><a href="#">Sign out</a></div>
+          </aside>
+          <main class="main">
+            <div class="topbar">
+              <div class="crumbs">Offers / Starter pack</div>
+              <div class="acts"><button class="b ghost sm">Edit</button><button class="b sm">Copy buy link</button></div>
+            </div>
+            <div class="body">
+              <div class="phead">
+                <div><h2>Starter pack</h2><div class="sub">100 requests · 30 days · $5.00 · for Default</div></div>
+                <span class="stt warn" style="font-size:13px"><i></i>Waiting on Hummingbird</span>
+              </div>
+
+              <div class="warnbox wait">
+                <div class="ico">!</div>
+                <div><h4>Payments are paused</h4><p>Hummingbird is verifying the payment account (Paddle · acct_7F3Q). Buyers can still see the offer, but Buy now is paused on their page. No action from you; we will email willa@willow-labs.dev when payment is back. <a href="#" style="color:inherit">Contact support</a></p></div>
+              </div>
+
+              <div class="panel">
+                <div class="k" style="margin-bottom:8px">Buy link</div>
+                <div class="linkfield"><div class="url">https://hummingbird.market/b/starter-pack</div><button class="b sm">Copy</button><button class="b ghost sm">Preview</button></div>
+                <p class="footnote" style="margin:8px 0 0">This is what buyers see. No account, no project, no plan.</p>
+              </div>
+
+              <div class="grid cols-2">
+                <div class="panel flat" style="border:1px solid var(--r)">
+                  <div class="k" style="margin-bottom:10px">Buyer view</div>
+                  <div style="border:1px solid var(--r);background:var(--p);padding:18px">
+                    <div style="background:var(--p3);border:1px solid var(--r2);padding:12px;font-family:var(--mono);font-size:9.5px;line-height:1.7;color:var(--i2)">
+                      <div><span style="color:var(--i3)">POST</span> /v1/classify</div>
+                      <div>{ "image": "flower.jpg" }</div>
+                      <div style="color:var(--i3)">→</div>
+                      <div style="color:var(--i)">{ "label": "daisy", "score": 0.97 }</div>
+                      <div style="font-size:8px;letter-spacing:.1em;color:var(--i3);margin-top:8px">SAMPLE REQUEST · 100 PER PACK</div>
+                    </div>
+                    <h3 style="margin:12px 0 3px;font-family:var(--serif);font-weight:600;font-size:22px">Starter pack</h3>
+                    <p style="margin:0 0 8px;font-size:12px;color:var(--i2);line-height:1.5">100 requests to the flower classifier. Claim one code to get an API key, valid 30 days after you claim.</p>
+                    <div style="font-size:10.5px;color:var(--i2);margin-bottom:10px">Sold by <b style="color:var(--i)">Willow Labs</b> · Contact · Terms</div>
+                    <div style="display:flex;align-items:baseline;justify-content:space-between;border-top:1px solid var(--r2);padding-top:10px">
+                      <span class="mono" style="font-size:22px">$5.00</span><span class="tiny">Paddle · secure</span>
+                    </div>
+                    <div style="border:1px solid var(--am);background:#FBF3E4;padding:8px 9px;font-size:9.5px;line-height:1.4;margin-top:10px"><b style="display:block;font-family:var(--mono);font-size:8px;letter-spacing:.1em;color:var(--am);margin-bottom:2px">BUYING IS PAUSED</b>No payment can be taken right now.</div>
+                    <button class="b block" style="height:36px;margin-top:8px" disabled>Buy now · paused</button>
+                  </div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:14px">
+                  <div class="panel">
+                    <div class="k" style="margin-bottom:8px">Price versions</div>
+                    <table class="table" style="margin-top:0">
+                      <thead><tr><th>Version</th><th>Price</th><th>Quota</th><th class="r">Items</th></tr></thead>
+                      <tbody>
+                        <tr class="sel"><td class="mono">v1 · current</td><td class="mono">$5.00</td><td class="mono">100</td><td class="mono r">1</td></tr>
+                      </tbody>
+                    </table>
+                    <button class="b ghost sm" style="margin-top:10px">New price version</button>
+                    <p class="footnote" style="margin:8px 0 0">Buyers keep the version they bought. A rollback moves the pointer.</p>
+                  </div>
+                  <div class="panel">
+                    <div class="k" style="margin-bottom:8px">What you receive</div>
+                    <p class="mono" style="font-size:12px;margin:0 0 4px">Buyer pays $5.00. Paddle keeps $0.45.<br>You receive $4.55. That is 9.0% of the sale.</p>
+                    <p class="footnote" style="margin:0">Paddle collects tax for you. Sales under $10 pay a larger share in fixed fees.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid cols-3">
+                <div class="panel flat" style="border:1px solid var(--r2);padding:14px"><div class="k">Orders</div><div class="mono" style="font-size:26px;margin-top:4px">3</div></div>
+                <div class="panel flat" style="border:1px solid var(--r2);padding:14px"><div class="k">Paid</div><div class="mono" style="font-size:26px;margin-top:4px">$10.00</div></div>
+                <div class="panel flat" style="border:1px solid var(--r2);padding:14px"><div class="k">Access in use</div><div class="mono" style="font-size:26px;margin-top:4px">1</div></div>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+      <div class="notes">
+        <div class="note"><b>Share before edit</b><p>Share is the primary action. Editing is a secondary control because most visits are about the link.</p></div>
+        <div class="note"><b>Operator-owned fix</b><p>The warning says who owns the step. The creator is not sent to a form they cannot use.</p></div>
+        <div class="note"><b>Honest fee</b><p>The exact fee sentence from the spec sits where the price is set, not in a billing page.</p></div>
+      </div>
+    </div>
+
+    <!-- SALES -->
+    <div class="screen" id="s-sales" role="tabpanel" aria-labelledby="t-sales" hidden>
+      <div class="screen-head"><h3>Sales</h3><p>One ledger, readable at seven rows or seven hundred. A selected row opens a fixed inspector; the page never moves.</p></div>
+      <div class="device-scroll"><p class="hint">Swipe to pan the desktop frame</p>
+        <div class="frame desk">
+          <aside class="rail">
+            <div class="logo">HUMMINGBIRD</div>
+            <div class="logo-sub">The money loop,<br>at a glance.</div>
+            <div class="proj"><span class="sw"></span><b>Default</b><span class="ch">change</span></div>
+            <nav aria-label="Console">
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 6.5 8 2l6 4.5V14H2z"/><path d="M6 14V9h4v5"/></svg>Today</div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 3h7l5 5-6 6-6-6z"/><circle cx="5.5" cy="5.5" r="1"/></svg>Offers<span class="ct">2</span></div>
+              <div class="nv on"><svg viewBox="0 0 16 16"><path d="M3 2h10v12H3z"/><path d="M5 5h6M5 8h6M5 11h3"/></svg>Sales<span class="ct">3</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><circle cx="5" cy="8" r="3"/><path d="M8 8h6M12 8v3"/></svg>Access<span class="ct">2</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 6 8 2l6 4v1H2z"/><path d="M4 7v6M8 7v6M12 7v6M2 14h12"/></svg>Shop</div>
+            </nav>
+            <div class="railfoot"><a href="#">Alerts</a><a href="#">Audit log</a><a href="#">Notification email</a><a href="#">Sign out</a></div>
+          </aside>
+          <main class="main">
+            <div class="topbar">
+              <div class="crumbs">Default · all time</div>
+              <div class="acts"><button class="b ghost sm">Filter</button><button class="b ghost sm">Export</button></div>
+            </div>
+            <div class="body">
+              <div class="phead">
+                <div><h2>Sales</h2><div class="sub">3 orders · $10.00 paid · $5.00 awaiting</div></div>
+                <div class="numbers" style="gap:24px">
+                  <div class="n"><b style="font-size:22px">$10.00</b><span>Paid</span></div>
+                  <div class="n"><b style="font-size:22px">$5.00</b><span>Awaiting</span></div>
+                </div>
+              </div>
+
+              <div class="grid" style="grid-template-columns:minmax(0,1fr) 300px;gap:16px">
+                <div>
+                  <table class="table">
+                    <thead><tr><th>Order</th><th>Offer</th><th>Buyer</th><th>Provider</th><th>Time</th><th class="r">Amount</th><th>Status</th></tr></thead>
+                    <tbody>
+                      <tr class="band"><td colspan="7">Wednesday, 25 November</td></tr>
+                      <tr class="sel"><td class="mono">83c2636e</td><td>Starter pack</td><td class="mono">7B56</td><td>Paddle</td><td class="mono">21:13</td><td class="mono r">$5.00</td><td><span class="stt ok"><i></i>Paid</span></td></tr>
+                      <tr><td class="mono">27462966</td><td>Starter pack</td><td class="mono">C41D</td><td>Paddle</td><td class="mono">21:12</td><td class="mono r">$5.00</td><td><span class="stt ok"><i></i>Paid</span></td></tr>
+                      <tr><td class="mono">dee54d29</td><td>Starter pack</td><td class="mono">9E2A</td><td>Paddle</td><td class="mono">20:02</td><td class="mono r">$5.00</td><td><span class="stt warn"><i></i>Awaiting</span></td></tr>
+                      <tr><td class="mono" colspan="4" style="color:var(--i3);font-size:10px;letter-spacing:.1em;text-transform:uppercase">Subtotal · 2 paid · 1 awaiting</td><td></td><td class="mono r">$15.00</td><td></td></tr>
+                    </tbody>
+                  </table>
+                  <p class="footnote" style="margin-top:8px">All times are shown in your local time. Day totals include every order, paid or not.</p>
+                </div>
+
+                <div class="panel" style="align-self:start">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><div class="k">Order 83c2636e</div><span class="stt ok"><i></i>Paid</span></div>
+                  <div class="kv" style="grid-template-columns:96px minmax(0,1fr)">
+                    <dt>Offer</dt><dd>Starter pack · v1</dd>
+                    <dt>Buyer ref</dt><dd class="mono">7B56 · masked</dd>
+                    <dt>Payment</dt><dd>paid · 25 Nov 21:13</dd>
+                    <dt>Fulfilment</dt><dd>fulfilled</dd>
+                    <dt>Claim</dt><dd class="mono">7B56 •••• · issued</dd>
+                    <dt>Access</dt><dd>active · 34 / 100</dd>
+                    <dt>Provider</dt><dd>Paddle · ch_8K2M</dd>
+                  </div>
+                  <hr class="dash" style="margin:12px 0">
+                  <div class="k" style="margin-bottom:5px">Money</div>
+                  <p class="mono" style="font-size:11.5px;line-height:1.6;margin:0">Buyer pays $5.00.<br>Paddle keeps $0.45.<br>You receive $4.55.<br>That is 9.0% of the sale.</p>
+                  <div style="display:flex;gap:8px;margin-top:14px"><button class="b sm ghost">View claim</button><button class="b sm quiet">Copy order id</button></div>
+                </div>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+      <div class="notes">
+        <div class="note"><b>Fixed inspector</b><p>The detail panel is a column, not an inline row. Opening an order never shifts the ledger under the pointer.</p></div>
+        <div class="note"><b>Human then exact</b><p>"Paid" leads; payment and fulfilment words sit in the panel for support. Nothing internal is hidden, nothing raw is shouted.</p></div>
+        <div class="note"><b>Buyer ref, never email</b><p>The masked reference is the identity. The raw email never appears on the page.</p></div>
+      </div>
+    </div>
+
+    <!-- ACCESS -->
+    <div class="screen" id="s-access" role="tabpanel" aria-labelledby="t-access" hidden>
+      <div class="screen-head"><h3>Access</h3><p>Claims and access are one story: what a buyer can use, how much is left, and until when.</p></div>
+      <div class="device-scroll"><p class="hint">Swipe to pan the desktop frame</p>
+        <div class="frame desk">
+          <aside class="rail">
+            <div class="logo">HUMMINGBIRD</div>
+            <div class="logo-sub">The money loop,<br>at a glance.</div>
+            <div class="proj"><span class="sw"></span><b>Default</b><span class="ch">change</span></div>
+            <nav aria-label="Console">
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 6.5 8 2l6 4.5V14H2z"/><path d="M6 14V9h4v5"/></svg>Today</div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 3h7l5 5-6 6-6-6z"/><circle cx="5.5" cy="5.5" r="1"/></svg>Offers<span class="ct">2</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M3 2h10v12H3z"/><path d="M5 5h6M5 8h6M5 11h3"/></svg>Sales<span class="ct">3</span></div>
+              <div class="nv on"><svg viewBox="0 0 16 16"><circle cx="5" cy="8" r="3"/><path d="M8 8h6M12 8v3"/></svg>Access<span class="ct">2</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 6 8 2l6 4v1H2z"/><path d="M4 7v6M8 7v6M12 7v6M2 14h12"/></svg>Shop</div>
+            </nav>
+            <div class="railfoot"><a href="#">Alerts</a><a href="#">Audit log</a><a href="#">Notification email</a><a href="#">Sign out</a></div>
+          </aside>
+          <main class="main">
+            <div class="topbar">
+              <div class="crumbs">Default · access</div>
+              <div class="acts"><button class="b ghost sm">Refresh</button></div>
+            </div>
+            <div class="body">
+              <div class="phead">
+                <div><h2>Access</h2><div class="sub">1 access in use · 1 code not claimed</div></div>
+                <div style="display:flex;gap:6px"><span class="chip on">In use 1</span><span class="chip">Claims 1</span><span class="chip">Ended 0</span></div>
+              </div>
+
+              <div class="panel" style="padding:18px 20px">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px">
+                  <div>
+                    <div class="k">Access</div>
+                    <div style="display:flex;align-items:baseline;gap:10px;margin-top:4px"><b style="font-size:15px">7B56 · Starter pack</b><span class="stt ok"><i></i>Active</span></div>
+                    <div class="footnote" style="margin-top:4px">Order 83c2636e · issued 25 Nov · ends 25 Dec</div>
+                  </div>
+                  <div style="width:280px">
+                    <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:6px"><span>34 / 100 used</span><span style="color:var(--i2)">66 left</span></div>
+                    <div class="bar"><i style="width:34%"></i></div>
+                    <div class="footnote" style="margin-top:6px">Last request 12 min ago · 100 requests</div>
+                  </div>
+                  <div style="display:flex;gap:8px"><button class="b ghost sm">View usage</button><button class="b quiet sm">Reveal code</button></div>
+                </div>
+              </div>
+
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><h3>Claims</h3><span class="tiny">Masked · never the code</span></div>
+                <div class="ticket">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px">
+                    <div>
+                      <div class="k">Claim · order 27462966</div>
+                      <div class="mask">9F3A ••••</div>
+                      <div class="footnote" style="margin-top:4px">Issued 25 Nov 21:12 · Starter pack · not claimed</div>
+                    </div>
+                    <div style="display:flex;gap:16px;text-align:left">
+                      <div><div class="k">Requests</div><div class="mono" style="font-size:13px">100</div></div>
+                      <div><div class="k">Window</div><div class="mono" style="font-size:13px">starts on claim</div></div>
+                      <div><div class="k">State</div><div class="stt off"><i></i>Issued</div></div>
+                    </div>
+                    <button class="b sm">Reveal code</button>
+                  </div>
+                </div>
+                <p class="footnote" style="margin-top:8px">Revealing a code is recorded in the audit log and shown only until you close the row.</p>
+              </div>
+
+              <div class="grid cols-2">
+                <div class="panel flat" style="border:1px solid var(--r2)">
+                  <div class="k" style="margin-bottom:8px">Across all access</div>
+                  <div class="numbers" style="gap:28px">
+                    <div class="n"><b style="font-size:24px">1</b><span>Active access</span></div>
+                    <div class="n"><b style="font-size:24px">34 / 100</b><span>Requests used · 34%</span></div>
+                    <div class="n"><b style="font-size:24px">1</b><span>Code not claimed</span></div>
+                  </div>
+                </div>
+                <div class="panel flat" style="border:1px solid var(--r2)">
+                  <div class="k" style="margin-bottom:6px">Ended access</div>
+                  <p class="footnote" style="margin:0">Expired and used-up codes stay readable. A revoked code shows who revoked it and when.</p>
+                  <div style="display:flex;gap:8px;margin-top:10px"><span class="chip">Ended 0</span><span class="chip">Revoked 0</span></div>
+                </div>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+      <div class="notes">
+        <div class="note"><b>Code, not two nouns</b><p>A claimed code is the access. The claim list holds only codes still waiting to be claimed.</p></div>
+        <div class="note"><b>The number is the figure</b><p>Used, left and percent sit together on one bar. The state word never hides the remaining amount.</p></div>
+        <div class="note"><b>Reveal is work</b><p>The code is masked everywhere, revealed on demand, and the audit consequence is stated before the click.</p></div>
+      </div>
+    </div>
+
+    <!-- SHOP -->
+    <div class="screen" id="s-shop" role="tabpanel" aria-labelledby="t-shop" hidden>
+      <div class="screen-head"><h3>Shop</h3><p>Where the shop lives and how it gets paid. Connections, pricing options and history in one place, with the operator's part named.</p></div>
+      <div class="device-scroll"><p class="hint">Swipe to pan the desktop frame</p>
+        <div class="frame desk">
+          <aside class="rail">
+            <div class="logo">HUMMINGBIRD</div>
+            <div class="logo-sub">The money loop,<br>at a glance.</div>
+            <div class="proj"><span class="sw"></span><b>Default</b><span class="ch">change</span></div>
+            <nav aria-label="Console">
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 6.5 8 2l6 4.5V14H2z"/><path d="M6 14V9h4v5"/></svg>Today</div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M2 3h7l5 5-6 6-6-6z"/><circle cx="5.5" cy="5.5" r="1"/></svg>Offers<span class="ct">2</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><path d="M3 2h10v12H3z"/><path d="M5 5h6M5 8h6M5 11h3"/></svg>Sales<span class="ct">3</span></div>
+              <div class="nv"><svg viewBox="0 0 16 16"><circle cx="5" cy="8" r="3"/><path d="M8 8h6M12 8v3"/></svg>Access<span class="ct">2</span></div>
+              <div class="nv on"><svg viewBox="0 0 16 16"><path d="M2 6 8 2l6 4v1H2z"/><path d="M4 7v6M8 7v6M12 7v6M2 14h12"/></svg>Shop</div>
+            </nav>
+            <div class="railfoot"><a href="#">Alerts</a><a href="#">Audit log</a><a href="#">Notification email</a><a href="#">Sign out</a></div>
+          </aside>
+          <main class="main">
+            <div class="topbar">
+              <div class="crumbs">Default · shop</div>
+              <div class="acts"><button class="b ghost sm">Refresh</button></div>
+            </div>
+            <div class="body">
+              <div class="phead"><div><h2>Shop</h2><div class="sub">One service, one payment account, one set of prices.</div></div></div>
+
+              <div class="grid cols-2">
+                <div style="display:flex;flex-direction:column;gap:16px">
+                  <div class="panel">
+                    <div style="display:flex;justify-content:space-between;align-items:center"><div class="k">Store URL</div><span class="stt ok"><i></i>In use</span></div>
+                    <div style="font-family:var(--mono);font-size:14px;margin:6px 0 2px">hummingbird.market/s/willow-labs</div>
+                    <p class="footnote" style="margin:0">The service behind your offers. Hummingbird checked it once; it does not poll.</p>
+                    <div style="display:flex;gap:8px;margin-top:10px"><button class="b ghost sm">Replace</button><button class="b quiet sm">Remove</button></div>
+                  </div>
+
+                  <div class="warnbox wait">
+                    <div class="ico">!</div>
+                    <div><h4>Payment account not verified</h4><p>Paddle · <span class="mono">acct_7F3Q</span> · attached 18 Nov. Payments are paused until Hummingbird verifies it. Requested 25 Nov; Hummingbird owns this step and no action is needed from you. <a href="#" style="color:inherit">Contact support</a></p></div>
+                  </div>
+
+                  <div class="panel">
+                    <div class="k" style="margin-bottom:8px">Pricing options</div>
+                    <div class="kv" style="grid-template-columns:96px minmax(0,1fr)">
+                      <dt>Currencies</dt><dd>USD · EUR · GBP</dd>
+                      <dt>Quota units</dt><dd>credits · requests · tokens · minutes</dd>
+                      <dt>Validity</dt><dd>30 · 90 · 365 days</dd>
+                      <dt>Operations</dt><dd>generate · analyze · render</dd>
+                    </div>
+                    <button class="b ghost sm" style="margin-top:12px">Edit pricing options</button>
+                  </div>
+
+                  <div class="panel">
+                    <div style="display:flex;justify-content:space-between;align-items:center"><div class="k">Payouts</div><span class="stt ok"><i></i>On schedule</span></div>
+                    <div style="display:flex;justify-content:space-between;align-items:baseline;margin:6px 0 2px"><span style="font-size:14px">Next payout · 1 Dec</span><span class="mono" style="font-size:14px">$9.10</span></div>
+                    <p class="footnote" style="margin:0">Paddle pays out to your bank 3 days after the sale, minus the fee. Orders still waiting on payment are not included.</p>
+                    <button class="b ghost sm" style="margin-top:10px">Open payouts in Paddle</button>
+                  </div>
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:16px">
+                  <div class="panel">
+                    <div class="k" style="margin-bottom:8px">History</div>
+                    <div style="display:flex;flex-direction:column;gap:10px">
+                      <div style="display:flex;gap:10px;align-items:baseline"><span class="mono" style="font-size:10px;color:var(--i3)">24 NOV 20:53</span><span style="font-size:12.5px">You revealed a claim code · 7B56</span></div>
+                      <div style="display:flex;gap:10px;align-items:baseline"><span class="mono" style="font-size:10px;color:var(--i3)">23 NOV 20:10</span><span style="font-size:12.5px">You updated Starter pack · display</span></div>
+                      <div style="display:flex;gap:10px;align-items:baseline"><span class="mono" style="font-size:10px;color:var(--i3)">23 NOV 20:10</span><span style="font-size:12.5px">You created Team pack · draft</span></div>
+                    </div>
+                    <button class="b quiet sm" style="margin-top:10px">Open full log</button>
+                  </div>
+
+                  <div class="panel">
+                    <div class="k" style="margin-bottom:8px">Alerts</div>
+                    <p class="footnote" style="margin:0 0 10px">Order problems arrive here and by email. One alert per type per order; the platform operator is notified separately.</p>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span style="font-size:12.5px">Payments paused — Hummingbird is verifying your account. No action from you.</span><span class="stt warn"><i></i>Waiting</span></div>
+                  </div>
+
+                  <div class="panel flat" style="border:1px dashed var(--r)">
+                    <div class="k" style="margin-bottom:6px">Notification email</div>
+                    <p class="footnote" style="margin:0">Used only for creator account notices. Order alerts never use this address.</p>
+                    <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><span class="mono" style="font-size:12px">willa@willow-labs.dev</span><button class="b ghost sm">Change</button></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+      <div class="notes">
+        <div class="note"><b>One shop page</b><p>Connections, prices and history stop being four tabs. The service URL and the payment account sit together.</p></div>
+        <div class="note"><b>Ownership is visible</b><p>Every blocked state names who can clear it. Creator actions are separate from operator actions.</p></div>
+        <div class="note"><b>History in words</b><p>"You revealed a claim code" replaces snake_case and full UUIDs. The exact before/after stays one click deeper.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="buyer">
+  <div class="sec-head">
+    <div><p class="eyebrow">06 · Buyer</p><h2>A product page, not a console page.</h2></div>
+    <p>The buy page drops every console cue: no project, no plan version, no sidebar. It answers four questions in order and gives the buyer a receipt they can keep.</p>
+  </div>
+
+  <div class="device-scroll"><p class="hint">Swipe to pan the desktop frame</p>
+    <div class="frame desk" style="min-height:0;display:block">
+      <div style="background:var(--p);padding:0 0 40px">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 40px;border-bottom:1px solid var(--r)">
+          <div class="mono" style="font-size:11px;letter-spacing:.2em;font-weight:600">HUMMINGBIRD</div>
+          <div class="tiny">Secure checkout · Paddle</div>
+        </div>
+        <div style="max-width:980px;margin:38px auto 0;display:grid;grid-template-columns:1.15fr .85fr;gap:48px;padding:0 24px">
+          <div>
+            <div style="height:290px;background:var(--p2);border:1px solid var(--r2);padding:24px;display:flex;flex-direction:column;justify-content:center;gap:12px;font-family:var(--mono);font-size:13px;color:var(--i2)">
+              <div><span style="color:var(--i3)">POST</span> /v1/classify</div>
+              <div>{ "image": "flower.jpg" }</div>
+              <div style="color:var(--i3)">→</div>
+              <div style="color:var(--i)">{ "label": "daisy", "score": 0.97 }</div>
+              <div style="font-size:10px;letter-spacing:.12em;color:var(--i3);margin-top:10px">SAMPLE REQUEST · 100 PER PACK</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;margin-top:16px"><span class="avatar">W</span><span style="font-size:12px;color:var(--i2)">Sold by <b style="color:var(--i)">Willow Labs</b> · <span style="text-decoration:underline">Contact</span> · <span style="text-decoration:underline">Terms</span></span></div>
+            <h2 style="font-family:var(--serif);font-weight:600;font-size:38px;line-height:1.05;margin:18px 0 10px">Starter pack</h2>
+            <p style="font-size:15px;line-height:1.55;color:var(--i2);margin:0 0 18px;max-width:52ch">100 requests to the flower classifier. Claim one code to get an API key, valid 30 days after you claim.</p>
+            <div style="border-top:1px solid var(--r2);padding-top:14px;display:grid;gap:8px;font-size:13px">
+              <div style="display:flex;gap:10px"><span style="color:var(--gr)">✓</span><span>100 requests, counted per call</span></div>
+              <div style="display:flex;gap:10px"><span style="color:var(--gr)">✓</span><span>Starts when you claim, not when you pay</span></div>
+              <div style="display:flex;gap:10px"><span style="color:var(--gr)">✓</span><span>One code, one buyer, no account</span></div>
+              <div style="display:flex;gap:10px"><span style="color:var(--gr)">✓</span><span>Endpoint api.hummingbird.market/v1/classify · <span style="text-decoration:underline">Docs, limits and error codes</span></span></div>
+            </div>
+          </div>
+          <div>
+            <div class="panel" style="padding:22px">
+              <div class="k">Price</div>
+              <div class="mono" style="font-size:40px;margin:2px 0 2px">$5.00</div>
+              <div style="font-size:12px;color:var(--i2)">One payment · access lasts 30 days from claim</div>
+              <hr class="dash" style="margin:16px 0">
+              <label style="display:block;font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--i3);margin-bottom:6px">Email · for recovery only</label>
+              <div style="border:1px solid var(--i);background:var(--p2);padding:10px 11px;font-size:12px;color:var(--i3)">you@example.com</div>
+              <details style="margin-top:8px"><summary style="font-size:11.5px;color:var(--i2);cursor:pointer">Why we ask</summary><p style="font-size:11px;color:var(--i2);line-height:1.5;margin:6px 0 0">Without it, we cannot help you find this purchase again. It is not an account and we do not use it for marketing.</p></details>
+              <div style="border:1px solid var(--am);background:#FBF3E4;padding:10px 11px;font-size:11.5px;line-height:1.45;margin-top:14px"><b style="display:block;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--am);margin-bottom:3px">BUYING IS PAUSED</b>The seller is verifying their payment account. No payment can be taken right now. Check back soon.</div>
+              <button class="b block" style="margin-top:10px;height:44px" disabled>Buy now · paused</button>
+              <p class="footnote" style="margin:10px 0 0">Payment is handled by Paddle. You do not need an account. If anything goes wrong, recover your purchase by email.</p>
+              <hr class="dash" style="margin:16px 0">
+              <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--i2)"><span>Have a coupon?</span><span style="color:var(--bl)">Apply</span></div>
+            </div>
+            <p class="footnote" style="margin-top:12px">By paying you agree to the seller’s terms. Hummingbird provides the receipt and access, not the service.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="phones" style="margin-top:34px">
+    <div class="phone">
+      <p class="cap">Buyer · phone</p>
+      <div class="bezel"><div class="inner">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid #D6D0BE">
+          <span style="font-family:var(--mono);font-size:9px;letter-spacing:.18em;font-weight:600">HUMMINGBIRD</span><span style="font-family:var(--mono);font-size:8px;color:#5F594C;letter-spacing:.1em">SECURE</span>
+        </div>
+        <div style="padding:16px">
+          <div style="height:150px;background:#FCFAF3;border:1px solid #E9E4D4;padding:14px;display:flex;flex-direction:column;justify-content:center;gap:7px;font-family:var(--mono);font-size:9.5px;color:#5F594C">
+            <div><span style="color:#706A5C">POST</span> /v1/classify</div>
+            <div>{ "image": "flower.jpg" }</div>
+            <div style="color:#706A5C">→</div>
+            <div style="color:#15130F">{ "label": "daisy", "score": 0.97 }</div>
+            <div style="font-size:8px;letter-spacing:.12em;color:#706A5C;margin-top:4px">SAMPLE REQUEST · 100 PER PACK</div>
+          </div>
+          <h3 style="font-family:var(--serif);font-size:27px;font-weight:600;line-height:1.05;margin:14px 0 4px">Starter pack</h3>
+          <p style="font-size:11.5px;color:#5F594C;line-height:1.5;margin:0 0 10px">100 requests to the flower classifier. Valid 30 days after you claim.</p>
+          <div style="display:flex;align-items:baseline;justify-content:space-between;border-top:1px solid #E9E4D4;padding-top:10px"><span style="font-family:var(--mono);font-size:26px">$5.00</span><span style="font-family:var(--mono);font-size:9px;color:#5F594C">30 days</span></div>
+          <div style="display:grid;gap:6px;font-size:10.5px;margin-top:10px;color:#5F594C">
+            <div>✓ 100 requests, counted per call</div><div>✓ Starts when you claim</div><div>✓ No account needed</div><div>✓ <span style="text-decoration:underline">Docs, limits and errors</span></div>
+          </div>
+          <div style="margin-top:12px"><div style="font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#706A5C;margin-bottom:4px">EMAIL · RECOVERY ONLY</div><div style="border:1px solid #15130F;background:#FCFAF3;padding:9px 10px;font-size:11px;color:#706A5C">you@example.com</div></div>
+          <div style="border:1px solid #8A5A11;background:#FBF3E4;padding:8px 9px;font-size:9.5px;line-height:1.4;margin-top:10px"><b style="display:block;font-family:var(--mono);font-size:8px;letter-spacing:.1em;color:#8A5A11;margin-bottom:2px">BUYING IS PAUSED</b>The seller is verifying their payment account. Check back soon.</div>
+          <button class="b block" style="margin-top:10px;height:44px" disabled>Buy now · paused</button>
+          <p style="font-size:9px;color:#5F594C;line-height:1.45;margin:8px 0 0">Payment by Paddle. No account needed.</p>
+        </div>
+        <div style="margin-top:auto;border-top:1px solid #D6D0BE;display:flex;justify-content:space-around;padding:10px 0 12px;font-size:9px;color:#5F594C">
+          <span>Sold by Willow Labs</span><span>Recover purchase</span>
+        </div>
+      </div></div>
+    </div>
+
+    <div class="phone">
+      <p class="cap">Receipt · phone</p>
+      <div class="bezel"><div class="inner">
+        <div style="padding:18px 16px 8px;text-align:center">
+          <div style="font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:#5F594C">PAID · 25 NOV 2026</div>
+          <h3 style="font-family:var(--serif);font-size:30px;font-weight:600;line-height:1.05;margin:6px 0 2px">Payment received.</h3>
+          <p style="font-size:11px;color:#5F594C;margin:0">Keep this page. It is your receipt.</p>
+        </div>
+        <div style="margin:12px 16px;border:1px solid #D6D0BE;background:#FCFAF3;padding:16px">
+          <div style="font-family:var(--mono);font-size:8px;letter-spacing:.14em;color:#706A5C">CLAIM CODE · USE ONCE</div>
+          <div style="font-family:var(--mono);font-size:20px;letter-spacing:.12em;font-weight:500;margin:7px 0 10px">7B56-ED2E-FC4B</div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:#5F594C;border-top:1px dashed #D6D0BE;padding-top:9px"><span>Starter pack</span><span>100 requests</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:#5F594C;margin-top:4px"><span>Order 83c2636e</span><span>$5.00</span></div>
+        </div>
+        <div style="margin:0 16px"><button class="b block" style="height:44px">Claim this code</button></div>
+        <div style="margin:12px 16px;border:1px solid #D6D0BE;padding:12px">
+          <div style="font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#706A5C;margin-bottom:5px">STATUS</div>
+          <div style="display:flex;justify-content:space-between;font-size:10.5px"><span>Payment</span><span style="color:#16714C;font-weight:600">Paid</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;margin-top:3px"><span>Access</span><span style="color:#16714C;font-weight:600">Ready to claim</span></div>
+          <div style="font-size:9px;color:#5F594C;margin-top:6px;line-height:1.4">Claiming starts your 30 days. The code works once.</div>
+        </div>
+        <div style="margin:auto 16px 14px;font-size:9px;color:#5F594C;line-height:1.45">Lost the link? Recover this purchase with the email you entered. Codes cannot be recovered after you claim; ask the seller for support.</div>
+      </div></div>
+    </div>
+
+    <div class="phone">
+      <p class="cap">Access · phone</p>
+      <div class="bezel"><div class="inner">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid #D6D0BE">
+          <span style="font-family:var(--mono);font-size:9px;letter-spacing:.18em;font-weight:600">HUMMINGBIRD</span><span style="font-family:var(--mono);font-size:8px;color:#5F594C;letter-spacing:.1em">SECURE</span>
+        </div>
+        <div style="padding:16px">
+          <div style="font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:#5F594C">CLAIMED · 25 NOV 2026</div>
+          <h3 style="font-family:var(--serif);font-size:26px;font-weight:600;line-height:1.05;margin:6px 0 2px">Starter pack</h3>
+          <p style="font-size:10.5px;color:#5F594C;margin:0 0 14px">Your access is live. Use this key with the endpoint.</p>
+          <div style="font-family:var(--mono);font-size:8px;letter-spacing:.1em;color:#706A5C;margin-bottom:4px">API KEY</div>
+          <div style="display:flex;gap:6px;margin-bottom:10px"><div style="flex:1;min-width:0;border:1px solid #15130F;background:#FCFAF3;padding:8px;font-family:var(--mono);font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">hb_live_••••••7B56</div><button class="b sm" style="height:34px;padding:0 9px;font-size:9px">Copy</button></div>
+          <div style="border-top:1px solid #E9E4D4;padding-top:10px">
+            <div style="display:flex;justify-content:space-between;font-size:10.5px;padding:4px 0"><span style="color:#5F594C">Endpoint</span><span class="mono" style="font-size:9px">api.hummingbird.market</span></div>
+            <div style="display:flex;justify-content:space-between;font-size:10.5px;padding:4px 0"><span style="color:#5F594C">Requests left</span><span class="mono">100 / 100</span></div>
+            <div style="display:flex;justify-content:space-between;font-size:10.5px;padding:4px 0"><span style="color:#5F594C">Expires</span><span class="mono">25 Dec 2026</span></div>
+          </div>
+        </div>
+        <div style="margin-top:auto;border-top:1px solid #D6D0BE;display:flex;justify-content:space-around;padding:10px 0 12px;font-size:9px;color:#5F594C">
+          <span>Sold by Willow Labs</span><span>Receipt</span>
+        </div>
+      </div></div>
+    </div>
+
+    <div class="phone">
+      <p class="cap">Today · phone</p>
+      <div class="bezel"><div class="inner">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid #D6D0BE">
+          <span style="font-family:var(--mono);font-size:9px;letter-spacing:.16em;font-weight:600">HUMMINGBIRD</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;font-size:10px;border:1px solid #D6D0BE;padding:6px 8px">Default <span style="color:#706A5C">▾</span></span>
+        </div>
+        <div style="padding:16px 16px 10px">
+          <div style="font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#706A5C">WEDNESDAY, 25 NOVEMBER</div>
+          <h3 style="font-family:var(--serif);font-size:28px;font-weight:600;margin:2px 0 10px">Today</h3>
+          <div class="mono" style="font-size:40px;line-height:1">$10.00</div>
+          <div style="font-size:10px;color:#5F594C;margin-bottom:14px">paid today · 1 awaiting · 1 access</div>
+          <div style="border:1px solid #8A5A11;padding:11px;font-size:10.5px;margin-bottom:12px">
+            <b style="display:block;font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#8A5A11;margin-bottom:4px">WAITING ON HUMMINGBIRD</b>
+            Payments paused. Hummingbird is verifying the account. No action from you.
+          </div>
+          <div style="font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#706A5C;margin-bottom:5px">BUY LINK</div>
+          <div style="display:flex;gap:6px;margin-bottom:12px"><div style="flex:1;min-width:0;border:1px solid #D6D0BE;background:#FCFAF3;padding:8px;font-family:var(--mono);font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">hummingbird.market/b/starter-pack</div><button class="b sm" style="height:34px;padding:0 10px;font-size:10px">Copy</button></div>
+          <div style="font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:#706A5C;margin-bottom:6px">RECENT SALES</div>
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;border-top:1px solid #E9E4D4;padding:7px 0"><span class="mono">83c2636e · 7B56</span><span style="color:#16714C;font-weight:600">Paid $5.00</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;border-top:1px solid #E9E4D4;padding:7px 0"><span class="mono">27462966 · C41D</span><span style="color:#16714C;font-weight:600">Paid $5.00</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;border-top:1px solid #E9E4D4;padding:7px 0"><span class="mono">dee54d29 · 9E2A</span><span style="color:#8A5A11;font-weight:600">Awaiting</span></div>
+        </div>
+        <div style="margin-top:auto;border-top:1px solid #D6D0BE;display:flex;justify-content:space-around;padding:10px 0 12px;font-size:9px;color:#5F594C">
+          <span style="color:#15130F;font-weight:600">Today</span><span>Offers</span><span>Sales</span><span>Access</span><span>Shop</span>
+        </div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:34px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:10px">
+      <h3 style="font-family:var(--serif);font-size:24px;font-weight:600;margin:0">The same offer, machine-readable</h3>
+      <span class="t-label">For agent buyers</span>
+    </div>
+    <div class="grid2">
+      <div>
+        <div class="k" style="margin-bottom:8px">Offer data</div>
+        <pre class="mono" style="margin:0;font-size:12px;line-height:1.55;white-space:pre-wrap;color:var(--ink2);background:var(--panel2);border:1px solid var(--line);padding:14px">{
+  "sku": "willow-labs/starter-pack",
+  "price": { "amount": "5.00", "currency": "USD" },
+  "unit": "request",
+  "quantity": 100,
+  "validity_days": 30,
+  "starts": "on_claim",
+  "delivery": "api_key",
+  "availability": "paused",
+  "reason": "seller_payment_unverified"
+}</pre>
+      </div>
+      <div>
+        <div class="k" style="margin-bottom:8px">Receipt fields</div>
+        <pre class="mono" style="margin:0;font-size:12px;line-height:1.55;white-space:pre-wrap;color:var(--ink2);background:var(--panel2);border:1px solid var(--line);padding:14px">{
+  "order": "83c2636e",
+  "claim_code": "7B56-ED2E-FC4B",
+  "api_key": "hb_live_…7B56",
+  "endpoint": "api.hummingbird.market",
+  "requests": 100,
+  "expires_at": "2026-12-25",
+  "state": "ready_to_claim"
+}</pre>
+      </div>
+    </div>
+    <p class="footnote" style="margin:12px 0 0">An agent reads availability before it pays, and receives a typed credential instead of prose. The human page and the machine page are the same offer.</p>
+  </div>
+
+  <div class="notes" style="margin-top:26px">
+    <div class="note"><b>Four answers</b><p>What is it, what do I get, what does it cost, how do I start. In that order, on both widths.</p></div>
+    <div class="note"><b>One account, one code</b><p>The receipt is the account. The claim code is the access. Email is for recovery only, and the page says so.</p></div>
+    <div class="note"><b>No console cues</b><p>No project, plan version, sidebar or internal state word reaches the buyer. The page is titled by the offer.</p></div>
+  </div>
+</section>
+
+<section class="sec" id="bench">
+  <div class="sec-head">
+    <div><p class="eyebrow">07 · Benchmark</p><h2>Judge it against the best, not against the old screen.</h2></div>
+    <p>Gumroad and Lemon Squeezy set the bar: instant checkout, a shareable link, a buyer who needs no account. The Counter matches that bar, then wins where their admin-first design still leaks: the seller's day, the blocked state, and what the buyer keeps.</p>
+  </div>
+
+  <div class="device-scroll">
+    <p class="hint">Swipe to pan the table</p>
+    <table class="bench">
+      <thead><tr><th>Criterion</th><th>Industry best today</th><th>The Counter</th><th>Verdict</th></tr></thead>
+      <tbody>
+        <tr><td>Time to first sale</td><td>Sign up, then build a product before a link exists. Lemon Squeezy also reviews the store first.</td><td>Sign in, copy the link, sell. Target: under 30 seconds.</td><td><span class="v beat">Beat</span></td></tr>
+        <tr><td>One thing to sell</td><td>Product with variants, versions and license keys.</td><td>One offer: an item and its current price. Versions stay internal.</td><td><span class="v beat">Beat</span></td></tr>
+        <tr><td>Shareable link</td><td>Checkout link on the product page.</td><td>Copy buy link on every offer, before publish.</td><td><span class="v par">Match</span></td></tr>
+        <tr><td>Blocked checkout</td><td>A warning in payouts or settings; the listing can still read Published.</td><td>Today names the blocker and its owner, with one action or "No action from you".</td><td><span class="v beat">Beat</span></td></tr>
+        <tr><td>What the buyer keeps</td><td>License key by email; an account is optional or required.</td><td>A receipt with the claim code on screen and by email. No account.</td><td><span class="v beat">Beat</span></td></tr>
+        <tr><td>Phone seller</td><td>Desktop-first dashboards; tables collapse or scroll badly.</td><td>Cards and a tab bar; every action at 44px.</td><td><span class="v beat">Beat</span></td></tr>
+        <tr><td>Payouts, tax, integrations</td><td>Deep: payout schedules, tax handling, API and app ecosystem.</td><td>Payouts run through Paddle. No tax tooling, no app store.</td><td><span class="v lose">Loses</span></td></tr>
+        <tr><td>Comfort</td><td>Generic SaaS admin chrome.</td><td>Paper ledger and receipt; the same document for seller and buyer.</td><td><span class="v beat">Beat</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--ink2)">Competitor column: a reading of public flows on 5 Dec 2026, not a hands-on audit. Verdicts measure fit for a one-person seller, not product quality.</p>
+
+  <div class="notes" style="margin-top:26px">
+    <div class="note"><b>Where it wins</b><p>Speed, honesty, one noun, and the receipt. A seller can sell in under a minute and always knows what blocks them.</p></div>
+    <div class="note"><b>Where it loses</b><p>Breadth: payouts, tax, integrations, analytics. Do not build these to compete. Connect them.</p></div>
+    <div class="note"><b>The wedge</b><p>"The fastest honest way to sell one thing." Every feature must shorten time-to-sale or raise trust. Otherwise, refuse it.</p></div>
+  </div>
+</section>
+
+<section class="sec" id="plan">
+  <div class="sec-head">
+    <div><p class="eyebrow">08 · Rollout</p><h2>Fix the money first, then the shape.</h2></div>
+    <p>Three phases, each shippable alone. Phase 0 removes the blockers found in review. Phase 1 changes the information architecture. Phase 2 finishes the buyer path and the shop.</p>
+  </div>
+
+  <div class="phases">
+    <div class="phase">
+      <div class="when">Phase 0 · now, 1–2 weeks</div>
+      <h3>Unblock selling</h3>
+      <ul>
+        <li>One warning component with owner and next step, on Today, Offers and the offer page.</li>
+        <li>Copy buy link and Preview on every offer.</li>
+        <li>Mobile Projects as cards; no horizontal scroll.</li>
+        <li>Remove build notes; status words; 12px floor; 44px touch.</li>
+        <li>Fix "1 claims", "30 day(s)", "nothing needs you".</li>
+      </ul>
+    </div>
+    <div class="phase">
+      <div class="when">Phase 1 · 3–5 weeks</div>
+      <h3>Change the shape</h3>
+      <ul>
+        <li>Five destinations; account menu for alerts, audit and email.</li>
+        <li>Offer as one object with pricing versions inside.</li>
+        <li>Today screen with the day's figures and one queue.</li>
+        <li>Access screen; claim list for unclaimed codes only.</li>
+        <li>Fixed inspector; whole-row selection; mobile tab bar.</li>
+      </ul>
+    </div>
+    <div class="phase">
+      <div class="when">Phase 2 · 5–8 weeks</div>
+      <h3>Finish the path</h3>
+      <ul>
+        <li>Buyer page and receipt rebuilt to this system.</li>
+        <li>Offer wizard: one step creates the plan version and item.</li>
+        <li>New offer flow with fee preview and buy link before publish.</li>
+        <li>Shop page: one URL that lists live offers (scope proposal).</li>
+        <li>Operator request view for verification and support.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="measure">
+    <div><b>0</b><span>sellers blocked without a named owner</span></div>
+    <div><b>&lt; 30s</b><span>from sign-in to a copied buy link</span></div>
+    <div><b>&lt; 1%</b><span>orders without a clear next step</span></div>
+    <div><b>AA</b><span>every screen at 390 and 1280</span></div>
+  </div>
+</section>
+
+<footer>
+  <span>Hummingbird · design direction v2 · 5 December 2026</span>
+  <span>Evidence: buyer and console UX reviews, Orca item 9 · Product rules: docs/spec.md (locked)</span>
+</footer>
+
+</div>
+
+<script>
+(function(){
+  var tabs=[].slice.call(document.querySelectorAll('[data-screen]'));
+  function show(id){
+    document.querySelectorAll('.screen').forEach(function(s){ s.classList.toggle('on', s.id===id); s.hidden = s.id!==id; });
+    tabs.forEach(function(t){ t.setAttribute('aria-selected', String(t.getAttribute('data-screen')===id)); });
+  }
+  tabs.forEach(function(t){
+    t.addEventListener('click', function(){ show(t.getAttribute('data-screen')); });
+    t.addEventListener('keydown', function(e){
+      var i=tabs.indexOf(t), n=null;
+      if(e.key==='ArrowRight') n=tabs[(i+1)%tabs.length];
+      if(e.key==='ArrowLeft') n=tabs[(i-1+tabs.length)%tabs.length];
+      if(n){ e.preventDefault(); n.focus(); show(n.getAttribute('data-screen')); }
+    });
+  });
+  document.querySelectorAll('.b').forEach(function(b){
+    if(b.textContent.trim()!=='Copy') return;
+    b.addEventListener('click', function(){
+      var field=b.closest('.linkfield'); if(!field) return;
+      var url=field.querySelector('.url').textContent.trim();
+      var done=function(){ var old=b.textContent; b.textContent='Copied'; setTimeout(function(){ b.textContent=old; },1200); };
+      if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(url).then(done, function(){ done(); }); }
+      else { done(); }
+    });
+  });
+})();
+</script>
+</body>
+</html>
