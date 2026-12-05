@@ -505,7 +505,12 @@ suite('Postgres commerce store', () => {
 
   it('finds only published items and snapshots the current plan and metadata', async () => {
     const item = await store.findPublishedItem('item-one');
-    expect(item).toEqual({ snapshot, metadataExpiresAt: null });
+    expect(item).toEqual({
+      snapshot,
+      metadataExpiresAt: null,
+      sellerName: 'Default',
+      operations: { call: 3 },
+    });
     expect(await store.findPublishedItem('missing')).toBeNull();
   });
 
@@ -535,6 +540,8 @@ suite('Postgres commerce store', () => {
         },
       },
       metadataExpiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
+      sellerName: 'Default',
+      operations: { call: 3 },
     });
   });
 
@@ -564,6 +571,8 @@ suite('Postgres commerce store', () => {
         },
       },
       metadataExpiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
+      sellerName: 'Default',
+      operations: { call: 3 },
     });
   });
 

@@ -491,6 +491,11 @@ suite('publish against the fake creator', () => {
       quota: 100,
       quota_unit: 'credits',
       validity_seconds: 86_400,
+      provider: 'paddle',
+      endpoint_url: `${fakeUrl}/creator`,
+      seller_name: 'Default',
+      operations: { call: 3 },
+      purchasable: true,
     });
     const logged = refreshWarnings();
     expect(logged).toHaveLength(1);
