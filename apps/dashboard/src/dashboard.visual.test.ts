@@ -4145,6 +4145,35 @@ describe('dashboard visual', () => {
       } finally {
         await page.context().close();
       }
+
+      // The phone renders projects as cards, not a 560px table in a scroller.
+      const phone = await openPage(
+        browser!,
+        390,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: { '/v1/projects': [project, second] },
+        },
+      );
+      try {
+        await visible(
+          phone.page.locator('[data-project-row]').first(),
+          'project cards on a phone',
+        );
+        const overflow = await phone.page.evaluate(() => {
+          const table = document.querySelector('.projects-table');
+          const wrap = table?.closest('.table-wrap');
+          return wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
+        });
+        expect(
+          overflow,
+          'the projects list does not scroll sideways',
+        ).toBeLessThanOrEqual(1);
+      } finally {
+        await phone.page.context().close();
+      }
     },
   );
 
@@ -4514,7 +4543,14 @@ describe('dashboard visual', () => {
       );
       try {
         const total = claims.page.locator('.ledger-total');
-        await visible(total, 'the claim count');
+        // The total renders at 0 before the read resolves; wait for the count
+        // itself, not just the element, or the assertion races the fetch.
+        await visible(
+          claims.page.locator('.ledger-total', {
+            hasText: /1 claim · 1 unused/,
+          }),
+          'the claim count',
+        );
         expect((await total.innerText()).replace(/\s+/g, ' ')).toContain(
           '1 claim · 1 unused',
         );
