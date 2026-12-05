@@ -189,6 +189,10 @@ function fixture() {
       paymentStatus: 'pending' as const,
       fulfillmentStatus: 'awaiting_payment' as const,
       claimCodeCiphertext: null,
+      orderId: 'order-1',
+      snapshot,
+      createdAt: new Date('2026-10-29T12:00:00Z'),
+      redeemedAt: null,
     })),
   };
   const reserve = vi.fn<CreatorService['reserve']>(async () => ({
@@ -851,6 +855,10 @@ describe('commerce use cases', () => {
       paymentStatus: 'paid',
       fulfillmentStatus: 'pending_confirmation',
       claimCodeCiphertext: f.encryption.encrypt('claim-secret'),
+      orderId: 'order-1',
+      snapshot,
+      createdAt: new Date('2026-10-29T12:00:00Z'),
+      redeemedAt: null,
     });
     expect(await f.useCases.purchaseStatus('handle')).toMatchObject({
       claim_code: null,
@@ -859,6 +867,10 @@ describe('commerce use cases', () => {
       paymentStatus: 'paid',
       fulfillmentStatus: 'fulfilled',
       claimCodeCiphertext: f.encryption.encrypt('claim-secret'),
+      orderId: 'order-1',
+      snapshot,
+      createdAt: new Date('2026-10-29T12:00:00Z'),
+      redeemedAt: null,
     });
     expect(await f.useCases.purchaseStatus('handle')).toMatchObject({
       claim_code: 'claim-secret',
@@ -877,6 +889,11 @@ describe('commerce use cases', () => {
       quota: 100,
       quota_unit: 'credits',
       validity_seconds: 86400,
+      provider: 'stripe',
+      endpoint_url: 'https://creator.example/api',
+      seller_name: 'the seller',
+      operations: {},
+      purchasable: true,
     });
     expect(f.fetchMetadata).not.toHaveBeenCalled();
   });
@@ -929,6 +946,11 @@ describe('commerce use cases', () => {
       quota: 100,
       quota_unit: 'credits',
       validity_seconds: 86400,
+      provider: 'stripe',
+      endpoint_url: 'https://creator.example/api',
+      seller_name: 'the seller',
+      operations: {},
+      purchasable: true,
     });
     await expect(
       f.useCases.checkout({

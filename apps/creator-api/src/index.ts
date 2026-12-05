@@ -3,6 +3,7 @@ import {
   createPurchaseHandleSigner,
 } from '@flea-market/application/commerce';
 import { createNotificationUseCases } from '@flea-market/application/notifications';
+import { createOperatorUseCases } from '@flea-market/application/operator';
 import {
   createServiceLog,
   serviceSink,
@@ -18,6 +19,7 @@ import {
   PostgresFeeModelStore,
   PostgresLedger,
   PostgresOfferStore,
+  PostgresOperatorStore,
   PostgresRunEvents,
   readOperationalCounts,
 } from '@flea-market/db';
@@ -144,6 +146,10 @@ const email =
 const signIn = createSignInAuth(process.env);
 const auth = signIn.auth;
 
+const operatorRequests = createOperatorUseCases({
+  store: new PostgresOperatorStore(pool),
+});
+
 const app = createServer({
   build: {
     version: process.env.FM_VERSION ?? null,
@@ -165,6 +171,7 @@ const app = createServer({
   alert,
   operatorToken: process.env.OPERATOR_TOKEN,
   operatorId: process.env.OPERATOR_ID,
+  operatorRequests,
   auth,
   creatorEndpoints,
   dashboardOrigin: process.env.DASHBOARD_ORIGIN,

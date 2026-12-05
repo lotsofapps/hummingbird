@@ -53,6 +53,23 @@ export const createItemRequest = z.object({
   display_metadata: displayMetadata,
 });
 
+/**
+ * One confirmed step creates the first plan version and the item that sells
+ * it. The item takes its plan version from that insert, never from a second
+ * read, so a half-made offer cannot exist.
+ */
+export const createOfferRequest = z.object({
+  project_id: projectId,
+  plan: z.object({
+    name: z.string().trim().min(1).max(200),
+    ...planFields,
+  }),
+  item: createItemRequest.omit({
+    project_id: true,
+    plan_version_id: true,
+  }),
+});
+
 export const updateItemRequest = z.object({
   project_id: projectId,
   plan_version_id: z.string().uuid().optional(),
@@ -164,6 +181,7 @@ export type CreateProjectRequest = z.infer<typeof createProjectRequest>;
 export type RenameProjectRequest = z.infer<typeof renameProjectRequest>;
 export type CreatePlanRequest = z.infer<typeof createPlanRequest>;
 export type CreatePlanVersionRequest = z.infer<typeof createPlanVersionRequest>;
+export type CreateOfferRequest = z.infer<typeof createOfferRequest>;
 export type RollbackPlanRequest = z.infer<typeof rollbackPlanRequest>;
 export type CreateItemRequest = z.infer<typeof createItemRequest>;
 export type UpdateItemRequest = z.infer<typeof updateItemRequest>;
@@ -253,6 +271,12 @@ export type ItemDetailView = {
   item: ItemView;
   plan_version: PlanView;
   provider_price_id: string | null;
+};
+
+/** The result of the one-step offer wizard: both objects, fully formed. */
+export type CreateOfferView = {
+  plan: PlanView;
+  item: ItemView;
 };
 
 export type ProviderCatalogItem = {

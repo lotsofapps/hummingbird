@@ -16,6 +16,7 @@ import { AuditPage } from './pages/AuditPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { BuyPage } from './pages/BuyPage';
 import { ItemsPage } from './pages/ItemsPage';
+import { OperatorRequestsPage } from './pages/OperatorRequestsPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { RecoverPage } from './pages/RecoverPage';
 import { TodayPage } from './pages/TodayPage';
@@ -305,6 +306,7 @@ export function App() {
   }
   if (path === '/purchase') return <PurchasePage />;
   if (path === '/recover') return <RecoverPage />;
+  if (path === '/operator/requests') return <OperatorRequestsPage />;
   return <CreatorApp route={path} onNavigate={navigate} />;
 }
 

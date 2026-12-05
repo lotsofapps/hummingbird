@@ -334,6 +334,9 @@ export class PostgresCommerceStore implements CommerceStore {
       seller_owned: boolean;
       checkout_url: string | null;
       provider_price_id: string | null;
+      seller_name: string | null;
+      project_name: string;
+      operations: Record<string, number>;
     }>(
       `SELECT item.id AS sellable_item_id, item.creator_id, item.project_id,
               item.slug,
@@ -346,6 +349,9 @@ export class PostgresCommerceStore implements CommerceStore {
               cache.expires_at AS metadata_expires_at,
               plan.price_minor, plan.currency, plan.quota,
               plan.quota_unit, plan.validity_seconds,
+              plan.operation_costs AS operations,
+              creator.display_name AS seller_name,
+              project.name AS project_name,
               provider.verification_state,
               provider.checkout_url,
               (provider.credentials_ciphertext IS NULL
@@ -357,6 +363,8 @@ export class PostgresCommerceStore implements CommerceStore {
          ON project.creator_id = item.creator_id
         AND project.id = item.project_id
         AND project.state = 'live'
+       JOIN creator
+         ON creator.id = item.creator_id
        JOIN plan_version AS plan
          ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
        JOIN creator_connection AS connection
@@ -404,6 +412,8 @@ export class PostgresCommerceStore implements CommerceStore {
         checkoutUrl: row.seller_owned ? row.checkout_url : null,
       },
       metadataExpiresAt: row.metadata_expires_at,
+      sellerName: row.seller_name ?? row.project_name,
+      operations: row.operations,
     };
     if (row.seller_owned) {
       published.sellerOwned = true;
@@ -2402,28 +2412,37 @@ export class PostgresCommerceStore implements CommerceStore {
 
   async getPurchaseStatus(handleHash: string, now: Date) {
     const result = await this.pool.query<{
+      id: string;
       payment_status: PaymentStatus;
       fulfillment_status: FulfillmentStatus;
       code_ciphertext: string | null;
+      snapshot: PurchaseSnapshot;
+      created_at: Date;
+      redeemed_at: Date | null;
     }>(
-      `SELECT order_row.payment_status, order_row.fulfillment_status,
-              claim.code_ciphertext
+      `SELECT order_row.id, order_row.payment_status,
+              order_row.fulfillment_status, order_row.snapshot,
+              order_row.created_at, claim.code_ciphertext, claim.redeemed_at
        FROM purchase_handle AS handle
        JOIN commerce_order AS order_row
          ON order_row.creator_id = handle.creator_id AND order_row.id = handle.order_id
        LEFT JOIN claim_code AS claim
          ON claim.creator_id = order_row.creator_id
         AND claim.id = order_row.claim_id
-        AND claim.redeemed_at IS NULL
        WHERE handle.handle_hash = $1 AND handle.expires_at > $2`,
       [handleHash, now],
     );
     const row = result.rows[0];
     if (!row) return null;
     return {
+      orderId: row.id,
       paymentStatus: row.payment_status,
       fulfillmentStatus: row.fulfillment_status,
-      claimCodeCiphertext: row.code_ciphertext,
+      claimCodeCiphertext:
+        row.redeemed_at === null ? row.code_ciphertext : null,
+      snapshot: row.snapshot,
+      createdAt: row.created_at,
+      redeemedAt: row.redeemed_at,
     };
   }
 }

@@ -96,6 +96,27 @@ function offers(): OfferStore {
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
     listPlans: vi.fn<OfferStore['listPlans']>(async () => []),
     createItem: vi.fn<OfferStore['createItem']>(),
+    createOffer: vi.fn<NonNullable<OfferStore['createOffer']>>(async () => ({
+      plan,
+      item: {
+        id: 'item-1',
+        projectId,
+        slug: 'item-one',
+        planVersionId: plan.id,
+        provider: 'stripe',
+        productRef: 'product-1',
+        endpointUrl: 'https://creator.example/api',
+        creatorConnectionId: 'creator-connection-1',
+        providerConnectionId: 'provider-connection-1',
+        displayMetadata: {
+          name: 'Starter',
+          description: 'A starter item',
+          image_url: 'https://creator.example/image.png',
+        },
+        publishedAt: null,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+      },
+    })),
     findItem: vi.fn<OfferStore['findItem']>(async () => null),
     updateItem: vi.fn<OfferStore['updateItem']>(),
     publishItem: vi.fn<OfferStore['publishItem']>(),
@@ -455,6 +476,7 @@ function app(
   dashboardOrigin?: string,
   operational: Pick<CreatorApiDependencies, 'readiness' | 'gauges'> = {},
   deployment: Pick<CreatorApiDependencies, 'trustProxy' | 'logger'> = {},
+  operatorRequests?: CreatorApiDependencies['operatorRequests'],
 ): FastifyInstance {
   return createServer({
     store: {} as CommerceStore,
@@ -477,6 +499,7 @@ function app(
     encryption: claimEncryption,
     hashKey: (raw) => `hashed:${raw}`,
     operatorToken,
+    ...(operatorRequests ? { operatorRequests } : {}),
     auth,
     dashboardOrigin,
     readiness: operational.readiness,
@@ -540,6 +563,136 @@ describe('creator API routes', () => {
         name: 'starter',
       }),
     );
+  });
+
+  it('creates the plan version and the item in one offer request', async () => {
+    const store = offers();
+    server = app(store);
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/offers',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        plan: {
+          name: 'starter',
+          price_minor: 500,
+          currency: 'USD',
+          quota: 100,
+          quota_unit: 'credits',
+          validity_seconds: 86_400,
+          operations: { call: 3 },
+        },
+        item: {
+          slug: 'item-one',
+          provider: 'stripe',
+          product_ref: 'product-1',
+          endpoint_url: 'https://creator.example/api',
+          creator_connection_id: '22222222-2222-4222-8222-222222222222',
+          provider_connection_id: '33333333-3333-4333-8333-333333333333',
+          display_metadata: {
+            name: 'Starter',
+            description: 'A starter item',
+            image_url: 'https://creator.example/image.png',
+          },
+        },
+      },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({
+      plan: { name: 'starter', version: 1 },
+      item: { slug: 'item-one' },
+    });
+    expect(store.createOffer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId,
+        name: 'starter',
+        item: expect.objectContaining({ slug: 'item-one' }),
+        planAudit: expect.objectContaining({ action: 'plan_created' }),
+        itemAudit: expect.objectContaining({ action: 'item_created' }),
+      }),
+    );
+  });
+
+  it('refuses a combined offer with no plan name', async () => {
+    const store = offers();
+    server = app(store);
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/offers',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        plan: {
+          price_minor: 500,
+          currency: 'USD',
+          quota: 100,
+          quota_unit: 'credits',
+          validity_seconds: 86_400,
+        },
+        item: {
+          slug: 'item-one',
+          provider: 'stripe',
+          product_ref: 'product-1',
+          endpoint_url: 'https://creator.example/api',
+          creator_connection_id: '22222222-2222-4222-8222-222222222222',
+          provider_connection_id: '33333333-3333-4333-8333-333333333333',
+          display_metadata: {
+            name: 'Starter',
+            description: 'A starter item',
+            image_url: 'https://creator.example/image.png',
+          },
+        },
+      },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(store.createOffer).not.toHaveBeenCalled();
+  });
+
+  it('lists operator requests only for the operator token', async () => {
+    const operatorRequests = {
+      listRequests: vi.fn(async () => [
+        {
+          id: 'request-1',
+          kind: 'verification' as const,
+          creator_id: 'creator-1',
+          creator_name: 'Willow Labs',
+          subject: 'Stripe · acct_••••LIVE',
+          state: 'Waiting on Hummingbird',
+          next_step: 'The first signed payment verifies it.',
+          occurred_at: '2026-12-01T10:00:00.000Z',
+        },
+      ]),
+    };
+    server = app(
+      offers(),
+      'operator-secret',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      operatorRequests,
+    );
+    const refused = await server.inject({
+      method: 'GET',
+      url: '/v1/operator/requests',
+    });
+    expect(refused.statusCode).toBe(401);
+    expect(operatorRequests.listRequests).not.toHaveBeenCalled();
+
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/operator/requests',
+      headers: { authorization: 'Bearer operator-secret' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      requests: [expect.objectContaining({ id: 'request-1' })],
+    });
   });
 
   it('hides operator routes until an operator token is configured', async () => {
@@ -3253,6 +3406,11 @@ describe('creator-api server', () => {
       quota: 100,
       quota_unit: 'credits',
       validity_seconds: 86_400,
+      provider: 'stripe',
+      endpoint_url: 'https://creator.example/api',
+      seller_name: 'Default',
+      operations: {},
+      purchasable: true,
     });
     expect(store.findItem).toHaveBeenCalledWith('creator-1', projectId, itemId);
     expect(store.createItem).not.toHaveBeenCalled();
@@ -3540,11 +3698,9 @@ function purchaseServer(
   options: {
     dashboardOrigin?: string;
     trustProxy?: CreatorApiDependencies['trustProxy'];
-    purchaseStatus?: {
-      paymentStatus: 'paid';
-      fulfillmentStatus: 'fulfilled';
-      claimCodeCiphertext: string | null;
-    } | null;
+    purchaseStatus?: Awaited<
+      ReturnType<CommerceStore['getPurchaseStatus']>
+    > | null;
   } = {},
 ) {
   const encryption = createAesGcmEncryption('55'.repeat(32));
@@ -3618,6 +3774,10 @@ function purchaseServer(
               paymentStatus: 'paid' as const,
               fulfillmentStatus: 'fulfilled' as const,
               claimCodeCiphertext: null,
+              orderId: checkout.orderId,
+              snapshot,
+              createdAt: new Date('2026-03-01T00:00:00Z'),
+              redeemedAt: null,
             }
           : options.purchaseStatus
         : null,

@@ -24,6 +24,10 @@
       "types": "./dist/offers.d.ts",
       "import": "./dist/offers.js"
     },
+    "./operator": {
+      "types": "./dist/operator.d.ts",
+      "import": "./dist/operator.js"
+    },
     "./reads": {
       "types": "./dist/reads.d.ts",
       "import": "./dist/reads.js"

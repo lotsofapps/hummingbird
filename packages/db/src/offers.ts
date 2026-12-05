@@ -303,6 +303,103 @@ async function requireConnectionEndpoint(
     );
 }
 
+async function insertFirstPlanVersion(
+  client: PoolClient,
+  input: {
+    creatorId: string;
+    projectId: string;
+    name: string;
+    plan: Parameters<OfferStore['createPlan']>[0]['plan'];
+    now: Date;
+  },
+): Promise<PlanRecord> {
+  const { creatorId, projectId, name, plan, now } = input;
+  const existing = await client.query(
+    `SELECT 1 FROM plan_version
+     WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
+    [creatorId, projectId, name],
+  );
+  if (existing.rowCount) throw new CommerceError('conflict', 'plan exists');
+  const inserted = await client.query<PlanRow>(
+    `INSERT INTO plan_version
+      (creator_id, project_id, version, name, price_minor, currency, quota,
+       quota_unit, validity_seconds, operation_costs, created_at)
+     VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10)
+     RETURNING ${planColumns}`,
+    [
+      creatorId,
+      projectId,
+      name,
+      plan.priceMinor,
+      plan.currency,
+      plan.quota,
+      plan.quotaUnit,
+      plan.validitySeconds,
+      plan.operations,
+      now,
+    ],
+  );
+  const record = planRecord(inserted.rows[0]!, true, 0);
+  await client.query(
+    `INSERT INTO plan_current
+      (creator_id, project_id, name, plan_version_id, updated_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [creatorId, projectId, name, record.id, now],
+  );
+  return record;
+}
+
+async function insertItemRow(
+  client: PoolClient,
+  input: {
+    creatorId: string;
+    projectId: string;
+    item: Parameters<OfferStore['createItem']>[0]['item'];
+    now: Date;
+  },
+): Promise<ItemRecord> {
+  const { creatorId, projectId, item, now } = input;
+  const plan = await client.query(
+    `SELECT 1 FROM plan_version
+     WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+    [creatorId, projectId, item.plan_version_id],
+  );
+  if (!plan.rowCount)
+    throw new CommerceError(
+      'invalid_request',
+      'plan version does not belong to the project',
+    );
+  await requireConnectionEndpoint(
+    client,
+    creatorId,
+    projectId,
+    item.creator_connection_id,
+    item.endpoint_url,
+  );
+  const inserted = await client.query<ItemRow>(
+    `INSERT INTO sellable_item
+      (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+       endpoint_url, creator_connection_id, provider_connection_id,
+       display_metadata, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+     RETURNING ${itemColumns}`,
+    [
+      creatorId,
+      projectId,
+      item.slug,
+      item.plan_version_id,
+      item.provider,
+      item.product_ref,
+      item.endpoint_url,
+      item.creator_connection_id,
+      item.provider_connection_id,
+      item.display_metadata,
+      now,
+    ],
+  );
+  return itemRecord(inserted.rows[0]!);
+}
+
 export class PostgresOfferStore implements OfferStore {
   constructor(private readonly pool: Pool) {}
 
@@ -424,41 +521,62 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, projectId, name, plan, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
-        const existing = await client.query(
-          `SELECT 1 FROM plan_version
-           WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
-          [creatorId, projectId, name],
-        );
-        if (existing.rowCount)
-          throw new CommerceError('conflict', 'plan exists');
-        const inserted = await client.query<PlanRow>(
-          `INSERT INTO plan_version
-            (creator_id, project_id, version, name, price_minor, currency, quota,
-             quota_unit, validity_seconds, operation_costs, created_at)
-           VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10)
-           RETURNING ${planColumns}`,
-          [
-            creatorId,
-            projectId,
-            name,
-            plan.priceMinor,
-            plan.currency,
-            plan.quota,
-            plan.quotaUnit,
-            plan.validitySeconds,
-            plan.operations,
-            now,
-          ],
-        );
-        const record = planRecord(inserted.rows[0]!, true, 0);
-        await client.query(
-          `INSERT INTO plan_current
-            (creator_id, project_id, name, plan_version_id, updated_at)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [creatorId, projectId, name, record.id, now],
-        );
+        const record = await insertFirstPlanVersion(client, {
+          creatorId,
+          projectId,
+          name,
+          plan,
+          now,
+        });
         await appendAudit(client, creatorId, { ...audit, entityId: record.id });
         return record;
+      });
+    } catch (error) {
+      throw constraintError(error) ?? error;
+    }
+  }
+
+  async createOffer(
+    input: Parameters<NonNullable<OfferStore['createOffer']>>[0],
+  ) {
+    const {
+      creatorId,
+      projectId,
+      name,
+      plan,
+      item,
+      now,
+      planAudit,
+      itemAudit,
+    } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        const planRecord = await insertFirstPlanVersion(client, {
+          creatorId,
+          projectId,
+          name,
+          plan,
+          now,
+        });
+        await appendAudit(client, creatorId, {
+          ...planAudit,
+          entityId: planRecord.id,
+        });
+        const itemRecord = await insertItemRow(client, {
+          creatorId,
+          projectId,
+          item: {
+            ...item,
+            project_id: projectId,
+            plan_version_id: planRecord.id,
+          },
+          now,
+        });
+        await appendAudit(client, creatorId, {
+          ...itemAudit,
+          entityId: itemRecord.id,
+        });
+        return { plan: planRecord, item: itemRecord };
       });
     } catch (error) {
       throw constraintError(error) ?? error;
@@ -708,45 +826,12 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, projectId, item, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
-        const plan = await client.query(
-          `SELECT 1 FROM plan_version
-           WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
-          [creatorId, projectId, item.plan_version_id],
-        );
-        if (!plan.rowCount)
-          throw new CommerceError(
-            'invalid_request',
-            'plan version does not belong to the project',
-          );
-        await requireConnectionEndpoint(
-          client,
+        const record = await insertItemRow(client, {
           creatorId,
           projectId,
-          item.creator_connection_id,
-          item.endpoint_url,
-        );
-        const inserted = await client.query<ItemRow>(
-          `INSERT INTO sellable_item
-            (creator_id, project_id, slug, plan_version_id, provider, product_ref,
-             endpoint_url, creator_connection_id, provider_connection_id,
-             display_metadata, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-           RETURNING ${itemColumns}`,
-          [
-            creatorId,
-            projectId,
-            item.slug,
-            item.plan_version_id,
-            item.provider,
-            item.product_ref,
-            item.endpoint_url,
-            item.creator_connection_id,
-            item.provider_connection_id,
-            item.display_metadata,
-            now,
-          ],
-        );
-        const record = itemRecord(inserted.rows[0]!);
+          item,
+          now,
+        });
         await appendAudit(client, creatorId, { ...audit, entityId: record.id });
         return record;
       });

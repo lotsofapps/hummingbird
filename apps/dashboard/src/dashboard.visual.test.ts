@@ -279,6 +279,10 @@ const stubs: Record<string, unknown> = {
   },
   '/v1/plans': [plan],
   '/v1/items': [item],
+  '/v1/offers': {
+    plan,
+    item: { ...item, id: 'item_2', slug: 'starter-pack', published_at: null },
+  },
   '/v1/connections': connections,
   '/v1/provider-connections': {
     display_name: null,
@@ -299,11 +303,27 @@ const stubs: Record<string, unknown> = {
     quota: order.quota,
     quota_unit: order.quota_unit,
     validity_seconds: order.validity_seconds,
+    provider: item.provider,
+    endpoint_url: item.endpoint_url,
+    seller_name: 'Willow Labs',
+    operations: { classify: 1 },
+    purchasable: true,
   },
   '/v1/public/purchase': {
     payment_status: 'paid',
     fulfillment_status: 'fulfilled',
     claim_code: 'CLAIM-ABCD1234',
+    order_id: order.id,
+    offer_name: item.display_metadata.name,
+    provider: item.provider,
+    endpoint_url: item.endpoint_url,
+    price_minor: order.price_minor,
+    currency: order.currency,
+    quota: order.quota,
+    quota_unit: order.quota_unit,
+    validity_seconds: order.validity_seconds,
+    created_at: fixtureTime,
+    claimed_at: null,
   },
 };
 
@@ -425,9 +445,9 @@ const cases: Case[] = [
   {
     name: 'purchase',
     path: '/purchase',
-    heading: 'Your purchase',
+    heading: 'Payment received.',
     level: 1,
-    content: 'h2:has-text("Claim code")',
+    content: '[data-receipt-claim]',
   },
   {
     name: 'recover',
@@ -1261,7 +1281,7 @@ describe('dashboard visual', () => {
             background: style.backgroundColor,
             color: style.color,
             radius: getComputedStyle(
-              document.querySelector('.card, .slip, button')!,
+              document.querySelector('.card, .receipt, button')!,
             ).borderRadius,
           };
         });
@@ -1333,25 +1353,26 @@ describe('dashboard visual', () => {
         await reduced.page.context().close();
       }
 
-      // §9/§7 — the one-order slip is paper, stamped, and as wide as a phone.
+      // §9/§7 — the one-order receipt is paper, stamped, and as wide as a phone.
       const slip = await openPage(browser!, 390, origin, '/purchase');
       try {
-        await visible(slip.page.locator('.slip'), 'purchase slip');
-        expect(await slip.page.locator('.slip-barcode').count()).toBe(1);
+        await visible(slip.page.locator('[data-receipt]'), 'purchase receipt');
         expect(
-          (await slip.page.locator('.slip-stamp .stamp').innerText())
+          (await slip.page.locator('.receipt-stamp').innerText())
             .trim()
             .toLowerCase(),
-        ).toBe('paid');
-        const pinned = await slip.page
-          .locator('.slip-form .actions')
-          .evaluate((bar) => getComputedStyle(bar).position);
-        expect(pinned).toBe('fixed');
+        ).toMatch(/^paid · /);
+        expect(await slip.page.locator('.receipt-code').innerText()).toBe(
+          'CLAIM-ABCD1234',
+        );
+        expect(
+          await slip.page.locator('.receipt-facts').first().innerText(),
+        ).toContain('Demo item');
         const overflow = await slip.page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth,
         );
         expect(overflow).toBeLessThanOrEqual(1);
-        expect(slip.failures, 'slip: no console error or 5xx').toEqual([]);
+        expect(slip.failures, 'receipt: no console error or 5xx').toEqual([]);
       } finally {
         await slip.page.context().close();
       }
@@ -1542,6 +1563,10 @@ describe('dashboard visual', () => {
         expect(areaStyle.background).toBe('rgb(252, 250, 243)');
 
         // Read-only is a paper fill with a bottom rule and a mono value.
+        await page.getByRole('button', { name: 'Cancel' }).click();
+        await page.getByRole('button', { name: 'Demo item' }).first().click();
+        await visible(page.locator('[data-item-detail]'), 'item detail');
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
         const readonly = page.locator('form.card input[readonly]').first();
         await visible(readonly, 'endpoint URL read-only control');
         const readonlyStyle = await readonly.evaluate((element) => {
@@ -3881,7 +3906,7 @@ describe('dashboard visual', () => {
           .toLowerCase();
         expect(references).toContain('plan version');
         expect(references).toContain('starter v1');
-        expect(references).toContain('stripe · acct_demo_1');
+        expect(references).toContain('stripe · acct_••••demo');
         expect(references).toContain('creator.example');
 
         // The preview mounts the buyer view and writes nothing.
@@ -4464,6 +4489,276 @@ describe('dashboard visual', () => {
             failures.filter((failure) => !failure.includes('409')),
             `text floor at ${width}px: no unexpected console error`,
           ).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'draws the buyer page and the receipt in the Counter system at both widths',
+    { timeout: 180_000 },
+    async () => {
+      for (const width of widths) {
+        const buyer = await openPage(
+          browser!,
+          width,
+          origin,
+          `/buy/${item.slug}`,
+        );
+        try {
+          const title = buyer.page.locator('.buyer-title');
+          await visible(title, `buyer title at ${width}px`);
+          expect(await title.innerText()).toBe('Demo item');
+          const titleStyle = await title.evaluate((element) => {
+            const computed = getComputedStyle(element);
+            return {
+              font: computed.fontFamily.toLowerCase(),
+              size: parseFloat(computed.fontSize),
+            };
+          });
+          expect(titleStyle.font).toMatch(/georgia|serif/);
+          expect(titleStyle.size).toBeGreaterThanOrEqual(30);
+
+          expect(
+            await buyer.page.locator('.buyer-sample').innerText(),
+          ).toContain('POST /v1/classify');
+          expect(
+            await buyer.page.locator('.buyer-seller').innerText(),
+          ).toContain('Willow Labs');
+          expect(
+            await buyer.page.locator('.buyer-price-panel').innerText(),
+          ).toContain('$20.00');
+          expect(await buyer.page.locator('[data-buyer-paused]').count()).toBe(
+            0,
+          );
+
+          await buyer.page.getByText('Why add an email?').click();
+          expect(await buyer.page.locator('.disclosure').innerText()).toContain(
+            'recover access',
+          );
+
+          const buy = buyer.page.getByRole('button', {
+            name: 'Buy now',
+            exact: true,
+          });
+          await visible(buy, `buy control at ${width}px`);
+          const box = await buy.boundingBox();
+          expect(box!.height).toBeGreaterThanOrEqual(44);
+          expect(
+            await buyer.page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `buyer page does not overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+          expect(buyer.failures, `buyer at ${width}px`).toEqual([]);
+        } finally {
+          await buyer.page.context().close();
+        }
+
+        const receipt = await openPage(browser!, width, origin, '/purchase');
+        try {
+          await visible(receipt.page.locator('[data-receipt]'), 'receipt');
+          expect(
+            await receipt.page.getByRole('heading', { level: 1 }).innerText(),
+          ).toBe('Payment received.');
+          expect(
+            (await receipt.page.locator('.receipt-stamp').innerText()).trim(),
+          ).toMatch(/^PAID · /);
+          expect(await receipt.page.locator('.receipt-code').innerText()).toBe(
+            'CLAIM-ABCD1234',
+          );
+          const facts = await receipt.page
+            .locator('.receipt-facts')
+            .first()
+            .innerText();
+          expect(facts).toContain('Demo item');
+          expect(facts).toContain('$20.00');
+          expect(facts).toContain('Stripe');
+          expect(facts).toContain('creator.example');
+
+          const claim = receipt.page.getByRole('button', {
+            name: 'Claim this code',
+          });
+          await visible(claim, `claim control at ${width}px`);
+          const claimBox = await claim.boundingBox();
+          expect(claimBox!.height).toBeGreaterThanOrEqual(44);
+          expect(
+            await receipt.page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `receipt does not overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+          expect(receipt.failures, `receipt at ${width}px`).toEqual([]);
+        } finally {
+          await receipt.page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'creates a plan version and an item in one offer step, with fees and the buy link first',
+    { timeout: 180_000 },
+    async () => {
+      for (const width of widths) {
+        const written: { path: string; method: string; body: unknown }[] = [];
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers',
+          'no-preference',
+          { written },
+        );
+        try {
+          await page.getByRole('button', { name: 'New offer' }).click();
+          const wizard = page.locator('[data-offer-wizard]');
+          await visible(wizard, `offer wizard at ${width}px`);
+
+          const provider = page.getByLabel('Provider account');
+          expect(await provider.innerText()).toContain('acct_••••DEMO');
+          expect(await provider.innerText()).not.toContain('acct_demo_1');
+
+          await page.getByLabel('Plan name').fill('Starter pack');
+          await page.getByLabel('Price').fill('5.00');
+          await page.getByLabel('Slug').fill('starter-pack');
+          await page.getByLabel('Product reference').fill('prod_pack_1');
+          await page.getByLabel('Name', { exact: true }).fill('Starter pack');
+          await page
+            .getByLabel('Image URL')
+            .fill('https://img.example/pack.png');
+          await page
+            .getByLabel('Description')
+            .fill('One pack of requests for the demo service.');
+
+          const fees = page.locator('.fee-panel');
+          await visible(fees, `fee preview at ${width}px`);
+          expect(await fees.innerText()).toContain('Provider fees');
+
+          const link = page.locator('[data-wizard-link]');
+          await visible(link, `buy link before publish at ${width}px`);
+          expect(await link.innerText()).toContain('/buy/starter-pack');
+          expect(await link.innerText()).toContain('works after you publish');
+
+          await page.getByRole('button', { name: 'Create offer' }).click();
+          await visible(
+            page.locator('[data-offer-created]'),
+            `offer result at ${width}px`,
+          );
+          const request = written.find((entry) => entry.path === '/v1/offers');
+          expect(request, 'one combined offer request').toBeDefined();
+          expect(request!.method).toBe('POST');
+          expect(request!.body).toMatchObject({
+            project_id: project.id,
+            plan: {
+              name: 'Starter pack',
+              price_minor: 500,
+              quota: 100,
+              quota_unit: 'credits',
+              validity_seconds: 2_592_000,
+            },
+            item: {
+              slug: 'starter-pack',
+              provider: 'stripe',
+              product_ref: 'prod_pack_1',
+              provider_connection_id: 'provider_connection_1',
+            },
+          });
+          expect(
+            written.filter((entry) => entry.path === '/v1/plans').length,
+            'no separate plan write',
+          ).toBe(0);
+          expect(
+            written.filter((entry) => entry.path === '/v1/items').length,
+            'no separate item write',
+          ).toBe(0);
+
+          const result = await page.locator('[data-offer-created]').innerText();
+          expect(result).toContain('Offer created');
+          expect(result).toContain('is a draft');
+          expect(result).toContain('/buy/starter-pack');
+          expect(result).toContain('Publish offer');
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `offer wizard does not overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+          expect(failures, `offer wizard at ${width}px`).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'shows the operator request queue with masked subjects, state and next step',
+    { timeout: 180_000 },
+    async () => {
+      const requests = {
+        requests: [
+          {
+            id: 'request-1',
+            kind: 'verification',
+            creator_id: 'creator-1',
+            creator_name: 'Willow Labs',
+            subject: 'Stripe · acct_••••LIVE',
+            state: 'Waiting on Hummingbird',
+            next_step: 'The first signed payment verifies it.',
+            occurred_at: fixtureTime,
+          },
+          {
+            id: 'order-1a2b3c4d',
+            kind: 'support',
+            creator_id: '22222222-2222-4222-8222-222222222222',
+            creator_name: null,
+            subject: 'starter-pack · 1a2b3c4d',
+            state: 'Needs attention',
+            next_step:
+              'Check the order with the provider, then handle support.',
+            occurred_at: fixtureTime,
+          },
+        ],
+      };
+      for (const width of widths) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/operator/requests',
+          'no-preference',
+          { overrides: { '/v1/operator/requests': requests } },
+        );
+        try {
+          await visible(
+            page.getByRole('heading', { name: 'Requests', exact: true }),
+            `operator gate at ${width}px`,
+          );
+          await page.getByLabel('Operator token').fill('operator-secret');
+          await page.getByRole('button', { name: 'Open requests' }).click();
+
+          const table = page.locator('[data-operator-requests]');
+          await visible(table, `operator request table at ${width}px`);
+          const text = await table.innerText();
+          expect(text).toContain('Verification');
+          expect(text).toContain('Support');
+          expect(text).toContain('Willow Labs');
+          expect(text).toContain('Stripe · acct_••••LIVE');
+          expect(text).toContain('Waiting on Hummingbird');
+          expect(text).toContain('The first signed payment verifies it.');
+          expect(text).toContain('Needs attention');
+          expect(text).toContain('starter-pack · 1a2b3c4d');
+          expect(text).not.toContain('acct_live_9f3q');
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `operator queue does not overflow at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+          expect(failures, `operator queue at ${width}px`).toEqual([]);
         } finally {
           await page.context().close();
         }

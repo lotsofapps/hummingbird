@@ -16,6 +16,7 @@ import {
 } from '../components';
 import {
   formatDate,
+  maskAccount,
   providerName,
   providerStateLabel,
   shortId,
@@ -41,17 +42,6 @@ function hostOf(endpointUrl: string): string {
   } catch {
     return endpointUrl;
   }
-}
-
-/** The provider account, masked to the design's `acct_••••7F3Q` shape. */
-function maskAccount(id: string): string {
-  const prefix = id.match(/^[a-z]+_/i)?.[0] ?? '';
-  const visible = id
-    .slice(prefix.length)
-    .replace(/[^0-9a-z]/gi, '')
-    .slice(0, 4)
-    .toUpperCase();
-  return visible ? `${prefix}••••${visible}` : id;
 }
 
 /** The slugs that name a connection, sorted so the column reads the same twice. */

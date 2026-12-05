@@ -11,6 +11,7 @@ export { PostgresFeeModelStore } from './fees.js';
 export { PostgresLedger } from './ledger.js';
 export { readOperationalCounts } from './metrics.js';
 export { PostgresOfferStore } from './offers.js';
+export { PostgresOperatorStore } from './operator.js';
 export { PostgresCreatorReadStore } from './reads.js';
 export { PostgresCreatorSettingsStore } from './notifications.js';
 export { PostgresOperationPolicies } from './operations.js';
