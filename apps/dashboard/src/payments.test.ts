@@ -18,19 +18,10 @@ function connection(
 }
 
 describe('the one payment blocker', () => {
-  it('shows an amber operator-owned warning while verification waits', () => {
-    const blocker = paymentBlocker([
-      connection({ verification_state: 'pending' }),
-    ]);
-    expect(blocker).toMatchObject({
-      tone: 'operator',
-      heading: 'Payments are paused',
-      owner: 'Hummingbird owns this step.',
-      action: false,
-    });
-    expect(blocker?.body).toContain('Paddle · acct_7F3Q');
-    expect(blocker?.body).toContain('no buyer can pay right now');
-    expect(blocker?.next).toContain('No action from you');
+  it('shows no blocker while verification is pending', () => {
+    expect(
+      paymentBlocker([connection({ verification_state: 'pending' })]),
+    ).toBeNull();
   });
 
   it('shows a red seller-owned warning when checkout is refused', () => {
@@ -43,11 +34,12 @@ describe('the one payment blocker', () => {
       owner: 'You own this step.',
       next: 'Open Connections',
       action: true,
+      second: null,
     });
     expect(blocker?.body).toContain('failed verification');
   });
 
-  it('renders the red warning first and names the amber one', () => {
+  it('ignores a pending connection when another is refused', () => {
     const blocker = paymentBlocker([
       connection({ id: 'pending_1', verification_state: 'pending' }),
       connection({
@@ -58,9 +50,7 @@ describe('the one payment blocker', () => {
       }),
     ]);
     expect(blocker?.tone).toBe('seller');
-    expect(blocker?.second).toBe(
-      'Paddle · acct_7F3Q is also waiting on Hummingbird.',
-    );
+    expect(blocker?.second).toBeNull();
   });
 
   it('shows nothing when every account is verified or retired', () => {
@@ -77,7 +67,7 @@ describe('the one payment blocker', () => {
     expect(itemStatus(true, connection()).label).toBe('Live');
     expect(
       itemStatus(true, connection({ verification_state: 'pending' })).label,
-    ).toBe('Waiting on Hummingbird');
+    ).toBe('Live');
     expect(
       itemStatus(true, connection({ verification_state: 'invalid' })).label,
     ).toBe('Needs attention');

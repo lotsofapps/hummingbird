@@ -120,9 +120,6 @@ function notSellable(
   if (connection?.verification_state === 'invalid') {
     return 'Its payment account failed verification, so checkout is refused.';
   }
-  if (connection?.verification_state === 'pending') {
-    return 'Its payment account is not verified, so payment is paused. The offer is live; buyers can open it, but Buy now is off.';
-  }
   return null;
 }
 
