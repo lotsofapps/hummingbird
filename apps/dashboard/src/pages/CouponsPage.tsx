@@ -270,7 +270,13 @@ function CouponForm({
   );
 }
 
-export function CouponsPage({ project }: { project: ProjectView }) {
+export function CouponsPage({
+  project,
+  embedded = false,
+}: {
+  project: ProjectView;
+  embedded?: boolean;
+}) {
   const load = useCallback(async (): Promise<List> => {
     const [coupons, items, plans] = await Promise.all([
       api.listCoupons(),
@@ -314,7 +320,11 @@ export function CouponsPage({ project }: { project: ProjectView }) {
       <div className="page-head">
         <div>
           <p className="label">price, not access</p>
-          <h1 id="coupons-heading">Coupons</h1>
+          {embedded ? (
+            <h2 id="coupons-heading">Coupons</h2>
+          ) : (
+            <h1 id="coupons-heading">Coupons</h1>
+          )}
           <p className="lede">
             A coupon changes the amount a buyer pays. It never changes what the
             payment must prove.

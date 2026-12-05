@@ -45,9 +45,11 @@ function footer(rows: readonly EntitlementView[]): {
 export function EntitlementsPage({
   project,
   onChange,
+  embedded = false,
 }: {
   project: ProjectView;
   onChange: () => void;
+  embedded?: boolean;
 }) {
   const load = useCallback(
     () => api.listEntitlements(project.id, 100),
@@ -60,7 +62,7 @@ export function EntitlementsPage({
   return (
     <section className="entitlements-section" data-entitlements="list">
       <div className="section-head">
-        <h1>Entitlements</h1>
+        {embedded ? <h2>Entitlements</h2> : <h1>Entitlements</h1>}
         <button
           className="secondary"
           onClick={entitlements.reload}
@@ -70,12 +72,14 @@ export function EntitlementsPage({
           {entitlements.loading ? 'Reading…' : 'Refresh'}
         </button>
       </div>
-      <ProjectStrip project={project} onChange={onChange} />
-      <p className="lede">
-        One request fills every row: budget used, what is left, and one state
-        word. Green has area on this screen only. The buyer column is a masked
-        reference, never an email.
-      </p>
+      {embedded ? null : <ProjectStrip project={project} onChange={onChange} />}
+      {embedded ? null : (
+        <p className="lede">
+          One request fills every row: budget used, what is left, and one state
+          word. Green has area on this screen only. The buyer column is a masked
+          reference, never an email.
+        </p>
+      )}
 
       {entitlements.error ? <ErrorBanner message={entitlements.error} /> : null}
       {entitlements.loading ? (

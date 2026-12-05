@@ -67,9 +67,11 @@ function bandBudget(claims: readonly ClaimView[]): string {
 export function ClaimsPage({
   project,
   onChange,
+  embedded = false,
 }: {
   project: ProjectView;
   onChange: () => void;
+  embedded?: boolean;
 }) {
   const load = useCallback(() => api.listClaims(project.id, 100), [project.id]);
   const claims = useRemote(load);
@@ -122,7 +124,7 @@ export function ClaimsPage({
   return (
     <section className="claims-section" data-claims="list">
       <div className="section-head">
-        <h1>Claims</h1>
+        {embedded ? <h2>Claims</h2> : <h1>Claims</h1>}
         <div className="ledger-total">
           {rows.length}{' '}
           <span>
@@ -138,13 +140,19 @@ export function ClaimsPage({
           {claims.loading ? 'Reading…' : 'Refresh'}
         </button>
       </div>
-      <ProjectStrip project={project} onChange={onChange} />
-      <p className="lede">
-        One row per claim code. The list never carries the code: open a row and
-        reveal it, which writes one audit row.
-      </p>
+      {embedded ? null : <ProjectStrip project={project} onChange={onChange} />}
+      {embedded ? null : (
+        <p className="lede">
+          One row per claim code. The list never carries the code: open a row
+          and reveal it, which writes one audit row.
+        </p>
+      )}
 
       {claims.error ? <ErrorBanner message={claims.error} /> : null}
+      <p className="claim-audit-note">
+        Revealing a code is recorded in the audit log and shown only until you
+        close the row.
+      </p>
       {claims.loading ? (
         <Loading label="Reading claims…" />
       ) : claims.data === null ? null : rows.length === 0 ? (
@@ -308,34 +316,38 @@ function ClaimRow({
                   <Status value={claim.state} />
                 </div>
               </div>
-              <div className="claim-reveal">
-                {reveal?.kind === 'ready' ? (
-                  <>
-                    <span className="label">Code, one response</span>
-                    <code className="claim-code">{reveal.code}</code>
-                    <p className="muted claim-reveal-note">
-                      Close the row or refresh and it is gone. Every reveal
-                      writes one audit row naming the claim and you, never the
-                      code.
+              {claim.state === 'issued' ? (
+                <div className="claim-reveal">
+                  {reveal?.kind === 'ready' ? (
+                    <>
+                      <span className="label">Code, one response</span>
+                      <code className="claim-code">{reveal.code}</code>
+                      <p className="muted claim-reveal-note">
+                        Close the row or refresh and it is gone. Every reveal
+                        writes one audit row naming the claim and you, never the
+                        code.
+                      </p>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => void onReveal(claim.id)}
+                      disabled={reveal?.kind === 'loading'}
+                      aria-busy={reveal?.kind === 'loading'}
+                    >
+                      {reveal?.kind === 'loading'
+                        ? 'Revealing…'
+                        : 'Reveal code'}
+                    </button>
+                  )}
+                  {reveal?.kind === 'error' ? (
+                    <p className="claim-reveal-error" role="alert">
+                      {reveal.message}
                     </p>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => void onReveal(claim.id)}
-                    disabled={reveal?.kind === 'loading'}
-                    aria-busy={reveal?.kind === 'loading'}
-                  >
-                    {reveal?.kind === 'loading' ? 'Revealing…' : 'Reveal code'}
-                  </button>
-                )}
-                {reveal?.kind === 'error' ? (
-                  <p className="claim-reveal-error" role="alert">
-                    {reveal.message}
-                  </p>
-                ) : null}
-              </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </td>
         </tr>

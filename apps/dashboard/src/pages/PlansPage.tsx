@@ -813,6 +813,7 @@ export function PlansPage({
   focus = null,
   onOpenDetail,
   onBackToList,
+  embedded = false,
 }: {
   project: ProjectView;
   onChange: () => void;
@@ -821,6 +822,7 @@ export function PlansPage({
   focus?: { name: string; path: string } | null;
   onOpenDetail: (name: string) => void;
   onBackToList: () => void;
+  embedded?: boolean;
 }) {
   const load = useCallback(async () => {
     const [plans, options, items] = await Promise.all([
@@ -977,7 +979,7 @@ export function PlansPage({
   return (
     <section>
       <div className="section-head">
-        <h1>Plans</h1>
+        {embedded ? <h2>Plans</h2> : <h1>Plans</h1>}
         <div className="actions">
           <button className="secondary" onClick={openOptions}>
             Configure offer options
@@ -987,7 +989,7 @@ export function PlansPage({
           ) : null}
         </div>
       </div>
-      <ProjectStrip project={project} onChange={onChange} />
+      {embedded ? null : <ProjectStrip project={project} onChange={onChange} />}
       <p className="muted">
         A plan is immutable once created. Editing creates a new version; past
         orders keep the version they bought. Each plan has one current version;
