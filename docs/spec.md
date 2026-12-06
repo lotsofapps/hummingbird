@@ -7,7 +7,7 @@
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 
 **Status:** locked
-**Version:** 1.3
+**Version:** 1.4
 **Input:** none. The original draft was superseded by this spec and retired with the old design docs; `design/current` is the only design. Git history holds the draft.
 
 ## Problem & who breaks
@@ -379,10 +379,10 @@ The buyer path is primary. A failure there loses money. The creator path runs on
   ac-40-test: test Postgres offer store > records the previous values of exactly the columns an item update changed passes
   ```
 
-- `ac-41` Given an item in the editor, when the creator selects another version of the same plan, then the editor lists that plan's versions newest first with each version's price and quota, asks for confirmation that spells the price and quota change and notes that open checkouts keep their price, and saves with exactly one `item_updated` audit row; a version that belongs to another plan is refused as not the item's plan, and a version that belongs to another creator is refused as not the creator's.
+- `ac-41` Given an item in the editor, when the creator selects another plan version in the same project, then the editor lists the project's plans grouped by name with each plan's current version first and its versions newest first, each with its price and quota, asks for confirmation that spells the price and quota change, notes that open checkouts keep their price and that the new version needs its provider price acknowledged, and saves with exactly one `item_updated` audit row; a version that belongs to another project is refused as belonging to another project, and a version that belongs to another creator is refused as not the creator's.
 
   ```check
-  ac-41-test: test Postgres offer store > repoints an item to another version of its plan and refuses a version outside it passes
+  ac-41-test: test Postgres offer store > repoints an item across the project and refuses a version outside it passes
   ```
 
 - `ac-42` Given a published item whose cached display metadata is older than five minutes, when the creator endpoint answers with an error or misses the request deadline, then the public item and a new checkout are served with the metadata already loaded — the cached row, else the display metadata stored at publish — and exactly one warn line names the slug, the product reference and the cause; the refresh is still attempted, and only an item with no known metadata at all is refused as unavailable.
