@@ -692,23 +692,71 @@ The ticket path adds a way to issue the same claimable unit. It is not a second 
 
 - `ac-86` Given an authenticated creator and a sellable item in their project with a valid current Plan version and creator endpoint, when the creator mints one ticket, then exactly one off-platform order is recorded with the item's project, Plan version, price and currency snapshot, the creator as attestor and time, and source `off_platform`; exactly one fulfillment reservation covers the ticket's lifetime; one ticket link is returned; and a repeated mint with the same idempotency key returns the same ticket and creates no second order or reservation.
 
+  ```check
+  ac-86-test: test db tickets integration > mints one off-platform sale, one reservation and one link; a repeated key returns the same ticket passes
+  ```
+
 - `ac-87` Given a minted ticket, when two buyers open its link at the same time and one chooses direct redeem while the other generates a code, then exactly one spend succeeds, the other is refused, and the platform holds exactly one claim code or one entitlement for that ticket, never both.
+
+  ```check
+  ac-87-test: test db tickets integration > races direct redeem and code generation to one winner and never creates both passes
+  ```
 
 - `ac-88` Given a minted ticket, when the buyer chooses direct redeem, then the ticket is spent, its link dies, no claim code exists, exactly one entitlement is created with the purchased Plan budget, the access secret is returned once, and a second open of the link is refused. The creator's sales list shows the order as sold off-platform.
 
+  ```check
+  ac-88-test: test db tickets integration > spends a ticket by direct redeem, returns the secret once, and leaves no code passes
+  ```
+
 - `ac-89` Given a minted ticket, when the buyer chooses to generate a claim code, then the ticket is spent, its link dies, exactly one claim code is returned once, no entitlement exists until that code is redeemed, and the existing claim path creates the entitlement. A second open of the link is refused.
+
+  ```check
+  ac-89-test: test db tickets integration > spends a ticket by code generation and creates the entitlement only when the code is redeemed passes
+  ```
 
 - `ac-90` Given a ticket whose reservation cannot be confirmed or has expired, when the buyer spends it, then the platform attempts one replacement reservation, and if it fails, no claim or entitlement is created, the ticket stays unspent, and the buyer is refused without the ticket being marked spent.
 
+  ```check
+  ac-90-test: test db tickets integration > refuses a spend when the reservation is gone, keeps the ticket unspent, and allows a later retry passes
+  ```
+
 - `ac-91` Given a minted ticket for an item in a project, when the creator reads the order or sales list, then the row carries source `off_platform`, the optional channel label, the same Plan, price, currency, project and entitlement columns as a card sale, and a card sale's row is unchanged. Once spent, the sale shows the entitlement and usage like any other sale.
+
+  ```check
+  ac-91-test: test db tickets integration > maps an off-platform order to a view with its source passes
+  ac-91-test2: test creator read use cases > marks an off-platform order with its ticket state and leaves a card row unchanged passes
+  ```
 
 - `ac-92` Given any ticket link, when it is served, logged, cached or retried, then the ticket token is unguessable and single-use, the response is `no-store`, the token never appears in a log line, and a guessed, spent or expired token is refused without revealing whether a ticket exists.
 
+  ```check
+  ac-92-test: test db tickets integration > mints one off-platform sale, one reservation and one link; a repeated key returns the same ticket passes
+  ac-92-test2: test creator-api server > answers every ticket route with one generic refusal and no cached copy passes
+  ac-92-test3: test creator-api server > refuses a malformed token without looking it up passes
+  ac-92-test4: test creator-api server > shows one active ticket without its link and never returns the token passes
+  ```
+
 - `ac-93` Given a caller without a creator session or creator API key, or a caller naming another creator's item or project, when they try to mint a ticket, then the request is refused with no order, reservation or ticket, and the refusal reveals no other tenant's data. A mint for an archived project's item is refused; an already-minted ticket still spends after the project is archived.
+
+  ```check
+  ac-93-test: test db tickets integration > refuses another tenant's or project's item and an archived project, and writes nothing passes
+  ac-93-test2: test db tickets integration > keeps a minted ticket spendable after its project is archived passes
+  ac-93-test3: test creator-api server > refuses a mint without a creator key and writes nothing passes
+  ac-93-test4: test creator-api server > refuses a mint naming another tenant's item and writes nothing passes
+  ```
 
 - `ac-94` Given an authenticated creator minting a ticket, when the item has no known display metadata, or the creator reservation is unavailable, invalid or shorter than the ticket's 30-day lifetime, then the mint is refused, no order, ticket or reservation is written, and a retry with the same idempotency key creates nothing.
 
+  ```check
+  ac-94-test: test db tickets integration > refuses a mint with no known display metadata, a missing current plan or endpoint, and writes nothing passes
+  ac-94-test2: test db tickets integration > refuses an unavailable, invalid or short reservation, and a retry with the same key creates nothing passes
+  ```
+
 - `ac-95` Given a minted ticket, when the buyer opens its link at exactly 30 days after mint or later, then the link is refused as expired without revealing whether a ticket exists, no claim or entitlement is created, and its reservation returns capacity under the existing reservation rule; before the 30 days the same unspent link is still spendable.
+
+  ```check
+  ac-95-test: test db tickets integration > refuses the link at exactly 30 days, creates nothing, and returns the reservation capacity passes
+  ```
 
 ## KPIs & failure signal
 
@@ -965,7 +1013,7 @@ Each row names the test that verifies the criterion. `file › test` pairs are o
 | `ac-47`   | `apps/dashboard/src/dashboard.visual.test.ts` › `shows each plan once with its current version and its history behind it` (one row per plan at 390 px and 1280 px, the current version's price, quota and item count, the history marking current and per-version item counts, no peer row from another plan)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `ac-48`   | `packages/db/src/offers.integration.test.ts` › `refuses a rollback to the current, an unknown or another creator's version`; `apps/creator-api/src/server.test.ts` › `refuses a rollback to the current version with a named reason` (three named refusals, no audit row, the current version unchanged, one message on the page)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
-Every criterion through `ac-48` has at least one row in this map. `ac-49` through `ac-85` name their tests in the `check` block beside each criterion; every declared title runs in the suite it names. `ac-86` through `ac-95` are the ticket amendment; the runtime is not implemented yet, so they declare no test and no `check` block. The dev task that implements the ticket path adds the tests, their `check` blocks and this map's rows before the feature ships.
+Every criterion through `ac-48` has at least one row in this map. `ac-49` through `ac-95` name their tests in the `check` block beside each criterion; every declared title runs in the suite it names.
 
 These sub-assertions have none, and why:
 
@@ -984,7 +1032,7 @@ These sub-assertions have none, and why:
 - **Provider adapters:** provider sandbox end-to-end run per adapter before launch.
 - **REQ-P1, REQ-P2, REQ-P3:** manual check of the dashboard. Two sellable items with two providers; fee shown in dollars; suggestion ordering matches the fee table.
 - **Dashboard:** manual check that an order and its entitlement are visible. `ac-29` proves every page renders at both widths; it does not judge whether the data is right.
-- **Ticket path (not yet built):** the first dev task that implements it adds automated tests for a mint, the refused mint, direct redeem, code generation, the two-opener race, the 30-day expiry boundary, the off-platform sale row and the link security before launch.
+- **Ticket path:** covered by the `check` blocks beside `ac-86` through `ac-95`: a mint and its repeated key, the refused mint, direct redeem, code generation, the two-opener race, the 30-day expiry boundary with capacity return, the off-platform sale row, and the link security headers.
 
 ## 12 · Link contract
 

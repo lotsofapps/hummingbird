@@ -34,6 +34,9 @@ import type {
   UpdateCouponRequest,
   RenameProjectRequest,
   RollbackPlanRequest,
+  TicketClaimCodeResponse,
+  TicketRedeemResponse,
+  TicketView,
   UpdateItemRequest,
 } from '@flea-market/contracts';
 
@@ -358,6 +361,24 @@ export const api = {
     request<ClaimRedemptionResponse>('POST', '/v1/public/claims/redeem', {
       claim_code,
     }),
+
+  ticket: (token: string) =>
+    request<TicketView>(
+      'GET',
+      `/v1/public/tickets/${encodeURIComponent(token)}`,
+    ),
+
+  redeemTicket: (token: string) =>
+    request<TicketRedeemResponse>(
+      'POST',
+      `/v1/public/tickets/${encodeURIComponent(token)}/redeem`,
+    ),
+
+  claimTicketCode: (token: string) =>
+    request<TicketClaimCodeResponse>(
+      'POST',
+      `/v1/public/tickets/${encodeURIComponent(token)}/claim-code`,
+    ),
 
   requestRecovery: (email: string) =>
     request<{ received: boolean }>('POST', '/v1/public/purchase-recovery', {

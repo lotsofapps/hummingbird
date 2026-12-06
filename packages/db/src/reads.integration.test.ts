@@ -161,6 +161,9 @@ suite('Postgres creator read store', () => {
         description: 'A starter item',
         image_url: 'https://creator.example/image.png',
       },
+      source: 'platform_checkout',
+      channel: null,
+      ticketState: null,
       createdAt: new Date('2026-03-01T00:00:00Z'),
     });
 

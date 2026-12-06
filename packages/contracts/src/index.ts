@@ -38,6 +38,7 @@ export {
   couponQuoteRequest,
   createCouponRequest,
   creatorMetadata,
+  mintTicketRequest,
   paidNoticeRequest,
   paymentEvent,
   providerSecretRequest,
@@ -58,6 +59,8 @@ export type {
   CouponQuoteResponse,
   CreateCouponRequest,
   CreatorMetadata,
+  MintedTicket,
+  MintTicketRequest,
   PaidNoticeRequest,
   PaymentEvent,
   OperatorRequestKind,
@@ -76,6 +79,9 @@ export type {
   RecoveryVerify,
   ReservationResult,
   SupportHandleRequest,
+  TicketClaimCodeResponse,
+  TicketRedeemResponse,
+  TicketView,
   UpdateCouponRequest,
 } from './commerce.js';
 export {

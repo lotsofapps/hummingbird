@@ -175,6 +175,8 @@ const app = createServer({
   auth,
   creatorEndpoints,
   dashboardOrigin: process.env.DASHBOARD_ORIGIN,
+  ticketBaseUrl:
+    process.env.DASHBOARD_URL ?? process.env.CREATOR_API_PUBLIC_URL,
   trustProxy,
   runEvents,
   readiness: async () => {

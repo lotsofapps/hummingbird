@@ -1,0 +1,853 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  createAesGcmEncryption,
+  createCommerceUseCases,
+  createPurchaseHandleSigner,
+} from '@flea-market/application/commerce';
+import { createReadUseCases } from '@flea-market/application/reads';
+import { ticketLifetimeMs } from '@flea-market/domain';
+import type {
+  ConfirmInput,
+  CreatorService,
+  PaymentProviderReader,
+} from '@flea-market/providers';
+import { PostgresCommerceStore } from './commerce.js';
+import { applyMigrations } from './migrate.js';
+import { PostgresCreatorReadStore } from './reads.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+const suite = databaseUrl ? describe : describe.skip;
+const pool = new Pool({ connectionString: databaseUrl });
+const store = new PostgresCommerceStore(pool);
+const reads = new PostgresCreatorReadStore(pool);
+const encryption = createAesGcmEncryption('11'.repeat(32));
+const ticketBaseUrl = 'https://dash.example';
+
+function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+type Seed = {
+  creatorId: string;
+  projectId: string;
+  itemId: string;
+  planVersionId: string;
+  connectionId: string;
+};
+
+type SeedOptions = {
+  state?: 'live' | 'archived';
+  metadata?: Record<string, string>;
+  published?: boolean;
+  currentPlan?: boolean;
+  connection?: boolean;
+};
+
+async function seed(options: SeedOptions = {}): Promise<Seed> {
+  const creator = await pool.query<{ id: string }>(
+    'INSERT INTO creator DEFAULT VALUES RETURNING id',
+  );
+  const creatorId = creator.rows[0]!.id;
+  const project = await pool.query<{ id: string }>(
+    `INSERT INTO project (creator_id, name, state)
+     VALUES ($1, 'Default', $2) RETURNING id`,
+    [creatorId, options.state ?? 'live'],
+  );
+  const projectId = project.rows[0]!.id;
+  const connection =
+    options.connection === false
+      ? null
+      : await pool.query<{ id: string }>(
+          `INSERT INTO creator_connection
+             (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+           VALUES ($1, $2, 'https://creator.example/api', 'ciphertext')
+           RETURNING id`,
+          [creatorId, projectId],
+        );
+  const connectionId = connection?.rows[0]!.id ?? null;
+  const plan = await pool.query<{ id: string }>(
+    `INSERT INTO plan_version
+       (creator_id, project_id, version, name, price_minor, currency, quota,
+        quota_unit, validity_seconds, operation_costs)
+     VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+       '{"call":3}')
+     RETURNING id`,
+    [creatorId, projectId],
+  );
+  const planVersionId = plan.rows[0]!.id;
+  if (options.currentPlan === false) {
+    await pool.query(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 2, 'starter', 600, 'USD', 200, 'credits', 86400, '{}')`,
+      [creatorId, projectId],
+    );
+  } else {
+    await pool.query(
+      `INSERT INTO plan_current (creator_id, project_id, name, plan_version_id)
+       VALUES ($1, $2, 'starter', $3)`,
+      [creatorId, projectId, planVersionId],
+    );
+  }
+  const item = await pool.query<{ id: string }>(
+    `INSERT INTO sellable_item
+       (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+        endpoint_url, creator_connection_id, display_metadata, published_at)
+     VALUES ($1, $2, $7, $3, 'stripe', 'product-1',
+       'https://creator.example/api', $4, $5::jsonb, $6)
+     RETURNING id`,
+    [
+      creatorId,
+      projectId,
+      planVersionId,
+      connectionId,
+      JSON.stringify(
+        options.metadata ?? {
+          name: 'Starter',
+          description: 'A starter item',
+          image_url: 'https://creator.example/image.png',
+        },
+      ),
+      options.published === false ? null : new Date(),
+      `item-${randomBytes(6).toString('hex')}`,
+    ],
+  );
+  return {
+    creatorId,
+    projectId,
+    itemId: item.rows[0]!.id,
+    planVersionId,
+    connectionId: connectionId ?? '',
+  };
+}
+
+type Reservation = { expiresAt: Date; consumed: boolean };
+
+/**
+ * A creator service with one unit of capacity by default. A reservation holds
+ * capacity while it is unexpired and unconsumed; capacity comes back when it
+ * expires, exactly as the reservation contract says.
+ */
+function fakeCreator(input: {
+  capacity?: number;
+  lifetimeMs?: number;
+  unavailable?: boolean;
+  clock?: { now: Date };
+}) {
+  const capacity = input.capacity ?? 1;
+  const lifetimeMs = input.lifetimeMs ?? ticketLifetimeMs;
+  const reservations = new Map<string, Reservation>();
+  const clock = input.clock ?? { now: new Date('2026-01-01T00:00:00Z') };
+  const state = {
+    unavailable: input.unavailable ?? false,
+    lifetimeMs,
+    reserveCalls: 0,
+    confirmCalls: 0,
+  };
+
+  function used(): number {
+    let count = 0;
+    for (const reservation of reservations.values()) {
+      if (
+        reservation.consumed ||
+        reservation.expiresAt.getTime() > clock.now.getTime()
+      )
+        count += 1;
+    }
+    return count;
+  }
+
+  const service: CreatorService = {
+    async reserve() {
+      state.reserveCalls += 1;
+      if (state.unavailable) return { status: 'unavailable' };
+      if (used() >= capacity) return { status: 'unavailable' };
+      const reservationId = `reservation-${randomBytes(8).toString('hex')}`;
+      reservations.set(reservationId, {
+        expiresAt: new Date(clock.now.getTime() + state.lifetimeMs),
+        consumed: false,
+      });
+      return {
+        status: 'reserved' as const,
+        reservationId,
+        expiresAt: new Date(clock.now.getTime() + state.lifetimeMs),
+      };
+    },
+    async confirm(input: ConfirmInput) {
+      state.confirmCalls += 1;
+      const reservation = reservations.get(input.reservationId);
+      if (!reservation) return 'unknown';
+      if (reservation.expiresAt.getTime() <= clock.now.getTime())
+        return 'expired';
+      reservation.consumed = true;
+      return 'consumed';
+    },
+    async fetchMetadata() {
+      throw new Error('metadata is not part of the ticket path');
+    },
+    async probeEndpoint() {
+      throw new Error('probe is not part of the ticket path');
+    },
+  };
+  return { service, state, reservations, capacity, clock };
+}
+
+function useCases(
+  creator: CreatorService,
+  clock: { now: Date },
+  ticketBase = ticketBaseUrl,
+) {
+  return createCommerceUseCases({
+    store,
+    creator,
+    providers: {} as PaymentProviderReader,
+    handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
+    encryption,
+    email: { send: async () => undefined },
+    now: () => clock.now,
+    ticketBaseUrl: ticketBase,
+  });
+}
+
+async function counts(seedValue: Seed) {
+  const orders = await pool.query<{ count: string }>(
+    'SELECT count(*) FROM commerce_order WHERE creator_id = $1',
+    [seedValue.creatorId],
+  );
+  const tickets = await pool.query<{ count: string }>(
+    'SELECT count(*) FROM ticket WHERE creator_id = $1',
+    [seedValue.creatorId],
+  );
+  const reservations = await pool.query<{ count: string }>(
+    'SELECT count(*) FROM reservation_attempt WHERE creator_id = $1',
+    [seedValue.creatorId],
+  );
+  return {
+    orders: Number(orders.rows[0]!.count),
+    tickets: Number(tickets.rows[0]!.count),
+    reservations: Number(reservations.rows[0]!.count),
+  };
+}
+
+function request(seedValue: Seed, key = randomBytes(16).toString('hex')) {
+  return {
+    project_id: seedValue.projectId,
+    sellable_item_id: seedValue.itemId,
+    idempotency_key: key,
+  };
+}
+
+function tokenOf(link: string): string {
+  return decodeURIComponent(link.slice(link.lastIndexOf('/') + 1));
+}
+
+suite('Off-platform tickets', () => {
+  beforeAll(async () => {
+    await applyMigrations(pool);
+  });
+
+  beforeEach(async () => {
+    await pool.query('TRUNCATE creator CASCADE');
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('mints one off-platform sale, one reservation and one link; a repeated key returns the same ticket', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+
+    const minted = await commerce.mintTicket(
+      {
+        ...request(seeded, '11111111-1111-4111-8111-111111111111'),
+        channel: 'wechat',
+        amount_minor: 450,
+      },
+      seeded.creatorId,
+    );
+
+    const token = tokenOf(minted.link);
+    expect(minted.link).toBe(`${ticketBaseUrl}/ticket/${token}`);
+    expect(minted.state).toBe('active');
+    expect(minted.amount_minor).toBe(450);
+    expect(minted.currency).toBe('USD');
+    expect(minted.channel).toBe('wechat');
+    expect(minted.expires_at).toBe(
+      new Date(clock.now.getTime() + ticketLifetimeMs).toISOString(),
+    );
+
+    const order = await pool.query<{
+      id: string;
+      source: string;
+      attestor_id: string;
+      attested_at: Date;
+      channel: string;
+      payment_status: string;
+      fulfillment_status: string;
+      reservation_id: string;
+      reservation_expires_at: Date;
+      project_id: string;
+      plan_version_id: string;
+      snapshot: {
+        priceMinor: number;
+        currency: string;
+        quota: number;
+        validitySeconds: number;
+      };
+    }>('SELECT * FROM commerce_order WHERE creator_id = $1', [
+      seeded.creatorId,
+    ]);
+    expect(order.rowCount).toBe(1);
+    expect(order.rows[0]).toMatchObject({
+      source: 'off_platform',
+      attestor_id: seeded.creatorId,
+      channel: 'wechat',
+      payment_status: 'paid',
+      fulfillment_status: 'awaiting_reservation',
+      project_id: seeded.projectId,
+      plan_version_id: seeded.planVersionId,
+    });
+    expect(order.rows[0]!.snapshot).toMatchObject({
+      priceMinor: 450,
+      currency: 'USD',
+      quota: 100,
+      validitySeconds: 86_400,
+    });
+    expect(
+      order.rows[0]!.reservation_expires_at.getTime(),
+    ).toBeGreaterThanOrEqual(new Date(minted.expires_at).getTime());
+
+    const ticket = await pool.query<{
+      token_hash: string;
+      token_ciphertext: string;
+      state: string;
+      attestor_id: string;
+      amount_minor: string;
+      channel: string;
+      reservation_id: string;
+      expires_at: Date;
+      created_at: Date;
+    }>('SELECT * FROM ticket WHERE creator_id = $1', [seeded.creatorId]);
+    expect(ticket.rowCount).toBe(1);
+    expect(ticket.rows[0]!.token_hash).toBe(sha256(token));
+    expect(ticket.rows[0]!.token_ciphertext).not.toContain(token);
+    expect(ticket.rows[0]).toMatchObject({
+      state: 'active',
+      attestor_id: seeded.creatorId,
+      amount_minor: '450',
+      channel: 'wechat',
+      reservation_id: order.rows[0]!.reservation_id,
+    });
+    expect(ticket.rows[0]!.expires_at.getTime()).toBe(
+      ticket.rows[0]!.created_at.getTime() + ticketLifetimeMs,
+    );
+
+    const repeated = await commerce.mintTicket(
+      request(seeded, '11111111-1111-4111-8111-111111111111'),
+      seeded.creatorId,
+    );
+    expect(repeated.ticket_id).toBe(minted.ticket_id);
+    expect(repeated.order_id).toBe(minted.order_id);
+    expect(repeated.link).toBe(minted.link);
+    expect(await counts(seeded)).toEqual({
+      orders: 1,
+      tickets: 1,
+      reservations: 0,
+    });
+    expect(fake.state.reserveCalls).toBe(1);
+
+    // The sale appears in the creator's reads with its source and ticket state,
+    // and no read returns the link or its token.
+    const list = await reads.listOrders(seeded.creatorId, seeded.projectId, 10);
+    expect(list[0]).toMatchObject({
+      id: minted.order_id,
+      source: 'off_platform',
+      channel: 'wechat',
+      ticketState: 'active',
+      planVersionId: seeded.planVersionId,
+      priceMinor: 450,
+      currency: 'USD',
+      quota: 100,
+    });
+    expect(JSON.stringify(list)).not.toContain(token);
+    const audit = await pool.query<{ row: unknown }>(
+      'SELECT to_jsonb(audit_log) AS row FROM audit_log',
+    );
+    expect(JSON.stringify(audit.rows)).not.toContain(token);
+  });
+
+  it("refuses another tenant's or project's item and an archived project, and writes nothing", async () => {
+    const owner = await seed();
+    const other = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+
+    await expect(
+      commerce.mintTicket(
+        {
+          project_id: other.projectId,
+          sellable_item_id: other.itemId,
+          idempotency_key: '22222222-2222-4222-8222-222222222222',
+        },
+        owner.creatorId,
+      ),
+    ).rejects.toMatchObject({ code: 'not_found', message: 'item not found' });
+
+    await expect(
+      commerce.mintTicket(
+        {
+          project_id: other.projectId,
+          sellable_item_id: owner.itemId,
+          idempotency_key: '33333333-3333-4333-8333-333333333333',
+        },
+        owner.creatorId,
+      ),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    await expect(
+      commerce.mintTicket(
+        {
+          project_id: owner.projectId,
+          sellable_item_id: other.itemId,
+          idempotency_key: '44444444-4444-4444-8444-444444444444',
+        },
+        owner.creatorId,
+      ),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    await pool.query(
+      `UPDATE project SET state = 'archived'
+       WHERE creator_id = $1 AND id = $2`,
+      [owner.creatorId, owner.projectId],
+    );
+    await expect(
+      commerce.mintTicket(
+        { ...request(owner, '55555555-5555-4555-8555-555555555555') },
+        owner.creatorId,
+      ),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    expect(await counts(owner)).toEqual({
+      orders: 0,
+      tickets: 0,
+      reservations: 0,
+    });
+    expect(await counts(other)).toEqual({
+      orders: 0,
+      tickets: 0,
+      reservations: 0,
+    });
+    expect(fake.state.reserveCalls).toBe(0);
+  });
+
+  it('keeps a minted ticket spendable after its project is archived', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+    const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
+
+    await pool.query(
+      `UPDATE project SET state = 'archived'
+       WHERE creator_id = $1 AND id = $2`,
+      [seeded.creatorId, seeded.projectId],
+    );
+
+    const redeemed = await commerce.redeemTicket(
+      tokenOf(minted.link),
+      'client-a',
+    );
+    expect(redeemed.entitlement_id).toBeTruthy();
+  });
+
+  it('refuses a mint with no known display metadata, a missing current plan or endpoint, and writes nothing', async () => {
+    const noMetadata = await seed({
+      metadata: { name: '', description: '', image_url: '' },
+    });
+    const unpublished = await seed({ published: false });
+    const stalePlan = await seed({ currentPlan: false });
+    const noEndpoint = await seed({ connection: false });
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+
+    for (const seeded of [noMetadata, unpublished]) {
+      await expect(
+        commerce.mintTicket(request(seeded), seeded.creatorId),
+      ).rejects.toMatchObject({
+        code: 'invalid_request',
+        message: 'item has no known display metadata',
+      });
+    }
+    await expect(
+      commerce.mintTicket(request(stalePlan), stalePlan.creatorId),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'plan version is not current',
+    });
+    await expect(
+      commerce.mintTicket(request(noEndpoint), noEndpoint.creatorId),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'creator endpoint is missing',
+    });
+
+    for (const seeded of [noMetadata, unpublished, stalePlan, noEndpoint])
+      expect(await counts(seeded)).toEqual({
+        orders: 0,
+        tickets: 0,
+        reservations: 0,
+      });
+    expect(fake.state.reserveCalls).toBe(0);
+  });
+
+  it('refuses an unavailable, invalid or short reservation, and a retry with the same key creates nothing', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+
+    const unavailable = fakeCreator({ unavailable: true });
+    const unavailableCommerce = useCases(unavailable.service, clock);
+    const key = '66666666-6666-4666-8666-666666666666';
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expect(
+        unavailableCommerce.mintTicket(
+          { ...request(seeded, key) },
+          seeded.creatorId,
+        ),
+      ).rejects.toMatchObject({
+        code: 'unavailable',
+        message: 'creator reservation is unavailable',
+      });
+    }
+
+    const throwing = fakeCreator({});
+    throwing.service.reserve = async () => {
+      throw new Error('timeout');
+    };
+    await expect(
+      useCases(throwing.service, clock).mintTicket(
+        request(seeded, '77777777-7777-4777-8777-777777777777'),
+        seeded.creatorId,
+      ),
+    ).rejects.toMatchObject({ code: 'unavailable' });
+
+    const short = fakeCreator({ lifetimeMs: ticketLifetimeMs - 1 });
+    await expect(
+      useCases(short.service, clock).mintTicket(
+        request(seeded, '88888888-8888-4888-8888-888888888888'),
+        seeded.creatorId,
+      ),
+    ).rejects.toMatchObject({
+      code: 'unavailable',
+      message: 'creator reservation is shorter than the ticket lifetime',
+    });
+
+    expect(await counts(seeded)).toEqual({
+      orders: 0,
+      tickets: 0,
+      reservations: 0,
+    });
+  });
+
+  it('races direct redeem and code generation to one winner and never creates both', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({ capacity: 5 });
+    const commerce = useCases(fake.service, clock);
+
+    const tickets = [];
+    for (let index = 0; index < 5; index += 1)
+      tickets.push(
+        await commerce.mintTicket(request(seeded), seeded.creatorId),
+      );
+
+    const results = await Promise.all(
+      tickets.flatMap((minted) => [
+        commerce
+          .redeemTicket(tokenOf(minted.link), `redeem-${minted.ticket_id}`)
+          .then((value) => ({ kind: 'redeem' as const, minted, value }))
+          .catch(() => null),
+        commerce
+          .claimTicketCode(tokenOf(minted.link), `claim-${minted.ticket_id}`)
+          .then((value) => ({ kind: 'claim' as const, minted, value }))
+          .catch(() => null),
+      ]),
+    );
+    const winners = results.filter(
+      (result): result is NonNullable<typeof result> => result !== null,
+    );
+    expect(winners).toHaveLength(5);
+
+    let redeemWins = 0;
+    let claimWins = 0;
+    for (const winner of winners) {
+      if (winner.kind === 'redeem') {
+        redeemWins += 1;
+        expect(winner.value).toMatchObject({
+          entitlement_id: expect.any(String),
+        });
+      } else {
+        claimWins += 1;
+        expect(winner.value).toMatchObject({ claim_code: expect.any(String) });
+      }
+      if (winner.kind === 'redeem')
+        expect(winner.value).toHaveProperty('access_secret');
+      else expect(winner.value).not.toHaveProperty('entitlement_id');
+    }
+    expect(redeemWins + claimWins).toBe(5);
+
+    const entitlements = await pool.query<{ order_id: string }>(
+      'SELECT order_id FROM entitlement WHERE creator_id = $1',
+      [seeded.creatorId],
+    );
+    const claims = await pool.query<{ order_id: string }>(
+      'SELECT order_id FROM claim_code WHERE creator_id = $1',
+      [seeded.creatorId],
+    );
+    expect(entitlements.rowCount! + claims.rowCount!).toBe(5);
+    expect(
+      claims.rows.filter((claim) =>
+        entitlements.rows.some((row) => row.order_id === claim.order_id),
+      ),
+    ).toEqual([]);
+
+    // Every link is dead after its one spend.
+    for (const minted of tickets)
+      await expect(
+        commerce.getPublicTicket(tokenOf(minted.link)),
+      ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('spends a ticket by direct redeem, returns the secret once, and leaves no code', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+    const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
+    const token = tokenOf(minted.link);
+
+    const redeemed = await commerce.redeemTicket(token, 'client-a');
+    expect(redeemed.access_secret.length).toBeGreaterThanOrEqual(32);
+    expect(new Date(redeemed.expires_at).getTime()).toBe(
+      clock.now.getTime() + 86_400_000,
+    );
+
+    const entitlement = await pool.query<{
+      quota: string;
+      access_secret_hash: string;
+      order_id: string;
+    }>('SELECT * FROM entitlement WHERE creator_id = $1', [seeded.creatorId]);
+    expect(entitlement.rowCount).toBe(1);
+    expect(entitlement.rows[0]!.quota).toBe('100');
+    expect(entitlement.rows[0]!.access_secret_hash).toBe(
+      sha256(redeemed.access_secret),
+    );
+    expect(entitlement.rows[0]!.order_id).toBe(minted.order_id);
+    const claim = await pool.query(
+      'SELECT 1 FROM claim_code WHERE creator_id = $1',
+      [seeded.creatorId],
+    );
+    expect(claim.rowCount).toBe(0);
+
+    const ticket = await pool.query<{
+      state: string;
+      spend_kind: string;
+      token_hash: string | null;
+      token_ciphertext: string | null;
+    }>('SELECT * FROM ticket WHERE creator_id = $1', [seeded.creatorId]);
+    expect(ticket.rows[0]).toMatchObject({
+      state: 'spent',
+      spend_kind: 'redeem',
+      token_hash: null,
+      token_ciphertext: null,
+    });
+
+    await expect(commerce.getPublicTicket(token)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await expect(
+      commerce.redeemTicket(token, 'client-b'),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    const list = await reads.listOrders(seeded.creatorId, seeded.projectId, 10);
+    expect(list[0]).toMatchObject({
+      source: 'off_platform',
+      ticketState: 'spent',
+      fulfillmentStatus: 'fulfilled',
+    });
+  });
+
+  it('spends a ticket by code generation and creates the entitlement only when the code is redeemed', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+    const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
+    const token = tokenOf(minted.link);
+
+    const generated = await commerce.claimTicketCode(token, 'client-a');
+    expect(generated.claim_code.length).toBeGreaterThanOrEqual(32);
+    const before = await pool.query(
+      'SELECT 1 FROM entitlement WHERE creator_id = $1',
+      [seeded.creatorId],
+    );
+    expect(before.rowCount).toBe(0);
+    const claim = await pool.query<{
+      code_hash: string;
+      redeemed_at: Date | null;
+    }>('SELECT * FROM claim_code WHERE creator_id = $1', [seeded.creatorId]);
+    expect(claim.rowCount).toBe(1);
+    expect(claim.rows[0]!.code_hash).toBe(sha256(generated.claim_code));
+    expect(claim.rows[0]!.redeemed_at).toBeNull();
+
+    await expect(commerce.getPublicTicket(token)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+
+    const redeemed = await commerce.redeemClaim(
+      { claim_code: generated.claim_code },
+      'client-b',
+    );
+    expect(redeemed).toMatchObject({
+      entitlement_id: expect.any(String),
+      access_secret: expect.any(String),
+    });
+    const entitlement = await pool.query<{ quota: string }>(
+      'SELECT quota FROM entitlement WHERE creator_id = $1',
+      [seeded.creatorId],
+    );
+    expect(entitlement.rowCount).toBe(1);
+    expect(entitlement.rows[0]!.quota).toBe('100');
+  });
+
+  it('refuses a spend when the reservation is gone, keeps the ticket unspent, and allows a later retry', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+    const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
+    const token = tokenOf(minted.link);
+
+    // The creator lost the reservation and cannot grant a replacement.
+    fake.reservations.clear();
+    fake.state.unavailable = true;
+    await expect(
+      commerce.redeemTicket(token, 'client-a'),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    const ticket = await pool.query<{
+      state: string;
+      token_hash: string | null;
+    }>('SELECT * FROM ticket WHERE creator_id = $1', [seeded.creatorId]);
+    expect(ticket.rows[0]!.state).toBe('active');
+    expect(ticket.rows[0]!.token_hash).toBe(sha256(token));
+    expect(
+      await pool.query('SELECT 1 FROM entitlement WHERE creator_id = $1', [
+        seeded.creatorId,
+      ]),
+    ).toMatchObject({ rowCount: 0 });
+    expect(
+      await pool.query('SELECT 1 FROM claim_code WHERE creator_id = $1', [
+        seeded.creatorId,
+      ]),
+    ).toMatchObject({ rowCount: 0 });
+
+    // Capacity is back, so the buyer can retry and spend the same link.
+    fake.state.unavailable = false;
+    const redeemed = await commerce.redeemTicket(token, 'client-a');
+    expect(redeemed.entitlement_id).toBeTruthy();
+  });
+
+  it('refuses the link at exactly 30 days, creates nothing, and returns the reservation capacity', async () => {
+    const seeded = await seed();
+    const mintedAt = new Date('2026-01-01T00:00:00Z');
+    const clock = { now: mintedAt };
+    const fake = fakeCreator({ capacity: 2, clock });
+    const commerce = useCases(fake.service, clock);
+
+    const early = await commerce.mintTicket(
+      request(seeded, '99999999-9999-4999-8999-999999999999'),
+      seeded.creatorId,
+    );
+    const expiring = await commerce.mintTicket(
+      request(seeded),
+      seeded.creatorId,
+    );
+
+    // One millisecond before the boundary the unspent link still spends.
+    clock.now = new Date(mintedAt.getTime() + ticketLifetimeMs - 1);
+    await expect(
+      commerce.getPublicTicket(tokenOf(early.link)),
+    ).resolves.toMatchObject({ name: 'Starter' });
+    await expect(
+      commerce.redeemTicket(tokenOf(early.link), 'client-a'),
+    ).resolves.toMatchObject({ entitlement_id: expect.any(String) });
+
+    // At exactly 30 days the link is dead and answers the same refusal.
+    clock.now = new Date(mintedAt.getTime() + ticketLifetimeMs);
+    await expect(
+      commerce.getPublicTicket(tokenOf(expiring.link)),
+    ).rejects.toMatchObject({ code: 'not_found', message: 'ticket not found' });
+    await expect(
+      commerce.redeemTicket(tokenOf(expiring.link), 'client-b'),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    const ticket = await pool.query<{
+      state: string;
+      token_hash: string | null;
+      spend_kind: string | null;
+      spent_at: Date | null;
+    }>('SELECT * FROM ticket WHERE id = $1', [expiring.ticket_id]);
+    expect(ticket.rows[0]).toMatchObject({
+      state: 'expired',
+      token_hash: null,
+      spend_kind: null,
+      spent_at: null,
+    });
+    expect(
+      await pool.query('SELECT 1 FROM entitlement WHERE order_id = $1', [
+        expiring.order_id,
+      ]),
+    ).toMatchObject({ rowCount: 0 });
+    expect(
+      await pool.query('SELECT 1 FROM claim_code WHERE order_id = $1', [
+        expiring.order_id,
+      ]),
+    ).toMatchObject({ rowCount: 0 });
+
+    // The reservation expired with the link, so capacity is available again.
+    const fresh = await commerce.mintTicket(request(seeded), seeded.creatorId);
+    expect(fresh.ticket_id).not.toBe(expiring.ticket_id);
+  });
+
+  it('maps an off-platform order to a view with its source', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({ capacity: 2, clock });
+    const commerce = useCases(fake.service, clock);
+    const minted = await commerce.mintTicket(
+      { ...request(seeded), channel: 'alipay' },
+      seeded.creatorId,
+    );
+
+    const view = createReadUseCases(reads, encryption);
+    const views = await view.listOrders(seeded.creatorId, seeded.projectId, 10);
+    const off = views.find((row) => row.id === minted.order_id);
+    expect(off).toMatchObject({
+      source: 'off_platform',
+      channel: 'alipay',
+      ticket_state: 'active',
+      plan_version_id: seeded.planVersionId,
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+    });
+  });
+});

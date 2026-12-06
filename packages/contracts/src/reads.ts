@@ -101,6 +101,10 @@ export type OrderView = {
     description: string;
     image_url: string;
   };
+  /** Present only on an off-platform sale; a card sale's row is unchanged. */
+  source?: 'off_platform';
+  channel?: string | null;
+  ticket_state?: 'active' | 'spent' | 'expired' | null;
   created_at: string;
 };
 

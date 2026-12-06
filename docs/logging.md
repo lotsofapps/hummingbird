@@ -22,7 +22,7 @@ Every service writes the same shape. Nothing else is written to stdout.
 
 Identifiers allowed in a line: `order_id`, `item_id`, `claim_id`,
 `entitlement_id`, `hold_id`, `reservation_id`, `connection_id`,
-`provider_session_id`, `operation`, `actor`.
+`provider_session_id`, `ticket_id`, `operation`, `actor`.
 
 ```json
 {"ts":"2026-11-19T16:16:01.296Z","level":"info","service":"creator-api","event":"order.paid","req_id":"req-e","run_id":"fb-mwnr58rt-15c858","order_id":"02235166-159d-4c68-8254-da80e142429c","outcome":"paid"}
@@ -30,7 +30,9 @@ Identifiers allowed in a line: `order_id`, `item_id`, `claim_id`,
 
 Never written: claim codes, access secrets, API keys, creator keys, provider
 keys, webhook secrets, OIDC secrets, passwords, tokens, authorization headers,
-buyer or recovery email addresses. Two layers guard it, and they act
+buyer or recovery email addresses, and ticket links or ticket tokens. A ticket
+token appears only in the mint response that created it; the platform stores its
+hash and never reads the token back into a log, a read or an error. Two layers guard it, and they act
 differently on purpose:
 
 - **The writer drops the field and keeps the event.** A caller who passes a

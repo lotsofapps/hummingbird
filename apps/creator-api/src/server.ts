@@ -75,6 +75,7 @@ import {
   createPlanRequest,
   createPlanVersionRequest,
   createProjectRequest,
+  mintTicketRequest,
   paidNoticeRequest,
   projectListQuery,
   projectQuery,
@@ -142,6 +143,8 @@ export type CreatorApiDependencies = {
   auth?: DashboardAuth | undefined;
   creatorEndpoints?: CreatorEndpointAllowlist | undefined;
   dashboardOrigin?: string | undefined;
+  /** The public page a minted ticket link points at. */
+  ticketBaseUrl?: string | undefined;
   trustProxy?: TrustProxy | undefined;
   logger?: FastifyServerOptions['logger'] | undefined;
   readiness?: (() => Promise<void>) | undefined;
@@ -151,6 +154,9 @@ export type CreatorApiDependencies = {
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A ticket token is high-entropy base64url; anything else is not a ticket. */
+const ticketTokenPattern = /^[A-Za-z0-9_-]{20,128}$/;
 
 const runIdPattern = /^[A-Za-z0-9._:-]{1,200}$/;
 
@@ -208,6 +214,7 @@ export function createServer({
   auth,
   creatorEndpoints = noCreatorEndpoints,
   dashboardOrigin,
+  ticketBaseUrl,
   trustProxy = false,
   logger,
   readiness,
@@ -430,6 +437,7 @@ export function createServer({
     },
     alert,
     runFor: systemRun,
+    ticketBaseUrl,
     log: {
       warn: (context, message) =>
         systemLog.write({ ...context, level: 'warn', msg: message }),
@@ -674,6 +682,42 @@ export function createServer({
   ): Promise<boolean> {
     return (await offersUseCases.getProject(creatorId, projectId)) !== null;
   }
+
+  // A ticket link is a bearer secret; the public route is rate-limited per
+  // client so guessing is both useless and slow.
+  const ticketWindows = new Map<string, { start: number; count: number }>();
+  function ticketAllowed(client: string): boolean {
+    const at = Date.now();
+    const windowMs = 60_000;
+    const limit = 60;
+    const entry = ticketWindows.get(client);
+    if (!entry || at - entry.start >= windowMs) {
+      ticketWindows.set(client, { start: at, count: 1 });
+      return true;
+    }
+    if (entry.count >= limit) return false;
+    entry.count += 1;
+    return true;
+  }
+
+  app.post('/v1/tickets', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = mintTicketRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return await commerce.mintTicket(
+        parsed.data,
+        creatorId,
+        runLogFor(request),
+      );
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
 
   app.get('/v1/projects', async (request, reply) => {
     const creatorId = await creatorIdFrom(
@@ -2101,6 +2145,68 @@ export function createServer({
     }
   });
 
+  app.get<{ Params: { token: string } }>(
+    '/v1/public/tickets/:token',
+    async (request, reply) => {
+      reply.header('referrer-policy', 'no-referrer');
+      if (!ticketAllowed(request.ip))
+        return reply
+          .code(429)
+          .send({ code: 'rate_limited', message: 'Too many requests' });
+      if (!ticketTokenPattern.test(request.params.token))
+        return ticketRefused(reply);
+      try {
+        return await commerce.getPublicTicket(request.params.token);
+      } catch {
+        return ticketRefused(reply);
+      }
+    },
+  );
+
+  app.post<{ Params: { token: string } }>(
+    '/v1/public/tickets/:token/redeem',
+    async (request, reply) => {
+      reply.header('referrer-policy', 'no-referrer');
+      if (!ticketAllowed(request.ip))
+        return reply
+          .code(429)
+          .send({ code: 'rate_limited', message: 'Too many requests' });
+      if (!ticketTokenPattern.test(request.params.token))
+        return ticketRefused(reply);
+      try {
+        return await commerce.redeemTicket(
+          request.params.token,
+          request.ip,
+          runLogFor(request),
+        );
+      } catch {
+        return ticketRefused(reply);
+      }
+    },
+  );
+
+  app.post<{ Params: { token: string } }>(
+    '/v1/public/tickets/:token/claim-code',
+    async (request, reply) => {
+      reply.header('referrer-policy', 'no-referrer');
+      if (!ticketAllowed(request.ip))
+        return reply
+          .code(429)
+          .send({ code: 'rate_limited', message: 'Too many requests' });
+      if (!ticketTokenPattern.test(request.params.token))
+        return ticketRefused(reply);
+      try {
+        return await commerce.claimTicketCode(
+          request.params.token,
+          request.ip,
+          runLogFor(request),
+        );
+      } catch {
+        return ticketRefused(reply);
+      }
+    },
+  );
+
   app.post('/v1/public/claims/redeem', async (request, reply) => {
     const parsed = claimRedemption.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
@@ -2448,6 +2554,15 @@ function notFound(
   return reply
     .code(404)
     .send({ code: 'not_found', message: `${entity} not found` });
+}
+
+/** Unknown, spent and expired tickets answer the same refusal. */
+function ticketRefused(reply: {
+  code: (status: number) => { send: (body: object) => unknown };
+}) {
+  return reply
+    .code(404)
+    .send({ code: 'not_found', message: 'ticket not found' });
 }
 
 function sendError(

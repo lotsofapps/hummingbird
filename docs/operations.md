@@ -266,7 +266,8 @@ never listens on a public address.
 - **Cache bypass.** Every `/v1` and `/auth` response carries
   `Cache-Control: no-store`. Keep the edge from storing those paths as well:
   add Cloudflare Cache Rules that bypass `/v1/*`, `/auth/*`, `/healthz`,
-  `/readyz`, `/metrics`, `/buy/*`, `/purchase`, `/recover` and `/index.html`.
+  `/readyz`, `/metrics`, `/buy/*`, `/purchase`, `/recover`, `/ticket/*` and
+  `/index.html`.
   Only the dashboard's content-hashed `/assets/*` files are cached, with a
   one-year immutable lifetime. A cached purchase status or claim response leaks
   one buyer's access to another.
@@ -280,7 +281,7 @@ never listens on a public address.
   Production creator access is the OIDC sign-in plus the operator-provisioned
   tenant mapping, and staging is the environment Access protects by hand. Never
   put Access or an interactive challenge on the public buyer paths
-  (`/v1/public/*`, `/buy/*`, `/purchase`, `/recover`) or on
+  (`/v1/public/*`, `/buy/*`, `/purchase`, `/recover`, `/ticket/*`) or on
   `/v1/public/provider-callbacks/*`.
 - **Rate limiting.** Claim redemption, purchase recovery and usage decisions are
   limited in the application (per code, per client address and per keyed email
@@ -310,7 +311,7 @@ the load balancer only.
 
 The dashboard must be served same-origin with the Creator API, or
 `DASHBOARD_ORIGIN` must name its origin. Static hosting must rewrite `/buy/*`,
-`/purchase` and `/recover` to `index.html`.
+`/purchase`, `/recover` and `/ticket/*` to `index.html`.
 
 ## Health and metrics
 

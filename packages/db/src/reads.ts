@@ -29,6 +29,9 @@ type OrderRow = {
   validity_seconds: string;
   product_ref: string;
   display_metadata: OrderView['display_metadata'];
+  source: 'platform_checkout' | 'off_platform';
+  channel: string | null;
+  ticket_state: 'active' | 'spent' | 'expired' | null;
   created_at: Date;
 };
 
@@ -49,20 +52,27 @@ function orderRecord(row: OrderRow): OrderRecord {
     validitySeconds: Number(row.validity_seconds),
     productRef: row.product_ref,
     displayMetadata: row.display_metadata,
+    source: row.source,
+    channel: row.channel,
+    ticketState: row.ticket_state,
     createdAt: row.created_at,
   };
 }
 
-const orderColumns = `id, project_id, sellable_item_id, plan_version_id,
-  snapshot->>'provider' AS provider, payment_status, fulfillment_status,
-  snapshot->>'slug' AS slug,
-  (snapshot->>'priceMinor')::bigint AS price_minor,
-  snapshot->>'currency' AS currency,
-  (snapshot->>'quota')::bigint AS quota,
-  snapshot->>'quotaUnit' AS quota_unit,
-  (snapshot->>'validitySeconds')::bigint AS validity_seconds,
-  snapshot->>'productRef' AS product_ref,
-  snapshot->'metadata' AS display_metadata, created_at`;
+const orderColumns = `commerce_order.id, commerce_order.project_id,
+  commerce_order.sellable_item_id, commerce_order.plan_version_id,
+  commerce_order.snapshot->>'provider' AS provider,
+  commerce_order.payment_status, commerce_order.fulfillment_status,
+  commerce_order.snapshot->>'slug' AS slug,
+  (commerce_order.snapshot->>'priceMinor')::bigint AS price_minor,
+  commerce_order.snapshot->>'currency' AS currency,
+  (commerce_order.snapshot->>'quota')::bigint AS quota,
+  commerce_order.snapshot->>'quotaUnit' AS quota_unit,
+  (commerce_order.snapshot->>'validitySeconds')::bigint AS validity_seconds,
+  commerce_order.snapshot->>'productRef' AS product_ref,
+  commerce_order.snapshot->'metadata' AS display_metadata,
+  commerce_order.source, commerce_order.channel,
+  ticket.state AS ticket_state, commerce_order.created_at`;
 
 export class PostgresCreatorReadStore implements CreatorReadStore {
   constructor(private readonly pool: Pool) {}
@@ -87,8 +97,12 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
   ): Promise<OrderRecord[]> {
     const result = await this.pool.query<OrderRow>(
       `SELECT ${orderColumns} FROM commerce_order
-       WHERE creator_id = $1 AND project_id = $2
-       ORDER BY created_at DESC, id DESC LIMIT $3`,
+       LEFT JOIN ticket
+         ON ticket.creator_id = commerce_order.creator_id
+        AND ticket.order_id = commerce_order.id
+       WHERE commerce_order.creator_id = $1 AND commerce_order.project_id = $2
+       ORDER BY commerce_order.created_at DESC, commerce_order.id DESC
+       LIMIT $3`,
       [creatorId, projectId, limit],
     );
     return result.rows.map(orderRecord);
@@ -101,7 +115,12 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
   ): Promise<OrderRecord | null> {
     const result = await this.pool.query<OrderRow>(
       `SELECT ${orderColumns} FROM commerce_order
-       WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+       LEFT JOIN ticket
+         ON ticket.creator_id = commerce_order.creator_id
+        AND ticket.order_id = commerce_order.id
+       WHERE commerce_order.creator_id = $1
+         AND commerce_order.project_id = $2
+         AND commerce_order.id = $3`,
       [creatorId, projectId, orderId],
     );
     const row = result.rows[0];

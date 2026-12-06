@@ -79,6 +79,11 @@ function fulfilmentWord(order: OrderView): string {
   return order.fulfillment_status.replaceAll('_', ' ');
 }
 
+function sourceWord(order: OrderView): string {
+  if (order.source !== 'off_platform') return order.provider;
+  return order.channel ? `off-platform · ${order.channel}` : 'off-platform';
+}
+
 function buyerMask(ref: string | null | undefined): string {
   if (!ref) return '—';
   const tail = ref.replace(/[^0-9a-f]/gi, '').slice(-8);
@@ -275,7 +280,7 @@ function SalesRows({
             <td className="mono muted sale-buyer">
               {buyerMask(entitlement?.buyer_ref ?? null)}
             </td>
-            <td className="sale-provider">{order.provider}</td>
+            <td className="sale-provider">{sourceWord(order)}</td>
             <td className="mono sale-time">{timeLabel(order.created_at)}</td>
             <td className="mono r sale-amount">
               {formatMoney(order.price_minor, order.currency)}
@@ -373,15 +378,25 @@ function SaleInspector({
           </dd>
         </div>
         <div>
-          <dt>Provider</dt>
-          <dd>{order.provider}</dd>
+          <dt>{order.source === 'off_platform' ? 'Source' : 'Provider'}</dt>
+          <dd>{sourceWord(order)}</dd>
         </div>
+        {order.ticket_state ? (
+          <div>
+            <dt>Ticket</dt>
+            <dd className="mono">{order.ticket_state}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>Placed</dt>
           <dd className="mono">{formatDate(order.created_at)}</dd>
         </div>
       </dl>
-      <p className="money-block">{money}</p>
+      <p className="money-block">
+        {order.source === 'off_platform'
+          ? `Buyer paid ${formatMoney(order.price_minor, order.currency)} off-platform. The platform did not process this payment and takes no fee.`
+          : money}
+      </p>
       <div className="inspector-actions">
         {claim ? (
           <button type="button" className="secondary" onClick={onOpenClaims}>
