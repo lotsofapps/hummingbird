@@ -472,6 +472,12 @@ function ProviderCard({
               required
             />
           </label>
+          <p className="field-help">
+            The secret your provider uses to sign its payment webhook. We use it
+            only when the provider sends those signed events to our webhook. It
+            is optional: by default the paid-notice API confirms payment, and
+            that needs no secret.
+          </p>
           <button type="submit" disabled={busy || secret === ''}>
             save secret
           </button>
@@ -537,6 +543,11 @@ function ProviderCard({
               onChange={(event) => setRotateSecret(event.target.value)}
             />
           </label>
+          <p className="field-help">
+            The secret your provider uses to sign its payment webhook. We use it
+            only when the provider sends those signed events to our webhook.
+            Leave it blank to keep using the paid-notice API.
+          </p>
           <span className="provider-actions">
             <button type="submit" disabled={busy}>
               {busy
@@ -642,6 +653,16 @@ function AttachProviderForm({ onAttached }: { onAttached: () => void }) {
           />
         </label>
       </div>
+      <p className="field-help">
+        Account id is the provider account that receives the money: the Paddle
+        seller id, the PayPal merchant id or the Stripe account id. Checkout
+        page is the HTTPS page on your own site that starts the sale; we send
+        the buyer there with the order id and checkout key. The notification
+        secret is optional. It is the secret your provider uses to sign its
+        payment webhook, and we use it only when the provider sends those signed
+        events to our webhook. By default the paid-notice API confirms each
+        payment, and that needs no secret.
+      </p>
       {problem ? <ErrorBanner message={problem} /> : null}
       <div className="actions">
         <button type="submit" disabled={busy}>

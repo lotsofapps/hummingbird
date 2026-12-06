@@ -2545,6 +2545,17 @@ describe('dashboard visual', () => {
             await form.getByLabel('Notification secret (optional)').count(),
           ).toBe(1);
           expect(await form.locator('select').count()).toBe(1);
+          // Every field that needs it carries plain words, and the secret
+          // stays optional because the paid-notice API is the default.
+          const help = (await form.locator('.field-help').innerText()).replace(
+            /\s+/g,
+            ' ',
+          );
+          expect(help).toContain('Account id');
+          expect(help).toContain('Checkout page');
+          expect(help).toContain('notification secret is optional');
+          expect(help).toContain('sign its payment webhook');
+          expect(help).toContain('paid-notice API');
 
           // Advice and the four-step blueprint sit outside the data.
           const advice = page.locator('.connections-anno');
