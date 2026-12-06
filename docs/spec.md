@@ -1,8 +1,8 @@
-<!-- specs:locked:e339763 2026-12-05 type=spec -->
+<!-- specs:locked:4ea87e6 2026-12-06 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
-- **referrers** (must cite this when they change): README.md, design/design-doc.md, docs/system-design.md, docs/architecture.md, docs/design-system.md
+- **referrers** (must cite this when they change): README.md, docs/system-design.md, docs/architecture.md, design/current/design-system.md
 
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 
