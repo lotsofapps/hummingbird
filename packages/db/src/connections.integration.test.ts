@@ -480,6 +480,82 @@ suite('db connection store', () => {
     ).resolves.toEqual({ outcome: 'removed' });
   });
 
+  it('stores an empty creator-owned connection and keeps it empty on rotation', async () => {
+    const typedStore = ownStore as typeof ownStore & {
+      attachOwnedConnection: NonNullable<typeof ownStore.attachOwnedConnection>;
+      rotateOwnedConnection: NonNullable<typeof ownStore.rotateOwnedConnection>;
+    };
+    const connectionId = await typedStore.attachOwnedConnection({
+      creatorId,
+      provider: 'paddle',
+      actorId: creatorId,
+    });
+    const attached = await ownPool.query<{
+      provider_account_id: string | null;
+      checkout_url: string | null;
+      verification_state: string;
+    }>(
+      `SELECT provider_account_id, checkout_url, verification_state
+       FROM provider_connection WHERE id = $1`,
+      [connectionId],
+    );
+    expect(attached.rows[0]).toEqual({
+      provider_account_id: null,
+      checkout_url: null,
+      verification_state: 'pending',
+    });
+
+    const plan = await ownPool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    await ownPool.query(
+      `INSERT INTO sellable_item
+         (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+          endpoint_url, creator_connection_id, provider_connection_id,
+          display_metadata)
+       VALUES ($1, $2, 'empty-item', $3, 'paddle', 'product-1',
+         'https://creator.example/api', $4, $5, '{"name":"Item"}')`,
+      [
+        creatorId,
+        projectId,
+        plan.rows[0]!.id,
+        creatorConnectionId,
+        connectionId,
+      ],
+    );
+
+    expect(await ownStore.forPaddleConnection(connectionId)).toMatchObject({
+      providerAccountId: null,
+      sellerOwned: true,
+      checkoutUrl: null,
+    });
+
+    const rotated = await typedStore.rotateOwnedConnection({
+      creatorId,
+      connectionId,
+      notificationSecret: 'notify-1',
+      actorId: creatorId,
+    });
+    if (rotated.outcome !== 'rotated') throw new Error('rotation refused');
+    const replacement = await ownPool.query<{
+      provider_account_id: string | null;
+      checkout_url: string | null;
+    }>(
+      `SELECT provider_account_id, checkout_url
+       FROM provider_connection WHERE id = $1`,
+      [rotated.id],
+    );
+    expect(replacement.rows[0]).toEqual({
+      provider_account_id: null,
+      checkout_url: null,
+    });
+  });
+
   it('records the creator as the actor of a provider connection change', async () => {
     const connectionId = await ownStore.attachOwnedConnection!({
       creatorId,

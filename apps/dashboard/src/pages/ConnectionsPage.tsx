@@ -325,13 +325,44 @@ function ProviderCard({
   onProblem: (message: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [secret, setSecret] = useState('');
-  const [adding, setAdding] = useState(false);
-  const [rotation, setRotation] = useState<'replace' | 'rotate' | null>(null);
-  const [account, setAccount] = useState(connection.provider_account_id);
-  const [checkoutUrl, setCheckoutUrl] = useState('');
-  const [rotateSecret, setRotateSecret] = useState('');
+  const [account, setAccount] = useState(connection.provider_account_id ?? '');
+  const [checkoutUrl, setCheckoutUrl] = useState(connection.checkout_url ?? '');
   const state = connection.verification_state;
+  const retired = connection.retired_at !== null;
+
+  const save = async () => {
+    const nextAccount = account.trim();
+    const nextCheckout = checkoutUrl.trim();
+    const accountChanged =
+      nextAccount !== (connection.provider_account_id ?? '');
+    const checkoutChanged = nextCheckout !== (connection.checkout_url ?? '');
+    setBusy(true);
+    try {
+      if (!accountChanged && !checkoutChanged && secret === '') {
+        setEditing(false);
+        return;
+      }
+      await api.rotateProviderConnection(connection.id, {
+        ...(accountChanged && nextAccount
+          ? { providerAccountId: nextAccount }
+          : {}),
+        ...(checkoutChanged && nextCheckout
+          ? { checkoutUrl: nextCheckout }
+          : {}),
+        ...(secret ? { notificationSecret: secret } : {}),
+      });
+      setSecret('');
+      setEditing(false);
+      onRetired();
+    } catch (error) {
+      onProblem(messageOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <article
       className="provider-card"
@@ -391,30 +422,10 @@ function ProviderCard({
         <button
           type="button"
           className="secondary"
-          onClick={() => setAdding((open) => !open)}
-          disabled={busy}
+          onClick={() => setEditing((open) => !open)}
+          disabled={busy || retired}
         >
-          {adding
-            ? 'cancel'
-            : state === 'invalid'
-              ? 'add secret'
-              : 'change secret'}
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => setRotation('replace')}
-          disabled={busy || connection.retired_at !== null}
-        >
-          Replace
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => setRotation('rotate')}
-          disabled={busy || connection.retired_at !== null}
-        >
-          Rotate
+          {editing ? 'cancel' : 'change details'}
         </button>
         <button
           type="button"
@@ -440,129 +451,54 @@ function ProviderCard({
           retire
         </button>
       </div>
-      {adding ? (
-        <form
-          className="provider-secret"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            setBusy(true);
-            try {
-              await api.setProviderSecret(
-                connection.id,
-                'notification',
-                secret,
-              );
-              setSecret('');
-              setAdding(false);
-              onRetired();
-            } catch (error) {
-              onProblem(messageOf(error));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <label>
-            Notification secret
-            <input
-              type="password"
-              value={secret}
-              autoComplete="off"
-              onChange={(event) => setSecret(event.target.value)}
-              required
-            />
-          </label>
-          <p className="field-help">
-            The secret your provider uses to sign its payment webhook. We use it
-            only when the provider sends those signed events to our webhook. It
-            is optional: by default the paid-notice API confirms payment, and
-            that needs no secret.
-          </p>
-          <button type="submit" disabled={busy || secret === ''}>
-            save secret
-          </button>
-        </form>
-      ) : null}
-      {rotation ? (
+      {editing ? (
         <form
           className="provider-rotate"
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
-            setBusy(true);
-            try {
-              await api.rotateProviderConnection(connection.id, {
-                checkoutUrl,
-                ...(rotation === 'rotate'
-                  ? { providerAccountId: account }
-                  : {}),
-                ...(rotateSecret ? { notificationSecret: rotateSecret } : {}),
-              });
-              setCheckoutUrl('');
-              setRotateSecret('');
-              setRotation(null);
-              onRetired();
-            } catch (error) {
-              onProblem(messageOf(error));
-            } finally {
-              setBusy(false);
-            }
+            void save();
           }}
         >
           <p className="muted">
-            {rotation === 'replace'
-              ? 'The account id stays. A new checkout page starts a fresh row; every item is repointed and the old row is retired.'
-              : 'A new account rotates the whole connection. Every item is repointed and the old row is retired. The old connection stops at once.'}
+            Every field is optional. Leave one blank to keep what is stored. A
+            new account id or checkout page starts a fresh row, repoints every
+            item and retires the old row.
           </p>
-          {rotation === 'rotate' ? (
-            <label>
-              Account id
-              <input
-                value={account}
-                maxLength={255}
-                onChange={(event) => setAccount(event.target.value)}
-                required
-              />
-            </label>
-          ) : null}
           <label>
-            Checkout page
+            Account id (optional)
+            <input
+              value={account}
+              maxLength={255}
+              onChange={(event) => setAccount(event.target.value)}
+            />
+          </label>
+          <label>
+            Checkout page (optional)
             <input
               type="url"
               value={checkoutUrl}
               placeholder="https://checkout.example.com/…"
               onChange={(event) => setCheckoutUrl(event.target.value)}
-              required
             />
           </label>
           <label>
             Notification secret (optional)
             <input
               type="password"
-              value={rotateSecret}
+              value={secret}
               autoComplete="off"
-              onChange={(event) => setRotateSecret(event.target.value)}
+              onChange={(event) => setSecret(event.target.value)}
             />
           </label>
           <p className="field-help">
             The secret your provider uses to sign its payment webhook. We use it
             only when the provider sends those signed events to our webhook.
-            Leave it blank to keep using the paid-notice API.
+            Leave it blank to keep the current one, or to rely on the
+            paid-notice API, which needs no secret.
           </p>
           <span className="provider-actions">
             <button type="submit" disabled={busy}>
-              {busy
-                ? 'rotating…'
-                : rotation === 'replace'
-                  ? 'replace'
-                  : 'rotate'}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => setRotation(null)}
-              disabled={busy}
-            >
-              cancel
+              {busy ? 'saving…' : 'save'}
             </button>
           </span>
         </form>
@@ -589,8 +525,8 @@ function AttachProviderForm({ onAttached }: { onAttached: () => void }) {
         try {
           await api.attachProviderConnection({
             provider,
-            providerAccountId: account,
-            checkoutUrl,
+            ...(account.trim() ? { providerAccountId: account.trim() } : {}),
+            ...(checkoutUrl.trim() ? { checkoutUrl: checkoutUrl.trim() } : {}),
             ...(secret ? { notificationSecret: secret } : {}),
           });
           setAccount('');
@@ -624,45 +560,52 @@ function AttachProviderForm({ onAttached }: { onAttached: () => void }) {
             <option value="paypal">paypal</option>
           </select>
         </label>
-        <label>
-          Account id
-          <input
-            value={account}
-            maxLength={255}
-            onChange={(event) => setAccount(event.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Checkout page
-          <input
-            type="url"
-            value={checkoutUrl}
-            placeholder="https://checkout.example.com/…"
-            onChange={(event) => setCheckoutUrl(event.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Notification secret (optional)
-          <input
-            type="password"
-            value={secret}
-            autoComplete="off"
-            onChange={(event) => setSecret(event.target.value)}
-          />
-        </label>
       </div>
-      <p className="field-help">
-        Account id is the provider account that receives the money: the Paddle
-        seller id, the PayPal merchant id or the Stripe account id. Checkout
-        page is the HTTPS page on your own site that starts the sale; we send
-        the buyer there with the order id and checkout key. The notification
-        secret is optional. It is the secret your provider uses to sign its
-        payment webhook, and we use it only when the provider sends those signed
-        events to our webhook. By default the paid-notice API confirms each
-        payment, and that needs no secret.
-      </p>
+      <details className="provider-optional">
+        <summary>
+          Account id, checkout page and notification secret (optional)
+        </summary>
+        <div className="grid">
+          <label>
+            Account id
+            <input
+              value={account}
+              maxLength={255}
+              onChange={(event) => setAccount(event.target.value)}
+            />
+          </label>
+          <label>
+            Checkout page
+            <input
+              type="url"
+              value={checkoutUrl}
+              placeholder="https://checkout.example.com/…"
+              onChange={(event) => setCheckoutUrl(event.target.value)}
+            />
+          </label>
+          <label>
+            Notification secret (optional)
+            <input
+              type="password"
+              value={secret}
+              autoComplete="off"
+              onChange={(event) => setSecret(event.target.value)}
+            />
+          </label>
+        </div>
+        <p className="field-help">
+          All three fields are optional. Account id is the provider account that
+          receives the money: the Paddle seller id, the PayPal merchant id or
+          the Stripe account id. Checkout page is the HTTPS page on your own
+          site that starts the sale; when you add one, we send the buyer there
+          with the order id and checkout key, and a supplied page must be HTTPS.
+          The notification secret is optional. It is the secret your provider
+          uses to sign its payment webhook, and we use it only when the provider
+          sends those signed events to our webhook. With all three left blank,
+          checkout sends the buyer to this platform's purchase page and the
+          paid-notice API confirms each payment.
+        </p>
+      </details>
       {problem ? <ErrorBanner message={problem} /> : null}
       <div className="actions">
         <button type="submit" disabled={busy}>
@@ -676,8 +619,9 @@ function AttachProviderForm({ onAttached }: { onAttached: () => void }) {
 /**
  * Connections are creator-owned. Project endpoints sit above the cut; provider
  * accounts are creator-wide and sit below it. The page offers no write key:
- * the platform reads nothing but payment evidence, and the creator's checkout
- * page is the handoff for every provider.
+ * the platform reads nothing but payment evidence. A creator checkout page,
+ * when supplied, is the handoff; without one the buyer waits on the platform
+ * purchase page for the creator's paid notice.
  */
 export function ConnectionsPage({
   project,

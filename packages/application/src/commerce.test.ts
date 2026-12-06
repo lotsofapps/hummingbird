@@ -299,6 +299,27 @@ describe('commerce use cases', () => {
     );
   });
 
+  it('hands a seller-owned order with no checkout page to the platform purchase page', async () => {
+    const f = fixture();
+    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      snapshot: { ...snapshot, metadata: cachedMetadata },
+      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
+      providerPriceId: 'price-1',
+      providerVerificationState: 'verified',
+      sellerOwned: true,
+    });
+    const request = {
+      sellable_item_slug: 'starter',
+      idempotency_key: 'checkout-key',
+    };
+    const first = await f.useCases.checkout(request);
+    const retry = await f.useCases.checkout(request);
+    expect(first.checkout_url).toBe('/purchase');
+    expect(retry.checkout_url).toBe('/purchase');
+    expect(f.createCheckout).not.toHaveBeenCalled();
+    expect(f.store.saveProviderCheckout).toHaveBeenCalledTimes(1);
+  });
+
   it('names the provider refusal in the run when checkout cannot start', async () => {
     const f = fixture();
     f.createCheckout.mockRejectedValueOnce(

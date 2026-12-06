@@ -1940,6 +1940,40 @@ export function createCommerceUseCases({
           });
       } else if (created.providerCheckoutUrlCiphertext) {
         checkoutUrl = encryption.decrypt(created.providerCheckoutUrlCiphertext);
+      } else if (published.sellerOwned === true) {
+        // The creator supplied no checkout page, so there is nowhere of theirs
+        // to send the buyer. The platform purchase page shows the order and
+        // waits; it takes no payment. The creator's paid notice is the only
+        // proof, and this handoff is stored so a retry returns the same page.
+        const base = ticketBaseUrl?.replace(/\/+$/, '') ?? '';
+        checkoutUrl = `${base}/purchase`;
+        await store.saveProviderCheckout({
+          record: created,
+          providerSessionId: `default:${sha256(
+            `${created.orderId}:${checkoutNonce}`,
+          )}`,
+          checkoutUrlCiphertext: encryption.encrypt(checkoutUrl),
+          expiresAt: reservationExpiresAt!,
+          now: now(),
+          audit: withRun(
+            audit(
+              'system',
+              'platform-checkout',
+              'checkout_session',
+              created.checkoutSessionId,
+              'platform_checkout_handoff',
+              {},
+              { orderId: created.orderId },
+              payloadHash,
+              idempotencyKeyHash,
+              now(),
+            ),
+            run,
+          ),
+        });
+        run.event('checkout.handed_off', {
+          order_id: created.orderId,
+        });
       } else {
         let checkout: Awaited<ReturnType<typeof provider.createCheckout>>;
         try {

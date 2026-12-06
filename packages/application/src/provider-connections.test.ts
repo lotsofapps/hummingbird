@@ -41,6 +41,40 @@ describe('provider connection use cases', () => {
     });
   });
 
+  it('attaches with no account id, checkout page or secret', async () => {
+    const { useCases, store } = fixture();
+    expect(
+      await useCases.attach({
+        creatorId: 'creator-1',
+        provider: 'paddle',
+        actorId: 'creator-1',
+      }),
+    ).toEqual({ id: 'connection-1' });
+    expect(store.attachOwnedConnection).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      provider: 'paddle',
+      checkoutUrl: undefined,
+      actorId: 'creator-1',
+    });
+  });
+
+  it('rotates without a checkout page and leaves the store to carry identity', async () => {
+    const { useCases, store } = fixture();
+    await useCases.rotate({
+      creatorId: 'creator-1',
+      connectionId: 'connection-1',
+      notificationSecret: 'notify-2',
+      actorId: 'creator-1',
+    });
+    expect(store.rotateOwnedConnection).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      connectionId: 'connection-1',
+      notificationSecret: 'notify-2',
+      actorId: 'creator-1',
+      checkoutUrl: undefined,
+    });
+  });
+
   it('refuses a plain HTTP checkout page before the store is called', async () => {
     const { useCases, store } = fixture();
     await expect(

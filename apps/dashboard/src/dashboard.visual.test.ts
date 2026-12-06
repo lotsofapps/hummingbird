@@ -2538,8 +2538,12 @@ describe('dashboard visual', () => {
               .toLowerCase(),
           ).toBe('waiting on hummingbird');
 
-          // The attach form never asks for a write key (§9.9).
+          // The attach form never asks for a write key (§9.9). The optional
+          // identity fields stay folded until the creator opens them.
           const form = page.locator('.provider-attach');
+          const optional = form.locator('details.provider-optional');
+          expect(await optional.getAttribute('open')).toBeNull();
+          await optional.locator('summary').click();
           expect(await form.locator('input[type="password"]').count()).toBe(1);
           expect(
             await form.getByLabel('Notification secret (optional)').count(),
@@ -2783,7 +2787,7 @@ describe('dashboard visual', () => {
         expect(cardFields).toContain('creator.example');
         expect(cardFields).toContain('1 · demo-item');
         expect(cardFields).toContain('verified');
-        for (const control of [/^replace$/i, /^rotate$/i])
+        for (const control of [/^change details$/i, /^retire$/i])
           expect(
             await card.getByRole('button', { name: control }).count(),
             `the provider card offers ${control}`,

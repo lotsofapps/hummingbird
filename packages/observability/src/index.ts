@@ -28,6 +28,7 @@ export const logEventNames = [
   // A buyer's money path, in the order a healthy run meets it.
   'checkout.started',
   'checkout.coupon',
+  'checkout.handed_off',
   'reservation.created',
   'provider.checkout.created',
   'provider.callback.received',
@@ -90,6 +91,7 @@ const catalogue: ReadonlySet<string> = new Set(logEventNames);
 export const runEventNames = [
   'checkout.started',
   'checkout.coupon',
+  'checkout.handed_off',
   'reservation.created',
   'provider.checkout.created',
   'provider.callback.received',
