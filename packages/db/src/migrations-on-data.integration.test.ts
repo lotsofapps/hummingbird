@@ -275,4 +275,104 @@ suite('migrations against rows', () => {
       applyMigrations(pool, { until: '9999_never.sql' }),
     ).rejects.toThrow('no migration named 9999_never.sql');
   });
+
+  it('expires an active ticket from 0025 so 0026 can drop its ciphertext', async () => {
+    // A fresh schema hides this: 0025's ciphertext check fails the expiry
+    // UPDATE before the column is dropped, so the whole migration rolls back
+    // and the deploy cannot start. Seed the shape 0025 shipped, then apply the
+    // rest of the schema over it.
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+    await applyMigrations(pool, { until: '0025_tickets.sql' });
+
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name, state)
+       VALUES ($1, 'Default', 'live') RETURNING id`,
+      [creatorId],
+    );
+    const projectId = project.rows[0]!.id;
+    const connection = await pool.query<{ id: string }>(
+      `INSERT INTO creator_connection
+         (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+       VALUES ($1, $2, 'https://creator.example/api', 'ciphertext')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    const plan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+         '{"call":3}')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    const planVersionId = plan.rows[0]!.id;
+    const item = await pool.query<{ id: string }>(
+      `INSERT INTO sellable_item
+         (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+          endpoint_url, creator_connection_id, display_metadata, published_at)
+       VALUES ($1, $2, 'seeded-item', $3, 'stripe', 'product-1',
+         'https://creator.example/api', $4, '{"name":"Seed"}'::jsonb, now())
+       RETURNING id`,
+      [creatorId, projectId, planVersionId, connection.rows[0]!.id],
+    );
+    const order = await pool.query<{ id: string }>(
+      `INSERT INTO commerce_order
+         (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
+          payment_status, fulfillment_status, reservation_id,
+          reservation_expires_at, source, attestor_id, attested_at, created_at,
+          updated_at)
+       VALUES ($1, $2, $3, $4, '{}', 'paid', 'awaiting_reservation', 'res-1',
+         now() + interval '40 days', 'off_platform', $5, now(), now(), now())
+       RETURNING id`,
+      [creatorId, projectId, item.rows[0]!.id, planVersionId, creatorId],
+    );
+    const ticket = await pool.query<{ id: string }>(
+      `INSERT INTO ticket
+         (creator_id, project_id, sellable_item_id, order_id, token_hash,
+          token_ciphertext, mint_idempotency_key_hash, state, attestor_id,
+          amount_minor, currency, reservation_id, reservation_expires_at,
+          created_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, 'ciphertext', $6, 'active', $7, 500, 'USD',
+         'res-1', now() + interval '40 days', now(),
+         now() + interval '30 days')
+       RETURNING id`,
+      [
+        creatorId,
+        projectId,
+        item.rows[0]!.id,
+        order.rows[0]!.id,
+        'a'.repeat(64),
+        'b'.repeat(64),
+        creatorId,
+      ],
+    );
+
+    await applyMigrations(pool);
+
+    const migrated = await pool.query<{
+      state: string;
+      token_hash: string | null;
+      token_nonce: string | null;
+    }>('SELECT state, token_hash, token_nonce FROM ticket WHERE id = $1', [
+      ticket.rows[0]!.id,
+    ]);
+    expect(migrated.rows[0]).toEqual({
+      state: 'expired',
+      token_hash: null,
+      token_nonce: null,
+    });
+    const columns = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'ticket'`,
+    );
+    const names = columns.rows.map((row) => row.column_name);
+    expect(names).toContain('token_nonce');
+    expect(names).not.toContain('token_ciphertext');
+  });
 });

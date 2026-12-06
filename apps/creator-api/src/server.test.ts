@@ -4519,12 +4519,9 @@ describe('off-platform ticket routes', () => {
       findTicketByTokenHash: vi.fn(async () => null),
       findTicketItem: vi.fn(async () => null),
       createTicket: vi.fn(),
-      withTicketMintLock: vi.fn(
-        async (
-          _input: { creatorId: string; idempotencyKeyHash: string },
-          work: (prior: TicketRecord | null) => Promise<unknown>,
-        ) => work(null),
-      ),
+      findTicketByMintKey: vi.fn(async () => null),
+      claimTicketMint: vi.fn(async () => ({ status: 'claimed' as const })),
+      releaseTicketMint: vi.fn(async () => undefined),
       expireTicket: vi.fn(async () => undefined),
       expireTickets: vi.fn(async () => 0),
       spendTicket: vi.fn(async () => ({ status: 'spent' as const })),
@@ -4572,12 +4569,8 @@ describe('off-platform ticket routes', () => {
 
   it('answers a repeated mint for a spent ticket with a conflict, not a server error', async () => {
     const store = ticketStore({
-      withTicketMintLock: vi.fn(
-        async (
-          _input: { creatorId: string; idempotencyKeyHash: string },
-          work: (prior: TicketRecord | null) => Promise<unknown>,
-        ) =>
-          work(ticket({ state: 'spent', tokenNonce: null, tokenHash: null })),
+      findTicketByMintKey: vi.fn(async () =>
+        ticket({ state: 'spent', tokenNonce: null, tokenHash: null }),
       ),
     });
     server = creatorServer(inMemoryConnections(), {}, { store });

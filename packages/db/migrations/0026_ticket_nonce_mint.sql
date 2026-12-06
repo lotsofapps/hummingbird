@@ -11,11 +11,14 @@ DROP FUNCTION reject_ticket_mutation();
 
 ALTER TABLE ticket ADD COLUMN token_nonce text;
 
+-- Drop the encrypted copy and the check that guards it before the expiry
+-- UPDATE runs. An active ticket carries a non-null ciphertext, so expiring it
+-- while the check still exists would abort the migration.
+ALTER TABLE ticket DROP COLUMN token_ciphertext;
+
 UPDATE ticket
 SET state = 'expired', token_hash = NULL
 WHERE state = 'active';
-
-ALTER TABLE ticket DROP COLUMN token_ciphertext;
 
 ALTER TABLE ticket ADD CONSTRAINT ticket_token_nonce_check
   CHECK (token_nonce IS NULL OR token_nonce ~ '^[A-Za-z0-9_-]{32,128}$');

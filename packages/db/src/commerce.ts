@@ -14,6 +14,7 @@ import type {
   RecoveryOrder,
   RedemptionAudit,
   TicketItemRecord,
+  TicketMintClaim,
   TicketRecord,
   TicketSpendResult,
 } from '@flea-market/application/commerce';
@@ -2312,6 +2313,13 @@ export class PostgresCommerceStore implements CommerceStore {
         entityId: ticketId,
         projectId: item.projectId,
       });
+      // The ticket now carries the idempotency result; the in-progress claim
+      // goes with the transaction that created it.
+      await client.query(
+        `DELETE FROM ticket_mint
+         WHERE creator_id = $1 AND idempotency_key_hash = $2`,
+        [item.creatorId, input.idempotencyKeyHash],
+      );
       return getTicketById(client, ticketId);
     });
   }
@@ -2397,39 +2405,80 @@ export class PostgresCommerceStore implements CommerceStore {
     });
   }
 
+  async findTicketByMintKey(input: {
+    creatorId: string;
+    idempotencyKeyHash: string;
+  }): Promise<TicketRecord | null> {
+    return getTicketByMintKey(
+      this.pool,
+      input.creatorId,
+      input.idempotencyKeyHash,
+    );
+  }
+
   /**
-   * Serialize a mint on its idempotency key before the creator reservation.
-   * A repeat waits here, then sees the first ticket and returns it without a
-   * second reserve. The lock is session-scoped: it is held without a
-   * transaction across the creator call, and released if the connection ends.
+   * Claim a mint's idempotency key in one short transaction, so the mint can
+   * release its connection before the creator call. A repeat sees `busy` and
+   * waits for the ticket; a claim whose lease passed may be taken over.
    */
-  async withTicketMintLock<T>(
-    input: { creatorId: string; idempotencyKeyHash: string },
-    work: (prior: TicketRecord | null) => Promise<T>,
-  ): Promise<T> {
-    const client = await this.pool.connect();
-    const lockKey = `${input.creatorId}:ticket:${input.idempotencyKeyHash}`;
-    try {
-      await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
-        lockKey,
-      ]);
+  async claimTicketMint(input: {
+    creatorId: string;
+    idempotencyKeyHash: string;
+    now: Date;
+    leaseUntil: Date;
+  }): Promise<TicketMintClaim> {
+    return transaction(this.pool, async (client) => {
       const prior = await getTicketByMintKey(
         client,
         input.creatorId,
         input.idempotencyKeyHash,
       );
-      return await work(prior);
-    } finally {
-      try {
+      if (prior) return { status: 'prior', ticket: prior };
+      const claimed = await client.query(
+        `INSERT INTO ticket_mint (creator_id, idempotency_key_hash, expires_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (creator_id, idempotency_key_hash)
+         DO UPDATE SET expires_at = EXCLUDED.expires_at
+         WHERE ticket_mint.expires_at <= $4
+         RETURNING creator_id`,
+        [
+          input.creatorId,
+          input.idempotencyKeyHash,
+          input.leaseUntil,
+          input.now,
+        ],
+      );
+      if (!claimed.rowCount) return { status: 'busy' };
+      // The prior owner may have committed its ticket between the read above
+      // and this insert; the ticket wins over the fresh claim.
+      const raced = await getTicketByMintKey(
+        client,
+        input.creatorId,
+        input.idempotencyKeyHash,
+      );
+      if (raced) {
         await client.query(
-          'SELECT pg_advisory_unlock(hashtextextended($1, 0))',
-          [lockKey],
+          `DELETE FROM ticket_mint
+           WHERE creator_id = $1 AND idempotency_key_hash = $2`,
+          [input.creatorId, input.idempotencyKeyHash],
         );
-      } catch {
-        // A broken connection drops its advisory locks when the session ends.
+        return { status: 'prior', ticket: raced };
       }
-      client.release();
-    }
+      return { status: 'claimed' };
+    });
+  }
+
+  async releaseTicketMint(input: {
+    creatorId: string;
+    idempotencyKeyHash: string;
+    leaseUntil: Date;
+  }): Promise<void> {
+    await this.pool.query(
+      `DELETE FROM ticket_mint
+       WHERE creator_id = $1 AND idempotency_key_hash = $2
+         AND expires_at = $3`,
+      [input.creatorId, input.idempotencyKeyHash, input.leaseUntil],
+    );
   }
 
   async spendTicket(
