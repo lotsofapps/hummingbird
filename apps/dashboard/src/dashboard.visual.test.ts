@@ -1852,7 +1852,11 @@ describe('dashboard visual', () => {
         },
       };
 
-      async function feeText(id: string, slug: string): Promise<string> {
+      async function feeText(
+        id: string,
+        slug: string,
+        expected: string,
+      ): Promise<string> {
         const { page, failures } = await openPage(
           browser!,
           1280,
@@ -1866,6 +1870,9 @@ describe('dashboard visual', () => {
             `[data-item-detail="${slug}"] [data-what-you-receive]`,
           );
           await visible(block, `${slug} fee block`);
+          await expect
+            .poll(() => block.innerText(), { timeout: 15_000 })
+            .toContain(expected);
           const text = await block.innerText();
           expect(failures, `${slug}: no console error or 5xx`).toEqual([]);
           return text;
@@ -1874,17 +1881,29 @@ describe('dashboard visual', () => {
         }
       }
 
-      const stripeText = await feeText('item_stripe', 'stripe-item');
+      const stripeText = await feeText(
+        'item_stripe',
+        'stripe-item',
+        'Stripe keeps $0.88',
+      );
       expect(stripeText).toContain('Stripe keeps $0.88');
       expect(stripeText).toContain('You receive $19.12');
       expect(stripeText).not.toContain('Paddle keeps');
 
-      const paddleText = await feeText('item_paddle', 'paddle-item');
+      const paddleText = await feeText(
+        'item_paddle',
+        'paddle-item',
+        'Paddle keeps $1.50',
+      );
       expect(paddleText).toContain('Paddle keeps $1.50');
       expect(paddleText).toContain('You receive $18.50');
       expect(paddleText).not.toContain('Stripe keeps');
 
-      const paypalText = await feeText('item_paypal', 'paypal-item');
+      const paypalText = await feeText(
+        'item_paypal',
+        'paypal-item',
+        'Fees are not available right now.',
+      );
       expect(paypalText).toContain('Fees are not available right now.');
     },
   );
