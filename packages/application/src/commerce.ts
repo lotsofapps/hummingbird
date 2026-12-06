@@ -248,7 +248,7 @@ export type TicketRecord = {
   sellableItemId: string;
   orderId: string;
   tokenHash: string | null;
-  tokenCiphertext: string | null;
+  tokenNonce: string | null;
   state: 'active' | 'spent' | 'expired';
   spendKind: 'redeem' | 'claim_code' | null;
   attestorId: string;
@@ -534,15 +534,11 @@ export type CommerceStore = {
     projectId: string;
     sellableItemId: string;
   }): Promise<TicketItemRecord | null>;
-  findTicketByMintKey?(input: {
-    creatorId: string;
-    idempotencyKeyHash: string;
-  }): Promise<TicketRecord | null>;
   createTicket?(input: {
     item: TicketItemRecord;
     idempotencyKeyHash: string;
     tokenHash: string;
-    tokenCiphertext: string;
+    tokenNonce: string;
     amountMinor: number;
     channel: string | null;
     attestorId: string;
@@ -553,6 +549,12 @@ export type CommerceStore = {
     expiresAt: Date;
     audit: CommerceAudit;
   }): Promise<TicketRecord>;
+  withTicketMintLock?<T>(
+    input: { creatorId: string; idempotencyKeyHash: string },
+    work: (prior: TicketRecord | null) => Promise<T>,
+  ): Promise<T>;
+  /** Expire due unspent tickets; returns how many were expired. */
+  expireTickets?(input: { now: Date; limit: number }): Promise<number>;
   findTicketByTokenHash?(tokenHash: string): Promise<TicketRecord | null>;
   expireTicket?(input: {
     ticketId: string;
@@ -583,6 +585,8 @@ export type CommerceEncryption = {
   encrypt(value: string): string;
   decrypt(value: string): string;
   keyedHash(value: string): string;
+  /** Derive the one-time ticket token from its persisted nonce. */
+  deriveTicketToken(nonce: string): string;
 };
 
 export function createAesGcmEncryption(keyHex: string): CommerceEncryption {
@@ -591,6 +595,9 @@ export function createAesGcmEncryption(keyHex: string): CommerceEncryption {
     throw new Error('COMMERCE_ENCRYPTION_KEY must be 32-byte hex');
   const emailHashKey = Buffer.from(
     hkdfSync('sha256', key, new Uint8Array(0), 'flea-market/email-hash', 32),
+  );
+  const ticketTokenKey = Buffer.from(
+    hkdfSync('sha256', key, new Uint8Array(0), 'flea-market/ticket-token', 32),
   );
   return {
     encrypt(value) {
@@ -620,6 +627,11 @@ export function createAesGcmEncryption(keyHex: string): CommerceEncryption {
     },
     keyedHash(value) {
       return createHmac('sha256', emailHashKey).update(value).digest('hex');
+    },
+    deriveTicketToken(nonce) {
+      return createHmac('sha256', ticketTokenKey)
+        .update(nonce)
+        .digest('base64url');
     },
   };
 }
@@ -1405,8 +1417,8 @@ export function createCommerceUseCases({
     Pick<
       CommerceStore,
       | 'findTicketItem'
-      | 'findTicketByMintKey'
       | 'createTicket'
+      | 'withTicketMintLock'
       | 'findTicketByTokenHash'
       | 'expireTicket'
       | 'spendTicket'
@@ -1414,8 +1426,8 @@ export function createCommerceUseCases({
   > {
     if (
       !store.findTicketItem ||
-      !store.findTicketByMintKey ||
       !store.createTicket ||
+      !store.withTicketMintLock ||
       !store.findTicketByTokenHash ||
       !store.expireTicket ||
       !store.spendTicket
@@ -1425,8 +1437,8 @@ export function createCommerceUseCases({
       Pick<
         CommerceStore,
         | 'findTicketItem'
-        | 'findTicketByMintKey'
         | 'createTicket'
+        | 'withTicketMintLock'
         | 'findTicketByTokenHash'
         | 'expireTicket'
         | 'spendTicket'
@@ -1434,18 +1446,24 @@ export function createCommerceUseCases({
     >;
   }
 
-  function ticketLink(token: string): string {
+  function ticketBase(): string {
     const base = ticketBaseUrl?.replace(/\/+$/, '');
     if (!base)
       throw new CommerceError('misconfigured', 'ticket link base is missing');
-    return `${base}/ticket/${encodeURIComponent(token)}`;
+    return base;
   }
 
-  function mintedTicket(ticket: TicketRecord, token: string): MintedTicket {
+  function ticketLink(token: string): string {
+    return `${ticketBase()}/ticket/${encodeURIComponent(token)}`;
+  }
+
+  function mintedTicket(ticket: TicketRecord): MintedTicket {
+    if (ticket.state !== 'active' || !ticket.tokenNonce)
+      throw new CommerceError('conflict', 'ticket link is no longer available');
     return {
       ticket_id: ticket.id,
       order_id: ticket.orderId,
-      link: ticketLink(token),
+      link: ticketLink(encryption.deriveTicketToken(ticket.tokenNonce)),
       state: 'active',
       amount_minor: ticket.amountMinor,
       currency: ticket.currency,
@@ -2155,13 +2173,28 @@ export function createCommerceUseCases({
       }
       return released;
     },
+    expireTickets: async (limit = 100) => {
+      let expired = 0;
+      while (expired < limit) {
+        const count =
+          (await store.expireTickets?.({
+            now: now(),
+            limit: limit - expired,
+          })) ?? 0;
+        if (count === 0) break;
+        expired += count;
+      }
+      return expired;
+    },
     retryConfirmations,
     deliverAlerts,
     getPublicItem,
 
     /**
      * Mint one off-platform ticket. The reservation is asked for before any
-     * row is written, so a refusal leaves no order, ticket or reservation.
+     * row is written, so a refusal leaves no order, ticket or reservation. A
+     * repeat with the same idempotency key waits on the first mint and returns
+     * its ticket without a second reserve.
      */
     async mintTicket(
       request: MintTicketRequest,
@@ -2169,112 +2202,104 @@ export function createCommerceUseCases({
       run: RunLog = noRunLog,
     ): Promise<MintedTicket> {
       const tickets = ticketStore();
+      // The link base is required before any write or creator call: a mint
+      // that cannot return a link must refuse, not strand a paid reservation.
+      ticketBase();
       const idempotencyKeyHash = sha256(request.idempotency_key);
-      const prior = await tickets.findTicketByMintKey({
-        creatorId,
-        idempotencyKeyHash,
-      });
-      if (prior) {
-        if (!prior.tokenCiphertext)
-          throw new CommerceError(
-            'misconfigured',
-            'ticket link is no longer available',
-          );
-        return mintedTicket(prior, encryption.decrypt(prior.tokenCiphertext));
-      }
 
-      const item = await tickets.findTicketItem({
-        creatorId,
-        projectId: request.project_id,
-        sellableItemId: request.sellable_item_id,
-      });
-      if (!item || item.projectState !== 'live')
-        throw new CommerceError('not_found', 'item not found');
-      if (!knownDisplayMetadata(item.displayMetadata) || !item.publishedAt)
-        throw new CommerceError(
-          'invalid_request',
-          'item has no known display metadata',
-        );
-      if (!item.planCurrent)
-        throw new CommerceError(
-          'invalid_request',
-          'plan version is not current',
-        );
-      if (!item.creatorConnectionId)
-        throw new CommerceError(
-          'invalid_request',
-          'creator endpoint is missing',
-        );
+      return tickets.withTicketMintLock(
+        { creatorId, idempotencyKeyHash },
+        async (prior) => {
+          if (prior) return mintedTicket(prior);
 
-      const at = now();
-      const expiresAt = new Date(at.getTime() + ticketLifetimeMs);
-      const amountMinor = request.amount_minor ?? item.priceMinor;
-      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
-        throw new CommerceError('invalid_request', 'invalid ticket amount');
-
-      const reservation = await creator
-        .reserve({
-          connectionId: item.creatorConnectionId,
-          productRef: item.productRef,
-          attemptKey: random(),
-          ...runField(run),
-        })
-        .catch(() => null);
-      if (!reservation || reservation.status !== 'reserved')
-        throw new CommerceError(
-          'unavailable',
-          'creator reservation is unavailable',
-        );
-      if (reservation.expiresAt.getTime() < expiresAt.getTime())
-        throw new CommerceError(
-          'unavailable',
-          'creator reservation is shorter than the ticket lifetime',
-        );
-
-      const token = random();
-      const ticket = await tickets.createTicket({
-        item,
-        idempotencyKeyHash,
-        tokenHash: sha256(token),
-        tokenCiphertext: encryption.encrypt(token),
-        amountMinor,
-        channel: request.channel ?? null,
-        attestorId: creatorId,
-        reservationId: reservation.reservationId,
-        reservationExpiresAt: reservation.expiresAt,
-        confirmationKey: `confirm:${random()}`,
-        now: at,
-        expiresAt,
-        audit: withRun(
-          audit(
-            'creator_service',
+          const item = await tickets.findTicketItem({
             creatorId,
-            'ticket',
-            item.sellableItemId,
-            'ticket_minted',
-            {},
-            {
-              state: 'active',
-              source: 'off_platform',
-              amountMinor,
-              channel: request.channel ?? null,
-              reservationId: reservation.reservationId,
-              expiresAt,
-            },
-            sha256(idempotencyKeyHash),
+            projectId: request.project_id,
+            sellableItemId: request.sellable_item_id,
+          });
+          if (!item || item.projectState !== 'live')
+            throw new CommerceError('not_found', 'item not found');
+          if (!knownDisplayMetadata(item.displayMetadata) || !item.publishedAt)
+            throw new CommerceError(
+              'invalid_request',
+              'item has no known display metadata',
+            );
+          if (!item.planCurrent)
+            throw new CommerceError(
+              'invalid_request',
+              'plan version is not current',
+            );
+          if (!item.creatorConnectionId)
+            throw new CommerceError(
+              'invalid_request',
+              'creator endpoint is missing',
+            );
+
+          const at = now();
+          const expiresAt = new Date(at.getTime() + ticketLifetimeMs);
+          const amountMinor = request.amount_minor ?? item.priceMinor;
+          if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
+            throw new CommerceError('invalid_request', 'invalid ticket amount');
+
+          const reservation = await creator
+            .reserve({
+              connectionId: item.creatorConnectionId,
+              productRef: item.productRef,
+              attemptKey: random(),
+              ...runField(run),
+            })
+            .catch(() => null);
+          if (!reservation || reservation.status !== 'reserved')
+            throw new CommerceError(
+              'unavailable',
+              'creator reservation is unavailable',
+            );
+          if (reservation.expiresAt.getTime() < expiresAt.getTime())
+            throw new CommerceError(
+              'unavailable',
+              'creator reservation is shorter than the ticket lifetime',
+            );
+
+          const tokenNonce = random();
+          const ticket = await tickets.createTicket({
+            item,
             idempotencyKeyHash,
-            at,
-          ),
-          run,
-        ),
-      });
-      // A second mint that won the insert race gets the first ticket back.
-      if (!ticket.tokenCiphertext)
-        throw new CommerceError(
-          'misconfigured',
-          'ticket link is no longer available',
-        );
-      return mintedTicket(ticket, encryption.decrypt(ticket.tokenCiphertext));
+            tokenHash: sha256(encryption.deriveTicketToken(tokenNonce)),
+            tokenNonce,
+            amountMinor,
+            channel: request.channel ?? null,
+            attestorId: creatorId,
+            reservationId: reservation.reservationId,
+            reservationExpiresAt: reservation.expiresAt,
+            confirmationKey: `confirm:${random()}`,
+            now: at,
+            expiresAt,
+            audit: withRun(
+              audit(
+                'creator_service',
+                creatorId,
+                'ticket',
+                item.sellableItemId,
+                'ticket_minted',
+                {},
+                {
+                  state: 'active',
+                  source: 'off_platform',
+                  amountMinor,
+                  channel: request.channel ?? null,
+                  reservationId: reservation.reservationId,
+                  expiresAt,
+                },
+                sha256(idempotencyKeyHash),
+                idempotencyKeyHash,
+                at,
+              ),
+              run,
+            ),
+          });
+          return mintedTicket(ticket);
+        },
+      );
     },
 
     async getPublicTicket(token: string): Promise<TicketView> {

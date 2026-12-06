@@ -646,6 +646,7 @@ export function createServer({
     try {
       await commerce.retryConfirmations();
       await commerce.releaseExpiredCoupons();
+      await commerce.expireTickets();
       if (alert) await commerce.deliverAlerts();
       await commerce.purgeRecoveryData();
     } catch (error) {
