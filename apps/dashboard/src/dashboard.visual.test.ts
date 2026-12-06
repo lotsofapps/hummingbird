@@ -2073,9 +2073,12 @@ describe('dashboard visual', () => {
         // moving the host must not have to produce the secret again.
         await form.getByRole('button', { name: 'Save' }).click();
 
+        // The form closes and the idle actions return only after the PUT
+        // resolves, so this waits for the save itself. The page heading is
+        // visible the whole time and would let the read below race the write.
         await visible(
-          page.getByRole('heading', { name: /Connections/ }),
-          'the page after the save',
+          row.getByRole('button', { name: 'Replace' }),
+          'the row after the save',
         );
         const put = written.find((entry) => entry.method === 'PUT');
         expect(put?.path).toBe(`/v1/connections/${creatorConnection.id}`);
