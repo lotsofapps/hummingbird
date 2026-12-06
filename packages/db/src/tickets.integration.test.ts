@@ -136,6 +136,8 @@ function fakeCreator(input: {
   lifetimeMs?: number;
   unavailable?: boolean;
   clock?: { now: Date };
+  /** Hold every reserve until this many have arrived, to force them to overlap. */
+  reserveBarrier?: number;
 }) {
   const capacity = input.capacity ?? 1;
   const lifetimeMs = input.lifetimeMs ?? ticketLifetimeMs;
@@ -147,6 +149,12 @@ function fakeCreator(input: {
     reserveCalls: 0,
     confirmCalls: 0,
   };
+  const barrierAt = input.reserveBarrier ?? 0;
+  let barrierArrived = 0;
+  let openBarrier: (() => void) | null = null;
+  const barrier = new Promise<void>((resolve) => {
+    openBarrier = resolve;
+  });
 
   function used(): number {
     let count = 0;
@@ -163,6 +171,11 @@ function fakeCreator(input: {
   const service: CreatorService = {
     async reserve() {
       state.reserveCalls += 1;
+      if (barrierAt > 0) {
+        barrierArrived += 1;
+        if (barrierArrived >= barrierAt) openBarrier?.();
+        else await barrier;
+      }
       if (state.unavailable) return { status: 'unavailable' };
       if (used() >= capacity) return { status: 'unavailable' };
       const reservationId = `reservation-${randomBytes(8).toString('hex')}`;
@@ -406,6 +419,33 @@ suite('Off-platform tickets', () => {
     expect(await counts(seeded)).toEqual({
       orders: 1,
       tickets: 1,
+      reservations: 0,
+    });
+  });
+
+  it('completes ten concurrent mints on distinct keys without starving the pool', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    // Every reserve waits for the other nine, so ten mints are in flight at
+    // once: a mint that held a pool connection across the creator call would
+    // deadlock the pool of ten here.
+    const fake = fakeCreator({ capacity: 10, reserveBarrier: 10 });
+    const commerce = useCases(fake.service, clock);
+
+    const minted = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        commerce.mintTicket(
+          request(seeded, `ten-${index}-${randomBytes(8).toString('hex')}`),
+          seeded.creatorId,
+        ),
+      ),
+    );
+
+    expect(new Set(minted.map((ticket) => ticket.ticket_id)).size).toBe(10);
+    expect(fake.state.reserveCalls).toBe(10);
+    expect(await counts(seeded)).toEqual({
+      orders: 10,
+      tickets: 10,
       reservations: 0,
     });
   });
