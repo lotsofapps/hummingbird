@@ -557,7 +557,18 @@ describe('offer use cases', () => {
   it('seeds a project with the platform template until it saves its own', async () => {
     const { useCases } = fixture();
     expect(await useCases.getOfferOptions('creator-1', 'project-1')).toEqual({
-      currencies: ['USD', 'EUR', 'GBP'],
+      currencies: [
+        'USD',
+        'EUR',
+        'GBP',
+        'JPY',
+        'CAD',
+        'AUD',
+        'CHF',
+        'CNY',
+        'INR',
+        'BRL',
+      ],
       quota_units: ['credits', 'requests', 'tokens', 'minutes'],
       validity_presets: [2_592_000, 7_776_000, 31_536_000],
       operation_names: ['generate', 'analyze', 'render'],

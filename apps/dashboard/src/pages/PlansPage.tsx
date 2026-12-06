@@ -234,40 +234,47 @@ function PlanForm({
             maxLength={200}
             required
           />
-        </label>
-        <label>
-          Price ({currency})
-          <span className="money-shell">
-            <input
-              className="mono"
-              type="number"
-              min="0"
-              step="any"
-              value={price}
-              onChange={(event) => setPrice(event.target.value)}
-              required
-            />
-            <span className="money-unit" aria-hidden="true">
-              {currency}
-            </span>
+          <span className="field-help">
+            One name per project. Every version stays under it.
           </span>
         </label>
         <label>
-          Currency
-          <select
-            value={currency}
-            onChange={(event) => setCurrency(event.target.value)}
-            required
-          >
-            {currencyChoices.map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.value}
-                {choice.current && !options.currencies.includes(choice.value)
-                  ? ' · current value'
-                  : ''}
-              </option>
-            ))}
-          </select>
+          Price and currency
+          <span className="money-picker">
+            <span className="money-shell">
+              <input
+                className="mono"
+                type="number"
+                min="0"
+                step="any"
+                value={price}
+                onChange={(event) => setPrice(event.target.value)}
+                required
+              />
+              <span className="money-unit" aria-hidden="true">
+                {currency}
+              </span>
+            </span>
+            <select
+              aria-label="Currency"
+              value={currency}
+              onChange={(event) => setCurrency(event.target.value)}
+              required
+            >
+              {currencyChoices.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.value}
+                  {choice.current && !options.currencies.includes(choice.value)
+                    ? ' · current value'
+                    : ''}
+                </option>
+              ))}
+            </select>
+          </span>
+          <span className="field-help">
+            The amount the buyer pays and its currency. Both stay fixed for this
+            version.
+          </span>
         </label>
         <Stepper
           label={`Quota (${quotaUnit})`}
@@ -290,6 +297,9 @@ function PlanForm({
               </option>
             ))}
           </select>
+          <span className="field-help">
+            What one unit means for your service. It comes from offer options.
+          </span>
         </label>
         <label>
           Validity
@@ -307,6 +317,9 @@ function PlanForm({
               </option>
             ))}
           </select>
+          <span className="field-help">
+            How long access lasts after the buyer claims the code.
+          </span>
         </label>
       </div>
       <p className="field-help">

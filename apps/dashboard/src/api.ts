@@ -16,6 +16,8 @@ import type {
   CouponView,
   CreateProjectRequest,
   EntitlementView,
+  ItemMetadataPreview,
+  ItemMetadataPreviewRequest,
   ItemView,
   NotificationView,
   OfferOptionsView,
@@ -169,6 +171,8 @@ export const api = {
     request<ItemView>('POST', '/v1/items', input),
   updateItem: (id: string, input: UpdateItemRequest) =>
     request<ItemView>('PATCH', `/v1/items/${id}`, input),
+  itemMetadataPreview: (input: ItemMetadataPreviewRequest) =>
+    request<ItemMetadataPreview>('POST', '/v1/items/metadata-preview', input),
   publishItem: (projectId: string, id: string) =>
     request<ItemView>(
       'POST',

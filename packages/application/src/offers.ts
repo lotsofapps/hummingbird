@@ -111,7 +111,18 @@ export type OfferOptionRecord = {
  * it exists, and a stored plan or item never follows a later change.
  */
 export const defaultOfferOptions = {
-  currencies: ['USD', 'EUR', 'GBP'],
+  currencies: [
+    'USD',
+    'EUR',
+    'GBP',
+    'JPY',
+    'CAD',
+    'AUD',
+    'CHF',
+    'CNY',
+    'INR',
+    'BRL',
+  ],
   quotaUnits: ['credits', 'requests', 'tokens', 'minutes'],
   validityPresets: [2_592_000, 7_776_000, 31_536_000],
   operationNames: ['generate', 'analyze', 'render'],

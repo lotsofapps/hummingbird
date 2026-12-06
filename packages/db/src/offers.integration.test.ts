@@ -982,7 +982,18 @@ suite('db offers integration', () => {
     });
     expect(await useCases.getOfferOptions(creatorId, created.id)).toMatchObject(
       {
-        currencies: ['USD', 'EUR', 'GBP'],
+        currencies: [
+          'USD',
+          'EUR',
+          'GBP',
+          'JPY',
+          'CAD',
+          'AUD',
+          'CHF',
+          'CNY',
+          'INR',
+          'BRL',
+        ],
         quota_units: ['credits', 'requests', 'tokens', 'minutes'],
         validity_presets: [2_592_000, 7_776_000, 31_536_000],
         operation_names: ['generate', 'analyze', 'render'],

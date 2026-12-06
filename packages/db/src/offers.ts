@@ -454,7 +454,8 @@ export class PostgresOfferStore implements OfferStore {
           `INSERT INTO offer_option
             (creator_id, project_id, currencies, quota_units,
              validity_presets, operation_names, updated_at)
-           VALUES ($1, $2, ARRAY['USD', 'EUR', 'GBP'],
+           VALUES ($1, $2,
+             ARRAY['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'CNY', 'INR', 'BRL'],
              ARRAY['credits', 'requests', 'tokens', 'minutes'],
              ARRAY[2592000, 7776000, 31536000],
              ARRAY['generate', 'analyze', 'render'], $3)
