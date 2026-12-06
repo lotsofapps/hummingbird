@@ -1028,6 +1028,216 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'creates an offer on an existing plan without creating a plan',
+    { timeout: 120_000 },
+    async () => {
+      const proPlan = {
+        ...plan,
+        id: 'plan_version_pro',
+        name: 'Pro',
+        price_minor: 5000,
+        quota: 500,
+        items: 0,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const createdItem = {
+        ...item,
+        id: 'item_pro',
+        slug: 'pro-pack',
+        plan_version_id: proPlan.id,
+        published_at: null,
+        display_metadata: { ...item.display_metadata, name: 'Pro pack' },
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/plans': [plan, proPlan],
+            '/v1/items': [],
+          },
+          replies: {
+            '/v1/items': { status: 201, body: createdItem },
+          },
+          written,
+        },
+      );
+      try {
+        await openSection(page, 'Offers');
+        await page.getByRole('button', { name: 'New offer' }).click();
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'New offer' }),
+          'offer wizard',
+        );
+
+        await page.getByLabel('Plan source').selectOption('existing');
+        const select = page.getByLabel('Existing plan', { exact: true });
+        const options = await select.locator('option').allTextContents();
+        expect(options).toHaveLength(2);
+        expect(options[0]).toContain('Pro · v1');
+        expect(options[0]).toContain('50.00');
+        expect(options[0]).toContain('500');
+        expect(options[0]).toContain('current');
+        expect(options[1]).toContain('Starter · v1');
+
+        await select.selectOption(proPlan.id);
+        await page.getByLabel('Slug').fill('pro-pack');
+        await page.getByLabel('Product reference').fill('prod_pro_1');
+        await page.getByLabel('Name', { exact: true }).fill('Pro pack');
+        await page.getByLabel('Image URL').fill(onePixelGif);
+        await page.getByRole('button', { name: 'Create offer' }).click();
+
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'Offer created' }),
+          'offer created',
+        );
+        const create = written.find(
+          (entry) => entry.path === '/v1/items' && entry.method === 'POST',
+        );
+        expect(create?.body).toMatchObject({
+          project_id: project.id,
+          plan_version_id: proPlan.id,
+          slug: 'pro-pack',
+        });
+        expect(written.some((entry) => entry.path === '/v1/offers')).toBe(
+          false,
+        );
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'creates a new plan and its item through one offer write',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        { overrides: { '/v1/items': [] }, written },
+      );
+      try {
+        await openSection(page, 'Offers');
+        await page.getByRole('button', { name: 'New offer' }).click();
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'New offer' }),
+          'offer wizard',
+        );
+
+        expect(await page.getByLabel('Plan source').inputValue()).toBe('new');
+        await page.getByLabel('Plan name').fill('Growth');
+        await page.getByLabel('Price').fill('9.00');
+        await page.getByLabel('Slug').fill('growth-pack');
+        await page.getByLabel('Product reference').fill('prod_growth_1');
+        await page.getByLabel('Name', { exact: true }).fill('Growth pack');
+        await page.getByLabel('Image URL').fill(onePixelGif);
+        await page.getByRole('button', { name: 'Create offer' }).click();
+
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'Offer created' }),
+          'offer created',
+        );
+        const create = written.find((entry) => entry.path === '/v1/offers');
+        expect(create?.body).toMatchObject({
+          project_id: project.id,
+          plan: { name: 'Growth', price_minor: 900 },
+          item: { slug: 'growth-pack' },
+        });
+        expect(
+          written.some(
+            (entry) => entry.path === '/v1/items' && entry.method === 'POST',
+          ),
+        ).toBe(false);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'lists another plan in the item editor and saves the switch',
+    { timeout: 120_000 },
+    async () => {
+      const proPlan = {
+        ...plan,
+        id: 'plan_version_pro',
+        name: 'Pro',
+        price_minor: 5000,
+        quota: 500,
+        items: 0,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/plans': [plan, proPlan],
+            '/v1/items': [item],
+            [`/v1/items/${item.id}`]: item,
+          },
+          written,
+        },
+      );
+      try {
+        await openSection(page, 'Offers');
+        await page.getByRole('button', { name: 'Demo item' }).click();
+        await page.getByRole('button', { name: 'Edit' }).click();
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'Edit demo-item' }),
+          'item editor',
+        );
+
+        const select = page.getByLabel('Plan version', { exact: true });
+        const groups = await select
+          .locator('optgroup')
+          .evaluateAll((nodes) =>
+            nodes.map((node) => node.getAttribute('label')),
+          );
+        expect(groups).toEqual(['Pro', 'Starter']);
+        const options = await select.locator('option').allTextContents();
+        expect(options.some((text) => text.includes('Pro v1'))).toBe(true);
+
+        await select.selectOption(proPlan.id);
+        await page.getByRole('button', { name: 'Save changes' }).click();
+        await visible(
+          page.getByText(
+            'The new version needs its provider price acknowledged before the item can sell.',
+            { exact: true },
+          ),
+          'provider price note',
+        );
+        await page.getByRole('button', { name: 'Confirm repoint' }).click();
+        await page
+          .getByRole('heading', { name: 'Edit demo-item' })
+          .waitFor({ state: 'hidden' });
+
+        const update = written.find(
+          (entry) =>
+            entry.path === `/v1/items/${item.id}` && entry.method === 'PATCH',
+        );
+        expect(update?.body).toMatchObject({ plan_version_id: proPlan.id });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'shows each plan once with its current version and its history behind it',
     { timeout: 180_000 },
     async () => {
@@ -1642,7 +1852,11 @@ describe('dashboard visual', () => {
         },
       };
 
-      async function feeText(id: string, slug: string): Promise<string> {
+      async function feeText(
+        id: string,
+        slug: string,
+        expected: string,
+      ): Promise<string> {
         const { page, failures } = await openPage(
           browser!,
           1280,
@@ -1656,6 +1870,9 @@ describe('dashboard visual', () => {
             `[data-item-detail="${slug}"] [data-what-you-receive]`,
           );
           await visible(block, `${slug} fee block`);
+          await expect
+            .poll(() => block.innerText(), { timeout: 15_000 })
+            .toContain(expected);
           const text = await block.innerText();
           expect(failures, `${slug}: no console error or 5xx`).toEqual([]);
           return text;
@@ -1664,17 +1881,29 @@ describe('dashboard visual', () => {
         }
       }
 
-      const stripeText = await feeText('item_stripe', 'stripe-item');
+      const stripeText = await feeText(
+        'item_stripe',
+        'stripe-item',
+        'Stripe keeps $0.88',
+      );
       expect(stripeText).toContain('Stripe keeps $0.88');
       expect(stripeText).toContain('You receive $19.12');
       expect(stripeText).not.toContain('Paddle keeps');
 
-      const paddleText = await feeText('item_paddle', 'paddle-item');
+      const paddleText = await feeText(
+        'item_paddle',
+        'paddle-item',
+        'Paddle keeps $1.50',
+      );
       expect(paddleText).toContain('Paddle keeps $1.50');
       expect(paddleText).toContain('You receive $18.50');
       expect(paddleText).not.toContain('Stripe keeps');
 
-      const paypalText = await feeText('item_paypal', 'paypal-item');
+      const paypalText = await feeText(
+        'item_paypal',
+        'paypal-item',
+        'Fees are not available right now.',
+      );
       expect(paypalText).toContain('Fees are not available right now.');
     },
   );

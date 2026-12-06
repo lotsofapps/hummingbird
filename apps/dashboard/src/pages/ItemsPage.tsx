@@ -82,6 +82,30 @@ function hostOf(url: string): string {
   }
 }
 
+/** Every plan version in the project, grouped by name, current first. */
+function planGroups(
+  plans: PlanView[],
+): { name: string; versions: PlanView[] }[] {
+  const groups = new Map<string, PlanView[]>();
+  for (const plan of plans) {
+    const versions = groups.get(plan.name) ?? [];
+    versions.push(plan);
+    groups.set(plan.name, versions);
+  }
+  return [...groups.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, versions]) => ({
+      name,
+      versions: versions
+        .slice()
+        .sort(
+          (left, right) =>
+            Number(right.current) - Number(left.current) ||
+            right.version - left.version,
+        ),
+    }));
+}
+
 function connectionFor(item: ItemView, connections: ConnectionsView) {
   return connections.provider_connections.find(
     (candidate) => candidate.id === item.provider_connection_id,
@@ -219,14 +243,7 @@ function ItemForm({
   );
   const creatorConnections = connections.creator_connections;
   const selectedPlan = plans.find((plan) => plan.id === value.plan_version_id);
-  const itemPlan = plans.find((plan) => plan.id === draft.plan_version_id);
-  const planChoices = value.id
-    ? [
-        ...(itemPlan
-          ? plans.filter((plan) => plan.name === itemPlan.name)
-          : plans),
-      ].sort((left, right) => right.version - left.version)
-    : plans;
+  const planChoices = planGroups(plans);
 
   return (
     <form
@@ -261,12 +278,17 @@ function ItemForm({
             }
             required
           >
-            {planChoices.map((plan) => (
-              <option key={plan.id} value={plan.id}>
-                {plan.name} v{plan.version} ·{' '}
-                {formatMoney(plan.price_minor, plan.currency)} · {plan.quota}{' '}
-                {plan.quota_unit}
-              </option>
+            {planChoices.map((group) => (
+              <optgroup key={group.name} label={group.name}>
+                {group.versions.map((plan) => (
+                  <option key={plan.id} value={plan.id}>
+                    {plan.name} v{plan.version} ·{' '}
+                    {formatMoney(plan.price_minor, plan.currency)} ·{' '}
+                    {plan.quota} {plan.quota_unit}
+                    {plan.current ? ' · current' : ''}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
@@ -398,6 +420,10 @@ function ItemForm({
           </p>
           <p className="muted">
             Checkouts already open keep the price they started with.
+          </p>
+          <p className="muted">
+            The new version needs its provider price acknowledged before the
+            item can sell.
           </p>
           <div className="actions">
             <button type="button" onClick={() => void save()}>

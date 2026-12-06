@@ -499,7 +499,7 @@ suite('Postgres offer store', () => {
     });
   });
 
-  it('repoints an item to another version of its plan and refuses a version outside it', async () => {
+  it('repoints an item across the project and refuses a version outside it', async () => {
     const first = await createPlan();
     const second = await store.addPlanVersion({
       creatorId,
@@ -528,25 +528,52 @@ suite('Postgres offer store', () => {
     });
     expect(repointed.planVersionId).toBe(second.id);
 
+    const moved = await store.updateItem({
+      creatorId,
+      projectId,
+      itemId: created.id,
+      changes: { plan_version_id: otherPlan.id },
+      now,
+      audit: audit('item_updated', 'sellable_item', created.id),
+    });
+    expect(moved.planVersionId).toBe(otherPlan.id);
+    expect(
+      (await store.findItem(creatorId, projectId, created.id))?.planVersionId,
+    ).toBe(otherPlan.id);
+
     const audits = await pool.query<{ count: string }>(
       `SELECT COUNT(*) AS count FROM audit_log
        WHERE creator_id = $1 AND action = 'item_updated'`,
       [creatorId],
     );
-    expect(audits.rows[0]!.count).toBe('1');
+    expect(audits.rows[0]!.count).toBe('2');
 
+    const sibling = await store.createProject({
+      creatorId,
+      name: 'Sibling',
+      now,
+      audit: audit('project_created', 'project', creatorId),
+    });
+    const siblingPlan = await store.createPlan({
+      creatorId,
+      projectId: sibling.id,
+      name: 'sibling',
+      plan: plan(),
+      now,
+      audit: audit('plan_created', 'plan_version', 'sibling'),
+    });
     await expect(
       store.updateItem({
         creatorId,
         projectId,
         itemId: created.id,
-        changes: { plan_version_id: otherPlan.id },
+        changes: { plan_version_id: siblingPlan.id },
         now,
         audit: audit('item_updated', 'sellable_item', created.id),
       }),
     ).rejects.toMatchObject({
       code: 'invalid_request',
-      message: "plan version is not the item's plan",
+      message: 'plan version belongs to another project',
     });
 
     const otherCreator = await pool.query<{ id: string }>(
