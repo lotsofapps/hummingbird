@@ -39,6 +39,17 @@ describe('the one payment blocker', () => {
     expect(blocker?.body).toContain('failed verification');
   });
 
+  it('names an empty account id without printing null', () => {
+    const blocker = paymentBlocker([
+      connection({
+        provider_account_id: null,
+        verification_state: 'invalid',
+      }),
+    ]);
+    expect(blocker?.body).toContain('Paddle · not set');
+    expect(blocker?.body).not.toContain('null');
+  });
+
   it('ignores a pending connection when another is refused', () => {
     const blocker = paymentBlocker([
       connection({ id: 'pending_1', verification_state: 'pending' }),
