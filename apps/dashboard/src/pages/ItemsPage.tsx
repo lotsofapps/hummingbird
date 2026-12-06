@@ -824,7 +824,7 @@ function WhatYouReceive({
       [plan.price_minor, plan.currency],
     ),
   );
-  const fee = quote.data?.quotes[0];
+  const fee = quote.data?.quotes.find((entry) => entry.provider === provider);
   const label = providerName(provider);
   return (
     <div className="detail-block" data-what-you-receive>

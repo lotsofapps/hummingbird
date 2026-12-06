@@ -50,6 +50,8 @@ function fixture() {
     findPublishedItem: vi.fn(async () => ({
       snapshot: { ...snapshot, metadata: cachedMetadata },
       metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
+      providerPriceId: 'price-1',
+      providerVerificationState: 'verified' as const,
     })),
     saveItemMetadata: vi.fn(async () => undefined),
     findCheckout: vi.fn(async () => record),
@@ -340,6 +342,8 @@ describe('commerce use cases', () => {
         metadata: cachedMetadata,
       },
       metadataExpiresAt: new Date('2026-10-29T11:00:00Z'),
+      providerPriceId: 'price-1',
+      providerVerificationState: 'verified',
     });
     const retry = await f.useCases.checkout(request);
     expect(retry.order_id).toBe(first.order_id);
@@ -361,6 +365,8 @@ describe('commerce use cases', () => {
     vi.mocked(f.store.findPublishedItem).mockResolvedValueOnce({
       snapshot: { ...snapshot, priceMinor: 900, metadata: cachedMetadata },
       metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
+      providerPriceId: 'price-1',
+      providerVerificationState: 'verified',
     });
     await f.useCases.checkout(request);
     expect(f.createCheckout).toHaveBeenLastCalledWith(
@@ -898,11 +904,38 @@ describe('commerce use cases', () => {
     expect(f.fetchMetadata).not.toHaveBeenCalled();
   });
 
+  it('refuses a published item until its provider price is acknowledged', async () => {
+    const f = fixture();
+    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      snapshot: { ...snapshot, metadata: cachedMetadata },
+      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
+      providerPriceId: null,
+      providerVerificationState: 'verified',
+    });
+
+    await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
+      purchasable: false,
+    });
+    await expect(
+      f.useCases.checkout({
+        sellable_item_slug: 'starter',
+        idempotency_key: 'key',
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'provider price link is missing',
+    });
+    expect(f.store.beginCheckout).not.toHaveBeenCalled();
+    expect(f.createCheckout).not.toHaveBeenCalled();
+  });
+
   it('refreshes expired item metadata and caches it', async () => {
     const f = fixture();
     vi.mocked(f.store.findPublishedItem).mockResolvedValueOnce({
       snapshot: { ...snapshot, metadata: { name: 'Old' } },
       metadataExpiresAt: new Date('2026-10-29T11:59:00Z'),
+      providerPriceId: 'price-1',
+      providerVerificationState: 'verified',
     });
 
     await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
@@ -933,6 +966,8 @@ describe('commerce use cases', () => {
     vi.mocked(f.store.findPublishedItem).mockResolvedValue({
       snapshot: { ...snapshot, metadata: cachedMetadata },
       metadataExpiresAt: new Date('2026-10-29T11:59:00Z'),
+      providerPriceId: 'price-1',
+      providerVerificationState: 'verified',
     });
     f.fetchMetadata.mockRejectedValue(new Error('creator request failed'));
 

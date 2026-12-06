@@ -1276,7 +1276,7 @@ export function createCommerceUseCases({
       operations: published.operations ?? {},
       purchasable:
         published.providerVerificationState !== 'invalid' &&
-        !(published.sellerOwned && !published.providerPriceId),
+        Boolean(published.providerPriceId),
     };
   }
 
@@ -1309,7 +1309,6 @@ export function createCommerceUseCases({
       });
       if (!created) {
         if (
-          published.sellerOwned &&
           published.providerVerificationState !== 'pending' &&
           published.providerVerificationState !== 'verified'
         )
@@ -1317,7 +1316,7 @@ export function createCommerceUseCases({
             'unavailable',
             'provider connection is not verified',
           );
-        if (published.sellerOwned && !published.providerPriceId)
+        if (!published.providerPriceId)
           throw new CommerceError(
             'invalid_request',
             'provider price link is missing',

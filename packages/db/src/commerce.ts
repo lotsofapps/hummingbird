@@ -415,11 +415,11 @@ export class PostgresCommerceStore implements CommerceStore {
       sellerName: row.seller_name ?? row.project_name,
       operations: row.operations,
     };
+    published.providerPriceId = row.provider_price_id;
+    published.providerVerificationState = row.verification_state;
     if (row.seller_owned) {
       published.sellerOwned = true;
-      published.providerPriceId = row.provider_price_id;
       published.checkoutUrl = row.checkout_url;
-      published.providerVerificationState = row.verification_state;
     }
     return published;
   }
@@ -492,12 +492,9 @@ export class PostgresCommerceStore implements CommerceStore {
         plan_version_id: string;
         provider_connection_id: string;
         verification_state: 'pending' | 'verified' | 'invalid';
-        legacy_credentials: boolean;
       }>(
         `SELECT item.provider, item.plan_version_id, item.provider_connection_id,
-                provider.verification_state,
-                (provider.api_key_ciphertext IS NOT NULL
-                 OR provider.credentials_ciphertext IS NOT NULL) AS legacy_credentials
+                provider.verification_state
          FROM sellable_item AS item
          JOIN provider_connection AS provider
            ON provider.creator_id = item.creator_id
@@ -514,32 +511,30 @@ export class PostgresCommerceStore implements CommerceStore {
         current.provider_connection_id !== input.snapshot.providerConnectionId
       )
         throw new CommerceError('conflict', 'item changed during checkout');
-      if (current.provider === 'paddle' && !current.legacy_credentials) {
-        if (
-          current.verification_state !== 'pending' &&
-          current.verification_state !== 'verified'
-        )
-          throw new CommerceError(
-            'unavailable',
-            'provider connection is not verified',
-          );
-        const link = await client.query<{ provider_price_id: string }>(
-          `SELECT provider_price_id FROM provider_price_link
-           WHERE creator_id = $1 AND sellable_item_id = $2
-             AND plan_version_id = $3 AND provider = $4`,
-          [
-            input.snapshot.creatorId,
-            input.snapshot.sellableItemId,
-            input.snapshot.planVersionId,
-            input.snapshot.provider,
-          ],
+      if (
+        current.verification_state !== 'pending' &&
+        current.verification_state !== 'verified'
+      )
+        throw new CommerceError(
+          'unavailable',
+          'provider connection is not verified',
         );
-        if (!link.rows[0]?.provider_price_id)
-          throw new CommerceError(
-            'invalid_request',
-            'provider price link is missing',
-          );
-      }
+      const link = await client.query<{ provider_price_id: string }>(
+        `SELECT provider_price_id FROM provider_price_link
+         WHERE creator_id = $1 AND sellable_item_id = $2
+           AND plan_version_id = $3 AND provider = $4`,
+        [
+          input.snapshot.creatorId,
+          input.snapshot.sellableItemId,
+          input.snapshot.planVersionId,
+          input.snapshot.provider,
+        ],
+      );
+      if (!link.rows[0]?.provider_price_id)
+        throw new CommerceError(
+          'invalid_request',
+          'provider price link is missing',
+        );
 
       const coupon = input.couponCode
         ? await reserveCoupon(client, {
@@ -818,8 +813,8 @@ export class PostgresCommerceStore implements CommerceStore {
               order_row.creator_connection_id, order_row.provider_connection_id,
               order_row.confirmation_key, session.provider_session_id,
               session.checkout_nonce_hash, order_row.created_at,
-              (provider.provider = 'paddle'
-                AND provider.credentials_ciphertext IS NULL
+              (provider.credentials_ciphertext IS NULL
+                AND provider.api_key_ciphertext IS NULL
                 AND provider.checkout_url IS NOT NULL) AS seller_owned
        FROM commerce_order AS order_row
        JOIN checkout_session AS session
@@ -890,8 +885,8 @@ export class PostgresCommerceStore implements CommerceStore {
                 order_row.payment_status,
                 order_row.confirmation_key, order_row.provider_connection_id,
                 session.provider_session_id, session.checkout_nonce_hash,
-                (provider.provider = 'paddle'
-                  AND provider.credentials_ciphertext IS NULL
+                (provider.credentials_ciphertext IS NULL
+                  AND provider.api_key_ciphertext IS NULL
                   AND provider.checkout_url IS NOT NULL) AS seller_owned
          FROM commerce_order AS order_row
          JOIN checkout_session AS session

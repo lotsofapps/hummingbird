@@ -1003,8 +1003,8 @@ export class PostgresOfferStore implements OfferStore {
     }>(
       `SELECT item.id, item.slug, item.plan_version_id, plan.price_minor,
               plan.currency, plan.quota, item.provider,
-              (item.provider = 'paddle'
-                AND provider.credentials_ciphertext IS NULL
+              (provider.credentials_ciphertext IS NULL
+                AND provider.api_key_ciphertext IS NULL
                 AND provider.checkout_url IS NOT NULL) AS seller_owned,
               link.provider_price_id
        FROM sellable_item AS item
@@ -1054,12 +1054,8 @@ export class PostgresOfferStore implements OfferStore {
       const result = await client.query<{
         plan_version_id: string;
         provider: ProviderPriceLinkView['provider'];
-        seller_owned: boolean;
       }>(
-        `SELECT item.plan_version_id, item.provider,
-                (item.provider = 'paddle'
-                  AND provider.credentials_ciphertext IS NULL
-                  AND provider.checkout_url IS NOT NULL) AS seller_owned
+        `SELECT item.plan_version_id, item.provider
          FROM sellable_item AS item
          JOIN provider_connection AS provider
            ON provider.creator_id = item.creator_id
@@ -1072,11 +1068,6 @@ export class PostgresOfferStore implements OfferStore {
       if (!item) throw new CommerceError('not_found', 'item not found');
       if (item.plan_version_id !== input.planVersionId)
         throw new CommerceError('conflict', 'plan version is not current');
-      if (!item.seller_owned)
-        throw new CommerceError(
-          'invalid_request',
-          'provider price links apply only to seller-owned providers',
-        );
       await client.query(
         `INSERT INTO provider_price_link
           (creator_id, sellable_item_id, plan_version_id, provider,
@@ -1122,8 +1113,8 @@ export class PostgresOfferStore implements OfferStore {
         }>(
           `SELECT item.id AS item_id, item.provider,
                   item.provider_connection_id,
-                  (item.provider = 'paddle'
-                    AND provider.credentials_ciphertext IS NULL
+                  (provider.credentials_ciphertext IS NULL
+                    AND provider.api_key_ciphertext IS NULL
                     AND provider.checkout_url IS NOT NULL) AS seller_owned,
                   plan.currency
            FROM coupon
@@ -1148,8 +1139,8 @@ export class PostgresOfferStore implements OfferStore {
         }>(
           `SELECT item.id AS item_id, item.provider,
                   item.provider_connection_id,
-                  (item.provider = 'paddle'
-                    AND provider.credentials_ciphertext IS NULL
+                  (provider.credentials_ciphertext IS NULL
+                    AND provider.api_key_ciphertext IS NULL
                     AND provider.checkout_url IS NOT NULL) AS seller_owned,
                   plan.currency
            FROM sellable_item AS item
@@ -1205,8 +1196,8 @@ export class PostgresOfferStore implements OfferStore {
           seller_owned: boolean;
         }>(
           `SELECT plan.currency,
-                  (item.provider = 'paddle'
-                    AND provider.credentials_ciphertext IS NULL
+                  (provider.credentials_ciphertext IS NULL
+                    AND provider.api_key_ciphertext IS NULL
                     AND provider.checkout_url IS NOT NULL) AS seller_owned
            FROM sellable_item AS item
            JOIN plan_version AS plan

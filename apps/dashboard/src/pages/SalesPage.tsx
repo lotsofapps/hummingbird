@@ -314,7 +314,9 @@ function SaleInspector({
       [order.price_minor, order.currency],
     ),
   );
-  const fee = quote.data?.quotes[0];
+  const fee = quote.data?.quotes.find(
+    (entry) => entry.provider === order.provider,
+  );
   const payment = paymentStatus(order);
   const support = supportUrl();
   const money = fee

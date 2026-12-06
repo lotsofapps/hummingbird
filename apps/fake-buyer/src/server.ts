@@ -505,10 +505,27 @@ export async function runFakeBuyer(
           'POST',
           '/v1/items',
         );
-        return {
+        const created = {
           itemId: stringField(result.payload, 'id'),
           slug: stringField(result.payload, 'slug'),
         };
+        accepted(
+          await request(
+            options.creatorApiUrl,
+            'PUT',
+            `/v1/items/${created.itemId}/provider-price`,
+            {
+              body: {
+                plan_version_id: planVersion,
+                provider_price_id: 'pri_fake_buyer',
+              },
+              headers: creatorAuth,
+            },
+          ),
+          'PUT',
+          `/v1/items/${created.itemId}/provider-price`,
+        );
+        return created;
       },
       (value) => ({ item_id: value.itemId }),
     );

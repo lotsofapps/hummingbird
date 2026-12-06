@@ -93,6 +93,13 @@ suite('db run events integration', () => {
         providerConnectionId,
       ],
     );
+    await pool.query(
+      `INSERT INTO provider_price_link
+        (creator_id, sellable_item_id, plan_version_id, provider,
+         provider_price_id, acknowledged_at, acknowledged_by)
+       VALUES ($1, $2, $3, 'stripe', 'price_test', now(), 'creator-test')`,
+      [creatorId, item.rows[0]!.id, plan.rows[0]!.id],
+    );
     snapshot = {
       sellableItemId: item.rows[0]!.id,
       creatorId,

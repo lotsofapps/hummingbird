@@ -1591,6 +1591,95 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'shows each item the fee for its own provider when two are connected',
+    { timeout: 180_000 },
+    async () => {
+      const stripeItem = { ...item, id: 'item_stripe', slug: 'stripe-item' };
+      const paddleItem = {
+        ...item,
+        id: 'item_paddle',
+        slug: 'paddle-item',
+        provider: 'paddle',
+        provider_connection_id: 'provider_connection_paddle',
+      };
+      const paypalItem = {
+        ...item,
+        id: 'item_paypal',
+        slug: 'paypal-item',
+        provider: 'paypal',
+        provider_connection_id: 'provider_connection_paypal',
+      };
+      const overrides = {
+        '/v1/items': [stripeItem, paddleItem, paypalItem],
+        '/v1/connections': {
+          ...connections,
+          provider_connections: [
+            connections.provider_connections[0]!,
+            {
+              id: 'provider_connection_paddle',
+              provider: 'paddle',
+              provider_account_id: 'seller_demo_1',
+              checkout_url: 'https://creator.example/checkout',
+              verification_state: 'verified',
+              retired_at: null,
+              created_at: fixtureTime,
+            },
+          ],
+        },
+        '/v1/provider-fees': {
+          ...providerFees,
+          quotes: [
+            providerFees.quotes[0]!,
+            {
+              ...providerFees.quotes[0]!,
+              provider: 'paddle',
+              fee_minor: 150,
+              net_minor: 1850,
+              effective_bps: 750,
+              suggested: false,
+            },
+          ],
+        },
+      };
+
+      async function feeText(id: string, slug: string): Promise<string> {
+        const { page, failures } = await openPage(
+          browser!,
+          1280,
+          origin,
+          `/offers/${id}`,
+          'no-preference',
+          { overrides },
+        );
+        try {
+          const block = page.locator(
+            `[data-item-detail="${slug}"] [data-what-you-receive]`,
+          );
+          await visible(block, `${slug} fee block`);
+          const text = await block.innerText();
+          expect(failures, `${slug}: no console error or 5xx`).toEqual([]);
+          return text;
+        } finally {
+          await page.context().close();
+        }
+      }
+
+      const stripeText = await feeText('item_stripe', 'stripe-item');
+      expect(stripeText).toContain('Stripe keeps $0.88');
+      expect(stripeText).toContain('You receive $19.12');
+      expect(stripeText).not.toContain('Paddle keeps');
+
+      const paddleText = await feeText('item_paddle', 'paddle-item');
+      expect(paddleText).toContain('Paddle keeps $1.50');
+      expect(paddleText).toContain('You receive $18.50');
+      expect(paddleText).not.toContain('Stripe keeps');
+
+      const paypalText = await feeText('item_paypal', 'paypal-item');
+      expect(paypalText).toContain('Fees are not available right now.');
+    },
+  );
+
+  it(
     'puts the four Today figures in order with one warning and the buy link',
     { timeout: 180_000 },
     async () => {

@@ -366,6 +366,14 @@ async function startHarness(): Promise<void> {
   });
   itemId = item.id;
 
+  await pool.query(
+    `INSERT INTO provider_price_link
+      (creator_id, sellable_item_id, plan_version_id, provider,
+       provider_price_id, acknowledged_at, acknowledged_by)
+     VALUES ($1, $2, $3, 'paddle', 'pri_publish', now(), 'creator-test')`,
+    [creatorId, item.id, plan.id],
+  );
+
   const creator = createCreatorService(connections, {
     allowlist,
     log: (line) => lines.push(JSON.stringify(line)),
