@@ -293,6 +293,30 @@ suite('creator-api combined offer integration', () => {
       },
     ]);
 
+    const audit = await pool.query<{
+      action: string;
+      entity_type: string;
+      entity_id: string;
+    }>(
+      `SELECT action, entity_type, entity_id FROM audit_log
+        WHERE creator_id = $1 AND project_id = $2
+          AND action IN ('plan_created', 'item_created')
+        ORDER BY id`,
+      [creatorId, projectId],
+    );
+    expect(audit.rows).toEqual([
+      {
+        action: 'plan_created',
+        entity_type: 'plan_version',
+        entity_id: offer.plan.id,
+      },
+      {
+        action: 'item_created',
+        entity_type: 'sellable_item',
+        entity_id: offer.item.id,
+      },
+    ]);
+
     // The same rows come back through the creator reads, so the offer is
     // readable after the request that made it.
     const plans = await request('GET', `/v1/plans?project_id=${projectId}`);
@@ -337,6 +361,20 @@ suite('creator-api combined offer integration', () => {
       [creatorId, projectId],
     );
     expect(plans.rows.map((row) => row.name)).toEqual(['starter']);
+
+    const pointer = await pool.query(
+      `SELECT 1 FROM plan_current
+        WHERE creator_id = $1 AND project_id = $2 AND name = 'growth'`,
+      [creatorId, projectId],
+    );
+    expect(pointer.rowCount).toBe(0);
+
+    const items = await pool.query(
+      `SELECT 1 FROM sellable_item
+        WHERE creator_id = $1 AND project_id = $2`,
+      [creatorId, projectId],
+    );
+    expect(items.rowCount).toBe(1);
 
     const listed = await request('GET', `/v1/plans?project_id=${projectId}`);
     expect(listed.status).toBe(200);
