@@ -10,6 +10,8 @@ import { api, errorMessage } from '../api';
 import { CopyBuyLink, ErrorBanner, Loading } from '../components';
 import {
   buyLink,
+  formatDuration,
+  formatMoney,
   majorToMinor,
   maskAccount,
   providerName,
@@ -18,7 +20,11 @@ import {
 import { useRemote } from '../useRemote';
 import { FeePanel } from './FeePanel';
 
+type PlanSource = 'new' | 'existing';
+
 type WizardValue = {
+  planSource: PlanSource;
+  existingPlanVersionId: string;
   planName: string;
   price: string;
   currency: string;
@@ -48,6 +54,8 @@ function initialValue(
   const creator = connections.creator_connections[0];
   const validity = options.validity_presets[0] ?? 2_592_000;
   return {
+    planSource: 'new',
+    existingPlanVersionId: '',
     planName: '',
     price: '',
     currency: options.currencies[0] ?? 'USD',
@@ -62,6 +70,24 @@ function initialValue(
     description: '',
     imageUrl: '',
   };
+}
+
+/** One choice per plan: its current version, else its highest version. */
+function currentPlanVersions(plans: PlanView[]): PlanView[] {
+  const current = new Map<string, PlanView>();
+  for (const plan of plans) {
+    const held = current.get(plan.name);
+    if (
+      !held ||
+      (plan.current && !held.current) ||
+      (!held.current && !plan.current && plan.version > held.version)
+    ) {
+      current.set(plan.name, plan);
+    }
+  }
+  return [...current.values()].sort((left, right) =>
+    left.name.localeCompare(right.name),
+  );
 }
 
 export function OfferWizard({
@@ -103,6 +129,17 @@ export function OfferWizard({
     current && /^\d+(\.\d{1,2})?$/.test(current.price)
       ? majorToMinor(Number(current.price), current.currency)
       : 0;
+  const existingPlans = currentPlanVersions(plans);
+  const chosenExisting =
+    existingPlans.find((plan) => plan.id === current?.existingPlanVersionId) ??
+    existingPlans[0];
+  const usingExisting = current?.planSource === 'existing';
+  const shownPriceMinor = usingExisting
+    ? (chosenExisting?.price_minor ?? 0)
+    : priceMinor;
+  const shownCurrency = usingExisting
+    ? (chosenExisting?.currency ?? 'USD')
+    : (current?.currency ?? 'USD');
 
   function update(patch: Partial<WizardValue>) {
     if (!current) return;
@@ -111,57 +148,74 @@ export function OfferWizard({
 
   async function create() {
     if (!current || !chosenProvider || !chosenCreator) return;
-    if (!current.price || priceMinor <= 0) {
-      setError('Enter a price above zero.');
-      return;
-    }
-    if (
-      !Number.isInteger(Number(current.quota)) ||
-      Number(current.quota) <= 0
-    ) {
-      setError('Enter a whole quota above zero.');
-      return;
-    }
-    if (
-      Number.isNaN(Number(current.validityDays)) ||
-      Number(current.validityDays) <= 0
-    ) {
-      setError('Enter a validity above zero days.');
-      return;
-    }
-    if (plans.some((plan) => plan.name === current.planName.trim())) {
-      setError('A plan with that name already exists. Pick another name.');
-      return;
+    if (usingExisting) {
+      if (!chosenExisting) {
+        setError('No plan version is available. Choose New plan.');
+        return;
+      }
+    } else {
+      if (!current.price || priceMinor <= 0) {
+        setError('Enter a price above zero.');
+        return;
+      }
+      if (
+        !Number.isInteger(Number(current.quota)) ||
+        Number(current.quota) <= 0
+      ) {
+        setError('Enter a whole quota above zero.');
+        return;
+      }
+      if (
+        Number.isNaN(Number(current.validityDays)) ||
+        Number(current.validityDays) <= 0
+      ) {
+        setError('Enter a validity above zero days.');
+        return;
+      }
+      if (plans.some((plan) => plan.name === current.planName.trim())) {
+        setError('A plan with that name already exists. Pick another name.');
+        return;
+      }
     }
     setSaving(true);
     setError(null);
+    const item = {
+      slug: current.slug.trim(),
+      provider: chosenProvider.provider,
+      product_ref: current.productRef.trim(),
+      endpoint_url: chosenCreator.endpoint_url,
+      creator_connection_id: chosenCreator.id,
+      provider_connection_id: chosenProvider.id,
+      display_metadata: {
+        name: current.name.trim(),
+        description: current.description.trim(),
+        image_url: current.imageUrl.trim(),
+      },
+    };
     try {
-      const result = await api.createOffer({
-        project_id: project.id,
-        plan: {
-          name: current.planName.trim(),
-          price_minor: priceMinor,
-          currency: current.currency,
-          quota: Number(current.quota),
-          quota_unit: current.quotaUnit,
-          validity_seconds: Number(current.validityDays) * 86_400,
-          operations: {},
-        },
-        item: {
-          slug: current.slug.trim(),
-          provider: chosenProvider.provider,
-          product_ref: current.productRef.trim(),
-          endpoint_url: chosenCreator.endpoint_url,
-          creator_connection_id: chosenCreator.id,
-          provider_connection_id: chosenProvider.id,
-          display_metadata: {
-            name: current.name.trim(),
-            description: current.description.trim(),
-            image_url: current.imageUrl.trim(),
+      if (usingExisting && chosenExisting) {
+        const created = await api.createItem({
+          project_id: project.id,
+          plan_version_id: chosenExisting.id,
+          ...item,
+        });
+        setCreated({ plan: chosenExisting, item: created });
+      } else {
+        const result = await api.createOffer({
+          project_id: project.id,
+          plan: {
+            name: current.planName.trim(),
+            price_minor: priceMinor,
+            currency: current.currency,
+            quota: Number(current.quota),
+            quota_unit: current.quotaUnit,
+            validity_seconds: Number(current.validityDays) * 86_400,
+            operations: {},
           },
-        },
-      });
-      setCreated(result);
+          item,
+        });
+        setCreated(result);
+      }
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -242,79 +296,120 @@ export function OfferWizard({
     >
       <h2>New offer</h2>
       <p className="muted">
-        One confirmed step creates the plan version and the item. The offer
+        A new plan creates the plan version and the item in one confirmed step.
+        An existing plan links the item to a plan you already have. The offer
         starts as a draft; the buy link works after you publish.
       </p>
 
       <h3>Plan</h3>
       <div className="grid">
         <label>
-          Plan name
-          <input
-            value={current.planName}
-            onChange={(event) => update({ planName: event.target.value })}
-            maxLength={200}
-            required
-          />
-        </label>
-        <label>
-          Price
-          <input
-            className="mono"
-            inputMode="decimal"
-            value={current.price}
-            onChange={(event) => update({ price: event.target.value })}
-            placeholder="5.00"
-            required
-          />
-        </label>
-        <label>
-          Currency
+          Plan source
           <select
-            value={current.currency}
-            onChange={(event) => update({ currency: event.target.value })}
+            value={current.planSource}
+            onChange={(event) =>
+              update({ planSource: event.target.value as PlanSource })
+            }
           >
-            {(data?.currencies ?? ['USD']).map((currency) => (
-              <option key={currency} value={currency}>
-                {currency}
-              </option>
-            ))}
+            <option value="new">New plan</option>
+            <option value="existing">Existing plan</option>
           </select>
-        </label>
-        <label>
-          Quota
-          <input
-            className="mono"
-            inputMode="numeric"
-            value={current.quota}
-            onChange={(event) => update({ quota: event.target.value })}
-            required
-          />
-        </label>
-        <label>
-          Quota unit
-          <select
-            value={current.quotaUnit}
-            onChange={(event) => update({ quotaUnit: event.target.value })}
-          >
-            {(data?.quota_units ?? ['requests']).map((unit) => (
-              <option key={unit} value={unit}>
-                {unit}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Validity (days)
-          <input
-            className="mono"
-            inputMode="numeric"
-            value={current.validityDays}
-            onChange={(event) => update({ validityDays: event.target.value })}
-            required
-          />
         </label>
       </div>
+      {usingExisting ? (
+        <label>
+          Existing plan
+          <select
+            aria-label="Existing plan"
+            value={chosenExisting?.id ?? ''}
+            onChange={(event) =>
+              update({ existingPlanVersionId: event.target.value })
+            }
+            required
+          >
+            {existingPlans.length === 0 ? (
+              <option value="">No plan version in this project</option>
+            ) : null}
+            {existingPlans.map((plan) => (
+              <option key={plan.id} value={plan.id}>
+                {plan.name} · v{plan.version} ·{' '}
+                {formatMoney(plan.price_minor, plan.currency)} · {plan.quota}{' '}
+                {plan.quota_unit} · {formatDuration(plan.validity_seconds)}
+                {plan.current ? ' · current' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <div className="grid">
+          <label>
+            Plan name
+            <input
+              value={current.planName}
+              onChange={(event) => update({ planName: event.target.value })}
+              maxLength={200}
+              required
+            />
+          </label>
+          <label>
+            Price
+            <input
+              className="mono"
+              inputMode="decimal"
+              value={current.price}
+              onChange={(event) => update({ price: event.target.value })}
+              placeholder="5.00"
+              required
+            />
+          </label>
+          <label>
+            Currency
+            <select
+              value={current.currency}
+              onChange={(event) => update({ currency: event.target.value })}
+            >
+              {(data?.currencies ?? ['USD']).map((currency) => (
+                <option key={currency} value={currency}>
+                  {currency}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Quota
+            <input
+              className="mono"
+              inputMode="numeric"
+              value={current.quota}
+              onChange={(event) => update({ quota: event.target.value })}
+              required
+            />
+          </label>
+          <label>
+            Quota unit
+            <select
+              value={current.quotaUnit}
+              onChange={(event) => update({ quotaUnit: event.target.value })}
+            >
+              {(data?.quota_units ?? ['requests']).map((unit) => (
+                <option key={unit} value={unit}>
+                  {unit}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Validity (days)
+            <input
+              className="mono"
+              inputMode="numeric"
+              value={current.validityDays}
+              onChange={(event) => update({ validityDays: event.target.value })}
+              required
+            />
+          </label>
+        </div>
+      )}
 
       <h3>Item</h3>
       <div className="grid">
@@ -431,8 +526,8 @@ export function OfferWizard({
         />
       </label>
 
-      {priceMinor > 0 ? (
-        <FeePanel priceMinor={priceMinor} currency={current.currency} />
+      {shownPriceMinor > 0 ? (
+        <FeePanel priceMinor={shownPriceMinor} currency={shownCurrency} />
       ) : null}
 
       <div className="buy-link-block" data-wizard-link>

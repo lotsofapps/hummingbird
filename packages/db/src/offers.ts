@@ -869,8 +869,8 @@ export class PostgresOfferStore implements OfferStore {
           changes.plan_version_id !== undefined &&
           changes.plan_version_id !== row.plan_version_id
         ) {
-          const target = await client.query<{ name: string }>(
-            `SELECT name FROM plan_version
+          const target = await client.query(
+            `SELECT 1 FROM plan_version
              WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
             [creatorId, projectId, changes.plan_version_id],
           );
@@ -887,16 +887,6 @@ export class PostgresOfferStore implements OfferStore {
                 : "plan version is not the creator's",
             );
           }
-          const currentPlan = await client.query<{ name: string }>(
-            `SELECT name FROM plan_version
-             WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
-            [creatorId, projectId, row.plan_version_id],
-          );
-          if (currentPlan.rows[0]?.name !== target.rows[0].name)
-            throw new CommerceError(
-              'invalid_request',
-              "plan version is not the item's plan",
-            );
         }
         if (
           changes.endpoint_url !== undefined ||
