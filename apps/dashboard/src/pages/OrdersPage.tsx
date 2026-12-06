@@ -103,6 +103,11 @@ function validity(seconds: number): string {
   return hours === 1 ? '1 hour' : `${hours} hours`;
 }
 
+function sourceWord(order: OrderView): string {
+  if (order.source !== 'off_platform') return order.provider;
+  return order.channel ? `off-platform · ${order.channel}` : 'off-platform';
+}
+
 export function OrdersPage({
   project,
   onChange,
@@ -257,7 +262,7 @@ function FragmentRow({
           {order.display_metadata.name || order.slug}
           <div className="muted mono">{order.slug}</div>
         </td>
-        <td className="col-provider by">{order.provider}</td>
+        <td className="col-provider by">{sourceWord(order)}</td>
         <td className="col-time num">{timeLabel(order.created_at)}</td>
         <td>
           <Status value={order.payment_status} />
@@ -285,9 +290,17 @@ function FragmentRow({
                   {order.product_ref}
                 </div>
                 <div>
-                  <span>Provider</span>
-                  {order.provider}
+                  <span>
+                    {order.source === 'off_platform' ? 'Source' : 'Provider'}
+                  </span>
+                  {sourceWord(order)}
                 </div>
+                {order.ticket_state ? (
+                  <div>
+                    <span>Ticket</span>
+                    {order.ticket_state}
+                  </div>
+                ) : null}
                 <div>
                   <span>Quota</span>
                   {order.quota} {order.quota_unit}

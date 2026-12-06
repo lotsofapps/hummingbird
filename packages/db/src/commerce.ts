@@ -13,6 +13,9 @@ import type {
   RecoveryChallengeResult,
   RecoveryOrder,
   RedemptionAudit,
+  TicketItemRecord,
+  TicketRecord,
+  TicketSpendResult,
 } from '@flea-market/application/commerce';
 import { CommerceError } from '@flea-market/domain/errors';
 import type { VerifiedPayment } from '@flea-market/providers/commerce';
@@ -22,6 +25,7 @@ import {
   claimFailedAttemptLimit,
   claimRateWindowMs,
   recoveryCodeAttemptLimit,
+  ticketExpired,
   type FulfillmentStatus,
   type PaymentStatus,
 } from '@flea-market/domain';
@@ -143,6 +147,189 @@ function checkoutRecord(row: OrderRow): CheckoutRecord {
     checkoutNonceHash: row.checkout_nonce_hash,
     checkoutNonceCiphertext: row.checkout_nonce_ciphertext,
   };
+}
+
+type TicketRow = {
+  id: string;
+  creator_id: string;
+  project_id: string;
+  sellable_item_id: string;
+  order_id: string;
+  token_hash: string | null;
+  token_ciphertext: string | null;
+  state: TicketRecord['state'];
+  spend_kind: TicketRecord['spendKind'];
+  attestor_id: string;
+  amount_minor: string;
+  currency: string;
+  channel: string | null;
+  reservation_id: string;
+  reservation_expires_at: Date;
+  created_at: Date;
+  expires_at: Date;
+  spent_at: Date | null;
+  confirmation_key: string | null;
+  creator_connection_id: string | null;
+  product_ref: string;
+  quota: string;
+  quota_unit: string;
+  validity_seconds: string;
+  item_name: string | null;
+  item_description: string | null;
+  item_image_url: string | null;
+  seller_name: string | null;
+};
+
+const ticketColumns = `ticket.id, ticket.creator_id, ticket.project_id,
+  ticket.sellable_item_id, ticket.order_id, ticket.token_hash,
+  ticket.token_ciphertext, ticket.state, ticket.spend_kind, ticket.attestor_id,
+  ticket.amount_minor, ticket.currency, ticket.channel, ticket.reservation_id,
+  ticket.reservation_expires_at, ticket.created_at, ticket.expires_at,
+  ticket.spent_at, order_row.confirmation_key,
+  order_row.snapshot->>'creatorConnectionId' AS creator_connection_id,
+  order_row.snapshot->>'productRef' AS product_ref,
+  (order_row.snapshot->>'quota')::bigint AS quota,
+  order_row.snapshot->>'quotaUnit' AS quota_unit,
+  (order_row.snapshot->>'validitySeconds')::bigint AS validity_seconds,
+  order_row.snapshot->'metadata'->>'name' AS item_name,
+  order_row.snapshot->'metadata'->>'description' AS item_description,
+  order_row.snapshot->'metadata'->>'image_url' AS item_image_url,
+  COALESCE(creator.display_name, project.name) AS seller_name`;
+
+const ticketJoins = `JOIN commerce_order AS order_row
+    ON order_row.creator_id = ticket.creator_id
+   AND order_row.id = ticket.order_id
+  JOIN creator ON creator.id = ticket.creator_id
+  JOIN project
+    ON project.creator_id = ticket.creator_id
+   AND project.id = ticket.project_id`;
+
+function ticketRecord(row: TicketRow): TicketRecord {
+  return {
+    id: row.id,
+    creatorId: row.creator_id,
+    projectId: row.project_id,
+    sellableItemId: row.sellable_item_id,
+    orderId: row.order_id,
+    tokenHash: row.token_hash,
+    tokenCiphertext: row.token_ciphertext,
+    state: row.state,
+    spendKind: row.spend_kind,
+    attestorId: row.attestor_id,
+    amountMinor: Number(row.amount_minor),
+    currency: row.currency,
+    channel: row.channel,
+    reservationId: row.reservation_id,
+    reservationExpiresAt: row.reservation_expires_at,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    spentAt: row.spent_at,
+    creatorConnectionId: row.creator_connection_id ?? '',
+    productRef: row.product_ref,
+    confirmationKey: row.confirmation_key,
+    quota: Number(row.quota),
+    quotaUnit: row.quota_unit,
+    validitySeconds: Number(row.validity_seconds),
+    itemName: row.item_name ?? '',
+    itemDescription: row.item_description ?? '',
+    itemImageUrl: row.item_image_url ?? '',
+    sellerName: row.seller_name ?? '',
+  };
+}
+
+type TicketItemRow = {
+  creator_id: string;
+  project_id: string;
+  project_state: 'live' | 'archived';
+  id: string;
+  slug: string;
+  product_ref: string;
+  plan_version_id: string;
+  plan_current: boolean;
+  provider: TicketItemRecord['provider'];
+  creator_connection_id: string | null;
+  provider_connection_id: string | null;
+  endpoint_url: string;
+  price_minor: string;
+  currency: string;
+  quota: string;
+  quota_unit: string;
+  validity_seconds: string;
+  display_metadata: TicketItemRecord['displayMetadata'];
+  published_at: Date | null;
+};
+
+const ticketItemSelect = `SELECT item.creator_id, item.project_id,
+  project.state AS project_state, item.id, item.slug, item.product_ref,
+  item.plan_version_id,
+  (pointer.plan_version_id IS NOT NULL) AS plan_current,
+  item.provider, item.creator_connection_id, item.provider_connection_id,
+  item.endpoint_url, plan.price_minor, plan.currency, plan.quota,
+  plan.quota_unit, plan.validity_seconds, item.display_metadata,
+  item.published_at
+ FROM sellable_item AS item
+ JOIN project
+   ON project.creator_id = item.creator_id
+  AND project.id = item.project_id
+ JOIN plan_version AS plan
+   ON plan.creator_id = item.creator_id
+  AND plan.id = item.plan_version_id
+ LEFT JOIN plan_current AS pointer
+   ON pointer.creator_id = item.creator_id
+  AND pointer.project_id = item.project_id
+  AND pointer.name = plan.name
+  AND pointer.plan_version_id = item.plan_version_id`;
+
+function ticketItemRecord(row: TicketItemRow): TicketItemRecord {
+  return {
+    creatorId: row.creator_id,
+    projectId: row.project_id,
+    projectState: row.project_state,
+    sellableItemId: row.id,
+    slug: row.slug,
+    productRef: row.product_ref,
+    planVersionId: row.plan_version_id,
+    planCurrent: row.plan_current,
+    provider: row.provider,
+    creatorConnectionId: row.creator_connection_id,
+    providerConnectionId: row.provider_connection_id,
+    endpointUrl: row.endpoint_url,
+    priceMinor: Number(row.price_minor),
+    currency: row.currency,
+    quota: Number(row.quota),
+    quotaUnit: row.quota_unit,
+    validitySeconds: Number(row.validity_seconds),
+    displayMetadata: row.display_metadata,
+    publishedAt: row.published_at,
+  };
+}
+
+async function getTicketByMintKey(
+  client: Pick<PoolClient, 'query'>,
+  creatorId: string,
+  keyHash: string,
+): Promise<TicketRecord | null> {
+  const result = await client.query<TicketRow>(
+    `SELECT ${ticketColumns} FROM ticket ${ticketJoins}
+     WHERE ticket.creator_id = $1 AND ticket.mint_idempotency_key_hash = $2`,
+    [creatorId, keyHash],
+  );
+  const row = result.rows[0];
+  return row ? ticketRecord(row) : null;
+}
+
+async function getTicketById(
+  client: Pick<PoolClient, 'query'>,
+  ticketId: string,
+): Promise<TicketRecord> {
+  const result = await client.query<TicketRow>(
+    `SELECT ${ticketColumns} FROM ticket ${ticketJoins}
+     WHERE ticket.id = $1`,
+    [ticketId],
+  );
+  const row = result.rows[0];
+  if (!row) throw new Error('ticket row was not created');
+  return ticketRecord(row);
 }
 
 async function getCheckoutByKey(
@@ -1978,6 +2165,390 @@ export class PostgresCommerceStore implements CommerceStore {
         orderId: row.order_id,
         entitlementId,
         expiresAt,
+      };
+    });
+  }
+
+  async findTicketItem(input: {
+    creatorId: string;
+    projectId: string;
+    sellableItemId: string;
+  }): Promise<TicketItemRecord | null> {
+    const result = await this.pool.query<TicketItemRow>(
+      `${ticketItemSelect}
+       WHERE item.creator_id = $1 AND item.project_id = $2 AND item.id = $3`,
+      [input.creatorId, input.projectId, input.sellableItemId],
+    );
+    const row = result.rows[0];
+    return row ? ticketItemRecord(row) : null;
+  }
+
+  async findTicketByMintKey(input: {
+    creatorId: string;
+    idempotencyKeyHash: string;
+  }): Promise<TicketRecord | null> {
+    return getTicketByMintKey(
+      this.pool,
+      input.creatorId,
+      input.idempotencyKeyHash,
+    );
+  }
+
+  async createTicket(
+    input: Parameters<NonNullable<CommerceStore['createTicket']>>[0],
+  ): Promise<TicketRecord> {
+    return transaction(this.pool, async (client) => {
+      await client.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+        [`${input.item.creatorId}:ticket:${input.idempotencyKeyHash}`],
+      );
+      const prior = await getTicketByMintKey(
+        client,
+        input.item.creatorId,
+        input.idempotencyKeyHash,
+      );
+      if (prior) return prior;
+
+      const current = await client.query<TicketItemRow>(
+        `${ticketItemSelect}
+         WHERE item.creator_id = $1 AND item.project_id = $2 AND item.id = $3
+         FOR SHARE OF item, project`,
+        [input.item.creatorId, input.item.projectId, input.item.sellableItemId],
+      );
+      const item = current.rows[0] ? ticketItemRecord(current.rows[0]) : null;
+      if (
+        !item ||
+        item.projectState !== 'live' ||
+        !item.planCurrent ||
+        !item.publishedAt ||
+        !item.displayMetadata ||
+        !item.displayMetadata.name ||
+        !item.displayMetadata.image_url ||
+        !item.creatorConnectionId
+      )
+        throw new CommerceError(
+          'invalid_request',
+          'ticket item is not sellable',
+        );
+
+      const snapshot: PurchaseSnapshot = {
+        sellableItemId: item.sellableItemId,
+        creatorId: item.creatorId,
+        projectId: item.projectId,
+        slug: item.slug,
+        productRef: item.productRef,
+        planVersionId: item.planVersionId,
+        provider: item.provider,
+        creatorConnectionId: item.creatorConnectionId,
+        providerConnectionId: item.providerConnectionId ?? '',
+        endpointUrl: item.endpointUrl,
+        priceMinor: input.amountMinor,
+        currency: item.currency,
+        quota: item.quota,
+        quotaUnit: item.quotaUnit,
+        validitySeconds: item.validitySeconds,
+        metadata: item.displayMetadata,
+        originalPriceMinor: item.priceMinor,
+        discountMinor: 0,
+        providerPriceId: null,
+        checkoutUrl: null,
+        couponId: null,
+        couponCode: null,
+      };
+      const order = await client.query<{ id: string }>(
+        `INSERT INTO commerce_order
+          (creator_id, project_id, sellable_item_id, plan_version_id,
+           creator_connection_id, provider_connection_id, snapshot,
+           payment_status, fulfillment_status, reservation_id,
+           reservation_expires_at, confirmation_key, source, attestor_id,
+           attested_at, channel, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'paid', 'awaiting_reservation',
+           $8, $9, $10, 'off_platform', $11, $12, $13, $12, $12)
+         RETURNING id`,
+        [
+          item.creatorId,
+          item.projectId,
+          item.sellableItemId,
+          item.planVersionId,
+          item.creatorConnectionId,
+          item.providerConnectionId,
+          snapshot,
+          input.reservationId,
+          input.reservationExpiresAt,
+          input.confirmationKey,
+          input.attestorId,
+          input.now,
+          input.channel,
+        ],
+      );
+      const orderId = order.rows[0]?.id;
+      if (!orderId) throw new Error('ticket order was not created');
+      const ticket = await client.query<{ id: string }>(
+        `INSERT INTO ticket
+          (creator_id, project_id, sellable_item_id, order_id, token_hash,
+           token_ciphertext, mint_idempotency_key_hash, state, attestor_id,
+           amount_minor, currency, channel, reservation_id,
+           reservation_expires_at, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8, $9, $10, $11,
+           $12, $13, $14, $15)
+         RETURNING id`,
+        [
+          item.creatorId,
+          item.projectId,
+          item.sellableItemId,
+          orderId,
+          input.tokenHash,
+          input.tokenCiphertext,
+          input.idempotencyKeyHash,
+          input.attestorId,
+          input.amountMinor,
+          item.currency,
+          input.channel,
+          input.reservationId,
+          input.reservationExpiresAt,
+          input.now,
+          input.expiresAt,
+        ],
+      );
+      const ticketId = ticket.rows[0]?.id;
+      if (!ticketId) throw new Error('ticket row was not created');
+
+      await appendAudit(client, item.creatorId, {
+        ...input.audit,
+        entityType: 'order',
+        entityId: orderId,
+        action: 'order_attested_paid',
+        projectId: item.projectId,
+      });
+      await appendAudit(client, item.creatorId, {
+        ...input.audit,
+        entityId: ticketId,
+        projectId: item.projectId,
+      });
+      return getTicketById(client, ticketId);
+    });
+  }
+
+  async findTicketByTokenHash(tokenHash: string): Promise<TicketRecord | null> {
+    const result = await this.pool.query<TicketRow>(
+      `SELECT ${ticketColumns} FROM ticket ${ticketJoins}
+       WHERE ticket.token_hash = $1`,
+      [tokenHash],
+    );
+    const row = result.rows[0];
+    return row ? ticketRecord(row) : null;
+  }
+
+  async expireTicket(input: {
+    ticketId: string;
+    creatorId: string;
+    projectId: string;
+    now: Date;
+  }): Promise<void> {
+    await transaction(this.pool, async (client) => {
+      const expired = await client.query(
+        `UPDATE ticket
+         SET state = 'expired', token_hash = NULL, token_ciphertext = NULL
+         WHERE id = $1 AND creator_id = $2 AND state = 'active'
+         RETURNING id`,
+        [input.ticketId, input.creatorId],
+      );
+      if (!expired.rowCount) return;
+      await appendAudit(client, input.creatorId, {
+        actorType: 'system',
+        actorId: 'ticket-expiry',
+        entityType: 'ticket',
+        entityId: input.ticketId,
+        action: 'ticket_expired',
+        before: { state: 'active' },
+        after: { state: 'expired' },
+        payloadHash: sha256(input.ticketId),
+        idempotencyKeyHash: sha256(`expired:${input.ticketId}`),
+        occurredAt: input.now,
+        projectId: input.projectId,
+      });
+    });
+  }
+
+  async spendTicket(
+    input: Parameters<NonNullable<CommerceStore['spendTicket']>>[0],
+  ): Promise<TicketSpendResult> {
+    return transaction(this.pool, async (client) => {
+      const selected = await client.query<{
+        state: TicketRecord['state'];
+        expires_at: Date;
+        creator_id: string;
+        project_id: string;
+        order_id: string;
+        plan_version_id: string;
+        payment_status: PaymentStatus;
+        source: 'platform_checkout' | 'off_platform';
+        quota: string;
+        validity_seconds: string;
+      }>(
+        `SELECT ticket.state, ticket.expires_at, ticket.creator_id,
+                ticket.project_id, ticket.order_id, order_row.plan_version_id,
+                order_row.payment_status, order_row.source,
+                (order_row.snapshot->>'quota')::bigint AS quota,
+                (order_row.snapshot->>'validitySeconds')::bigint
+                  AS validity_seconds
+         FROM ticket
+         JOIN commerce_order AS order_row
+           ON order_row.creator_id = ticket.creator_id
+          AND order_row.id = ticket.order_id
+         WHERE ticket.id = $1
+         FOR UPDATE OF ticket, order_row`,
+        [input.ticketId],
+      );
+      const row = selected.rows[0];
+      if (!row) return { status: 'spent_elsewhere' };
+      if (row.state !== 'active')
+        return {
+          status: row.state === 'expired' ? 'expired' : 'spent_elsewhere',
+        };
+      if (ticketExpired(row.expires_at, input.now)) {
+        await client.query(
+          `UPDATE ticket
+           SET state = 'expired', token_hash = NULL, token_ciphertext = NULL
+           WHERE id = $1`,
+          [input.ticketId],
+        );
+        await appendAudit(client, row.creator_id, {
+          actorType: 'system',
+          actorId: 'ticket-expiry',
+          entityType: 'ticket',
+          entityId: input.ticketId,
+          action: 'ticket_expired',
+          before: { state: 'active' },
+          after: { state: 'expired' },
+          payloadHash: sha256(input.ticketId),
+          idempotencyKeyHash: sha256(`expired:${input.ticketId}`),
+          occurredAt: input.now,
+          projectId: row.project_id,
+        });
+        return { status: 'expired' };
+      }
+      if (row.payment_status !== 'paid' || row.source !== 'off_platform')
+        throw new CommerceError('conflict', 'ticket is not ready to be spent');
+
+      await client.query(
+        `UPDATE commerce_order
+         SET reservation_id = $2, reservation_expires_at = $3,
+             confirmation_key = $4, fulfillment_status = 'fulfilled',
+             updated_at = $5
+         WHERE creator_id = $1 AND id = $6`,
+        [
+          row.creator_id,
+          input.reservationId,
+          input.reservationExpiresAt,
+          input.confirmationKey,
+          input.now,
+          row.order_id,
+        ],
+      );
+      await client.query(
+        `UPDATE ticket
+         SET state = 'spent', spend_kind = $2, spent_at = $3,
+             token_hash = NULL, token_ciphertext = NULL
+         WHERE id = $1`,
+        [input.ticketId, input.kind, input.now],
+      );
+
+      let entitlementId: string | undefined;
+      let claimId: string | undefined;
+      let expiresAt: Date | undefined;
+      if (input.kind === 'redeem') {
+        if (!input.accessSecretHash)
+          throw new CommerceError(
+            'invalid_request',
+            'access secret is missing',
+          );
+        expiresAt = new Date(
+          input.now.getTime() + Number(row.validity_seconds) * 1000,
+        );
+        const entitlement = await client.query<{ id: string }>(
+          `INSERT INTO entitlement
+            (creator_id, project_id, order_id, plan_version_id, quota,
+             expires_at, access_secret_hash, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id`,
+          [
+            row.creator_id,
+            row.project_id,
+            row.order_id,
+            row.plan_version_id,
+            row.quota,
+            expiresAt,
+            input.accessSecretHash,
+            input.now,
+          ],
+        );
+        entitlementId = entitlement.rows[0]?.id;
+        if (!entitlementId) throw new Error('entitlement was not created');
+        await appendAudit(
+          client,
+          row.creator_id,
+          {
+            actorType: 'buyer',
+            actorId: input.audit.actorId,
+            entityType: 'entitlement',
+            entityId: entitlementId,
+            action: 'entitlement_created',
+            before: {},
+            after: { state: 'active', expiresAt, source: 'off_platform' },
+            payloadHash: input.audit.payloadHash,
+            idempotencyKeyHash: input.audit.idempotencyKeyHash,
+            occurredAt: input.now,
+            projectId: row.project_id,
+            correlationId: input.audit.correlationId ?? null,
+          },
+          entitlementId,
+        );
+      } else {
+        if (!input.codeHash || !input.codeCiphertext)
+          throw new CommerceError('invalid_request', 'claim code is missing');
+        const claim = await client.query<{ id: string }>(
+          `INSERT INTO claim_code
+            (creator_id, order_id, code_hash, code_ciphertext, created_at)
+           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+          [
+            row.creator_id,
+            row.order_id,
+            input.codeHash,
+            input.codeCiphertext,
+            input.now,
+          ],
+        );
+        claimId = claim.rows[0]?.id;
+        if (!claimId) throw new Error('claim was not created');
+        await client.query(
+          'UPDATE commerce_order SET claim_id = $3 WHERE creator_id = $1 AND id = $2',
+          [row.creator_id, row.order_id, claimId],
+        );
+        await appendAudit(client, row.creator_id, {
+          actorType: 'buyer',
+          actorId: input.audit.actorId,
+          entityType: 'claim',
+          entityId: claimId,
+          action: 'claim_issued',
+          before: {},
+          after: { state: 'claimable', source: 'off_platform' },
+          payloadHash: input.audit.payloadHash,
+          idempotencyKeyHash: input.audit.idempotencyKeyHash,
+          occurredAt: input.now,
+          projectId: row.project_id,
+          correlationId: input.audit.correlationId ?? null,
+        });
+      }
+      await appendAudit(client, row.creator_id, {
+        ...input.audit,
+        projectId: row.project_id,
+      });
+      return {
+        status: 'spent' as const,
+        ...(entitlementId ? { entitlementId } : {}),
+        ...(claimId ? { claimId } : {}),
+        ...(expiresAt ? { expiresAt } : {}),
       };
     });
   }

@@ -28,6 +28,9 @@ export type OrderRecord = {
   validitySeconds: number;
   productRef: string;
   displayMetadata: OrderView['display_metadata'];
+  source: 'platform_checkout' | 'off_platform';
+  channel: string | null;
+  ticketState: 'active' | 'spent' | 'expired' | null;
   createdAt: Date;
 };
 
@@ -186,6 +189,13 @@ function orderView(order: OrderRecord): OrderView {
     validity_seconds: order.validitySeconds,
     product_ref: order.productRef,
     display_metadata: order.displayMetadata,
+    ...(order.source === 'off_platform'
+      ? {
+          source: 'off_platform' as const,
+          channel: order.channel,
+          ticket_state: order.ticketState,
+        }
+      : {}),
     created_at: order.createdAt.toISOString(),
   };
 }

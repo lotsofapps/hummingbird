@@ -11,12 +11,17 @@ import type {
   CheckoutResponse,
   ClaimRedemptionRequest,
   ClaimRedemptionResponse,
+  MintedTicket,
+  MintTicketRequest,
   PublicItem,
   PurchaseStatus,
   RecoveryOrders,
   RecoveryRequest,
   RecoveryVerified,
   RecoveryVerify,
+  TicketClaimCodeResponse,
+  TicketRedeemResponse,
+  TicketView,
 } from '@flea-market/contracts';
 import type {
   CreatorService,
@@ -35,6 +40,8 @@ import {
   recoveryVerifyLimitPerClient,
   recoveryVerifyLimitPerEmail,
   recoveryWindowMs,
+  ticketExpired,
+  ticketLifetimeMs,
   validatePurchaseSnapshot,
   type FulfillmentStatus,
   type PaymentStatus,
@@ -58,7 +65,8 @@ export type CommerceAudit = {
     | 'provider_event'
     | 'coupon'
     | 'coupon_redemption'
-    | 'payment_proof';
+    | 'payment_proof'
+    | 'ticket';
   entityId: string;
   action: string;
   before: object;
@@ -205,6 +213,73 @@ export type PaymentOrder = {
   checkoutNonceHash?: string | null;
   sellerOwned?: boolean;
 };
+
+/** The item facts a ticket mint resolves inside the creator's project. */
+export type TicketItemRecord = {
+  creatorId: string;
+  projectId: string;
+  projectState: 'live' | 'archived';
+  sellableItemId: string;
+  slug: string;
+  productRef: string;
+  planVersionId: string;
+  planCurrent: boolean;
+  provider: PurchaseSnapshot['provider'];
+  creatorConnectionId: string | null;
+  providerConnectionId: string | null;
+  endpointUrl: string;
+  priceMinor: number;
+  currency: string;
+  quota: number;
+  quotaUnit: string;
+  validitySeconds: number;
+  displayMetadata: {
+    name: string;
+    description: string;
+    image_url: string;
+  } | null;
+  publishedAt: Date | null;
+};
+
+export type TicketRecord = {
+  id: string;
+  creatorId: string;
+  projectId: string;
+  sellableItemId: string;
+  orderId: string;
+  tokenHash: string | null;
+  tokenCiphertext: string | null;
+  state: 'active' | 'spent' | 'expired';
+  spendKind: 'redeem' | 'claim_code' | null;
+  attestorId: string;
+  amountMinor: number;
+  currency: string;
+  channel: string | null;
+  reservationId: string;
+  reservationExpiresAt: Date;
+  createdAt: Date;
+  expiresAt: Date;
+  spentAt: Date | null;
+  creatorConnectionId: string;
+  productRef: string;
+  confirmationKey: string | null;
+  quota: number;
+  quotaUnit: string;
+  validitySeconds: number;
+  itemName: string;
+  itemDescription: string;
+  itemImageUrl: string;
+  sellerName: string;
+};
+
+export type TicketSpendResult =
+  | {
+      status: 'spent';
+      entitlementId?: string;
+      claimId?: string;
+      expiresAt?: Date;
+    }
+  | { status: 'spent_elsewhere' | 'expired' };
 
 export type CommerceStore = {
   findPublishedItem(slug: string): Promise<PublishedItem | null>;
@@ -454,6 +529,49 @@ export type CommerceStore = {
     createdAt: Date;
     redeemedAt: Date | null;
   } | null>;
+  findTicketItem?(input: {
+    creatorId: string;
+    projectId: string;
+    sellableItemId: string;
+  }): Promise<TicketItemRecord | null>;
+  findTicketByMintKey?(input: {
+    creatorId: string;
+    idempotencyKeyHash: string;
+  }): Promise<TicketRecord | null>;
+  createTicket?(input: {
+    item: TicketItemRecord;
+    idempotencyKeyHash: string;
+    tokenHash: string;
+    tokenCiphertext: string;
+    amountMinor: number;
+    channel: string | null;
+    attestorId: string;
+    reservationId: string;
+    reservationExpiresAt: Date;
+    confirmationKey: string;
+    now: Date;
+    expiresAt: Date;
+    audit: CommerceAudit;
+  }): Promise<TicketRecord>;
+  findTicketByTokenHash?(tokenHash: string): Promise<TicketRecord | null>;
+  expireTicket?(input: {
+    ticketId: string;
+    creatorId: string;
+    projectId: string;
+    now: Date;
+  }): Promise<void>;
+  spendTicket?(input: {
+    ticketId: string;
+    kind: 'redeem' | 'claim_code';
+    now: Date;
+    reservationId: string;
+    reservationExpiresAt: Date;
+    confirmationKey: string;
+    accessSecretHash?: string;
+    codeHash?: string;
+    codeCiphertext?: string;
+    audit: CommerceAudit;
+  }): Promise<TicketSpendResult>;
 };
 
 export type PurchaseHandleSigner = {
@@ -616,6 +734,8 @@ export type CommerceDependencies = {
   runFor?: ((runId: string) => RunLog) | undefined;
   now?: (() => Date) | undefined;
   random?: (() => string) | undefined;
+  /** The public page a minted ticket link points at. */
+  ticketBaseUrl?: string | undefined;
 };
 
 export function createCommerceUseCases({
@@ -630,6 +750,7 @@ export function createCommerceUseCases({
   runFor = () => noRunLog,
   now = () => new Date(),
   random = () => randomBytes(32).toString('base64url'),
+  ticketBaseUrl,
 }: CommerceDependencies) {
   async function deliverClaim(work: ConfirmationWork, code: string) {
     try {
@@ -1280,6 +1401,210 @@ export function createCommerceUseCases({
     };
   }
 
+  function ticketStore(): Required<
+    Pick<
+      CommerceStore,
+      | 'findTicketItem'
+      | 'findTicketByMintKey'
+      | 'createTicket'
+      | 'findTicketByTokenHash'
+      | 'expireTicket'
+      | 'spendTicket'
+    >
+  > {
+    if (
+      !store.findTicketItem ||
+      !store.findTicketByMintKey ||
+      !store.createTicket ||
+      !store.findTicketByTokenHash ||
+      !store.expireTicket ||
+      !store.spendTicket
+    )
+      throw new CommerceError('misconfigured', 'ticket store is unavailable');
+    return store as Required<
+      Pick<
+        CommerceStore,
+        | 'findTicketItem'
+        | 'findTicketByMintKey'
+        | 'createTicket'
+        | 'findTicketByTokenHash'
+        | 'expireTicket'
+        | 'spendTicket'
+      >
+    >;
+  }
+
+  function ticketLink(token: string): string {
+    const base = ticketBaseUrl?.replace(/\/+$/, '');
+    if (!base)
+      throw new CommerceError('misconfigured', 'ticket link base is missing');
+    return `${base}/ticket/${encodeURIComponent(token)}`;
+  }
+
+  function mintedTicket(ticket: TicketRecord, token: string): MintedTicket {
+    return {
+      ticket_id: ticket.id,
+      order_id: ticket.orderId,
+      link: ticketLink(token),
+      state: 'active',
+      amount_minor: ticket.amountMinor,
+      currency: ticket.currency,
+      channel: ticket.channel,
+      expires_at: ticket.expiresAt.toISOString(),
+    };
+  }
+
+  function knownDisplayMetadata(
+    metadata: TicketItemRecord['displayMetadata'],
+  ): metadata is NonNullable<TicketItemRecord['displayMetadata']> {
+    return (
+      metadata !== null &&
+      typeof metadata.name === 'string' &&
+      metadata.name.length > 0 &&
+      typeof metadata.image_url === 'string' &&
+      metadata.image_url.length > 0
+    );
+  }
+
+  /** Every spend refusal is the same answer, whatever the reason was. */
+  function ticketRefused(): CommerceError {
+    return new CommerceError('not_found', 'ticket not found');
+  }
+
+  async function confirmTicketReservation(
+    ticket: TicketRecord,
+    run: RunLog,
+  ): Promise<{
+    reservationId: string;
+    reservationExpiresAt: Date;
+    confirmationKey: string;
+  } | null> {
+    const confirmationKey =
+      ticket.confirmationKey ?? `confirm:${ticket.orderId}`;
+    let consumed = false;
+    try {
+      const answer = await creator.confirm({
+        connectionId: ticket.creatorConnectionId,
+        reservationId: ticket.reservationId,
+        confirmationKey,
+        ...runField(run),
+      });
+      consumed = answer === 'consumed';
+    } catch {
+      consumed = false;
+    }
+    if (consumed)
+      return {
+        reservationId: ticket.reservationId,
+        reservationExpiresAt: ticket.reservationExpiresAt,
+        confirmationKey,
+      };
+
+    // The original reservation is gone. One replacement is allowed, and the
+    // ticket stays unspent if it fails.
+    try {
+      const replacement = await creator.reserve({
+        connectionId: ticket.creatorConnectionId,
+        productRef: ticket.productRef,
+        attemptKey: random(),
+        ...runField(run),
+      });
+      if (replacement.status !== 'reserved') return null;
+      const replacementKey = `confirm:${ticket.orderId}:replacement:${random()}`;
+      const answer = await creator.confirm({
+        connectionId: ticket.creatorConnectionId,
+        reservationId: replacement.reservationId,
+        confirmationKey: replacementKey,
+        ...runField(run),
+      });
+      if (answer !== 'consumed') return null;
+      return {
+        reservationId: replacement.reservationId,
+        reservationExpiresAt: replacement.expiresAt,
+        confirmationKey: replacementKey,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function spendTicketLink(
+    token: string,
+    kind: 'redeem' | 'claim_code',
+    clientId: string,
+    run: RunLog,
+  ): Promise<TicketRedeemResponse | TicketClaimCodeResponse> {
+    const tickets = ticketStore();
+    const tokenHash = sha256(token);
+    const found = await tickets.findTicketByTokenHash(tokenHash);
+    if (!found || found.state !== 'active') throw ticketRefused();
+    if (ticketExpired(found.expiresAt, now())) {
+      await tickets.expireTicket({
+        ticketId: found.id,
+        creatorId: found.creatorId,
+        projectId: found.projectId,
+        now: now(),
+      });
+      throw ticketRefused();
+    }
+
+    const reservation = await confirmTicketReservation(found, run);
+    if (!reservation) throw ticketRefused();
+
+    const accessSecret = kind === 'redeem' ? random() : null;
+    const claimCode = kind === 'claim_code' ? random() : null;
+    const at = now();
+    const spent = await tickets.spendTicket({
+      ticketId: found.id,
+      kind,
+      now: at,
+      reservationId: reservation.reservationId,
+      reservationExpiresAt: reservation.reservationExpiresAt,
+      confirmationKey: reservation.confirmationKey,
+      ...(accessSecret ? { accessSecretHash: sha256(accessSecret) } : {}),
+      ...(claimCode
+        ? {
+            codeHash: sha256(claimCode),
+            codeCiphertext: encryption.encrypt(claimCode),
+          }
+        : {}),
+      audit: withRun(
+        audit(
+          'buyer',
+          sha256(clientId),
+          'ticket',
+          found.id,
+          kind === 'redeem' ? 'ticket_redeemed' : 'ticket_claim_generated',
+          { state: 'active' },
+          { state: 'spent', spendKind: kind },
+          sha256(found.id),
+          sha256(tokenHash),
+          at,
+        ),
+        run,
+      ),
+    });
+    if (spent.status !== 'spent') throw ticketRefused();
+    if (kind === 'redeem') {
+      if (!spent.entitlementId || !spent.expiresAt)
+        throw new CommerceError(
+          'misconfigured',
+          'ticket redemption did not create an entitlement',
+        );
+      return {
+        entitlement_id: spent.entitlementId,
+        access_secret: accessSecret!,
+        expires_at: spent.expiresAt.toISOString(),
+      };
+    }
+    if (!claimCode)
+      throw new CommerceError(
+        'misconfigured',
+        'ticket claim code was not generated',
+      );
+    return { claim_code: claimCode };
+  }
+
   return {
     async checkout(
       request: CheckoutRequest,
@@ -1833,6 +2158,178 @@ export function createCommerceUseCases({
     retryConfirmations,
     deliverAlerts,
     getPublicItem,
+
+    /**
+     * Mint one off-platform ticket. The reservation is asked for before any
+     * row is written, so a refusal leaves no order, ticket or reservation.
+     */
+    async mintTicket(
+      request: MintTicketRequest,
+      creatorId: string,
+      run: RunLog = noRunLog,
+    ): Promise<MintedTicket> {
+      const tickets = ticketStore();
+      const idempotencyKeyHash = sha256(request.idempotency_key);
+      const prior = await tickets.findTicketByMintKey({
+        creatorId,
+        idempotencyKeyHash,
+      });
+      if (prior) {
+        if (!prior.tokenCiphertext)
+          throw new CommerceError(
+            'misconfigured',
+            'ticket link is no longer available',
+          );
+        return mintedTicket(prior, encryption.decrypt(prior.tokenCiphertext));
+      }
+
+      const item = await tickets.findTicketItem({
+        creatorId,
+        projectId: request.project_id,
+        sellableItemId: request.sellable_item_id,
+      });
+      if (!item || item.projectState !== 'live')
+        throw new CommerceError('not_found', 'item not found');
+      if (!knownDisplayMetadata(item.displayMetadata) || !item.publishedAt)
+        throw new CommerceError(
+          'invalid_request',
+          'item has no known display metadata',
+        );
+      if (!item.planCurrent)
+        throw new CommerceError(
+          'invalid_request',
+          'plan version is not current',
+        );
+      if (!item.creatorConnectionId)
+        throw new CommerceError(
+          'invalid_request',
+          'creator endpoint is missing',
+        );
+
+      const at = now();
+      const expiresAt = new Date(at.getTime() + ticketLifetimeMs);
+      const amountMinor = request.amount_minor ?? item.priceMinor;
+      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
+        throw new CommerceError('invalid_request', 'invalid ticket amount');
+
+      const reservation = await creator
+        .reserve({
+          connectionId: item.creatorConnectionId,
+          productRef: item.productRef,
+          attemptKey: random(),
+          ...runField(run),
+        })
+        .catch(() => null);
+      if (!reservation || reservation.status !== 'reserved')
+        throw new CommerceError(
+          'unavailable',
+          'creator reservation is unavailable',
+        );
+      if (reservation.expiresAt.getTime() < expiresAt.getTime())
+        throw new CommerceError(
+          'unavailable',
+          'creator reservation is shorter than the ticket lifetime',
+        );
+
+      const token = random();
+      const ticket = await tickets.createTicket({
+        item,
+        idempotencyKeyHash,
+        tokenHash: sha256(token),
+        tokenCiphertext: encryption.encrypt(token),
+        amountMinor,
+        channel: request.channel ?? null,
+        attestorId: creatorId,
+        reservationId: reservation.reservationId,
+        reservationExpiresAt: reservation.expiresAt,
+        confirmationKey: `confirm:${random()}`,
+        now: at,
+        expiresAt,
+        audit: withRun(
+          audit(
+            'creator_service',
+            creatorId,
+            'ticket',
+            item.sellableItemId,
+            'ticket_minted',
+            {},
+            {
+              state: 'active',
+              source: 'off_platform',
+              amountMinor,
+              channel: request.channel ?? null,
+              reservationId: reservation.reservationId,
+              expiresAt,
+            },
+            sha256(idempotencyKeyHash),
+            idempotencyKeyHash,
+            at,
+          ),
+          run,
+        ),
+      });
+      // A second mint that won the insert race gets the first ticket back.
+      if (!ticket.tokenCiphertext)
+        throw new CommerceError(
+          'misconfigured',
+          'ticket link is no longer available',
+        );
+      return mintedTicket(ticket, encryption.decrypt(ticket.tokenCiphertext));
+    },
+
+    async getPublicTicket(token: string): Promise<TicketView> {
+      const tickets = ticketStore();
+      const found = await tickets.findTicketByTokenHash(sha256(token));
+      if (!found || found.state !== 'active') throw ticketRefused();
+      if (ticketExpired(found.expiresAt, now())) {
+        await tickets.expireTicket({
+          ticketId: found.id,
+          creatorId: found.creatorId,
+          projectId: found.projectId,
+          now: now(),
+        });
+        throw ticketRefused();
+      }
+      return {
+        name: found.itemName,
+        description: found.itemDescription,
+        image_url: found.itemImageUrl,
+        price_minor: found.amountMinor,
+        currency: found.currency,
+        quota: found.quota,
+        quota_unit: found.quotaUnit,
+        validity_seconds: found.validitySeconds,
+        seller_name: found.sellerName,
+        channel: found.channel,
+        expires_at: found.expiresAt.toISOString(),
+      };
+    },
+
+    redeemTicket(
+      token: string,
+      client: string,
+      run: RunLog = noRunLog,
+    ): Promise<TicketRedeemResponse> {
+      return spendTicketLink(
+        token,
+        'redeem',
+        client,
+        run,
+      ) as Promise<TicketRedeemResponse>;
+    },
+
+    claimTicketCode(
+      token: string,
+      client: string,
+      run: RunLog = noRunLog,
+    ): Promise<TicketClaimCodeResponse> {
+      return spendTicketLink(
+        token,
+        'claim_code',
+        client,
+        run,
+      ) as Promise<TicketClaimCodeResponse>;
+    },
 
     async redeemClaim(
       request: ClaimRedemptionRequest,

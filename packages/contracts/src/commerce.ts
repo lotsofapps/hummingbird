@@ -56,6 +56,20 @@ export const paidNoticeRequest = z
   })
   .strict();
 
+/**
+ * A creator attests an off-platform payment. The platform never sees the
+ * money and no provider price, connection or coupon takes part.
+ */
+export const mintTicketRequest = z
+  .object({
+    project_id: z.string().uuid(),
+    sellable_item_id: z.string().uuid(),
+    idempotency_key: z.string().uuid(),
+    channel: z.string().trim().min(1).max(100).optional(),
+    amount_minor: z.number().int().positive().safe().optional(),
+  })
+  .strict();
+
 export const recoveryRequest = z.object({
   email: z.string().email().max(320),
 });
@@ -106,6 +120,7 @@ export type CheckoutRequest = z.infer<typeof checkoutRequest>;
 export type ClaimRedemptionRequest = z.infer<typeof claimRedemption>;
 export type PaymentEvent = z.infer<typeof paymentEvent>;
 export type PaidNoticeRequest = z.infer<typeof paidNoticeRequest>;
+export type MintTicketRequest = z.infer<typeof mintTicketRequest>;
 export type ReservationResult = z.infer<typeof reservationResult>;
 export type CreatorMetadata = z.infer<typeof creatorMetadata>;
 export type RecoveryRequest = z.infer<typeof recoveryRequest>;
@@ -127,6 +142,43 @@ export type ClaimRedemptionResponse = {
   entitlement_id: string;
   access_secret: string;
   expires_at: string;
+};
+
+/** The mint response is the only place the one-time link appears. */
+export type MintedTicket = {
+  ticket_id: string;
+  order_id: string;
+  link: string;
+  state: 'active';
+  amount_minor: number;
+  currency: string;
+  channel: string | null;
+  expires_at: string;
+};
+
+/** What an active ticket link shows before the buyer spends it. */
+export type TicketView = {
+  name: string;
+  description: string;
+  image_url: string;
+  price_minor: number;
+  currency: string;
+  quota: number;
+  quota_unit: string;
+  validity_seconds: number;
+  seller_name: string;
+  channel: string | null;
+  expires_at: string;
+};
+
+export type TicketRedeemResponse = {
+  entitlement_id: string;
+  access_secret: string;
+  expires_at: string;
+};
+
+export type TicketClaimCodeResponse = {
+  claim_code: string;
 };
 
 export type RecoveryVerified = {

@@ -15,6 +15,13 @@ export function canIssueClaim(
   return paymentStatus === 'paid' && fulfillmentStatus === 'fulfilled';
 }
 
+export const ticketLifetimeMs = 30 * 24 * 60 * 60_000;
+
+/** A ticket link is dead at its expiry instant, not after it. */
+export function ticketExpired(expiresAt: Date, now: Date): boolean {
+  return expiresAt.getTime() <= now.getTime();
+}
+
 export const claimRateWindowMs = 10 * 60_000;
 export const claimFailedAttemptLimit = 10;
 export const claimClientAttemptLimit = 30;

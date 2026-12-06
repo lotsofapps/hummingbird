@@ -29,6 +29,9 @@ const order: OrderRecord = {
     description: 'A starter item',
     image_url: 'https://creator.example/image.png',
   },
+  source: 'platform_checkout',
+  channel: null,
+  ticketState: null,
   createdAt: new Date('2026-03-01T00:00:00Z'),
 };
 
@@ -161,6 +164,28 @@ describe('creator read use cases', () => {
         created_at: '2026-03-01T00:00:00.000Z',
       },
     ]);
+  });
+
+  it('marks an off-platform order with its ticket state and leaves a card row unchanged', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.listOrders).mockResolvedValueOnce([
+      {
+        ...order,
+        source: 'off_platform',
+        channel: 'wechat',
+        ticketState: 'active',
+      },
+      order,
+    ]);
+    const views = await useCases.listOrders('creator-1', 'project-1', 10);
+    expect(views[0]).toMatchObject({
+      source: 'off_platform',
+      channel: 'wechat',
+      ticket_state: 'active',
+    });
+    expect(views[1]).not.toHaveProperty('source');
+    expect(views[1]).not.toHaveProperty('channel');
+    expect(views[1]).not.toHaveProperty('ticket_state');
   });
 
   it('scopes every read to the creator and the requested limit', async () => {

@@ -11,6 +11,7 @@ import type {
   CommerceEncryption,
   CommerceStore,
   PurchaseHandleSigner,
+  TicketRecord,
 } from '@flea-market/application/commerce';
 import {
   createAesGcmEncryption,
@@ -826,6 +827,9 @@ describe('creator-api server', () => {
       description: 'A starter item',
       image_url: 'https://creator.example/image.png',
     },
+    source: 'platform_checkout',
+    channel: null,
+    ticketState: null,
     createdAt: new Date('2026-03-01T00:00:00Z'),
   };
   const entitlement: EntitlementRecord = {
@@ -2920,6 +2924,9 @@ describe('creator-api server', () => {
         description: '',
         image_url: '',
       },
+      source: 'platform_checkout',
+      channel: null,
+      ticketState: null,
       createdAt: new Date('2026-03-01T00:00:00Z'),
     });
     const rows: Array<{ creatorId: string; order: OrderRecord }> = [
@@ -4465,5 +4472,212 @@ describe('deployment contract', () => {
     const direct = await server.inject({ method: 'GET', url: '/metrics' });
     expect(direct.statusCode).toBe(200);
     expect(direct.body).toContain('http_requests_total');
+  });
+});
+
+describe('off-platform ticket routes', () => {
+  const token = 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0UvW';
+  const tokenHash = createHash('sha256').update(token).digest('hex');
+
+  function ticket(overrides: Partial<TicketRecord> = {}): TicketRecord {
+    return {
+      id: 'ticket-1',
+      creatorId: 'creator-1',
+      projectId,
+      sellableItemId: '22222222-2222-4222-8222-222222222222',
+      orderId: '33333333-3333-4333-8333-333333333333',
+      tokenHash,
+      tokenCiphertext: 'ciphertext',
+      state: 'active',
+      spendKind: null,
+      attestorId: 'creator-1',
+      amountMinor: 500,
+      currency: 'USD',
+      channel: 'wechat',
+      reservationId: 'reservation-1',
+      reservationExpiresAt: new Date('2030-02-01T00:00:00Z'),
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      expiresAt: new Date('2030-01-31T00:00:00Z'),
+      spentAt: null,
+      creatorConnectionId: 'connection-1',
+      productRef: 'product-1',
+      confirmationKey: 'confirmation-1',
+      quota: 100,
+      quotaUnit: 'credits',
+      validitySeconds: 86_400,
+      itemName: 'Starter',
+      itemDescription: 'A starter item',
+      itemImageUrl: 'https://creator.example/image.png',
+      sellerName: 'Seller',
+      ...overrides,
+    };
+  }
+
+  function ticketStore(overrides: Record<string, unknown> = {}) {
+    return {
+      findTicketByTokenHash: vi.fn(async () => null),
+      findTicketByMintKey: vi.fn(async () => null),
+      findTicketItem: vi.fn(async () => null),
+      createTicket: vi.fn(),
+      expireTicket: vi.fn(async () => undefined),
+      spendTicket: vi.fn(async () => ({ status: 'spent' as const })),
+      ...overrides,
+    } as unknown as CommerceStore;
+  }
+
+  it('refuses a mint without a creator key and writes nothing', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/tickets',
+      payload: {
+        project_id: projectId,
+        sellable_item_id: '22222222-2222-4222-8222-222222222222',
+        idempotency_key: '44444444-4444-4444-8444-444444444444',
+      },
+    });
+    expect(response.statusCode).toBe(401);
+    expect(store.findTicketItem).not.toHaveBeenCalled();
+    expect(store.createTicket).not.toHaveBeenCalled();
+  });
+
+  it("refuses a mint naming another tenant's item and writes nothing", async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/tickets',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        sellable_item_id: '22222222-2222-4222-8222-222222222222',
+        idempotency_key: '44444444-4444-4444-8444-444444444444',
+      },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({
+      code: 'not_found',
+      message: 'item not found',
+    });
+    expect(store.createTicket).not.toHaveBeenCalled();
+  });
+
+  it('answers every ticket route with one generic refusal and no cached copy', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+
+    const routes: Array<{ method: 'GET' | 'POST'; url: string }> = [
+      { method: 'GET', url: `/v1/public/tickets/${token}` },
+      { method: 'POST', url: `/v1/public/tickets/${token}/redeem` },
+      { method: 'POST', url: `/v1/public/tickets/${token}/claim-code` },
+    ];
+    for (const route of routes) {
+      const response = await server.inject(route);
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toMatchObject({
+        code: 'not_found',
+        message: 'ticket not found',
+      });
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.headers['referrer-policy']).toBe('no-referrer');
+      expect(response.body).not.toContain(token);
+    }
+  });
+
+  it('refuses a malformed token without looking it up', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/public/tickets/too-short',
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({
+      code: 'not_found',
+      message: 'ticket not found',
+    });
+    expect(store.findTicketByTokenHash).not.toHaveBeenCalled();
+  });
+
+  it('shows one active ticket without its link and never returns the token', async () => {
+    const store = ticketStore({
+      findTicketByTokenHash: vi.fn(async () => ticket()),
+    });
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const response = await server.inject({
+      method: 'GET',
+      url: `/v1/public/tickets/${token}`,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      name: 'Starter',
+      description: 'A starter item',
+      image_url: 'https://creator.example/image.png',
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      seller_name: 'Seller',
+      channel: 'wechat',
+      expires_at: '2030-01-31T00:00:00.000Z',
+    });
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['referrer-policy']).toBe('no-referrer');
+    expect(response.body).not.toContain(token);
+    expect(response.body).not.toContain(tokenHash);
+  });
+
+  it('spends a ticket once by direct redeem and answers no-store', async () => {
+    const store = ticketStore({
+      findTicketByTokenHash: vi.fn(async () => ticket()),
+      spendTicket: vi.fn(async () => ({
+        status: 'spent' as const,
+        entitlementId: 'entitlement-1',
+        expiresAt: new Date('2026-01-02T00:00:00Z'),
+      })),
+    });
+    server = creatorServer(
+      inMemoryConnections(),
+      { confirm: vi.fn(async () => 'consumed' as const) },
+      { store },
+    );
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/public/tickets/${token}/redeem`,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      entitlement_id: 'entitlement-1',
+      expires_at: '2026-01-02T00:00:00.000Z',
+      access_secret: expect.any(String),
+    });
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body).not.toContain(token);
+  });
+
+  it('generates a claim code once and never an access secret', async () => {
+    const store = ticketStore({
+      findTicketByTokenHash: vi.fn(async () => ticket()),
+      spendTicket: vi.fn(async () => ({
+        status: 'spent' as const,
+        claimId: 'claim-1',
+      })),
+    });
+    server = creatorServer(
+      inMemoryConnections(),
+      { confirm: vi.fn(async () => 'consumed' as const) },
+      { store },
+    );
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/public/tickets/${token}/claim-code`,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ claim_code: expect.any(String) });
+    expect(response.json()).not.toHaveProperty('access_secret');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body).not.toContain(token);
   });
 });

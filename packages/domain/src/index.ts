@@ -16,6 +16,8 @@ export {
   recoveryVerifyLimitPerClient,
   recoveryVerifyLimitPerEmail,
   recoveryWindowMs,
+  ticketExpired,
+  ticketLifetimeMs,
   validatePurchaseSnapshot,
 } from './commerce.js';
 export type { FulfillmentStatus, PaymentStatus } from './commerce.js';

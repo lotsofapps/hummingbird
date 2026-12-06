@@ -23,6 +23,7 @@ import { TodayPage } from './pages/TodayPage';
 import { SalesPage } from './pages/SalesPage';
 import { AccessPage } from './pages/AccessPage';
 import { ShopPage } from './pages/ShopPage';
+import { TicketPage } from './pages/TicketPage';
 import { buyLink } from './format';
 
 /**
@@ -294,6 +295,9 @@ function SignIn() {
 
 export function App() {
   const { path, navigate } = useRoute();
+  if (path.startsWith('/ticket/')) {
+    return <TicketPage token={path.slice('/ticket/'.length)} />;
+  }
   if (path.startsWith('/buy/')) {
     const raw = path.slice('/buy/'.length);
     let slug = raw;
