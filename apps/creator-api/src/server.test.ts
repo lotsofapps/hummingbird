@@ -464,6 +464,7 @@ function creatorServer(
     handles: {} as PurchaseHandleSigner,
     encryption: claimEncryption,
     hashKey: (raw) => `hashed:${raw}`,
+    ticketBaseUrl: 'https://dash.example',
   });
 }
 
@@ -4487,7 +4488,7 @@ describe('off-platform ticket routes', () => {
       sellableItemId: '22222222-2222-4222-8222-222222222222',
       orderId: '33333333-3333-4333-8333-333333333333',
       tokenHash,
-      tokenCiphertext: 'ciphertext',
+      tokenNonce: 'nonce-1',
       state: 'active',
       spendKind: null,
       attestorId: 'creator-1',
@@ -4516,10 +4517,16 @@ describe('off-platform ticket routes', () => {
   function ticketStore(overrides: Record<string, unknown> = {}) {
     return {
       findTicketByTokenHash: vi.fn(async () => null),
-      findTicketByMintKey: vi.fn(async () => null),
       findTicketItem: vi.fn(async () => null),
       createTicket: vi.fn(),
+      withTicketMintLock: vi.fn(
+        async (
+          _input: { creatorId: string; idempotencyKeyHash: string },
+          work: (prior: TicketRecord | null) => Promise<unknown>,
+        ) => work(null),
+      ),
       expireTicket: vi.fn(async () => undefined),
+      expireTickets: vi.fn(async () => 0),
       spendTicket: vi.fn(async () => ({ status: 'spent' as const })),
       ...overrides,
     } as unknown as CommerceStore;
@@ -4559,6 +4566,35 @@ describe('off-platform ticket routes', () => {
     expect(response.json()).toMatchObject({
       code: 'not_found',
       message: 'item not found',
+    });
+    expect(store.createTicket).not.toHaveBeenCalled();
+  });
+
+  it('answers a repeated mint for a spent ticket with a conflict, not a server error', async () => {
+    const store = ticketStore({
+      withTicketMintLock: vi.fn(
+        async (
+          _input: { creatorId: string; idempotencyKeyHash: string },
+          work: (prior: TicketRecord | null) => Promise<unknown>,
+        ) =>
+          work(ticket({ state: 'spent', tokenNonce: null, tokenHash: null })),
+      ),
+    });
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/tickets',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        sellable_item_id: '22222222-2222-4222-8222-222222222222',
+        idempotency_key: '44444444-4444-4444-8444-444444444444',
+      },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      code: 'conflict',
+      message: 'ticket link is no longer available',
     });
     expect(store.createTicket).not.toHaveBeenCalled();
   });

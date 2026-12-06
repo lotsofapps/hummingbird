@@ -156,7 +156,7 @@ type TicketRow = {
   sellable_item_id: string;
   order_id: string;
   token_hash: string | null;
-  token_ciphertext: string | null;
+  token_nonce: string | null;
   state: TicketRecord['state'];
   spend_kind: TicketRecord['spendKind'];
   attestor_id: string;
@@ -182,7 +182,7 @@ type TicketRow = {
 
 const ticketColumns = `ticket.id, ticket.creator_id, ticket.project_id,
   ticket.sellable_item_id, ticket.order_id, ticket.token_hash,
-  ticket.token_ciphertext, ticket.state, ticket.spend_kind, ticket.attestor_id,
+  ticket.token_nonce, ticket.state, ticket.spend_kind, ticket.attestor_id,
   ticket.amount_minor, ticket.currency, ticket.channel, ticket.reservation_id,
   ticket.reservation_expires_at, ticket.created_at, ticket.expires_at,
   ticket.spent_at, order_row.confirmation_key,
@@ -212,7 +212,7 @@ function ticketRecord(row: TicketRow): TicketRecord {
     sellableItemId: row.sellable_item_id,
     orderId: row.order_id,
     tokenHash: row.token_hash,
-    tokenCiphertext: row.token_ciphertext,
+    tokenNonce: row.token_nonce,
     state: row.state,
     spendKind: row.spend_kind,
     attestorId: row.attestor_id,
@@ -2183,25 +2183,12 @@ export class PostgresCommerceStore implements CommerceStore {
     return row ? ticketItemRecord(row) : null;
   }
 
-  async findTicketByMintKey(input: {
-    creatorId: string;
-    idempotencyKeyHash: string;
-  }): Promise<TicketRecord | null> {
-    return getTicketByMintKey(
-      this.pool,
-      input.creatorId,
-      input.idempotencyKeyHash,
-    );
-  }
-
   async createTicket(
     input: Parameters<NonNullable<CommerceStore['createTicket']>>[0],
   ): Promise<TicketRecord> {
     return transaction(this.pool, async (client) => {
-      await client.query(
-        `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
-        [`${input.item.creatorId}:ticket:${input.idempotencyKeyHash}`],
-      );
+      // The mint holds a session advisory lock keyed by this same value before
+      // it reserves, so a concurrent repeat never reaches this insert.
       const prior = await getTicketByMintKey(
         client,
         input.item.creatorId,
@@ -2286,7 +2273,7 @@ export class PostgresCommerceStore implements CommerceStore {
       const ticket = await client.query<{ id: string }>(
         `INSERT INTO ticket
           (creator_id, project_id, sellable_item_id, order_id, token_hash,
-           token_ciphertext, mint_idempotency_key_hash, state, attestor_id,
+           token_nonce, mint_idempotency_key_hash, state, attestor_id,
            amount_minor, currency, channel, reservation_id,
            reservation_expires_at, created_at, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8, $9, $10, $11,
@@ -2298,7 +2285,7 @@ export class PostgresCommerceStore implements CommerceStore {
           item.sellableItemId,
           orderId,
           input.tokenHash,
-          input.tokenCiphertext,
+          input.tokenNonce,
           input.idempotencyKeyHash,
           input.attestorId,
           input.amountMinor,
@@ -2348,7 +2335,7 @@ export class PostgresCommerceStore implements CommerceStore {
     await transaction(this.pool, async (client) => {
       const expired = await client.query(
         `UPDATE ticket
-         SET state = 'expired', token_hash = NULL, token_ciphertext = NULL
+         SET state = 'expired', token_hash = NULL, token_nonce = NULL
          WHERE id = $1 AND creator_id = $2 AND state = 'active'
          RETURNING id`,
         [input.ticketId, input.creatorId],
@@ -2368,6 +2355,81 @@ export class PostgresCommerceStore implements CommerceStore {
         projectId: input.projectId,
       });
     });
+  }
+
+  /** Expire due tickets in the commerce sweep, one audit row per ticket. */
+  async expireTickets(input: { now: Date; limit: number }): Promise<number> {
+    return transaction(this.pool, async (client) => {
+      const due = await client.query<{
+        id: string;
+        creator_id: string;
+        project_id: string;
+      }>(
+        `SELECT id, creator_id, project_id FROM ticket
+         WHERE state = 'active' AND expires_at <= $1
+         ORDER BY expires_at
+         LIMIT $2
+         FOR UPDATE SKIP LOCKED`,
+        [input.now, input.limit],
+      );
+      for (const row of due.rows) {
+        await client.query(
+          `UPDATE ticket
+           SET state = 'expired', token_hash = NULL, token_nonce = NULL
+           WHERE id = $1`,
+          [row.id],
+        );
+        await appendAudit(client, row.creator_id, {
+          actorType: 'system',
+          actorId: 'ticket-expiry',
+          entityType: 'ticket',
+          entityId: row.id,
+          action: 'ticket_expired',
+          before: { state: 'active' },
+          after: { state: 'expired' },
+          payloadHash: sha256(row.id),
+          idempotencyKeyHash: sha256(`expired:${row.id}`),
+          occurredAt: input.now,
+          projectId: row.project_id,
+        });
+      }
+      return due.rowCount ?? 0;
+    });
+  }
+
+  /**
+   * Serialize a mint on its idempotency key before the creator reservation.
+   * A repeat waits here, then sees the first ticket and returns it without a
+   * second reserve. The lock is session-scoped: it is held without a
+   * transaction across the creator call, and released if the connection ends.
+   */
+  async withTicketMintLock<T>(
+    input: { creatorId: string; idempotencyKeyHash: string },
+    work: (prior: TicketRecord | null) => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    const lockKey = `${input.creatorId}:ticket:${input.idempotencyKeyHash}`;
+    try {
+      await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+        lockKey,
+      ]);
+      const prior = await getTicketByMintKey(
+        client,
+        input.creatorId,
+        input.idempotencyKeyHash,
+      );
+      return await work(prior);
+    } finally {
+      try {
+        await client.query(
+          'SELECT pg_advisory_unlock(hashtextextended($1, 0))',
+          [lockKey],
+        );
+      } catch {
+        // A broken connection drops its advisory locks when the session ends.
+      }
+      client.release();
+    }
   }
 
   async spendTicket(
@@ -2409,7 +2471,7 @@ export class PostgresCommerceStore implements CommerceStore {
       if (ticketExpired(row.expires_at, input.now)) {
         await client.query(
           `UPDATE ticket
-           SET state = 'expired', token_hash = NULL, token_ciphertext = NULL
+           SET state = 'expired', token_hash = NULL, token_nonce = NULL
            WHERE id = $1`,
           [input.ticketId],
         );
@@ -2449,7 +2511,7 @@ export class PostgresCommerceStore implements CommerceStore {
       await client.query(
         `UPDATE ticket
          SET state = 'spent', spend_kind = $2, spent_at = $3,
-             token_hash = NULL, token_ciphertext = NULL
+             token_hash = NULL, token_nonce = NULL
          WHERE id = $1`,
         [input.ticketId, input.kind, input.now],
       );

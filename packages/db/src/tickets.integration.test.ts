@@ -325,7 +325,7 @@ suite('Off-platform tickets', () => {
 
     const ticket = await pool.query<{
       token_hash: string;
-      token_ciphertext: string;
+      token_nonce: string;
       state: string;
       attestor_id: string;
       amount_minor: string;
@@ -336,7 +336,11 @@ suite('Off-platform tickets', () => {
     }>('SELECT * FROM ticket WHERE creator_id = $1', [seeded.creatorId]);
     expect(ticket.rowCount).toBe(1);
     expect(ticket.rows[0]!.token_hash).toBe(sha256(token));
-    expect(ticket.rows[0]!.token_ciphertext).not.toContain(token);
+    // The token is derived from the persisted nonce, never stored itself.
+    expect(ticket.rows[0]!.token_nonce).not.toBe(token);
+    expect(
+      sha256(encryption.deriveTicketToken(ticket.rows[0]!.token_nonce)),
+    ).toBe(ticket.rows[0]!.token_hash);
     expect(ticket.rows[0]).toMatchObject({
       state: 'active',
       attestor_id: seeded.creatorId,
@@ -380,6 +384,50 @@ suite('Off-platform tickets', () => {
       'SELECT to_jsonb(audit_log) AS row FROM audit_log',
     );
     expect(JSON.stringify(audit.rows)).not.toContain(token);
+  });
+
+  it('serializes a concurrent repeat mint to one reservation and one ticket', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    // One unit of capacity: a second reserve would be refused, not just counted.
+    const fake = fakeCreator({ capacity: 1 });
+    const commerce = useCases(fake.service, clock);
+    const key = 'abababab-abab-4bab-8bab-abababababab';
+
+    const [first, second] = await Promise.all([
+      commerce.mintTicket(request(seeded, key), seeded.creatorId),
+      commerce.mintTicket(request(seeded, key), seeded.creatorId),
+    ]);
+
+    expect(second.ticket_id).toBe(first.ticket_id);
+    expect(second.order_id).toBe(first.order_id);
+    expect(second.link).toBe(first.link);
+    expect(fake.state.reserveCalls).toBe(1);
+    expect(await counts(seeded)).toEqual({
+      orders: 1,
+      tickets: 1,
+      reservations: 0,
+    });
+  });
+
+  it('refuses a mint before any write when the ticket link base is missing', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock, '');
+
+    await expect(
+      commerce.mintTicket(request(seeded), seeded.creatorId),
+    ).rejects.toMatchObject({
+      code: 'misconfigured',
+      message: 'ticket link base is missing',
+    });
+    expect(await counts(seeded)).toEqual({
+      orders: 0,
+      tickets: 0,
+      reservations: 0,
+    });
+    expect(fake.state.reserveCalls).toBe(0);
   });
 
   it("refuses another tenant's or project's item and an archived project, and writes nothing", async () => {
@@ -660,13 +708,13 @@ suite('Off-platform tickets', () => {
       state: string;
       spend_kind: string;
       token_hash: string | null;
-      token_ciphertext: string | null;
+      token_nonce: string | null;
     }>('SELECT * FROM ticket WHERE creator_id = $1', [seeded.creatorId]);
     expect(ticket.rows[0]).toMatchObject({
       state: 'spent',
       spend_kind: 'redeem',
       token_hash: null,
-      token_ciphertext: null,
+      token_nonce: null,
     });
 
     await expect(commerce.getPublicTicket(token)).rejects.toMatchObject({
@@ -825,6 +873,61 @@ suite('Off-platform tickets', () => {
     // The reservation expired with the link, so capacity is available again.
     const fresh = await commerce.mintTicket(request(seeded), seeded.creatorId);
     expect(fresh.ticket_id).not.toBe(expiring.ticket_id);
+  });
+
+  it('expires an unopened ticket in the sweep and stops showing it active', async () => {
+    const seeded = await seed();
+    const mintedAt = new Date('2026-01-01T00:00:00Z');
+    const clock = { now: mintedAt };
+    const fake = fakeCreator({ capacity: 1, clock });
+    const commerce = useCases(fake.service, clock);
+    const key = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+    const minted = await commerce.mintTicket(
+      request(seeded, key),
+      seeded.creatorId,
+    );
+
+    // Nobody opens the link, so only the sweep can end it.
+    const before = await pool.query<{ state: string }>(
+      'SELECT state FROM ticket WHERE id = $1',
+      [minted.ticket_id],
+    );
+    expect(before.rows[0]!.state).toBe('active');
+
+    clock.now = new Date(mintedAt.getTime() + ticketLifetimeMs);
+    expect(await commerce.expireTickets()).toBe(1);
+
+    const row = await pool.query<{
+      state: string;
+      token_hash: string | null;
+      token_nonce: string | null;
+    }>('SELECT state, token_hash, token_nonce FROM ticket WHERE id = $1', [
+      minted.ticket_id,
+    ]);
+    expect(row.rows[0]).toEqual({
+      state: 'expired',
+      token_hash: null,
+      token_nonce: null,
+    });
+
+    const list = await reads.listOrders(seeded.creatorId, seeded.projectId, 10);
+    expect(list[0]).toMatchObject({
+      id: minted.order_id,
+      source: 'off_platform',
+      ticketState: 'expired',
+    });
+
+    // The old key is spent, so a repeat is a defined conflict, not a new sale.
+    await expect(
+      commerce.mintTicket(request(seeded, key), seeded.creatorId),
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      message: 'ticket link is no longer available',
+    });
+
+    // Capacity returned under the reservation rule, so a fresh mint succeeds.
+    const fresh = await commerce.mintTicket(request(seeded), seeded.creatorId);
+    expect(fresh.ticket_id).not.toBe(minted.ticket_id);
   });
 
   it('maps an off-platform order to a view with its source', async () => {
