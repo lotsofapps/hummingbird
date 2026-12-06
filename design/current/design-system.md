@@ -1,4 +1,4 @@
-<!-- design:locked:4ea87e6 2026-12-06 -->
+<!-- design:locked:4cff162 2026-12-06 -->
 
 # The Counter — frozen design system
 
