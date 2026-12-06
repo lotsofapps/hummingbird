@@ -133,6 +133,10 @@ function fixture(
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
     listPlans: vi.fn<OfferStore['listPlans']>(async () => [plan]),
     createItem: vi.fn<OfferStore['createItem']>(async () => item),
+    createOffer: vi.fn<NonNullable<OfferStore['createOffer']>>(async () => ({
+      plan,
+      item,
+    })),
     findItem: vi.fn<OfferStore['findItem']>(async () => item),
     updateItem: vi.fn<OfferStore['updateItem']>(async () => item),
     publishItem: vi.fn<OfferStore['publishItem']>(async () => ({
@@ -297,6 +301,76 @@ describe('offer use cases', () => {
         item: itemRequest(),
       }),
     );
+  });
+
+  it('creates the plan version and the item in one offer step', async () => {
+    const { useCases, store } = fixture();
+    const view = await useCases.createOffer('creator-1', 'project-1', {
+      project_id: 'project-1',
+      plan: {
+        name: 'starter',
+        price_minor: 500,
+        currency: 'USD',
+        quota: 100,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: { call: 3 },
+      },
+      item: {
+        slug: 'item-one',
+        provider: 'stripe',
+        product_ref: 'product-1',
+        endpoint_url: 'https://creator.example/api',
+        creator_connection_id: 'creator-connection-1',
+        provider_connection_id: 'provider-connection-1',
+        display_metadata: item.displayMetadata,
+      },
+    });
+    expect(view.plan).toMatchObject({ name: 'starter', version: 1 });
+    expect(view.item).toMatchObject({ id: 'item-1', slug: 'item-one' });
+    expect(store.createOffer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        name: 'starter',
+        plan: expect.objectContaining({
+          priceMinor: 500,
+          quota: 100,
+          operations: { call: 3 },
+        }),
+        item: expect.objectContaining({ slug: 'item-one' }),
+        planAudit: expect.objectContaining({ action: 'plan_created' }),
+        itemAudit: expect.objectContaining({ action: 'item_created' }),
+      }),
+    );
+  });
+
+  it('refuses a combined offer when the store cannot write it atomically', async () => {
+    const { useCases, store } = fixture();
+    delete store.createOffer;
+    await expect(
+      useCases.createOffer('creator-1', 'project-1', {
+        project_id: 'project-1',
+        plan: {
+          name: 'starter',
+          price_minor: 500,
+          currency: 'USD',
+          quota: 100,
+          quota_unit: 'credits',
+          validity_seconds: 86_400,
+          operations: {},
+        },
+        item: {
+          slug: 'item-one',
+          provider: 'stripe',
+          product_ref: 'product-1',
+          endpoint_url: 'https://creator.example/api',
+          creator_connection_id: 'creator-connection-1',
+          provider_connection_id: 'provider-connection-1',
+          display_metadata: item.displayMetadata,
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'unavailable' });
   });
 
   it('publishes an item only after creator metadata validates', async () => {

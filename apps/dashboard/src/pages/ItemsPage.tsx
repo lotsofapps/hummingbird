@@ -23,6 +23,7 @@ import {
   currencyDigits,
   formatDuration,
   formatMoney,
+  maskAccount,
   minorToMajor,
   providerName,
   providerStateLabel,
@@ -32,6 +33,7 @@ import { useRemote } from '../useRemote';
 import { CouponsPage } from './CouponsPage';
 import { PlansPage } from './PlansPage';
 import { FeePanel } from './FeePanel';
+import { OfferWizard } from './OfferWizard';
 
 type Provider = 'stripe' | 'paddle' | 'paypal';
 
@@ -48,29 +50,6 @@ type Draft = {
   description: string;
   image_url: string;
 };
-
-function emptyDraft(plans: PlanView[], connections: ConnectionsView): Draft {
-  const creator = connections.creator_connections[0];
-  const provider =
-    connections.provider_connections.find(
-      (connection) => connection.provider === 'stripe',
-    ) ??
-    connections.provider_connections[0] ??
-    null;
-  return {
-    id: null,
-    slug: '',
-    plan_version_id: plans[0]?.id ?? '',
-    provider: provider?.provider ?? 'stripe',
-    product_ref: '',
-    creator_connection_id: creator?.id ?? '',
-    endpoint_url: creator?.endpoint_url ?? '',
-    provider_connection_id: provider?.id ?? '',
-    name: '',
-    description: '',
-    image_url: '',
-  };
-}
 
 function draftFromItem(item: ItemView): Draft {
   return {
@@ -174,13 +153,13 @@ function ItemForm({
     setValue((current) => ({ ...current, ...patch }));
   }
 
-  function chooseProvider(provider: Provider) {
+  function chooseProviderConnection(id: string) {
     const connection = connections.provider_connections.find(
-      (candidate) => candidate.provider === provider,
+      (candidate) => candidate.id === id,
     );
     update({
-      provider,
-      provider_connection_id: connection?.id ?? '',
+      provider_connection_id: id,
+      provider: connection?.provider ?? value.provider,
     });
   }
 
@@ -234,8 +213,9 @@ function ItemForm({
     void save();
   }
 
-  const providerConnections = connections.provider_connections.filter(
-    (connection) => connection.provider === value.provider,
+  const providerChoices = connections.provider_connections.filter(
+    (connection) =>
+      !connection.retired_at || connection.id === value.provider_connection_id,
   );
   const creatorConnections = connections.creator_connections;
   const selectedPlan = plans.find((plan) => plan.id === value.plan_version_id);
@@ -256,7 +236,7 @@ function ItemForm({
         void submit();
       }}
     >
-      <h2>{value.id ? `Edit ${value.slug}` : 'New offer'}</h2>
+      <h2>{value.id ? `Edit ${value.slug}` : 'Duplicate offer'}</h2>
       <div className="grid">
         <label>
           Slug
@@ -264,7 +244,7 @@ function ItemForm({
             className="mono"
             value={value.slug}
             onChange={(event) => update({ slug: event.target.value })}
-            pattern="[a-z0-9][a-z0-9-]{0,127}"
+            pattern="[a-z0-9][a-z0-9\-]{0,127}"
             maxLength={128}
             placeholder="starter-pack"
             readOnly={value.id !== null}
@@ -300,14 +280,19 @@ function ItemForm({
           />
         </label>
         <label>
-          Provider
+          Provider account
           <select
-            value={value.provider}
-            onChange={(event) => chooseProvider(event.target.value as Provider)}
+            value={value.provider_connection_id}
+            onChange={(event) => chooseProviderConnection(event.target.value)}
+            required
           >
-            <option value="stripe">Stripe</option>
-            <option value="paddle">Paddle</option>
-            <option value="paypal">PayPal</option>
+            {providerChoices.map((connection) => (
+              <option key={connection.id} value={connection.id}>
+                {providerName(connection.provider)} ·{' '}
+                {maskAccount(connection.provider_account_id)} ·{' '}
+                {providerStateLabel(connection.verification_state)}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -338,23 +323,6 @@ function ItemForm({
           Endpoint URL
           <input value={value.endpoint_url} readOnly />
         </label>
-        <label>
-          Provider connection
-          <select
-            value={value.provider_connection_id}
-            onChange={(event) =>
-              update({ provider_connection_id: event.target.value })
-            }
-            required
-          >
-            {providerConnections.map((connection) => (
-              <option key={connection.id} value={connection.id}>
-                {connection.provider} · {connection.provider_account_id} ·{' '}
-                {providerStateLabel(connection.verification_state)}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
 
       {creatorConnections.length === 0 ? (
@@ -366,9 +334,9 @@ function ItemForm({
           .
         </p>
       ) : null}
-      {providerConnections.length === 0 ? (
+      {providerChoices.length === 0 ? (
         <p className="field-help">
-          No {value.provider} account is attached.{' '}
+          No provider account is connected.{' '}
           <button type="button" className="link" onClick={onConfigure}>
             Attach one on Connections
           </button>
@@ -453,7 +421,7 @@ function ItemForm({
           disabled={
             saving ||
             creatorConnections.length === 0 ||
-            providerConnections.length === 0
+            providerChoices.length === 0
           }
         >
           {saving ? 'Saving…' : value.id ? 'Save changes' : 'Create item'}
@@ -685,7 +653,7 @@ function ItemDetail({
           <>
             <b>
               {providerName(providerConnection.provider)} ·{' '}
-              {providerConnection.provider_account_id} ·{' '}
+              {maskAccount(providerConnection.provider_account_id)} ·{' '}
               {providerConnection.verification_state}
             </b>
             {providerConnection.verification_state === 'pending'
@@ -819,7 +787,7 @@ function ItemDetail({
             label="provider"
             value={
               providerConnection
-                ? `${providerConnection.provider} · ${providerConnection.provider_account_id}`
+                ? `${providerConnection.provider} · ${maskAccount(providerConnection.provider_account_id)}`
                 : item.provider
             }
             onClick={onOpenConnections}
@@ -856,7 +824,7 @@ function WhatYouReceive({
       [plan.price_minor, plan.currency],
     ),
   );
-  const fee = quote.data?.quotes[0];
+  const fee = quote.data?.quotes.find((entry) => entry.provider === provider);
   const label = providerName(provider);
   return (
     <div className="detail-block" data-what-you-receive>
@@ -916,6 +884,7 @@ export function ItemsPage({
   }, [project.id]);
   const remote = useRemote(load);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [creating, setCreating] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(focus?.id ?? null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -927,6 +896,7 @@ export function ItemsPage({
   useEffect(() => {
     setDetailId(null);
     setDraft(null);
+    setCreating(false);
     setPreviewId(null);
   }, [project.id]);
 
@@ -937,6 +907,7 @@ export function ItemsPage({
       if (focus.path === appliedFocus.current) return;
       appliedFocus.current = focus.path;
       setDraft(null);
+      setCreating(false);
       setPreviewId(null);
       setDetailId(focus.id);
       window.scrollTo({ top: 0 });
@@ -1134,17 +1105,29 @@ export function ItemsPage({
             </button>
           ))}
         </div>
-        {!draft && data ? (
-          <button
-            onClick={() => setDraft(emptyDraft(data.plans, data.connections))}
-          >
-            New offer
-          </button>
+        {!draft && !creating && data ? (
+          <button onClick={() => setCreating(true)}>New offer</button>
         ) : null}
       </div>
 
       {pageBlocker ? (
         <PaymentsWarning blocker={pageBlocker} onFix={onOpenConnections} />
+      ) : null}
+
+      {creating && data ? (
+        <OfferWizard
+          project={project}
+          plans={data.plans}
+          connections={data.connections}
+          onCancel={() => setCreating(false)}
+          onConfigure={onOpenConnections}
+          onOpen={(item) => {
+            setCreating(false);
+            onOpenDetail(item.id);
+            remote.reload();
+            window.scrollTo({ top: 0 });
+          }}
+        />
       ) : null}
 
       {draft && data ? (

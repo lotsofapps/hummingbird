@@ -71,6 +71,7 @@ import {
   couponQuoteRequest,
   createCouponRequest,
   createItemRequest,
+  createOfferRequest,
   createPlanRequest,
   createPlanVersionRequest,
   createProjectRequest,
@@ -90,6 +91,7 @@ import {
   updateItemRequest,
   updateNotificationRequest,
 } from '@flea-market/contracts';
+import type { OperatorRequestView } from '@flea-market/contracts';
 import type { ConnectionStore } from '@flea-market/db';
 import { ConnectionExistsError, ConnectionInputError } from '@flea-market/db';
 import type {
@@ -135,6 +137,8 @@ export type CreatorApiDependencies = {
   alert?: ((event: CommerceAlert) => Promise<void>) | undefined;
   operatorToken?: string | undefined;
   operatorId?: string | undefined;
+  operatorRequests?:
+    { listRequests(): Promise<OperatorRequestView[]> } | undefined;
   auth?: DashboardAuth | undefined;
   creatorEndpoints?: CreatorEndpointAllowlist | undefined;
   dashboardOrigin?: string | undefined;
@@ -200,6 +204,7 @@ export function createServer({
   alert,
   operatorToken,
   operatorId = 'operator',
+  operatorRequests,
   auth,
   creatorEndpoints = noCreatorEndpoints,
   dashboardOrigin,
@@ -916,6 +921,31 @@ export function createServer({
       }
     },
   );
+
+  app.post('/v1/offers', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = createOfferRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    if (!(await projectExists(creatorId, parsed.data.project_id)))
+      return notFound(reply, 'project');
+    try {
+      return reply
+        .code(201)
+        .send(
+          await offersUseCases.createOffer(
+            creatorId,
+            parsed.data.project_id,
+            parsed.data,
+          ),
+        );
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
 
   app.post('/v1/items', async (request, reply) => {
     const creatorId = await creatorIdFrom(
@@ -1960,6 +1990,16 @@ export function createServer({
             }
           },
         );
+
+        operator.get('/requests', async (_request, reply) => {
+          if (!operatorRequests)
+            return reply.code(501).send({ error: 'not_implemented' });
+          try {
+            return { requests: await operatorRequests.listRequests() };
+          } catch (error) {
+            return sendError(reply, error);
+          }
+        });
 
         operator.post<{ Params: { orderId: string } }>(
           '/orders/:orderId/support-handle',

@@ -18,6 +18,7 @@ import {
 import { PostgresCommerceStore } from './commerce.js';
 import { PostgresConnectionStore } from './connections.js';
 import { applyMigrations } from './migrate.js';
+import { PostgresOfferStore } from './offers.js';
 import { PostgresCreatorReadStore } from './reads.js';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -497,6 +498,13 @@ suite('Postgres commerce store', () => {
       metadata: { name: 'Starter' },
       checkoutUrl: null,
     };
+    await pool.query(
+      `INSERT INTO provider_price_link
+        (creator_id, sellable_item_id, plan_version_id, provider,
+         provider_price_id, acknowledged_at, acknowledged_by)
+       VALUES ($1, $2, $3, 'stripe', 'price_test', now(), 'creator-test')`,
+      [creatorId, snapshot.sellableItemId, snapshot.planVersionId],
+    );
   });
 
   afterAll(async () => {
@@ -505,7 +513,14 @@ suite('Postgres commerce store', () => {
 
   it('finds only published items and snapshots the current plan and metadata', async () => {
     const item = await store.findPublishedItem('item-one');
-    expect(item).toEqual({ snapshot, metadataExpiresAt: null });
+    expect(item).toEqual({
+      snapshot,
+      metadataExpiresAt: null,
+      providerPriceId: 'price_test',
+      providerVerificationState: 'pending',
+      sellerName: 'Default',
+      operations: { call: 3 },
+    });
     expect(await store.findPublishedItem('missing')).toBeNull();
   });
 
@@ -535,6 +550,10 @@ suite('Postgres commerce store', () => {
         },
       },
       metadataExpiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
+      providerPriceId: 'price_test',
+      providerVerificationState: 'pending',
+      sellerName: 'Default',
+      operations: { call: 3 },
     });
   });
 
@@ -564,6 +583,10 @@ suite('Postgres commerce store', () => {
         },
       },
       metadataExpiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
+      providerPriceId: 'price_test',
+      providerVerificationState: 'pending',
+      sellerName: 'Default',
+      operations: { call: 3 },
     });
   });
 
@@ -2170,6 +2193,103 @@ suite('Postgres commerce store', () => {
       code: 'invalid_request',
       message: 'provider price link is missing',
     });
+  });
+
+  it('acknowledges a Stripe price and refuses a stale plan version', async () => {
+    const offerStore = new PostgresOfferStore(pool);
+    await pool.query(
+      `DELETE FROM provider_price_link
+       WHERE creator_id = $1 AND sellable_item_id = $2`,
+      [creatorId, snapshot.sellableItemId],
+    );
+
+    expect(await store.findPublishedItem('item-one')).toMatchObject({
+      providerPriceId: null,
+      providerVerificationState: 'pending',
+    });
+    await expect(createCheckoutRecord('stripe-no-price')).rejects.toMatchObject(
+      {
+        code: 'invalid_request',
+        message: 'provider price link is missing',
+      },
+    );
+
+    const acknowledged = await offerStore.acknowledgeProviderPrice({
+      creatorId,
+      itemId: snapshot.sellableItemId,
+      planVersionId: snapshot.planVersionId,
+      providerPriceId: 'price_stripe_1',
+      actorId: 'creator-service',
+      now: new Date(),
+      audit: {
+        actorType: 'creator_service',
+        actorId: 'creator-service',
+        entityType: 'provider_price_link',
+        entityId: snapshot.sellableItemId,
+        action: 'provider_price_acknowledged',
+        before: {},
+        after: {},
+        occurredAt: new Date(),
+      },
+    });
+    expect(acknowledged).toMatchObject({
+      sellable_item_id: snapshot.sellableItemId,
+      plan_version_id: snapshot.planVersionId,
+      provider: 'stripe',
+      provider_price_id: 'price_stripe_1',
+    });
+    expect(await store.findPublishedItem('item-one')).toMatchObject({
+      providerPriceId: 'price_stripe_1',
+    });
+    await expect(
+      createCheckoutRecord('stripe-with-price'),
+    ).resolves.toMatchObject({ orderId: expect.any(String) });
+
+    const nextPlan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+        (creator_id, project_id, version, name, price_minor, currency, quota,
+         quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 2, 'starter', 700, 'USD', 100, 'credits', 86400,
+         '{"call":3}')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    await pool.query(
+      `UPDATE sellable_item SET plan_version_id = $3
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId, nextPlan.rows[0]!.id],
+    );
+    snapshot.planVersionId = nextPlan.rows[0]!.id;
+    snapshot.priceMinor = 700;
+
+    await expect(
+      createCheckoutRecord('stripe-stale-price'),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'provider price link is missing',
+    });
+
+    await offerStore.acknowledgeProviderPrice({
+      creatorId,
+      itemId: snapshot.sellableItemId,
+      planVersionId: snapshot.planVersionId,
+      providerPriceId: 'price_stripe_2',
+      actorId: 'creator-service',
+      now: new Date(),
+      audit: {
+        actorType: 'creator_service',
+        actorId: 'creator-service',
+        entityType: 'provider_price_link',
+        entityId: snapshot.sellableItemId,
+        action: 'provider_price_acknowledged',
+        before: {},
+        after: {},
+        occurredAt: new Date(),
+      },
+    });
+    await expect(
+      createCheckoutRecord('stripe-next-price'),
+    ).resolves.toMatchObject({ orderId: expect.any(String) });
   });
 
   it('moves a provider connection from pending to verified on a matching payment', async () => {

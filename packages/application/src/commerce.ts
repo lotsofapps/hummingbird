@@ -144,6 +144,10 @@ export type PublishedItem = {
   providerPriceId?: string | null;
   checkoutUrl?: string | null;
   providerVerificationState?: 'pending' | 'verified' | 'invalid';
+  /** Display name for the buyer page; the project name is the fallback. */
+  sellerName?: string;
+  /** Operation names the plan meters, for the sample request block. */
+  operations?: Record<string, number>;
 };
 
 export type ClaimRedemptionResult =
@@ -442,9 +446,13 @@ export type CommerceStore = {
     handleHash: string,
     now: Date,
   ): Promise<{
+    orderId: string;
     paymentStatus: PaymentStatus;
     fulfillmentStatus: FulfillmentStatus;
     claimCodeCiphertext: string | null;
+    snapshot: PurchaseSnapshot;
+    createdAt: Date;
+    redeemedAt: Date | null;
   } | null>;
 };
 
@@ -1262,6 +1270,13 @@ export function createCommerceUseCases({
       quota: snapshot.quota,
       quota_unit: snapshot.quotaUnit,
       validity_seconds: snapshot.validitySeconds,
+      provider: snapshot.provider,
+      endpoint_url: snapshot.endpointUrl,
+      seller_name: published.sellerName ?? 'the seller',
+      operations: published.operations ?? {},
+      purchasable:
+        published.providerVerificationState !== 'invalid' &&
+        Boolean(published.providerPriceId),
     };
   }
 
@@ -1294,7 +1309,6 @@ export function createCommerceUseCases({
       });
       if (!created) {
         if (
-          published.sellerOwned &&
           published.providerVerificationState !== 'pending' &&
           published.providerVerificationState !== 'verified'
         )
@@ -1302,7 +1316,7 @@ export function createCommerceUseCases({
             'unavailable',
             'provider connection is not verified',
           );
-        if (published.sellerOwned && !published.providerPriceId)
+        if (!published.providerPriceId)
           throw new CommerceError(
             'invalid_request',
             'provider price link is missing',
@@ -2092,6 +2106,7 @@ export function createCommerceUseCases({
         status.paymentStatus,
         status.fulfillmentStatus,
       );
+      const metadata = status.snapshot.metadata as { name?: string };
       return {
         payment_status: status.paymentStatus,
         fulfillment_status: status.fulfillmentStatus,
@@ -2099,6 +2114,17 @@ export function createCommerceUseCases({
           ready && status.claimCodeCiphertext
             ? encryption.decrypt(status.claimCodeCiphertext)
             : null,
+        order_id: status.orderId,
+        offer_name: metadata.name ?? status.snapshot.slug,
+        provider: status.snapshot.provider,
+        endpoint_url: status.snapshot.endpointUrl,
+        price_minor: status.snapshot.priceMinor,
+        currency: status.snapshot.currency,
+        quota: status.snapshot.quota,
+        quota_unit: status.snapshot.quotaUnit,
+        validity_seconds: status.snapshot.validitySeconds,
+        created_at: status.createdAt.toISOString(),
+        claimed_at: status.redeemedAt?.toISOString() ?? null,
       };
     },
   };

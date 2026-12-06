@@ -9,6 +9,8 @@ import type {
   ConnectionsView,
   CreateCouponRequest,
   CreateItemRequest,
+  CreateOfferRequest,
+  CreateOfferView,
   CreatePlanRequest,
   CreatePlanVersionRequest,
   CouponView,
@@ -17,6 +19,7 @@ import type {
   ItemView,
   NotificationView,
   OfferOptionsView,
+  OperatorRequestsView,
   OrderView,
   PlanView,
   ProjectView,
@@ -157,6 +160,8 @@ export const api = {
 
   listItems: (projectId: string) =>
     request<ItemView[]>('GET', `/v1/items?project_id=${projectId}`),
+  createOffer: (input: CreateOfferRequest) =>
+    request<CreateOfferView>('POST', '/v1/offers', input),
   createItem: (input: CreateItemRequest) =>
     request<ItemView>('POST', '/v1/items', input),
   updateItem: (id: string, input: UpdateItemRequest) =>
@@ -332,7 +337,20 @@ export const api = {
     sellable_item_slug: string;
     idempotency_key: string;
     recovery_email?: string | undefined;
+    coupon_code?: string | undefined;
   }) => request<CheckoutResponse>('POST', '/v1/public/checkouts', input),
+
+  quoteCoupon: (input: { sellable_item_slug: string; code: string }) =>
+    request<{
+      valid: boolean;
+      discount_minor?: number;
+      final_price_minor?: number;
+    }>('POST', '/v1/public/coupons/quote', input),
+
+  operatorRequests: (token: string) =>
+    request<OperatorRequestsView>('GET', '/v1/operator/requests', undefined, {
+      authorization: `Bearer ${token}`,
+    }),
 
   purchaseStatus: () => request<PurchaseStatus>('GET', '/v1/public/purchase'),
 

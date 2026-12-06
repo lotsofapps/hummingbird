@@ -157,6 +157,16 @@ export type PublicItem = {
   quota: number;
   quota_unit: string;
   validity_seconds: number;
+  provider: ProviderName;
+  /** The creator's own host, never a platform domain. */
+  endpoint_url: string;
+  seller_name: string;
+  operations: Record<string, number>;
+  /**
+   * False only for a state that refuses checkout: an invalid connection or a
+   * missing provider price. A pending connection stays buyable.
+   */
+  purchasable: boolean;
 };
 
 export type CheckoutResponse = {
@@ -176,4 +186,38 @@ export type PurchaseStatus = {
   payment_status: PaymentStatus;
   fulfillment_status: FulfillmentStatus;
   claim_code: string | null;
+  /** The receipt's own facts, read from the order snapshot. */
+  order_id: string;
+  offer_name: string;
+  provider: ProviderName;
+  endpoint_url: string;
+  price_minor: number;
+  currency: string;
+  quota: number;
+  quota_unit: string;
+  validity_seconds: number;
+  created_at: string;
+  claimed_at: string | null;
+};
+
+/**
+ * Operator request types. The operator side is a separate surface: it reads
+ * across creators, never stores a buyer email or a provider secret, and masks
+ * every provider account id before it reaches the page.
+ */
+export type OperatorRequestKind = 'verification' | 'support';
+
+export type OperatorRequestView = {
+  id: string;
+  kind: OperatorRequestKind;
+  creator_id: string;
+  creator_name: string | null;
+  subject: string;
+  state: string;
+  next_step: string;
+  occurred_at: string;
+};
+
+export type OperatorRequestsView = {
+  requests: OperatorRequestView[];
 };

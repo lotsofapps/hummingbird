@@ -77,6 +77,17 @@ export function providerName(provider: string): string {
   return providerNames[provider] ?? provider;
 }
 
+/** The `acct_••••7F3Q` shape the console shows for a provider account. */
+export function maskAccount(id: string): string {
+  const prefix = id.match(/^[a-z]+_/i)?.[0] ?? '';
+  const visible = id
+    .slice(prefix.length)
+    .replace(/[^0-9a-z]/gi, '')
+    .slice(0, 4)
+    .toUpperCase();
+  return visible ? `${prefix}••••${visible}` : id;
+}
+
 export function providerStateLabel(state: string): string {
   if (state === 'verified') return 'Verified';
   if (state === 'pending') return 'Waiting on Hummingbird';

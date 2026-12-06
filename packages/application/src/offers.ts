@@ -2,6 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import type {
   CreateCouponRequest,
   CreateItemRequest,
+  CreateOfferRequest,
+  CreateOfferView,
   CreatePlanRequest,
   CreatePlanVersionRequest,
   CouponView,
@@ -213,6 +215,16 @@ export type OfferStore = {
     now: Date;
     audit: OfferAudit;
   }): Promise<ItemRecord>;
+  createOffer?(input: {
+    creatorId: string;
+    projectId: string;
+    name: string;
+    plan: PlanInput;
+    item: Omit<CreateItemRequest, 'project_id' | 'plan_version_id'>;
+    now: Date;
+    planAudit: OfferAudit;
+    itemAudit: OfferAudit;
+  }): Promise<{ plan: PlanRecord; item: ItemRecord }>;
   findItem(
     creatorId: string,
     projectId: string,
@@ -814,6 +826,51 @@ export function createOfferUseCases({
       );
     },
 
+    async createOffer(
+      creatorId: string,
+      projectId: string,
+      request: CreateOfferRequest,
+    ): Promise<CreateOfferView> {
+      if (!store.createOffer)
+        throw new CommerceError('unavailable', 'offer creation is unavailable');
+      const at = now();
+      const created = await store.createOffer({
+        creatorId,
+        projectId,
+        name: request.plan.name,
+        plan: planInput(request.plan),
+        item: request.item,
+        now: at,
+        planAudit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'plan_version',
+            request.plan.name,
+            'plan_created',
+            {},
+            { name: request.plan.name, version: 1 },
+            at,
+          ),
+          projectId,
+        },
+        itemAudit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'sellable_item',
+            request.item.slug,
+            'item_created',
+            {},
+            { slug: request.item.slug },
+            at,
+          ),
+          projectId,
+        },
+      });
+      return { plan: planView(created.plan), item: itemView(created.item) };
+    },
+
     async updateItem(
       creatorId: string,
       projectId: string,
@@ -954,6 +1011,7 @@ export function createOfferUseCases({
       );
       if (!version)
         throw new CommerceError('not_found', 'plan version not found');
+      const project = await store.findProject(creatorId, projectId);
       return {
         slug: item.slug,
         name: item.displayMetadata.name,
@@ -964,6 +1022,11 @@ export function createOfferUseCases({
         quota: version.quota,
         quota_unit: version.quotaUnit,
         validity_seconds: version.validitySeconds,
+        provider: item.provider,
+        endpoint_url: item.endpointUrl,
+        seller_name: project?.name ?? 'the seller',
+        operations: version.operations,
+        purchasable: true,
       };
     },
     async providerCatalog(creatorId: string): Promise<ProviderCatalogItem[]> {
