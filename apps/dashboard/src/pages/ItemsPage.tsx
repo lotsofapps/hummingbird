@@ -34,6 +34,7 @@ import { CouponsPage } from './CouponsPage';
 import { PlansPage } from './PlansPage';
 import { FeePanel } from './FeePanel';
 import { OfferWizard } from './OfferWizard';
+import { BuyerCardPreview, DefaultImagePicker } from './ItemMedia';
 
 type Provider = 'stripe' | 'paddle' | 'paypal';
 
@@ -156,6 +157,7 @@ function ItemForm({
   onCancel,
   onSaved,
   onConfigure,
+  onOpenPlans,
 }: {
   projectId: string;
   draft: Draft;
@@ -164,9 +166,12 @@ function ItemForm({
   onCancel: () => void;
   onSaved: (item: ItemView) => void;
   onConfigure: () => void;
+  onOpenPlans: () => void;
 }) {
   const [value, setValue] = useState(draft);
   const [error, setError] = useState<string | null>(null);
+  const [metadataError, setMetadataError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState<{
     from: PlanView;
@@ -195,6 +200,28 @@ function ItemForm({
       creator_connection_id: id,
       endpoint_url: connection?.endpoint_url ?? '',
     });
+  }
+
+  async function readMetadata() {
+    if (!value.creator_connection_id || !value.product_ref.trim()) return;
+    setReading(true);
+    setMetadataError(null);
+    try {
+      const preview = await api.itemMetadataPreview({
+        project_id: projectId,
+        creator_connection_id: value.creator_connection_id,
+        product_ref: value.product_ref.trim(),
+      });
+      update({
+        name: preview.name,
+        description: preview.description,
+        image_url: preview.image_url,
+      });
+    } catch (failure) {
+      setMetadataError(errorMessage(failure));
+    } finally {
+      setReading(false);
+    }
   }
 
   async function save() {
@@ -254,6 +281,11 @@ function ItemForm({
       }}
     >
       <h2>{value.id ? `Edit ${value.slug}` : 'Duplicate offer'}</h2>
+      <p className="muted">
+        An item is one offer buyers can buy. It links one plan version, one
+        provider account and one creator endpoint. The display fields below are
+        all a buyer sees.
+      </p>
       <div className="grid">
         <label>
           Slug
@@ -267,40 +299,71 @@ function ItemForm({
             readOnly={value.id !== null}
             required
           />
+          <span className="field-help">
+            The last part of the buy link. Lowercase letters, numbers and
+            hyphens. It never changes after the item exists.
+          </span>
         </label>
-        <label>
-          Plan version
-          <select
-            aria-label="Plan version"
-            value={value.plan_version_id}
-            onChange={(event) =>
-              update({ plan_version_id: event.target.value })
-            }
-            required
-          >
-            {planChoices.map((group) => (
-              <optgroup key={group.name} label={group.name}>
-                {group.versions.map((plan) => (
-                  <option key={plan.id} value={plan.id}>
-                    {plan.name} v{plan.version} ·{' '}
-                    {formatMoney(plan.price_minor, plan.currency)} ·{' '}
-                    {plan.quota} {plan.quota_unit}
-                    {plan.current ? ' · current' : ''}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <label>
-          Currency (from the plan version)
-          <input
-            className="mono"
-            value={selectedPlan?.currency ?? '—'}
-            readOnly
-            aria-readonly="true"
-          />
-        </label>
+        <div className="field">
+          <label>
+            Plan version
+            <select
+              aria-label="Plan version"
+              value={value.plan_version_id}
+              onChange={(event) =>
+                update({ plan_version_id: event.target.value })
+              }
+              required
+            >
+              {planChoices.map((group) => (
+                <optgroup key={group.name} label={group.name}>
+                  {group.versions.map((plan) => (
+                    <option key={plan.id} value={plan.id}>
+                      {plan.name} v{plan.version} ·{' '}
+                      {formatMoney(plan.price_minor, plan.currency)} ·{' '}
+                      {plan.quota} {plan.quota_unit}
+                      {plan.current ? ' · current' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <span className="field-help">
+            Sets the price, currency, quota and validity. A new version changes
+            the price without changing orders already placed.
+          </span>
+        </div>
+        <div className="field">
+          <label>
+            Price and currency (from the plan version)
+            <span className="money-shell">
+              <input
+                className="mono"
+                value={
+                  selectedPlan
+                    ? minorToMajor(
+                        selectedPlan.price_minor,
+                        selectedPlan.currency,
+                      ).toFixed(currencyDigits(selectedPlan.currency))
+                    : '—'
+                }
+                readOnly
+                aria-readonly="true"
+              />
+              <span className="money-unit" aria-hidden="true">
+                {selectedPlan?.currency ?? '—'}
+              </span>
+            </span>
+          </label>
+          <span className="field-help">
+            Both come from the plan version. To sell in another currency, add it
+            in offer options, then make a plan version in that currency.{' '}
+            <button type="button" className="link" onClick={onOpenPlans}>
+              Open Plans
+            </button>
+          </span>
+        </div>
         <label>
           Provider account
           <select
@@ -316,6 +379,10 @@ function ItemForm({
               </option>
             ))}
           </select>
+          <span className="field-help">
+            The account that takes the payment. An item keeps its provider after
+            the first order; duplicate the item to change it.
+          </span>
         </label>
         <label>
           Product reference
@@ -326,6 +393,11 @@ function ItemForm({
             maxLength={255}
             required
           />
+          <span className="field-help">
+            The product id your service knows. We send it on each checkout and
+            usage call so your endpoint knows which product was bought, and we
+            use it to read display metadata below.
+          </span>
         </label>
         <label>
           Creator endpoint
@@ -340,10 +412,17 @@ function ItemForm({
               </option>
             ))}
           </select>
+          <span className="field-help">
+            Your service, reached over HTTPS. It validates purchases and serves
+            display metadata.
+          </span>
         </label>
         <label>
           Endpoint URL
           <input value={value.endpoint_url} readOnly />
+          <span className="field-help">
+            Read-only. It comes from the chosen creator endpoint.
+          </span>
         </label>
       </div>
 
@@ -378,16 +457,42 @@ function ItemForm({
       ) : null}
 
       <h3>Display metadata</h3>
+      <p className="field-help">
+        These fields are the whole buyer page. Read them from your endpoint, or
+        type them yourself.
+      </p>
+      <div className="actions">
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => void readMetadata()}
+          disabled={
+            reading || !value.product_ref.trim() || !value.creator_connection_id
+          }
+        >
+          {reading ? 'Reading…' : 'Read from endpoint'}
+        </button>
+      </div>
+      <p className="field-help">
+        Reads the name, description and image your endpoint serves for this
+        product reference. It fills the fields below and saves nothing.
+      </p>
+      {metadataError ? <ErrorBanner message={metadataError} /> : null}
       <div className="grid">
-        <label>
-          Name
-          <input
-            value={value.name}
-            onChange={(event) => update({ name: event.target.value })}
-            maxLength={200}
-            required
-          />
-        </label>
+        <div className="field">
+          <label>
+            Name
+            <input
+              value={value.name}
+              onChange={(event) => update({ name: event.target.value })}
+              maxLength={200}
+              required
+            />
+          </label>
+          <span className="field-help">
+            The title buyers see on the offer page.
+          </span>
+        </div>
         <label>
           Image URL
           <input
@@ -398,8 +503,15 @@ function ItemForm({
             maxLength={2000}
             required
           />
+          <span className="field-help">
+            Paste the URL of your own image, or pick a bundled image below.
+          </span>
         </label>
       </div>
+      <DefaultImagePicker
+        value={value.image_url}
+        onChange={(imageUrl) => update({ image_url: imageUrl })}
+      />
       <label>
         Description
         <textarea
@@ -408,7 +520,19 @@ function ItemForm({
           maxLength={4000}
           rows={3}
         />
+        <span className="field-help">
+          Plain text shown under the name on the offer page. Blank is allowed.
+        </span>
       </label>
+
+      <BuyerCardPreview
+        name={value.name}
+        description={value.description}
+        imageUrl={value.image_url}
+        priceMinor={selectedPlan?.price_minor}
+        currency={selectedPlan?.currency}
+        provider={value.provider}
+      />
 
       {confirming ? (
         <div className="card">
@@ -1037,6 +1161,7 @@ export function ItemsPage({
               remote.reload();
             }}
             onConfigure={onOpenConnections}
+            onOpenPlans={() => onSubView('plans')}
           />
         ) : (
           <ItemDetail
@@ -1147,6 +1272,7 @@ export function ItemsPage({
           connections={data.connections}
           onCancel={() => setCreating(false)}
           onConfigure={onOpenConnections}
+          onOpenOptions={() => onSubView('plans')}
           onOpen={(item) => {
             setCreating(false);
             onOpenDetail(item.id);
@@ -1171,6 +1297,7 @@ export function ItemsPage({
             window.scrollTo({ top: 0 });
           }}
           onConfigure={onOpenConnections}
+          onOpenPlans={() => onSubView('plans')}
         />
       ) : null}
 

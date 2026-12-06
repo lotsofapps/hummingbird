@@ -1311,6 +1311,73 @@ describe('creator-api server', () => {
     expect(JSON.stringify(listed.json())).not.toContain('token-1');
   });
 
+  it('reads item display metadata from the stored creator endpoint', async () => {
+    const connections = inMemoryConnections();
+    const connectionId = await connections.provisionCreator({
+      creatorId: 'creator-1',
+      projectId,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'token-1',
+      actorId: 'operator-1',
+    });
+    const fetchMetadata = vi.fn(async () => ({
+      product_ref: 'prod-1',
+      name: 'Cover art',
+      description: 'One cover, rendered',
+      image_url: 'https://creator.example/cover.png',
+    }));
+    server = creatorServer(connections, { fetchMetadata });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/items/metadata-preview',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        creator_connection_id: connectionId,
+        product_ref: 'prod-1',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      name: 'Cover art',
+      description: 'One cover, rendered',
+      image_url: 'https://creator.example/cover.png',
+    });
+    expect(fetchMetadata).toHaveBeenCalledWith({
+      connectionId,
+      productRef: 'prod-1',
+      runId: undefined,
+    });
+  });
+
+  it('answers 422 when the creator endpoint does not serve metadata', async () => {
+    const connections = inMemoryConnections();
+    const connectionId = await connections.provisionCreator({
+      creatorId: 'creator-1',
+      projectId,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'token-1',
+      actorId: 'operator-1',
+    });
+    server = creatorServer(connections, {
+      fetchMetadata: vi.fn(async () => {
+        throw new Error('creator request timed out');
+      }),
+    });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/items/metadata-preview',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        creator_connection_id: connectionId,
+        product_ref: 'prod-1',
+      },
+    });
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ code: 'endpoint_unreachable' });
+  });
+
   it('says which build is serving, so a rollout can be proved', async () => {
     server = createServer({
       store: {} as CommerceStore,
@@ -1477,7 +1544,18 @@ describe('creator-api server', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
-      currencies: ['USD', 'EUR', 'GBP'],
+      currencies: [
+        'USD',
+        'EUR',
+        'GBP',
+        'JPY',
+        'CAD',
+        'AUD',
+        'CHF',
+        'CNY',
+        'INR',
+        'BRL',
+      ],
       quota_units: ['credits', 'requests', 'tokens', 'minutes'],
       validity_presets: [2_592_000, 7_776_000, 31_536_000],
       operation_names: ['generate', 'analyze', 'render'],

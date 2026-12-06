@@ -75,6 +75,7 @@ import {
   createPlanRequest,
   createPlanVersionRequest,
   createProjectRequest,
+  itemMetadataPreviewRequest,
   mintTicketRequest,
   paidNoticeRequest,
   projectListQuery,
@@ -1083,6 +1084,28 @@ export function createServer({
       }
     },
   );
+
+  app.post('/v1/items/metadata-preview', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = itemMetadataPreviewRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    if (!(await projectExists(creatorId, parsed.data.project_id)))
+      return notFound(reply, 'project');
+    try {
+      return await creatorEndpointUseCases.readMetadata({
+        creatorId,
+        projectId: parsed.data.project_id,
+        creatorConnectionId: parsed.data.creator_connection_id,
+        productRef: parsed.data.product_ref,
+      });
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
 
   app.patch<{ Params: { id: string } }>(
     '/v1/items/:id',

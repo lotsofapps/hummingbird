@@ -19,6 +19,7 @@ import {
 } from '../format';
 import { useRemote } from '../useRemote';
 import { FeePanel } from './FeePanel';
+import { BuyerCardPreview, DefaultImagePicker } from './ItemMedia';
 
 type PlanSource = 'new' | 'existing';
 
@@ -96,6 +97,7 @@ export function OfferWizard({
   connections,
   onCancel,
   onConfigure,
+  onOpenOptions,
   onOpen,
 }: {
   project: ProjectView;
@@ -103,6 +105,7 @@ export function OfferWizard({
   connections: ConnectionsView;
   onCancel: () => void;
   onConfigure: () => void;
+  onOpenOptions: () => void;
   onOpen: (item: ItemView) => void;
 }) {
   const options = useRemote(
@@ -350,30 +353,42 @@ export function OfferWizard({
               maxLength={200}
               required
             />
+            <span className="field-help">
+              One name per project. Every version stays under it.
+            </span>
           </label>
           <label>
-            Price
-            <input
-              className="mono"
-              inputMode="decimal"
-              value={current.price}
-              onChange={(event) => update({ price: event.target.value })}
-              placeholder="5.00"
-              required
-            />
-          </label>
-          <label>
-            Currency
-            <select
-              value={current.currency}
-              onChange={(event) => update({ currency: event.target.value })}
-            >
-              {(data?.currencies ?? ['USD']).map((currency) => (
-                <option key={currency} value={currency}>
-                  {currency}
-                </option>
-              ))}
-            </select>
+            Price and currency
+            <span className="money-picker">
+              <span className="money-shell">
+                <input
+                  className="mono"
+                  inputMode="decimal"
+                  value={current.price}
+                  onChange={(event) => update({ price: event.target.value })}
+                  placeholder="5.00"
+                  required
+                />
+                <span className="money-unit" aria-hidden="true">
+                  {current.currency}
+                </span>
+              </span>
+              <select
+                aria-label="Currency"
+                value={current.currency}
+                onChange={(event) => update({ currency: event.target.value })}
+              >
+                {(data?.currencies ?? ['USD']).map((currency) => (
+                  <option key={currency} value={currency}>
+                    {currency}
+                  </option>
+                ))}
+              </select>
+            </span>
+            <span className="field-help">
+              The amount the buyer pays and its currency. Both stay fixed for
+              this version.
+            </span>
           </label>
           <label>
             Quota
@@ -384,6 +399,9 @@ export function OfferWizard({
               onChange={(event) => update({ quota: event.target.value })}
               required
             />
+            <span className="field-help">
+              How many units the buyer gets in one purchase.
+            </span>
           </label>
           <label>
             Quota unit
@@ -397,6 +415,9 @@ export function OfferWizard({
                 </option>
               ))}
             </select>
+            <span className="field-help">
+              What one unit means for your service.
+            </span>
           </label>
           <label>
             Validity (days)
@@ -407,9 +428,18 @@ export function OfferWizard({
               onChange={(event) => update({ validityDays: event.target.value })}
               required
             />
+            <span className="field-help">
+              How long access lasts after the buyer claims the code.
+            </span>
           </label>
         </div>
       )}
+      <p className="field-help">
+        Need another currency, unit or period?{' '}
+        <button type="button" className="link" onClick={onOpenOptions}>
+          configure offer options
+        </button>
+      </p>
 
       <h3>Item</h3>
       <div className="grid">
@@ -424,6 +454,10 @@ export function OfferWizard({
             placeholder="starter-pack"
             required
           />
+          <span className="field-help">
+            The last part of the buy link. Lowercase letters, numbers and
+            hyphens. It never changes after the item exists.
+          </span>
         </label>
         <label>
           Provider account
@@ -445,6 +479,10 @@ export function OfferWizard({
               </option>
             ))}
           </select>
+          <span className="field-help">
+            The account that takes the payment. An item keeps its provider after
+            the first order.
+          </span>
         </label>
         <label>
           Product reference
@@ -455,6 +493,11 @@ export function OfferWizard({
             maxLength={255}
             required
           />
+          <span className="field-help">
+            The product id your service knows. We send it on each checkout and
+            usage call so your endpoint knows which product was bought, and we
+            use it to read display metadata.
+          </span>
         </label>
         <label>
           Creator endpoint
@@ -471,6 +514,10 @@ export function OfferWizard({
               </option>
             ))}
           </select>
+          <span className="field-help">
+            Your service, reached over HTTPS. It validates purchases and serves
+            display metadata.
+          </span>
         </label>
       </div>
 
@@ -494,16 +541,25 @@ export function OfferWizard({
       ) : null}
 
       <h3>Display metadata</h3>
+      <p className="field-help">
+        These fields are the whole buyer page. The preview below updates as you
+        type.
+      </p>
       <div className="grid">
-        <label>
-          Name
-          <input
-            value={current.name}
-            onChange={(event) => update({ name: event.target.value })}
-            maxLength={200}
-            required
-          />
-        </label>
+        <div className="field">
+          <label>
+            Name
+            <input
+              value={current.name}
+              onChange={(event) => update({ name: event.target.value })}
+              maxLength={200}
+              required
+            />
+          </label>
+          <span className="field-help">
+            The title buyers see on the offer page.
+          </span>
+        </div>
         <label>
           Image URL
           <input
@@ -514,8 +570,15 @@ export function OfferWizard({
             maxLength={2000}
             required
           />
+          <span className="field-help">
+            Paste the URL of your own image, or pick a bundled image below.
+          </span>
         </label>
       </div>
+      <DefaultImagePicker
+        value={current.imageUrl}
+        onChange={(imageUrl) => update({ imageUrl })}
+      />
       <label>
         Description
         <textarea
@@ -524,7 +587,19 @@ export function OfferWizard({
           maxLength={4000}
           rows={3}
         />
+        <span className="field-help">
+          Plain text shown under the name on the offer page. Blank is allowed.
+        </span>
       </label>
+
+      <BuyerCardPreview
+        name={current.name}
+        description={current.description}
+        imageUrl={current.imageUrl}
+        priceMinor={shownPriceMinor > 0 ? shownPriceMinor : undefined}
+        currency={shownCurrency}
+        provider={chosenProvider?.provider ?? 'stripe'}
+      />
 
       {shownPriceMinor > 0 ? (
         <FeePanel priceMinor={shownPriceMinor} currency={shownCurrency} />
