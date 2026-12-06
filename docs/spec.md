@@ -1,14 +1,14 @@
-<!-- specs:locked:e339763 2026-12-05 type=spec -->
+<!-- specs:locked:4ea87e6 2026-12-06 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
-- **referrers** (must cite this when they change): README.md, design/design-doc.md, docs/system-design.md, docs/architecture.md, docs/design-system.md
+- **referrers** (must cite this when they change): README.md, docs/system-design.md, docs/architecture.md, design/current/design-system.md
 
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 
 **Status:** locked
-**Version:** 1.2
-**Input:** `design/design-doc.md` (frozen copy of the original draft). This spec supersedes it where they disagree.
+**Version:** 1.3
+**Input:** none. The original draft was superseded by this spec and retired with the old design docs; `design/current` is the only design. Git history holds the draft.
 
 ## Problem & who breaks
 
@@ -921,5 +921,5 @@ These sub-assertions have none, and why:
 ## 12 · Link contract
 
 - Upstream: none. This is the root doc.
-- Referrers: `README.md`, `design/design-doc.md`, `docs/system-design.md`, `docs/architecture.md`, and dev tasks in this repo.
-- `design/design-doc.md` is the frozen original input. Where this spec and that draft disagree, this spec wins.
+- Referrers: `README.md`, `docs/system-design.md`, `docs/architecture.md`, `design/current/design-system.md`, and dev tasks in this repo.
+- The original draft was retired with the old design docs. `design/current/design-system.md` is the only design input; git history holds the draft.

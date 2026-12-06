@@ -1,4 +1,4 @@
-<!-- specs:locked:352bd13 2026-12-02 type=architecture -->
+<!-- specs:locked:4ea87e6 2026-12-06 type=architecture -->
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md, docs/system-design.md
@@ -6,7 +6,7 @@
 
 # V1 Architecture — Digital Product Distribution and Entitlement Platform
 **Status:** locked
-**Version:** 1.1
+**Version:** 1.2
 **Upstream:** `docs/spec.md`, `docs/system-design.md` (both locked)
 **Scope:** load-bearing choices, layers, repository shape, and cross-cutting rules. Component data and API contracts live in `docs/system-design.md`.
 
@@ -40,7 +40,7 @@
 - `tree-apps` `apps/` — deployable Creator API, Usage API and dashboard. Creator Integration, OIDC and GitHub callback/session handling, operator-provisioning boundary and public purchase/recovery routes are modules inside Creator API; buyer item/status pages are served by the static dashboard.
 - `tree-packages` `packages/` — reusable domain, application, contracts, database, provider and configuration packages.
 - `tree-docs` `docs/` — locked spec, system design, architecture and concise ADRs when a decision needs an independent record.
-- `tree-design` `design/` — source product and design inputs; the original design doc remains the frozen input.
+- `tree-design` `design/` — source product and design inputs; `design/current/` is the only design.
 - `tree-tests` `tests/` — cross-package integration and concurrency tests.
 - `tree-nix` Root `flake.nix` and `flake.lock` — reproducible development shell and Nix checks.
 - `tree-pnpm` Root `package.json`, `pnpm-workspace.yaml` and `pnpm-lock.yaml` — app scripts, workspace boundaries and exact application dependency versions.

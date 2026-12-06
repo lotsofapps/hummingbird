@@ -12,7 +12,7 @@ The repository has a pnpm workspace and Nix development shell. Enter the shell w
 - [`docs/system-design.md`](docs/system-design.md) defines components, data, interfaces, and failure behavior.
 - [`docs/architecture.md`](docs/architecture.md) defines layers, deployment boundaries, and repository shape.
 
-These documents are locked. To change a decision, rerun `/specs` for the relevant document with `--force`; do not edit a locked document directly. The original input is [`design/design-doc.md`](design/design-doc.md).
+These documents are locked. To change a decision, rerun `/specs` for the relevant document with `--force`; do not edit a locked document directly.
 
 ## Architecture and invariants
 
