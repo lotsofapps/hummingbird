@@ -1,9 +1,7 @@
 /*
  * Hummingbird — the paper system.
  *
- * Implements docs/design-system.md (locked at docs/design-system.md#design:locked:1d6fda1)
- * against the prototype in docs/design/system-draft.html. The document wins where
- * the two disagree.
+ * Implements design/current/design-system.md. The document wins over the code.
  *
  * Three grammars, each with one job:
  *   punk      identity — sign-in, cover, empty states, section heads
@@ -14,7 +12,7 @@
  */
 
 :root {
-  /* Colour — docs/design-system.md §4 */
+  /* Colour — design/current/design-system.md §6 */
   --paper: #f5f3ec;
   --slip: #fcfaf3;
   --band: #efebde;

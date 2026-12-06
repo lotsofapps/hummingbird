@@ -6,7 +6,7 @@
 
 # V1 System Design — Digital Product Distribution and Entitlement Platform
 **Status:** locked
-**Version:** 1.2
+**Version:** 1.3
 **Upstream:** `docs/spec.md`. This doc holds the component-level how. It never restates spec scope.
 **Scope note:** product rules, acceptance criteria and NFRs live in the spec. This doc covers components, data, interfaces, failure and scale.
 
@@ -229,4 +229,4 @@ CREATOR SERVICE ──► USAGE API ──► BUDGET LEDGER ──► AUDIT
 ## Link contract
 
 - Upstream: `docs/spec.md` (locked).
-- Referrers: `docs/architecture.md`, `docs/design-system.md`. Future dev-task docs must cite this design when they change its component, data, interface, failure or scale decisions.
+- Referrers: `docs/architecture.md`, `design/current/design-system.md`. Future dev-task docs must cite this design when they change its component, data, interface, failure or scale decisions.

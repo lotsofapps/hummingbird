@@ -5,7 +5,7 @@
 - **Status:** accepted and locked. Implementation and review agents check work against this file; they do not re-open the direction.
 - **Direction:** "The Counter". The console is a shop ledger, not a dashboard.
 - **Scope:** the Hummingbird creator console and the buyer pages.
-- **Supersedes:** `docs/design-system.md` for every surface this file covers. The earlier document is retired for new work.
+- **Supersedes:** the earlier design system, retired and removed when this file was adopted.
 - **Upstream:** `docs/spec.md` is locked and wins on product rules. This file wins on interface and copy.
 - **Evidence:** `design/current/concept.html` is the current evidence. When it and this file disagree, this file wins.
 - **Evidence note:** the nine captures in `design/current/screens/` were re-taken from `concept.html` at commit `78271d9` and match its copy. §12 lists them.
