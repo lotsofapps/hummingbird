@@ -3,8 +3,8 @@ import type { ProviderConnectionView } from '@flea-market/contracts';
 export type OwnedProviderConnectionInput = {
   creatorId: string;
   provider: ProviderConnectionView['provider'];
-  providerAccountId: string;
-  checkoutUrl: string;
+  providerAccountId?: string | undefined;
+  checkoutUrl?: string | undefined;
   notificationSecret?: string | undefined;
   transactionReadKey?: string | undefined;
   actorId: string;
@@ -25,7 +25,7 @@ export type ProviderConnectionStore = {
     creatorId: string;
     connectionId: string;
     providerAccountId?: string | undefined;
-    checkoutUrl: string;
+    checkoutUrl?: string | undefined;
     notificationSecret?: string | undefined;
     transactionReadKey?: string | undefined;
     actorId: string;
@@ -72,6 +72,11 @@ function httpsUrl(value: string): string {
   return url.toString();
 }
 
+/** Only a supplied page is checked; leaving it out is a valid empty connection. */
+function optionalHttpsUrl(value: string | undefined): string | undefined {
+  return value === undefined ? undefined : httpsUrl(value);
+}
+
 export function createProviderConnectionUseCases({
   store,
 }: {
@@ -81,7 +86,7 @@ export function createProviderConnectionUseCases({
     async attach(input: OwnedProviderConnectionInput): Promise<{ id: string }> {
       const id = await store.attachOwnedConnection({
         ...input,
-        checkoutUrl: httpsUrl(input.checkoutUrl),
+        checkoutUrl: optionalHttpsUrl(input.checkoutUrl),
       });
       return { id };
     },
@@ -107,14 +112,14 @@ export function createProviderConnectionUseCases({
       creatorId: string;
       connectionId: string;
       providerAccountId?: string | undefined;
-      checkoutUrl: string;
+      checkoutUrl?: string | undefined;
       notificationSecret?: string | undefined;
       transactionReadKey?: string | undefined;
       actorId: string;
     }): Promise<{ id: string }> {
       const result = await store.rotateOwnedConnection({
         ...input,
-        checkoutUrl: httpsUrl(input.checkoutUrl),
+        checkoutUrl: optionalHttpsUrl(input.checkoutUrl),
       });
       if (result.outcome === 'not_found')
         throw new ProviderConnectionNotFoundError();

@@ -1,4 +1,4 @@
-<!-- design:locked:4ea87e6 2026-12-06 -->
+<!-- design:locked:4cff162 2026-12-06 -->
 
 # The Counter — frozen design system
 
@@ -108,7 +108,7 @@
 ### Shop
 - Job: how the shop connects and gets paid.
 - Sub-view **Connections**: the selected project's creator endpoints and the creator-wide provider connections.
-- Contains: for each provider connection — provider, masked account id, status, creation time, item count and slugs, `in use` or `unused`, and attach, replace and rotate. The status words are the spec's: `Verified`, `Waiting on Hummingbird` (pending; the first signed payment verifies it and checkout is open) or `Needs attention`.
+- Contains: for each provider connection — provider, masked account id, status, creation time, item count and slugs, `in use` or `unused`, and attach, one details form that saves the account id, checkout page and notification secret together, and retire. The status words are the spec's: `Verified`, `Waiting on Hummingbird` (pending; the first signed payment verifies it and checkout is open) or `Needs attention`.
 - Contains: for each creator endpoint — host, creation time, item count and slugs, `in use` or `unused`, replace and remove. The page states that a saved endpoint is tested once for reachability.
 - Contains: the per-item provider rule — connections are creator-wide; each item picks its own provider at create or edit; the provider is fixed after the first order.
 - Contains: project offer options — currencies, quota units, validity presets, operation names, with `Edit offer options`.

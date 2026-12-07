@@ -72,7 +72,7 @@ export type StripeConnectionReader = {
 };
 
 export type PaddleConnectionCredentials = {
-  providerAccountId: string;
+  providerAccountId: string | null;
   sellerOwned: boolean;
   apiKey: string | null;
   webhookSecret: string | null;

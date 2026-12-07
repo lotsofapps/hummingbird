@@ -87,7 +87,7 @@ export type ConnectionStore = CreatorConnectionReader & {
   } | null>;
   forPaddleConnection(id: string): Promise<{
     creatorId: string;
-    providerAccountId: string;
+    providerAccountId: string | null;
     sellerOwned: boolean;
     apiKey: string | null;
     webhookSecret: string | null;
@@ -120,8 +120,8 @@ export type ConnectionStore = CreatorConnectionReader & {
   attachOwnedConnection?(input: {
     creatorId: string;
     provider: 'stripe' | 'paddle' | 'paypal';
-    providerAccountId: string;
-    checkoutUrl: string;
+    providerAccountId?: string | undefined;
+    checkoutUrl?: string | undefined;
     notificationSecret?: string | undefined;
     transactionReadKey?: string | undefined;
     actorId: string;
@@ -139,7 +139,7 @@ export type ConnectionStore = CreatorConnectionReader & {
     creatorId: string;
     connectionId: string;
     providerAccountId?: string | undefined;
-    checkoutUrl: string;
+    checkoutUrl?: string | undefined;
     notificationSecret?: string | undefined;
     transactionReadKey?: string | undefined;
     actorId: string;
@@ -594,7 +594,7 @@ export class PostgresConnectionStore implements ConnectionStore {
   async forPaddleConnection(id: string) {
     const result = await this.pool.query<{
       creator_id: string;
-      provider_account_id: string;
+      provider_account_id: string | null;
       credentials_ciphertext: string | null;
       checkout_url: string | null;
       verification_state: 'pending' | 'verified' | 'invalid';
@@ -638,8 +638,7 @@ export class PostgresConnectionStore implements ConnectionStore {
     return {
       creatorId: row.creator_id,
       providerAccountId: row.provider_account_id,
-      sellerOwned:
-        row.credentials_ciphertext === null && row.checkout_url !== null,
+      sellerOwned: row.credentials_ciphertext === null,
       apiKey:
         decrypt(row.transaction_read_ciphertext) ??
         decrypt(row.catalog_read_ciphertext) ??
@@ -801,13 +800,14 @@ export class PostgresConnectionStore implements ConnectionStore {
   }
 
   /**
-   * Attach a creator-owned connection. The row starts pending, carries the
-   * creator's checkout page, and never stores a provider write key.
+   * Attach a creator-owned connection. The row starts pending and carries the
+   * creator's checkout page when one is supplied; it never stores a provider
+   * write key. Every identity field is optional, so an empty row is valid.
    */
   async attachOwnedConnection(
     input: Parameters<NonNullable<ConnectionStore['attachOwnedConnection']>>[0],
   ): Promise<string> {
-    if (!/^https:\/\//.test(input.checkoutUrl))
+    if (input.checkoutUrl && !/^https:\/\//.test(input.checkoutUrl))
       throw new ConnectionInputError('checkout page must be HTTPS');
     let id: string;
     try {
@@ -821,8 +821,8 @@ export class PostgresConnectionStore implements ConnectionStore {
           [
             input.creatorId,
             input.provider,
-            input.providerAccountId,
-            input.checkoutUrl,
+            input.providerAccountId ?? null,
+            input.checkoutUrl ?? null,
           ],
         );
         const connectionId = result.rows[0]!.id;
@@ -908,17 +908,18 @@ export class PostgresConnectionStore implements ConnectionStore {
   async rotateOwnedConnection(
     input: Parameters<NonNullable<ConnectionStore['rotateOwnedConnection']>>[0],
   ): Promise<{ outcome: 'rotated'; id: string } | { outcome: 'not_found' }> {
-    if (!/^https:\/\//.test(input.checkoutUrl))
+    if (input.checkoutUrl && !/^https:\/\//.test(input.checkoutUrl))
       throw new ConnectionInputError('checkout page must be HTTPS');
     return transaction(this.pool, async (client) => {
       const found = await client.query<{
         provider: 'stripe' | 'paddle' | 'paypal';
-        provider_account_id: string;
+        provider_account_id: string | null;
+        checkout_url: string | null;
         credentials_ciphertext: string | null;
         api_key_ciphertext: string | null;
       }>(
-        `SELECT provider, provider_account_id, credentials_ciphertext,
-                api_key_ciphertext
+        `SELECT provider, provider_account_id, checkout_url,
+                credentials_ciphertext, api_key_ciphertext
          FROM provider_connection
          WHERE creator_id = $1 AND id = $2 AND retired_at IS NULL
          FOR UPDATE`,
@@ -947,7 +948,7 @@ export class PostgresConnectionStore implements ConnectionStore {
           input.creatorId,
           old.provider,
           input.providerAccountId ?? old.provider_account_id,
-          input.checkoutUrl,
+          input.checkoutUrl ?? old.checkout_url,
         ],
       );
       const id = inserted.rows[0]!.id;

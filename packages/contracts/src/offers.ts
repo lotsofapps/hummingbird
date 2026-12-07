@@ -138,15 +138,17 @@ export const attachCreatorEndpointRequest = z.object({
  * transaction read key is stored write-only for a later read that V1 lacks.
  * Strict: a body naming a write key is refused rather than ignored.
  */
+const httpsCheckoutUrl = z
+  .string()
+  .url()
+  .max(2000)
+  .refine((value) => value.startsWith('https://'), 'https only');
+
 export const attachOwnedProviderConnectionRequest = z
   .object({
     provider: z.enum(['stripe', 'paddle', 'paypal']),
-    provider_account_id: providerAccountId,
-    checkout_url: z
-      .string()
-      .url()
-      .max(2000)
-      .refine((value) => value.startsWith('https://'), 'https only'),
+    provider_account_id: providerAccountId.optional(),
+    checkout_url: httpsCheckoutUrl.optional(),
     notification_secret: providerSecret.optional(),
     transaction_read_key: providerSecret.optional(),
   })
@@ -155,11 +157,7 @@ export const attachOwnedProviderConnectionRequest = z
 export const rotateProviderConnectionRequest = z
   .object({
     provider_account_id: providerAccountId.optional(),
-    checkout_url: z
-      .string()
-      .url()
-      .max(2000)
-      .refine((value) => value.startsWith('https://'), 'https only'),
+    checkout_url: httpsCheckoutUrl.optional(),
     notification_secret: providerSecret.optional(),
     transaction_read_key: providerSecret.optional(),
   })

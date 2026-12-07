@@ -228,7 +228,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       this.pool.query<{
         id: string;
         provider: ProviderConnectionRecord['provider'];
-        provider_account_id: string;
+        provider_account_id: string | null;
         checkout_url: string | null;
         verification_state: ProviderConnectionRecord['verificationState'];
         retired_at: Date | null;
@@ -268,7 +268,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
     const provider = await this.pool.query<{
       id: string;
       provider: ProviderConnectionRecord['provider'];
-      provider_account_id: string;
+      provider_account_id: string | null;
       checkout_url: string | null;
       verification_state: ProviderConnectionRecord['verificationState'];
       retired_at: Date | null;

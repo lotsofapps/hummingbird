@@ -543,8 +543,7 @@ export class PostgresCommerceStore implements CommerceStore {
               provider.verification_state,
               provider.checkout_url,
               (provider.credentials_ciphertext IS NULL
-                AND provider.api_key_ciphertext IS NULL
-                AND provider.checkout_url IS NOT NULL) AS seller_owned,
+                AND provider.api_key_ciphertext IS NULL) AS seller_owned,
               price_link.provider_price_id
        FROM sellable_item AS item
        JOIN project
@@ -1002,8 +1001,7 @@ export class PostgresCommerceStore implements CommerceStore {
               order_row.confirmation_key, session.provider_session_id,
               session.checkout_nonce_hash, order_row.created_at,
               (provider.credentials_ciphertext IS NULL
-                AND provider.api_key_ciphertext IS NULL
-                AND provider.checkout_url IS NOT NULL) AS seller_owned
+                AND provider.api_key_ciphertext IS NULL) AS seller_owned
        FROM commerce_order AS order_row
        JOIN checkout_session AS session
          ON session.creator_id = order_row.creator_id AND session.order_id = order_row.id
@@ -1074,8 +1072,7 @@ export class PostgresCommerceStore implements CommerceStore {
                 order_row.confirmation_key, order_row.provider_connection_id,
                 session.provider_session_id, session.checkout_nonce_hash,
                 (provider.credentials_ciphertext IS NULL
-                  AND provider.api_key_ciphertext IS NULL
-                  AND provider.checkout_url IS NOT NULL) AS seller_owned
+                  AND provider.api_key_ciphertext IS NULL) AS seller_owned
          FROM commerce_order AS order_row
          JOIN checkout_session AS session
            ON session.creator_id = order_row.creator_id AND session.order_id = order_row.id

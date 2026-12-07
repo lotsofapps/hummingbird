@@ -120,7 +120,7 @@ export type CreatorConnectionView = {
 export type ProviderConnectionView = {
   id: string;
   provider: ProviderName;
-  provider_account_id: string;
+  provider_account_id: string | null;
   checkout_url: string | null;
   verification_state: 'pending' | 'verified' | 'invalid';
   retired_at: string | null;

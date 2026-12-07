@@ -183,8 +183,8 @@ function inMemoryConnections(
     id: string;
     creatorId: string;
     provider: 'stripe' | 'paddle' | 'paypal';
-    providerAccountId: string;
-    checkoutUrl: string;
+    providerAccountId: string | null;
+    checkoutUrl: string | null;
     retiredAt: Date | null;
   }> = [];
   let issued = 0;
@@ -338,8 +338,8 @@ function inMemoryConnections(
         id,
         creatorId: input.creatorId,
         provider: input.provider,
-        providerAccountId: input.providerAccountId,
-        checkoutUrl: input.checkoutUrl,
+        providerAccountId: input.providerAccountId ?? null,
+        checkoutUrl: input.checkoutUrl ?? null,
         retiredAt: null,
       });
       return id;
@@ -370,7 +370,7 @@ function inMemoryConnections(
         creatorId: row.creatorId,
         provider: row.provider,
         providerAccountId: input.providerAccountId ?? row.providerAccountId,
-        checkoutUrl: input.checkoutUrl,
+        checkoutUrl: input.checkoutUrl ?? row.checkoutUrl,
         retiredAt: null,
       });
       return { outcome: 'rotated' as const, id };
@@ -3104,6 +3104,46 @@ describe('creator-api server', () => {
     });
     expect(withKey.statusCode).toBe(400);
     expect(provisionPaddle).not.toHaveBeenCalled();
+  });
+
+  it('attaches a provider connection with every identity field left empty', async () => {
+    const connections = inMemoryConnections();
+    const attach = connections.attachOwnedConnection as NonNullable<
+      ConnectionStore['attachOwnedConnection']
+    >;
+    const calls: Parameters<typeof attach>[0][] = [];
+    connections.attachOwnedConnection = async (input) => {
+      calls.push(input);
+      return attach(input);
+    };
+    server = creatorServer(connections);
+
+    const attached = await server.inject({
+      method: 'POST',
+      url: '/v1/provider-connections',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { provider: 'paddle' },
+    });
+    expect(attached.statusCode).toBe(201);
+    expect(calls).toEqual([
+      {
+        creatorId: 'creator-1',
+        provider: 'paddle',
+        providerAccountId: undefined,
+        checkoutUrl: undefined,
+        notificationSecret: undefined,
+        transactionReadKey: undefined,
+        actorId: 'creator-1',
+      },
+    ]);
+
+    const rotated = await server.inject({
+      method: 'POST',
+      url: `/v1/provider-connections/${attached.json().connection_id}/rotate`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { notification_secret: 'notify-1' },
+    });
+    expect(rotated.statusCode).toBe(201);
   });
 
   it('exposes no creator route that writes a provider connection', async () => {

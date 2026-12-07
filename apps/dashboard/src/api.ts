@@ -243,15 +243,17 @@ export const api = {
     request<ProviderConnectionsView>('GET', '/v1/provider-connections'),
   attachProviderConnection: (input: {
     provider: 'stripe' | 'paddle' | 'paypal';
-    providerAccountId: string;
-    checkoutUrl: string;
+    providerAccountId?: string;
+    checkoutUrl?: string;
     notificationSecret?: string;
     transactionReadKey?: string;
   }) =>
     request<{ connection_id: string }>('POST', '/v1/provider-connections', {
       provider: input.provider,
-      provider_account_id: input.providerAccountId,
-      checkout_url: input.checkoutUrl,
+      ...(input.providerAccountId
+        ? { provider_account_id: input.providerAccountId }
+        : {}),
+      ...(input.checkoutUrl ? { checkout_url: input.checkoutUrl } : {}),
       ...(input.notificationSecret
         ? { notification_secret: input.notificationSecret }
         : {}),
@@ -268,7 +270,7 @@ export const api = {
   rotateProviderConnection: (
     id: string,
     input: {
-      checkoutUrl: string;
+      checkoutUrl?: string;
       providerAccountId?: string;
       notificationSecret?: string;
       transactionReadKey?: string;
@@ -278,7 +280,7 @@ export const api = {
       'POST',
       `/v1/provider-connections/${encodeURIComponent(id)}/rotate`,
       {
-        checkout_url: input.checkoutUrl,
+        ...(input.checkoutUrl ? { checkout_url: input.checkoutUrl } : {}),
         ...(input.providerAccountId
           ? { provider_account_id: input.providerAccountId }
           : {}),

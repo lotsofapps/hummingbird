@@ -60,7 +60,7 @@ export type CreatorConnectionRecord = {
 export type ProviderConnectionRecord = {
   id: string;
   provider: ProviderConnectionView['provider'];
-  providerAccountId: string;
+  providerAccountId: string | null;
   checkoutUrl: string | null;
   verificationState: ProviderConnectionView['verification_state'];
   retiredAt: Date | null;

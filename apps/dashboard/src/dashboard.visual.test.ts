@@ -2538,8 +2538,12 @@ describe('dashboard visual', () => {
               .toLowerCase(),
           ).toBe('waiting on hummingbird');
 
-          // The attach form never asks for a write key (§9.9).
+          // The attach form never asks for a write key (§9.9). The optional
+          // identity fields stay folded until the creator opens them.
           const form = page.locator('.provider-attach');
+          const optional = form.locator('details.provider-optional');
+          expect(await optional.getAttribute('open')).toBeNull();
+          await optional.locator('summary').click();
           expect(await form.locator('input[type="password"]').count()).toBe(1);
           expect(
             await form.getByLabel('Notification secret (optional)').count(),
@@ -2783,7 +2787,7 @@ describe('dashboard visual', () => {
         expect(cardFields).toContain('creator.example');
         expect(cardFields).toContain('1 · demo-item');
         expect(cardFields).toContain('verified');
-        for (const control of [/^replace$/i, /^rotate$/i])
+        for (const control of [/^change details$/i, /^retire$/i])
           expect(
             await card.getByRole('button', { name: control }).count(),
             `the provider card offers ${control}`,
@@ -2812,6 +2816,73 @@ describe('dashboard visual', () => {
           requests.filter((path) => /probe|test|reach/i.test(path)),
           'the page probes no connection',
         ).toEqual([]);
+        expect(failures, 'no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'saves the account id, checkout page and secret from one details form',
+    { timeout: 120_000 },
+    async () => {
+      const providerConnection = connections.provider_connections[0]!;
+      const rotatePath = `/v1/provider-connections/${providerConnection.id}/rotate`;
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        'no-preference',
+        {
+          written,
+          overrides: {
+            '/v1/items': [],
+            '/v1/connections': {
+              creator_connections: [],
+              provider_connections: [providerConnection],
+            },
+          },
+          replies: {
+            [rotatePath]: {
+              status: 201,
+              body: { connection_id: 'provider_connection_2' },
+            },
+          },
+        },
+      );
+      try {
+        await openSection(page, 'Shop');
+        const card = page.locator(
+          `.provider-card[data-connection-id="${providerConnection.id}"]`,
+        );
+        await visible(card, 'the provider connection card');
+        await card.getByRole('button', { name: 'change details' }).click();
+        const form = card.locator('form.provider-rotate');
+        await visible(form, 'the one details form');
+        await form.getByLabel('Account id (optional)').fill('acct_editor_1');
+        await form
+          .getByLabel('Checkout page (optional)')
+          .fill('https://creator.example/moved');
+        await form
+          .getByLabel('Notification secret (optional)')
+          .fill('notify_editor_1');
+        await form.getByRole('button', { name: /^save$/i }).click();
+
+        await expect
+          .poll(() => written.length, { message: 'the save is sent' })
+          .toBe(1);
+        expect(written[0]).toEqual({
+          path: rotatePath,
+          method: 'POST',
+          body: {
+            provider_account_id: 'acct_editor_1',
+            checkout_url: 'https://creator.example/moved',
+            notification_secret: 'notify_editor_1',
+          },
+        });
         expect(failures, 'no console error or 5xx').toEqual([]);
       } finally {
         await page.context().close();

@@ -1,5 +1,5 @@
 import type { ProviderConnectionView } from '@flea-market/contracts';
-import { providerName } from './format';
+import { maskAccount, providerName } from './format';
 
 export type PaymentBlocker = {
   tone: 'operator' | 'seller';
@@ -23,7 +23,7 @@ function active(
 }
 
 function account(connection: ProviderConnectionView): string {
-  return `${providerName(connection.provider)} · ${connection.provider_account_id}`;
+  return `${providerName(connection.provider)} · ${maskAccount(connection.provider_account_id)}`;
 }
 
 /**

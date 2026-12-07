@@ -524,6 +524,31 @@ suite('Postgres commerce store', () => {
     expect(await store.findPublishedItem('missing')).toBeNull();
   });
 
+  it('treats an empty creator-owned connection as seller owned', async () => {
+    const paddle = await pool.query<{ id: string }>(
+      `INSERT INTO provider_connection (creator_id, provider)
+       VALUES ($1, 'paddle') RETURNING id`,
+      [creatorId],
+    );
+    await pool.query(
+      `UPDATE sellable_item
+       SET provider = 'paddle', provider_connection_id = $3
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId, paddle.rows[0]!.id],
+    );
+    await pool.query(
+      `UPDATE provider_price_link SET provider = 'paddle'
+       WHERE creator_id = $1 AND sellable_item_id = $2`,
+      [creatorId, snapshot.sellableItemId],
+    );
+
+    expect(await store.findPublishedItem('item-one')).toMatchObject({
+      sellerOwned: true,
+      checkoutUrl: null,
+      snapshot: { provider: 'paddle', checkoutUrl: null },
+    });
+  });
+
   it('serves cached metadata for the five-minute window', async () => {
     const fetchedAt = new Date();
     await store.saveItemMetadata({

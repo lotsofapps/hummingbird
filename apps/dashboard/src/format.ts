@@ -78,7 +78,8 @@ export function providerName(provider: string): string {
 }
 
 /** The `acct_••••7F3Q` shape the console shows for a provider account. */
-export function maskAccount(id: string): string {
+export function maskAccount(id: string | null): string {
+  if (!id) return 'not set';
   const prefix = id.match(/^[a-z]+_/i)?.[0] ?? '';
   const visible = id
     .slice(prefix.length)
