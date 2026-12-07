@@ -30,12 +30,14 @@ export function ShopPage({
   onEditOptions,
   onOpenAudit,
   onOpenOrders,
+  onOpenSettings,
 }: {
   project: ProjectView;
   onChange: () => void;
   onEditOptions: () => void;
   onOpenAudit: () => void;
   onOpenOrders: () => void;
+  onOpenSettings: () => void;
 }) {
   const load = useCallback(async (): Promise<Shop> => {
     const [options, audit, connections] = await Promise.all([
@@ -68,7 +70,12 @@ export function ShopPage({
       {remote.error ? <ErrorBanner message={remote.error} /> : null}
       {remote.loading && data === null ? <Loading /> : null}
 
-      <ConnectionsPage project={project} onChange={onChange} embedded />
+      <ConnectionsPage
+        project={project}
+        onChange={onChange}
+        embedded
+        onOpenSettings={onOpenSettings}
+      />
 
       <p className="footnote shop-note">
         Each item picks its provider when it is created or edited. The provider

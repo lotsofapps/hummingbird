@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useState } from 'react';
 import type {
   CreatorConnectionView,
   ItemView,
@@ -100,151 +100,8 @@ function staleProviderSlugs(
   return [...stale].sort();
 }
 
-function RefusedLine({ label, slugs }: { label: string; slugs: string[] }) {
-  const count = slugs.length;
-  return (
-    <p className="connections-stale">
-      {count} {count === 1 ? 'item' : 'items'} still name {label}:{' '}
-      {slugs.join(', ')}. Removal is refused, because{' '}
-      {count === 1 ? 'it stops' : 'they stop'} resolving without it.
-    </p>
-  );
-}
-
-/**
- * The creator's own endpoint is theirs to change. The save is a test: the
- * candidate answers metadata before anything is written, and the stored row is
- * untouched when it does not.
- */
-function EndpointActions({
-  projectId,
-  connectionId,
-  host,
-  onDone,
-  onRefused,
-}: {
-  projectId: string;
-  connectionId: string;
-  host: string;
-  onDone: () => void;
-  onRefused: (slugs: string[]) => void;
-}) {
-  const [mode, setMode] = useState<'idle' | 'replace'>('idle');
-  // Not prefilled: the read returns the host and never the path.
-  const [url, setUrl] = useState('');
-  const [token, setToken] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const save = async () => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      await api.saveCreatorEndpoint({
-        id: connectionId,
-        projectId,
-        url,
-        ...(token ? { bearerToken: token } : {}),
-      });
-      setMode('idle');
-      setToken('');
-      onDone();
-    } catch (error) {
-      setProblem(messageOf(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = async () => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      await api.removeCreatorEndpoint(projectId, connectionId);
-      onDone();
-    } catch (error) {
-      const slugs = refusedSlugs(error);
-      if (slugs) onRefused(slugs);
-      else setProblem(messageOf(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (mode === 'idle')
-    return (
-      <span className="connections-actions">
-        <button
-          className="secondary"
-          onClick={() => setMode('replace')}
-          disabled={busy}
-        >
-          Replace
-        </button>
-        <button className="secondary" onClick={remove} disabled={busy}>
-          Remove
-        </button>
-        {problem ? (
-          <span className="connections-problem">{problem}</span>
-        ) : null}
-      </span>
-    );
-
-  return (
-    <form
-      className="connections-replace"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <label>
-        Endpoint url
-        <input
-          type="url"
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-          placeholder={`https://${host}/…`}
-          required
-        />
-      </label>
-      <label>
-        Bearer token (leave blank to keep the stored one)
-        <input
-          type="password"
-          value={token}
-          onChange={(event) => setToken(event.target.value)}
-          autoComplete="off"
-        />
-      </label>
-      <span className="connections-actions">
-        <button type="submit" className={busy ? 'is-busy' : ''} disabled={busy}>
-          {busy ? (
-            <>
-              <span className="button-spinner" aria-hidden="true" />
-              save & test…
-            </>
-          ) : (
-            'save & test'
-          )}
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => setMode('idle')}
-          disabled={busy}
-        >
-          Cancel
-        </button>
-      </span>
-      {problem ? <span className="connections-problem">{problem}</span> : null}
-    </form>
-  );
-}
-
 function EndpointTable({
   rows,
-  actions,
 }: {
   rows: {
     id: string;
@@ -253,7 +110,6 @@ function EndpointTable({
     slugs: string[];
     changedAt?: string;
   }[];
-  actions?: (host: string, id: string) => ReactNode;
 }) {
   return (
     <div className="connections-section" data-connections="creator">
@@ -272,7 +128,6 @@ function EndpointTable({
               <th>Changed</th>
               <th>Items</th>
               <th>State</th>
-              {actions ? <th>Manage</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -298,9 +153,6 @@ function EndpointTable({
                 <td data-label="state">
                   <Status value={row.slugs.length > 0 ? 'in use' : 'unused'} />
                 </td>
-                {actions ? (
-                  <td data-label="manage">{actions(row.host, row.id)}</td>
-                ) : null}
               </tr>
             ))}
           </tbody>
@@ -627,10 +479,12 @@ export function ConnectionsPage({
   project,
   onChange,
   embedded = false,
+  onOpenSettings,
 }: {
   project: ProjectView | null;
   onChange: () => void;
   embedded?: boolean;
+  onOpenSettings?: () => void;
 }) {
   const load = useCallback(async (): Promise<Listed> => {
     if (project) {
@@ -654,13 +508,8 @@ export function ConnectionsPage({
     };
   }, [project?.id]);
   const remote = useRemote(load);
-  const [refused, setRefused] = useState<{
-    label: string;
-    slugs: string[];
-  } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const reload = useCallback(() => {
-    setRefused(null);
     setProblem(null);
     remote.reload();
   }, [remote.reload]);
@@ -738,22 +587,17 @@ export function ConnectionsPage({
           <div className="connections-main">
             {project ? (
               <>
-                <EndpointTable
-                  rows={creatorRows}
-                  actions={(host, id) => (
-                    <EndpointActions
-                      projectId={project.id}
-                      connectionId={id}
-                      host={host}
-                      onDone={reload}
-                      onRefused={(slugs) =>
-                        setRefused({ label: `the endpoint ${host}`, slugs })
-                      }
-                    />
-                  )}
-                />
-                {refused ? (
-                  <RefusedLine label={refused.label} slugs={refused.slugs} />
+                <EndpointTable rows={creatorRows} />
+                {onOpenSettings ? (
+                  <p className="connections-settings-link">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={onOpenSettings}
+                    >
+                      Manage endpoints and API keys in Project settings
+                    </button>
+                  </p>
                 ) : null}
                 <div className="project-cut" role="separator">
                   <span>provider accounts · creator-wide</span>

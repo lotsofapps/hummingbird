@@ -15,6 +15,7 @@ import type {
   CreatePlanVersionRequest,
   CouponView,
   CreateProjectRequest,
+  CreatorKeysView,
   EntitlementView,
   ItemMetadataPreview,
   ItemMetadataPreviewRequest,
@@ -45,6 +46,14 @@ import type {
 const baseUrl = (
   (import.meta.env.VITE_CREATOR_API_URL as string | undefined) ?? ''
 ).replace(/\/$/, '');
+
+/**
+ * The absolute base a creator service calls. In the hosted shapes the
+ * dashboard is served from the same host as the API, so the page origin is the
+ * API base; a split deployment sets VITE_CREATOR_API_URL instead.
+ */
+export const creatorApiBase =
+  baseUrl || (typeof window === 'undefined' ? '' : window.location.origin);
 
 export class ApiError extends Error {
   constructor(
@@ -121,6 +130,13 @@ export const api = {
     request<{ providers: SignInProvider[] }>('GET', '/auth/providers'),
 
   listProjects: () => request<ProjectView[]>('GET', '/v1/projects'),
+
+  /** Creator API keys are creator-wide; a key value is shown only at issue. */
+  listCreatorKeys: () => request<CreatorKeysView>('GET', '/v1/keys'),
+  issueCreatorKey: () =>
+    request<{ key_id: string; api_key: string }>('POST', '/v1/keys'),
+  revokeCreatorKey: (keyId: string) =>
+    request<void>('DELETE', `/v1/keys/${encodeURIComponent(keyId)}`),
   createProject: (input: CreateProjectRequest) =>
     request<ProjectView>('POST', '/v1/projects', input),
   renameProject: (id: string, input: RenameProjectRequest) =>

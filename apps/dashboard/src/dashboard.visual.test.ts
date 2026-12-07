@@ -284,6 +284,12 @@ const stubs: Record<string, unknown> = {
     item: { ...item, id: 'item_2', slug: 'starter-pack', published_at: null },
   },
   '/v1/connections': connections,
+  '/v1/keys': {
+    keys: [
+      { id: 'key_active_1', created_at: fixtureTime, revoked_at: null },
+      { id: 'key_revoked_1', created_at: fixtureTime, revoked_at: fixtureTime },
+    ],
+  },
   '/v1/provider-connections': {
     display_name: null,
     connections: connections.provider_connections,
@@ -434,6 +440,13 @@ const cases: Case[] = [
     heading: 'Audit log',
     level: 1,
     content: 'table tbody tr',
+  },
+  {
+    name: 'settings',
+    path: '/settings',
+    heading: 'Project settings',
+    level: 1,
+    content: '[data-settings="keys"], [data-settings="guide"]',
   },
   {
     name: 'buy',
@@ -647,6 +660,23 @@ async function openPage(
         });
         return;
       }
+      // A key is issued once and shown once; the harness keeps it out of any
+      // later read, the way the API does.
+      if (pathname === '/v1/keys' && method === 'POST') {
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            key_id: 'key_new_1',
+            api_key: 'fm_creator_key_shown_once',
+          }),
+        });
+        return;
+      }
+      if (pathname.startsWith('/v1/keys/') && method === 'DELETE') {
+        await route.fulfill({ status: 204 });
+        return;
+      }
     }
     const delay = options.delayed?.[pathname];
     if (delay) await new Promise((done) => setTimeout(done, delay));
@@ -856,6 +886,7 @@ describe('dashboard visual', () => {
         expect(await foot.getByRole('button').allInnerTexts()).toEqual([
           'Alerts',
           'Audit log',
+          'Project settings',
           'Notification email',
           'Sign out',
         ]);
@@ -2262,7 +2293,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/',
+        '/settings',
         'no-preference',
         {
           requests,
@@ -2278,33 +2309,28 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await openSection(page, 'Shop');
         const row = page.locator(
-          `[data-connections="creator"] tr[data-connection-id="${creatorConnection.id}"]`,
+          `[data-settings="endpoint"] tr[data-endpoint-row="${creatorConnection.id}"]`,
         );
         await visible(row, 'the endpoint row');
-        // The name the creator set is shown; nothing about the token is.
-        expect(
-          (
-            await page.getByRole('heading', { name: /Connections/ }).innerText()
-          ).toLowerCase(),
-        ).toContain('acme');
+        // The stored URL is the one value the page exists to show.
+        expect(await row.innerText()).toContain('https://creator.example/api');
+        expect(await row.innerText()).not.toContain('bearer');
 
         await row.getByRole('button', { name: 'Replace' }).click();
-        const form = row.locator('form');
+        const form = page.locator('[data-settings="endpoint"] form');
         await visible(form, 'the replace form');
-        const url = form.getByLabel('Endpoint url');
-        // The stored path is not read back, so the form starts empty rather than
-        // inventing one the save would then write over the real endpoint.
-        expect(await url.inputValue()).toBe('');
+        const url = form.getByLabel('Endpoint URL');
+        // The stored URL is read back, so a move starts from what is saved.
+        expect(await url.inputValue()).toBe('https://creator.example/api');
         await url.fill('https://moved.example/api');
         // The token stays empty on purpose: it is write-only, and a creator
         // moving the host must not have to produce the secret again.
-        await form.getByRole('button', { name: 'Save' }).click();
+        await form.getByRole('button', { name: 'save & test' }).click();
 
-        // The form closes and the idle actions return only after the PUT
-        // resolves, so this waits for the save itself. The page heading is
-        // visible the whole time and would let the read below race the write.
+        // The form closes only after the PUT resolves, so this waits for the
+        // save itself. The page heading is visible the whole time and would let
+        // the read below race the write.
         await visible(
           row.getByRole('button', { name: 'Replace' }),
           'the row after the save',
@@ -2319,6 +2345,146 @@ describe('dashboard visual', () => {
         expect(
           requests.filter((path) => path.startsWith('/v1/operator')),
         ).toEqual([]);
+        expect(failures, 'no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'issues a key once, then revokes it by id and never reads it back',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/settings',
+        'no-preference',
+        { written },
+      );
+      try {
+        const keys = page.locator('[data-settings="keys"]');
+        await visible(keys, 'the key panel');
+
+        const active = page.locator('[data-key-row="key_active_1"]');
+        const revoked = page.locator('[data-key-row="key_revoked_1"]');
+        await visible(active, 'the active key row');
+        await visible(revoked, 'the revoked key row');
+        expect((await active.innerText()).toLowerCase()).toContain('active');
+        expect((await revoked.innerText()).toLowerCase()).toContain('revoked');
+        expect(
+          await revoked.getByRole('button', { name: 'Revoke' }).count(),
+          'a revoked key offers no revoke',
+        ).toBe(0);
+
+        await keys.getByRole('button', { name: 'Issue key' }).click();
+        const reveal = page.locator('[data-key-reveal]');
+        await visible(reveal, 'the one-time key');
+        // The key exists on screen only in the reveal.
+        expect(await reveal.innerText()).toContain('fm_creator_key_shown_once');
+        expect((await reveal.innerText()).toLowerCase()).toContain(
+          'shown once',
+        );
+        expect(
+          await reveal.getByRole('button', { name: 'Copy key' }).count(),
+          'the reveal offers a copy control',
+        ).toBe(1);
+        expect(written).toEqual([
+          { path: '/v1/keys', method: 'POST', body: null },
+        ]);
+
+        await reveal.getByRole('button', { name: 'I stored it' }).click();
+        await expect
+          .poll(() => reveal.count(), { message: 'the reveal is dismissed' })
+          .toBe(0);
+        expect(
+          await page.locator('.content').innerText(),
+          'the secret is gone once dismissed',
+        ).not.toContain('fm_creator_key_shown_once');
+
+        await active.getByRole('button', { name: 'Revoke' }).click();
+        await expect
+          .poll(() => written.at(-1)?.method, { message: 'the revoke is sent' })
+          .toBe('DELETE');
+        expect(written.at(-1)).toEqual({
+          path: '/v1/keys/key_active_1',
+          method: 'DELETE',
+          body: null,
+        });
+        expect(failures, 'no console error or 5xx').toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows an in-page guide with diagrams and copyable values, never a secret',
+    { timeout: 120_000 },
+    async () => {
+      const endpointUrl = 'https://creator.example/api';
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/settings',
+        'no-preference',
+        {
+          overrides: {
+            '/v1/connections': {
+              creator_connections: [
+                {
+                  id: 'c0a8014e-1f2b-4c3d-8e9f-0a1b2c3d4e5f',
+                  endpoint_url: endpointUrl,
+                  created_at: fixtureTime,
+                  updated_at: fixtureTime,
+                },
+              ],
+              provider_connections: [],
+            },
+          },
+        },
+      );
+      try {
+        const guide = page.locator('[data-settings="guide"]');
+        await visible(guide, 'the integration guide');
+        // The owner asked for plenty of visuals, and no external document.
+        expect(
+          await guide.locator('svg.guide-figure').count(),
+          'the guide draws its diagrams',
+        ).toBeGreaterThanOrEqual(3);
+        expect(
+          await guide.locator('a[href^="http"]').count(),
+          'the guide links no external doc',
+        ).toBe(0);
+        const urls = [
+          `${endpointUrl}/v1/metadata`,
+          `${endpointUrl}/v1/reservations`,
+          `${endpointUrl}/v1/reservations/confirm`,
+          `${origin}/v1/provider/catalog`,
+          `${origin}/v1/items/{sellable_item_id}/provider-price`,
+        ];
+        const urlRows = guide.locator('.guide-calls dt, .copy-row');
+        expect(await urlRows.count(), 'the guide shows one row per URL').toBe(
+          urls.length,
+        );
+        for (const [index, value] of urls.entries()) {
+          const row = urlRows.nth(index);
+          expect(await row.innerText(), `the guide names ${value}`).toContain(
+            value,
+          );
+          expect(
+            await row.locator('button.copy-value').count(),
+            `the guide copies ${value}`,
+          ).toBe(1);
+        }
+
+        const text = (await guide.innerText()).replace(/\s+/g, ' ');
+        for (const secret of ['fm_', 'bearer_token', 'notification_secret'])
+          expect(text, `the guide shows no ${secret}`).not.toContain(secret);
         expect(failures, 'no console error or 5xx').toEqual([]);
       } finally {
         await page.context().close();
@@ -2798,11 +2964,16 @@ describe('dashboard visual', () => {
             .count(),
           'the page offers attach',
         ).toBe(1);
+        // Endpoints are read here and changed in one place only.
         for (const control of [/^replace$/i, /^remove$/i])
           expect(
             await endpoint.getByRole('button', { name: control }).count(),
-            `the endpoint row offers ${control}`,
-          ).toBe(1);
+            `the endpoint row offers no ${control}`,
+          ).toBe(0);
+        const manage = page.getByRole('button', {
+          name: 'Manage endpoints and API keys in Project settings',
+        });
+        expect(await manage.count(), 'Shop links to settings').toBe(1);
         expect(
           (
             await page.locator('[data-connections="creator"]').innerText()
@@ -2816,6 +2987,12 @@ describe('dashboard visual', () => {
           requests.filter((path) => /probe|test|reach/i.test(path)),
           'the page probes no connection',
         ).toEqual([]);
+
+        await manage.click();
+        await visible(
+          page.getByRole('heading', { level: 1, name: 'Project settings' }),
+          'the settings page',
+        );
         expect(failures, 'no console error or 5xx').toEqual([]);
       } finally {
         await page.context().close();
@@ -3191,7 +3368,7 @@ describe('dashboard visual', () => {
       const rowText = async (page: Page) =>
         (
           await page
-            .locator('[data-connections="creator"] tbody tr')
+            .locator('[data-settings="endpoint"] tbody tr')
             .first()
             .innerText()
         ).replace(/\s+/g, ' ');
@@ -3202,7 +3379,7 @@ describe('dashboard visual', () => {
           browser!,
           width,
           origin,
-          '/',
+          '/settings',
           'no-preference',
           {
             written,
@@ -3211,6 +3388,16 @@ describe('dashboard visual', () => {
               '/v1/connections': {
                 creator_connections: [creatorConnection],
                 provider_connections: [stripeConnection],
+              },
+              // No revoked key here: the refusal line must be the only red.
+              '/v1/keys': {
+                keys: [
+                  {
+                    id: 'key_active_1',
+                    created_at: fixtureTime,
+                    revoked_at: null,
+                  },
+                ],
               },
             },
             // The real 409: a conflict whose body names the item slugs.
@@ -3227,9 +3414,8 @@ describe('dashboard visual', () => {
           },
         );
         try {
-          await openSection(page, 'Shop');
           await visible(
-            page.locator('[data-connections="creator"] tbody tr').first(),
+            page.locator('[data-settings="endpoint"] tbody tr').first(),
             `endpoint row at ${width}px`,
           );
           expect(
@@ -3258,7 +3444,7 @@ describe('dashboard visual', () => {
           const line = page.locator('.connections-stale');
           expect(await line.count()).toBe(1);
           const text = (await line.innerText()).replace(/\s+/g, ' ');
-          expect(text).toContain('2 items still name the endpoint');
+          expect(text).toContain('2 items still name this endpoint');
           expect(text).toContain('stg-paid-500');
           expect(text).toContain('stg-pro-2000');
           expect(text).toContain('refused');
@@ -3274,7 +3460,7 @@ describe('dashboard visual', () => {
           expect(
             (
               await page
-                .locator('[data-connections="creator"] tbody tr .status')
+                .locator('[data-settings="endpoint"] tbody tr .status')
                 .first()
                 .innerText()
             )

@@ -152,6 +152,13 @@ function fixture(
     issueCreatorKey: vi.fn<OfferStore['issueCreatorKey']>(async () => ({
       keyId: 'key-2',
     })),
+    listCreatorKeys: vi.fn<OfferStore['listCreatorKeys']>(async () => [
+      {
+        id: 'key-1',
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        revokedAt: null,
+      },
+    ]),
     revokeCreatorKey: vi.fn<OfferStore['revokeCreatorKey']>(async () => true),
     listCoupons: vi.fn<NonNullable<OfferStore['listCoupons']>>(async () => [
       options.coupon ?? coupon,
@@ -487,6 +494,45 @@ describe('offer use cases', () => {
         creatorId: 'creator-1',
         keyId: 'key-2',
         audit: expect.objectContaining({ action: 'creator_key_revoked' }),
+      }),
+    );
+  });
+
+  it('lists a creator key by id and never by its secret', async () => {
+    const { useCases, store } = fixture();
+    expect(await useCases.listCreatorKeys('creator-1')).toEqual([
+      {
+        id: 'key-1',
+        created_at: '2026-01-01T00:00:00.000Z',
+        revoked_at: null,
+      },
+    ]);
+    expect(store.listCreatorKeys).toHaveBeenCalledWith('creator-1');
+  });
+
+  it('records a creator-issued key as the creator, not the operator', async () => {
+    const { useCases, store } = fixture();
+    await useCases.issueCreatorKey('creator-1', 'creator-1', 'creator_service');
+    expect(store.issueCreatorKey).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audit: expect.objectContaining({
+          actorType: 'creator_service',
+          actorId: 'creator-1',
+        }),
+      }),
+    );
+    await useCases.revokeCreatorKey(
+      'creator-1',
+      'key-2',
+      'creator-1',
+      'creator_service',
+    );
+    expect(store.revokeCreatorKey).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audit: expect.objectContaining({
+          actorType: 'creator_service',
+          actorId: 'creator-1',
+        }),
       }),
     );
   });

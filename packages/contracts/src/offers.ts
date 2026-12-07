@@ -351,3 +351,14 @@ export type IssuedCreatorKey = {
   key_id: string;
   api_key: string;
 };
+
+/** A key as the creator may read it back: an id, never the secret. */
+export type CreatorKeyView = {
+  id: string;
+  created_at: string;
+  revoked_at: string | null;
+};
+
+export type CreatorKeysView = {
+  keys: CreatorKeyView[];
+};

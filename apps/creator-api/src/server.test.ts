@@ -130,6 +130,13 @@ function offers(): OfferStore {
     issueCreatorKey: vi.fn<OfferStore['issueCreatorKey']>(async () => ({
       keyId: 'key-3',
     })),
+    listCreatorKeys: vi.fn<OfferStore['listCreatorKeys']>(async () => [
+      {
+        id: 'key-1',
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        revokedAt: null,
+      },
+    ]),
     revokeCreatorKey: vi.fn<OfferStore['revokeCreatorKey']>(async () => true),
   };
 }
@@ -1813,6 +1820,148 @@ describe('creator-api server', () => {
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(invalid.statusCode).toBe(400);
+  });
+});
+
+describe('creator key routes', () => {
+  const signer = createPayloadSigner('s'.repeat(32));
+  const identity: IdentityProvider = {
+    authorizationUrl: vi.fn(async () => 'https://issuer.example/authorize'),
+    exchange: vi.fn(async () => ({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+    })),
+  };
+  const auth: DashboardAuth = {
+    providers: [
+      {
+        id: 'oidc',
+        label: 'OIDC',
+        identity,
+        loginPath: '/auth/login/oidc',
+        callbackPath: '/auth/oidc/callback',
+        redirectUri: 'https://api.example/auth/callback',
+        defaultLoginPath: '/auth/login',
+        defaultCallbackPath: '/auth/callback',
+        pendingCookie: 'fm_oidc',
+      },
+    ],
+    signer,
+    dashboardUrl: 'https://dash.example/',
+  };
+  const cookie = `fm_session=${encodeURIComponent(
+    signer.sign({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+      exp: Date.now() + 60_000,
+    }),
+  )}`;
+  function readStore(): CreatorReadStore {
+    return {
+      ...emptyReads(),
+      findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
+        async () => 'creator-1',
+      ),
+    };
+  }
+
+  it('lists the signed-in creator’s keys without any key value', async () => {
+    const store = offers();
+    server = app(store, undefined, readStore(), auth);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/keys',
+      headers: { cookie },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      keys: [
+        {
+          id: 'key-1',
+          created_at: '2026-01-01T00:00:00.000Z',
+          revoked_at: null,
+        },
+      ],
+    });
+    expect(store.listCreatorKeys).toHaveBeenCalledWith('creator-1');
+  });
+
+  it('issues a key to the signed-in creator once', async () => {
+    const store = offers();
+    server = app(store, undefined, readStore(), auth);
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/keys',
+      headers: { cookie, 'sec-fetch-site': 'same-origin' },
+    });
+    expect(response.statusCode).toBe(201);
+    const body = response.json() as { key_id: string; api_key: string };
+    expect(body.key_id).toBe('key-3');
+    expect(typeof body.api_key).toBe('string');
+    expect(body.api_key.length).toBeGreaterThan(20);
+    expect(store.issueCreatorKey).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        audit: expect.objectContaining({
+          actorType: 'creator_service',
+          actorId: 'creator-1',
+        }),
+      }),
+    );
+  });
+
+  it('revokes only a key the creator owns', async () => {
+    const store = offers();
+    server = app(store, undefined, readStore(), auth);
+    const revoked = await server.inject({
+      method: 'DELETE',
+      url: '/v1/keys/22222222-2222-4222-8222-222222222222',
+      headers: { cookie, 'sec-fetch-site': 'same-origin' },
+    });
+    expect(revoked.statusCode).toBe(204);
+    expect(store.revokeCreatorKey).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        keyId: '22222222-2222-4222-8222-222222222222',
+        audit: expect.objectContaining({
+          actorType: 'creator_service',
+          actorId: 'creator-1',
+        }),
+      }),
+    );
+
+    vi.mocked(store.revokeCreatorKey).mockResolvedValueOnce(false);
+    const unknown = await server.inject({
+      method: 'DELETE',
+      url: '/v1/keys/33333333-3333-4333-8333-333333333333',
+      headers: { cookie, 'sec-fetch-site': 'same-origin' },
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
+
+  it('refuses a creator API key on key management', async () => {
+    const store = offers();
+    server = app(store, undefined, readStore(), auth);
+    for (const [method, url] of [
+      ['GET', '/v1/keys'],
+      ['POST', '/v1/keys'],
+      ['DELETE', '/v1/keys/22222222-2222-4222-8222-222222222222'],
+    ] as const) {
+      const response = await server.inject({
+        method,
+        url,
+        headers: { authorization: 'Bearer creator-key' },
+      });
+      expect(response.statusCode).toBe(401);
+    }
+    expect(store.listCreatorKeys).not.toHaveBeenCalled();
+    expect(store.issueCreatorKey).not.toHaveBeenCalled();
+  });
+
+  it('refuses key management without a session', async () => {
+    server = app(offers(), undefined, readStore(), auth);
+    const response = await server.inject({ method: 'GET', url: '/v1/keys' });
+    expect(response.statusCode).toBe(401);
   });
 });
 

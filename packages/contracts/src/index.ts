@@ -116,6 +116,8 @@ export type {
   CreatePlanRequest,
   CreatePlanVersionRequest,
   CreateProjectRequest,
+  CreatorKeyView,
+  CreatorKeysView,
   IssuedCreatorKey,
   ItemDetailView,
   ItemMetadataPreview,

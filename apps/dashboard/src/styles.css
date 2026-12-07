@@ -1140,6 +1140,207 @@ button.first-run-link:active:not(:disabled) {
   font-variant-numeric: tabular-nums;
 }
 
+/* ── Project settings — one write surface — §3, §8 ───────────────────── */
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 188px;
+  gap: 24px;
+  align-items: start;
+}
+
+.settings-main {
+  min-width: 0;
+}
+
+.settings-section {
+  margin-bottom: 22px;
+}
+
+.settings-table {
+  min-width: 560px;
+}
+
+.endpoint-url {
+  overflow-wrap: anywhere;
+}
+
+/* A value and its copy control sit on one line; the value wraps, the button
+   never does. */
+.copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule2);
+}
+
+.copy-row .label {
+  flex: none;
+}
+
+.copy-row code {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.copy-value {
+  flex: none;
+  font: 600 11px/14px var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* The one value the console shows only once. The blue rule marks the
+   exception; the words say it. */
+.key-reveal {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--blue);
+  background: var(--band);
+}
+
+.key-reveal .label {
+  color: var(--blue);
+}
+
+.key-value {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.connections-settings-link {
+  margin-top: 10px;
+}
+
+/* Diagrams are paper figures: one rule, the palette, no gradients. */
+.guide-figure {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 12px 0 16px;
+  border: 1px solid var(--rule2);
+  background: var(--paper);
+}
+
+.guide-figure-small {
+  max-width: 520px;
+}
+
+.guide-svg {
+  fill: var(--ink2);
+  font: 400 11px var(--ui);
+}
+
+.guide-svg-small {
+  fill: var(--ink3);
+  font: 400 11px var(--mono);
+  letter-spacing: 0.02em;
+}
+
+.guide-svg-head {
+  fill: var(--ink);
+  font: 700 11px var(--mono);
+  letter-spacing: 0.12em;
+}
+
+.guide-svg-no {
+  fill: var(--paper);
+  font: 700 11px var(--mono);
+}
+
+.guide-step {
+  padding: 18px 0 4px;
+  border-top: 1.5px solid var(--ink);
+}
+
+.guide-step:first-of-type {
+  border-top: 0;
+}
+
+.guide-step-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.guide-step-head h3 {
+  margin: 0 0 8px;
+}
+
+.guide-step-no {
+  color: var(--blue);
+  font: 700 11px var(--mono);
+  letter-spacing: 0.14em;
+}
+
+.guide-step > p {
+  max-width: 68ch;
+}
+
+.guide-calls {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.guide-calls div {
+  padding-left: 12px;
+  border-left: 1px solid var(--rule);
+}
+
+.guide-calls dt {
+  overflow-wrap: anywhere;
+}
+
+.guide-calls dd {
+  margin: 2px 0 0;
+  color: var(--ink2);
+}
+
+.guide-snippets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.guide-snippet {
+  margin: 0;
+  border: 1px solid var(--rule);
+  background: var(--slip);
+}
+
+.guide-snippet figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--rule2);
+}
+
+.guide-snippet pre {
+  margin: 0;
+  padding: 8px;
+  overflow-x: auto;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.settings-note {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.settings-note p {
+  color: var(--ink2);
+}
+
 .loading {
   display: flex;
   align-items: center;
@@ -6110,5 +6311,23 @@ hr.dash {
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--ink2);
+  }
+}
+
+/* The settings page stacks like the ledger: one read, one column, then the
+   annotation. Two snippets side by side need 680 px to stay legible. */
+@media (max-width: 980px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 680px) {
+  .guide-snippets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-table {
+    min-width: 0;
   }
 }

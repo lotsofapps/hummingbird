@@ -157,6 +157,13 @@ export type CouponProviderContext = {
   currency: string;
 };
 
+/** One creator key, without the hash the row stores. */
+export type CreatorKeyRecord = {
+  id: string;
+  createdAt: Date;
+  revokedAt: Date | null;
+};
+
 export type OfferStore = {
   findActiveCreatorKey(keyHash: string): Promise<string | null>;
   listProjects(creatorId: string): Promise<ProjectRecord[]>;
@@ -313,6 +320,7 @@ export type OfferStore = {
     now: Date;
     audit: OfferAudit;
   }): Promise<{ keyId: string }>;
+  listCreatorKeys(creatorId: string): Promise<CreatorKeyRecord[]>;
   revokeCreatorKey(input: {
     creatorId: string;
     keyId: string;
@@ -1247,6 +1255,7 @@ export function createOfferUseCases({
     async issueCreatorKey(
       creatorId: string,
       actorId: string,
+      actorType: OfferAudit['actorType'] = 'operator',
     ): Promise<{ keyId: string; apiKey: string }> {
       const at = now();
       const apiKey = newKey();
@@ -1255,7 +1264,7 @@ export function createOfferUseCases({
         keyHash: hashKey(apiKey),
         now: at,
         audit: audit(
-          'operator',
+          actorType,
           actorId,
           'creator_key',
           creatorId,
@@ -1268,10 +1277,25 @@ export function createOfferUseCases({
       return { keyId: issued.keyId, apiKey };
     },
 
+    async listCreatorKeys(creatorId: string): Promise<
+      {
+        id: string;
+        created_at: string;
+        revoked_at: string | null;
+      }[]
+    > {
+      return (await store.listCreatorKeys(creatorId)).map((key) => ({
+        id: key.id,
+        created_at: key.createdAt.toISOString(),
+        revoked_at: key.revokedAt?.toISOString() ?? null,
+      }));
+    },
+
     async revokeCreatorKey(
       creatorId: string,
       keyId: string,
       actorId: string,
+      actorType: OfferAudit['actorType'] = 'operator',
     ): Promise<boolean> {
       const at = now();
       return store.revokeCreatorKey({
@@ -1279,7 +1303,7 @@ export function createOfferUseCases({
         keyId,
         now: at,
         audit: audit(
-          'operator',
+          actorType,
           actorId,
           'creator_key',
           keyId,
