@@ -177,6 +177,13 @@ services:
   # builds it from this repository, so these are not the bytes a release
   # smoked - the exception is recorded in docs/operations.md, and `pnpm check`
   # builds the same app on every push so a broken build never reaches Render.
+  #
+  # The browser talks to this host alone. The API rewrites below make the
+  # session and pending sign-in cookies first-party here. onrender.com is a
+  # public suffix, so a cookie set by the API's own host is third-party to this
+  # site, and mobile browsers withhold it. `VITE_CREATOR_API_URL` is
+  # deliberately absent: the bundle then calls the same-origin paths these
+  # rules proxy.
   - type: web
     name: flea-market-dashboard
     runtime: static
@@ -194,17 +201,29 @@ services:
       # shipping a bundle built on a version nothing else here uses.
       - key: NODE_VERSION
         value: '24'
-      # Baked into the bundle at build time, so a change here needs a redeploy.
-      # It must name the creator API's own host, not this site's: dashboard
-      # requests go to the API, and the API allows this origin by name.
-      - key: VITE_CREATOR_API_URL
-        value: https://flea-market-creator-api-sg.onrender.com
       # Public, but account-specific: Paddle's checkout link lands on this site
       # as /purchase?_ptxn=…, and Paddle.js needs this token to open the
       # payment overlay. Not the creator's API key.
       - key: VITE_PADDLE_CLIENT_TOKEN
         sync: false
     routes:
+      # Rules run top to bottom and a real file wins first, so the two API
+      # prefixes come before the single-page app's fallback. The destination
+      # repeats the source prefix: `*` carries only the part after it. Usage
+      # and entitlement paths go to the Usage API, as they do at the compose
+      # edge; every other API path is the Creator API.
+      - type: rewrite
+        source: /v1/usage/*
+        destination: https://flea-market-usage-api-sg.onrender.com/v1/usage/*
+      - type: rewrite
+        source: /v1/entitlements/*
+        destination: https://flea-market-usage-api-sg.onrender.com/v1/entitlements/*
+      - type: rewrite
+        source: /v1/*
+        destination: https://flea-market-creator-api-sg.onrender.com/v1/*
+      - type: rewrite
+        source: /auth/*
+        destination: https://flea-market-creator-api-sg.onrender.com/auth/*
       # A single-page app reads window.location, so /buy/*, /purchase and
       # /recover all need index.html. One rewrite covers every path.
       - type: rewrite
