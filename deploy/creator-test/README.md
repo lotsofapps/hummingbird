@@ -57,12 +57,13 @@ After loading a new image for the same tag, run `down` before `up -d`: a
 container that already exists keeps the image it was created from, so `up`
 alone can leave the old build running.
 
-## The three faces
+## The faces
 
 | face | routes | when |
 | --- | --- | --- |
 | creator | `POST /creator/v1/metadata`, `POST /creator/v1/reservations`, `POST /creator/v1/reservations/confirm` | always; bearer `CREATOR_TOKEN` required |
 | paddle | `POST /paddle/transactions` | always; no bearer token |
+| checkout | `GET /checkout`, `POST /checkout/pay` | only when `PLATFORM_BASE_URL`, `PADDLE_CONNECTION_ID` and `PADDLE_WEBHOOK_SECRET` are all set |
 | fault | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report` | only when `FAKE_FAULTS=1` |
 | health | `GET /health` | always; no counters, no auth |
 
@@ -90,6 +91,36 @@ curl -fsS -X DELETE http://127.0.0.1:4100/fake/fault
 
 Every creator call writes one JSON line in the shape `docs/logging.md` states,
 carrying the run id the platform sent and the answer it gave.
+
+## The checkout face
+
+A seller-owned Paddle connection hands the buyer to the creator's own checkout
+page. The fake serves one. `GET /checkout` renders the order from the handoff
+link; `POST /checkout/pay` signs a Paddle `transaction.completed` notice
+(HMAC-SHA256 over `<ts>:<raw body>`), posts it to
+`<PLATFORM_BASE_URL>/v1/public/provider-callbacks/paddle/<PADDLE_CONNECTION_ID>`,
+and redirects the buyer to `CHECKOUT_RETURN_URL`, default
+`<PLATFORM_BASE_URL>/purchase`. No money moves.
+
+Set all three required variables together, or none:
+
+```
+PLATFORM_BASE_URL=https://<dashboard host>
+PADDLE_CONNECTION_ID=<seller-owned connection id>
+PADDLE_WEBHOOK_SECRET=<that connection's notification secret>
+PADDLE_BUSINESS_ID=<optional; must match the connection when set>
+CHECKOUT_RETURN_URL=<optional>
+```
+
+A partial set is a startup error that names the missing variables. With none
+set, both routes answer 404 like any unknown route. The page carries no script
+and no external asset, never shows the secret, and no log line carries the
+secret or the checkout key.
+
+The connection's checkout URL must be HTTPS, so use this face through a tunnel
+or on staging, not on a plain loopback address. To create the seller-owned
+connection on staging, run `scripts/stg-fixtures.mjs` with
+`FAKE_CHECKOUT_URL=https://<fake>/checkout`; it prints the connection id.
 
 ## Point the platform at it
 

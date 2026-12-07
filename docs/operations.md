@@ -510,6 +510,11 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `REQUESTS`                | Load-check request count, default `200`                                                                   | not used                                | The measurement is too small to mean anything.                                                                                                                          |
 | `CONCURRENCY`             | Load-check concurrency, default `50`                                                                      | not used                                | The measurement does not reach the intended load.                                                                                                                       |
 | `PADDLE_BUSINESS_ID`      | Real Paddle business id, or unset for `biz_stgplaceholder`                                                | not used                                | The fixture signs its event with this value; a real Paddle notification for the connection needs the true business id or the verifier refuses it as `account_mismatch`. |
+| `PLATFORM_BASE_URL`       | Fake creator checkout face: the dashboard host the signed notice is posted to                             | not used                                | The notice reaches nothing, or the wrong host, and the order stays pending. |
+| `PADDLE_CONNECTION_ID`    | Fake creator checkout face: the seller-owned connection the notice belongs to                             | not used                                | The callback route names no connection and answers 404. |
+| `PADDLE_WEBHOOK_SECRET`   | Fake creator and staging fixture: that connection's notification secret                                   | not used                                | The signature check fails and every notice is refused as `invalid_signature`. |
+| `CHECKOUT_RETURN_URL`     | Fake creator checkout face: where Pay sends the buyer, default `<PLATFORM_BASE_URL>/purchase`             | not used                                | The buyer lands somewhere other than the purchase page and cannot see the claim code. |
+| `FAKE_CHECKOUT_URL`       | Staging fixture: the fake creator's `/checkout` page; makes the connection seller-owned                   | not used                                | The fixture wants a write key it does not need, and the fake page is never handed the buyer. |
 | `JOURNAL_DIR`             | `var/runs` for the demo                                                                                   | not used                                | The fake buyer writes its journal somewhere the demo does not print.                                                                                                    |
 | `SMOKE_TOKEN`             | A random value of at least 16 characters on the smoke page service                                        | not used                                | Every run is refused, or a weak value makes the page a public trigger.                                                                                                  |
 | `SMOKE_REQUEST_TIMEOUT_MS` | `75000`                                                                                                  | not used                                | A cold service takes longer than the timeout, so the wake fails the run.                                                                                                |
@@ -1035,6 +1040,13 @@ restart. Three properties keep that honest:
 - Its **fault face is off** (`FAKE_FAULTS=0`). Those routes are unauthenticated
   by design, so on a public host anyone could arm a fault; turn it on for a
   single test only, and accept that it is public while it is on.
+- Its **checkout face completes the buyer path**. A seller-owned Paddle
+  connection points its checkout page at `<fake>/checkout`; the page renders the
+  order from the handoff link, and Pay signs a Paddle `transaction.completed`
+  notice and posts it to the platform callback. No money moves. The face is off
+  unless `PLATFORM_BASE_URL`, `PADDLE_CONNECTION_ID` and
+  `PADDLE_WEBHOOK_SECRET` are all set. It never shows or logs the secret.
+  `scripts/stg-fixtures.mjs` with `FAKE_CHECKOUT_URL` creates that connection.
 
 Attach the service URL to a creator once, with the same `CREATOR_TOKEN` the
 service holds, and it stays attached: a stable host is the reason this exists,
@@ -1187,6 +1199,15 @@ never fire. The workflow still fetches the site's URL afterwards, because a
 hook only reports that the build was accepted: a 200 proves a build is live,
 not that it is this commit's — Render keeps the previous build in place until
 the new one publishes.
+
+The fake creator has the same story and its own optional hook,
+`RENDER_HOOK_FAKE_CREATOR`. Its commit trigger also stopped reaching the
+service after the repository move, so `deploy-render.yml` POSTs the hook when
+the secret exists and otherwise warns and leaves the fixture at its last build.
+Optional on purpose: the fixture is a test double built from the branch, not a
+release, so a fleet without the secret still deploys the three platform roles.
+A hook that answers other than 2xx is an error, because a stale service id or
+key would otherwise look like a successful deploy.
 
 The site is same-origin with the API, so these values have to agree, or the page
 loads and then fails silently:
@@ -1597,11 +1618,29 @@ posts one notification signed with `PADDLE_WEBHOOK_SECRET` (HMAC-SHA256 over
 and `fulfilled`, redeems the claim and asserts the order produced one
 entitlement.
 
+With `FAKE_CHECKOUT_URL=https://<fake-creator>/checkout` the connection is
+seller-owned instead: it carries no write key, and its checkout page is the
+staging fake. `PADDLE_API_KEY` is then optional. The fake needs its checkout
+env set to the values the fixture prints and the same secret:
+
+```
+PLATFORM_BASE_URL=https://<dashboard host>
+PADDLE_CONNECTION_ID=<the connection id the fixture prints>
+PADDLE_WEBHOOK_SECRET=<the same notification secret>
+PADDLE_BUSINESS_ID=<the business id, when the fixture sets one>
+```
+
+`--verify` then clicks Pay the way a browser does: it reads the handoff URL,
+posts the fake's pay form, and waits for the paid, fulfilled order and one
+entitlement. The fake signs the notice and sends it to the callback route, so
+no signed event is made by the script in this mode.
+
 It prints the creator id, the connection id, the item slug and the callback URL,
 plus the order id and the entitlement id under `--verify`. It never prints a
 secret or a creator key. It refuses to start without `DATABASE_URL`,
-`OPERATOR_TOKEN`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `CREATOR_ENDPOINT`
-and `CREATOR_BEARER_TOKEN`, and names every missing variable in one line.
+`OPERATOR_TOKEN`, `PADDLE_WEBHOOK_SECRET`, `CREATOR_ENDPOINT` and
+`CREATOR_BEARER_TOKEN`, and with no `PADDLE_API_KEY` unless `FAKE_CHECKOUT_URL`
+is set; it names every missing variable in one line.
 
 `PADDLE_BUSINESS_ID` defaults to `biz_stgplaceholder`, because the fixture signs
 its event with the same value. Set it to the real Paddle business id when the

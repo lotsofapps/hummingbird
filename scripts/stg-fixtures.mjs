@@ -5,6 +5,7 @@
 //   PADDLE_API_KEY=<sandbox key> PADDLE_WEBHOOK_SECRET=<notification secret> \
 //   CREATOR_ENDPOINT=https://creator.example/api CREATOR_BEARER_TOKEN=<token> \
 //   [BASE_URL=https://<tunnel>] [PADDLE_BUSINESS_ID=biz_...] [PRODUCT_REF=...] \
+//   [FAKE_CHECKOUT_URL=https://<fake-creator>/checkout] \
 //   node scripts/stg-fixtures.mjs [--verify] [--creator <creator-id>]
 //
 // Staging holds paddle provider_connection rows made out of band: their
@@ -12,6 +13,16 @@
 // immutability trigger refuses to repair them, so every callback answers 400
 // invalid_signature. The only legitimate route is a new connection with real
 // credentials, which is what this script creates through the operator routes.
+//
+// FAKE_CHECKOUT_URL switches the connection to the fake creator: a
+// seller-owned Paddle connection whose checkout page is the fake, with the
+// notification secret PADDLE_WEBHOOK_SECRET. PADDLE_API_KEY is then not
+// needed. Point the fake's env at the same secret:
+//
+//   PLATFORM_BASE_URL=<BASE_URL>
+//   PADDLE_CONNECTION_ID=<connection id this script prints>
+//   PADDLE_WEBHOOK_SECRET=<the same secret>
+//   PADDLE_BUSINESS_ID=<PADDLE_BUSINESS_ID, when the fake sets one>
 //
 // Everything goes through the public HTTP routes; the script never runs SQL.
 // DATABASE_URL is required so a run names the database it prepares, but the
@@ -22,13 +33,14 @@
 // publishes the item. A second run against the same creator is refused by the
 // connection route, which names the connection that already exists.
 //
-// --verify drives one buyer: it starts a checkout, posts one signed
+// --verify drives one buyer: it starts a checkout, then either clicks Pay on
+// the fake creator's page (FAKE_CHECKOUT_URL set) or posts one signed
 // transaction.completed notification to the callback URL of the new
-// connection, waits for the order to become paid and fulfilled, redeems the
-// claim and asserts the order produced one entitlement. The event is signed
-// with PADDLE_WEBHOOK_SECRET, the way Paddle signs one, and carries the values
-// the verifier compares: the checkout transaction id, the connection's
-// provider account id, the order id, the item amount and the currency.
+// connection. It waits for the order to become paid and fulfilled, redeems the
+// claim and asserts the order produced one entitlement. The signed event is
+// made the way Paddle makes one and carries the values the verifier compares:
+// the transaction id, the connection's provider account id, the order id, the
+// item amount and the currency.
 //
 // It prints the creator id, the connection id, the item slug, the callback URL
 // and, under --verify, the order id and the entitlement id. It never prints a
@@ -38,15 +50,17 @@
 
 import { createHmac, randomUUID } from 'node:crypto';
 
+const fakeCheckoutUrl = process.env.FAKE_CHECKOUT_URL?.trim() || null;
 const required = [
   'DATABASE_URL',
   'OPERATOR_TOKEN',
-  'PADDLE_API_KEY',
   'PADDLE_WEBHOOK_SECRET',
   'CREATOR_ENDPOINT',
   'CREATOR_BEARER_TOKEN',
 ];
 const missing = required.filter((name) => !process.env[name]);
+if (!fakeCheckoutUrl && !process.env.PADDLE_API_KEY)
+  missing.push('PADDLE_API_KEY (or FAKE_CHECKOUT_URL)');
 if (missing.length > 0) {
   console.error(`stg-fixtures: missing ${missing.join(', ')}`);
   process.exit(1);
@@ -80,9 +94,10 @@ const usage = `usage: node scripts/stg-fixtures.mjs [--verify] [--creator <id>]
   --verify         drive one buyer through checkout and a signed callback
   --creator <id>   reuse a creator; a key is issued through the operator route
 
-Environment: DATABASE_URL, OPERATOR_TOKEN, PADDLE_API_KEY,
-PADDLE_WEBHOOK_SECRET, CREATOR_ENDPOINT, CREATOR_BEARER_TOKEN, BASE_URL
-(default http://127.0.0.1:3000), PADDLE_BUSINESS_ID, PRODUCT_REF.`;
+Environment: DATABASE_URL, OPERATOR_TOKEN, PADDLE_WEBHOOK_SECRET,
+CREATOR_ENDPOINT, CREATOR_BEARER_TOKEN, BASE_URL (default
+http://127.0.0.1:3000), PADDLE_BUSINESS_ID, PRODUCT_REF, FAKE_CHECKOUT_URL.
+PADDLE_API_KEY is required unless FAKE_CHECKOUT_URL names the fake creator.`;
 
 let verify = false;
 let reuseCreator = null;
@@ -235,6 +250,33 @@ function completedEvent(input) {
   });
 }
 
+// The fake creator's page is the seller's checkout. Posting its form is the
+// same request the Pay button makes: the fake signs the notice and sends it to
+// the callback route named by its own configuration.
+async function payOnFake(checkoutUrl) {
+  const handoff = new URL(checkoutUrl);
+  const fields = new URLSearchParams({
+    order_id: handoff.searchParams.get('order_id') ?? '',
+    checkout_key: handoff.searchParams.get('checkout_key') ?? '',
+    amount_minor: handoff.searchParams.get('amount_minor') ?? '',
+    currency: handoff.searchParams.get('currency') ?? '',
+  });
+  if (!fields.get('order_id') || !fields.get('checkout_key'))
+    throw new Error('the handoff URL is missing the order id or checkout key');
+  const response = await fetch(`${handoff.origin}/checkout/pay`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: fields.toString(),
+    redirect: 'manual',
+    signal: AbortSignal.timeout(30_000),
+  });
+  await response.arrayBuffer();
+  if (response.status !== 303)
+    throw new Error(
+      `the fake checkout returned ${response.status} instead of a redirect`,
+    );
+}
+
 async function driveBuyer({ creatorAuth, connectionId, slug }) {
   const publicItem = (
     await call('GET', `/v1/public/items/${encodeURIComponent(slug)}`)
@@ -246,32 +288,40 @@ async function driveBuyer({ creatorAuth, connectionId, slug }) {
   const checkout = checkoutResponse.payload;
   const purchaseHandle = purchaseHandleFrom(checkoutResponse.headers);
   if (!purchaseHandle) throw new Error('checkout returned no purchase handle');
-  const transactionId = transactionIdFrom(checkout.checkout_url);
-  if (!transactionId)
-    throw new Error(
-      'could not read the Paddle transaction id from the checkout URL',
-    );
 
-  const event = completedEvent({
-    eventId: `evt_${randomUUID()}`,
-    transactionId,
-    orderId: checkout.order_id,
-    amountMinor: publicItem.price_minor,
-    currency: publicItem.currency,
-  });
-  const callback = await send(
-    'POST',
-    `/v1/public/provider-callbacks/paddle/${connectionId}`,
-    { rawBody: event, headers: { 'paddle-signature': paddleSignature(event) } },
-  );
-  if (callback.status !== 200)
-    throw new Error(
-      `the signed callback returned ${callback.status}: ${JSON.stringify(
-        callback.payload,
-      ).slice(0, 200)}`,
+  const transactionId = transactionIdFrom(checkout.checkout_url);
+  if (fakeCheckoutUrl) {
+    await payOnFake(checkout.checkout_url);
+  } else {
+    if (!transactionId)
+      throw new Error(
+        'could not read the Paddle transaction id from the checkout URL',
+      );
+
+    const event = completedEvent({
+      eventId: `evt_${randomUUID()}`,
+      transactionId,
+      orderId: checkout.order_id,
+      amountMinor: publicItem.price_minor,
+      currency: publicItem.currency,
+    });
+    const callback = await send(
+      'POST',
+      `/v1/public/provider-callbacks/paddle/${connectionId}`,
+      {
+        rawBody: event,
+        headers: { 'paddle-signature': paddleSignature(event) },
+      },
     );
-  if (callback.payload?.duplicate !== false)
-    throw new Error('the signed callback was treated as a duplicate');
+    if (callback.status !== 200)
+      throw new Error(
+        `the signed callback returned ${callback.status}: ${JSON.stringify(
+          callback.payload,
+        ).slice(0, 200)}`,
+      );
+    if (callback.payload?.duplicate !== false)
+      throw new Error('the signed callback was treated as a duplicate');
+  }
 
   const readPurchase = async () =>
     (
@@ -321,12 +371,19 @@ try {
     'POST',
     `/v1/operator/creators/${creatorId}/connections`,
     {
-      body: {
-        provider: 'paddle',
-        provider_account_id: businessId,
-        api_key: paddleApiKey,
-        webhook_secret: paddleWebhookSecret,
-      },
+      body: fakeCheckoutUrl
+        ? {
+            provider: 'paddle',
+            provider_account_id: businessId,
+            checkout_url: fakeCheckoutUrl,
+            webhook_secret: paddleWebhookSecret,
+          }
+        : {
+            provider: 'paddle',
+            provider_account_id: businessId,
+            api_key: paddleApiKey,
+            webhook_secret: paddleWebhookSecret,
+          },
       headers: operatorAuth,
     },
   );
@@ -418,6 +475,12 @@ try {
   console.log(`connection ${connectionId}`);
   console.log(`item       ${item.slug}`);
   console.log(`callback   ${callbackUrl}`);
+  if (fakeCheckoutUrl) {
+    console.log(`checkout   ${fakeCheckoutUrl}`);
+    console.log(
+      'fake env   PLATFORM_BASE_URL, PADDLE_CONNECTION_ID, PADDLE_WEBHOOK_SECRET, PADDLE_BUSINESS_ID',
+    );
+  }
 
   if (verify) {
     const driven = await driveBuyer({
