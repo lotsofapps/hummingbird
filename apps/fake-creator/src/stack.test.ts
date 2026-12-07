@@ -391,9 +391,11 @@ describe('stack contract', () => {
     // The dashboard is a static site: Render builds it from this repository, so
     // it costs no instance hours, which is the only reason a third service fits
     // in the free workspace. It is the one artifact here whose bytes a release
-    // did not smoke, so the two facts that keep it usable are asserted: it
-    // publishes the app's build, and every path falls back to index.html,
-    // because the single-page app reads window.location.
+    // did not smoke, so the facts that keep it usable are asserted: it
+    // publishes the app's build, every path falls back to index.html, and the
+    // API paths before that fallback are proxied to the two services. The proxy
+    // keeps the browser on this one origin, so the session cookie is
+    // first-party; the bundle names no API host and calls those paths.
     const statics = entries.filter((e) => e.includes('runtime: static'));
     expect(statics).toHaveLength(1);
     const dashboard = statics[0] ?? '';
@@ -410,14 +412,41 @@ describe('stack contract', () => {
     // engine-strict refuses a Node outside the range every package asks for,
     // so the version is pinned instead of left to the platform default.
     expect(dashboard).toMatch(/- key: NODE_VERSION\n\s+value: '24'/);
-    // The bundle calls the API cross-origin, so the base is the creator API's
-    // host - derived from its service name here, because a rename that left it
-    // behind would point the bundle at a host that does not exist.
+    // The API paths are proxied to the services' own hosts, derived from their
+    // names here, because a rename that left a destination behind would point
+    // the browser at a host that does not exist. Specific prefixes come before
+    // the `/v1/*` catch-all and the SPA fallback last, because Render applies
+    // the first matching rule.
     const creatorName = /name: (flea-market-creator-api-sg)/.exec(
       blueprint,
     )?.[1];
+    const usageName = /name: (flea-market-usage-api-sg)/.exec(blueprint)?.[1];
     expect(creatorName).toBeDefined();
-    expect(dashboard).toContain(`value: https://${creatorName}.onrender.com`);
+    expect(usageName).toBeDefined();
+    expect(dashboard).toContain(
+      `destination: https://${usageName}.onrender.com/v1/usage/*`,
+    );
+    expect(dashboard).toContain(
+      `destination: https://${usageName}.onrender.com/v1/entitlements/*`,
+    );
+    expect(dashboard).toContain(
+      `destination: https://${creatorName}.onrender.com/v1/*`,
+    );
+    expect(dashboard).toContain(
+      `destination: https://${creatorName}.onrender.com/auth/*`,
+    );
+    const routeOrder = [
+      'source: /v1/usage/*',
+      'source: /v1/entitlements/*',
+      'source: /v1/*',
+      'source: /auth/*',
+      'source: /*',
+    ].map((rule) => dashboard.indexOf(rule));
+    for (const index of routeOrder) expect(index).toBeGreaterThanOrEqual(0);
+    expect([...routeOrder].sort((a, b) => a - b)).toEqual(routeOrder);
+    // Same-origin paths: an absolute base here would put the browser back on a
+    // different site, where mobile browsers withhold the session cookie.
+    expect(dashboard).not.toContain('VITE_CREATOR_API_URL');
     // A static site talks to no database, so it holds no database credential.
     expect(dashboard).not.toContain('DATABASE_URL');
 
@@ -532,13 +561,10 @@ describe('stack contract', () => {
     // turned out to lack three keys the blueprint declared: the inventory is
     // what a compose host renders its env file from, so a key the blueprint
     // gives a *process* must be named here or that host runs the role without
-    // it. The static site's three are build-time only - no process reads them -
-    // so the inventory has no business carrying them.
-    const buildOnly = [
-      'NODE_VERSION',
-      'VITE_CREATOR_API_URL',
-      'VITE_PADDLE_CLIENT_TOKEN',
-    ];
+    // it. The static site's two are build-time only - no process reads them -
+    // so the inventory has no business carrying them. `VITE_CREATOR_API_URL`
+    // is not one: the site sets no API base and calls same-origin paths.
+    const buildOnly = ['NODE_VERSION', 'VITE_PADDLE_CLIENT_TOKEN'];
     const uncovered = [...declared].filter(
       (key) => !fleet.includes(key) && !buildOnly.includes(key),
     );

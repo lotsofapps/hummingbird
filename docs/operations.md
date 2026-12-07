@@ -313,6 +313,14 @@ The dashboard must be served same-origin with the Creator API, or
 `DASHBOARD_ORIGIN` must name its origin. Static hosting must rewrite `/buy/*`,
 `/purchase`, `/recover` and `/ticket/*` to `index.html`.
 
+Prefer same-origin. When the API sits on a different host from the dashboard, a
+cookie the API sets for its own host is third-party to the dashboard, and mobile
+browsers withhold third-party cookies even with `SameSite=None; Secure`. The
+Render target avoids this without a third instance: the static host's rewrite
+rules proxy `/v1/*` and `/auth/*` to the APIs, so the browser stays on the
+dashboard's origin for every request. See [A target with a control
+plane](#a-target-with-a-control-plane).
+
 ## Health and metrics
 
 Both APIs expose:
@@ -440,6 +448,14 @@ provisioning CLI:
 | `OPERATOR_TOKEN`                | 32-byte hex generated for staging                         | A different 32-byte hex                                                              | Unset leaves every operator route closed. Reusing the staging token gives staging credentials operator access to production.                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `OPERATOR_ID`                   | `stg-operator`                                            | `prd-operator` or the named operator                                                 | Audit rows name the wrong actor.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `PORT`                          | `3000` Creator API, `3001` Usage API                      | `3000` Creator API, `3001` Usage API                                                 | A wrong port makes the edge and healthcheck call nothing; a non-numeric value fails to bind.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+The staging and production columns describe an env file that a fleet host
+renders. The Render target keeps its environment in the provider instead, so it
+is the one place where a value differs: `DASHBOARD_ORIGIN`,
+`CREATOR_API_PUBLIC_URL` and `DASHBOARD_URL` all name the static site's origin,
+because the static host proxies `/v1/*` and `/auth/*` there. See [The dashboard
+is the one artifact Render
+builds](#the-dashboard-is-the-one-artifact-render-builds).
 
 Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
 `scripts/stg.sh`, `scripts/stg-paddle.mjs`, `apps/dashboard/vite.config.ts`):
@@ -960,10 +976,36 @@ renderer knows not to produce an env file for it — a file no process on that
 target would read.
 
 The static site is not a fifth role. The `edge` role's job — routing, plus
-serving the dashboard build — splits in two on this target: the platform routes,
-and its static host serves the same build. Neither half runs a process of ours,
-so the contract's rule (a target may not add a process the file does not name)
-is intact.
+serving the dashboard build — splits on this target. The platform terminates TLS
+and routes to each service's own host; the static host serves the same build and
+also proxies the API paths, so the browser never leaves the dashboard's origin.
+Neither half runs a process of ours, so the contract's rule (a target may not add
+a process the file does not name) is intact.
+
+The API rewrites are what make sign-in work. `onrender.com` is on the public
+suffix list, so `flea-market-dashboard.onrender.com` and
+`flea-market-creator-api-sg.onrender.com` are different sites: a cookie the API
+sets on its own host is third-party to the dashboard, and a mobile browser
+withholds it, so the redirect back from Google lands on the login page again.
+Five ordered rewrites fix this with no application change. `/v1/usage/*` and
+`/v1/entitlements/*` go to the Usage API, `/v1/*` and `/auth/*` to the Creator
+API, and `/*` falls back to `index.html`. Each destination repeats its source
+prefix, because `*` carries only the part after the prefix. The bundle names no
+API base (`VITE_CREATOR_API_URL` is unset), so it calls those same-origin paths.
+The `fm_oidc`, `fm_session` and `fm_purchase` cookies are then first-party to
+the browser, which stores them.
+
+Render does not document whether an external rewrite returns the upstream's
+`Set-Cookie` response header. Sign-in depends on it, so verify it after the
+first deploy of the routes, before calling the site fixed:
+
+```bash
+curl -si https://flea-market-dashboard.onrender.com/auth/login/oidc | grep -i set-cookie
+```
+
+A 302 to Google with `fm_oidc=…` means the header passes through. No
+`Set-Cookie` means it does not, and the routes must be reverted: the session
+would still never reach the browser.
 
 **The fake creator is a fixture, not a role.** It stands in for the buyer path's
 counterparty — metadata, reservations, the Paddle face — so the path can be
@@ -1146,14 +1188,32 @@ hook only reports that the build was accepted: a 200 proves a build is live,
 not that it is this commit's — Render keeps the previous build in place until
 the new one publishes.
 
-Four values have to agree, or the page loads and then fails silently:
+The site is same-origin with the API, so these values have to agree, or the page
+loads and then fails silently:
 
-| value                            | lives in                                  | names                            |
-| -------------------------------- | ----------------------------------------- | -------------------------------- |
-| `VITE_CREATOR_API_URL`           | blueprint, baked into the bundle at build | the creator API's host           |
-| `VITE_PADDLE_CLIENT_TOKEN`       | static site env, `sync: false`            | the Paddle client-side token     |
-| `DASHBOARD_ORIGIN`               | creator API env, `sync: false`            | the static site's origin exactly |
-| `CHECKOUT_SUCCESS_URL`, `_CANCEL` | creator API env, `sync: false`           | `<site>/purchase`                |
+| value                             | lives in                           | names                            |
+| --------------------------------- | ---------------------------------- | -------------------------------- |
+| `DASHBOARD_ORIGIN`                | creator API env, `sync: false`     | the static site's origin exactly |
+| `CREATOR_API_PUBLIC_URL`          | creator API env, `sync: false`     | the static site's origin         |
+| `DASHBOARD_URL`                   | creator API env, `sync: false`     | the static site's origin         |
+| `CHECKOUT_SUCCESS_URL`, `_CANCEL` | creator API env, `sync: false`     | `<site>/purchase`                |
+| `VITE_PADDLE_CLIENT_TOKEN`        | static site env, `sync: false`     | the Paddle client-side token     |
+| `VITE_CREATOR_API_URL`            | nowhere; the bundle calls the site | the API paths the rewrites proxy |
+
+`CREATOR_API_PUBLIC_URL` sets the OAuth redirect base, so the callback
+registered with Google is `<site>/auth/callback` — the dashboard's host, not the
+API's. Register both while moving an existing deployment: the old API-host
+callback still works until the new one is verified, and removing it early only
+breaks sign-in. `DASHBOARD_ORIGIN` stays set even though the browser is
+same-origin: the API's `Host` is still its own host under the proxy, so the
+origin guard's same-host check does not match and the named origin is what
+allows the request. The session cookie therefore stays `SameSite=None; Secure`,
+which is correct and now first-party.
+
+The static site is the only place on this target that renders the bundle, so
+`VITE_PADDLE_CLIENT_TOKEN` is entered there and baked at build. It is public; the
+creator's API key never reaches the browser. A changed token needs a site
+rebuild, not a service restart.
 
 `VITE_SUPPORT_URL` is optional. Set it to the support page's URL and the
 payment warning shows a `Contact support` link; leave it unset and the link is
@@ -1161,8 +1221,7 @@ omitted.
 
 Paddle's checkout link lands on `<site>/purchase?_ptxn=<transaction>`, and only
 Paddle.js opens the payment overlay from that query parameter. Without the
-client-side token the buyer sees the purchase slip with no payment form. The
-token is public; the creator's API key never reaches the browser. A `test_`
+client-side token the buyer sees the purchase slip with no payment form. A `test_`
 token also needs `Paddle.Environment.set('sandbox')` before `Initialize`, or
 Paddle rejects it as `invalid_client_token`; the page sets it from the token's
 prefix.
@@ -1171,9 +1230,13 @@ The purchase page shows the payment state beside the slip and keeps the
 transaction, so a buyer who closes the overlay presses **Pay now** to reopen it
 instead of reloading the page.
 
-A dashboard on a different origin than the API is a supported shape: the
-session cookie switches to `SameSite=None` when `DASHBOARD_ORIGIN` names an
-origin other than the API's own, and the API allows exactly that origin.
+A dashboard on a different origin than the API remains a supported shape in the
+code: the session cookie switches to `SameSite=None` when `DASHBOARD_ORIGIN`
+names an origin other than the API's own, and the API allows exactly that origin.
+Staging does not use it, because `SameSite=None` is not enough on mobile: Safari
+blocks third-party cookies by default, and sign-in silently returns to the login
+page. Same-origin, either through the static host's rewrites or through one host
+serving both, is the shape that works on a phone.
 
 GitHub holds no database credential for this target: migrations run inside the
 services, which already carry `DATABASE_URL` to serve. No Render Postgres is
