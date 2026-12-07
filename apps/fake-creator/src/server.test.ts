@@ -559,6 +559,7 @@ describe('fake-creator checkout face', () => {
     expect(response.status).toBe(502);
     expect(response.headers.get('location')).toBeNull();
     expect(notices).toHaveLength(1);
+    expect(await response.text()).toContain('The platform answered 400.');
   });
 
   it('never logs the notification secret or the checkout key', async () => {

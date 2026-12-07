@@ -568,7 +568,12 @@ export function createFakeCreator(
       .update(`${timestamp}:${event}`)
       .digest('hex')}`;
     const sendNotice = checkout.fetch ?? fetch;
+    // A free staging service can take about 75 seconds to wake, and the first
+    // notice of a run arrives while it is still cold. Wait past that, so the
+    // buyer's first Pay does not fail and need a retry.
+    const noticeTimeoutMs = 90_000;
     let delivered = false;
+    let failure = '';
     try {
       const answer = await sendNotice(
         `${checkout.platformUrl}/v1/public/provider-callbacks/paddle/${encodeURIComponent(
@@ -581,13 +586,19 @@ export function createFakeCreator(
             'paddle-signature': signature,
           },
           body: event,
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(noticeTimeoutMs),
         },
       );
       delivered = answer.ok;
+      if (!delivered) failure = `The platform answered ${answer.status}.`;
       await answer.arrayBuffer().catch(() => undefined);
-    } catch {
+    } catch (error) {
       delivered = false;
+      failure =
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError')
+          ? `The platform did not answer within ${noticeTimeoutMs / 1000} seconds.`
+          : 'The platform could not be reached.';
     }
 
     if (!delivered) {
@@ -596,7 +607,7 @@ export function createFakeCreator(
         502,
         checkoutMessage(
           'The platform did not take the notice',
-          'The payment notice was not accepted. Nothing was charged. Go back to the item page and try again.',
+          `${failure} Nothing was charged. Go back to the item page and try again.`,
         ),
       );
       return;
