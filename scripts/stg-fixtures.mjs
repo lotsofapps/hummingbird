@@ -19,7 +19,7 @@
 // notification secret PADDLE_WEBHOOK_SECRET. PADDLE_API_KEY is then not
 // needed. Point the fake's env at the same secret:
 //
-//   PLATFORM_BASE_URL=<BASE_URL>
+//   HUMMING_BIRD_BASE_URL=<BASE_URL>
 //   PADDLE_CONNECTION_ID=<connection id this script prints>
 //   PADDLE_WEBHOOK_SECRET=<the same secret>
 //   PADDLE_BUSINESS_ID=<PADDLE_BUSINESS_ID, when the fake sets one>
@@ -478,7 +478,7 @@ try {
   if (fakeCheckoutUrl) {
     console.log(`checkout   ${fakeCheckoutUrl}`);
     console.log(
-      'fake env   PLATFORM_BASE_URL, PADDLE_CONNECTION_ID, PADDLE_WEBHOOK_SECRET, PADDLE_BUSINESS_ID',
+      'fake env   HUMMING_BIRD_BASE_URL, PADDLE_CONNECTION_ID, PADDLE_WEBHOOK_SECRET, PADDLE_BUSINESS_ID',
     );
   }
 

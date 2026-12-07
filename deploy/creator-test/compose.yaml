@@ -36,7 +36,7 @@ services:
       FAKE_FAULTS: '${FAKE_FAULTS:-}'
       # Empty serves no checkout page. Set all three required values together
       # to serve GET /checkout and POST /checkout/pay.
-      PLATFORM_BASE_URL: '${PLATFORM_BASE_URL:-}'
+      HUMMING_BIRD_BASE_URL: '${HUMMING_BIRD_BASE_URL:-}'
       PADDLE_CONNECTION_ID: '${PADDLE_CONNECTION_ID:-}'
       PADDLE_WEBHOOK_SECRET: '${PADDLE_WEBHOOK_SECRET:-}'
       PADDLE_BUSINESS_ID: '${PADDLE_BUSINESS_ID:-}'

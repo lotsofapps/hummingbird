@@ -22,7 +22,7 @@ import { createServiceLog } from '@flea-market/observability';
 //   health    GET /health          200, no counters, always on
 //
 // The checkout face is opt-in: it answers 404 unless the process is given the
-// platform base, the connection id and that connection's notification secret.
+// Hummingbird base, the connection id and that connection's notification secret.
 // The page never shows or logs the secret; it only carries the checkout key the
 // platform put in the handoff link.
 //
@@ -59,15 +59,15 @@ export type FakeCreatorItem = {
  * sends the buyer back to the purchase page.
  */
 export type FakeCheckoutOptions = {
-  /** Platform origin the notice is posted to, with no trailing slash. */
-  platformUrl: string;
+  /** Hummingbird origin the notice is posted to, with no trailing slash. */
+  hummingbirdBaseUrl: string;
   /** The seller-owned Paddle connection the notice belongs to. */
   connectionId: string;
   /** That connection's notification secret. Used only to sign the notice. */
   webhookSecret: string;
   /** Paddle business id to put on the notice, when the connection has one. */
   sellerId?: string;
-  /** Where Pay sends the buyer. Defaults to `${platformUrl}/purchase`. */
+  /** Where Pay sends the buyer. Defaults to `${hummingbirdBaseUrl}/purchase`. */
   returnUrl?: string;
   /** Injectable for tests; defaults to the global fetch. */
   fetch?: typeof fetch;
@@ -321,19 +321,23 @@ function wait(ms: number, request: IncomingMessage): Promise<void> {
 }
 
 function normalizeCheckout(options: FakeCheckoutOptions): FakeCheckoutOptions {
-  const platformUrl = options.platformUrl.trim().replace(/\/+$/, '');
-  const parsed = new URL(platformUrl);
+  const hummingbirdBaseUrl = options.hummingbirdBaseUrl
+    .trim()
+    .replace(/\/+$/, '');
+  const parsed = new URL(hummingbirdBaseUrl);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
-    throw new Error('checkout.platformUrl must use http or https');
+    throw new Error('checkout.hummingbirdBaseUrl must use http or https');
   if (!options.connectionId.trim())
     throw new Error('checkout.connectionId is required');
   if (!options.webhookSecret)
     throw new Error('checkout.webhookSecret is required');
-  const returnUrl = (options.returnUrl ?? `${platformUrl}/purchase`).trim();
+  const returnUrl = (
+    options.returnUrl ?? `${hummingbirdBaseUrl}/purchase`
+  ).trim();
   const returnParsed = new URL(returnUrl);
   if (returnParsed.protocol !== 'http:' && returnParsed.protocol !== 'https:')
     throw new Error('checkout.returnUrl must use http or https');
-  return { ...options, platformUrl, returnUrl };
+  return { ...options, hummingbirdBaseUrl, returnUrl };
 }
 
 export function createFakeCreator(
@@ -576,7 +580,7 @@ export function createFakeCreator(
     let failure = '';
     try {
       const answer = await sendNotice(
-        `${checkout.platformUrl}/v1/public/provider-callbacks/paddle/${encodeURIComponent(
+        `${checkout.hummingbirdBaseUrl}/v1/public/provider-callbacks/paddle/${encodeURIComponent(
           checkout.connectionId,
         )}`,
         {
