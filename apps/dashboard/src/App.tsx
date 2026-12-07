@@ -17,6 +17,7 @@ import { AlertsPage } from './pages/AlertsPage';
 import { BuyPage } from './pages/BuyPage';
 import { ItemsPage } from './pages/ItemsPage';
 import { OperatorRequestsPage } from './pages/OperatorRequestsPage';
+import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { RecoverPage } from './pages/RecoverPage';
 import { TodayPage } from './pages/TodayPage';
@@ -700,7 +701,13 @@ function CreatorApp({
       : undefined,
   };
   const account =
-    route === '/alerts' ? 'alerts' : route === '/audit' ? 'audit' : null;
+    route === '/alerts'
+      ? 'alerts'
+      : route === '/audit'
+        ? 'audit'
+        : route === '/settings'
+          ? 'settings'
+          : null;
 
   const onSubView = (view: 'offers' | 'plans' | 'coupons') =>
     onNavigate(
@@ -754,6 +761,9 @@ function CreatorApp({
           <button type="button" onClick={() => onNavigate('/audit')}>
             Audit log
           </button>
+          <button type="button" onClick={() => onNavigate('/settings')}>
+            Project settings
+          </button>
           <button type="button" onClick={() => onNavigate('/shop')}>
             Notification email
           </button>
@@ -780,6 +790,9 @@ function CreatorApp({
               <div>
                 <button onClick={() => onNavigate('/alerts')}>Alerts</button>
                 <button onClick={() => onNavigate('/audit')}>Audit log</button>
+                <button onClick={() => onNavigate('/settings')}>
+                  Project settings
+                </button>
                 <button onClick={() => onNavigate('/shop')}>
                   Notification email
                 </button>
@@ -806,6 +819,12 @@ function CreatorApp({
           ) : null}
           {account === 'audit' && selected ? (
             <AuditPage
+              project={selected}
+              onChange={() => setSwitcherOpen(true)}
+            />
+          ) : null}
+          {account === 'settings' ? (
+            <ProjectSettingsPage
               project={selected}
               onChange={() => setSwitcherOpen(true)}
             />
@@ -881,6 +900,7 @@ function CreatorApp({
                   onEditOptions={() => onNavigate('/offers/plans')}
                   onOpenAudit={() => onNavigate('/audit')}
                   onOpenOrders={() => onNavigate('/sales')}
+                  onOpenSettings={() => onNavigate('/settings')}
                 />
               ) : null}
             </>

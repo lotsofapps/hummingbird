@@ -33,7 +33,7 @@
 
 ## 2. People
 
-- **Creator, daily.** Question: "Is my shop making money, and what is broken?" Opens on a phone between other work. Gets Today, Offers, Sales, Access and Shop. Never gets a payment secret, a bearer token or a buyer email.
+- **Creator, daily.** Question: "Is my shop making money, and what is broken?" Opens on a phone between other work. Gets Today, Offers, Sales, Access and Shop. Never gets a payment secret, a stored bearer token or a buyer email. A creator API key it issues is shown once, at issue, and may then be revoked.
 - **Buyer, once.** Question: "What do I get, for how long, and how do I start?" Arrives from a link with no account. Gets one product page, provider checkout, a claim ticket and a status page. Never gets a project, a plan version or an internal state word.
 - **Operator, behind the glass.** Question: "Which paid order is waiting for fulfilment, and for whom?" Gets a request queue with creator, project and order. Never gets a UI that pretends the creator can fix it.
 - **Agent buyer, no human.** Question: "What do I get, at what price, and what credential do I get?" Gets structured offer data, price, unit, validity and a typed receipt. Never has to guess.
@@ -42,7 +42,7 @@
 
 - Rule: the rail has exactly five destinations, in this order: **Today, Offers, Sales, Access, Shop**.
 - Rule: counts sit at the right of Offers (offers), Sales (orders) and Access (codes in use plus unclaimed codes).
-- Rule: `Alerts`, `Audit log`, `Notification email` and `Sign out` live in the account area at the foot of the rail. They are never tabs.
+- Rule: `Alerts`, `Audit log`, `Project settings`, `Notification email` and `Sign out` live in the account area at the foot of the rail. They are never tabs.
 - Rule: the selected destination has a 2px ink rule at its left edge, a band tint and a 600 label. Selection is never red.
 - Rule: the project is a caption, not a tab. The switcher shows the project name, its state and one `change` control. Opening it lists every project with `live` or `archived`, and offers create, rename and archive. Projects are never a rail destination.
 - Rule: Offer detail is not a sixth destination. It opens from Offers and keeps Offers selected.
@@ -109,15 +109,24 @@
 - Job: how the shop connects and gets paid.
 - Sub-view **Connections**: the selected project's creator endpoints and the creator-wide provider connections.
 - Contains: for each provider connection — provider, masked account id, status, creation time, item count and slugs, `in use` or `unused`, and attach, one details form that saves the account id, checkout page and notification secret together, and retire. The status words are the spec's: `Verified`, `Waiting on Hummingbird` (pending; the first signed payment verifies it and checkout is open) or `Needs attention`.
-- Contains: for each creator endpoint — host, creation time, item count and slugs, `in use` or `unused`, replace and remove. The page states that a saved endpoint is tested once for reachability.
+- Contains: for each creator endpoint — host, creation time, item count and slugs, and `in use` or `unused`, with one link to Project settings. The page states that a saved endpoint is tested once for reachability; endpoints are changed only on Project settings.
 - Contains: the per-item provider rule — connections are creator-wide; each item picks its own provider at create or edit; the provider is fixed after the first order.
 - Contains: project offer options — currencies, quota units, validity presets, operation names, with `Edit offer options`.
 - Contains: history in plain sentences.
 - Contains: alerts, with the one-alert-per-type-per-order rule. Order alerts never use the notification email; the platform operator is notified separately.
 - Contains: the notification email, its masked value and a `Change` control.
 - Contains: at most one plain link out to a provider's own dashboard. No balance, payout date or payout amount.
-- Rule: no payment secret, no bearer token, no tax control and no payout figure on this page.
+- Rule: no payment secret, no stored bearer token, no tax control and no payout figure on this page. A new creator key is shown once on Project settings, never here.
 - Rule: no Store URL. The buy link `/b/{slug}` is the only share object.
+
+### Project settings
+
+- Job: the one place to hold the credential the creator service uses and the URL it answers, with a guide to wire both.
+- Rule: it is an account-area page, not a sixth destination.
+- Contains: the creator key list — short id, creation time, `Active` or `Revoked`, and `Issue key` or `Revoke`. A new key appears once under `new key · shown once` with `Copy key`; dismissing it removes the value from the page. No read shows a stored key.
+- Contains: the selected project's endpoint — full service URL, creation and change time, item count and slugs, `in use` or `unused`, `Add endpoint`, `Replace` and `Remove`. The page states that a save is tested once for reachability and writes nothing when it fails. A refused removal names the item slugs in one red line.
+- Contains: an integration guide with three numbered steps and a diagram for each: the endpoint contract (`v1/metadata`, `v1/reservations`, `v1/reservations/confirm`), the catalog read with a creator key, and the provider price ack. Every URL, request and response is shown with a copy control.
+- Rule: the guide is inside the page, not an external document, and shows no stored secret.
 
 ## 4. Status vocabulary
 
@@ -387,11 +396,27 @@
 - `in use`
 - `unused`
 - `Attach connection`
-- `Replace`
 - `Rotate`
-- `Attach endpoint`
-- `Remove`
 - `Saved 18 Nov · tested once for reachability`
+
+### Project settings
+
+- `Project settings`
+- `Creator API keys`
+- `Issue key`
+- `new key · shown once`
+- `Copy key`
+- `I stored it`
+- `Revoke`
+- `Your service URL`
+- `Add endpoint`
+- `Replace`
+- `Remove`
+- `Manage endpoints and API keys in Project settings`
+- `Integration guide`
+- `Answer the creator endpoint`
+- `Read the catalog with your creator key`
+- `Acknowledge the provider price`
 - `Used only for creator account notices. Order alerts never use this address.`
 - `w•••@willow-labs.dev`
 - `Open Paddle`
@@ -444,7 +469,7 @@
 
 - [ ] The rail shows exactly five destinations, labelled `Today`, `Offers`, `Sales`, `Access`, `Shop`, in that order.
 - [ ] The selected destination has a tinted row and a 2px ink rule at its left edge.
-- [ ] The account foot lists `Alerts`, `Audit log`, `Notification email` and `Sign out`.
+- [ ] The account foot lists `Alerts`, `Audit log`, `Project settings`, `Notification email` and `Sign out`.
 - [ ] No rail tab is named Plans, Items, Claims, Entitlements, Coupons, Connections or Projects. Those are sub-views.
 - [ ] The project switcher is visible and is not a tab. It lists projects with `Live` or `Archived`, and offers `Create project`, `Rename` and `Archive`.
 - [ ] At most one warning is visible, and only when an operator-owned step is waiting.
@@ -453,7 +478,7 @@
 - [ ] Every control is at least 40px high at 1280 and 44px at 390.
 - [ ] The focused control shows a 2px blue ring at a 3px offset.
 - [ ] No chart, gauge, sparkline or KPI card is visible.
-- [ ] No provider secret, bearer token, buyer email or build note is visible.
+- [ ] No provider secret, stored bearer token, buyer email or build note is visible. The only credential shown is a newly issued creator key, once, on Project settings.
 - [ ] No Store URL field, payout panel, payout date or payout amount appears anywhere.
 - [ ] The page has no horizontal scroll at 390.
 
@@ -539,14 +564,26 @@
 - [ ] A pending connection reads `Waiting on Hummingbird` and says the first signed payment verifies it and checkout is open. It is not a blocker.
 - [ ] Only an invalid connection reads `Needs attention` and refuses checkout.
 - [ ] The sub-view carries the per-item rule: `Each item picks its provider when it is created or edited. The provider cannot change after the first order; duplicate the item instead.`
-- [ ] `Attach connection`, `Replace` and `Rotate` are present. Rotate shows the warning that the old connection stops at once.
+- [ ] `Attach connection` and `Rotate` are present. Rotate shows the warning that the old connection stops at once.
+- [ ] The creator endpoint rows are read-only and offer one link, `Manage endpoints and API keys in Project settings`.
 - [ ] No Store URL is shown.
 - [ ] Offer options list currencies, quota units, validity presets and operations, with `Edit offer options`.
 - [ ] History entries are plain sentences, with `Open full log`.
 - [ ] Alerts states the one-per-type-per-order rule.
 - [ ] Notification email shows `w•••@willow-labs.dev` and `Change`. It never shows the full address.
 - [ ] At most one neutral link out to the provider, labelled `Open Paddle`. No payout date, amount, rule or balance is shown.
-- [ ] No secret, write key, bearer token or tax control is visible.
+- [ ] No secret, write key, stored bearer token or tax control is visible.
+
+### Project settings
+
+- [ ] The heading is `Project settings`, and it is reachable from the account area, not the destination rail.
+- [ ] The key list shows each key by short id, creation time and `Active` or `Revoked`; no key value is visible.
+- [ ] `Issue key` shows the new key once under `new key · shown once`, with `Copy key`; dismissing it removes the value.
+- [ ] `Revoke` acts on one key by id; a revoked key offers no revoke.
+- [ ] The endpoint panel shows the selected project's full service URL and offers `Add endpoint`, `Replace` and `Remove`.
+- [ ] A refused removal draws exactly one red line naming the item slugs.
+- [ ] The integration guide is on the page, with at least three diagrams and a copy control on every URL and example.
+- [ ] No stored secret appears in the guide.
 
 ### Buyer desktop
 

@@ -411,6 +411,26 @@ export class PostgresOfferStore implements OfferStore {
     return result.rows[0]?.creator_id ?? null;
   }
 
+  async listCreatorKeys(
+    creatorId: string,
+  ): Promise<{ id: string; createdAt: Date; revokedAt: Date | null }[]> {
+    const result = await this.pool.query<{
+      id: string;
+      created_at: Date;
+      revoked_at: Date | null;
+    }>(
+      `SELECT id, created_at, revoked_at FROM creator_key
+       WHERE creator_id = $1
+       ORDER BY created_at DESC, id`,
+      [creatorId],
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      createdAt: row.created_at,
+      revokedAt: row.revoked_at,
+    }));
+  }
+
   async listProjects(creatorId: string): Promise<ProjectRecord[]> {
     const result = await this.pool.query<ProjectRow>(
       `SELECT ${projectColumns} FROM project

@@ -674,6 +674,68 @@ export function createServer({
   }
 
   /**
+   * Key management is for the signed-in creator only. A creator API key must
+   * not be able to mint or revoke keys: one leaked key would otherwise become
+   * a permanent way to replace itself.
+   */
+  async function sessionCreatorId(
+    cookieHeader: string | undefined,
+  ): Promise<string | null> {
+    if (!sessions) return null;
+    return sessions.sessionCreator(readCookie(cookieHeader, 'fm_session'));
+  }
+
+  app.get('/v1/keys', async (request, reply) => {
+    const creatorId = await sessionCreatorId(request.headers.cookie);
+    if (!creatorId) return unauthorized(reply, 'creator session');
+    try {
+      return { keys: await offersUseCases.listCreatorKeys(creatorId) };
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post('/v1/keys', async (request, reply) => {
+    const creatorId = await sessionCreatorId(request.headers.cookie);
+    if (!creatorId) return unauthorized(reply, 'creator session');
+    try {
+      const issued = await offersUseCases.issueCreatorKey(
+        creatorId,
+        creatorId,
+        'creator_service',
+      );
+      return reply.code(201).send({
+        key_id: issued.keyId,
+        api_key: issued.apiKey,
+      });
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.delete<{ Params: { keyId: string } }>(
+    '/v1/keys/:keyId',
+    async (request, reply) => {
+      const creatorId = await sessionCreatorId(request.headers.cookie);
+      if (!creatorId) return unauthorized(reply, 'creator session');
+      if (!uuidPattern.test(request.params.keyId))
+        return notFound(reply, 'creator key');
+      try {
+        const revoked = await offersUseCases.revokeCreatorKey(
+          creatorId,
+          request.params.keyId,
+          creatorId,
+          'creator_service',
+        );
+        if (!revoked) return notFound(reply, 'creator key');
+        return reply.code(204).send();
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  /**
    * The project a scoped route names, resolved inside the signed-in creator.
    * A missing, archived-out-of-sight, foreign or other creator's id all answer
    * the same 404: the request never learns which of those it was.

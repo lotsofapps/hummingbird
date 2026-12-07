@@ -154,3 +154,38 @@ export function CopyBuyLink({
     </button>
   );
 }
+
+/** Copy any guide value: a URL, a key or a request body. */
+export function CopyValue({
+  value,
+  label = 'Copy',
+}: {
+  value: string;
+  label?: string;
+}) {
+  const [result, setResult] = useState<'idle' | 'copied' | 'failed'>('idle');
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setResult('copied');
+      window.setTimeout(() => setResult('idle'), 1500);
+    } catch {
+      setResult('failed');
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className="copy-value quiet"
+      onClick={() => void copy()}
+    >
+      {result === 'copied'
+        ? 'Copied'
+        : result === 'failed'
+          ? 'Copy failed'
+          : label}
+    </button>
+  );
+}

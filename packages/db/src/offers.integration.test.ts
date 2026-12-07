@@ -240,6 +240,50 @@ suite('Postgres offer store', () => {
     ).toBe(false);
   });
 
+  it('lists only the creator’s keys, by id and without a secret', async () => {
+    const active = await store.issueCreatorKey({
+      creatorId,
+      keyHash: hashCreatorKey('active-key'),
+      now,
+      audit: audit('creator_key_issued', 'creator_key', creatorId),
+    });
+    const revoked = await store.issueCreatorKey({
+      creatorId,
+      keyHash: hashCreatorKey('revoked-key'),
+      now,
+      audit: audit('creator_key_issued', 'creator_key', creatorId),
+    });
+    await store.revokeCreatorKey({
+      creatorId,
+      keyId: revoked.keyId,
+      now,
+      audit: audit('creator_key_revoked', 'creator_key', revoked.keyId),
+    });
+    const other = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    await store.issueCreatorKey({
+      creatorId: other.rows[0]!.id,
+      keyHash: hashCreatorKey('other-key'),
+      now,
+      audit: audit('creator_key_issued', 'creator_key', other.rows[0]!.id),
+    });
+
+    const listed = await store.listCreatorKeys(creatorId);
+    expect(listed.map((key) => key.id).sort()).toEqual(
+      [active.keyId, revoked.keyId].sort(),
+    );
+    expect(listed.find((key) => key.id === active.keyId)?.revokedAt).toBeNull();
+    expect(
+      listed.find((key) => key.id === revoked.keyId)?.revokedAt,
+    ).not.toBeNull();
+    expect(Object.keys(listed[0]!).sort()).toEqual([
+      'createdAt',
+      'id',
+      'revokedAt',
+    ]);
+  });
+
   it('creates an immutable plan and adds later versions', async () => {
     const first = await createPlan();
     expect(first).toMatchObject({
