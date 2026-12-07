@@ -935,21 +935,33 @@ function Guide({ endpointUrl }: { endpointUrl: string | null }) {
         <EndpointContractFigure />
         <dl className="guide-calls">
           <div>
-            <dt className="mono">POST {metadata}</dt>
+            <dt className="copy-row">
+              <span className="label">POST</span>
+              <code className="mono">{metadata}</code>
+              <CopyValue value={metadata} />
+            </dt>
             <dd>
               Return the display metadata for a product reference. The{' '}
               <span className="mono">product_ref</span> must match the request.
             </dd>
           </div>
           <div>
-            <dt className="mono">POST {reservations}</dt>
+            <dt className="copy-row">
+              <span className="label">POST</span>
+              <code className="mono">{reservations}</code>
+              <CopyValue value={reservations} />
+            </dt>
             <dd>
               Reserve one fulfilment unit atomically. Repeating an attempt key
               returns the same reservation.
             </dd>
           </div>
           <div>
-            <dt className="mono">POST {confirm}</dt>
+            <dt className="copy-row">
+              <span className="label">POST</span>
+              <code className="mono">{confirm}</code>
+              <CopyValue value={confirm} />
+            </dt>
             <dd>
               Consume one reservation after payment. Confirmation is idempotent.
             </dd>

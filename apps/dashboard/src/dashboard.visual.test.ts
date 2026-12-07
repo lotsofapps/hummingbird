@@ -2460,20 +2460,29 @@ describe('dashboard visual', () => {
           await guide.locator('a[href^="http"]').count(),
           'the guide links no external doc',
         ).toBe(0);
-        expect(
-          await guide.locator('button.copy-value').count(),
-          'every value has a copy control',
-        ).toBeGreaterThan(0);
-
-        const text = (await guide.innerText()).replace(/\s+/g, ' ');
-        for (const value of [
+        const urls = [
           `${endpointUrl}/v1/metadata`,
           `${endpointUrl}/v1/reservations`,
           `${endpointUrl}/v1/reservations/confirm`,
           `${origin}/v1/provider/catalog`,
           `${origin}/v1/items/{sellable_item_id}/provider-price`,
-        ])
-          expect(text, `the guide names ${value}`).toContain(value);
+        ];
+        const urlRows = guide.locator('.guide-calls dt, .copy-row');
+        expect(await urlRows.count(), 'the guide shows one row per URL').toBe(
+          urls.length,
+        );
+        for (const [index, value] of urls.entries()) {
+          const row = urlRows.nth(index);
+          expect(await row.innerText(), `the guide names ${value}`).toContain(
+            value,
+          );
+          expect(
+            await row.locator('button.copy-value').count(),
+            `the guide copies ${value}`,
+          ).toBe(1);
+        }
+
+        const text = (await guide.innerText()).replace(/\s+/g, ' ');
         for (const secret of ['fm_', 'bearer_token', 'notification_secret'])
           expect(text, `the guide shows no ${secret}`).not.toContain(secret);
         expect(failures, 'no console error or 5xx').toEqual([]);
