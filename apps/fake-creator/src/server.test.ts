@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FakeCreatorOptions, FakeCreatorServer } from './server.js';
 import { createFakeCreator } from './server.js';
@@ -378,5 +379,199 @@ describe('fake-creator server', () => {
     expect(health.status).toBe(200);
     expect(health.body).toEqual({ status: 'ok' });
     expect((await report(url)).calls).toEqual({});
+  });
+});
+
+type Notice = { url: string; signature: string; body: string };
+
+function checkoutSetup() {
+  const notices: Notice[] = [];
+  const checkout = {
+    platformUrl: 'https://platform.test/',
+    connectionId: 'connection-1',
+    webhookSecret: 'whsec_test',
+    sellerId: 'biz_test',
+    fetch: async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      notices.push({
+        url: String(input),
+        signature: new Headers(init?.headers).get('paddle-signature') ?? '',
+        body: String(init?.body ?? ''),
+      });
+      return new Response('{}', { status: 200 });
+    },
+  };
+  return { checkout, notices };
+}
+
+const form = {
+  'content-type': 'application/x-www-form-urlencoded',
+};
+
+async function getCheckout(url: string): Promise<Response> {
+  return fetch(
+    `${url}/checkout?order_id=order-1&checkout_key=checkout-key-1&amount_minor=500&currency=usd`,
+  );
+}
+
+async function pay(
+  url: string,
+  fields: Record<string, string> = {
+    order_id: 'order-1',
+    checkout_key: 'checkout-key-1',
+    amount_minor: '500',
+    currency: 'USD',
+  },
+): Promise<Response> {
+  return fetch(`${url}/checkout/pay`, {
+    method: 'POST',
+    headers: form,
+    body: new URLSearchParams(fields).toString(),
+    redirect: 'manual',
+  });
+}
+
+describe('fake-creator checkout face', () => {
+  it('answers 404 on both checkout routes when it is not configured', async () => {
+    const url = await start();
+    const page = await getCheckout(url);
+    const paid = await pay(url);
+    expect(page.status).toBe(404);
+    expect(paid.status).toBe(404);
+    expect(await page.json()).toEqual({ error: 'not found' });
+    expect(await paid.json()).toEqual({ error: 'not found' });
+  });
+
+  it('serves a self-contained page with the handoff values and no secret', async () => {
+    const { checkout } = checkoutSetup();
+    const url = await start({ checkout });
+
+    const response = await getCheckout(url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/html');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(response.headers.get('content-security-policy')).toContain(
+      "default-src 'none'",
+    );
+    const html = await response.text();
+    expect(html).toContain('name="order_id" value="order-1"');
+    expect(html).toContain('name="checkout_key" value="checkout-key-1"');
+    expect(html).toContain('name="amount_minor" value="500"');
+    expect(html).toContain('name="currency" value="USD"');
+    expect(html).toContain('USD 5.00');
+    expect(html).toContain('>Pay</button>');
+    expect(html).not.toContain('whsec_test');
+  });
+
+  it('escapes handoff values and refuses a page without them', async () => {
+    const { checkout } = checkoutSetup();
+    const url = await start({ checkout });
+
+    const escaped = await fetch(
+      `${url}/checkout?order_id=%3Cscript%3E&checkout_key=k&amount_minor=500&currency=USD`,
+    );
+    const html = await escaped.text();
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).not.toContain('<script>');
+
+    const missing = await fetch(`${url}/checkout`);
+    expect(missing.status).toBe(400);
+  });
+
+  it('signs the paid notice on Pay and sends the buyer back', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({ checkout });
+
+    const response = await pay(url);
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      'https://platform.test/purchase',
+    );
+    expect(notices).toHaveLength(1);
+
+    const notice = notices[0];
+    if (!notice) throw new Error('the pay form sent no notice');
+    expect(notice.url).toBe(
+      'https://platform.test/v1/public/provider-callbacks/paddle/connection-1',
+    );
+    const event = JSON.parse(notice.body) as {
+      event_id: string;
+      event_type: string;
+      data: {
+        id: string;
+        business_id: string;
+        custom_data: { order_id: string; checkout_nonce: string };
+        details: { totals: { subtotal: string } };
+        currency_code: string;
+      };
+    };
+    expect(event.event_id).toMatch(/^evt_/);
+    expect(event.event_type).toBe('transaction.completed');
+    expect(event.data.id).toMatch(/^txn_fake_/);
+    expect(event.data.business_id).toBe('biz_test');
+    expect(event.data.custom_data).toEqual({
+      order_id: 'order-1',
+      checkout_nonce: 'checkout-key-1',
+    });
+    expect(event.data.details.totals.subtotal).toBe('500');
+    expect(event.data.currency_code).toBe('USD');
+
+    const signature = /^ts=(\d+);h1=([0-9a-f]+)$/.exec(notice.signature);
+    expect(signature).not.toBeNull();
+    const seconds = signature?.[1] ?? '';
+    const digest = signature?.[2] ?? '';
+    const expected = createHmac('sha256', 'whsec_test')
+      .update(`${seconds}:${notice.body}`)
+      .digest('hex');
+    expect(digest).toBe(expected);
+  });
+
+  it('refuses an incomplete form without sending a notice', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({ checkout });
+
+    const response = await pay(url, { order_id: 'order-1' });
+    expect(response.status).toBe(400);
+    expect(notices).toHaveLength(0);
+  });
+
+  it('answers 502 and does not redirect when the platform refuses', async () => {
+    const notices: Notice[] = [];
+    const { checkout } = checkoutSetup();
+    const url = await start({
+      checkout: {
+        ...checkout,
+        fetch: async (input: string | URL | Request, init?: RequestInit) => {
+          notices.push({
+            url: String(input),
+            signature: new Headers(init?.headers).get('paddle-signature') ?? '',
+            body: String(init?.body ?? ''),
+          });
+          return new Response('{}', { status: 400 });
+        },
+      },
+    });
+
+    const response = await pay(url);
+    expect(response.status).toBe(502);
+    expect(response.headers.get('location')).toBeNull();
+    expect(notices).toHaveLength(1);
+    expect(await response.text()).toContain('The platform answered 400.');
+  });
+
+  it('never logs the notification secret or the checkout key', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const { checkout } = checkoutSetup();
+    const url = await start({ checkout, log: (line) => lines.push(line) });
+
+    await getCheckout(url);
+    await pay(url);
+
+    const logged = JSON.stringify(lines);
+    expect(logged).not.toContain('whsec_test');
+    expect(logged).not.toContain('checkout-key-1');
   });
 });

@@ -34,6 +34,13 @@ services:
       RESERVATION_TTL_SECONDS: '${RESERVATION_TTL_SECONDS:-3600}'
       # Empty means the fault face answers 404; 1 serves it.
       FAKE_FAULTS: '${FAKE_FAULTS:-}'
+      # Empty serves no checkout page. Set all three required values together
+      # to serve GET /checkout and POST /checkout/pay.
+      PLATFORM_BASE_URL: '${PLATFORM_BASE_URL:-}'
+      PADDLE_CONNECTION_ID: '${PADDLE_CONNECTION_ID:-}'
+      PADDLE_WEBHOOK_SECRET: '${PADDLE_WEBHOOK_SECRET:-}'
+      PADDLE_BUSINESS_ID: '${PADDLE_BUSINESS_ID:-}'
+      CHECKOUT_RETURN_URL: '${CHECKOUT_RETURN_URL:-}'
       FAKE_ITEM_NAME: '${FAKE_ITEM_NAME:-Local fake item}'
       FAKE_ITEM_DESCRIPTION: '${FAKE_ITEM_DESCRIPTION:-Served by apps/fake-creator on the loopback interface.}'
       FAKE_ITEM_IMAGE_URL: '${FAKE_ITEM_IMAGE_URL:-https://img.example/fake-creator.png}'

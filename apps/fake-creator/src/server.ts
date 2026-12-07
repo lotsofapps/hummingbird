@@ -1,9 +1,10 @@
+import { createHmac, randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createServiceLog } from '@flea-market/observability';
 
-// A loopback stand-in for the two outbound dependencies the buyer path calls.
-// One process carries three faces:
+// A stand-in for the two outbound dependencies the buyer path calls. One
+// process carries four faces:
 //
 //   creator   POST /creator/v1/metadata
 //             POST /creator/v1/reservations
@@ -11,10 +12,19 @@ import { createServiceLog } from '@flea-market/observability';
 //             The contract the real client expects, with the bearer token,
 //             idempotent reservations, CAPACITY and RESERVATION_TTL_SECONDS.
 //   provider  POST /paddle/transactions
+//   checkout  GET  /checkout       the fake Paddle page a seller-owned
+//             POST /checkout/pay   connection hands the buyer to; Pay signs
+//                                  and posts the Paddle transaction.completed
+//                                  notice to the platform's callback route
 //   fault     POST   /fake/fault   {mode, count} arms the next creator calls
 //             DELETE /fake/fault   clears every armed fault
 //             GET    /fake/report  what the fake actually saw
 //   health    GET /health          200, no counters, always on
+//
+// The checkout face is opt-in: it answers 404 unless the process is given the
+// platform base, the connection id and that connection's notification secret.
+// The page never shows or logs the secret; it only carries the checkout key the
+// platform put in the handoff link.
 //
 // The fault face is deterministic: one armed mode is consumed by the next
 // matching creator call (metadata for bad-metadata, reservations for
@@ -24,7 +34,8 @@ import { createServiceLog } from '@flea-market/observability';
 // The fault face is opt-in. Unless the server is created with faults enabled,
 // every /fake route answers 404 exactly like an unknown route, so a fake
 // reachable through a public tunnel exposes no way to arm a fault or read what
-// it saw. The creator face, the Paddle face and /health stay unconditional.
+// it saw. The checkout face is opt-in the same way. The creator face, the
+// Paddle face and /health stay unconditional.
 
 export const faultModes = [
   'slow',
@@ -42,6 +53,26 @@ export type FakeCreatorItem = {
   image_url: string;
 };
 
+/**
+ * The checkout face: the fake Paddle page a seller-owned connection hands the
+ * buyer to. Pay posts a signed transaction.completed notice to the platform and
+ * sends the buyer back to the purchase page.
+ */
+export type FakeCheckoutOptions = {
+  /** Platform origin the notice is posted to, with no trailing slash. */
+  platformUrl: string;
+  /** The seller-owned Paddle connection the notice belongs to. */
+  connectionId: string;
+  /** That connection's notification secret. Used only to sign the notice. */
+  webhookSecret: string;
+  /** Paddle business id to put on the notice, when the connection has one. */
+  sellerId?: string;
+  /** Where Pay sends the buyer. Defaults to `${platformUrl}/purchase`. */
+  returnUrl?: string;
+  /** Injectable for tests; defaults to the global fetch. */
+  fetch?: typeof fetch;
+};
+
 export type FakeCreatorOptions = {
   creatorToken?: string;
   capacity?: number;
@@ -54,6 +85,11 @@ export type FakeCreatorOptions = {
    * Off by default: when off those routes answer 404 and no fault can apply.
    */
   faults?: boolean;
+  /**
+   * Serve the checkout face (GET /checkout, POST /checkout/pay). Off by
+   * default: while off both routes answer 404 like any unknown route.
+   */
+  checkout?: FakeCheckoutOptions;
   now?: () => number;
   /** Records the run id and the answer for every creator request. */
   log?: (line: Record<string, unknown>) => void;
@@ -114,6 +150,141 @@ function send(response: ServerResponse, status: number, body?: unknown): void {
   response.end(text);
 }
 
+// The checkout page is self-contained: no script, no image, no font. The
+// policy allows only the inline style sheet and a form that posts back here.
+const checkoutHeaders = {
+  'cache-control': 'no-store',
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'content-security-policy':
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+};
+
+function sendHtml(
+  response: ServerResponse,
+  status: number,
+  html: string,
+  location?: string,
+): void {
+  if (response.writableEnded || response.destroyed) return;
+  response.writeHead(status, {
+    ...checkoutHeaders,
+    'content-type': 'text/html; charset=utf-8',
+    ...(location ? { location } : {}),
+  });
+  response.end(html);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(
+    /[&<>"']/g,
+    (char) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char] ?? char,
+  );
+}
+
+async function readForm(request: IncomingMessage): Promise<URLSearchParams> {
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of request) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    length += bytes.length;
+    if (length > maxBodyBytes) throw new Error('body too large');
+    chunks.push(bytes);
+  }
+  return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+}
+
+type CheckoutFields = {
+  orderId: string;
+  checkoutKey: string;
+  amountMinor: string;
+  currency: string;
+};
+
+function validCheckoutFields(fields: CheckoutFields): boolean {
+  return (
+    fields.orderId.length > 0 &&
+    fields.orderId.length <= 200 &&
+    fields.checkoutKey.length > 0 &&
+    fields.checkoutKey.length <= 200 &&
+    /^[0-9]{1,12}$/.test(fields.amountMinor) &&
+    /^[A-Z]{3}$/.test(fields.currency)
+  );
+}
+
+function checkoutHtml(fields: CheckoutFields): string {
+  const price = `${escapeHtml(fields.currency)} ${(
+    Number(fields.amountMinor) / 100
+  ).toFixed(2)}`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fake checkout</title>
+<style>
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f6f5f2; color: #1d1c1a; }
+main { max-width: 28rem; margin: 4rem auto; padding: 1.5rem; background: #fff; border: 1px solid #ddd8cf; border-radius: 12px; }
+.badge { margin: 0 0 1rem; font-size: 0.8rem; letter-spacing: 0.04em; text-transform: uppercase; color: #7a5b13; }
+h1 { margin: 0 0 0.5rem; font-size: 1.4rem; }
+p { margin: 0 0 1rem; color: #4a4844; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0 0 1.5rem; }
+dt { color: #6a6761; }
+dd { margin: 0; overflow-wrap: anywhere; }
+button { width: 100%; padding: 0.8rem 1rem; font: inherit; font-weight: 600; color: #fff; background: #1d1c1a; border: 0; border-radius: 8px; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+<p class="badge">Fake creator &middot; test checkout</p>
+<h1>Confirm your purchase</h1>
+<p>This page stands in for the seller's Paddle checkout. Pay sends a signed test notice to the platform; no money moves.</p>
+<dl>
+<dt>Order</dt><dd>${escapeHtml(fields.orderId)}</dd>
+<dt>Amount</dt><dd>${price}</dd>
+</dl>
+<form method="post" action="/checkout/pay">
+<input type="hidden" name="order_id" value="${escapeHtml(fields.orderId)}">
+<input type="hidden" name="checkout_key" value="${escapeHtml(fields.checkoutKey)}">
+<input type="hidden" name="amount_minor" value="${escapeHtml(fields.amountMinor)}">
+<input type="hidden" name="currency" value="${escapeHtml(fields.currency)}">
+<button type="submit">Pay</button>
+</form>
+</main>
+</body>
+</html>`;
+}
+
+function checkoutMessage(title: string, message: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f6f5f2; color: #1d1c1a; }
+main { max-width: 28rem; margin: 4rem auto; padding: 1.5rem; background: #fff; border: 1px solid #ddd8cf; border-radius: 12px; }
+h1 { margin: 0 0 0.5rem; font-size: 1.4rem; }
+p { margin: 0; color: #4a4844; }
+</style>
+</head>
+<body>
+<main>
+<h1>${escapeHtml(title)}</h1>
+<p>${escapeHtml(message)}</p>
+</main>
+</body>
+</html>`;
+}
+
 async function readJson(request: IncomingMessage): Promise<Body | null> {
   const chunks: Buffer[] = [];
   let length = 0;
@@ -149,6 +320,22 @@ function wait(ms: number, request: IncomingMessage): Promise<void> {
   });
 }
 
+function normalizeCheckout(options: FakeCheckoutOptions): FakeCheckoutOptions {
+  const platformUrl = options.platformUrl.trim().replace(/\/+$/, '');
+  const parsed = new URL(platformUrl);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+    throw new Error('checkout.platformUrl must use http or https');
+  if (!options.connectionId.trim())
+    throw new Error('checkout.connectionId is required');
+  if (!options.webhookSecret)
+    throw new Error('checkout.webhookSecret is required');
+  const returnUrl = (options.returnUrl ?? `${platformUrl}/purchase`).trim();
+  const returnParsed = new URL(returnUrl);
+  if (returnParsed.protocol !== 'http:' && returnParsed.protocol !== 'https:')
+    throw new Error('checkout.returnUrl must use http or https');
+  return { ...options, platformUrl, returnUrl };
+}
+
 export function createFakeCreator(
   options: FakeCreatorOptions = {},
 ): FakeCreatorServer {
@@ -157,6 +344,9 @@ export function createFakeCreator(
   const reservationTtlSeconds = options.reservationTtlSeconds ?? 3600;
   const slowDelayMs = options.slowDelayMs ?? 6_000;
   const faultsEnabled = options.faults ?? false;
+  const checkout = options.checkout
+    ? normalizeCheckout(options.checkout)
+    : null;
   const now = options.now ?? Date.now;
   const item: FakeCreatorItem = { ...defaultItem, ...options.item };
 
@@ -305,6 +495,134 @@ export function createFakeCreator(
     };
   }
 
+  function showCheckout(
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): void {
+    const url = new URL(request.url ?? '/', 'http://fake');
+    const fields: CheckoutFields = {
+      orderId: url.searchParams.get('order_id')?.trim() ?? '',
+      checkoutKey: url.searchParams.get('checkout_key')?.trim() ?? '',
+      amountMinor: url.searchParams.get('amount_minor')?.trim() ?? '',
+      currency: (url.searchParams.get('currency')?.trim() ?? '').toUpperCase(),
+    };
+    if (!validCheckoutFields(fields)) {
+      sendHtml(
+        response,
+        400,
+        checkoutMessage(
+          'Open this page from the store',
+          'The link was missing the order details. Go back to the item page and start checkout again.',
+        ),
+      );
+      return;
+    }
+    sendHtml(response, 200, checkoutHtml(fields));
+  }
+
+  // Sign and deliver the paid notice the way Paddle does: HMAC-SHA256 over
+  // `<timestamp>:<raw body>`. The secret stays in this process.
+  async function payCheckout(
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> {
+    if (!checkout) return;
+    const form = await readForm(request);
+    const fields: CheckoutFields = {
+      orderId: form.get('order_id')?.trim() ?? '',
+      checkoutKey: form.get('checkout_key')?.trim() ?? '',
+      amountMinor: form.get('amount_minor')?.trim() ?? '',
+      currency: (form.get('currency')?.trim() ?? '').toUpperCase(),
+    };
+    if (!validCheckoutFields(fields)) {
+      sendHtml(
+        response,
+        400,
+        checkoutMessage(
+          'Checkout could not start',
+          'The order details were incomplete. Go back to the item page and start checkout again.',
+        ),
+      );
+      return;
+    }
+
+    const event = JSON.stringify({
+      event_id: `evt_${randomUUID()}`,
+      event_type: 'transaction.completed',
+      data: {
+        id: `txn_fake_${randomUUID()}`,
+        ...(checkout.sellerId ? { business_id: checkout.sellerId } : {}),
+        custom_data: {
+          order_id: fields.orderId,
+          checkout_nonce: fields.checkoutKey,
+        },
+        details: { totals: { subtotal: fields.amountMinor } },
+        currency_code: fields.currency,
+      },
+    });
+    const timestamp = Math.floor(now() / 1000);
+    const signature = `ts=${timestamp};h1=${createHmac(
+      'sha256',
+      checkout.webhookSecret,
+    )
+      .update(`${timestamp}:${event}`)
+      .digest('hex')}`;
+    const sendNotice = checkout.fetch ?? fetch;
+    // A free staging service can take about 75 seconds to wake, and the first
+    // notice of a run arrives while it is still cold. Wait past that, so the
+    // buyer's first Pay does not fail and need a retry.
+    const noticeTimeoutMs = 90_000;
+    let delivered = false;
+    let failure = '';
+    try {
+      const answer = await sendNotice(
+        `${checkout.platformUrl}/v1/public/provider-callbacks/paddle/${encodeURIComponent(
+          checkout.connectionId,
+        )}`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'paddle-signature': signature,
+          },
+          body: event,
+          signal: AbortSignal.timeout(noticeTimeoutMs),
+        },
+      );
+      delivered = answer.ok;
+      if (!delivered) failure = `The platform answered ${answer.status}.`;
+      await answer.arrayBuffer().catch(() => undefined);
+    } catch (error) {
+      delivered = false;
+      failure =
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError')
+          ? `The platform did not answer within ${noticeTimeoutMs / 1000} seconds.`
+          : 'The platform could not be reached.';
+    }
+
+    if (!delivered) {
+      sendHtml(
+        response,
+        502,
+        checkoutMessage(
+          'The platform did not take the notice',
+          `${failure} Nothing was charged. Go back to the item page and try again.`,
+        ),
+      );
+      return;
+    }
+    sendHtml(
+      response,
+      303,
+      checkoutMessage(
+        'Paid',
+        'Your purchase is confirmed. Continue to see your claim code.',
+      ),
+      checkout.returnUrl,
+    );
+  }
+
   function unauthorized(request: IncomingMessage): boolean {
     return (request.headers.authorization ?? '') !== `Bearer ${creatorToken}`;
   }
@@ -388,6 +706,19 @@ export function createFakeCreator(
         send(response, 200, { mode: null, count: 0 });
         return;
       }
+    }
+
+    if (route === 'GET /checkout' || route === 'POST /checkout/pay') {
+      if (!checkout) {
+        // Drain any body so a disabled route keeps the connection reusable and
+        // answers exactly like any other missing route.
+        request.resume();
+        send(response, 404, { error: 'not found' });
+        return;
+      }
+      if (route === 'GET /checkout') showCheckout(request, response);
+      else await payCheckout(request, response);
+      return;
     }
 
     const known =

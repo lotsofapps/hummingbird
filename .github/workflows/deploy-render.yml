@@ -72,10 +72,12 @@ jobs:
       # promotion re-points before this job runs. Used when no digest arrived.
       ENVIRONMENT_TAG: ${{ inputs.environment }}
       # A hook is per service, so it already names the service and carries the
-      # token. Three secrets, no ids, no account key.
+      # token. Four secrets, no ids, no account key. The fake creator's is
+      # optional: it is a test double built from the branch, not a release.
       CREATOR_HOOK: ${{ secrets.RENDER_HOOK_CREATOR_API }}
       USAGE_HOOK: ${{ secrets.RENDER_HOOK_USAGE_API }}
       DASHBOARD_HOOK: ${{ secrets.RENDER_HOOK_DASHBOARD }}
+      FAKE_CREATOR_HOOK: ${{ secrets.RENDER_HOOK_FAKE_CREATOR }}
       CREATOR_DIGEST: ${{ inputs.creatorDigest }}
       USAGE_DIGEST: ${{ inputs.usageDigest }}
     steps:
@@ -195,6 +197,25 @@ jobs:
           # the site after the repository moved to the lotsofapps org. One
           # verified path beats a silent second build that may never fire.
           deploy dashboard "$DASHBOARD_HOOK" "" master
+
+          # The staging fixture is a test double built from this repository,
+          # not a released image, so it takes no imgURL and deploys the branch.
+          # Its commit trigger stopped reaching the service after the
+          # repository moved to the lotsofapps org, like the dashboard's.
+          # Optional on purpose: a fleet without the secret still deploys the
+          # three platform roles, but the fixture stays at its last build.
+          if [[ -z "${FAKE_CREATOR_HOOK:-}" ]]; then
+            echo "::warning::no RENDER_HOOK_FAKE_CREATOR; the staging fixture keeps its previous build"
+          else
+            code=$(curl --silent --show-error \
+              --output /dev/null --write-out '%{http_code}' \
+              --request POST "$FAKE_CREATOR_HOOK" || echo 000)
+            if [[ "$code" != 2* ]]; then
+              echo "::error::the fake-creator deploy hook answered HTTP ${code}; re-copy the hook from that service's Settings page"
+              exit 1
+            fi
+            echo "flea-market-fake-creator -> master (hook ${code})"
+          fi
 
       - name: Prove the fleet serves
         shell: bash
