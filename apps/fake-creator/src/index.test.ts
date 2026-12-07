@@ -32,7 +32,7 @@ describe('fake-creator entrypoint', () => {
   it('refuses to start when the checkout environment is only partly set', async () => {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
-      PLATFORM_BASE_URL: 'https://dashboard.test',
+      HUMMING_BIRD_BASE_URL: 'https://dashboard.test',
       PORT: '0',
     };
     for (const name of [

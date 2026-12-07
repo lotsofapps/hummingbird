@@ -387,7 +387,7 @@ type Notice = { url: string; signature: string; body: string };
 function checkoutSetup() {
   const notices: Notice[] = [];
   const checkout = {
-    platformUrl: 'https://platform.test/',
+    hummingbirdBaseUrl: 'https://platform.test/',
     connectionId: 'connection-1',
     webhookSecret: 'whsec_test',
     sellerId: 'biz_test',
