@@ -34,11 +34,12 @@ services:
       RESERVATION_TTL_SECONDS: '${RESERVATION_TTL_SECONDS:-3600}'
       # Empty means the fault face answers 404; 1 serves it.
       FAKE_FAULTS: '${FAKE_FAULTS:-}'
-      # Empty serves no checkout page. Set all three required values together
-      # to serve GET /checkout and POST /checkout/pay.
-      HUMMING_BIRD_BASE_URL: '${HUMMING_BIRD_BASE_URL:-}'
-      PADDLE_CONNECTION_ID: '${PADDLE_CONNECTION_ID:-}'
+      # Empty serves no checkout page. Set PADDLE_WEBHOOK_SECRET to serve
+      # GET /checkout and POST /checkout/pay.
       PADDLE_WEBHOOK_SECRET: '${PADDLE_WEBHOOK_SECRET:-}'
+      # The platform origins Pay may post to, comma-separated. Empty refuses
+      # every Pay.
+      FAKE_ALLOWED_PLATFORM_ORIGINS: '${FAKE_ALLOWED_PLATFORM_ORIGINS:-}'
       PADDLE_BUSINESS_ID: '${PADDLE_BUSINESS_ID:-}'
       CHECKOUT_RETURN_URL: '${CHECKOUT_RETURN_URL:-}'
       FAKE_ITEM_NAME: '${FAKE_ITEM_NAME:-Local fake item}'

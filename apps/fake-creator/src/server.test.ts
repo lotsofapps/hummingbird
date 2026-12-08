@@ -1,7 +1,11 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FakeCreatorOptions, FakeCreatorServer } from './server.js';
-import { createFakeCreator } from './server.js';
+import {
+  createFakeCreator,
+  paddleNoticeUrl,
+  platformOrigin,
+} from './server.js';
 
 const token = 'fake-token';
 
@@ -384,13 +388,17 @@ describe('fake-creator server', () => {
 
 type Notice = { url: string; signature: string; body: string };
 
+// The platform origin and connection id arrive in each handoff link.
+const handoffQuery =
+  'platform_base_url=https%3A%2F%2Fplatform.test%2F&provider_connection_id=connection-1';
+
 function checkoutSetup() {
   const notices: Notice[] = [];
   const checkout = {
-    hummingbirdBaseUrl: 'https://platform.test/',
-    connectionId: 'connection-1',
     webhookSecret: 'whsec_test',
     sellerId: 'biz_test',
+    // A trailing slash is accepted and stored as the origin.
+    allowedPlatformOrigins: ['https://platform.test/', 'https://other.test'],
     fetch: async (
       input: string | URL | Request,
       init?: RequestInit,
@@ -412,7 +420,7 @@ const form = {
 
 async function getCheckout(url: string): Promise<Response> {
   return fetch(
-    `${url}/checkout?order_id=order-1&checkout_key=checkout-key-1&amount_minor=500&currency=usd`,
+    `${url}/checkout?order_id=order-1&checkout_key=checkout-key-1&amount_minor=500&currency=usd&${handoffQuery}`,
   );
 }
 
@@ -423,6 +431,8 @@ async function pay(
     checkout_key: 'checkout-key-1',
     amount_minor: '500',
     currency: 'USD',
+    platform_base_url: 'https://platform.test/',
+    provider_connection_id: 'connection-1',
   },
 ): Promise<Response> {
   return fetch(`${url}/checkout/pay`, {
@@ -432,6 +442,29 @@ async function pay(
     redirect: 'manual',
   });
 }
+
+describe('paddle notice URL', () => {
+  it('is the callback route of the connection on the platform origin', () => {
+    expect(paddleNoticeUrl('https://platform.test/', 'connection-1')).toBe(
+      'https://platform.test/v1/public/provider-callbacks/paddle/connection-1',
+    );
+    expect(paddleNoticeUrl('http://127.0.0.1:8080', 'conn 1')).toBe(
+      'http://127.0.0.1:8080/v1/public/provider-callbacks/paddle/conn%201',
+    );
+  });
+
+  it('refuses a base that is not an http or https origin', () => {
+    expect(platformOrigin('ftp://platform.test')).toBeNull();
+    expect(platformOrigin('not a url')).toBeNull();
+    expect(platformOrigin('')).toBeNull();
+    expect(() => paddleNoticeUrl('javascript:alert(1)', 'c')).toThrow(
+      'platform_base_url',
+    );
+    expect(() => paddleNoticeUrl('https://platform.test', ' ')).toThrow(
+      'provider_connection_id',
+    );
+  });
+});
 
 describe('fake-creator checkout face', () => {
   it('answers 404 on both checkout routes when it is not configured', async () => {
@@ -461,6 +494,12 @@ describe('fake-creator checkout face', () => {
     expect(html).toContain('name="checkout_key" value="checkout-key-1"');
     expect(html).toContain('name="amount_minor" value="500"');
     expect(html).toContain('name="currency" value="USD"');
+    expect(html).toContain(
+      'name="platform_base_url" value="https://platform.test/"',
+    );
+    expect(html).toContain(
+      'name="provider_connection_id" value="connection-1"',
+    );
     expect(html).toContain('USD 5.00');
     expect(html).toContain('>Pay</button>');
     expect(html).not.toContain('whsec_test');
@@ -471,7 +510,7 @@ describe('fake-creator checkout face', () => {
     const url = await start({ checkout });
 
     const escaped = await fetch(
-      `${url}/checkout?order_id=%3Cscript%3E&checkout_key=k&amount_minor=500&currency=USD`,
+      `${url}/checkout?order_id=%3Cscript%3E&checkout_key=k&amount_minor=500&currency=USD&${handoffQuery}`,
     );
     const html = await escaped.text();
     expect(html).toContain('&lt;script&gt;');
@@ -479,6 +518,65 @@ describe('fake-creator checkout face', () => {
 
     const missing = await fetch(`${url}/checkout`);
     expect(missing.status).toBe(400);
+
+    const noPlatform = await fetch(
+      `${url}/checkout?order_id=order-1&checkout_key=k&amount_minor=500&currency=USD&provider_connection_id=connection-1`,
+    );
+    expect(noPlatform.status).toBe(400);
+  });
+
+  it('refuses a handoff whose platform origin is not http or https', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({ checkout });
+    const badBase = 'platform_base_url=ftp%3A%2F%2Fplatform.test';
+
+    const page = await fetch(
+      `${url}/checkout?order_id=order-1&checkout_key=k&amount_minor=500&currency=USD&provider_connection_id=connection-1&${badBase}`,
+    );
+    expect(page.status).toBe(400);
+
+    const paid = await pay(url, {
+      order_id: 'order-1',
+      checkout_key: 'checkout-key-1',
+      amount_minor: '500',
+      currency: 'USD',
+      platform_base_url: 'ftp://platform.test',
+      provider_connection_id: 'connection-1',
+    });
+    expect(paid.status).toBe(400);
+    expect(notices).toHaveLength(0);
+  });
+
+  it('derives the notice URL and the buyer return from each handoff', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({ checkout });
+
+    const response = await pay(url, {
+      order_id: 'order-2',
+      checkout_key: 'checkout-key-2',
+      amount_minor: '900',
+      currency: 'USD',
+      platform_base_url: 'https://other.test/',
+      provider_connection_id: 'conn 2',
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      'https://other.test/purchase',
+    );
+    expect(notices[0]?.url).toBe(
+      'https://other.test/v1/public/provider-callbacks/paddle/conn%202',
+    );
+  });
+
+  it('sends the buyer to CHECKOUT_RETURN_URL when one is configured', async () => {
+    const { checkout } = checkoutSetup();
+    const url = await start({
+      checkout: { ...checkout, returnUrl: 'https://buyer.test/done' },
+    });
+
+    const response = await pay(url);
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe('https://buyer.test/done');
   });
 
   it('signs the paid notice on Pay and sends the buyer back', async () => {
@@ -536,6 +634,52 @@ describe('fake-creator checkout face', () => {
     const response = await pay(url, { order_id: 'order-1' });
     expect(response.status).toBe(400);
     expect(notices).toHaveLength(0);
+  });
+
+  it('refuses an origin that is not on the allowlist without signing or posting', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({ checkout });
+
+    for (const platformBaseUrl of [
+      'https://elsewhere.test',
+      // The allowlist holds https://platform.test; another scheme is another origin.
+      'http://platform.test',
+    ]) {
+      const response = await pay(url, {
+        order_id: 'order-1',
+        checkout_key: 'checkout-key-1',
+        amount_minor: '500',
+        currency: 'USD',
+        platform_base_url: platformBaseUrl,
+        provider_connection_id: 'connection-1',
+      });
+      expect(response.status).toBe(403);
+      expect(response.headers.get('location')).toBeNull();
+    }
+    expect(notices).toHaveLength(0);
+  });
+
+  it('refuses every Pay when the allowlist is empty', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({
+      checkout: { ...checkout, allowedPlatformOrigins: [] },
+    });
+
+    const response = await pay(url);
+    expect(response.status).toBe(403);
+    expect(notices).toHaveLength(0);
+  });
+
+  it('refuses an allowlist entry that is not an http or https origin', () => {
+    const { checkout } = checkoutSetup();
+    expect(() =>
+      createFakeCreator({
+        checkout: {
+          ...checkout,
+          allowedPlatformOrigins: ['ftp://platform.test'],
+        },
+      }),
+    ).toThrow('allowedPlatformOrigins');
   });
 
   it('answers 502 and does not redirect when the platform refuses', async () => {

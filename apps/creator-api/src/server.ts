@@ -146,6 +146,8 @@ export type CreatorApiDependencies = {
   dashboardOrigin?: string | undefined;
   /** The public page a minted ticket link points at. */
   ticketBaseUrl?: string | undefined;
+  /** This deployment's own public origin, handed to creator checkout pages. */
+  platformBaseUrl?: string | undefined;
   trustProxy?: TrustProxy | undefined;
   logger?: FastifyServerOptions['logger'] | undefined;
   readiness?: (() => Promise<void>) | undefined;
@@ -216,6 +218,7 @@ export function createServer({
   creatorEndpoints = noCreatorEndpoints,
   dashboardOrigin,
   ticketBaseUrl,
+  platformBaseUrl,
   trustProxy = false,
   logger,
   readiness,
@@ -439,6 +442,7 @@ export function createServer({
     alert,
     runFor: systemRun,
     ticketBaseUrl,
+    platformBaseUrl,
     log: {
       warn: (context, message) =>
         systemLog.write({ ...context, level: 'warn', msg: message }),
