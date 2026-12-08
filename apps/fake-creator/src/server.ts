@@ -23,8 +23,10 @@ import { createServiceLog } from '@flea-market/observability';
 //
 // The checkout face is opt-in: it answers 404 unless the process is given that
 // connection's notification secret. The platform origin and the connection id
-// come from each checkout handoff link, not from env. The page never shows or
-// logs the secret; it only carries the checkout key the platform put in the link.
+// come from each checkout handoff link, not from env. Pay posts a notice only to
+// a platform origin in the configured allowlist; with none listed it refuses and
+// signs nothing. The page never shows or logs the secret; it only carries the
+// checkout key the platform put in the link.
 //
 // The fault face is deterministic: one armed mode is consumed by the next
 // matching creator call (metadata for bad-metadata, reservations for
@@ -65,6 +67,12 @@ export type FakeCheckoutOptions = {
   sellerId?: string;
   /** Where Pay sends the buyer. Defaults to `<platform origin>/purchase`. */
   returnUrl?: string;
+  /**
+   * The platform origins a paid notice may be posted to. Pay refuses, signs
+   * nothing and posts nothing when the handoff's origin is not listed. An empty
+   * list refuses every Pay.
+   */
+  allowedPlatformOrigins: readonly string[];
   /** Injectable for tests; defaults to the global fetch. */
   fetch?: typeof fetch;
 };
@@ -359,12 +367,21 @@ function wait(ms: number, request: IncomingMessage): Promise<void> {
 function normalizeCheckout(options: FakeCheckoutOptions): FakeCheckoutOptions {
   if (!options.webhookSecret)
     throw new Error('checkout.webhookSecret is required');
-  if (options.returnUrl === undefined) return options;
+  const allowedPlatformOrigins = options.allowedPlatformOrigins.map((entry) => {
+    const origin = platformOrigin(entry);
+    if (origin === null)
+      throw new Error(
+        'checkout.allowedPlatformOrigins must list http or https origins',
+      );
+    return origin;
+  });
+  if (options.returnUrl === undefined)
+    return { ...options, allowedPlatformOrigins };
   const returnUrl = options.returnUrl.trim();
   const returnParsed = new URL(returnUrl);
   if (returnParsed.protocol !== 'http:' && returnParsed.protocol !== 'https:')
     throw new Error('checkout.returnUrl must use http or https');
-  return { ...options, returnUrl };
+  return { ...options, allowedPlatformOrigins, returnUrl };
 }
 
 export function createFakeCreator(
@@ -577,6 +594,20 @@ export function createFakeCreator(
         checkoutMessage(
           'Checkout could not start',
           'The order details were incomplete. Go back to the item page and start checkout again.',
+        ),
+      );
+      return;
+    }
+    // Checked before anything is signed: a platform that is not listed gets no
+    // notice, and the secret is never used for it.
+    const origin = platformOrigin(fields.platformBaseUrl);
+    if (origin === null || !checkout.allowedPlatformOrigins.includes(origin)) {
+      sendHtml(
+        response,
+        403,
+        checkoutMessage(
+          'This platform is not allowed',
+          'This fake creator sends no notice to the platform named in the link. Nothing was signed or sent.',
         ),
       );
       return;

@@ -101,12 +101,15 @@ link; `POST /checkout/pay` signs a Paddle `transaction.completed` notice
 `<platform origin>/v1/public/provider-callbacks/paddle/<connection id>`, and
 redirects the buyer to `CHECKOUT_RETURN_URL`, default `<platform origin>/purchase`.
 The platform origin and the connection id come from the handoff link, so the
-fake reads neither from env. No money moves.
+fake reads neither from env. Pay posts only to an origin in
+`FAKE_ALLOWED_PLATFORM_ORIGINS`; with that list unset or empty it refuses,
+signs nothing and posts nothing. No money moves.
 
 Set the secret to serve the face, or leave it unset:
 
 ```
 PADDLE_WEBHOOK_SECRET=<that connection's notification secret>
+FAKE_ALLOWED_PLATFORM_ORIGINS=<the platform origin, e.g. https://staging.example.invalid>
 PADDLE_BUSINESS_ID=<optional; must match the connection when set>
 CHECKOUT_RETURN_URL=<optional>
 ```

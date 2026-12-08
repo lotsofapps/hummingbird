@@ -12,8 +12,10 @@
 // FAKE_ITEM_DESCRIPTION, FAKE_ITEM_IMAGE_URL.
 //
 // Checkout face: set PADDLE_WEBHOOK_SECRET to serve /checkout; optional
-// PADDLE_BUSINESS_ID and CHECKOUT_RETURN_URL. Unset, the routes answer 404. The
-// platform origin and connection id come from each checkout link, not env.
+// PADDLE_BUSINESS_ID and CHECKOUT_RETURN_URL. Unset, the routes answer 404.
+// FAKE_ALLOWED_PLATFORM_ORIGINS is a comma list of the platform origins Pay may
+// post a notice to; empty or unset, every Pay refuses. The platform origin and
+// connection id come from each checkout link, not env.
 
 import { createFakeCreator } from './server.js';
 import type { FakeCheckoutOptions } from './server.js';
@@ -31,6 +33,13 @@ function text(name: string): string | undefined {
   return raw ? raw : undefined;
 }
 
+function list(name: string): string[] {
+  return (process.env[name] ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 const port = integer('PORT', 4100);
 if (port < 0 || port > 65535) throw new Error('PORT must be a port number');
 
@@ -43,9 +52,11 @@ const faults = process.env.FAKE_FAULTS === '1';
 const webhookSecret = text('PADDLE_WEBHOOK_SECRET');
 const businessId = text('PADDLE_BUSINESS_ID');
 const returnUrl = text('CHECKOUT_RETURN_URL');
+const allowedPlatformOrigins = list('FAKE_ALLOWED_PLATFORM_ORIGINS');
 const checkout: FakeCheckoutOptions | undefined = webhookSecret
   ? {
       webhookSecret,
+      allowedPlatformOrigins,
       ...(businessId ? { sellerId: businessId } : {}),
       ...(returnUrl ? { returnUrl } : {}),
     }
@@ -71,16 +82,17 @@ const fake = createFakeCreator({
 
 try {
   const { url } = await fake.listen(port, host);
+  const checkoutLine = !checkout
+    ? 'checkout disabled, /checkout answers 404'
+    : allowedPlatformOrigins.length === 0
+      ? 'checkout served at /checkout; Pay refuses every origin, set FAKE_ALLOWED_PLATFORM_ORIGINS'
+      : `checkout served at /checkout; Pay posts only to ${allowedPlatformOrigins.join(', ')}`;
   process.stdout.write(
     `fake-creator listening on ${url} (${
       faults
         ? 'faults enabled, /fake/* is served'
         : 'faults disabled, /fake/* answers 404; set FAKE_FAULTS=1 to serve it'
-    }; ${
-      checkout
-        ? 'checkout served at /checkout'
-        : 'checkout disabled, /checkout answers 404'
-    })\n`,
+    }; ${checkoutLine})\n`,
   );
 } catch (error) {
   process.stderr.write(

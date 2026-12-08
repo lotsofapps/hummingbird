@@ -397,6 +397,8 @@ function checkoutSetup() {
   const checkout = {
     webhookSecret: 'whsec_test',
     sellerId: 'biz_test',
+    // A trailing slash is accepted and stored as the origin.
+    allowedPlatformOrigins: ['https://platform.test/', 'https://other.test'],
     fetch: async (
       input: string | URL | Request,
       init?: RequestInit,
@@ -632,6 +634,52 @@ describe('fake-creator checkout face', () => {
     const response = await pay(url, { order_id: 'order-1' });
     expect(response.status).toBe(400);
     expect(notices).toHaveLength(0);
+  });
+
+  it('refuses an origin that is not on the allowlist without signing or posting', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({ checkout });
+
+    for (const platformBaseUrl of [
+      'https://elsewhere.test',
+      // The allowlist holds https://platform.test; another scheme is another origin.
+      'http://platform.test',
+    ]) {
+      const response = await pay(url, {
+        order_id: 'order-1',
+        checkout_key: 'checkout-key-1',
+        amount_minor: '500',
+        currency: 'USD',
+        platform_base_url: platformBaseUrl,
+        provider_connection_id: 'connection-1',
+      });
+      expect(response.status).toBe(403);
+      expect(response.headers.get('location')).toBeNull();
+    }
+    expect(notices).toHaveLength(0);
+  });
+
+  it('refuses every Pay when the allowlist is empty', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({
+      checkout: { ...checkout, allowedPlatformOrigins: [] },
+    });
+
+    const response = await pay(url);
+    expect(response.status).toBe(403);
+    expect(notices).toHaveLength(0);
+  });
+
+  it('refuses an allowlist entry that is not an http or https origin', () => {
+    const { checkout } = checkoutSetup();
+    expect(() =>
+      createFakeCreator({
+        checkout: {
+          ...checkout,
+          allowedPlatformOrigins: ['ftp://platform.test'],
+        },
+      }),
+    ).toThrow('allowedPlatformOrigins');
   });
 
   it('answers 502 and does not redirect when the platform refuses', async () => {

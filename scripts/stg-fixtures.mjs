@@ -20,11 +20,13 @@
 // needed. Point the fake's env at the same secret:
 //
 //   PADDLE_WEBHOOK_SECRET=<the same secret>
+//   FAKE_ALLOWED_PLATFORM_ORIGINS=<the platform origin the handoff names>
 //   PADDLE_BUSINESS_ID=<PADDLE_BUSINESS_ID, when the fake sets one>
 //
 // The platform origin and the connection id reach the fake in the checkout
-// link, so the fake needs no env for them. The creator API sets the origin from
-// CREATOR_API_PUBLIC_URL; without it the link has no origin and Pay fails.
+// link. The creator API sets the origin from CREATOR_API_PUBLIC_URL; without it
+// the link has no origin and Pay fails. The fake posts only to an origin on its
+// own allowlist, so set FAKE_ALLOWED_PLATFORM_ORIGINS to that origin too.
 //
 // Everything goes through the public HTTP routes; the script never runs SQL.
 // DATABASE_URL is required so a run names the database it prepares, but the
@@ -285,6 +287,10 @@ async function payOnFake(checkoutUrl) {
     signal: AbortSignal.timeout(30_000),
   });
   await response.arrayBuffer();
+  if (response.status === 403)
+    throw new Error(
+      'the fake refused the platform origin; add it to FAKE_ALLOWED_PLATFORM_ORIGINS on the fake',
+    );
   if (response.status !== 303)
     throw new Error(
       `the fake checkout returned ${response.status} instead of a redirect`,

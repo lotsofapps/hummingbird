@@ -46,6 +46,7 @@ function baseEnv(): NodeJS.ProcessEnv {
     'PADDLE_WEBHOOK_SECRET',
     'PADDLE_BUSINESS_ID',
     'CHECKOUT_RETURN_URL',
+    'FAKE_ALLOWED_PLATFORM_ORIGINS',
     'FAKE_FAULTS',
   ])
     delete env[name];
@@ -60,6 +61,29 @@ describe('fake-creator entrypoint', () => {
     });
 
     expect(line).toContain('checkout served at /checkout');
+  });
+
+  it('names the allowed platform origins on startup', async () => {
+    const line = await startupLine({
+      ...baseEnv(),
+      PADDLE_WEBHOOK_SECRET: 'whsec_test',
+      FAKE_ALLOWED_PLATFORM_ORIGINS:
+        ' https://platform.test , https://second.test ',
+    });
+
+    expect(line).toContain(
+      'Pay posts only to https://platform.test, https://second.test',
+    );
+  });
+
+  it('says Pay refuses every origin when the allowlist is unset', async () => {
+    const line = await startupLine({
+      ...baseEnv(),
+      PADDLE_WEBHOOK_SECRET: 'whsec_test',
+    });
+
+    expect(line).toContain('Pay refuses every origin');
+    expect(line).toContain('FAKE_ALLOWED_PLATFORM_ORIGINS');
   });
 
   it('keeps the checkout face off without the secret, and ignores the retired names', async () => {
