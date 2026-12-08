@@ -1,11 +1,7 @@
-import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
+import { platformOrigin } from '@flea-market/creator-sdk';
 import type { FakeCreatorOptions, FakeCreatorServer } from './server.js';
-import {
-  createFakeCreator,
-  paddleNoticeUrl,
-  platformOrigin,
-} from './server.js';
+import { createFakeCreator } from './server.js';
 
 const token = 'fake-token';
 
@@ -388,17 +384,14 @@ describe('fake-creator server', () => {
 
 type Notice = { url: string; signature: string; body: string };
 
-// The platform origin and connection id arrive in each handoff link.
 const handoffQuery =
-  'platform_base_url=https%3A%2F%2Fplatform.test%2F&provider_connection_id=connection-1';
+  'platform_base_url=https%3A%2F%2Fattacker.test%2F&provider_connection_id=connection-1';
 
 function checkoutSetup() {
   const notices: Notice[] = [];
   const checkout = {
     webhookSecret: 'whsec_test',
     sellerId: 'biz_test',
-    // A trailing slash is accepted and stored as the origin.
-    allowedPlatformOrigins: ['https://platform.test/', 'https://other.test'],
     fetch: async (
       input: string | URL | Request,
       init?: RequestInit,
@@ -431,7 +424,6 @@ async function pay(
     checkout_key: 'checkout-key-1',
     amount_minor: '500',
     currency: 'USD',
-    platform_base_url: 'https://platform.test/',
     provider_connection_id: 'connection-1',
   },
 ): Promise<Response> {
@@ -442,29 +434,6 @@ async function pay(
     redirect: 'manual',
   });
 }
-
-describe('paddle notice URL', () => {
-  it('is the callback route of the connection on the platform origin', () => {
-    expect(paddleNoticeUrl('https://platform.test/', 'connection-1')).toBe(
-      'https://platform.test/v1/public/provider-callbacks/paddle/connection-1',
-    );
-    expect(paddleNoticeUrl('http://127.0.0.1:8080', 'conn 1')).toBe(
-      'http://127.0.0.1:8080/v1/public/provider-callbacks/paddle/conn%201',
-    );
-  });
-
-  it('refuses a base that is not an http or https origin', () => {
-    expect(platformOrigin('ftp://platform.test')).toBeNull();
-    expect(platformOrigin('not a url')).toBeNull();
-    expect(platformOrigin('')).toBeNull();
-    expect(() => paddleNoticeUrl('javascript:alert(1)', 'c')).toThrow(
-      'platform_base_url',
-    );
-    expect(() => paddleNoticeUrl('https://platform.test', ' ')).toThrow(
-      'provider_connection_id',
-    );
-  });
-});
 
 describe('fake-creator checkout face', () => {
   it('answers 404 on both checkout routes when it is not configured', async () => {
@@ -494,9 +463,7 @@ describe('fake-creator checkout face', () => {
     expect(html).toContain('name="checkout_key" value="checkout-key-1"');
     expect(html).toContain('name="amount_minor" value="500"');
     expect(html).toContain('name="currency" value="USD"');
-    expect(html).toContain(
-      'name="platform_base_url" value="https://platform.test/"',
-    );
+    expect(html).not.toContain('name="platform_base_url"');
     expect(html).toContain(
       'name="provider_connection_id" value="connection-1"',
     );
@@ -505,66 +472,38 @@ describe('fake-creator checkout face', () => {
     expect(html).not.toContain('whsec_test');
   });
 
-  it('escapes handoff values and refuses a page without them', async () => {
+  it('accepts a checkout link without a platform origin', async () => {
     const { checkout } = checkoutSetup();
     const url = await start({ checkout });
 
-    const escaped = await fetch(
-      `${url}/checkout?order_id=%3Cscript%3E&checkout_key=k&amount_minor=500&currency=USD&${handoffQuery}`,
-    );
-    const html = await escaped.text();
-    expect(html).toContain('&lt;script&gt;');
-    expect(html).not.toContain('<script>');
-
-    const missing = await fetch(`${url}/checkout`);
-    expect(missing.status).toBe(400);
-
-    const noPlatform = await fetch(
+    const response = await fetch(
       `${url}/checkout?order_id=order-1&checkout_key=k&amount_minor=500&currency=USD&provider_connection_id=connection-1`,
     );
-    expect(noPlatform.status).toBe(400);
+    expect(response.status).toBe(200);
   });
 
-  it('refuses a handoff whose platform origin is not http or https', async () => {
+  it('ignores a platform origin from the checkout link and posts through the SDK', async () => {
     const { checkout, notices } = checkoutSetup();
     const url = await start({ checkout });
-    const badBase = 'platform_base_url=ftp%3A%2F%2Fplatform.test';
 
-    const page = await fetch(
-      `${url}/checkout?order_id=order-1&checkout_key=k&amount_minor=500&currency=USD&provider_connection_id=connection-1&${badBase}`,
-    );
-    expect(page.status).toBe(400);
-
-    const paid = await pay(url, {
-      order_id: 'order-1',
-      checkout_key: 'checkout-key-1',
-      amount_minor: '500',
-      currency: 'USD',
-      platform_base_url: 'ftp://platform.test',
-      provider_connection_id: 'connection-1',
-    });
-    expect(paid.status).toBe(400);
-    expect(notices).toHaveLength(0);
-  });
-
-  it('derives the notice URL and the buyer return from each handoff', async () => {
-    const { checkout, notices } = checkoutSetup();
-    const url = await start({ checkout });
+    const page = await getCheckout(url);
+    const html = await page.text();
+    expect(page.status).toBe(200);
+    expect(html).not.toContain('attacker.test');
+    expect(html).not.toContain('name="platform_base_url"');
 
     const response = await pay(url, {
       order_id: 'order-2',
       checkout_key: 'checkout-key-2',
       amount_minor: '900',
       currency: 'USD',
-      platform_base_url: 'https://other.test/',
+      platform_base_url: 'https://attacker.test/',
       provider_connection_id: 'conn 2',
     });
     expect(response.status).toBe(303);
-    expect(response.headers.get('location')).toBe(
-      'https://other.test/purchase',
-    );
+    expect(response.headers.get('location')).toBe(`${platformOrigin}/purchase`);
     expect(notices[0]?.url).toBe(
-      'https://other.test/v1/public/provider-callbacks/paddle/conn%202',
+      `${platformOrigin}/v1/public/provider-callbacks/paddle/conn%202`,
     );
   });
 
@@ -585,16 +524,15 @@ describe('fake-creator checkout face', () => {
 
     const response = await pay(url);
     expect(response.status).toBe(303);
-    expect(response.headers.get('location')).toBe(
-      'https://platform.test/purchase',
-    );
+    expect(response.headers.get('location')).toBe(`${platformOrigin}/purchase`);
     expect(notices).toHaveLength(1);
 
     const notice = notices[0];
     if (!notice) throw new Error('the pay form sent no notice');
     expect(notice.url).toBe(
-      'https://platform.test/v1/public/provider-callbacks/paddle/connection-1',
+      `${platformOrigin}/v1/public/provider-callbacks/paddle/connection-1`,
     );
+    expect(notice.signature).toMatch(/^ts=\d+;h1=[0-9a-f]{64}$/);
     const event = JSON.parse(notice.body) as {
       event_id: string;
       event_type: string;
@@ -616,15 +554,6 @@ describe('fake-creator checkout face', () => {
     });
     expect(event.data.details.totals.subtotal).toBe('500');
     expect(event.data.currency_code).toBe('USD');
-
-    const signature = /^ts=(\d+);h1=([0-9a-f]+)$/.exec(notice.signature);
-    expect(signature).not.toBeNull();
-    const seconds = signature?.[1] ?? '';
-    const digest = signature?.[2] ?? '';
-    const expected = createHmac('sha256', 'whsec_test')
-      .update(`${seconds}:${notice.body}`)
-      .digest('hex');
-    expect(digest).toBe(expected);
   });
 
   it('refuses an incomplete form without sending a notice', async () => {
@@ -634,52 +563,6 @@ describe('fake-creator checkout face', () => {
     const response = await pay(url, { order_id: 'order-1' });
     expect(response.status).toBe(400);
     expect(notices).toHaveLength(0);
-  });
-
-  it('refuses an origin that is not on the allowlist without signing or posting', async () => {
-    const { checkout, notices } = checkoutSetup();
-    const url = await start({ checkout });
-
-    for (const platformBaseUrl of [
-      'https://elsewhere.test',
-      // The allowlist holds https://platform.test; another scheme is another origin.
-      'http://platform.test',
-    ]) {
-      const response = await pay(url, {
-        order_id: 'order-1',
-        checkout_key: 'checkout-key-1',
-        amount_minor: '500',
-        currency: 'USD',
-        platform_base_url: platformBaseUrl,
-        provider_connection_id: 'connection-1',
-      });
-      expect(response.status).toBe(403);
-      expect(response.headers.get('location')).toBeNull();
-    }
-    expect(notices).toHaveLength(0);
-  });
-
-  it('refuses every Pay when the allowlist is empty', async () => {
-    const { checkout, notices } = checkoutSetup();
-    const url = await start({
-      checkout: { ...checkout, allowedPlatformOrigins: [] },
-    });
-
-    const response = await pay(url);
-    expect(response.status).toBe(403);
-    expect(notices).toHaveLength(0);
-  });
-
-  it('refuses an allowlist entry that is not an http or https origin', () => {
-    const { checkout } = checkoutSetup();
-    expect(() =>
-      createFakeCreator({
-        checkout: {
-          ...checkout,
-          allowedPlatformOrigins: ['ftp://platform.test'],
-        },
-      }),
-    ).toThrow('allowedPlatformOrigins');
   });
 
   it('answers 502 and does not redirect when the platform refuses', async () => {

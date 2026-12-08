@@ -251,6 +251,8 @@ services:
       # engine-strict is set in .npmrc and every package asks for Node 24.
       - key: NODE_VERSION
         value: '24'
+      - key: NODE_ENV
+        value: production
       # Render assigns the port. The host must not stay loopback, or the
       # platform's router reaches nothing.
       - key: HOST
@@ -273,19 +275,13 @@ services:
         sync: false
       # Checkout face: the fake serves the seller's page and signs the paid
       # notice. PADDLE_WEBHOOK_SECRET is the seller-owned connection's
-      # notification secret; unset, the route answers 404. The platform origin
-      # and the connection id arrive in each checkout link. PADDLE_BUSINESS_ID is
-      # optional and must match the connection when set.
+      # notification secret; unset, the route answers 404. The SDK selects its
+      # staging origin from code; the connection id still arrives in the link.
+      # PADDLE_BUSINESS_ID is optional and must match the connection when set.
       - key: PADDLE_WEBHOOK_SECRET
         sync: false
       - key: PADDLE_BUSINESS_ID
         sync: false
-      # The only platform origins Pay may post a notice to, comma-separated.
-      # The handoff names the origin the creator API built from
-      # CREATOR_API_PUBLIC_URL, so this is that same origin. Unset, every Pay
-      # refuses and signs nothing.
-      - key: FAKE_ALLOWED_PLATFORM_ORIGINS
-        sync: false
-      # Optional; defaults to the platform origin named in the link, plus /purchase.
+      # Optional; defaults to the SDK platform origin plus /purchase.
       - key: CHECKOUT_RETURN_URL
         sync: false

@@ -20,13 +20,10 @@
 // needed. Point the fake's env at the same secret:
 //
 //   PADDLE_WEBHOOK_SECRET=<the same secret>
-//   FAKE_ALLOWED_PLATFORM_ORIGINS=<the platform origin the handoff names>
 //   PADDLE_BUSINESS_ID=<PADDLE_BUSINESS_ID, when the fake sets one>
 //
-// The platform origin and the connection id reach the fake in the checkout
-// link. The creator API sets the origin from CREATOR_API_PUBLIC_URL; without it
-// the link has no origin and Pay fails. The fake posts only to an origin on its
-// own allowlist, so set FAKE_ALLOWED_PLATFORM_ORIGINS to that origin too.
+// The SDK selects the platform origin from its code config; only the connection
+// id reaches the fake in the checkout link. The fake ignores platform_base_url.
 //
 // Everything goes through the public HTTP routes; the script never runs SQL.
 // DATABASE_URL is required so a run names the database it prepares, but the
@@ -268,17 +265,9 @@ async function payOnFake(checkoutUrl) {
   if (!fields.get('order_id') || !fields.get('checkout_key'))
     throw new Error('the handoff URL is missing the order id or checkout key');
   fields.set(
-    'platform_base_url',
-    handoff.searchParams.get('platform_base_url') ?? '',
-  );
-  fields.set(
     'provider_connection_id',
     handoff.searchParams.get('provider_connection_id') ?? '',
   );
-  if (!fields.get('platform_base_url'))
-    throw new Error(
-      'the handoff URL names no platform origin; set CREATOR_API_PUBLIC_URL on the creator API',
-    );
   const response = await fetch(`${handoff.origin}/checkout/pay`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -287,10 +276,6 @@ async function payOnFake(checkoutUrl) {
     signal: AbortSignal.timeout(30_000),
   });
   await response.arrayBuffer();
-  if (response.status === 403)
-    throw new Error(
-      'the fake refused the platform origin; add it to FAKE_ALLOWED_PLATFORM_ORIGINS on the fake',
-    );
   if (response.status !== 303)
     throw new Error(
       `the fake checkout returned ${response.status} instead of a redirect`,

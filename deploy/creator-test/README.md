@@ -96,28 +96,26 @@ carrying the run id the platform sent and the answer it gave.
 
 A seller-owned Paddle connection hands the buyer to the creator's own checkout
 page. The fake serves one. `GET /checkout` renders the order from the handoff
-link; `POST /checkout/pay` signs a Paddle `transaction.completed` notice
-(HMAC-SHA256 over `<ts>:<raw body>`), posts it to
-`<platform origin>/v1/public/provider-callbacks/paddle/<connection id>`, and
-redirects the buyer to `CHECKOUT_RETURN_URL`, default `<platform origin>/purchase`.
-The platform origin and the connection id come from the handoff link, so the
-fake reads neither from env. Pay posts only to an origin in
-`FAKE_ALLOWED_PLATFORM_ORIGINS`; with that list unset or empty it refuses,
-signs nothing and posts nothing. No money moves.
+link; `POST /checkout/pay` uses the creator SDK to sign a Paddle
+`transaction.completed` notice (HMAC-SHA256 over `<ts>:<raw body>`) and posts it
+to the SDK's configured platform origin at
+`/v1/public/provider-callbacks/paddle/<connection id>`. The SDK uses
+`http://127.0.0.1:8080` in development and
+`https://flea-market-creator-api-sg.onrender.com` on staging. Only the connection
+id comes from the handoff link. The buyer returns to `CHECKOUT_RETURN_URL`,
+default `<SDK platform origin>/purchase`. No money moves.
 
 Set the secret to serve the face, or leave it unset:
 
 ```
 PADDLE_WEBHOOK_SECRET=<that connection's notification secret>
-FAKE_ALLOWED_PLATFORM_ORIGINS=<the platform origin, e.g. https://staging.example.invalid>
 PADDLE_BUSINESS_ID=<optional; must match the connection when set>
 CHECKOUT_RETURN_URL=<optional>
 ```
 
-A partial set is a startup error that names the missing variables. With none
-set, both routes answer 404 like any unknown route. The page carries no script
-and no external asset, never shows the secret, and no log line carries the
-secret or the checkout key.
+With the secret unset, both routes answer 404 like any unknown route. The page
+carries no script and no external asset, never shows the secret, and no log line
+carries the secret or the checkout key.
 
 The connection's checkout URL must be HTTPS, so use this face through a tunnel
 or on staging, not on a plain loopback address. To create the seller-owned

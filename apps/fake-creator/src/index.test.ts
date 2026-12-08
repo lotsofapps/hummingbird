@@ -2,9 +2,8 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// The checkout face is opt-in by one value: PADDLE_WEBHOOK_SECRET. The platform
-// origin and connection id come from each checkout link, so the old env names
-// HUMMING_BIRD_BASE_URL and PADDLE_CONNECTION_ID are ignored.
+// The checkout face is opt-in by one value: PADDLE_WEBHOOK_SECRET. The SDK owns
+// the platform origin; the connection id comes from each checkout link.
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = fileURLToPath(new URL('./index.ts', import.meta.url));
@@ -63,27 +62,15 @@ describe('fake-creator entrypoint', () => {
     expect(line).toContain('checkout served at /checkout');
   });
 
-  it('names the allowed platform origins on startup', async () => {
+  it('ignores the removed allowlist and uses the SDK platform origin', async () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_WEBHOOK_SECRET: 'whsec_test',
-      FAKE_ALLOWED_PLATFORM_ORIGINS:
-        ' https://platform.test , https://second.test ',
+      FAKE_ALLOWED_PLATFORM_ORIGINS: 'https://attacker.test',
     });
 
-    expect(line).toContain(
-      'Pay posts only to https://platform.test, https://second.test',
-    );
-  });
-
-  it('says Pay refuses every origin when the allowlist is unset', async () => {
-    const line = await startupLine({
-      ...baseEnv(),
-      PADDLE_WEBHOOK_SECRET: 'whsec_test',
-    });
-
-    expect(line).toContain('Pay refuses every origin');
-    expect(line).toContain('FAKE_ALLOWED_PLATFORM_ORIGINS');
+    expect(line).toContain('Pay uses the SDK platform origin');
+    expect(line).not.toContain('attacker.test');
   });
 
   it('keeps the checkout face off without the secret, and ignores the retired names', async () => {

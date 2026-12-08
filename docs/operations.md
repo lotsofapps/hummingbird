@@ -511,8 +511,7 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `CONCURRENCY`             | Load-check concurrency, default `50`                                                                      | not used                                | The measurement does not reach the intended load.                                                                                                                       |
 | `PADDLE_BUSINESS_ID`      | Real Paddle business id, or unset for `biz_stgplaceholder`                                                | not used                                | The fixture signs its event with this value; a real Paddle notification for the connection needs the true business id or the verifier refuses it as `account_mismatch`. |
 | `PADDLE_WEBHOOK_SECRET`   | Fake creator and staging fixture: that connection's notification secret. Its only checkout env value    | not used                                | The signature check fails and every notice is refused as `invalid_signature`. |
-| `FAKE_ALLOWED_PLATFORM_ORIGINS` | Fake creator checkout face: the platform origins Pay may post a notice to, comma-separated         | not used                                | Unset or empty, every Pay refuses and signs nothing; an origin not listed gets no notice. |
-| `CHECKOUT_RETURN_URL`     | Fake creator checkout face: where Pay sends the buyer, default `<platform origin>/purchase` from the link | not used                                | The buyer lands somewhere other than the purchase page and cannot see the claim code. |
+| `CHECKOUT_RETURN_URL`     | Fake creator checkout face: where Pay sends the buyer, default the SDK platform origin plus `/purchase` | not used                                | The buyer lands somewhere other than the purchase page and cannot see the claim code. |
 | `FAKE_CHECKOUT_URL`       | Staging fixture: the fake creator's `/checkout` page; makes the connection seller-owned                   | not used                                | The fixture wants a write key it does not need, and the fake page is never handed the buyer. |
 | `JOURNAL_DIR`             | `var/runs` for the demo                                                                                   | not used                                | The fake buyer writes its journal somewhere the demo does not print.                                                                                                    |
 | `SMOKE_TOKEN`             | A random value of at least 16 characters on the smoke page service                                        | not used                                | Every run is refused, or a weak value makes the page a public trigger.                                                                                                  |
@@ -1043,11 +1042,11 @@ restart. Three properties keep that honest:
   connection points its checkout page at `<fake>/checkout`; the page renders the
   order from the handoff link, and Pay signs a Paddle `transaction.completed`
   notice and posts it to the platform callback. No money moves. The face is off
-  unless `PADDLE_WEBHOOK_SECRET` is set. The platform origin and the connection
-  id come from each checkout link, which the creator API builds from
-  `CREATOR_API_PUBLIC_URL`. Pay posts only to an origin in
-  `FAKE_ALLOWED_PLATFORM_ORIGINS`; with that list unset or empty it refuses and
-  signs nothing. It never shows or logs the secret.
+  unless `PADDLE_WEBHOOK_SECRET` is set. The creator SDK owns the platform
+  origin: local development uses `http://127.0.0.1:8080`, and the hosted staging
+  fake uses `https://flea-market-creator-api-sg.onrender.com`. Only the
+  connection id comes from the checkout link; no origin allowlist is needed. The
+  fake never shows or logs the secret.
   `scripts/stg-fixtures.mjs` with `FAKE_CHECKOUT_URL` creates that connection.
 
 Attach the service URL to a creator once, with the same `CREATOR_TOKEN` the
@@ -1623,12 +1622,11 @@ entitlement.
 With `FAKE_CHECKOUT_URL=https://<fake-creator>/checkout` the connection is
 seller-owned instead: it carries no write key, and its checkout page is the
 staging fake. `PADDLE_API_KEY` is then optional. The fake needs its checkout
-env set to the same secret. The connection id and the platform origin arrive in
-the checkout link:
+env set to the same secret. The SDK selects the staging platform origin from
+code; only the connection id arrives in the checkout link:
 
 ```
 PADDLE_WEBHOOK_SECRET=<the same notification secret>
-FAKE_ALLOWED_PLATFORM_ORIGINS=<the platform origin the handoff names>
 PADDLE_BUSINESS_ID=<the business id, when the fixture sets one>
 ```
 
