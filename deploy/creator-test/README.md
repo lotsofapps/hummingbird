@@ -63,7 +63,7 @@ alone can leave the old build running.
 | --- | --- | --- |
 | creator | `POST /creator/v1/metadata`, `POST /creator/v1/reservations`, `POST /creator/v1/reservations/confirm` | always; bearer `CREATOR_TOKEN` required |
 | paddle | `POST /paddle/transactions` | always; no bearer token |
-| checkout | `GET /checkout`, `POST /checkout/pay` | only when `HUMMING_BIRD_BASE_URL`, `PADDLE_CONNECTION_ID` and `PADDLE_WEBHOOK_SECRET` are all set |
+| checkout | `GET /checkout`, `POST /checkout/pay` | only when `PADDLE_WEBHOOK_SECRET` is set |
 | fault | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report` | only when `FAKE_FAULTS=1` |
 | health | `GET /health` | always; no counters, no auth |
 
@@ -98,15 +98,14 @@ A seller-owned Paddle connection hands the buyer to the creator's own checkout
 page. The fake serves one. `GET /checkout` renders the order from the handoff
 link; `POST /checkout/pay` signs a Paddle `transaction.completed` notice
 (HMAC-SHA256 over `<ts>:<raw body>`), posts it to
-`<HUMMING_BIRD_BASE_URL>/v1/public/provider-callbacks/paddle/<PADDLE_CONNECTION_ID>`,
-and redirects the buyer to `CHECKOUT_RETURN_URL`, default
-`<HUMMING_BIRD_BASE_URL>/purchase`. No money moves.
+`<platform origin>/v1/public/provider-callbacks/paddle/<connection id>`, and
+redirects the buyer to `CHECKOUT_RETURN_URL`, default `<platform origin>/purchase`.
+The platform origin and the connection id come from the handoff link, so the
+fake reads neither from env. No money moves.
 
-Set all three required variables together, or none:
+Set the secret to serve the face, or leave it unset:
 
 ```
-HUMMING_BIRD_BASE_URL=https://<dashboard host>
-PADDLE_CONNECTION_ID=<seller-owned connection id>
 PADDLE_WEBHOOK_SECRET=<that connection's notification secret>
 PADDLE_BUSINESS_ID=<optional; must match the connection when set>
 CHECKOUT_RETURN_URL=<optional>

@@ -19,10 +19,12 @@
 // notification secret PADDLE_WEBHOOK_SECRET. PADDLE_API_KEY is then not
 // needed. Point the fake's env at the same secret:
 //
-//   HUMMING_BIRD_BASE_URL=<BASE_URL>
-//   PADDLE_CONNECTION_ID=<connection id this script prints>
 //   PADDLE_WEBHOOK_SECRET=<the same secret>
 //   PADDLE_BUSINESS_ID=<PADDLE_BUSINESS_ID, when the fake sets one>
+//
+// The platform origin and the connection id reach the fake in the checkout
+// link, so the fake needs no env for them. The creator API sets the origin from
+// CREATOR_API_PUBLIC_URL; without it the link has no origin and Pay fails.
 //
 // Everything goes through the public HTTP routes; the script never runs SQL.
 // DATABASE_URL is required so a run names the database it prepares, but the
@@ -263,6 +265,18 @@ async function payOnFake(checkoutUrl) {
   });
   if (!fields.get('order_id') || !fields.get('checkout_key'))
     throw new Error('the handoff URL is missing the order id or checkout key');
+  fields.set(
+    'platform_base_url',
+    handoff.searchParams.get('platform_base_url') ?? '',
+  );
+  fields.set(
+    'provider_connection_id',
+    handoff.searchParams.get('provider_connection_id') ?? '',
+  );
+  if (!fields.get('platform_base_url'))
+    throw new Error(
+      'the handoff URL names no platform origin; set CREATOR_API_PUBLIC_URL on the creator API',
+    );
   const response = await fetch(`${handoff.origin}/checkout/pay`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -477,9 +491,7 @@ try {
   console.log(`callback   ${callbackUrl}`);
   if (fakeCheckoutUrl) {
     console.log(`checkout   ${fakeCheckoutUrl}`);
-    console.log(
-      'fake env   HUMMING_BIRD_BASE_URL, PADDLE_CONNECTION_ID, PADDLE_WEBHOOK_SECRET, PADDLE_BUSINESS_ID',
-    );
+    console.log('fake env   PADDLE_WEBHOOK_SECRET, PADDLE_BUSINESS_ID');
   }
 
   if (verify) {

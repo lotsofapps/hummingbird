@@ -21,10 +21,10 @@ import { createServiceLog } from '@flea-market/observability';
 //             GET    /fake/report  what the fake actually saw
 //   health    GET /health          200, no counters, always on
 //
-// The checkout face is opt-in: it answers 404 unless the process is given the
-// Hummingbird base, the connection id and that connection's notification secret.
-// The page never shows or logs the secret; it only carries the checkout key the
-// platform put in the handoff link.
+// The checkout face is opt-in: it answers 404 unless the process is given that
+// connection's notification secret. The platform origin and the connection id
+// come from each checkout handoff link, not from env. The page never shows or
+// logs the secret; it only carries the checkout key the platform put in the link.
 //
 // The fault face is deterministic: one armed mode is consumed by the next
 // matching creator call (metadata for bad-metadata, reservations for
@@ -59,15 +59,11 @@ export type FakeCreatorItem = {
  * sends the buyer back to the purchase page.
  */
 export type FakeCheckoutOptions = {
-  /** Hummingbird origin the notice is posted to, with no trailing slash. */
-  hummingbirdBaseUrl: string;
-  /** The seller-owned Paddle connection the notice belongs to. */
-  connectionId: string;
   /** That connection's notification secret. Used only to sign the notice. */
   webhookSecret: string;
   /** Paddle business id to put on the notice, when the connection has one. */
   sellerId?: string;
-  /** Where Pay sends the buyer. Defaults to `${hummingbirdBaseUrl}/purchase`. */
+  /** Where Pay sends the buyer. Defaults to `<platform origin>/purchase`. */
   returnUrl?: string;
   /** Injectable for tests; defaults to the global fetch. */
   fetch?: typeof fetch;
@@ -206,7 +202,42 @@ type CheckoutFields = {
   checkoutKey: string;
   amountMinor: string;
   currency: string;
+  platformBaseUrl: string;
+  connectionId: string;
 };
+
+/**
+ * The origin a paid notice is posted to, or null when the value is not an
+ * http or https URL. The handoff link names it, so it is checked before any
+ * notice is signed.
+ */
+export function platformOrigin(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  return parsed.origin;
+}
+
+/** The callback route a seller-owned Paddle connection posts its notice to. */
+export function paddleNoticeUrl(
+  platformBaseUrl: string,
+  connectionId: string,
+): string {
+  const origin = platformOrigin(platformBaseUrl);
+  if (!origin)
+    throw new Error('platform_base_url must be an http or https origin');
+  if (!connectionId.trim())
+    throw new Error('provider_connection_id is required');
+  return `${origin}/v1/public/provider-callbacks/paddle/${encodeURIComponent(
+    connectionId.trim(),
+  )}`;
+}
 
 function validCheckoutFields(fields: CheckoutFields): boolean {
   return (
@@ -215,7 +246,10 @@ function validCheckoutFields(fields: CheckoutFields): boolean {
     fields.checkoutKey.length > 0 &&
     fields.checkoutKey.length <= 200 &&
     /^[0-9]{1,12}$/.test(fields.amountMinor) &&
-    /^[A-Z]{3}$/.test(fields.currency)
+    /^[A-Z]{3}$/.test(fields.currency) &&
+    platformOrigin(fields.platformBaseUrl) !== null &&
+    fields.connectionId.length > 0 &&
+    fields.connectionId.length <= 200
   );
 }
 
@@ -255,6 +289,8 @@ button { width: 100%; padding: 0.8rem 1rem; font: inherit; font-weight: 600; col
 <input type="hidden" name="checkout_key" value="${escapeHtml(fields.checkoutKey)}">
 <input type="hidden" name="amount_minor" value="${escapeHtml(fields.amountMinor)}">
 <input type="hidden" name="currency" value="${escapeHtml(fields.currency)}">
+<input type="hidden" name="platform_base_url" value="${escapeHtml(fields.platformBaseUrl)}">
+<input type="hidden" name="provider_connection_id" value="${escapeHtml(fields.connectionId)}">
 <button type="submit">Pay</button>
 </form>
 </main>
@@ -321,23 +357,14 @@ function wait(ms: number, request: IncomingMessage): Promise<void> {
 }
 
 function normalizeCheckout(options: FakeCheckoutOptions): FakeCheckoutOptions {
-  const hummingbirdBaseUrl = options.hummingbirdBaseUrl
-    .trim()
-    .replace(/\/+$/, '');
-  const parsed = new URL(hummingbirdBaseUrl);
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
-    throw new Error('checkout.hummingbirdBaseUrl must use http or https');
-  if (!options.connectionId.trim())
-    throw new Error('checkout.connectionId is required');
   if (!options.webhookSecret)
     throw new Error('checkout.webhookSecret is required');
-  const returnUrl = (
-    options.returnUrl ?? `${hummingbirdBaseUrl}/purchase`
-  ).trim();
+  if (options.returnUrl === undefined) return options;
+  const returnUrl = options.returnUrl.trim();
   const returnParsed = new URL(returnUrl);
   if (returnParsed.protocol !== 'http:' && returnParsed.protocol !== 'https:')
     throw new Error('checkout.returnUrl must use http or https');
-  return { ...options, hummingbirdBaseUrl, returnUrl };
+  return { ...options, returnUrl };
 }
 
 export function createFakeCreator(
@@ -509,6 +536,9 @@ export function createFakeCreator(
       checkoutKey: url.searchParams.get('checkout_key')?.trim() ?? '',
       amountMinor: url.searchParams.get('amount_minor')?.trim() ?? '',
       currency: (url.searchParams.get('currency')?.trim() ?? '').toUpperCase(),
+      platformBaseUrl: url.searchParams.get('platform_base_url')?.trim() ?? '',
+      connectionId:
+        url.searchParams.get('provider_connection_id')?.trim() ?? '',
     };
     if (!validCheckoutFields(fields)) {
       sendHtml(
@@ -537,6 +567,8 @@ export function createFakeCreator(
       checkoutKey: form.get('checkout_key')?.trim() ?? '',
       amountMinor: form.get('amount_minor')?.trim() ?? '',
       currency: (form.get('currency')?.trim() ?? '').toUpperCase(),
+      platformBaseUrl: form.get('platform_base_url')?.trim() ?? '',
+      connectionId: form.get('provider_connection_id')?.trim() ?? '',
     };
     if (!validCheckoutFields(fields)) {
       sendHtml(
@@ -571,6 +603,12 @@ export function createFakeCreator(
     )
       .update(`${timestamp}:${event}`)
       .digest('hex')}`;
+    const noticeUrl = paddleNoticeUrl(
+      fields.platformBaseUrl,
+      fields.connectionId,
+    );
+    const returnUrl =
+      checkout.returnUrl ?? `${new URL(noticeUrl).origin}/purchase`;
     const sendNotice = checkout.fetch ?? fetch;
     // A free staging service can take about 75 seconds to wake, and the first
     // notice of a run arrives while it is still cold. Wait past that, so the
@@ -579,20 +617,15 @@ export function createFakeCreator(
     let delivered = false;
     let failure = '';
     try {
-      const answer = await sendNotice(
-        `${checkout.hummingbirdBaseUrl}/v1/public/provider-callbacks/paddle/${encodeURIComponent(
-          checkout.connectionId,
-        )}`,
-        {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'paddle-signature': signature,
-          },
-          body: event,
-          signal: AbortSignal.timeout(noticeTimeoutMs),
+      const answer = await sendNotice(noticeUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'paddle-signature': signature,
         },
-      );
+        body: event,
+        signal: AbortSignal.timeout(noticeTimeoutMs),
+      });
       delivered = answer.ok;
       if (!delivered) failure = `The platform answered ${answer.status}.`;
       await answer.arrayBuffer().catch(() => undefined);
@@ -623,7 +656,7 @@ export function createFakeCreator(
         'Paid',
         'Your purchase is confirmed. Continue to see your claim code.',
       ),
-      checkout.returnUrl,
+      returnUrl,
     );
   }
 

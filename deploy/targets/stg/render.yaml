@@ -272,20 +272,14 @@ services:
       - key: CREATOR_TOKEN
         sync: false
       # Checkout face: the fake serves the seller's page and signs the paid
-      # notice. Set all three required ones together, or none and the route
-      # answers 404. HUMMING_BIRD_BASE_URL is the dashboard host the buyer reaches;
-      # PADDLE_CONNECTION_ID is the seller-owned connection
-      # scripts/stg-fixtures.mjs prints; PADDLE_WEBHOOK_SECRET is that
-      # connection's notification secret. PADDLE_BUSINESS_ID is optional and
-      # must match the connection when set.
-      - key: HUMMING_BIRD_BASE_URL
-        sync: false
-      - key: PADDLE_CONNECTION_ID
-        sync: false
+      # notice. PADDLE_WEBHOOK_SECRET is the seller-owned connection's
+      # notification secret; unset, the route answers 404. The platform origin
+      # and the connection id arrive in each checkout link. PADDLE_BUSINESS_ID is
+      # optional and must match the connection when set.
       - key: PADDLE_WEBHOOK_SECRET
         sync: false
       - key: PADDLE_BUSINESS_ID
         sync: false
-      # Optional; defaults to <HUMMING_BIRD_BASE_URL>/purchase.
+      # Optional; defaults to the platform origin named in the link, plus /purchase.
       - key: CHECKOUT_RETURN_URL
         sync: false

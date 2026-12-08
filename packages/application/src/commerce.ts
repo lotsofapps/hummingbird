@@ -781,6 +781,8 @@ export type CommerceDependencies = {
   random?: (() => string) | undefined;
   /** The public page a minted ticket link points at. */
   ticketBaseUrl?: string | undefined;
+  /** The platform origin the creator's checkout page posts its paid notice to. */
+  platformBaseUrl?: string | undefined;
 };
 
 export function createCommerceUseCases({
@@ -796,6 +798,7 @@ export function createCommerceUseCases({
   now = () => new Date(),
   random = () => randomBytes(32).toString('base64url'),
   ticketBaseUrl,
+  platformBaseUrl,
 }: CommerceDependencies) {
   async function deliverClaim(work: ConfirmationWork, code: string) {
     try {
@@ -1911,6 +1914,15 @@ export function createCommerceUseCases({
         handoff.searchParams.set(
           'custom_data[creator_id]',
           created.snapshot.creatorId,
+        );
+        if (platformBaseUrl)
+          handoff.searchParams.set(
+            'platform_base_url',
+            platformBaseUrl.replace(/\/+$/, ''),
+          );
+        handoff.searchParams.set(
+          'provider_connection_id',
+          created.snapshot.providerConnectionId,
         );
         checkoutUrl = handoff.toString();
         if (!created.providerCheckoutUrlCiphertext)

@@ -44,7 +44,12 @@ const cachedMetadata = {
 
 const id = (value: string) => createHash('sha256').update(value).digest('hex');
 
-function fixture() {
+function fixture(
+  options: { checkoutUrl?: string; platformBaseUrl?: string } = {},
+) {
+  const handoffSnapshot: PurchaseSnapshot = options.checkoutUrl
+    ? { ...snapshot, checkoutUrl: options.checkoutUrl }
+    : snapshot;
   let record: Awaited<ReturnType<CommerceStore['beginCheckout']>> | null = null;
   const store: CommerceStore = {
     findPublishedItem: vi.fn(async () => ({
@@ -61,7 +66,7 @@ function fixture() {
         payloadHash: input.payloadHash,
         orderId: 'order-1',
         checkoutSessionId: 'checkout-1',
-        snapshot,
+        snapshot: handoffSnapshot,
         purchaseHandleHash: input.purchaseHandleHash,
         purchaseHandleNonceCiphertext: input.purchaseHandleNonceCiphertext,
         purchaseHandleKeyVersion: input.purchaseHandleKeyVersion,
@@ -254,6 +259,7 @@ function fixture() {
     alert,
     log,
     now: () => new Date('2026-10-29T12:00:00Z'),
+    platformBaseUrl: options.platformBaseUrl,
     random: (() => {
       let next = 0;
       return () => `random-${++next}`;
@@ -318,6 +324,42 @@ describe('commerce use cases', () => {
     expect(retry.checkout_url).toBe('/purchase');
     expect(f.createCheckout).not.toHaveBeenCalled();
     expect(f.store.saveProviderCheckout).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the platform origin and connection id on the creator checkout handoff', async () => {
+    const f = fixture({
+      checkoutUrl: 'https://creator.example/checkout',
+      platformBaseUrl: 'https://platform.example//',
+    });
+    const result = await f.useCases.checkout({
+      sellable_item_slug: 'starter',
+      idempotency_key: 'checkout-key',
+    });
+    const handoff = new URL(result.checkout_url);
+    expect(handoff.origin + handoff.pathname).toBe(
+      'https://creator.example/checkout',
+    );
+    expect(handoff.searchParams.get('order_id')).toBe('order-1');
+    expect(handoff.searchParams.get('platform_base_url')).toBe(
+      'https://platform.example',
+    );
+    expect(handoff.searchParams.get('provider_connection_id')).toBe(
+      'provider-connection-1',
+    );
+    expect(f.createCheckout).not.toHaveBeenCalled();
+  });
+
+  it('omits the platform origin from the handoff when none is configured', async () => {
+    const f = fixture({ checkoutUrl: 'https://creator.example/checkout' });
+    const result = await f.useCases.checkout({
+      sellable_item_slug: 'starter',
+      idempotency_key: 'checkout-key',
+    });
+    const handoff = new URL(result.checkout_url);
+    expect(handoff.searchParams.has('platform_base_url')).toBe(false);
+    expect(handoff.searchParams.get('provider_connection_id')).toBe(
+      'provider-connection-1',
+    );
   });
 
   it('names the provider refusal in the run when checkout cannot start', async () => {

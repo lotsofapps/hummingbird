@@ -11,11 +11,9 @@
 // 404; 1: serve the fault and report face), FAKE_ITEM_NAME,
 // FAKE_ITEM_DESCRIPTION, FAKE_ITEM_IMAGE_URL.
 //
-// Checkout face: set HUMMING_BIRD_BASE_URL, PADDLE_CONNECTION_ID and
-// PADDLE_WEBHOOK_SECRET together to serve /checkout; optional
-// PADDLE_BUSINESS_ID and CHECKOUT_RETURN_URL. Set none of the three and the
-// routes answer 404. A partial set is a startup error that names the missing
-// variables and never a value.
+// Checkout face: set PADDLE_WEBHOOK_SECRET to serve /checkout; optional
+// PADDLE_BUSINESS_ID and CHECKOUT_RETURN_URL. Unset, the routes answer 404. The
+// platform origin and connection id come from each checkout link, not env.
 
 import { createFakeCreator } from './server.js';
 import type { FakeCheckoutOptions } from './server.js';
@@ -42,34 +40,16 @@ const host = process.env.HOST ?? '127.0.0.1';
 
 const faults = process.env.FAKE_FAULTS === '1';
 
-const hummingbirdBaseUrl = text('HUMMING_BIRD_BASE_URL');
-const connectionId = text('PADDLE_CONNECTION_ID');
 const webhookSecret = text('PADDLE_WEBHOOK_SECRET');
-const configured = [hummingbirdBaseUrl, connectionId, webhookSecret].filter(
-  Boolean,
-).length;
-if (configured > 0 && configured < 3) {
-  const missing = [
-    ...(hummingbirdBaseUrl ? [] : ['HUMMING_BIRD_BASE_URL']),
-    ...(connectionId ? [] : ['PADDLE_CONNECTION_ID']),
-    ...(webhookSecret ? [] : ['PADDLE_WEBHOOK_SECRET']),
-  ];
-  throw new Error(
-    `checkout is partly configured; set ${missing.join(', ')} too`,
-  );
-}
 const businessId = text('PADDLE_BUSINESS_ID');
 const returnUrl = text('CHECKOUT_RETURN_URL');
-const checkout: FakeCheckoutOptions | undefined =
-  hummingbirdBaseUrl && connectionId && webhookSecret
-    ? {
-        hummingbirdBaseUrl,
-        connectionId,
-        webhookSecret,
-        ...(businessId ? { sellerId: businessId } : {}),
-        ...(returnUrl ? { returnUrl } : {}),
-      }
-    : undefined;
+const checkout: FakeCheckoutOptions | undefined = webhookSecret
+  ? {
+      webhookSecret,
+      ...(businessId ? { sellerId: businessId } : {}),
+      ...(returnUrl ? { returnUrl } : {}),
+    }
+  : undefined;
 
 const fake = createFakeCreator({
   creatorToken: process.env.CREATOR_TOKEN ?? 'dev-creator-token',
