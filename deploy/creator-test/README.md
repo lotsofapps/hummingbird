@@ -98,12 +98,19 @@ A seller-owned Paddle connection hands the buyer to the creator's own checkout
 page. The fake serves one. `GET /checkout` renders the order from the handoff
 link; `POST /checkout/pay` uses the creator SDK to sign a Paddle
 `transaction.completed` notice (HMAC-SHA256 over `<ts>:<raw body>`) and posts it
-to the SDK's configured platform origin at
-`/v1/public/provider-callbacks/paddle/<connection id>`. The SDK uses
-`http://127.0.0.1:8080` in development and
-`https://flea-market-creator-api-sg.onrender.com` on staging. Only the connection
-id comes from the handoff link. The buyer returns to `CHECKOUT_RETURN_URL`,
-default `<SDK platform origin>/purchase`. No money moves.
+to the platform at `/v1/public/provider-callbacks/paddle/<connection id>`. The
+fake chooses the platform: `NODE_ENV=production` pins staging
+(`https://flea-market-creator-api-sg.onrender.com`), and any other run posts to
+the local platform (`http://127.0.0.1:8080`). Only the connection id comes from
+the handoff link. The buyer returns to `CHECKOUT_RETURN_URL`, default
+`<platform>/purchase`. No money moves.
+
+Inside this compose container, `127.0.0.1` is the container itself. A local run
+cannot take the notice, so Pay answers 502, "The platform could not be reached".
+Run the fake on the host (`node apps/fake-creator/dist/index.js`) when the
+platform runs on the host, or run it as production for staging. The SDK has no
+production default: a production caller that names no platform throws instead of
+posting to staging.
 
 Set the secret to serve the face, or leave it unset:
 

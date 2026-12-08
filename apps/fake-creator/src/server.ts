@@ -1,6 +1,10 @@
 import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import { platformOrigin, postPaddlePaidNotice } from '@flea-market/creator-sdk';
+import {
+  platformOrigins,
+  postPaddlePaidNotice,
+} from '@flea-market/creator-sdk';
+import type { PlatformTarget } from '@flea-market/creator-sdk';
 import { createServiceLog } from '@flea-market/observability';
 
 // A stand-in for the two outbound dependencies the buyer path calls. One
@@ -63,7 +67,12 @@ export type FakeCheckoutOptions = {
   webhookSecret: string;
   /** Paddle business id to put on the notice, when the connection has one. */
   sellerId?: string;
-  /** Where Pay sends the buyer. Defaults to the SDK platform origin's /purchase. */
+  /**
+   * The platform Pay posts to and returns the buyer to. Defaults to the local
+   * platform; the entrypoint pins staging when it runs as production.
+   */
+  platform?: PlatformTarget;
+  /** Where Pay sends the buyer. Defaults to the platform's /purchase. */
   returnUrl?: string;
   /** Injectable for tests; defaults to the global fetch. */
   fetch?: typeof fetch;
@@ -543,7 +552,9 @@ export function createFakeCreator(
       );
       return;
     }
-    const returnUrl = checkout.returnUrl ?? `${platformOrigin}/purchase`;
+    const platform = checkout.platform ?? 'development';
+    const returnUrl =
+      checkout.returnUrl ?? `${platformOrigins[platform]}/purchase`;
     // A free staging service can take about 75 seconds to wake, and the first
     // notice of a run arrives while it is still cold. Wait past that, so the
     // buyer's first Pay does not fail and need a retry.
@@ -552,6 +563,7 @@ export function createFakeCreator(
     let failure = '';
     try {
       const answer = await postPaddlePaidNotice({
+        target: platform,
         connectionId: fields.connectionId,
         notificationSecret: checkout.webhookSecret,
         orderId: fields.orderId,

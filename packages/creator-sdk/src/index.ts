@@ -5,12 +5,16 @@ export const platformOrigins = {
   staging: 'https://flea-market-creator-api-sg.onrender.com',
 } as const;
 
-export const platformOrigin =
-  process.env.NODE_ENV === 'production'
-    ? platformOrigins.staging
-    : platformOrigins.development;
+export type PlatformTarget = keyof typeof platformOrigins;
 
 export type PaddlePaidNoticeOptions = {
+  /**
+   * The platform that receives the notice. Unset, development and test (and an
+   * unset NODE_ENV) mean the local platform. Production has no default: a
+   * production caller must name its target, so a notice cannot reach staging by
+   * accident.
+   */
+  target?: PlatformTarget;
   connectionId: string;
   notificationSecret: string;
   orderId: string;
@@ -23,7 +27,17 @@ export type PaddlePaidNoticeOptions = {
   now?: () => number;
 };
 
+function resolveTarget(target: PlatformTarget | undefined): PlatformTarget {
+  if (target) return target;
+  if (process.env.NODE_ENV === 'production')
+    throw new Error(
+      'creator-sdk: NODE_ENV=production needs an explicit platform target',
+    );
+  return 'development';
+}
+
 export async function postPaddlePaidNotice({
+  target,
   connectionId,
   notificationSecret,
   orderId,
@@ -35,6 +49,7 @@ export async function postPaddlePaidNotice({
   signal,
   now = Date.now,
 }: PaddlePaidNoticeOptions): Promise<Response> {
+  const origin = platformOrigins[resolveTarget(target)];
   const trimmedConnectionId = connectionId.trim();
   if (!trimmedConnectionId)
     throw new Error('provider_connection_id is required');
@@ -61,7 +76,7 @@ export async function postPaddlePaidNotice({
   )
     .update(`${timestamp}:${event}`)
     .digest('hex')}`;
-  const url = `${platformOrigin}/v1/public/provider-callbacks/paddle/${encodeURIComponent(
+  const url = `${origin}/v1/public/provider-callbacks/paddle/${encodeURIComponent(
     trimmedConnectionId,
   )}`;
 

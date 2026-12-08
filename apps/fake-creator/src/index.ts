@@ -13,9 +13,10 @@
 //
 // Checkout face: set PADDLE_WEBHOOK_SECRET to serve /checkout; optional
 // PADDLE_BUSINESS_ID and CHECKOUT_RETURN_URL. Unset, the routes answer 404.
-// The SDK selects the platform origin from its code config; the connection id
-// comes from each checkout link.
+// The platform is chosen here: NODE_ENV=production pins staging, anything else
+// posts to the local platform. The connection id comes from each checkout link.
 
+import type { PlatformTarget } from '@flea-market/creator-sdk';
 import { createFakeCreator } from './server.js';
 import type { FakeCheckoutOptions } from './server.js';
 
@@ -44,9 +45,15 @@ const faults = process.env.FAKE_FAULTS === '1';
 const webhookSecret = text('PADDLE_WEBHOOK_SECRET');
 const businessId = text('PADDLE_BUSINESS_ID');
 const returnUrl = text('CHECKOUT_RETURN_URL');
+// The render blueprint runs this service as production, and that service
+// serves staging, so production pins the staging platform. Every other run is
+// a local one. The SDK has no production default on purpose.
+const platform: PlatformTarget =
+  process.env.NODE_ENV === 'production' ? 'staging' : 'development';
 const checkout: FakeCheckoutOptions | undefined = webhookSecret
   ? {
       webhookSecret,
+      platform,
       ...(businessId ? { sellerId: businessId } : {}),
       ...(returnUrl ? { returnUrl } : {}),
     }
@@ -74,7 +81,7 @@ try {
   const { url } = await fake.listen(port, host);
   const checkoutLine = !checkout
     ? 'checkout disabled, /checkout answers 404'
-    : 'checkout served at /checkout; Pay uses the SDK platform origin';
+    : `checkout served at /checkout; Pay posts to the ${platform} platform`;
   process.stdout.write(
     `fake-creator listening on ${url} (${
       faults

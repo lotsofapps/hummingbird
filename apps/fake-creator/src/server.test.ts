@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { platformOrigin } from '@flea-market/creator-sdk';
+import { platformOrigins } from '@flea-market/creator-sdk';
 import type { FakeCreatorOptions, FakeCreatorServer } from './server.js';
 import { createFakeCreator } from './server.js';
 
@@ -501,9 +501,11 @@ describe('fake-creator checkout face', () => {
       provider_connection_id: 'conn 2',
     });
     expect(response.status).toBe(303);
-    expect(response.headers.get('location')).toBe(`${platformOrigin}/purchase`);
+    expect(response.headers.get('location')).toBe(
+      `${platformOrigins.development}/purchase`,
+    );
     expect(notices[0]?.url).toBe(
-      `${platformOrigin}/v1/public/provider-callbacks/paddle/conn%202`,
+      `${platformOrigins.development}/v1/public/provider-callbacks/paddle/conn%202`,
     );
   });
 
@@ -518,19 +520,37 @@ describe('fake-creator checkout face', () => {
     expect(response.headers.get('location')).toBe('https://buyer.test/done');
   });
 
+  it('posts to the staging platform when the checkout names it', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({
+      checkout: { ...checkout, platform: 'staging' },
+    });
+
+    const response = await pay(url);
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      `${platformOrigins.staging}/purchase`,
+    );
+    expect(notices[0]?.url).toBe(
+      `${platformOrigins.staging}/v1/public/provider-callbacks/paddle/connection-1`,
+    );
+  });
+
   it('signs the paid notice on Pay and sends the buyer back', async () => {
     const { checkout, notices } = checkoutSetup();
     const url = await start({ checkout });
 
     const response = await pay(url);
     expect(response.status).toBe(303);
-    expect(response.headers.get('location')).toBe(`${platformOrigin}/purchase`);
+    expect(response.headers.get('location')).toBe(
+      `${platformOrigins.development}/purchase`,
+    );
     expect(notices).toHaveLength(1);
 
     const notice = notices[0];
     if (!notice) throw new Error('the pay form sent no notice');
     expect(notice.url).toBe(
-      `${platformOrigin}/v1/public/provider-callbacks/paddle/connection-1`,
+      `${platformOrigins.development}/v1/public/provider-callbacks/paddle/connection-1`,
     );
     expect(notice.signature).toMatch(/^ts=\d+;h1=[0-9a-f]{64}$/);
     const event = JSON.parse(notice.body) as {

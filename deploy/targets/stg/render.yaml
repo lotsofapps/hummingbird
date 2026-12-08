@@ -251,6 +251,7 @@ services:
       # engine-strict is set in .npmrc and every package asks for Node 24.
       - key: NODE_VERSION
         value: '24'
+      # Production pins this fake's checkout to the staging platform.
       - key: NODE_ENV
         value: production
       # Render assigns the port. The host must not stay loopback, or the

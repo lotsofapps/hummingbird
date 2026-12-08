@@ -47,6 +47,7 @@ function baseEnv(): NodeJS.ProcessEnv {
     'CHECKOUT_RETURN_URL',
     'FAKE_ALLOWED_PLATFORM_ORIGINS',
     'FAKE_FAULTS',
+    'NODE_ENV',
   ])
     delete env[name];
   return env;
@@ -62,15 +63,25 @@ describe('fake-creator entrypoint', () => {
     expect(line).toContain('checkout served at /checkout');
   });
 
-  it('ignores the removed allowlist and uses the SDK platform origin', async () => {
+  it('ignores the removed allowlist and posts to the local platform', async () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_WEBHOOK_SECRET: 'whsec_test',
       FAKE_ALLOWED_PLATFORM_ORIGINS: 'https://attacker.test',
     });
 
-    expect(line).toContain('Pay uses the SDK platform origin');
+    expect(line).toContain('Pay posts to the development platform');
     expect(line).not.toContain('attacker.test');
+  });
+
+  it('pins staging when it runs as production', async () => {
+    const line = await startupLine({
+      ...baseEnv(),
+      NODE_ENV: 'production',
+      PADDLE_WEBHOOK_SECRET: 'whsec_test',
+    });
+
+    expect(line).toContain('Pay posts to the staging platform');
   });
 
   it('keeps the checkout face off without the secret, and ignores the retired names', async () => {

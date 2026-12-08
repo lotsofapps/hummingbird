@@ -1,26 +1,78 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
-import {
-  platformOrigin,
-  platformOrigins,
-  postPaddlePaidNotice,
-} from './index.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { platformOrigins, postPaddlePaidNotice } from './index.js';
 
 type PostedNotice = {
   url: string;
   init: RequestInit;
 };
 
+const notice = {
+  connectionId: 'connection-1',
+  notificationSecret: 'whsec_test',
+  orderId: 'order-1',
+  checkoutKey: 'checkout-key-1',
+  amountMinor: '500',
+  currency: 'USD',
+};
+
 describe('Paddle paid notice SDK', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('uses the configured environment origins', () => {
     expect(platformOrigins.development).toBe('http://127.0.0.1:8080');
     expect(platformOrigins.staging).toBe(
       'https://flea-market-creator-api-sg.onrender.com',
     );
-    expect(platformOrigin).toBe(platformOrigins.development);
+  });
+
+  it('posts to the local platform outside production when no target is named', async () => {
+    vi.stubEnv('NODE_ENV', 'test');
+    let posted: string | undefined;
+    await postPaddlePaidNotice({
+      ...notice,
+      fetch: async (input) => {
+        posted = String(input);
+        return new Response('{}', { status: 200 });
+      },
+    });
+
+    expect(posted).toBe(
+      `${platformOrigins.development}/v1/public/provider-callbacks/paddle/connection-1`,
+    );
+  });
+
+  it('refuses to choose a platform in production without a named target', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const send = vi.fn(async () => new Response('{}', { status: 200 }));
+
+    await expect(
+      postPaddlePaidNotice({ ...notice, fetch: send }),
+    ).rejects.toThrow('explicit platform target');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('posts to the named target in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    let posted: string | undefined;
+    await postPaddlePaidNotice({
+      ...notice,
+      target: 'staging',
+      fetch: async (input) => {
+        posted = String(input);
+        return new Response('{}', { status: 200 });
+      },
+    });
+
+    expect(posted).toBe(
+      `${platformOrigins.staging}/v1/public/provider-callbacks/paddle/connection-1`,
+    );
   });
 
   it('posts the Paddle notice to the connection callback with the platform signature', async () => {
+    vi.stubEnv('NODE_ENV', 'test');
     let posted: PostedNotice | undefined;
     await postPaddlePaidNotice({
       connectionId: 'connection 1',
@@ -38,7 +90,7 @@ describe('Paddle paid notice SDK', () => {
     });
 
     expect(posted?.url).toBe(
-      `${platformOrigin}/v1/public/provider-callbacks/paddle/connection%201`,
+      `${platformOrigins.development}/v1/public/provider-callbacks/paddle/connection%201`,
     );
     expect(posted?.init.method).toBe('POST');
     expect(new Headers(posted?.init.headers).get('content-type')).toBe(

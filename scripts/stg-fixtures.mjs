@@ -22,8 +22,9 @@
 //   PADDLE_WEBHOOK_SECRET=<the same secret>
 //   PADDLE_BUSINESS_ID=<PADDLE_BUSINESS_ID, when the fake sets one>
 //
-// The SDK selects the platform origin from its code config; only the connection
-// id reaches the fake in the checkout link. The fake ignores platform_base_url.
+// The fake picks the staging platform when it runs with NODE_ENV=production;
+// only the connection id reaches it in the checkout link. The fake ignores
+// platform_base_url.
 //
 // Everything goes through the public HTTP routes; the script never runs SQL.
 // DATABASE_URL is required so a run names the database it prepares, but the
