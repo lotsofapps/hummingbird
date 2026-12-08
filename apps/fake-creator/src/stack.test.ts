@@ -397,8 +397,8 @@ describe('stack contract', () => {
     // keeps the browser on this one origin, so the session cookie is
     // first-party; the bundle names no API host and calls those paths.
     const statics = entries.filter((e) => e.includes('runtime: static'));
-    expect(statics).toHaveLength(2);
-    const dashboard = withText('name: flea-market-dashboard')[0] ?? '';
+    expect(statics).toHaveLength(1);
+    const dashboard = statics[0] ?? '';
     expect(dashboard).toContain('name: flea-market-dashboard');
     expect(dashboard).toContain('staticPublishPath: apps/dashboard/dist');
     // Nobody deploys this site: Render rebuilds it on each commit to the
@@ -440,8 +440,6 @@ describe('stack contract', () => {
       'source: /v1/entitlements/*',
       'source: /v1/*',
       'source: /auth/*',
-      'source: /store',
-      'source: /store/*',
       'source: /*',
     ].map((rule) => dashboard.indexOf(rule));
     for (const index of routeOrder) expect(index).toBeGreaterThanOrEqual(0);
@@ -451,29 +449,6 @@ describe('stack contract', () => {
     expect(dashboard).not.toContain('VITE_CREATOR_API_URL');
     // A static site talks to no database, so it holds no database credential.
     expect(dashboard).not.toContain('DATABASE_URL');
-
-    // Hummingbird is the dashboard's build under /store. It is its own site, so
-    // its publish path and build match the dashboard's, it falls back to
-    // index.html for its own deep links, and the dashboard proxies /store to it
-    // by name. The prefix is stripped, so the destination carries no /store.
-    const storeSite = withText('name: hummingbird-store');
-    expect(storeSite).toHaveLength(1);
-    const hummingbird = storeSite[0] ?? '';
-    expect(hummingbird).toContain('runtime: static');
-    expect(hummingbird).toContain('staticPublishPath: apps/dashboard/dist');
-    expect(hummingbird).toMatch(/branch: master/);
-    expect(hummingbird).toMatch(/autoDeploy: true/);
-    expect(hummingbird).toContain('pnpm --filter @flea-market/dashboard build');
-    expect(hummingbird).toMatch(/- key: NODE_VERSION\n\s+value: '24'/);
-    expect(hummingbird).toMatch(
-      /- type: rewrite\n\s+source: \/\*\n\s+destination: \/index\.html/,
-    );
-    expect(dashboard).toContain(
-      'destination: https://hummingbird-store.onrender.com/*',
-    );
-    expect(dashboard).toContain(
-      'destination: https://hummingbird-store.onrender.com/\n',
-    );
 
     // The fake creator is the second thing here that is not a role, and for the
     // same reason as the static site: it is the counterparty, not the platform.

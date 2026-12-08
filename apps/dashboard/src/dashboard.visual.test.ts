@@ -428,6 +428,14 @@ const cases: Case[] = [
     content: '[data-connections="creator"] tbody tr, .provider-card',
   },
   {
+    // The store is served under /store on this host and renders the shop page.
+    name: 'store',
+    path: '/store',
+    heading: 'Shop',
+    level: 1,
+    content: '[data-connections="creator"] tbody tr, .provider-card',
+  },
+  {
     name: 'alerts',
     path: '/alerts',
     heading: 'Alerts',

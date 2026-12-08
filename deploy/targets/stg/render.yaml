@@ -224,42 +224,8 @@ services:
       - type: rewrite
         source: /auth/*
         destination: https://flea-market-creator-api-sg.onrender.com/auth/*
-      # Hummingbird under /store is proxied to its own site. Unlike the API
-      # rules, the prefix is not repeated: that site serves its files from its
-      # root, so `/store/x` reaches it as `/x`. A bare `/store` has its own rule
-      # because `/store/*` may not match it. Its build loads assets from the
-      # root, so it works only once the app builds with a /store base.
-      - type: rewrite
-        source: /store
-        destination: https://hummingbird-store.onrender.com/
-      - type: rewrite
-        source: /store/*
-        destination: https://hummingbird-store.onrender.com/*
       # A single-page app reads window.location, so /buy/*, /purchase and
       # /recover all need index.html. One rewrite covers every path.
-      - type: rewrite
-        source: /*
-        destination: /index.html
-
-  # Hummingbird, served under /store on the dashboard host. It builds the same
-  # app as the dashboard, so its runtime, branch, build and publish path match
-  # the dashboard's, and Render rebuilds it on each commit to master. It is a
-  # site of its own because the dashboard proxies /store to it, and a static
-  # site serves only its own root. Its fallback answers the deep links under
-  # /store, as the dashboard's does for its own.
-  - type: web
-    name: hummingbird-store
-    runtime: static
-    branch: master
-    autoDeploy: true
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @flea-market/contracts build && pnpm --filter @flea-market/dashboard build
-    staticPublishPath: apps/dashboard/dist
-    envVars:
-      # Pinned for the same reason as the dashboard's: engine-strict refuses any
-      # other Node, so the bundle is built on the version the rest of the repo uses.
-      - key: NODE_VERSION
-        value: '24'
-    routes:
       - type: rewrite
         source: /*
         destination: /index.html

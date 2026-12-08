@@ -24,6 +24,9 @@ export function pathForDestination(destination: Destination): string {
 /** A detail route keeps its parent destination selected. */
 export function destinationFromPath(path: string): Destination {
   const first = path.split('/')[1] ?? '';
+  // The store is served under /store on this host, so it opens the same page
+  // as the shop destination rather than the Today page.
+  if (first === 'store') return 'shop';
   if (destinationSet.has(first)) return first as Destination;
   return 'today';
 }
