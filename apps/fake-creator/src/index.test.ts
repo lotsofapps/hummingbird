@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// The checkout face is opt-in by one value: PADDLE_WEBHOOK_SECRET. The SDK owns
+// The checkout face is opt-in by one value: PADDLE_WEBHOOK_SECRET. Code owns
 // the platform origin; the connection id comes from each checkout link.
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));

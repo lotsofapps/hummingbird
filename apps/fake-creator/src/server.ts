@@ -1,11 +1,9 @@
 import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import {
-  platformOrigins,
-  postPaddlePaidNotice,
-} from '@flea-market/creator-sdk';
+import { platformOrigins, postToPlatform } from '@flea-market/creator-sdk';
 import type { PlatformTarget } from '@flea-market/creator-sdk';
 import { createServiceLog } from '@flea-market/observability';
+import { paddleCallbackPath, signedPaddlePaidNotice } from './paddle.js';
 
 // A stand-in for the two outbound dependencies the buyer path calls. One
 // process carries four faces:
@@ -526,8 +524,8 @@ export function createFakeCreator(
     sendHtml(response, 200, checkoutHtml(fields));
   }
 
-  // Sign and deliver the paid notice the way Paddle does: HMAC-SHA256 over
-  // `<timestamp>:<raw body>`. The secret stays in this process.
+  // Build and sign the Paddle paid notice here, then hand the bytes to the
+  // SDK for delivery. The secret stays in this process.
   async function payCheckout(
     request: IncomingMessage,
     response: ServerResponse,
@@ -562,18 +560,25 @@ export function createFakeCreator(
     let delivered = false;
     let failure = '';
     try {
-      const answer = await postPaddlePaidNotice({
-        target: platform,
-        connectionId: fields.connectionId,
+      const notice = signedPaddlePaidNotice({
         notificationSecret: checkout.webhookSecret,
         orderId: fields.orderId,
         checkoutKey: fields.checkoutKey,
         amountMinor: fields.amountMinor,
         currency: fields.currency,
         ...(checkout.sellerId ? { sellerId: checkout.sellerId } : {}),
+        now,
+      });
+      const answer = await postToPlatform({
+        target: platform,
+        path: paddleCallbackPath(fields.connectionId),
+        body: notice.body,
+        headers: {
+          'content-type': 'application/json',
+          'paddle-signature': notice.signature,
+        },
         ...(checkout.fetch ? { fetch: checkout.fetch } : {}),
         signal: AbortSignal.timeout(noticeTimeoutMs),
-        now,
       });
       delivered = answer.ok;
       if (!delivered) failure = `The platform answered ${answer.status}.`;

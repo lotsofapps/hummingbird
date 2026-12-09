@@ -1624,8 +1624,8 @@ entitlement.
 With `FAKE_CHECKOUT_URL=https://<fake-creator>/checkout` the connection is
 seller-owned instead: it carries no write key, and its checkout page is the
 staging fake. `PADDLE_API_KEY` is then optional. The fake needs its checkout
-env set to the same secret. The SDK selects the staging platform origin from
-code; only the connection id arrives in the checkout link:
+env set to the same secret. Code selects the staging platform origin, not the
+checkout link; only the connection id arrives in the checkout link:
 
 ```
 PADDLE_WEBHOOK_SECRET=<the same notification secret>

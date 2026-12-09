@@ -96,10 +96,11 @@ carrying the run id the platform sent and the answer it gave.
 
 A seller-owned Paddle connection hands the buyer to the creator's own checkout
 page. The fake serves one. `GET /checkout` renders the order from the handoff
-link; `POST /checkout/pay` uses the creator SDK to sign a Paddle
-`transaction.completed` notice (HMAC-SHA256 over `<ts>:<raw body>`) and posts it
-to the platform at `/v1/public/provider-callbacks/paddle/<connection id>`. The
-fake chooses the platform: `NODE_ENV=production` pins staging
+link; `POST /checkout/pay` builds a Paddle `transaction.completed` notice and
+signs it (HMAC-SHA256 over `<ts>:<raw body>`) with the fake's own secret. The
+creator SDK then posts it to the chosen platform at
+`/v1/public/provider-callbacks/paddle/<connection id>`. The fake chooses the
+platform: `NODE_ENV=production` pins staging
 (`https://flea-market-creator-api-sg.onrender.com`), and any other run posts to
 the local platform (`http://127.0.0.1:8080`). Only the connection id comes from
 the handoff link. The buyer returns to `CHECKOUT_RETURN_URL`, default

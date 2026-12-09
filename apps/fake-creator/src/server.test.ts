@@ -482,7 +482,7 @@ describe('fake-creator checkout face', () => {
     expect(response.status).toBe(200);
   });
 
-  it('ignores a platform origin from the checkout link and posts through the SDK', async () => {
+  it('ignores a platform origin from the checkout link and posts to the platform it names', async () => {
     const { checkout, notices } = checkoutSetup();
     const url = await start({ checkout });
 
