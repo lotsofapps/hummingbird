@@ -96,28 +96,34 @@ carrying the run id the platform sent and the answer it gave.
 
 A seller-owned Paddle connection hands the buyer to the creator's own checkout
 page. The fake serves one. `GET /checkout` renders the order from the handoff
-link; `POST /checkout/pay` signs a Paddle `transaction.completed` notice
-(HMAC-SHA256 over `<ts>:<raw body>`), posts it to
-`<platform origin>/v1/public/provider-callbacks/paddle/<connection id>`, and
-redirects the buyer to `CHECKOUT_RETURN_URL`, default `<platform origin>/purchase`.
-The platform origin and the connection id come from the handoff link, so the
-fake reads neither from env. Pay posts only to an origin in
-`FAKE_ALLOWED_PLATFORM_ORIGINS`; with that list unset or empty it refuses,
-signs nothing and posts nothing. No money moves.
+link; `POST /checkout/pay` builds a Paddle `transaction.completed` notice and
+signs it (HMAC-SHA256 over `<ts>:<raw body>`) with the fake's own secret. The
+creator SDK then posts it to the chosen platform at
+`/v1/public/provider-callbacks/paddle/<connection id>`. The fake chooses the
+platform: `NODE_ENV=production` pins staging
+(`https://flea-market-creator-api-sg.onrender.com`), and any other run posts to
+the local platform (`http://127.0.0.1:8080`). Only the connection id comes from
+the handoff link. The buyer returns to `CHECKOUT_RETURN_URL`, default
+`<platform>/purchase`. No money moves.
+
+Inside this compose container, `127.0.0.1` is the container itself. A local run
+cannot take the notice, so Pay answers 502, "The platform could not be reached".
+Run the fake on the host (`node apps/fake-creator/dist/index.js`) when the
+platform runs on the host, or run it as production for staging. The SDK has no
+production default: a production caller that names no platform throws instead of
+posting to staging.
 
 Set the secret to serve the face, or leave it unset:
 
 ```
 PADDLE_WEBHOOK_SECRET=<that connection's notification secret>
-FAKE_ALLOWED_PLATFORM_ORIGINS=<the platform origin, e.g. https://staging.example.invalid>
 PADDLE_BUSINESS_ID=<optional; must match the connection when set>
 CHECKOUT_RETURN_URL=<optional>
 ```
 
-A partial set is a startup error that names the missing variables. With none
-set, both routes answer 404 like any unknown route. The page carries no script
-and no external asset, never shows the secret, and no log line carries the
-secret or the checkout key.
+With the secret unset, both routes answer 404 like any unknown route. The page
+carries no script and no external asset, never shows the secret, and no log line
+carries the secret or the checkout key.
 
 The connection's checkout URL must be HTTPS, so use this face through a tunnel
 or on staging, not on a plain loopback address. To create the seller-owned

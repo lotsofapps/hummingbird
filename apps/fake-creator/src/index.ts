@@ -13,10 +13,10 @@
 //
 // Checkout face: set PADDLE_WEBHOOK_SECRET to serve /checkout; optional
 // PADDLE_BUSINESS_ID and CHECKOUT_RETURN_URL. Unset, the routes answer 404.
-// FAKE_ALLOWED_PLATFORM_ORIGINS is a comma list of the platform origins Pay may
-// post a notice to; empty or unset, every Pay refuses. The platform origin and
-// connection id come from each checkout link, not env.
+// The platform is chosen here: NODE_ENV=production pins staging, anything else
+// posts to the local platform. The connection id comes from each checkout link.
 
+import type { PlatformTarget } from '@flea-market/creator-sdk';
 import { createFakeCreator } from './server.js';
 import type { FakeCheckoutOptions } from './server.js';
 
@@ -33,13 +33,6 @@ function text(name: string): string | undefined {
   return raw ? raw : undefined;
 }
 
-function list(name: string): string[] {
-  return (process.env[name] ?? '')
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
-
 const port = integer('PORT', 4100);
 if (port < 0 || port > 65535) throw new Error('PORT must be a port number');
 
@@ -52,11 +45,15 @@ const faults = process.env.FAKE_FAULTS === '1';
 const webhookSecret = text('PADDLE_WEBHOOK_SECRET');
 const businessId = text('PADDLE_BUSINESS_ID');
 const returnUrl = text('CHECKOUT_RETURN_URL');
-const allowedPlatformOrigins = list('FAKE_ALLOWED_PLATFORM_ORIGINS');
+// The render blueprint runs this service as production, and that service
+// serves staging, so production pins the staging platform. Every other run is
+// a local one. The SDK has no production default on purpose.
+const platform: PlatformTarget =
+  process.env.NODE_ENV === 'production' ? 'staging' : 'development';
 const checkout: FakeCheckoutOptions | undefined = webhookSecret
   ? {
       webhookSecret,
-      allowedPlatformOrigins,
+      platform,
       ...(businessId ? { sellerId: businessId } : {}),
       ...(returnUrl ? { returnUrl } : {}),
     }
@@ -84,9 +81,7 @@ try {
   const { url } = await fake.listen(port, host);
   const checkoutLine = !checkout
     ? 'checkout disabled, /checkout answers 404'
-    : allowedPlatformOrigins.length === 0
-      ? 'checkout served at /checkout; Pay refuses every origin, set FAKE_ALLOWED_PLATFORM_ORIGINS'
-      : `checkout served at /checkout; Pay posts only to ${allowedPlatformOrigins.join(', ')}`;
+    : `checkout served at /checkout; Pay posts to the ${platform} platform`;
   process.stdout.write(
     `fake-creator listening on ${url} (${
       faults

@@ -35,11 +35,10 @@ services:
       # Empty means the fault face answers 404; 1 serves it.
       FAKE_FAULTS: '${FAKE_FAULTS:-}'
       # Empty serves no checkout page. Set PADDLE_WEBHOOK_SECRET to serve
-      # GET /checkout and POST /checkout/pay.
+      # GET /checkout and POST /checkout/pay. With NODE_ENV unset, Pay posts to
+      # the local platform at 127.0.0.1:8080, which is this container, so Pay
+      # answers 502 here. Run the fake on the host, or as production, for Pay.
       PADDLE_WEBHOOK_SECRET: '${PADDLE_WEBHOOK_SECRET:-}'
-      # The platform origins Pay may post to, comma-separated. Empty refuses
-      # every Pay.
-      FAKE_ALLOWED_PLATFORM_ORIGINS: '${FAKE_ALLOWED_PLATFORM_ORIGINS:-}'
       PADDLE_BUSINESS_ID: '${PADDLE_BUSINESS_ID:-}'
       CHECKOUT_RETURN_URL: '${CHECKOUT_RETURN_URL:-}'
       FAKE_ITEM_NAME: '${FAKE_ITEM_NAME:-Local fake item}'
