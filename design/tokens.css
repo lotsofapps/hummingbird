@@ -1,0 +1,57 @@
+/* Hummingbird design kit — tokens (v3, locked 2026-12-10)
+   Every value here comes from design-system.md. Do not add a colour,
+   a size or a font that is not in that file. */
+
+:root {
+  /* ground */
+  --hb-paper: #fbf8f1;
+  --hb-sheet: #eee7d7;
+  --hb-white: #fff;
+
+  /* ink */
+  --hb-ink: #120d07;
+  --hb-ink-strong: #241e15;
+  --hb-ink-2: #3a3226;
+  --hb-ink-3: #4a4132;
+  --hb-label: #5f5443;
+  --hb-icon-idle: rgba(18, 13, 7, .70);
+
+  /* rules */
+  --hb-rule: rgba(18, 13, 7, .16);
+  --hb-rule-soft: rgba(18, 13, 7, .11);
+  --hb-rule-mid: rgba(18, 13, 7, .12);
+  --hb-rule-faint: rgba(18, 13, 7, .32);
+
+  /* glass */
+  --hb-pane-1: rgba(62, 56, 44, .74);
+  --hb-pane-2: rgba(26, 23, 18, .93);
+  --hb-pane-edge: rgba(255, 255, 255, .32);
+  --hb-pane-ink: #fdfaf1;
+  --hb-pane-label: rgba(244, 239, 227, .72);
+  --hb-pane-note: rgba(244, 239, 227, .68);
+  --hb-pane-underline: rgba(244, 239, 227, .45);
+  --hb-pane-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), 0 2.2cqw 4.6cqw rgba(38, 28, 12, .26);
+
+  /* controls */
+  --hb-control: #f7f2e5;
+  --hb-control-ink: #1b1610;
+
+  /* type */
+  --hb-font: "Source Serif 4", Georgia, serif;
+  --hb-weight-body: 400;
+  --hb-weight-em: 600;
+  --hb-weight-numeral: 300;
+
+  /* radius */
+  --hb-radius-frame: 12px;
+  --hb-radius-pane: 2cqw;
+  --hb-radius-sheet: 1.6cqw;
+  --hb-radius-control: 99px;
+
+  /* motion */
+  --hb-motion: 200ms;
+
+  /* layout */
+  --hb-frame-max: 940px;
+  --hb-rail: 16.5%;
+}

@@ -1,0 +1,57 @@
+/* Hummingbird design kit — documentation pages (not part of the product). */
+
+body {
+  margin: 0;
+  background: #fff;
+  color: #171717;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.doc { max-width: 980px; margin: 0 auto; padding: 32px 24px 64px; }
+.eyebrow { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #737373; }
+h1 { font-size: 28px; line-height: 1.15; letter-spacing: -.02em; margin: 6px 0 8px; font-weight: 650; }
+h2 { font-size: 18px; margin: 40px 0 10px; font-weight: 650; letter-spacing: -.01em; }
+p { font-size: 14px; line-height: 1.55; color: #525252; margin: 0 0 12px; max-width: 68ch; }
+p a, li a { color: #171717; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: #f5f5f4; padding: 1px 5px; border-radius: 4px; }
+ul { font-size: 14px; line-height: 1.6; color: #525252; padding-left: 20px; margin: 0 0 12px; }
+.hr { border: 0; border-top: 1px solid #ececec; margin: 28px 0; }
+
+/* preview frame: fixed width so cqw scales as on a real page */
+.preview { width: 100%; max-width: 900px; }
+
+/* links index */
+.links { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 24px; margin: 12px 0 0; }
+.links a { display: block; font-size: 14px; color: #171717; text-decoration: none; padding: 8px 0; border-bottom: 1px solid #ececec; }
+.links a span { display: block; font-size: 12px; color: #737373; margin-top: 2px; }
+
+/* swatches */
+.sw { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 12px; }
+.sw div { font-size: 11px; color: #525252; }
+.sw i { display: block; height: 56px; border-radius: 8px; margin-bottom: 6px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }
+
+/* type */
+.type { font-family: "Source Serif 4", Georgia, serif; color: #120d07; }
+.type .n { font-size: 64px; font-weight: 300; letter-spacing: -.035em; line-height: 1; }
+.type .u { font-size: 15px; font-style: italic; color: #3a3226; }
+.type .s { font-size: 16px; margin-top: 14px; }
+.type .s b { font-weight: 600; }
+.type .l { font-size: 12px; color: #5f5443; margin-top: 14px; }
+
+/* component block */
+.block { border: 1px solid #ececec; border-radius: 10px; padding: 18px; margin: 12px 0; }
+.block .cap { font-size: 12px; color: #737373; margin: 0 0 12px; }
+.block .cap b { color: #171717; }
+
+/* icon grid */
+.icons { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-top: 16px; }
+.icon-cell { border: 1px solid #ececec; border-radius: 10px; padding: 14px; text-align: center; color: #120d07; font-family: "Source Serif 4", Georgia, serif; }
+.icon-cell svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.icon-cell b { display: block; font-size: 13px; font-weight: 600; margin-top: 8px; }
+.icon-cell i { display: block; font-size: 11px; color: #5f5443; font-style: italic; margin-top: 2px; }
+
+@media (max-width: 620px) {
+  .doc { padding: 20px 16px 48px; }
+  .links, .sw { grid-template-columns: 1fr 1fr; }
+  .icons { grid-template-columns: repeat(3, 1fr); }
+}

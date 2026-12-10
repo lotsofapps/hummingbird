@@ -5,7 +5,7 @@ Digital product distribution and entitlement platform. V1.
 - [V1 spec](docs/spec.md) — locked requirements contract.
 - [V1 system design](docs/system-design.md) — locked components, data, interfaces.
 - [V1 architecture](docs/architecture.md) — locked layers, repository structure and cross-cutting rules.
-- [Design](design/current/design-system.md) — frozen design direction, The Counter.
+- [Design](design/design-system.md) — frozen design direction, The Counter.
 
 ## Development
 

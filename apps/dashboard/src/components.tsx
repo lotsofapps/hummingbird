@@ -67,7 +67,7 @@ export function Empty({ children }: { children: ReactNode }) {
 
 /**
  * Status is always a word. The tint or mark repeats it; colour never carries
- * the meaning alone (design/current/design-system.md §4).
+ * the meaning alone (design/design-system.md §4).
  */
 export function Status({ value, label }: { value: string; label?: string }) {
   const state = value.replaceAll('_', '-');
