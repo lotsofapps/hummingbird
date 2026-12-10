@@ -17,6 +17,7 @@ an icon set, nine page mocks and a sheet of components.
 - `tokens.css` — every colour, radius, font weight and the motion value. No value outside `design-system.md` belongs here.
 - `components.css` — the frame, header, rail, trail, list, glass pane, index and section rows, text actions, control, steps, icons, and the 620 breakpoint.
 - `icons.svg` — the sprite. 20 symbols, one per term in the map in `ux.md`.
+- `app-icon.svg` — the app mark: a hummingbird engraved on a warm glass tile, drawn in the kit palette. `app-icon-maskable.svg` is the same mark full bleed for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
 - `sales.html`, `offers.html`, `offer.html`, `setup.html`, `project.html`, `your-service.html`, `payments.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.
 - `index.html` — the pack: page links, palette, type.
 - `components.html` — every part, drawn at 900 px, with its class names.
@@ -46,3 +47,4 @@ Open `index.html` in a browser to see the pack.
 - Reviewed 2026-12-10 in the Orca browser at 940 wide and at 390 wide, every page.
 - The owner approved the split, the trail and the icon map on 2026-12-10.
 - The shapes were redrawn on 2026-12-11 as old objects; the term map and the sizes are fixed.
+- The app icon was drawn on 2026-12-11 as an engraved glass tile, at 16, 32, 180, 192 and 512, with a maskable 512.

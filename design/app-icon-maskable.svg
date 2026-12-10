@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="hb-mask-title hb-mask-desc">
+  <title id="hb-mask-title">Hummingbird</title>
+  <desc id="hb-mask-desc">The Hummingbird mark, full bleed, for masked app icons.</desc>
+  <defs>
+    <linearGradient id="hb-glass-m" x1="0" y1="0" x2="0.53" y2="0.85">
+      <stop offset="0" stop-color="#3e382c"/>
+      <stop offset="1" stop-color="#1a1712"/>
+    </linearGradient>
+    <linearGradient id="hb-sheen-m" x1="0" y1="0" x2="0.45" y2="0.55">
+      <stop offset="0" stop-color="#fff" stop-opacity=".10"/>
+      <stop offset="0.42" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="hb-grain-m" x="0" y="0" width="512" height="512" filterUnits="userSpaceOnUse">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch" result="n"/>
+      <feColorMatrix in="n" type="saturate" values="0" result="g"/>
+      <feComponentTransfer in="g" result="a"><feFuncA type="linear" slope="0.08"/></feComponentTransfer>
+      <feComposite in="a" in2="SourceAlpha" operator="in"/>
+    </filter>
+    <g id="hb-bird-m" transform="translate(256,256) scale(0.86) translate(-270,-295)">
+      <path d="M338 198 L450 178 L452 190 L340 218 Z"/>
+      <circle cx="316" cy="212" r="30"/>
+      <path d="M344 214 C356 248 348 296 322 326 C296 356 258 358 236 342 C214 326 218 292 238 266 C258 240 288 206 316 208 Z"/>
+      <path d="M296 300 Q282 150 130 140 Q176 286 296 300 Z"/>
+      <path d="M246 334 C228 376 200 414 164 442 L198 430 L210 452 L228 428 L248 444 L258 404 C258 378 254 350 246 334 Z"/>
+    </g>
+  </defs>
+  <rect width="512" height="512" fill="url(#hb-glass-m)"/>
+  <rect width="512" height="512" fill="#fff" filter="url(#hb-grain-m)"/>
+  <rect width="512" height="512" fill="url(#hb-sheen-m)"/>
+  <g transform="translate(3,4)" fill="#241e15" opacity=".5"><use href="#hb-bird-m"/></g>
+  <g fill="#fdfaf1" opacity=".96"><use href="#hb-bird-m"/></g>
+</svg>
