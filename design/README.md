@@ -45,4 +45,4 @@ Open `index.html` in a browser to see the pack.
 
 - Reviewed 2026-12-10 in the Orca browser at 940 wide and at 390 wide, every page.
 - The owner approved the split, the trail and the icon map on 2026-12-10.
-- The shapes may be redrawn before implementation; the term map and the sizes are fixed.
+- The shapes were redrawn on 2026-12-11 as old objects; the term map and the sizes are fixed.
