@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock · Setup · Hummingbird</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+  /* Mock page only. Three Setup surfaces, captions, self-service provider
+     connections and a two-step archive. Every colour and type value comes
+     from tokens.css; every size follows the kit's cqw scale so a frame
+     still scales as one piece. */
+
+  .mockwrap { display: flex; flex-direction: column; gap: 26px; width: 100%; max-width: var(--hb-frame-max); }
+
+  .cap {
+    font-family: var(--hb-mono); font-size: 11px;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--hb-on-char-2);
+  }
+  .cap b { color: var(--hb-orange-2); font-weight: 500; margin-right: 8px; }
+  .cap span {
+    display: block; margin-top: 5px; max-width: 66ch;
+    font-family: var(--hb-ui); font-size: 13px; line-height: 1.45;
+    letter-spacing: .01em; text-transform: none; color: var(--hb-on-char-3);
+  }
+
+  .lead {
+    margin: 1.4cqw 0 0; max-width: 62ch;
+    font-size: 1.15cqw; line-height: 1.5; color: var(--hb-muted);
+  }
+
+  /* provider connections: one row per account, actions as text */
+  .conns { margin-top: 1.4cqw; border-top: 1px solid var(--hb-ink); }
+  .conn {
+    display: grid; grid-template-columns: 1fr auto;
+    gap: .35cqw 1.4cqw; align-items: baseline;
+    padding: 1.3cqw 0;
+    border-bottom: 1px solid var(--hb-rule-soft);
+  }
+  .conn .cname {
+    font-family: var(--hb-cond); font-weight: 700;
+    font-size: 2cqw; letter-spacing: .06em; text-transform: uppercase;
+  }
+  .conn .cstate {
+    justify-self: end;
+    font-family: var(--hb-mono); font-size: .8cqw;
+    letter-spacing: .12em; text-transform: uppercase; color: var(--hb-ink-2);
+  }
+  .conn .cstate.quiet { color: var(--hb-muted); }
+  .conn .cmeta { grid-column: 1 / -1; font-size: 1.1cqw; color: var(--hb-muted); }
+  .conn .cacts { grid-column: 1 / -1; display: flex; gap: 1.4cqw; margin-top: .4cqw; }
+  .conn .cacts .lnk { margin: 0; }
+
+  /* write-only secrets */
+  .callout {
+    margin-top: 1.6cqw;
+    background: var(--hb-paper);
+    border: 1px solid var(--hb-rule);
+    box-shadow: inset 3px 0 0 var(--hb-orange);
+    padding: 1.1cqw 1.4cqw;
+  }
+  .callout .clab {
+    font-family: var(--hb-mono); font-size: .78cqw;
+    letter-spacing: .18em; text-transform: uppercase; color: var(--hb-muted);
+  }
+  .callout p { margin: .4cqw 0 0; font-size: 1.1cqw; line-height: 1.5; color: var(--hb-muted); }
+
+  /* project settings */
+  .grouplab {
+    margin-top: 1.8cqw; padding-top: 1.1cqw;
+    border-top: 1px solid var(--hb-ink);
+    font-family: var(--hb-mono); font-size: .8cqw;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--hb-muted);
+  }
+
+  /* dangerous act: bottom of the page, two-step, consequence named */
+  .danger { margin-top: 2cqw; padding-top: 1.2cqw; border-top: 1px solid var(--hb-ink); }
+  .danger .dhead {
+    font-family: var(--hb-mono); font-size: .8cqw;
+    letter-spacing: .16em; text-transform: uppercase; color: var(--hb-orange);
+  }
+  .danger p {
+    margin: .5cqw 0 .7cqw; max-width: 60ch;
+    font-size: 1.1cqw; line-height: 1.5; color: var(--hb-muted);
+  }
+  .danger .acts { display: flex; flex-wrap: wrap; gap: 1.4cqw; }
+  .danger .acts .lnk { margin: 0; }
+  .danger .acts .lnk:first-child { border-bottom-color: var(--hb-orange); }
+
+  @media (max-width: 620px) {
+    .hb-page { padding: 16px 0 56px; }
+    .mockwrap { gap: 22px; }
+    .cap { padding: 0 16px; font-size: 9px; }
+    .cap b { margin-right: 6px; }
+    .cap span { font-size: 11.5px; margin-top: 4px; }
+    .lnk { font-size: 8.5px; }
+    .lead { font-size: 10px; margin-top: 11px; }
+    .conns { margin-top: 12px; }
+    .conn { padding: 11px 0; gap: 3px 10px; }
+    .conn .cname { font-size: 15px; }
+    .conn .cstate { font-size: 8px; }
+    .conn .cmeta { font-size: 9px; }
+    .conn .cacts { gap: 12px; margin-top: 4px; }
+    .conn .cacts .lnk { font-size: 8.5px; }
+    .callout { margin-top: 14px; padding: 11px 12px; }
+    .callout .clab { font-size: 7.5px; }
+    .callout p { font-size: 9.5px; }
+    .grouplab { margin-top: 14px; padding-top: 9px; font-size: 7.5px; }
+    .sect .v .acts a { font-size: 8px; }
+    .danger { margin-top: 16px; padding-top: 10px; }
+    .danger .dhead { font-size: 7.5px; }
+    .danger p { font-size: 9.5px; margin: 5px 0 7px; }
+    .danger .acts { gap: 12px; }
+    .danger .acts .lnk { font-size: 8.5px; }
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <!-- The rail and Setup icons this mock uses, copied from icons.svg. -->
+  <symbol id="i-sales" viewBox="0 0 24 24">
+    <path d="M6.3 3.5h11.4v16.7l-1.6-1-1.6 1-1.6-1-1.6 1-1.6-1-1.6 1-1.8-1.1z"/>
+    <path d="M9 6.4h6M9 9.4h6M9 12.4h3.6"/>
+    <path d="M9 15.5h6" stroke-dasharray="1.2 1.8"/>
+  </symbol>
+  <symbol id="i-offers" viewBox="0 0 24 24">
+    <path d="M20.4 5.3v5.4a1.8 1.8 0 0 1-.5 1.3l-8 8a1.8 1.8 0 0 1-2.5 0l-4.7-4.7a1.8 1.8 0 0 1 0-2.5l8-8a1.8 1.8 0 0 1 1.3-.5h5.4a1 1 0 0 1 1 1z"/>
+    <circle cx="17.6" cy="7.6" r="1.25"/>
+  </symbol>
+  <symbol id="i-setup" viewBox="0 0 24 24">
+    <rect x="3.6" y="4.4" width="16.8" height="15.2" rx="1.4"/>
+    <path d="M6.2 8.3h11.6M6.2 12.1h11.6M6.2 15.9h11.6"/>
+    <circle cx="10.2" cy="8.3" r="1.4"/>
+    <circle cx="14.6" cy="12.1" r="1.4"/>
+    <circle cx="8.6" cy="15.9" r="1.4"/>
+  </symbol>
+
+  <symbol id="i-project" viewBox="0 0 24 24">
+    <path d="M3.5 8.2V6.3a1.5 1.5 0 0 1 1.5-1.5h3.6l1.8 1.9h7.6a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/>
+    <path d="M3.5 9.5h17"/>
+    <circle cx="16.6" cy="12.6" r="1.1"/>
+    <path d="M8 12.6h5.8"/>
+  </symbol>
+
+  <symbol id="i-service" viewBox="0 0 24 24">
+    <rect x="3.9" y="4" width="16.2" height="6.8" rx="1.2"/>
+    <rect x="3.9" y="13.2" width="16.2" height="6.8" rx="1.2"/>
+    <path d="M7.2 7.4h2M12.2 7.4h2"/>
+    <path d="M7.2 16.6h6.6"/>
+    <circle cx="17" cy="16.6" r=".9"/>
+  </symbol>
+
+  <symbol id="i-payments" viewBox="0 0 24 24">
+    <rect x="3.2" y="5.8" width="17.6" height="12.4" rx="1.6"/>
+    <path d="M3.2 9.2h17.6"/>
+    <path d="M6.4 12.4h3M6.4 15h2.2M12.4 12.4h2M12.4 15h3.4"/>
+    <circle cx="17.6" cy="15" r="1"/>
+  </symbol>
+
+  <symbol id="i-keys" viewBox="0 0 24 24">
+    <ellipse cx="12" cy="5.9" rx="3.1" ry="3.3"/>
+    <ellipse cx="12" cy="5.9" rx="1.1" ry="1.2"/>
+    <path d="M12 9.2v11.4"/>
+    <path d="M12 13.8h3.4v2.3H12"/>
+    <path d="M12 18.3h2.2v1.9H12"/>
+    <path d="M10.7 9.2h2.6"/>
+  </symbol>
+
+  <symbol id="i-activity" viewBox="0 0 24 24">
+    <path d="M3.2 4.9c5.9-.5 11.8-.5 17.6 0M3.2 19.1c5.9.5 11.8.5 17.6 0"/>
+    <path d="M3.2 12h3.2l2-4.4 3 8.8 2.4-5.8 1.6 3.4h5.4"/>
+  </symbol>
+</svg>
+
+<div class="hb-page">
+<div class="mockwrap">
+
+  <div class="cap" id="setup"><b>1</b>Setup index<span>Five small pages. Each row names one page and gives its state in one sentence; none of them opens a pane.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="mock-sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="mock-offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a class="on"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main">
+        <div class="head"><h2>Setup</h2><div class="today">Northline · one service</div></div>
+        <div class="slist">
+          <a class="srow" href="#project"><span class="n"><svg class="ic"><use href="#i-project"/></svg>Project</span><span class="d">Northline · 3 currencies · 2 units</span></a>
+          <a class="srow" href="#"><span class="n"><svg class="ic"><use href="#i-service"/></svg>Your service</span><span class="d">api.northline.dev</span></a>
+          <a class="srow" href="#payments"><span class="n"><svg class="ic"><use href="#i-payments"/></svg>Payments</span><span class="d">Paddle · verified</span></a>
+          <a class="srow" href="#"><span class="n"><svg class="ic"><use href="#i-keys"/></svg>Server keys</span><span class="d">3 keys</span></a>
+          <a class="srow" href="#"><span class="n"><svg class="ic"><use href="#i-activity"/></svg>Activity</span><span class="d">last change 14:02</span></a>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="cap" id="payments"><b>2</b>Payments<span>Self-service connections. Paddle is attached; Stripe can be attached here. Secrets are write-only, and retiring is at the bottom because it stops new payments.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="mock-sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="mock-offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a class="on"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main">
+        <div class="trail"><a href="#setup">Setup</a><span class="sep">/</span><span class="now">Payments</span></div>
+        <div class="head"><h2>Payments</h2><div class="today">2 providers · 1 verified</div></div>
+        <p class="lead">Connect the provider account that takes the money. Buyers see the provider's payment page, not this one.</p>
+        <div class="conns">
+          <div class="conn">
+            <div class="cname">Paddle</div>
+            <div class="cstate">verified</div>
+            <div class="cmeta">acct_01j8…c4 · used by 2 offers</div>
+            <div class="cacts"><a class="lnk" href="#">Change details</a><a class="lnk" href="#">Retire</a></div>
+          </div>
+          <div class="conn">
+            <div class="cname">Stripe</div>
+            <div class="cstate quiet">not attached</div>
+            <div class="cmeta">No account connected. Attach one to take card payments.</div>
+            <div class="cacts"><a class="lnk" href="#">Attach</a></div>
+          </div>
+        </div>
+        <div class="callout">
+          <div class="clab">Secrets</div>
+          <p>Keys are write-only. You paste a secret once; the console never shows it again. To change it, paste a new one.</p>
+        </div>
+        <div class="danger">
+          <div class="dhead">Retire Paddle</div>
+          <p>Retiring stops new payments through Paddle. It is refused while an offer still uses the connection, so repoint the 2 offers first.</p>
+          <div class="acts"><a class="lnk" href="#">Retire Paddle</a><a class="lnk" href="#">Cancel</a></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="cap" id="project"><b>3</b>Project<span>The two names, the offer options the plan editor reads, Rename, and Archive at the bottom. Archive shows its confirm step and names what buyers lose.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="mock-sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="mock-offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a class="on"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main">
+        <div class="trail"><a href="#setup">Setup</a><span class="sep">/</span><span class="now">Project</span></div>
+        <div class="head"><h2>Project</h2><div class="today">Northline · 3 currencies · 2 units</div></div>
+        <div class="sect first">
+          <div class="k">Name</div>
+          <div class="v">Northline <span class="mut">only you see this</span>
+            <div class="acts"><a href="#">Rename</a></div>
+          </div>
+        </div>
+        <div class="sect">
+          <div class="k">Buyer-facing name</div>
+          <div class="v">Northline <span class="mut">shown on the buy page</span></div>
+        </div>
+        <div class="grouplab">Offer options</div>
+        <div class="sect">
+          <div class="k">Currencies</div>
+          <div class="v">USD · EUR · GBP <span class="mut">offers may use any of them</span></div>
+        </div>
+        <div class="sect">
+          <div class="k">Units</div>
+          <div class="v">credits · calls <span class="mut">the unit buyers see</span></div>
+        </div>
+        <div class="sect">
+          <div class="k">Operation names</div>
+          <div class="v">lookup · verify · bulk <span class="mut">each cost comes from the plan</span></div>
+        </div>
+        <div class="danger">
+          <div class="dhead">Archive project</div>
+          <p>This stops selling the service. Buyers can no longer open the project or its offers.</p>
+          <div class="acts"><a class="lnk" href="#">Archive project</a><a class="lnk" href="#">Cancel</a></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+</div>
+</div>
+</body>
+</html>
