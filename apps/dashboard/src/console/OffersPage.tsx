@@ -1,0 +1,155 @@
+import { useCallback, useState } from 'react';
+import type {
+  CreatorConnectionView,
+  ItemView,
+  OfferOptionsView,
+  PlanView,
+  ProjectView,
+  ProviderConnectionView,
+} from '@flea-market/contracts';
+import { api } from '../api';
+import { formatDuration, formatMoney, pluralize } from '../format';
+import { useRemote } from '../useRemote';
+import { OfferWizard } from './OfferWizard';
+import { EmptyNote, ErrorNote, LoadingNote } from './ui';
+
+type OffersData = {
+  items: ItemView[];
+  plans: PlanView[];
+  connections: CreatorConnectionView[];
+  providers: ProviderConnectionView[];
+  options: OfferOptionsView;
+};
+
+export function OffersPage({
+  project,
+  navigate,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+}) {
+  const load = useCallback(async (): Promise<OffersData> => {
+    const [items, plans, connections, providers, options] = await Promise.all([
+      api.listItems(project.id),
+      api.listPlans(project.id),
+      api.listConnections(project.id),
+      api.listProviderConnections(),
+      api.offerOptions(project.id),
+    ]);
+    return {
+      items,
+      plans,
+      connections: connections.creator_connections,
+      providers: providers.connections,
+      options,
+    };
+  }, [project.id]);
+  const remote = useRemote(load);
+  const [wizard, setWizard] = useState(false);
+
+  if (remote.loading && !remote.data) return <LoadingNote what="offers" />;
+  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+
+  const data = remote.data;
+  const items = data?.items ?? [];
+  const plans = data?.plans ?? [];
+  const planById = new Map(plans.map((plan) => [plan.id, plan]));
+  const liveCount = items.filter((item) => item.published_at !== null).length;
+  const drafts = items.length - liveCount;
+  const planCount = new Set(plans.map((plan) => plan.name)).size;
+
+  return (
+    <>
+      <div className="head band-offers">
+        <h2>Offers</h2>
+        <div className="today">
+          {items.length} {pluralize(items.length, 'offer')} · {liveCount} live ·{' '}
+          {drafts} draft
+        </div>
+      </div>
+
+      <div className="olist">
+        {items.map((item) => {
+          const plan = planById.get(item.plan_version_id);
+          const published = item.published_at !== null;
+          return (
+            <a
+              className="orow"
+              key={item.id}
+              href={`/offers/${encodeURIComponent(item.slug)}`}
+              onClick={(event) => {
+                if (
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                )
+                  return;
+                event.preventDefault();
+                navigate(`/offers/${encodeURIComponent(item.slug)}`);
+              }}
+            >
+              <span className="n">{item.slug}</span>
+              <span className="p">
+                {plan
+                  ? `${formatMoney(plan.price_minor, plan.currency)} · ${
+                      plan.quota
+                    } ${plan.quota_unit} · valid ${formatDuration(
+                      plan.validity_seconds,
+                    )}`
+                  : item.display_metadata.name}
+              </span>
+              <span className={published ? 's' : 's mut'}>
+                {published ? 'live' : 'draft'}
+              </span>
+            </a>
+          );
+        })}
+        {items.length === 0 ? (
+          <EmptyNote>No offers yet. Create one to start selling.</EmptyNote>
+        ) : null}
+      </div>
+
+      <div className="listacts">
+        <a
+          className="lnk new"
+          href="#"
+          onClick={(event) => {
+            event.preventDefault();
+            setWizard(true);
+          }}
+        >
+          New offer
+        </a>
+        <a
+          className="lnk"
+          href="/offers/plans"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/offers/plans');
+          }}
+        >
+          Plans · {planCount} {pluralize(planCount, 'plan')}
+        </a>
+      </div>
+
+      {wizard && data ? (
+        <OfferWizard
+          project={project}
+          plans={data.plans}
+          items={data.items}
+          connections={data.connections}
+          providers={data.providers}
+          options={data.options}
+          navigate={navigate}
+          onClose={() => setWizard(false)}
+          onCreated={(slug) => {
+            setWizard(false);
+            navigate(`/offers/${encodeURIComponent(slug)}`);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

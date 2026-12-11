@@ -1,0 +1,541 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import type { ProjectView } from '@flea-market/contracts';
+import { api, errorMessage } from '../api';
+import { Icon, IconSprite } from '../icons';
+import { type Route, type Place } from '../route';
+import { SalesPage } from './SalesPage';
+import { OffersPage } from './OffersPage';
+import { OfferPage } from './OfferPage';
+import { PlansPage } from './PlansPage';
+import { SetupPage } from './SetupPage';
+import { ErrorNote, Field, Sheet } from './ui';
+import { SignIn } from '../SignIn';
+
+function useSession() {
+  const [creatorId, setCreatorId] = useState<string | null | undefined>(
+    undefined,
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    api.session().then(
+      (id) => {
+        if (current) setCreatorId(id);
+      },
+      (failure: unknown) => {
+        if (current) setError(errorMessage(failure));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  return { creatorId, error, setCreatorId };
+}
+
+function useProjects(enabled: boolean) {
+  const [projects, setProjects] = useState<ProjectView[]>([]);
+  const [loading, setLoading] = useState(enabled);
+  const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    setLoading(true);
+    api.listProjects().then(
+      (rows) => {
+        if (!current) return;
+        setProjects(rows);
+        setLoading(false);
+      },
+      (failure: unknown) => {
+        if (!current) return;
+        setError(errorMessage(failure));
+        setLoading(false);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [enabled, version]);
+
+  const reload = useCallback(() => setVersion((value) => value + 1), []);
+  return { projects, loading, error, reload };
+}
+
+function initials(id: string): string {
+  const letters = id.replace(/[^a-z0-9]/gi, '').slice(0, 2);
+  return letters.toUpperCase() || '—';
+}
+
+function NoProject({ onNamed }: { onNamed: () => void }) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const value = name.trim();
+    if (!value || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.createProject({ name: value });
+      onNamed();
+      setName('');
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="head band-sales">
+        <h2>Sales</h2>
+        <div className="today">No sales yet.</div>
+      </div>
+      <div className="firstcard namecard">
+        <div className="cardlab">New project</div>
+        <h3>Name your project</h3>
+        <p>
+          This is the name only you see. Naming it fills the chip; you can
+          change it later.
+        </p>
+        <form className="row" onSubmit={save}>
+          <input
+            type="text"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Northline"
+            aria-label="Project name"
+          />
+          <button type="submit" className="btn" disabled={busy || !name.trim()}>
+            Save
+          </button>
+        </form>
+        <ErrorNote error={error} />
+      </div>
+      <div className="cols">
+        <span>Time</span>
+        <span>Offer</span>
+        <span className="c-buyer">Buyer reference</span>
+        <span className="r">Amount</span>
+        <span>Stage</span>
+      </div>
+      <div className="empty">
+        No sales yet. Your first sale will appear here.
+      </div>
+    </>
+  );
+}
+
+function ProjectSheet({
+  projects,
+  selectedId,
+  onSelect,
+  onClose,
+  onCreated,
+}: {
+  projects: ProjectView[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const project = await api.createProject({ name: name.trim() });
+      setName('');
+      onCreated();
+      onSelect(project.id);
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet label="Projects" name="Switch project" onClose={onClose}>
+      <div className="sect first">
+        <div className="k">Projects</div>
+        <div className="v">
+          <div className="olist">
+            {projects.map((project) => (
+              <button
+                type="button"
+                className="orow"
+                key={project.id}
+                onClick={() => {
+                  onSelect(project.id);
+                  onClose();
+                }}
+              >
+                <span className="n">{project.name}</span>
+                <span className="p">
+                  {project.item_count} offers · {project.plan_count} plans
+                </span>
+                <span className={project.id === selectedId ? 's' : 's mut'}>
+                  {project.id === selectedId ? 'open' : 'switch'}
+                </span>
+              </button>
+            ))}
+            {projects.length === 0 ? (
+              <div className="empty">No projects yet.</div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+      <form className="sect" onSubmit={create}>
+        <div className="k">New project</div>
+        <div className="v">
+          <Field label="Name">
+            <input
+              type="text"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Northline"
+            />
+          </Field>
+          <div className="acts">
+            <button
+              type="submit"
+              className="lnk"
+              disabled={busy || !name.trim()}
+            >
+              Create project
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function AccountSheet({
+  creatorId,
+  onClose,
+  onSignOut,
+}: {
+  creatorId: string;
+  onClose: () => void;
+  onSignOut: () => void;
+}) {
+  const [email, setEmail] = useState('');
+  const [saved, setSaved] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.setNotification(email.trim() || null);
+      setSaved(result.email);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Account"
+      name="Notifications"
+      meta="one address for this account"
+      onClose={onClose}
+    >
+      <form className="sect first" onSubmit={save}>
+        <div className="k">Notification email</div>
+        <div className="v">
+          <Field label="Email" hint="platform alerts go here, never to buyers">
+            <input
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="you@example.com"
+            />
+          </Field>
+          <div className="acts">
+            <button type="submit" className="lnk" disabled={busy}>
+              {saved ? 'Change email' : 'Save email'}
+            </button>
+            {saved ? (
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => {
+                  setEmail('');
+                  api
+                    .setNotification(null)
+                    .then((result) => setSaved(result.email), setError);
+                }}
+              >
+                Clear
+              </button>
+            ) : null}
+          </div>
+          {saved ? <div className="mut">Saved as {saved}</div> : null}
+          <ErrorNote error={error} />
+        </div>
+      </form>
+      <div className="sect">
+        <div className="k">Identity</div>
+        <div className="v">
+          {creatorId} <span className="mut">linked by the operator</span>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k" />
+        <div className="v">
+          <div className="acts">
+            <button type="button" className="lnk" onClick={onSignOut}>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+export function Console({
+  route,
+  search,
+  navigate,
+}: {
+  route: Route;
+  search: string;
+  navigate: (next: string) => void;
+}) {
+  const { creatorId, error: sessionError, setCreatorId } = useSession();
+  const signedIn = typeof creatorId === 'string';
+  const { projects, loading, error, reload } = useProjects(signedIn);
+  const [selectedId, setSelectedId] = useState<string | null>(() =>
+    localStorage.getItem('hb.project'),
+  );
+  const [sheet, setSheet] = useState<'projects' | 'account' | null>(null);
+
+  const project = useMemo(
+    () =>
+      projects.find((entry) => entry.id === selectedId) ?? projects[0] ?? null,
+    [projects, selectedId],
+  );
+
+  useEffect(() => {
+    if (project && project.id !== selectedId) {
+      setSelectedId(project.id);
+      localStorage.setItem('hb.project', project.id);
+    }
+  }, [project, selectedId]);
+
+  function selectProject(id: string) {
+    setSelectedId(id);
+    localStorage.setItem('hb.project', id);
+  }
+
+  async function signOut() {
+    try {
+      await api.logout();
+    } finally {
+      setCreatorId(null);
+      setSheet(null);
+    }
+  }
+
+  if (creatorId === null || (creatorId === undefined && sessionError)) {
+    return <SignIn error={sessionError} />;
+  }
+
+  if (creatorId === undefined) {
+    return (
+      <div className="hb">
+        <IconSprite />
+        <div className="hb-page">
+          <div className="frame">
+            <div className="f-main">
+              <div className="empty">Opening the console…</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const place: Place = route.place;
+
+  let content: ReactNode = null;
+  if (loading) {
+    content = <div className="empty">Reading your projects…</div>;
+  } else if (error) {
+    content = (
+      <>
+        <div className="head band-sales">
+          <h2>Sales</h2>
+        </div>
+        <ErrorNote error={error} />
+      </>
+    );
+  } else if (!project) {
+    content = <NoProject onNamed={reload} />;
+  } else if (route.place === 'sales') {
+    content = (
+      <SalesPage
+        project={project}
+        search={search}
+        navigate={navigate}
+        onProjectReload={reload}
+      />
+    );
+  } else if (route.place === 'offers' && route.view.kind === 'index') {
+    content = <OffersPage project={project} navigate={navigate} />;
+  } else if (route.place === 'offers' && route.view.kind === 'plans') {
+    content = (
+      <PlansPage project={project} search={search} navigate={navigate} />
+    );
+  } else if (route.place === 'offers' && route.view.kind === 'offer') {
+    content = (
+      <OfferPage
+        project={project}
+        offerId={route.view.id}
+        navigate={navigate}
+      />
+    );
+  } else if (route.place === 'setup') {
+    content = (
+      <SetupPage
+        project={project}
+        view={route.view}
+        navigate={navigate}
+        onProjectsChanged={reload}
+      />
+    );
+  }
+
+  return (
+    <div className="hb">
+      <IconSprite />
+      <div className="hb-page">
+        <div className="frame">
+          <div className="f-top">
+            <div className="f-brand">
+              <b>Hummingbird</b>
+              <span>Creator console · v3.1</span>
+            </div>
+            <div className="sp" />
+            <div
+              className={project ? 'f-chip' : 'f-chip mut'}
+              role="button"
+              tabIndex={0}
+              onClick={() => setSheet('projects')}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setSheet('projects');
+                }
+              }}
+            >
+              {project ? project.name : 'No project'} <i>▾</i>
+            </div>
+            <div
+              className="f-who"
+              role="button"
+              tabIndex={0}
+              aria-label="Account"
+              onClick={() => setSheet('account')}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setSheet('account');
+                }
+              }}
+            >
+              {initials(creatorId)}
+            </div>
+          </div>
+          <div className="f-body">
+            <nav className="f-rail">
+              {(
+                [
+                  ['sales', 'Sales', 'sales'],
+                  ['offers', 'Offers', 'offers'],
+                  ['setup', 'Setup', 'setup'],
+                ] as const
+              ).map(([id, label, icon]) => (
+                <a
+                  key={id}
+                  href={`/${id}`}
+                  className={place === id ? 'on' : ''}
+                  onClick={(event) => {
+                    if (
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey ||
+                      event.button !== 0
+                    )
+                      return;
+                    event.preventDefault();
+                    navigate(`/${id}`);
+                  }}
+                >
+                  <Icon name={icon} />
+                  {label}
+                </a>
+              ))}
+            </nav>
+            <main
+              className={`f-main${
+                route.place === 'offers' && route.view.kind === 'offer'
+                  ? ' offer'
+                  : ''
+              }`}
+            >
+              {content}
+            </main>
+          </div>
+          {sheet === 'projects' ? (
+            <ProjectSheet
+              projects={projects}
+              selectedId={project?.id ?? null}
+              onSelect={selectProject}
+              onClose={() => setSheet(null)}
+              onCreated={reload}
+            />
+          ) : null}
+          {sheet === 'account' ? (
+            <AccountSheet
+              creatorId={creatorId}
+              onClose={() => setSheet(null)}
+              onSignOut={signOut}
+            />
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}

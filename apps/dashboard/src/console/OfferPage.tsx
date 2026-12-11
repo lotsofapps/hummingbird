@@ -1,0 +1,849 @@
+import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import type {
+  ClaimView,
+  CouponView,
+  CreatorConnectionView,
+  EntitlementView,
+  ItemView,
+  OrderView,
+  PlanView,
+  ProjectView,
+  ProviderConnectionView,
+  ProviderFeesView,
+  PublicItem,
+} from '@flea-market/contracts';
+import { api } from '../api';
+import {
+  buyLink,
+  formatDuration,
+  formatMoney,
+  majorToMinor,
+  providerName,
+} from '../format';
+import { useRemote } from '../useRemote';
+import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
+import { EmptyNote, ErrorNote, Field, LoadingNote, Sheet } from './ui';
+
+type OfferData = {
+  item: ItemView | null;
+  plan: PlanView | undefined;
+  plans: PlanView[];
+  orders: OrderView[];
+  claims: ClaimView[];
+  entitlements: EntitlementView[];
+  coupons: CouponView[];
+  connections: CreatorConnectionView[];
+  providers: ProviderConnectionView[];
+  fees: ProviderFeesView | null;
+};
+
+function shortUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.host}${parsed.pathname}`;
+  } catch {
+    return url;
+  }
+}
+
+function couponDiscount(coupon: CouponView): string {
+  if (coupon.discount_type === 'percent' && coupon.percent !== null)
+    return `${coupon.percent}% off`;
+  if (coupon.amount_minor !== null)
+    return `${formatMoney(coupon.amount_minor, coupon.currency ?? 'USD')} off`;
+  return 'discount';
+}
+
+function OfferEditSheet({
+  project,
+  item,
+  onClose,
+  onSaved,
+}: {
+  project: ProjectView;
+  item: ItemView;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [displayName, setDisplayName] = useState(item.display_metadata.name);
+  const [description, setDescription] = useState(
+    item.display_metadata.description,
+  );
+  const [imageUrl, setImageUrl] = useState(item.display_metadata.image_url);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.updateItem(item.id, {
+        project_id: project.id,
+        display_metadata: {
+          name: displayName.trim(),
+          description: description.trim(),
+          image_url: imageUrl,
+        },
+      });
+      onSaved();
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Offer"
+      name="Edit"
+      meta={`${item.slug} · ${item.published_at ? 'live' : 'draft'}`}
+      onClose={onClose}
+    >
+      <form className="sect first" onSubmit={save}>
+        <div className="k">Display</div>
+        <div className="v">
+          <Field label="Name">
+            <input
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+            />
+          </Field>
+          <Field label="Description">
+            <textarea
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </Field>
+          <Field label="Image">
+            <select
+              value={imageUrl}
+              onChange={(event) => setImageUrl(event.target.value)}
+            >
+              {!defaultImages.some(
+                (image) => defaultImageUrl(image.path) === imageUrl,
+              ) ? (
+                <option value={imageUrl}>Current image</option>
+              ) : null}
+              {defaultImages.map((image) => (
+                <option key={image.id} value={defaultImageUrl(image.path)}>
+                  {image.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="acts">
+            <button type="submit" className="btn" disabled={busy}>
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function PreviewSheet({
+  item,
+  plan,
+  onClose,
+}: {
+  item: ItemView;
+  plan: PlanView | undefined;
+  onClose: () => void;
+}) {
+  const load = useCallback(() => api.publicItem(item.slug), [item.slug]);
+  const remote = useRemote(load);
+  const pub: PublicItem | null = remote.data;
+
+  return (
+    <Sheet
+      label="Preview"
+      name="Buyer page"
+      meta={`${item.slug} · ${
+        plan ? formatMoney(plan.price_minor, plan.currency) : '—'
+      }`}
+      onClose={onClose}
+    >
+      <div className="pv">
+        <div className="pl">What the buyer sees</div>
+        <div className="n">{plan?.quota ?? 0}</div>
+        <div className="u">{plan?.quota_unit ?? 'credits'}</div>
+        <div className="pane">
+          <div className="plabel">Access key</div>
+          <div className="pkey">shown once after purchase</div>
+          <div className="pnote">
+            The key is issued on the buyer page after payment. It is never shown
+            on this console page.
+          </div>
+        </div>
+      </div>
+      {remote.loading ? <LoadingNote what="the buyer page" /> : null}
+      <ErrorNote error={remote.error} />
+      <div className="sect first">
+        <div className="k">Display</div>
+        <div className="v">
+          <div>{pub?.name ?? item.display_metadata.name}</div>
+          <div className="mut">
+            {pub?.description ?? item.display_metadata.description}
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Buy link</div>
+        <div className="v">
+          {shortUrl(buyLink(item.slug, window.location.origin))}{' '}
+          <span className="mut">same link for every buyer</span>
+        </div>
+      </div>
+      {!item.published_at ? (
+        <div className="sect">
+          <div className="k" />
+          <div className="v">
+            <div className="note">
+              This offer is a draft, so the public buyer page is not open yet.
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </Sheet>
+  );
+}
+
+function CouponSheet({
+  item,
+  coupon,
+  currency,
+  onClose,
+  onSaved,
+}: {
+  item: ItemView;
+  coupon: CouponView | null;
+  currency: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [code, setCode] = useState(coupon?.code ?? '');
+  const [type, setType] = useState<'percent' | 'fixed'>(
+    coupon?.discount_type ?? 'percent',
+  );
+  const [percent, setPercent] = useState(String(coupon?.percent ?? 10));
+  const [amount, setAmount] = useState(
+    coupon?.amount_minor !== null && coupon?.amount_minor !== undefined
+      ? String(coupon.amount_minor / 100)
+      : '',
+  );
+  const [max, setMax] = useState(
+    coupon?.max_redemptions ? String(coupon.max_redemptions) : '',
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const base = {
+        code: code.trim(),
+        discount_type: type,
+        ...(type === 'percent'
+          ? { percent: Number(percent) }
+          : {
+              amount_minor: majorToMinor(Number(amount), currency),
+            }),
+        ...(max.trim() ? { max_redemptions: Number(max) } : {}),
+      };
+      if (coupon) {
+        await api.updateCoupon(coupon.id, base);
+      } else {
+        await api.createCoupon({ sellable_item_id: item.id, ...base });
+      }
+      onSaved();
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deactivate() {
+    if (!coupon) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deactivateCoupon(coupon.id);
+      onSaved();
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Coupon"
+      name={coupon ? coupon.code : 'New coupon'}
+      meta={
+        coupon
+          ? `used ${coupon.redeemed_count} of ${coupon.max_redemptions ?? '∞'}`
+          : 'one code for this offer'
+      }
+      onClose={onClose}
+    >
+      <form className="sect first" onSubmit={save}>
+        <div className="k">Discount</div>
+        <div className="v">
+          <Field label="Code">
+            <input
+              value={code}
+              onChange={(event) => setCode(event.target.value.toUpperCase())}
+              placeholder="EARLY"
+              disabled={Boolean(coupon)}
+            />
+          </Field>
+          <Field label="Type">
+            <select
+              value={type}
+              onChange={(event) =>
+                setType(event.target.value as 'percent' | 'fixed')
+              }
+            >
+              <option value="percent">Percent off</option>
+              <option value="fixed">Amount off</option>
+            </select>
+          </Field>
+          {type === 'percent' ? (
+            <Field label="Percent">
+              <input
+                inputMode="numeric"
+                value={percent}
+                onChange={(event) => setPercent(event.target.value)}
+              />
+            </Field>
+          ) : (
+            <Field label="Amount">
+              <input
+                inputMode="decimal"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                placeholder="2.00"
+              />
+            </Field>
+          )}
+          <Field label="Max redemptions" hint="leave blank for no limit">
+            <input
+              inputMode="numeric"
+              value={max}
+              onChange={(event) => setMax(event.target.value)}
+            />
+          </Field>
+          <div className="acts">
+            <button
+              type="submit"
+              className="btn"
+              disabled={busy || !code.trim()}
+            >
+              {busy ? 'Saving…' : coupon ? 'Save coupon' : 'Create coupon'}
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </div>
+      </form>
+      {coupon && coupon.active ? (
+        <div className="confirm">
+          <div className="clab">Deactivate coupon</div>
+          <p className="cline">
+            Buyers can no longer use {coupon.code} after this.
+          </p>
+          <p className="csub">
+            Existing orders and redemptions are not changed.
+          </p>
+          {confirmDeactivate ? (
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => void deactivate()}
+                disabled={busy}
+              >
+                {busy ? 'Deactivating…' : 'Deactivate coupon'}
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setConfirmDeactivate(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setConfirmDeactivate(true)}
+              >
+                Deactivate
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </Sheet>
+  );
+}
+
+export function OfferPage({
+  project,
+  offerId,
+  navigate,
+}: {
+  project: ProjectView;
+  offerId: string;
+  navigate: (next: string) => void;
+}) {
+  const load = useCallback(async (): Promise<OfferData> => {
+    const [
+      items,
+      plans,
+      orders,
+      claims,
+      entitlements,
+      coupons,
+      connections,
+      providers,
+    ] = await Promise.all([
+      api.listItems(project.id),
+      api.listPlans(project.id),
+      api.listOrders(project.id, 100),
+      api.listClaims(project.id, 100),
+      api.listEntitlements(project.id, 100),
+      api.listCoupons(),
+      api.listConnections(project.id),
+      api.listProviderConnections(),
+    ]);
+    const item =
+      items.find((entry) => entry.id === offerId || entry.slug === offerId) ??
+      null;
+    const plan = item
+      ? plans.find((entry) => entry.id === item.plan_version_id)
+      : undefined;
+    let fees: ProviderFeesView | null = null;
+    if (plan) {
+      try {
+        fees = await api.quoteFees({
+          price_minor: plan.price_minor,
+          currency: plan.currency,
+        });
+      } catch {
+        fees = null;
+      }
+    }
+    return {
+      item,
+      plan,
+      plans,
+      orders,
+      claims,
+      entitlements,
+      coupons: coupons.coupons.filter(
+        (coupon) => item && coupon.sellable_item_id === item.id,
+      ),
+      connections: connections.creator_connections,
+      providers: providers.connections,
+      fees,
+    };
+  }, [project.id, offerId]);
+  const remote = useRemote(load);
+
+  const [edit, setEdit] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [duplicate, setDuplicate] = useState(false);
+  const [couponSheet, setCouponSheet] = useState<CouponView | 'new' | null>(
+    null,
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const data = remote.data;
+  const item = data?.item ?? null;
+  const plan = data?.plan;
+  const itemOrders = useMemo(
+    () =>
+      (data?.orders ?? []).filter(
+        (order) => item && order.sellable_item_id === item.id,
+      ),
+    [data?.orders, item],
+  );
+  const paid = itemOrders.filter(
+    (order) => order.payment_status === 'paid',
+  ).length;
+  const inUse = (data?.entitlements ?? []).filter((entitlement) => {
+    if (!item) return false;
+    const order = itemOrders.find((entry) => entry.id === entitlement.order_id);
+    return (
+      order &&
+      (entitlement.state === 'active' || entitlement.state === 'nearly_spent')
+    );
+  }).length;
+  const fee =
+    data?.fees?.quotes.find((quote) => quote.suggested) ??
+    data?.fees?.quotes[0];
+  const buy = item ? buyLink(item.slug, window.location.origin) : '';
+
+  async function publish() {
+    if (!item) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.publishItem(project.id, item.id);
+      remote.reload();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyOffer() {
+    if (!item) return;
+    const creatorConnectionId = item.creator_connection_id;
+    const providerConnectionId = item.provider_connection_id;
+    if (!creatorConnectionId || !providerConnectionId) {
+      setError(
+        new Error('This offer has no endpoint or payment connection to copy.'),
+      );
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await api.createItem({
+        project_id: project.id,
+        slug: `${item.slug}-copy`.slice(0, 128),
+        plan_version_id: item.plan_version_id,
+        provider: item.provider,
+        product_ref: item.product_ref,
+        endpoint_url: item.endpoint_url,
+        creator_connection_id: creatorConnectionId,
+        provider_connection_id: providerConnectionId,
+        display_metadata: {
+          ...item.display_metadata,
+          name: `${item.display_metadata.name} copy`.slice(0, 200),
+        },
+      });
+      navigate(`/offers/${encodeURIComponent(created.slug)}`);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (remote.loading && !data) return <LoadingNote what="the offer" />;
+  if (remote.error && !data) return <ErrorNote error={remote.error} />;
+  if (!item) {
+    return (
+      <>
+        <div className="trail">
+          <a
+            href="/offers"
+            onClick={(event) => {
+              event.preventDefault();
+              navigate('/offers');
+            }}
+          >
+            Offers
+          </a>
+          <span className="sep">/</span>
+          <span className="now">Not found</span>
+        </div>
+        <EmptyNote>This offer does not exist in this project.</EmptyNote>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="trail">
+        <a
+          href="/offers"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/offers');
+          }}
+        >
+          Offers
+        </a>
+        <span className="sep">/</span>
+        <span className="now">{item.slug}</span>
+      </div>
+
+      <div className="o-top">
+        <div className="o-left">
+          <h2 className="o-name">{item.slug}</h2>
+          <div className="o-state">{item.published_at ? 'live' : 'draft'}</div>
+          <div className="price">
+            <span className="n">
+              {plan ? formatMoney(plan.price_minor, plan.currency) : '—'}
+            </span>
+            <span className="u">
+              {plan ? `${plan.quota} ${plan.quota_unit}` : ''} ·{' '}
+              {plan ? formatDuration(plan.validity_seconds) : ''}
+            </span>
+          </div>
+          <div className="o-sub">
+            Valid from the day the buyer redeems the code.
+          </div>
+          <a
+            className="counts"
+            href={`/sales?offer=${encodeURIComponent(item.slug)}`}
+            title="Open Sales filtered to this offer"
+            onClick={(event) => {
+              event.preventDefault();
+              navigate(`/sales?offer=${encodeURIComponent(item.slug)}`);
+            }}
+          >
+            Orders {itemOrders.length} · Paid {paid} · Access in use {inUse}
+          </a>
+          <div className="pageacts">
+            <a
+              className="lnk"
+              href="#"
+              onClick={(event) => {
+                event.preventDefault();
+                setEdit(true);
+              }}
+            >
+              Edit
+            </a>
+            <a
+              className="lnk"
+              href="#"
+              onClick={(event) => {
+                event.preventDefault();
+                setDuplicate(true);
+              }}
+            >
+              Duplicate
+            </a>
+            {!item.published_at ? (
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => void publish()}
+                disabled={busy}
+              >
+                {busy ? 'Publishing…' : 'Publish'}
+              </button>
+            ) : (
+              <span className="quiet">Publish appears on a draft.</span>
+            )}
+          </div>
+          <ErrorNote error={error} />
+          <div className="money">
+            <div className="mrow">
+              <span>Buyer pays</span>
+              <b>{plan ? formatMoney(plan.price_minor, plan.currency) : '—'}</b>
+            </div>
+            <div className="mrow">
+              <span>{fee ? providerName(fee.provider) : 'Provider'} keeps</span>
+              <b>
+                {fee
+                  ? formatMoney(fee.fee_minor, data?.fees?.currency ?? 'USD')
+                  : '—'}
+              </b>
+            </div>
+            <div className="mrow">
+              <span>You receive</span>
+              <b>
+                {fee
+                  ? formatMoney(fee.net_minor, data?.fees?.currency ?? 'USD')
+                  : '—'}
+              </b>
+            </div>
+          </div>
+          <div className="kv">
+            <div className="k">Plan</div>
+            <div className="v">
+              <a
+                href={`/offers/plans?plan=${encodeURIComponent(plan?.name ?? '')}`}
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate(
+                    `/offers/plans?plan=${encodeURIComponent(
+                      plan?.name ?? '',
+                    )}`,
+                  );
+                }}
+              >
+                {plan?.name ?? '—'}
+              </a>{' '}
+              {plan
+                ? `· v${plan.version} · ${formatMoney(
+                    plan.price_minor,
+                    plan.currency,
+                  )} · ${plan.current ? 'current' : 'old version'}`
+                : ''}
+            </div>
+            <div className="k">Provider</div>
+            <div className="v">
+              {providerName(item.provider)}{' '}
+              <i>{fee?.suggested ? '· suggested at this price' : ''}</i>
+            </div>
+            <div className="k">Product</div>
+            <div className="v">{item.product_ref}</div>
+            <div className="k">Endpoint</div>
+            <div className="v">{shortUrl(item.endpoint_url)}</div>
+            <div className="k">Display</div>
+            <div className="v">
+              {item.display_metadata.name} <i>· from your endpoint</i>
+            </div>
+          </div>
+        </div>
+        <div className="o-right">
+          <div className="pane buy">
+            <div className="bl">Buy link</div>
+            <div className="url">{shortUrl(buy)}</div>
+            <div className="pacts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(buy);
+                }}
+              >
+                Copy
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setPreview(true)}
+              >
+                Preview
+              </button>
+              <span className="q">same link for every buyer</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section className="coupons">
+        <div className="shead">
+          <span className="lab">Coupons</span>
+          <a
+            className="lnk"
+            href="#"
+            onClick={(event) => {
+              event.preventDefault();
+              setCouponSheet('new');
+            }}
+          >
+            New coupon
+          </a>
+        </div>
+        <div className="olist">
+          {(data?.coupons ?? []).map((coupon) => (
+            <button
+              type="button"
+              className="orow"
+              key={coupon.id}
+              onClick={() => setCouponSheet(coupon)}
+            >
+              <span className="n">{coupon.code}</span>
+              <span className="p">
+                {couponDiscount(coupon)} · {coupon.redeemed_count} of{' '}
+                {coupon.max_redemptions ?? '∞'} used
+              </span>
+              <span className={coupon.active ? 's' : 's mut'}>
+                {coupon.active ? 'active' : 'inactive'}
+              </span>
+            </button>
+          ))}
+          {(data?.coupons ?? []).length === 0 ? (
+            <EmptyNote>No coupons for this offer.</EmptyNote>
+          ) : null}
+        </div>
+      </section>
+
+      {edit ? (
+        <OfferEditSheet
+          project={project}
+          item={item}
+          onClose={() => setEdit(false)}
+          onSaved={remote.reload}
+        />
+      ) : null}
+      {preview ? (
+        <PreviewSheet
+          item={item}
+          plan={plan}
+          onClose={() => setPreview(false)}
+        />
+      ) : null}
+      {duplicate ? (
+        <Sheet
+          label="Offer"
+          name="Duplicate"
+          meta={item.slug}
+          onClose={() => setDuplicate(false)}
+        >
+          <div className="confirm">
+            <div className="clab">Confirm duplicate</div>
+            <p className="cline">
+              Create a draft copy of <b>{item.slug}</b>.
+            </p>
+            <p className="csub">
+              The copy starts unpublished; edit it, then publish.
+            </p>
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => void copyOffer()}
+                disabled={busy}
+              >
+                {busy ? 'Copying…' : 'Duplicate offer'}
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setDuplicate(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+          <ErrorNote error={error} />
+        </Sheet>
+      ) : null}
+      {couponSheet ? (
+        <CouponSheet
+          item={item}
+          coupon={couponSheet === 'new' ? null : couponSheet}
+          currency={
+            couponSheet === 'new'
+              ? (plan?.currency ?? 'USD')
+              : (couponSheet.currency ?? 'USD')
+          }
+          onClose={() => setCouponSheet(null)}
+          onSaved={remote.reload}
+        />
+      ) : null}
+    </>
+  );
+}
