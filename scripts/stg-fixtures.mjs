@@ -30,10 +30,11 @@
 // DATABASE_URL is required so a run names the database it prepares, but the
 // script never connects to it.
 //
-// It provisions a creator (or reuses --creator), a Paddle connection, a
-// creator endpoint, a plan, a second plan version and a sellable item, then
-// publishes the item. A second run against the same creator is refused by the
-// connection route, which names the connection that already exists.
+// It provisions a creator (or reuses --creator), a project, a Paddle
+// connection, a creator endpoint, a plan, a second plan version and a sellable
+// item, acknowledges the provider price and publishes the item. A second run
+// against the same creator is refused by the connection route, which names the
+// connection that already exists.
 //
 // --verify drives one buyer: it starts a checkout, then either clicks Pay on
 // the fake creator's page (FAKE_CHECKOUT_URL set) or posts one signed
@@ -44,9 +45,9 @@
 // the transaction id, the connection's provider account id, the order id, the
 // item amount and the currency.
 //
-// It prints the creator id, the connection id, the item slug, the callback URL
-// and, under --verify, the order id and the entitlement id. It never prints a
-// secret or a creator key.
+// It prints the creator id, the project id, the connection id, the item slug,
+// the callback URL and, under --verify, the order id, the claim id and the
+// entitlement id. It never prints a secret, a creator key or a claim code.
 //
 // Staging only. scripts/smoke-local.sh already covers the same path locally.
 
@@ -283,7 +284,7 @@ async function payOnFake(checkoutUrl) {
     );
 }
 
-async function driveBuyer({ creatorAuth, connectionId, slug }) {
+async function driveBuyer({ creatorAuth, connectionId, slug, projectId }) {
   const publicItem = (
     await call('GET', `/v1/public/items/${encodeURIComponent(slug)}`)
   ).payload;
@@ -352,12 +353,14 @@ async function driveBuyer({ creatorAuth, connectionId, slug }) {
   if (!redemption.entitlement_id)
     throw new Error('the redemption returned no entitlement');
 
-  const entitlements = (
-    await call('GET', '/v1/entitlements?limit=100', undefined, creatorAuth)
-  ).payload;
-  const issued = entitlements.filter(
-    (entry) => entry.order_id === checkout.order_id,
-  );
+  const issued = (
+    await call(
+      'GET',
+      `/v1/entitlements?project_id=${projectId}&limit=100`,
+      undefined,
+      creatorAuth,
+    )
+  ).payload.filter((entry) => entry.order_id === checkout.order_id);
   if (issued.length !== 1)
     throw new Error(
       `the order produced ${issued.length} entitlements instead of one`,
@@ -365,13 +368,41 @@ async function driveBuyer({ creatorAuth, connectionId, slug }) {
   if (issued[0].id !== redemption.entitlement_id)
     throw new Error('the entitlement list does not show the redeemed claim');
 
-  return { orderId: checkout.order_id, entitlementId: issued[0].id };
+  const claims = (
+    await call(
+      'GET',
+      `/v1/claims?project_id=${projectId}&limit=100`,
+      undefined,
+      creatorAuth,
+    )
+  ).payload.filter((entry) => entry.order_id === checkout.order_id);
+  if (claims.length !== 1)
+    throw new Error(
+      `the order produced ${claims.length} claims instead of one`,
+    );
+  if (!claims[0].redeemed_at)
+    throw new Error('the claim list does not show the redemption');
+
+  return {
+    orderId: checkout.order_id,
+    claimId: claims[0].id,
+    entitlementId: issued[0].id,
+  };
 }
 
 let exitCode = 0;
 try {
   const { creatorId, creatorKey } = await creatorIdentity();
   const creatorAuth = { authorization: `Bearer ${creatorKey}` };
+
+  const project = (
+    await call(
+      'POST',
+      '/v1/projects',
+      { name: `stg-fixture-${runId}` },
+      creatorAuth,
+    )
+  ).payload;
 
   const connection = await send(
     'POST',
@@ -412,7 +443,11 @@ try {
     await call(
       'POST',
       `/v1/operator/creators/${creatorId}/endpoint`,
-      { url: creatorEndpoint, bearer_token: creatorBearerToken },
+      {
+        project_id: project.id,
+        url: creatorEndpoint,
+        bearer_token: creatorBearerToken,
+      },
       operatorAuth,
     )
   ).payload;
@@ -422,6 +457,7 @@ try {
       'POST',
       '/v1/plans',
       {
+        project_id: project.id,
         name: `stg-fixture-${runId}`,
         price_minor: priceMinor,
         currency,
@@ -438,6 +474,7 @@ try {
       'POST',
       `/v1/plans/${encodeURIComponent(plan.name)}/versions`,
       {
+        project_id: project.id,
         price_minor: priceMinor,
         currency,
         quota,
@@ -454,6 +491,7 @@ try {
       'POST',
       '/v1/items',
       {
+        project_id: project.id,
         slug: `stg-fixture-${runId}`,
         plan_version_id: version.id,
         provider: 'paddle',
@@ -470,14 +508,27 @@ try {
       creatorAuth,
     )
   ).payload;
+  // Checkout refuses an item with no provider price link.
+  await call(
+    'PUT',
+    `/v1/items/${item.id}/provider-price`,
+    { plan_version_id: version.id, provider_price_id: `pri_${productRef}` },
+    creatorAuth,
+  );
   const published = (
-    await call('POST', `/v1/items/${item.id}/publish`, undefined, creatorAuth)
+    await call(
+      'POST',
+      `/v1/items/${item.id}/publish?project_id=${project.id}`,
+      undefined,
+      creatorAuth,
+    )
   ).payload;
   if (!published.published_at)
     throw new Error('publish returned no published_at');
 
   const callbackUrl = `${baseUrl}/v1/public/provider-callbacks/paddle/${connectionId}`;
   console.log(`creator    ${creatorId}`);
+  console.log(`project    ${project.id}`);
   console.log(`connection ${connectionId}`);
   console.log(`item       ${item.slug}`);
   console.log(`callback   ${callbackUrl}`);
@@ -491,8 +542,10 @@ try {
       creatorAuth,
       connectionId,
       slug: item.slug,
+      projectId: project.id,
     });
     console.log(`order      ${driven.orderId}`);
+    console.log(`claim      ${driven.claimId} redeemed`);
     console.log(
       `verified   payment paid, one entitlement ${driven.entitlementId}`,
     );
