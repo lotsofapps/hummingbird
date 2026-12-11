@@ -73,7 +73,7 @@
   -webkit-font-smoothing: antialiased;
 }
 
-.hb .hb-page { padding: 32px 20px 48px; display: flex; justify-content: center; }
+.hb .hb-page { padding: 32px 20px 48px; display: flex; justify-content: center; min-height: 100vh; }
 
 /* ---------- frame ---------- */
 
@@ -140,6 +140,9 @@
 .hb .f-body {
   display: grid;
   grid-template-columns: var(--hb-rail) 1fr;
+  /* Fill the frame so a short page still reaches the bottom of the
+     viewport; long content keeps growing past it. */
+  flex: 1 0 auto;
 }
 .hb .f-rail {
   display: flex; flex-direction: column;
@@ -814,7 +817,7 @@
   .hb .f-chip { font-size: 8.5px; padding: 5px 8px; }
   .hb .f-who { width: 27px; height: 27px; font-size: 12px; }
   .hb .f-body { display: flex; flex-direction: column; }
-  .hb .f-main { order: 1; padding: 0 16px 16px; display: flex; flex-direction: column; }
+  .hb .f-main { order: 1; padding: 0 16px 16px; display: flex; flex-direction: column; flex: 1 0 auto; }
   .hb .lnk { font-size: 8px; }
   .hb .f-rail {
     order: 2; flex-direction: row; gap: 0; padding: 0;
@@ -965,7 +968,12 @@
   font-family: var(--hb-ui);
   -webkit-font-smoothing: antialiased;
 }
-.hb .hb-page { padding: 32px 20px 48px; display: flex; justify-content: center; }
+
+/* The buyer flow reserves a bottom bar on body at phone width. The console
+   frame already leaves room for its fixed rail; the old padding would only
+   add a cream strip under the dark page. */
+body:has(.hb) { padding-bottom: 0; }
+.hb .hb-page { padding: 32px 20px 48px; display: flex; justify-content: center; min-height: 100vh; }
 
 /* Sales */
 .hb .needs .lnk { margin-left: 0; font-size: .9cqw; }
