@@ -12,7 +12,7 @@ import { api, creatorApiBase } from '../api';
 import { formatDate, maskAccount, providerName, shortId } from '../format';
 import { Icon } from '../icons';
 import { useRemote } from '../useRemote';
-import { clock, ErrorNote, Field, LoadingNote, Sheet } from './ui';
+import { clock, dayLabel, ErrorNote, Field, LoadingNote, Sheet } from './ui';
 
 type SetupView =
   | 'index'
@@ -873,7 +873,13 @@ function EndpointSheet({
   );
 }
 
-function PaymentsSection({ project }: { project: ProjectView }) {
+function PaymentsSection({
+  project,
+  navigate,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+}) {
   const load = useCallback(async () => {
     const [providers, items] = await Promise.all([
       api.listProviderConnections(),
@@ -922,6 +928,19 @@ function PaymentsSection({ project }: { project: ProjectView }) {
 
   return (
     <>
+      <div className="trail">
+        <a
+          href="/setup"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup');
+          }}
+        >
+          Setup
+        </a>
+        <span className="sep">/</span>
+        <span className="now">Payments</span>
+      </div>
       <div className="head band-payments">
         <h2>Payments</h2>
         <div className="today">
@@ -1191,7 +1210,7 @@ function ProviderSheet({
   );
 }
 
-function ServerKeysSection() {
+function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
   const load = useCallback(async () => api.listCreatorKeys(), []);
   const remote = useRemote(load);
   const [issue, setIssue] = useState(false);
@@ -1222,6 +1241,19 @@ function ServerKeysSection() {
 
   return (
     <>
+      <div className="trail">
+        <a
+          href="/setup"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup');
+          }}
+        >
+          Setup
+        </a>
+        <span className="sep">/</span>
+        <span className="now">Server keys</span>
+      </div>
       <div className="head band-keys">
         <h2>Server keys</h2>
         <div className="today">
@@ -1439,6 +1471,7 @@ function ActivitySection({
   const load = useCallback(() => api.listAudit(project.id, 100), [project.id]);
   const remote = useRemote(load);
   const [sevenDays, setSevenDays] = useState(false);
+  const [open, setOpen] = useState<AuditEntryView | null>(null);
 
   if (remote.loading && !remote.data) return <LoadingNote what="activity" />;
   if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
@@ -1485,14 +1518,19 @@ function ActivitySection({
       </div>
       <div className="olist">
         {entries.map((entry) => (
-          <div className="orow" key={entry.id}>
+          <button
+            type="button"
+            className="orow"
+            key={entry.id}
+            onClick={() => setOpen(entry)}
+          >
             <span className="n">{clock(entry.occurred_at)}</span>
             <span className="p">
               {entry.action.replaceAll('.', ' ')} · {entry.entity_type}{' '}
               {shortId(entry.entity_id)}
             </span>
             <span className="s">{actor(entry)}</span>
-          </div>
+          </button>
         ))}
         {entries.length === 0 ? (
           <div className="empty">
@@ -1509,6 +1547,41 @@ function ActivitySection({
           {sevenDays ? 'Show today' : 'Show last 7 days'}
         </button>
       </div>
+      {open ? (
+        <Sheet
+          label="Activity"
+          name={open.action.replaceAll('.', ' ')}
+          meta={`${dayLabel(open.occurred_at)} · ${clock(open.occurred_at)}`}
+          onClose={() => setOpen(null)}
+        >
+          <div className="sect first">
+            <div className="k">Actor</div>
+            <div className="v">
+              {actor(open)}{' '}
+              <span className="mut">{shortId(open.actor_id)}</span>
+            </div>
+          </div>
+          <div className="sect">
+            <div className="k">Entity</div>
+            <div className="v">
+              {open.entity_type}{' '}
+              <span className="mut">{shortId(open.entity_id)}</span>
+            </div>
+          </div>
+          {Object.keys(open.before_state).length > 0 ? (
+            <div className="sect">
+              <div className="k">Before</div>
+              <div className="v">{JSON.stringify(open.before_state)}</div>
+            </div>
+          ) : null}
+          {Object.keys(open.after_state).length > 0 ? (
+            <div className="sect">
+              <div className="k">After</div>
+              <div className="v">{JSON.stringify(open.after_state)}</div>
+            </div>
+          ) : null}
+        </Sheet>
+      ) : null}
     </>
   );
 }
@@ -1540,10 +1613,10 @@ export function SetupPage({
     return <YourServiceSection project={project} navigate={navigate} />;
   }
   if (view === 'payments') {
-    return <PaymentsSection project={project} />;
+    return <PaymentsSection project={project} navigate={navigate} />;
   }
   if (view === 'server-keys') {
-    return <ServerKeysSection />;
+    return <ServerKeysSection navigate={navigate} />;
   }
   return <ActivitySection project={project} navigate={navigate} />;
 }

@@ -244,6 +244,7 @@ function CouponSheet({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -355,16 +356,6 @@ function CouponSheet({
             >
               {busy ? 'Saving…' : coupon ? 'Save coupon' : 'Create coupon'}
             </button>
-            {coupon && coupon.active ? (
-              <button
-                type="button"
-                className="lnk"
-                onClick={() => void deactivate()}
-                disabled={busy}
-              >
-                Deactivate
-              </button>
-            ) : null}
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
             </button>
@@ -372,6 +363,46 @@ function CouponSheet({
           <ErrorNote error={error} />
         </div>
       </form>
+      {coupon && coupon.active ? (
+        <div className="confirm">
+          <div className="clab">Deactivate coupon</div>
+          <p className="cline">
+            Buyers can no longer use {coupon.code} after this.
+          </p>
+          <p className="csub">
+            Existing orders and redemptions are not changed.
+          </p>
+          {confirmDeactivate ? (
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => void deactivate()}
+                disabled={busy}
+              >
+                {busy ? 'Deactivating…' : 'Deactivate coupon'}
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setConfirmDeactivate(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setConfirmDeactivate(true)}
+              >
+                Deactivate
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
     </Sheet>
   );
 }

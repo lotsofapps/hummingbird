@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type {
   ClaimView,
   EntitlementView,
@@ -103,6 +103,8 @@ export function Sheet({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const layer = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -111,8 +113,39 @@ export function Sheet({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  useEffect(() => {
+    const sheet = layer.current;
+    if (!sheet) return;
+    const hidden: HTMLElement[] = [];
+    let node: Element | null = sheet;
+    while (node && node !== document.body) {
+      const parent: Element | null = node.parentElement;
+      if (!parent || parent === document.body) break;
+      for (const sibling of Array.from(parent.children)) {
+        if (
+          sibling === node ||
+          !(sibling instanceof HTMLElement) ||
+          sibling.hasAttribute('inert') ||
+          sibling.getAttribute('aria-hidden') !== null
+        ) {
+          continue;
+        }
+        sibling.setAttribute('aria-hidden', 'true');
+        sibling.setAttribute('inert', '');
+        hidden.push(sibling);
+      }
+      node = parent;
+    }
+    return () => {
+      for (const element of hidden) {
+        element.removeAttribute('aria-hidden');
+        element.removeAttribute('inert');
+      }
+    };
+  }, []);
+
   return (
-    <div className="sheetlayer" onClick={onClose}>
+    <div className="sheetlayer" onClick={onClose} ref={layer}>
       <div
         className="sheet"
         role="dialog"

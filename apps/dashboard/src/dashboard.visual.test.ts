@@ -284,6 +284,7 @@ type Case = {
   heading: string;
   level: 1 | 2;
   content: string;
+  trail?: string;
   screenshot?: boolean;
 };
 
@@ -348,6 +349,7 @@ const cases: Case[] = [
     heading: 'Payments',
     level: 2,
     content: '.conn',
+    trail: 'Setup / Payments',
     screenshot: true,
   },
   {
@@ -356,6 +358,7 @@ const cases: Case[] = [
     heading: 'Server keys',
     level: 2,
     content: '.orow',
+    trail: 'Setup / Server keys',
   },
   {
     name: 'activity',
@@ -672,6 +675,17 @@ describe('dashboard visual', () => {
               page.locator(testCase.content).first(),
               `${label}: content "${testCase.content}"`,
             );
+            if (testCase.trail) {
+              const trail = page.locator('.trail');
+              await visible(trail, `${label}: trail`);
+              expect(
+                (await trail.innerText())
+                  .replace(/\s+/g, ' ')
+                  .trim()
+                  .toLowerCase(),
+                `${label}: trail "${testCase.trail}"`,
+              ).toBe(testCase.trail.toLowerCase());
+            }
 
             const overflow = await page.evaluate(
               () => document.documentElement.scrollWidth - window.innerWidth,
@@ -1192,6 +1206,55 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'deactivates a coupon only after the second confirm step',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/demo-item',
+        {
+          written,
+          replies: {
+            '/v1/coupons/coupon_1/deactivate': { status: 200, body: coupon },
+          },
+        },
+      );
+      try {
+        const row = page.locator('.coupons .orow', { hasText: 'SAVE10' });
+        await visible(row, 'coupon row');
+        await row.click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'coupon sheet');
+
+        await sheet
+          .getByRole('button', { name: 'Deactivate', exact: true })
+          .click();
+        await visible(
+          sheet.getByText('Buyers can no longer use SAVE10 after this.', {
+            exact: false,
+          }),
+          'the consequence',
+        );
+        expect(
+          written.filter((entry) => entry.path.endsWith('/deactivate')),
+        ).toEqual([]);
+
+        await sheet.getByRole('button', { name: 'Deactivate coupon' }).click();
+        await expect
+          .poll(() => written.at(-1)?.path, { timeout: 15_000 })
+          .toBe('/v1/coupons/coupon_1/deactivate');
+        expect(written.at(-1)).toMatchObject({ method: 'POST' });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'issues a key once, then revokes it by id and never reads it back',
     { timeout: 120_000 },
     async () => {
@@ -1266,6 +1329,26 @@ describe('dashboard visual', () => {
         expect(await page.locator('.f-main').innerText()).toContain(
           'plan created',
         );
+
+        await page.locator('.orow').first().click();
+        const entry = page.locator('.sheet');
+        await visible(entry, 'activity entry sheet');
+        const entryText = (await entry.innerText()).toLowerCase();
+        expect(entryText).toContain('plan created');
+        expect(entryText).toContain('you');
+        expect(await page.locator('.olist').getAttribute('aria-hidden')).toBe(
+          'true',
+        );
+        await entry.getByRole('button', { name: 'Close' }).first().click();
+        await expect
+          .poll(() => page.locator('.sheet').count(), {
+            message: 'the entry sheet is dismissed',
+          })
+          .toBe(0);
+        expect(await page.locator('.olist').getAttribute('aria-hidden')).toBe(
+          null,
+        );
+
         const toggle = page.getByRole('button', { name: 'Show last 7 days' });
         await toggle.click();
         await visible(
