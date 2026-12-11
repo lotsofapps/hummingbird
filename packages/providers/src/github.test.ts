@@ -6,6 +6,8 @@ function makeFetcher(options: {
   token?: object;
   userStatus?: number;
   user?: object;
+  emailsStatus?: number;
+  emails?: object[] | object;
 }) {
   return vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input);
@@ -30,6 +32,21 @@ function makeFetcher(options: {
       return Response.json(options.user ?? { id: 1234567, login: 'octocat' }, {
         status: options.userStatus ?? 200,
       });
+    }
+    if (url === 'https://api.github.com/user/emails') {
+      expect(init?.headers).toMatchObject({
+        authorization: 'Bearer gh-token',
+      });
+      return Response.json(
+        options.emails ?? [
+          {
+            email: 'octocat@example.com',
+            primary: true,
+            verified: true,
+          },
+        ],
+        { status: options.emailsStatus ?? 200 },
+      );
     }
     return new Response('not found', { status: 404 });
   });
@@ -60,6 +77,7 @@ describe('GitHub provider', () => {
       client_id: 'client-1',
       redirect_uri: redirectUri,
       state: 'state-1',
+      scope: 'user:email',
       code_challenge: 'challenge-1',
       code_challenge_method: 'S256',
     });
@@ -78,7 +96,12 @@ describe('GitHub provider', () => {
         nonce: 'nonce-1',
         redirectUri,
       }),
-    ).toEqual({ issuer: githubIssuer, subject: '1234567' });
+    ).toEqual({
+      issuer: githubIssuer,
+      subject: '1234567',
+      email: 'octocat@example.com',
+      emailVerified: true,
+    });
   });
 
   it('never uses the email as the subject', async () => {
@@ -86,7 +109,14 @@ describe('GitHub provider', () => {
       clientId: 'client-1',
       clientSecret: 'secret-1',
       fetcher: makeFetcher({
-        user: { id: 42, login: 'octocat', email: 'octocat@example.com' },
+        user: { id: 42, login: 'octocat', email: 'public@example.com' },
+        emails: [
+          {
+            email: 'octocat@example.com',
+            primary: true,
+            verified: true,
+          },
+        ],
       }),
     });
     expect(
@@ -96,7 +126,66 @@ describe('GitHub provider', () => {
         nonce: 'nonce-1',
         redirectUri,
       }),
-    ).toEqual({ issuer: githubIssuer, subject: '42' });
+    ).toEqual({
+      issuer: githubIssuer,
+      subject: '42',
+      email: 'octocat@example.com',
+      emailVerified: true,
+    });
+  });
+
+  it('reports no verified email when the primary address is unverified or absent', async () => {
+    for (const { emails, email } of [
+      {
+        emails: [
+          { email: 'octocat@example.com', primary: true, verified: false },
+        ],
+        email: 'octocat@example.com',
+      },
+      {
+        emails: [
+          { email: 'other@example.com', primary: false, verified: true },
+        ],
+        email: null,
+      },
+      { emails: [], email: null },
+    ]) {
+      const provider = createGithubProvider({
+        clientId: 'client-1',
+        clientSecret: 'secret-1',
+        fetcher: makeFetcher({ emails }),
+      });
+      expect(
+        await provider.exchange({
+          code: 'code-1',
+          codeVerifier: 'verifier-1',
+          nonce: 'nonce-1',
+          redirectUri,
+        }),
+        JSON.stringify(emails),
+      ).toEqual({
+        issuer: githubIssuer,
+        subject: '1234567',
+        email,
+        emailVerified: false,
+      });
+    }
+  });
+
+  it('returns null when the email list cannot be read', async () => {
+    const provider = createGithubProvider({
+      clientId: 'client-1',
+      clientSecret: 'secret-1',
+      fetcher: makeFetcher({ emailsStatus: 403 }),
+    });
+    expect(
+      await provider.exchange({
+        code: 'code-1',
+        codeVerifier: 'verifier-1',
+        nonce: 'nonce-1',
+        redirectUri,
+      }),
+    ).toBeNull();
   });
 
   it('returns null when GitHub answers a failed exchange with HTTP 200', async () => {

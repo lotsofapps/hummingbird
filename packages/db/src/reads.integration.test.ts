@@ -432,6 +432,105 @@ suite('Postgres creator read store', () => {
     ).toBeNull();
   });
 
+  it('keys a creator by its first verified email and links a second provider', async () => {
+    const user = await pool.query<{ id: string }>(
+      `INSERT INTO platform_user (issuer, subject, created_at)
+       VALUES ('https://issuer.example', 'subject-1', now()) RETURNING id`,
+    );
+    await pool.query(
+      `INSERT INTO creator_user (creator_id, user_id, created_at)
+       VALUES ($1, $2, now())`,
+      [creatorId, user.rows[0]!.id],
+    );
+
+    expect(
+      await store.resolveCreatorForVerifiedIdentity({
+        issuer: 'https://issuer.example',
+        subject: 'subject-1',
+        email: 'Owner@Example.com',
+      }),
+    ).toBe(creatorId);
+    const creator = await pool.query<{
+      email_key: string | null;
+      email_verified_at: Date | null;
+    }>('SELECT email_key, email_verified_at FROM creator WHERE id = $1', [
+      creatorId,
+    ]);
+    expect(creator.rows[0]?.email_key).toBe('owner@example.com');
+    expect(creator.rows[0]?.email_verified_at).not.toBeNull();
+
+    expect(
+      await store.resolveCreatorForVerifiedIdentity({
+        issuer: 'https://github.com',
+        subject: '1234567',
+        email: 'owner@example.com',
+      }),
+    ).toBe(creatorId);
+    const links = await pool.query(
+      `SELECT pu.issuer, pu.subject, pu.email_key
+       FROM platform_user AS pu
+       JOIN creator_user AS mapping ON mapping.user_id = pu.id
+       WHERE mapping.creator_id = $1
+       ORDER BY pu.issuer`,
+      [creatorId],
+    );
+    expect(links.rows).toEqual([
+      {
+        issuer: 'https://github.com',
+        subject: '1234567',
+        email_key: 'owner@example.com',
+      },
+      {
+        issuer: 'https://issuer.example',
+        subject: 'subject-1',
+        email_key: 'owner@example.com',
+      },
+    ]);
+  });
+
+  it('refuses a verified email that matches no creator', async () => {
+    expect(
+      await store.resolveCreatorForVerifiedIdentity({
+        issuer: 'https://github.com',
+        subject: '1234567',
+        email: 'other@example.com',
+      }),
+    ).toBeNull();
+    const links = await pool.query(
+      'SELECT creator_id FROM creator_user WHERE user_id IN (SELECT id FROM platform_user)',
+    );
+    expect(links.rows).toEqual([]);
+  });
+
+  it('refuses a related identity that presents a different verified email', async () => {
+    const user = await pool.query<{ id: string }>(
+      `INSERT INTO platform_user (issuer, subject, created_at)
+       VALUES ('https://issuer.example', 'subject-1', now()) RETURNING id`,
+    );
+    await pool.query(
+      `INSERT INTO creator_user (creator_id, user_id, created_at)
+       VALUES ($1, $2, now())`,
+      [creatorId, user.rows[0]!.id],
+    );
+    await store.resolveCreatorForVerifiedIdentity({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+      email: 'owner@example.com',
+    });
+    expect(
+      await store.resolveCreatorForVerifiedIdentity({
+        issuer: 'https://issuer.example',
+        subject: 'subject-1',
+        email: 'changed@example.com',
+      }),
+    ).toBeNull();
+    const creator = await pool.query<{ email_key: string | null }>(
+      'SELECT email_key FROM creator WHERE id = $1',
+      [creatorId],
+    );
+    expect(creator.rows[0]?.email_key).toBe('owner@example.com');
+  });
+
   it('lists alerts newest first, scoped to the tenant, with delivery state', async () => {
     const insertAlert = (
       ownerId: string,

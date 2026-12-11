@@ -1,6 +1,11 @@
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 
-export type OidcIdentity = { issuer: string; subject: string };
+export type OidcIdentity = {
+  issuer: string;
+  subject: string;
+  email: string | null;
+  emailVerified: boolean;
+};
 
 export type OidcProvider = {
   authorizationUrl(input: {
@@ -76,7 +81,7 @@ export function createOidcProvider({
       url.searchParams.set('response_type', 'code');
       url.searchParams.set('client_id', clientId);
       url.searchParams.set('redirect_uri', redirectUri);
-      url.searchParams.set('scope', 'openid');
+      url.searchParams.set('scope', 'openid email');
       url.searchParams.set('state', state);
       url.searchParams.set('nonce', nonce);
       url.searchParams.set('code_challenge', codeChallenge);
@@ -120,7 +125,16 @@ export function createOidcProvider({
           payload.sub.length > 255
         )
           return null;
-        return { issuer, subject: payload.sub };
+        const email =
+          typeof payload.email === 'string' && payload.email.trim()
+            ? payload.email
+            : null;
+        return {
+          issuer,
+          subject: payload.sub,
+          email,
+          emailVerified: payload.email_verified === true,
+        };
       } catch {
         return null;
       }

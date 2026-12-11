@@ -143,6 +143,9 @@ function offers(): OfferStore {
 
 function emptyReads(): CreatorReadStore {
   return {
+    resolveCreatorForVerifiedIdentity: vi.fn<
+      CreatorReadStore['resolveCreatorForVerifiedIdentity']
+    >(async () => null),
     findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
       async () => null,
     ),
@@ -883,6 +886,9 @@ describe('creator-api server', () => {
       findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
         async () => 'creator-1',
       ),
+      resolveCreatorForVerifiedIdentity: vi.fn<
+        CreatorReadStore['resolveCreatorForVerifiedIdentity']
+      >(async () => 'creator-1'),
       listOrders: vi.fn<CreatorReadStore['listOrders']>(
         async () => records.orders ?? [],
       ),
@@ -1830,6 +1836,8 @@ describe('creator key routes', () => {
     exchange: vi.fn(async () => ({
       issuer: 'https://issuer.example',
       subject: 'subject-1',
+      email: 'owner@example.com',
+      emailVerified: true,
     })),
   };
   const auth: DashboardAuth = {
@@ -1974,6 +1982,8 @@ describe('dashboard sign-in routes', () => {
     exchange: vi.fn(async () => ({
       issuer: 'https://issuer.example',
       subject: 'subject-1',
+      email: 'owner@example.com',
+      emailVerified: true,
     })),
   };
   const auth: DashboardAuth = {
@@ -2000,6 +2010,9 @@ describe('dashboard sign-in routes', () => {
       findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
         async () => creatorId,
       ),
+      resolveCreatorForVerifiedIdentity: vi.fn<
+        CreatorReadStore['resolveCreatorForVerifiedIdentity']
+      >(async () => creatorId),
     };
   }
 
@@ -2332,6 +2345,8 @@ describe('creator-api server', () => {
     exchange: vi.fn(async () => ({
       issuer: 'https://issuer.example',
       subject: 'subject-1',
+      email: 'owner@example.com',
+      emailVerified: true,
     })),
   };
   const githubIdentity: IdentityProvider = {
@@ -2341,6 +2356,8 @@ describe('creator-api server', () => {
     exchange: vi.fn(async () => ({
       issuer: 'https://github.com',
       subject: '1234567',
+      email: 'owner@example.com',
+      emailVerified: true,
     })),
   };
   const oidcProvider = {
@@ -2374,14 +2391,28 @@ describe('creator-api server', () => {
     provisioned: ReadonlyArray<{
       issuer: string;
       subject: string;
+      email?: string;
       creatorId: string;
     }>,
   ): CreatorReadStore {
+    const linked = provisioned.map((entry) => ({ ...entry }));
     return {
       ...emptyReads(),
+      resolveCreatorForVerifiedIdentity: vi.fn<
+        CreatorReadStore['resolveCreatorForVerifiedIdentity']
+      >(async ({ issuer, subject, email }) => {
+        const exact = linked.find(
+          (entry) => entry.issuer === issuer && entry.subject === subject,
+        );
+        if (exact) return exact.creatorId;
+        const byEmail = linked.find((entry) => entry.email === email);
+        if (!byEmail) return null;
+        linked.push({ issuer, subject, email, creatorId: byEmail.creatorId });
+        return byEmail.creatorId;
+      }),
       findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
         async (issuer, subject) =>
-          provisioned.find(
+          linked.find(
             (entry) => entry.issuer === issuer && entry.subject === subject,
           )?.creatorId ?? null,
       ),
@@ -2463,11 +2494,13 @@ describe('creator-api server', () => {
       {
         issuer: 'https://github.com',
         subject: '1234567',
+        email: 'owner@example.com',
         creatorId: 'creator-github',
       },
       {
         issuer: 'https://issuer.example',
         subject: 'subject-1',
+        email: 'owner@example.com',
         creatorId: 'creator-oidc',
       },
     ]);
@@ -2498,10 +2531,11 @@ describe('creator-api server', () => {
       redirectUri: 'https://api.example/auth/github/callback',
     });
     expect(oidcIdentity.exchange).not.toHaveBeenCalled();
-    expect(reads.findCreatorForSubject).toHaveBeenCalledWith(
-      'https://github.com',
-      '1234567',
-    );
+    expect(reads.resolveCreatorForVerifiedIdentity).toHaveBeenCalledWith({
+      issuer: 'https://github.com',
+      subject: '1234567',
+      email: 'owner@example.com',
+    });
 
     const token = cookieValue(callback, 'fm_session');
     expect(token).toBeDefined();
@@ -2525,14 +2559,14 @@ describe('creator-api server', () => {
     expect(me.json()).toEqual({ creator_id: 'creator-github' });
   });
 
-  it('refuses a subject provisioned under the other issuer and denies an unprovisioned GitHub user', async () => {
-    // The same subject string exists, but only under the OIDC issuer. The
-    // GitHub callback must not match it, because the platform user is keyed by
-    // (issuer, subject).
+  it('signs a second provider in with the same verified email and denies a different email', async () => {
+    // The OIDC identity is provisioned; GitHub has no mapping of its own. The
+    // verified email reaches the one creator keyed by it.
     const reads = readStore([
       {
         issuer: 'https://issuer.example',
-        subject: '1234567',
+        subject: 'subject-1',
+        email: 'owner@example.com',
         creatorId: 'creator-oidc',
       },
     ]);
@@ -2544,27 +2578,33 @@ describe('creator-api server', () => {
       verifier: 'verifier-1',
       exp: Date.now() + pendingLoginTtlMs,
     });
-    const otherIssuer = await server.inject({
+    const sameEmail = await server.inject({
       method: 'GET',
       url: '/auth/github/callback?code=github-code&state=state-1',
       headers: { cookie: `fm_github=${encodeURIComponent(pending)}` },
     });
-    expect(otherIssuer.statusCode).toBe(302);
-    expect(otherIssuer.headers.location).toBe(
-      'https://dash.example/?error=unprovisioned',
-    );
-    expect(reads.findCreatorForSubject).toHaveBeenCalledWith(
-      'https://github.com',
-      '1234567',
-    );
-    expect(
-      cookies(otherIssuer).some((value) => value.startsWith('fm_session=')),
-    ).toBe(false);
+    expect(sameEmail.statusCode).toBe(302);
+    expect(sameEmail.headers.location).toBe('https://dash.example/');
+    expect(reads.resolveCreatorForVerifiedIdentity).toHaveBeenCalledWith({
+      issuer: 'https://github.com',
+      subject: '1234567',
+      email: 'owner@example.com',
+    });
+    const token = cookieValue(sameEmail, 'fm_session');
+    expect(token).toBeDefined();
+    const me = await server.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { cookie: `fm_session=${encodeURIComponent(token!)}` },
+    });
+    expect(me.json()).toEqual({ creator_id: 'creator-oidc' });
 
-    // A GitHub user with no provisioned identity at all is denied the same way.
+    // A GitHub user with a different verified email reaches no creator.
     vi.mocked(githubIdentity.exchange).mockResolvedValueOnce({
       issuer: 'https://github.com',
       subject: '7654321',
+      email: 'other@example.com',
+      emailVerified: true,
     });
     const unprovisioned = await server.inject({
       method: 'GET',
@@ -2578,6 +2618,67 @@ describe('creator-api server', () => {
     expect(
       cookies(unprovisioned).some((value) => value.startsWith('fm_session=')),
     ).toBe(false);
+  });
+
+  it('refuses a sign-in whose provider did not verify an email and logs no email', async () => {
+    const lines: string[] = [];
+    server = app(
+      offers(),
+      undefined,
+      readStore([]),
+      auth,
+      undefined,
+      undefined,
+      undefined,
+      {},
+      {
+        logger: {
+          level: 'warn',
+          stream: {
+            write: (line: string) => {
+              lines.push(line);
+            },
+          },
+        },
+      },
+    );
+    vi.mocked(oidcIdentity.exchange).mockResolvedValueOnce({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+      email: null,
+      emailVerified: false,
+    });
+    const pending = signer.sign({
+      state: 'state-1',
+      nonce: 'nonce-1',
+      verifier: 'verifier-1',
+      exp: Date.now() + pendingLoginTtlMs,
+    });
+    const response = await server.inject({
+      method: 'GET',
+      url: '/auth/callback?code=code-1&state=state-1',
+      headers: { cookie: `fm_oidc=${encodeURIComponent(pending)}` },
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(
+      'https://dash.example/?error=email_unverified',
+    );
+    expect(
+      cookies(response).some((value) => value.startsWith('fm_session=')),
+    ).toBe(false);
+
+    const records = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((record) =>
+        String(record.msg).includes('did not verify an email address'),
+      );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+      provider: 'oidc',
+    });
+    expect(records[0]).not.toHaveProperty('email');
   });
 
   it('records the issuer and subject of an unprovisioned sign-in', async () => {
@@ -2747,8 +2848,9 @@ describe('creator-api server', () => {
     }
   });
 
-  it('a subject provisioned under one issuer cannot sign in under another provider', async () => {
+  it('signs in the same creator through either provider when the verified email matches', async () => {
     const subject = 'shared-subject';
+    const email = 'owner@example.com';
     const issuers: Record<string, string> = {
       oidc: 'https://issuer.example',
       github: 'https://github.com',
@@ -2756,13 +2858,23 @@ describe('creator-api server', () => {
     const identities: Record<string, IdentityProvider> = {
       oidc: {
         authorizationUrl: vi.fn(async () => 'https://issuer.example/authorize'),
-        exchange: vi.fn(async () => ({ issuer: issuers.oidc!, subject })),
+        exchange: vi.fn(async () => ({
+          issuer: issuers.oidc!,
+          subject,
+          email,
+          emailVerified: true,
+        })),
       },
       github: {
         authorizationUrl: vi.fn(
           async () => 'https://github.com/login/oauth/authorize',
         ),
-        exchange: vi.fn(async () => ({ issuer: issuers.github!, subject })),
+        exchange: vi.fn(async () => ({
+          issuer: issuers.github!,
+          subject,
+          email,
+          emailVerified: true,
+        })),
       },
     };
     const registry = createSignInAuth(
@@ -2778,61 +2890,42 @@ describe('creator-api server', () => {
       'github',
     ]);
 
-    for (const provisioned of registry!.providers) {
-      // The same subject string is provisioned under this provider's issuer.
-      const reads = readStore([
-        {
-          issuer: issuers[provisioned.id]!,
-          subject,
-          creatorId: `creator-${provisioned.id}`,
+    // The creator is provisioned once. Either provider reaches it because both
+    // report the same verified email, which keys the account.
+    const reads = readStore([
+      { issuer: issuers.oidc!, subject, email, creatorId: 'creator-oidc' },
+    ]);
+    server = app(offers(), undefined, reads, registry);
+
+    for (const attempted of registry!.providers) {
+      const login = await server.inject({
+        method: 'GET',
+        url: attempted.loginPath,
+      });
+      const pending = cookieValue(login, attempted.pendingCookie)!;
+      const callback = await server.inject({
+        method: 'GET',
+        url: `${attempted.callbackPath}?code=code-1&state=${encodeURIComponent(pendingState(pending))}`,
+        headers: {
+          cookie: `${attempted.pendingCookie}=${encodeURIComponent(pending)}`,
         },
-      ]);
-      server = app(offers(), undefined, reads, registry);
-
-      for (const attempted of registry!.providers) {
-        const login = await server.inject({
-          method: 'GET',
-          url: attempted.loginPath,
-        });
-        const pending = cookieValue(login, attempted.pendingCookie)!;
-        const callback = await server.inject({
-          method: 'GET',
-          url: `${attempted.callbackPath}?code=code-1&state=${encodeURIComponent(pendingState(pending))}`,
-          headers: {
-            cookie: `${attempted.pendingCookie}=${encodeURIComponent(pending)}`,
-          },
-        });
-        expect(reads.findCreatorForSubject).toHaveBeenCalledWith(
-          issuers[attempted.id],
-          subject,
-        );
-
-        if (attempted.id === provisioned.id) {
-          expect(callback.headers.location).toBe('https://dash.example/');
-          const token = cookieValue(callback, 'fm_session');
-          expect(token).toBeDefined();
-          const me = await server.inject({
-            method: 'GET',
-            url: '/auth/me',
-            headers: {
-              cookie: `fm_session=${encodeURIComponent(token!)}`,
-            },
-          });
-          expect(me.json()).toEqual({
-            creator_id: `creator-${provisioned.id}`,
-          });
-        } else {
-          expect(callback.headers.location).toBe(
-            'https://dash.example/?error=unprovisioned',
-          );
-          expect(
-            cookies(callback).some((value) => value.startsWith('fm_session=')),
-          ).toBe(false);
-        }
-      }
-
-      await server.close();
-      server = undefined;
+      });
+      expect(reads.resolveCreatorForVerifiedIdentity).toHaveBeenCalledWith({
+        issuer: issuers[attempted.id]!,
+        subject,
+        email,
+      });
+      expect(callback.headers.location).toBe('https://dash.example/');
+      const token = cookieValue(callback, 'fm_session');
+      expect(token).toBeDefined();
+      const me = await server.inject({
+        method: 'GET',
+        url: '/auth/me',
+        headers: {
+          cookie: `fm_session=${encodeURIComponent(token!)}`,
+        },
+      });
+      expect(me.json()).toEqual({ creator_id: 'creator-oidc' });
     }
   });
 
@@ -4702,6 +4795,8 @@ describe('deployment contract', () => {
             exchange: vi.fn(async () => ({
               issuer: 'https://issuer.example',
               subject: 'subject-1',
+              email: 'owner@example.com',
+              emailVerified: true,
             })),
           },
           loginPath: '/auth/login/oidc',

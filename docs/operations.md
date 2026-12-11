@@ -279,7 +279,7 @@ never listens on a public address.
   queries PostgreSQL; `/healthz` proves only that the process answers.
 - **Access.** Put Cloudflare Access in front of the **staging** dashboard only.
   Production creator access is the OIDC sign-in plus the operator-provisioned
-  tenant mapping, and staging is the environment Access protects by hand. Never
+  creator keyed by the provider-verified email, and staging is the environment Access protects by hand. Never
   put Access or an interactive challenge on the public buyer paths
   (`/v1/public/*`, `/buy/*`, `/purchase`, `/recover`, `/ticket/*`) or on
   `/v1/public/provider-callbacks/*`.
@@ -562,9 +562,17 @@ cookie. The Creator API writes one `warn` line to its log for it:
 and the fields are `issuer`, `subject` and `provider`. No email, name or token
 is written. Read that line, then provision the pair with the operator-authenticated
 `POST /creators` request body `{ "issuer": ..., "subject": ... }`; the next
-sign-in with that identity resolves to the new creator tenant. A Google `sub`
-is opaque, so take the values from this log line rather than looking them up in
-advance.
+verified sign-in with that identity binds the creator to the provider-verified
+email, and any provider that reports the same verified email then reaches the
+same tenant. A Google `sub` is opaque, so take the values from this log line
+rather than looking them up in advance.
+
+A sign-in whose provider reports no verified email is refused with
+`?error=email_unverified` and no session cookie. Its `warn` line has `msg`
+`dashboard sign-in refused: the provider did not verify an email address` and
+the same `issuer`, `subject` and `provider` fields. GitHub must grant the
+`user:email` scope and mark the primary address verified; an OIDC provider must
+send `email_verified: true`. No email is logged.
 
 Provisioning CLI (`bin/creator-provision`):
 `creator-provision <creator|stripe|paddle|paypal> <creator-id> <actor-id> [account-id]`.

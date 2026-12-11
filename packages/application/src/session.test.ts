@@ -10,9 +10,15 @@ function fixture(creatorId: string | null = 'creator-1') {
     authorizationUrl: vi.fn(
       async () => 'https://issuer.example/authorize?state=generated',
     ),
-    exchange: vi.fn(async () => ({ issuer, subject: 'subject-1' })),
+    exchange: vi.fn(async () => ({
+      issuer,
+      subject: 'subject-1',
+      email: 'User@Example.com',
+      emailVerified: true,
+    })),
   };
   const store: SessionStore = {
+    resolveCreatorForVerifiedIdentity: vi.fn(async () => creatorId),
     findCreatorForSubject: vi.fn(async () => creatorId),
   };
   const signer = createPayloadSigner('k'.repeat(32), now);
@@ -97,6 +103,11 @@ describe('session use cases', () => {
       redirectUri: 'https://api.example/auth/callback',
     });
     if (result?.status !== 'signed_in') throw new Error('expected sign-in');
+    expect(store.resolveCreatorForVerifiedIdentity).toHaveBeenCalledWith({
+      issuer,
+      subject: 'subject-1',
+      email: 'user@example.com',
+    });
     expect(await sessions.sessionCreator(result.token)).toBe('creator-1');
   });
 
@@ -172,6 +183,43 @@ describe('session use cases', () => {
       issuer,
       subject: 'subject-1',
     });
+  });
+
+  it('refuses a sign-in with an unverified or missing email', async () => {
+    const { identity, store, signer } = fixture();
+    const sessions = createSessionUseCases({ identity, store, signer, now });
+    const pending = signer.sign({
+      state: 'state-1',
+      nonce: 'nonce-1',
+      verifier: 'verifier-1',
+      exp: now() + 60_000,
+    });
+
+    for (const claims of [
+      { email: null, emailVerified: false },
+      { email: 'user@example.com', emailVerified: false },
+      { email: '   ', emailVerified: true },
+    ]) {
+      vi.mocked(identity.exchange).mockResolvedValueOnce({
+        issuer,
+        subject: 'subject-1',
+        ...claims,
+      });
+      expect(
+        await sessions.completeLogin({
+          code: 'code-1',
+          state: 'state-1',
+          pendingToken: pending,
+          redirectUri: 'https://api.example/auth/callback',
+        }),
+        JSON.stringify(claims),
+      ).toEqual({
+        status: 'email_unverified',
+        issuer,
+        subject: 'subject-1',
+      });
+    }
+    expect(store.resolveCreatorForVerifiedIdentity).not.toHaveBeenCalled();
   });
 
   it('re-checks the mapping on every session read', async () => {

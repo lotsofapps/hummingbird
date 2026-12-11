@@ -566,6 +566,21 @@ export function createServer({
                 302,
               );
             }
+            if (result.status === 'email_unverified') {
+              serviceLogFor(request.log).write({
+                event: 'signin.refused',
+                level: 'warn',
+                issuer: result.issuer,
+                subject: result.subject,
+                provider: provider.id,
+                msg: 'dashboard sign-in refused: the provider did not verify an email address',
+              });
+              reply.header('set-cookie', cookies);
+              return reply.redirect(
+                dashboardErrorUrl(dashboard.dashboardUrl, 'email_unverified'),
+                302,
+              );
+            }
             if (result.status === 'unprovisioned') {
               serviceLogFor(request.log).write({
                 event: 'signin.refused',
