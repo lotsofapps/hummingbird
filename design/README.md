@@ -17,7 +17,7 @@ sheet of components.
 - `ux.md` — the console UX: three places, the login landing, Sales, Offers, Plans, Setup, the header sheets, navigation, terms and icons.
 - `function-map.md` and `function-map.html` — the approved map: every creator function, the unit it belongs to, its grain test, the journeys, and what changed. It is the source the locked UX now follows.
 - `tokens.css` — every colour, type family, layout value and the motion value. No value outside `design-system.md` belongs here.
-- `components.css` — the frame, header, rail, trail, orange band, alert strip, table, live pane, offer head, index and section rows, actions, steps, sheets, icons, and the 620 breakpoint.
+- `components.css` — the frame, header, rail, trail, orange band with a per-place motif and mark, alert strip, table, live pane, offer head, index and section rows, actions, steps, sheets, icons, and the 620 breakpoint.
 - `icons.svg` — the sprite. 20 symbols, one per term in the map in `ux.md`.
 - `app-icon.svg` — the app mark: a cream hummingbird on an orange period badge, on a charcoal grid tile, with a ring, four ticks and engraved depth. `app-icon-maskable.svg` is the same emblem full bleed for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
 - `sales.html`, `offers.html`, `offer.html`, `plans.html`, `setup.html`, `project.html`, `your-service.html`, `payments.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.

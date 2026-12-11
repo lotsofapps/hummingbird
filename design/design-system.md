@@ -16,8 +16,9 @@ accessibility. Each rule maps to a token in [`tokens.css`](tokens.css) and a cla
 1. **A working table, not a dashboard.** Warm paper holds the data; charcoal holds the controls.
 2. **One loud band.** Each index page opens with an orange band: the page name in Anton. Nothing
    else on the page is that loud.
-3. **Marks carry state.** Checker patches, barcodes, badge ticks and stencil stamps say where you
-   are and what needs a person. They are not decoration.
+3. **Marks carry place and state.** Each band carries its own place mark; barcodes, badge
+   ticks and stencil stamps say what needs a person. The place mark is the one decoration
+   the kit allows.
 4. **One accent, used for action.** Orange marks the current place, the primary action, and the
    thing that needs attention. It is never used for small body text.
 5. **Square and plain.** No rounded corners on surfaces, no glass, no gradients except the app
@@ -55,12 +56,47 @@ small text on paper; state words sit on an orange fill in ink.
   major line. It reads as a workshop drawing, not a pattern.
 - **Warm frame.** The frame is cream with a fixed grain (`--hb-grain`), square corners and a deep
   shadow. It sits on the ground like a sheet on a table.
-- **The band.** Orange, full bleed inside the frame, with two quiet contour lines and one route
-  line (SVG data URI). The checker patch sits top right; the page's numbers sit bottom right.
-- **Marks.** Checker: 2:2 conic squares in ink. Barcode: repeating 90° gradient. Badge ticks:
-  four cream rectangles around the app emblem. Stencils: uppercase mono with wide tracking.
+- **The band.** Orange, full bleed inside the frame. The title sits left, the mono facts bottom
+  right. Each place draws its own motif behind the right half and its own mark where the
+  checker used to sit. The height, title size and meta position never change.
+- **Marks.** A place mark is one solid ink glyph, `4.2 × 2.1cqw`, top right; the family mark is
+  the default. Barcode: repeating 90° gradient. Badge ticks: four cream rectangles around the
+  app emblem. Stencils: uppercase mono with wide tracking.
 - **Charcoal pane.** The live object sits on charcoal with a 3 px orange top rule, a barcode top
   right, and grain. This is the only "card" on a page.
+
+## Band per place
+
+The band is one field on every page: the same orange, height, padding, Anton title at `7cqw`
+and mono meta at bottom right. Only two things vary: the motif drawn behind the right half,
+and the mark at top right. Both come from the page's `.band-*` class in `components.css`; a
+band with no class gets the family mark. The motif is ink line at 10–40% opacity and replaces
+the old shared route texture. The mark is solid ink so it reads at 390 as well as 1280.
+
+| Place / page | Class | Motif, behind right | Mark, top right |
+| --- | --- | --- | --- |
+| Sales | `.band-sales` | timing stripes and a start clock | start clock over bars |
+| Offers | `.band-offers` | price tag | price tag |
+| Offer | `.band-offer` | one buy-link route | route with arrow |
+| Plans | `.band-plans` | version ladder and pit board | ascending version bars |
+| Setup | `.band-setup` | wiring grid / patch panel | patch panel and cords |
+| Project | `.band-project` | nameplate | nameplate |
+| Your service | `.band-service` | endpoint socket | socket and cable |
+| Payments | `.band-payments` | card stripe | card with stripe |
+| Server keys | `.band-keys` | key teeth and tumbler pins | key |
+| Activity | `.band-activity` | signal trace | pulse line |
+| Index, function map, components, kit pages | no class (default) | family emblem | family mark |
+
+Rules:
+
+- One motif and one mark per place. A page never borrows another place's pair.
+- The motif is decoration only: it carries no state and no word. It may pass behind the meta
+  line at low opacity; the mark stays clear at top right.
+- Offer carries no band today; the offer name is its header. `.band-offer` is reserved for
+  the one buy-link route if a band is added there.
+- At 620 and below the motif fades to 65% of its desktop opacity and the mark keeps its
+  30 × 15 px floor. The band keeps its height and the title keeps `11cqw`.
+- A new place adds a `.band-*` pair and a row here before it adds a page.
 
 ## Type
 
@@ -93,7 +129,7 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 - **Rail** (`.f-rail`): three places with icons. The current place is an orange block with ink
   text; idle links are cream at 68%. On mobile, an orange top rule marks the current place.
 - **Trail** (`.trail`): mono uppercase, link / faint slash / current page in ink.
-- **Band** (`.head`): orange, contour and route texture, checker, Anton title, stat block.
+- **Band** (`.head`): orange, per-place motif, place mark, Anton title, stat block.
 - **Alert strip** (`.needs`): charcoal; orange count; mono facts; underlined action; barcode.
 - **Table** (`.cols`, `.sale`): mono head, condensed item and amount, mono buyer and time, stage
   stamps. The open row is paper with an orange left bar and an `open` stamp.
@@ -141,6 +177,8 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 
 - Every page was rendered at 1280 and 390 on 2026-12-11 and checked for overflow, overlap and
   contrast. Screenshots: [`docs/evidence/design-kit-hummingbird-map/`](../docs/evidence/design-kit-hummingbird-map/).
+- Every band variant was rendered at 1280 and 390 on 2026-12-11 and checked for a clear title,
+  a readable meta line and a distinct mark: same evidence folder.
 - The app icon was rendered at 16, 32, 64, 180, 192 and 512, and compared before and after:
   [`app-icon-before-after.png`](../docs/evidence/design-kit-rally/app-icon-before-after.png).
 - The term-to-icon map was checked against `ux.md`; `Reveal code` uses the eye icon and
