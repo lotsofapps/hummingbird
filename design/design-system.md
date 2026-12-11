@@ -1,100 +1,149 @@
-<!-- design:locked:da7ba99 2026-12-10 -->
-# Hummingbird design system (v3)
+<!-- design:locked:4d7fdff 2026-12-11 -->
+# Hummingbird design system — v3.1 rally
 
-Status: locked 2026-12-10. This file replaces the earlier design-system-v2 direction, which is retired; git history holds it.
-Locked pages built in this system: the buyer access page and `ux.md` (the console). The console parts are implemented as a kit in this folder; `README.md` lists what is there.
-Guide this follows: https://hummingbird-design-guide-k77l.pages.grok.bot/
+Status: locked 2026-12-11. This file replaces the v3 paper-and-glass direction. The structure
+(three places, one trail level, one pane per page, one term per icon) is unchanged and stays in
+[`ux.md`](ux.md). Git history holds the old visual language.
 
 ## What this document covers
 
-- The style: paper, ink, glass, type, spacing, motion. These are decided and can be used by any page.
-- The buyer access page, which is designed and locked.
-- The console parts the UX doc names: the rail, the index and section rows, text actions, the trail and the icons.
-- N/A: Handovers, Account. They are not redesigned in v3; their content and layout stay with v2 until each gets its own page design. Do not invent them here.
+The visual language of the creator console: colour, texture, type, layout, components, states and
+accessibility. Each rule maps to a token in [`tokens.css`](tokens.css) and a class in
+[`components.css`](components.css). The drawn parts are in this folder.
 
 ## Principles
 
-- One whole style per page. No mixing paper and cartoon, no plucking pieces from different designs.
-- Everything that decorates must mean something about what the page shows.
-- Contrast comes from weight and line, not from extra colour. One warm family.
-- Only what the spec has. No invented content, no invented states.
-- Be bolder: a page should be judged by looking at it, not by small nudges.
-- Motion is functional and restrained: focus and feedback only.
+1. **A working table, not a dashboard.** Warm paper holds the data; charcoal holds the controls.
+2. **One loud band.** Each index page opens with an orange band: the page name in Anton. Nothing
+   else on the page is that loud.
+3. **Marks carry state.** Checker patches, barcodes, badge ticks and stencil stamps say where you
+   are and what needs a person. They are not decoration.
+4. **One accent, used for action.** Orange marks the current place, the primary action, and the
+   thing that needs attention. It is never used for small body text.
+5. **Square and plain.** No rounded corners on surfaces, no glass, no gradients except the app
+   icon. Rules are hairlines or 1 px ink.
+6. **Numbers are the hero.** Money and counts are Anton or Barlow Condensed, set large. Labels are
+   small, uppercase and tracked wide.
 
 ## Colour
 
-- Paper `#fbf8f1` — the page ground. Very light warm, fixed; no dark theme in v3.
-- Ink `#120d07` — the big number and the page's strongest text.
-- Ink 2 `#3a3226` — the unit word under the number.
-- Ink 3 `#4a4132` — secondary sentences.
-- Ink strong `#241e15` — the emphasised word inside a sentence.
-- Label `#5f5443` — the product word and quiet labels on paper.
-- Sheet `#eee7d7` — the quiet sheet that sits behind a glass pane.
-- Pane `rgba(62,56,44,.74)` → `rgba(26,23,18,.93)` on a 158° gradient, plus a white 10% sheen fading by 42%.
-- Pane ink `#fdfaf1`; pane label `rgba(244,239,227,.72)`; pane note `rgba(244,239,227,.68)`.
-- Control fill `#f7f2e5`, control ink `#1b1610`.
+| Token | Value | Use |
+| --- | --- | --- |
+| `--hb-ground` | `#141617` | The page behind the frame; blueprint grid ground. |
+| `--hb-char` | `#1b1d1e` | Rail, live pane, alert strip, dark panels. |
+| `--hb-char-2` | `#242728` | Raised dark surface, dark swatch. |
+| `--hb-cream` | `#e9e1cd` | The frame. Warm paper. |
+| `--hb-paper` | `#f1ead8` | The open row and the buyer sheet. |
+| `--hb-cream-2` | `#ded3b8` | Quiet fill, inactive tab. |
+| `--hb-ink` | `#191a1b` | Text on cream and orange. |
+| `--hb-ink-2` | `#3d3a33` | Secondary ink. |
+| `--hb-muted` | `#635c4e` | Labels and notes on cream. |
+| `--hb-orange` | `#f26b21` | The band, the active rail block, the primary action. |
+| `--hb-orange-2` | `#ff7d2e` | Orange on charcoal only, for small marks. |
+| `--hb-on-char` | `#e9e1cd` | Text on charcoal. |
+| `--hb-on-char-2` | `rgba(233,225,205,.68)` | Secondary text on charcoal. |
+| `--hb-on-char-3` | `rgba(233,225,205,.42)` | Decorative rules only, never text. |
 
-## Glass
+Measured contrast (WCAG 2.1): ink on orange **5.73:1**; cream on charcoal **12.99:1**; ink on
+cream **13.38:1**; muted on cream **5.08:1**; orange-2 on charcoal **6.63:1**; secondary text on
+charcoal **6.64:1**; rail idle text **6.64:1**. Orange on cream is **2.34:1**, so orange is never
+small text on paper; state words sit on an orange fill in ink.
 
-- Glass is one pane that sits in front of the page, never a full-page treatment.
-- What makes it read as glass: a bright top edge (`rgba(255,255,255,.32)`, `.55` on hover or focus), an inner top highlight, one soft shadow, and an optional quiet sheet behind it.
-- No line inside the pane. Separate with space.
-- No pattern, no flutes, no dots, no second pane, no tilt. Those were tried and rejected.
-- The pane carries the thing the user came for. On the buyer page that is the access key.
+## Texture and surface
+
+- **Blueprint ground.** The body is charcoal with a 24 px grid (`--hb-blueprint`), plus a 120 px
+  major line. It reads as a workshop drawing, not a pattern.
+- **Warm frame.** The frame is cream with a fixed grain (`--hb-grain`), square corners and a deep
+  shadow. It sits on the ground like a sheet on a table.
+- **The band.** Orange, full bleed inside the frame, with two quiet contour lines and one route
+  line (SVG data URI). The checker patch sits top right; the page's numbers sit bottom right.
+- **Marks.** Checker: 2:2 conic squares in ink. Barcode: repeating 90° gradient. Badge ticks:
+  four cream rectangles around the app emblem. Stencils: uppercase mono with wide tracking.
+- **Charcoal pane.** The live object sits on charcoal with a 3 px orange top rule, a barcode top
+  right, and grain. This is the only "card" on a page.
 
 ## Type
 
-- One family: Source Serif 4, weights 300, 400, 500, 600, plus italic.
-- Sizes are container-relative (`cqw`) so a page scales as one piece. The same page reads at 960 and at 390 from the same rules.
-- Reference sizes (buyer page): numeral 23 cqw at 960 and 42 cqw at 390; key 3.3 cqw and 5.6 cqw; body sentences 1.56 cqw and 3.3 cqw; labels 1.22 cqw and 3.1 cqw.
-- The big number is weight 300 with tight tracking; sentences carry one emphasised word at 600; the unit word is italic.
-- Sentence case for labels. No all-caps eyebrow, no letterspaced small caps.
+| Family | Token | Use |
+| --- | --- | --- |
+| Anton | `--hb-display` | Page name, offer name, money, stat numbers. One weight. |
+| Barlow Condensed 500–700 | `--hb-cond` | Item names, stage values, rail labels, buttons, stamp words. |
+| Barlow 400–600 | `--hb-ui` | Sentences, notes, help text. |
+| IBM Plex Mono 400–600 | `--hb-mono` | Labels, keys, times, IDs, amounts in tables, barcodes. |
+
+Rules: display type is uppercase with tight leading (`.84–.9`); condensed labels are uppercase,
+`.06em` tracking; mono labels are uppercase with `.12–.18em` tracking; sentence text is never
+uppercase. Sizes are container units (`cqw`) inside the frame, so a page scales as one piece.
+No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px.
 
 ## Layout
 
-- Page padding: `7.6 cqw 7.4 cqw` at 960; `14 cqw 8.5 cqw 8 cqw` at 390.
-- The buyer page reads on a diagonal: the number top left, the key pane bottom right, right-aligned to the margin.
-- The pane is 56% of the content width at 960 and full width at 390.
-- Console: one paper frame, at most 940 wide, padding `3.6 cqw 4.2 cqw 4.2 cqw`. A 16.5% rail and the content column, separated from the header by a hairline rule. At 620 and below, one column, the rail becomes a bottom bar.
-- N/A: a split with a divider, a centred stack, a bottom quota, a framed page. Those layouts were tried and rejected.
+- Frame: max `940px`, square, full width below that. Page padding `32px 20px 48px`.
+- Rail: `17%`, charcoal, full height. Top bar: cream, 1 px ink rule below.
+- Main: padding `0 2.4cqw 2.4cqw`. Trail, band and alert strip bleed through the side padding.
+- The band's title is `7cqw` Anton; its stat block is right aligned, `3.2cqw` for the number.
+- One level of trail only. It sits above the band on child pages and is absent on Places.
+- Breakpoint at `620px`: the rail becomes a fixed bottom bar with three equal links; the table
+  drops the buyer column; facts stack; the checker shrinks but stays.
 
 ## Components
 
-- Brand word — once per page, top left, label colour.
-- Big numeral — one per page, weight 300.
-- Unit word — italic, directly under the numeral.
-- Sentence — one fact per line, one word at 600 where the number matters.
-- Glass pane — label row, content, control, note. Padding `2.7 cqw 3 cqw 2.8 cqw`; radius 2 cqw (4.4 cqw at 390).
-- Primary control — filled pill, `#f7f2e5` on `#1b1610`, 600 weight; hover slightly brighter; focus ring 2 px with 3 px offset.
-- Rail — three words, each with one icon beside it, beside the word and never instead of it. Desktop: left column, current page marked by a 2 px ink bar on the left. At 620 and below: bottom bar, icon stacked above the word, current page marked by a 2 px ink line on top.
-- Index row — a name and one line of state in plain words, hairline separators, the whole row is the link. No chevrons, no arrows, no hover fill, no table header.
-- Section row — a 19% label column and its value, hairline separators. This is what every small Setup page is made of.
-- Text action — an underlined word at 600 weight with its icon, used outside the pane (`Replace`, `Remove`, `New item`, `Show`). Inside the pane, the primary control is the only filled control.
-- Trail — `Place / Page` above the title. Place is a label-ink link, the slash is faint (`rgba(18,13,7,.32)`), the page is full ink. One level only; it never lists siblings.
-- Icon — 24 grid, 1.5 stroke, round caps, no fill, `currentColor`. Sizes: 16 in the rail, 14 in a row or with an action, 12 inline. Idle at 70% ink, the current place at full ink. One term, one icon; the map is in `ux.md`.
-- N/A: tabs, forms, modal sheets, charts. Not designed in v3.
+- **Top bar** (`.f-top`): app mark (32 px icon), Anton wordmark, mono subline, bordered tenant
+  chip, ink square with the operator initials.
+- **Rail** (`.f-rail`): three places with icons. The current place is an orange block with ink
+  text; idle links are cream at 68%. On mobile, an orange top rule marks the current place.
+- **Trail** (`.trail`): mono uppercase, link / faint slash / current page in ink.
+- **Band** (`.head`): orange, contour and route texture, checker, Anton title, stat block.
+- **Alert strip** (`.needs`): charcoal; orange count; mono facts; underlined action; barcode.
+- **Table** (`.cols`, `.sale`): mono head, condensed item and amount, mono buyer and time, stage
+  stamps. The open row is paper with an orange left bar and an `open` stamp.
+- **Live pane** (`.pane`): charcoal; orange rule; barcode; label, key, note; three facts split by
+  hairlines; one orange primary action and underlined mono actions.
+- **Offer head** (`.o-name`, `.price`): Anton name and price, outline state chip, mono facts,
+  paper money sheet. The buy link is a pane of its own.
+- **Sections and rows** (`.sect`, `.srow`): label column in mono, value in condensed; whole row
+  is the link where it navigates.
+- **Actions**: `.lnk` is underlined mono; `.btn` and the first pane action are the orange fill;
+  focus is a 2 px ink ring at 3 px offset.
+- **Icons**: 24 grid, 1.5 stroke, round caps, no fill, `currentColor`. One term, one icon; the
+  map is in `ux.md`. Sizes: 16 rail, 14 row/action, 12 inline. Idle is 62% ink on cream.
+- **App icon**: an orange period badge on a charcoal grid tile, with a cream ring, four ticks and
+  a cream hummingbird with an engraved shadow; `app-icon.svg` and the full-bleed maskable variant.
 
 ## States
 
-- Rest, hover or focus, and done. On the buyer page: the pane's top edge brightens on hover or focus; Copy shows `Copied` for 2 s, then returns.
-- N/A: loading, error, empty. The buyer page has none in the spec.
+- **Open**: paper row, orange bar, `open` stamp, pane below. One open row at a time.
+- **Needs a person**: `.st.warn` is an orange fill with ink text (`failed`); an outline stamp is
+  neutral (`claimed`, `held`, `paid`). The alert strip counts them in words.
+- **Hover**: links darken to ink; the active rail block stays orange. Motion is 160 ms.
+- **Focus**: 2 px ink ring, 3 px offset; never removed.
+- **Disabled and loading**: not drawn in v3.1; a page that needs them adds a muted stamp, not a
+  new colour.
 
 ## Accessibility
 
-- Contrast at the paper: brand 7.0:1, unit 14.6:1, sentence 9.5:1, numeral 18:1.
-- Key on the pane: about 14:1; pane label and note: about 5:1.
-- Touch targets: 48 px minimum at 390.
-- N/A: reduced motion — the only motion is a 200 ms colour change and a 2 s label swap.
+- Body text meets AA against its own surface; see the measured table above.
+- State is never colour alone: stamps and strips always carry a word.
+- The band's title is the page `h2`; every page keeps one `h1` only in the doc pages.
+- Icons are decorative (`aria-hidden` via the sprite use); the label is the text beside them.
+- Tap targets on mobile are at least 40 px high (rail links 48 px).
+- Reduced motion: the only transition is colour at 160 ms; it does not move layout.
 
 ## Verification
 
-- A page is done when it is reviewed in screenshots at its named sizes, its contrast is measured, and the owner has approved it.
-- The buyer access page met this on 2026-12-10 at 960 × 640 and 390 × 780.
-- The console screens met this on 2026-12-10 at 940 and 390: Sales, Offers, Offer, Setup, Your service, Payments. The owner approved the split, the trail and the icon map.
+- Every page was rendered at 1440 and 390 on 2026-12-11 and checked for overflow, overlap and
+  contrast. Screenshots: [`docs/evidence/design-kit-rally/`](../docs/evidence/design-kit-rally/).
+- The app icon was rendered at 16, 32, 64, 180, 192 and 512, and compared before and after:
+  [`app-icon-before-after.png`](../docs/evidence/design-kit-rally/app-icon-before-after.png).
+- The term-to-icon map was checked against `ux.md`; `Reissue code` still has no icon.
 
 ## Open
 
-- Locked by the owner on 2026-12-10 (`<!-- design:locked:da7ba99 2026-12-10 -->`).
-- Handovers and Account stay with the archived v2 until each gets its own page design in v3.
-- The icons may be redrawn before implementation; the term map and the sizes above are fixed.
-- Change this file only by re-running the design task and overwriting the lock marker.
+- No dark/light switch: the console is one fixed surface, charcoal and cream.
+- No new colour, radius, type family or icon enters the kit without a change to this document.
+- The buyer access page is designed and locked elsewhere; it inherits these tokens.
+
+---
+
+- Locked by the owner on 2026-12-11 (`<!-- design:locked:4d7fdff 2026-12-11 -->`).
+- The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

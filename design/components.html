@@ -6,7 +6,7 @@
 <title>Components · Hummingbird design kit</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,200..700;1,8..60,200..700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="components.css">
 <link rel="stylesheet" href="doc.css">
@@ -158,8 +158,8 @@
 <p>Each block is the real component from <code>components.css</code>, drawn at 900 px so the container units scale as they do on a page.</p>
 
 <h2>Header and rail</h2>
-<div class="block"><div class="cap"><b>.f-top, .f-rail</b> — the rail marks the current place with a 2 px ink bar; its icon draws at full ink.</div>
-<div class="frame"><div class="preview"><div class="f-top"><div class="f-brand">Hummingbird</div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div><div class="f-body"><nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav><main class="f-main"><div class="head"><h2>Sales</h2><div class="today"><b>$140</b> today · 12 paid · 3 waiting</div></div></main></div></div></div></div>
+<div class="block"><div class="cap"><b>.f-top, .f-rail</b> — cream top bar with the app mark; charcoal rail, orange block for the current place.</div>
+<div class="frame"><div class="preview"><div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div><div class="f-body"><nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav><main class="f-main"><div class="head"><h2>Sales</h2><div class="today"><b>$140</b> today · 12 paid · 3 waiting</div></div></main></div></div></div></div>
 
 <h2>Trail</h2>
 <div class="block"><div class="cap"><b>.trail</b> — place as a link, faint slash, page in ink. One level only.</div>
@@ -178,14 +178,14 @@
 </main></div></div></div>
 
 <h2>Text action and control</h2>
-<div class="block"><div class="cap"><b>.lnk</b> — an underlined word, used outside the pane. <b>.btn</b> — the only filled control, used inside the pane.</div>
+<div class="block"><div class="cap"><b>.lnk</b> — underlined mono, used outside the pane. <b>.btn</b> — the orange fill, used for one primary action.</div>
 <div class="frame"><div class="preview"><main class="f-main">
 <p style="margin:0;display:flex;gap:28px;align-items:baseline"><a class="lnk" href="#">Show</a><a class="lnk" href="#">New item</a><a class="lnk" href="#">Replace</a></p>
 <div class="pane buy" style="max-width:340px;margin-top:20px"><div class="bl">Buy link</div><div class="url">hmb.sh/xA568</div><div class="row"><a class="btn" href="#">Copy</a><span class="note">same link for every buyer</span></div></div>
 </main></div></div></div>
 
-<h2>Glass pane</h2>
-<div class="block"><div class="cap"><b>.pane</b> — one per page, holding the live object. Label, key, note, facts, actions.</div>
+<h2>Live pane</h2>
+<div class="block"><div class="cap"><b>.pane</b> — one per page: charcoal, an orange top rule and barcode, then label, key, note, facts, actions.</div>
 <div class="frame"><div class="preview"><main class="f-main"><div class="pane">
   <div class="plabel">Claim</div><div class="pkey">HB-9F2C-••••</div>
   <div class="pnote">Shown once. Reissue it if the buyer lost the code.</div>
@@ -206,10 +206,10 @@
 </main></div></div></div>
 
 <h2>Icon sizes</h2>
-<div class="block"><div class="cap"><b>.ic-16</b> rail · <b>.ic-14</b> row or action · <b>.ic-12</b> inline. Idle draws at 70% ink.</div>
+<div class="block"><div class="cap"><b>.ic-16</b> rail · <b>.ic-14</b> row or action · <b>.ic-12</b> inline. Idle draws at muted ink.</div>
 <div class="frame"><div class="preview"><main class="f-main">
-<p style="display:flex;gap:36px;align-items:center;margin:0;font-size:1.4cqw;color:#4a4132">
-<span><svg class="ic ic-16"><use href="#i-sales"/></svg> 16</span><span><svg class="ic ic-14"><use href="#i-replace"/></svg> 14</span><span><svg class="ic ic-12"><use href="#i-history"/></svg> 12</span><span style="color:rgba(18,13,7,.7)"><svg class="ic ic-14"><use href="#i-buy"/></svg> idle</span>
+<p style="display:flex;gap:36px;align-items:center;margin:0;font-size:1.4cqw;color:var(--hb-ink-2)">
+<span><svg class="ic ic-16"><use href="#i-sales"/></svg> 16</span><span><svg class="ic ic-14"><use href="#i-replace"/></svg> 14</span><span><svg class="ic ic-12"><use href="#i-history"/></svg> 12</span><span style="color:var(--hb-icon-idle)"><svg class="ic ic-14"><use href="#i-buy"/></svg> idle</span>
 </p>
 </main></div></div></div>
 </div>

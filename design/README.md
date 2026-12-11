@@ -1,27 +1,27 @@
-<!-- design:locked:da7ba99 2026-12-10 -->
-# Hummingbird design kit (v3)
+<!-- design:locked:4d7fdff 2026-12-11 -->
+# Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
 - Read `design/design-system.md` first. It is the frozen input. The kit pages are evidence; the design system wins when they disagree.
 - Do not look for or create `v1`, `v2`, `current` or other versioned design folders, and do not keep copies of a design.
 - Earlier design documents were retired and removed; git history holds them. Do not restore one.
 
-Locked with `design-system.md` and `ux.md` on 2026-12-10.
+Locked with `design-system.md` and `ux.md` on 2026-12-11.
 This folder holds the two locked documents and the parts they name, ready to use: tokens, CSS,
-an icon set, nine page mocks and a sheet of components.
+an icon set, nine page mocks, three documentation pages and a sheet of components.
 
 ## What is here
 
-- `design-system.md` — the frozen direction: paper, ink, glass, type, layout, components and states.
+- `design-system.md` — the frozen direction: charcoal, cream and orange; Anton and Barlow; the grid, route and blueprint textures; the band, panes and stamps.
 - `ux.md` — the console UX: three places, the pages, navigation, terms and icons.
-- `tokens.css` — every colour, radius, font weight and the motion value. No value outside `design-system.md` belongs here.
-- `components.css` — the frame, header, rail, trail, list, glass pane, index and section rows, text actions, control, steps, icons, and the 620 breakpoint.
+- `tokens.css` — every colour, type family, layout value and the motion value. No value outside `design-system.md` belongs here.
+- `components.css` — the frame, header, rail, trail, orange band, alert strip, table, live pane, offer head, index and section rows, actions, steps, icons, and the 620 breakpoint.
 - `icons.svg` — the sprite. 20 symbols, one per term in the map in `ux.md`.
-- `app-icon.svg` — the app mark: a hummingbird engraved on a warm glass tile, drawn in the kit palette. `app-icon-maskable.svg` is the same mark full bleed for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
+- `app-icon.svg` — the app mark: a cream hummingbird on an orange period badge, on a charcoal grid tile, with a ring, four ticks and engraved depth. `app-icon-maskable.svg` is the same emblem full bleed for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
 - `sales.html`, `offers.html`, `offer.html`, `setup.html`, `project.html`, `your-service.html`, `payments.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.
 - `index.html` — the pack: page links, palette, type.
 - `components.html` — every part, drawn at 900 px, with its class names.
-- `icons.html` — all 20 terms on one sheet.
+- `icons.html` — all 20 terms and the app icon on one sheet.
 - `doc.css` — styles for the three documentation pages only. Not part of the product.
 
 Open `index.html` in a browser to see the pack.
@@ -37,14 +37,15 @@ Open `index.html` in a browser to see the pack.
 ## Rules that hold across the pack
 
 - Three places: Sales, Offers, Setup. No fourth.
-- One glass pane per page at most, and it holds the live object a person acts on.
+- One live pane per page at most, and it holds the live object a person acts on.
 - A trail is one level: place as a link, faint slash, page in ink. It is the way back.
 - Read pages never edit setup; setup pages never show live data.
 - Only what `docs/spec.md` has. No invented content, states or numbers.
+- Orange is for the current place, the primary action and the thing that needs a person. It is never small body text on paper.
 
 ## Verification
 
-- Reviewed 2026-12-10 in the Orca browser at 940 wide and at 390 wide, every page.
-- The owner approved the split, the trail and the icon map on 2026-12-10.
-- The shapes were redrawn on 2026-12-11 as old objects; the term map and the sizes are fixed.
-- The app icon was drawn on 2026-12-11 as an engraved glass tile, at 16, 32, 180, 192 and 512, with a maskable 512.
+- Restyled as the rally language on 2026-12-11, from the owner-picked Avixo exploration; the structure in `ux.md` is unchanged.
+- Rendered at 1440 and 390 on 2026-12-11, every page. Screenshots are in `docs/evidence/design-kit-rally/`.
+- The term map and icon sizes were kept; no icon changed in the restyle.
+- The app icon was redrawn on 2026-12-11 as the period badge, exported at 16, 32, 180, 192 and 512 with a maskable 512; the before-and-after sheet is in `docs/evidence/design-kit-rally/`.

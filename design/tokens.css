@@ -1,57 +1,57 @@
-/* Hummingbird design kit — tokens (v3, locked 2026-12-10)
+/* Hummingbird design kit — tokens (v3.1 rally, 2026-12-11)
    Every value here comes from design-system.md. Do not add a colour,
    a size or a font that is not in that file. */
 
 :root {
   /* ground */
-  --hb-paper: #fbf8f1;
-  --hb-sheet: #eee7d7;
-  --hb-white: #fff;
+  --hb-ground: #141617;
+  --hb-char: #1b1d1e;
+  --hb-char-2: #242728;
+  --hb-cream: #e9e1cd;
+  --hb-paper: #f1ead8;
+  --hb-cream-2: #ded3b8;
 
-  /* ink */
-  --hb-ink: #120d07;
-  --hb-ink-strong: #241e15;
-  --hb-ink-2: #3a3226;
-  --hb-ink-3: #4a4132;
-  --hb-label: #5f5443;
-  --hb-icon-idle: rgba(18, 13, 7, .70);
+  /* ink on cream */
+  --hb-ink: #191a1b;
+  --hb-ink-2: #3d3a33;
+  --hb-muted: #635c4e;
+  --hb-rule: rgba(25, 26, 27, .24);
+  --hb-rule-soft: rgba(25, 26, 27, .13);
 
-  /* rules */
-  --hb-rule: rgba(18, 13, 7, .16);
-  --hb-rule-soft: rgba(18, 13, 7, .11);
-  --hb-rule-mid: rgba(18, 13, 7, .12);
-  --hb-rule-faint: rgba(18, 13, 7, .32);
+  /* accent */
+  --hb-orange: #f26b21;
+  --hb-orange-2: #ff7d2e;
 
-  /* glass */
-  --hb-pane-1: rgba(62, 56, 44, .74);
-  --hb-pane-2: rgba(26, 23, 18, .93);
-  --hb-pane-edge: rgba(255, 255, 255, .32);
-  --hb-pane-ink: #fdfaf1;
-  --hb-pane-label: rgba(244, 239, 227, .72);
-  --hb-pane-note: rgba(244, 239, 227, .68);
-  --hb-pane-underline: rgba(244, 239, 227, .45);
-  --hb-pane-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), 0 2.2cqw 4.6cqw rgba(38, 28, 12, .26);
+  /* on charcoal */
+  --hb-on-char: #e9e1cd;
+  --hb-on-char-2: rgba(233, 225, 205, .68);
+  --hb-on-char-3: rgba(233, 225, 205, .42);
+  --hb-char-rule: rgba(233, 225, 205, .22);
+  --hb-char-rule-soft: rgba(233, 225, 205, .12);
 
-  /* controls */
-  --hb-control: #f7f2e5;
-  --hb-control-ink: #1b1610;
+  /* icon */
+  --hb-icon-idle: rgba(25, 26, 27, .62);
+  --hb-icon-char: rgba(233, 225, 205, .72);
 
   /* type */
-  --hb-font: "Source Serif 4", Georgia, serif;
-  --hb-weight-body: 400;
-  --hb-weight-em: 600;
-  --hb-weight-numeral: 300;
-
-  /* radius */
-  --hb-radius-frame: 12px;
-  --hb-radius-pane: 2cqw;
-  --hb-radius-sheet: 1.6cqw;
-  --hb-radius-control: 99px;
+  --hb-display: "Anton", Impact, "Arial Narrow", sans-serif;
+  --hb-cond: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --hb-ui: "Barlow", system-ui, sans-serif;
+  --hb-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
 
   /* motion */
-  --hb-motion: 200ms;
+  --hb-motion: 160ms;
 
   /* layout */
   --hb-frame-max: 940px;
-  --hb-rail: 16.5%;
+  --hb-rail: 17%;
+  --hb-pad: 2.4cqw;
+
+  /* texture */
+  --hb-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.05'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  --hb-blueprint:
+    linear-gradient(rgba(233, 225, 205, .055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(233, 225, 205, .055) 1px, transparent 1px),
+    linear-gradient(rgba(233, 225, 205, .085) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(233, 225, 205, .085) 1px, transparent 1px);
 }
