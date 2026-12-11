@@ -7,25 +7,28 @@
 - Earlier design documents were retired and removed; git history holds them. Do not restore one.
 
 Locked with `design-system.md` and `ux.md` on 2026-12-11.
-This folder holds the two locked documents and the parts they name, ready to use: tokens, CSS,
-an icon set, nine page mocks, three documentation pages and a sheet of components.
+This folder holds the three locked documents, the approved function map and the parts they
+name, ready to use: tokens, CSS, an icon set, ten page mocks, four documentation pages and a
+sheet of components.
 
 ## What is here
 
-- `design-system.md` — the frozen direction: charcoal, cream and orange; Anton and Barlow; the grid, route and blueprint textures; the band, panes and stamps.
-- `ux.md` — the console UX: three places, the pages, navigation, terms and icons.
+- `design-system.md` — the frozen direction: charcoal, cream and orange; Anton and Barlow; the grid, route and blueprint textures; the band, panes, sheets and stamps.
+- `ux.md` — the console UX: three places, the login landing, Sales, Offers, Plans, Setup, the header sheets, navigation, terms and icons.
+- `function-map.md` and `function-map.html` — the approved map: every creator function, the unit it belongs to, its grain test, the journeys, and what changed. It is the source the locked UX now follows.
 - `tokens.css` — every colour, type family, layout value and the motion value. No value outside `design-system.md` belongs here.
-- `components.css` — the frame, header, rail, trail, orange band, alert strip, table, live pane, offer head, index and section rows, actions, steps, icons, and the 620 breakpoint.
+- `components.css` — the frame, header, rail, trail, orange band, alert strip, table, live pane, offer head, index and section rows, actions, steps, sheets, icons, and the 620 breakpoint.
 - `icons.svg` — the sprite. 20 symbols, one per term in the map in `ux.md`.
 - `app-icon.svg` — the app mark: a cream hummingbird on an orange period badge, on a charcoal grid tile, with a ring, four ticks and engraved depth. `app-icon-maskable.svg` is the same emblem full bleed for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
-- `sales.html`, `offers.html`, `offer.html`, `setup.html`, `project.html`, `your-service.html`, `payments.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.
+- `sales.html`, `offers.html`, `offer.html`, `plans.html`, `setup.html`, `project.html`, `your-service.html`, `payments.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.
 - `mock-sales.html` — the proposed login landing: returning and new creator, two states on one page. It uses the kit's tokens and components; it is a mock, not a locked page.
 - `mock-offers.html` — the Offers concept: the index, one live offer, and a plan sheet with a version-change confirm over Plans. Same kit; a mock, not a locked page.
 - `mock-setup.html` — the Setup concept: the index, self-service Payments, and Project. Same kit; a mock, not a locked page.
 - `index.html` — the pack: page links, palette, type.
-- `components.html` — every part, drawn at 900 px, with its class names.
+- `function-map.html` — the approved map as a page: the three places, the units, and the state words.
+- `components.html` — every part, drawn at 900 px, with its class names, including the sheet.
 - `icons.html` — all 20 terms and the app icon on one sheet.
-- `doc.css` — styles for the three documentation pages only. Not part of the product.
+- `doc.css` — styles for the four documentation pages only. Not part of the product.
 
 Open `index.html` in a browser to see the pack.
 
@@ -40,7 +43,8 @@ Open `index.html` in a browser to see the pack.
 ## Rules that hold across the pack
 
 - Three places: Sales, Offers, Setup. No fourth.
-- One live pane per page at most, and it holds the live object a person acts on.
+- One live pane per page at most, and it holds the live object a person acts on. A sheet is not a pane.
+- A sheet is a cream panel over charcoal, with square corners, one primary action, and `Close` or Esc. It never carries a trail.
 - A trail is one level: place as a link, faint slash, page in ink. It is the way back.
 - Read pages never edit setup; setup pages never show live data.
 - Only what `docs/spec.md` has. No invented content, states or numbers.
@@ -48,7 +52,11 @@ Open `index.html` in a browser to see the pack.
 
 ## Verification
 
-- Restyled as the rally language on 2026-12-11, from the owner-picked Avixo exploration; the structure in `ux.md` is unchanged.
-- Rendered at 1440 and 390 on 2026-12-11, every page. Screenshots are in `docs/evidence/design-kit-rally/`.
-- The term map and icon sizes were kept; no icon changed in the restyle.
-- The app icon was redrawn on 2026-12-11 as the period badge, exported at 16, 32, 180, 192 and 512 with a maskable 512; the before-and-after sheet is in `docs/evidence/design-kit-rally/`.
+- Re-locked on 2026-12-11 to the approved function map. The structure changed: Sales opens,
+  Plans is a page under Offers, Payments is self-service, and the sale pane offers Reveal
+  code and Resend paid notice.
+- Rendered at 1280 and 390 on 2026-12-11, every changed page. Screenshots are in
+  `docs/evidence/design-kit-hummingbird-map/`.
+- The term map and icon sizes were kept; no icon changed in this pass.
+- The app icon is unchanged from the 2026-12-11 rally pass; its exports and before-and-after
+  sheet stay in `docs/evidence/design-kit-rally/`.

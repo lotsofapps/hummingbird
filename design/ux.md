@@ -1,81 +1,184 @@
 <!-- design:locked:da7ba99 2026-12-10 -->
 # Hummingbird UX (v1)
 
-Status: locked 2026-12-10. Written 2026-12-10, after the owner asked for a simpler UX: interaction, page separation, layout and where functions sit. Structure A (project is a header switch) was chosen by the owner on 2026-12-10; the owner approved the split, the trail and the icon map and locked the document on 2026-12-10. Every page here is drawn in this folder (open `index.html`). The earlier one-page mocks were retired and removed; git history holds them.
+Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
+(`design/function-map.md`, approved 2026-12-11). The owner approved the three places, the
+login landing, the sale pane and its actions, Plans under Offers, and self-service Payments.
+Every console page here is drawn in this folder (open `index.html`). The earlier one-page
+mocks were retired and removed; git history holds them.
 
 ## What the console is for
 
 - One creator, a developer, checks it between other work.
-- Three jobs: **sell** (set up what people can buy), **watch** (a sale becomes paid, claimed, used), **fix** (act on the one thing stuck).
-- The buyer path is separate and is already designed: item page, checkout, purchase status, access page.
+- Three jobs: **sell** (set up what people can buy), **watch** (a sale becomes paid, code
+  issued, in use), **fix** (act on the one thing stuck).
+- The buyer path is separate and is already designed: item page, checkout, purchase status,
+  access page.
 
 ## The rule that makes it simple
 
 - One object per page. A page never lists two different things.
 - Read pages never edit setup; setup pages never show live data.
-- State lives with the object that owns it. A claim belongs to one order. An entitlement belongs to one order. A delivery belongs to one order. None of them is a list of its own.
+- State lives with the object that owns it. A claim belongs to one order. An entitlement
+  belongs to one order. A delivery belongs to one order. None of them is a list of its own.
 - Anything that is one-to-one with an order is shown inside that order, not on a page.
+- A sheet is a short write or a preview with no identity of its own: the new offer, one
+  coupon, one plan, one key, one project switch, one sale's history, the buyer preview.
 
-## Destinations: 9 → 3
+## Three places, one header
 
-| Before | After |
+**Sales opens. Always.** There is no dashboard, no Today page, no separate Access place.
+
+| Old surface | Where it lives now |
 |---|---|
-| Projects (a gate before anything) | A project switch in the header. No project home. |
-| Orders | **Sales** |
-| Claims | Inside a sale |
-| Entitlements | Inside a sale |
-| Webhooks | Delivery line inside a sale; connection state in Setup |
-| Items | **Offers**, one page per item |
-| Plans | Inside its offer |
-| Coupons | Inside their offer |
-| Connections, Keys, Sign-in | **Setup** |
-| Audit log | Activity inside Setup; history inside a sale |
+| Today | The Sales head and the sale list |
+| Claims and Entitlements | Inside a sale |
+| Alerts | Facts inside a sale; the notification email is in the account sheet |
+| Shop | Nothing; its parts have real homes |
+| Projects dialog as a gate | The header switch sheet; renaming and archiving are in Setup > Project |
+| Plans tab inside an offer | A Plans page under Offers |
+| Coupons tab | A coupon section on the offer |
+| Audit as its own place | Activity under Setup; one sale's history in a sheet |
 
-## Pages
+The three words, always in this order: **Sales**, **Offers**, **Setup**.
 
-### Sales (opens here)
+## The login landing
 
-- Head: today's money, the counts that matter (`$140 today · 12 paid · 3 waiting`).
-- One strip for what needs a person: `3 need you · 1 failed · 1 held · 1 to resend`, with `Show`.
-- One list, newest first, one line per sale: time, item, masked buyer ref, amount, stage (`paid`, `claimed`, `in use`, `failed`, `held`).
-- A row opens in place, never a new page. The claim pane holds the code (masked), `Shown once. Reissue it if the buyer lost the code.`, payment (provider, verified, txn), access (budget left, expiry), delivery (delivered, ms), and the actions `Reissue code`, `Revoke access`, `History`.
-- The pane is the one glass pane on the page: it holds the thing you act on, the way the buyer page holds the access key.
-- Filters: stage. The project is the header switch, not a page.
+A returning creator sees:
 
-### Offers
+1. A today line: today's money and the counts that matter, as one sentence, not a card.
+2. A two-count band: **N needs you** (paid notice to resend, a connection to fix) and
+   **M we are retrying** (payment confirmation, a replacement that is not available). Each
+   count has its own `Show`. Retrying asks for nothing, so it is a separate count.
+3. A stage filter and a search field above the list.
+4. The sale list, newest first. One row opens in place.
 
-- A short index, not a catalogue: `3 items · 2 live`; one row per item with name, `$12.00 · 500 credits · valid 30 days`, and state (`live`, `waiting for Paddle price`). `New item` sits under the list.
-- An item page holds its whole offer: name and state, the price, quota and validity, endpoint, provider (`Paddle · suggested at this price`), coupons, publish state, and the real-money line as three rows (`Buyer pays $12.00 · Paddle keeps $1.10 · You receive $10.90`). It opens with the trail `Offers / xA568`.
-- The buy link `hmb.sh/xA568` with `Copy` is the pane: one link for every buyer.
-- A quiet sheet beside it shows what the buyer sees: `500 Credits` and the access key, marked `Keep it safe. This is the only time it is shown.`
-- On a narrow screen the buy link comes first, then the offer, then the buyer sheet.
+A new creator sees:
 
-### Setup
+1. Sales opens with no project. The page is not replaced by a gate: a one-field card asks
+   for the project name, and the chip fills when it is saved.
+2. One "next step" card shows the first incomplete setup step and a progress count. The step
+   links to the page that completes it. It disappears after the first sale.
+3. The list stays quiet: one empty line, not four empty panels.
 
-- A short index of five small pages, one question each, each with its state in plain words: `Project`, `Your service`, `Payments`, `Server keys`, `Activity`. No tables, no routes on the index.
-- Every page under Setup opens with the trail `Setup / <page>` above its title; the trail is the way back.
-- Project: name, buyer-facing name, `Rename`, `Archive project`.
-- Your service: the creator endpoint. Host, which items use it, when it last changed, `Replace`, `Remove`. Saving asks the service for metadata first; reachability is not probed; a refused removal names the item that still holds it.
-- Payments: the provider connection, read-only. Account, connected date, which items use it, and `Secrets are never shown here`. The rotation is written once, in four steps (add connection, repoint items, verify one event, retire the old row), because a rotate button would be refused by the database. The operator route is named once, in prose.
-- Server keys: keys with last use, `Create key`, `Revoke`.
-- Activity: the audit log for the project, `Open log`.
+## Sales
+
+- Head: today's money and counts in one line (`$66 paid today · 3 waiting · 1 needs you`).
+- Band: two counts, each with `Show`. The actionable count is orange; the retrying count is
+  muted.
+- Controls: a stage filter and a search by order id or buyer reference. Filtering never moves
+  the creator off the list.
+- List: newest first, one row per sale: time, offer, masked buyer reference, amount, one
+  stage word.
+- Stage words are the model's words: `awaiting payment`, `failed`, `confirming`,
+  `code issued`, `in use`, `needs support`. There is no `held` and no `claimed`; neither is
+  an order state.
+- A row opens in place, never a new page. The pane holds everything true of that order:
+  payment, fulfilment, claim, access, delivery and source. A timeout keeps the sale
+  `confirming`; it never asks the creator for a support override.
+- Pane actions are text actions, never buttons:
+  - **Reveal code**: only while the claim is `issued`. The code is returned once in that
+    response, the reveal is recorded in history, and closing the sale clears it. There is no
+    reissue; a redeemed code cannot be recovered.
+  - **Resend paid notice**: only while the payment waits on the creator's own notice. It
+    records a payment; it never resends a claim code.
+  - **History**: a sheet of that order's audit rows.
+  - **Contact support**: for a failed payment, a mismatched amount, or a sale that needs
+    support.
+- **Record an off-platform sale** is a sheet from Sales. It mints a ticket link for a buyer
+  who paid elsewhere and says plainly that the link cannot be reissued if it is lost.
+- There is no creator `Revoke access` and no fulfil button. The platform confirms and
+  retries; the operator is the only surface that revokes an entitlement.
+
+## Offers
+
+- A short index: one row per offer with name, `$12.00 · 500 credits · valid 30 days`, and one
+  state word (`live`, `draft`). `New offer` and `Plans` sit under the list.
+- An offer page holds its whole offer: name and state, the price, quota and validity, the
+  plan it reads, the provider, the endpoint, display facts, and the real-money line as three
+  rows (`Buyer pays $12.00 · Paddle keeps $1.10 · You receive $10.90`). It opens with the
+  trail `Offers / xA568`.
+- The buy link (`hmb.sh/xA568`) with `Copy` is the one live pane on the page: one link for
+  every buyer. `Preview` opens the buyer preview as a sheet, marked `Keep it safe. This is
+  the only time it is shown.` The preview is never a second standing pane.
+- One counts line links to the sale list filtered to this offer: `Orders 3 · Paid 2 · Access
+  in use 1`.
+- Coupons are a section on the offer, one row per code, with a sheet for one coupon. There is
+  no project-wide coupon page.
+- **Plans** is its own page under Offers, one row per plan with its live version, live price
+  and the count of offers that use it.
+  - A plan has one active version. An offer reads that live version; there is no per-offer
+    version pin.
+  - Adding a version or rolling back moves every offer using the plan.
+  - Before it applies, a loud confirm names every affected offer and the new price. A plan
+    opens as a sheet over Plans, so the trail stays `Offers / Plans`.
+
+## Setup
+
+- A short index of five small pages, one question each, each with its state in plain words:
+  `Project`, `Your service`, `Payments`, `Server keys`, `Activity`. No tables, no routes on
+  the index.
+- Every page under Setup opens with the trail `Setup / <page>` above its title; the trail is
+  the way back.
+- Project: name, buyer-facing name, the offer options the plan editor reads (currencies,
+  units, operation names), `Rename`, and `Archive project` at the bottom as a two-step act
+  that names what buyers lose.
+- Your service: the creator endpoint. Host, which offers use it, when it last changed,
+  `Replace`, `Remove`. Saving asks the service for metadata first; reachability is not
+  probed; a refused removal names the offer that still holds it. The integration guide lives
+  here: the three creator-facing calls (the endpoint contract, the catalog read, the provider
+  price ack) with diagrams and copyable values. No stored secret is shown.
+- Payments: self-service. Attach a provider account, rotate a connection, retire one. The
+  rotation is written once, in four steps (add connection, repoint offers, verify one event,
+  retire the old row), because a connection's identity fields are immutable. A secret is
+  write-only: the creator pastes it once and the console never shows it again. Retiring is
+  refused while an offer still uses the connection. No operator route in the copy and no
+  read-only page.
+- Server keys: key id, created time and state, with `Issue key` and `Revoke`. A new key is
+  shown once, in a sheet with `Copy`, and closing the sheet ends the only view. There is no
+  last-use column and no rotate button; two keys coexist on purpose.
+- Activity: the audit log for the project, with a limit control and one sheet per entry.
 - No pane anywhere in Setup: these are settings, not live objects.
+
+## Header and sheets
+
+- One header on every page: the project chip and the account chip.
+- The project chip opens the project switch sheet. It lists the creator's projects and offers
+  `New project`. It does not rename or archive; those live in Setup > Project.
+- The account chip opens the account sheet: the notification email (one address for the whole
+  account, where platform alerts go) and `Sign out`.
+- A sheet is a cream panel over a charcoal scrim. It has square corners, one primary action,
+  and closes with `Close` or Esc. A sheet never carries a trail and never becomes a page.
 
 ## Navigation
 
-- Three words, always in the same place: `Sales`, `Offers`, `Setup`. A project chip (`Northline`) and an account menu sit in the header.
+- Three words, always in the same place: `Sales`, `Offers`, `Setup`. A project chip and an
+  account chip sit in the header.
 - Each word carries one icon, always beside the word, never instead of it.
 - No submenus, no settings sections.
-- Desktop: a slim left rail, the current page marked by a 2px ink bar. At 620 and below: the same three in a bottom bar, the current page marked by a 2px ink line on top.
-- Inside a place, a trail above the title answers "where am I" and is the way back: `Setup / Your service`. The place is a link in label ink; the current page is ink at full strength; the slash is faint. One level only: place, then page.
-- The trail is not a second navigation. It never lists siblings, and a page that would need a second level is doing two jobs.
+- Desktop: a slim left rail, the current page marked by a 2px ink bar. At 620 and below: the
+  same three in a bottom bar, the current page marked by a 2px ink line on top.
+- Inside a place, a trail above the title answers "where am I" and is the way back:
+  `Setup / Your service`. The place is a link in label ink; the current page is ink at full
+  strength; the slash is faint. One level only: place, then page.
+- The trail is not a second navigation. It never lists siblings, and a page that would need a
+  second level is doing two jobs.
+- A sale opens in place. A `?order=` URL may open the same pane for a support link. A plan
+  sheet may be `/offers/plans?plan=starter`, opened over Plans. Neither adds a trail level.
+- Dangerous acts sit at the bottom of the object's page or sheet, two-step, with the
+  consequence named: archive project, revoke key, retire connection, roll back plan,
+  deactivate coupon.
 
 ## Terms and icons
 
-- One term, one icon, everywhere. The map below is the contract; a term that is not on it gets no icon until it is added here.
-- An icon never stands alone: it sits beside its word. The narrow rail may stack the icon above its word.
-- Drawn on a 24 grid, 1.5 stroke, round caps, no fill, `currentColor`. Sizes: 16 in the rail, 14 in a row or with an action, 12 inline.
-- Idle icons draw at 70% ink; the current place draws at full ink. Icons never take the accent or a colour of their own.
+- One term, one icon, everywhere. The map below is the contract; a term that is not on it
+  gets no icon until it is added here.
+- An icon never stands alone: it sits beside its word. The narrow rail may stack the icon
+  above its word.
+- Drawn on a 24 grid, 1.5 stroke, round caps, no fill, `currentColor`. Sizes: 16 in the rail,
+  14 in a row or with an action, 12 inline.
+- Idle icons draw at 70% ink; the current place draws at full ink. Icons never take the accent
+  or a colour of their own.
 
 | Term | Icon | Where |
 |---|---|---|
@@ -100,33 +203,45 @@ Status: locked 2026-12-10. Written 2026-12-10, after the owner asked for a simpl
 | Create | plus | action |
 | Filter | funnel | list action |
 
-- The icons above are a first sheet; they may be redrawn before implementation. The map is the part that must not drift.
+- The icons above are a first sheet; they may be redrawn before implementation. The map is
+  the part that must not drift.
 
 ## Interaction rules
 
 - Expand in place. Nothing that a person checks moves them off the list.
-- One action per state: a held sale offers nothing but wait; a paid sale offers resend; a claimed sale offers revoke.
+- One action per state: `awaiting payment` offers `Resend paid notice`; `confirming` offers
+  nothing but wait; `code issued` offers `Reveal code`; `failed` and `needs support` offer
+  `Contact support`; `in use` offers `Contact support` for a lost code and nothing else.
 - Copy and reveal are the only two-step actions, because both are destructive to repeat.
-- Each page has at most one pane, and the pane holds the live object a person acts on: the claim on Sales, the buy link on an Offer. A page with nothing live (Setup) has none.
+- Each page has at most one pane, and the pane holds the live object a person acts on: the
+  sale on Sales, the buy link on an Offer. A page with nothing live (Setup) has none. A sheet
+  is not a pane.
 - No dashboard, no KPI cards, no empty chart.
 
 ## Pane placement
 
-- The pane never floats free of its object. On Sales it sits inside the opened row; on an Offer it sits beside the offer.
-- Everything that is true of exactly one order (payment, claim, access, delivery) sits in that order's pane, not on a page.
+- The pane never floats free of its object. On Sales it sits inside the opened row; on an
+  Offer it sits beside the offer.
+- Everything that is true of exactly one order (payment, fulfilment, claim, access, delivery,
+  source) sits in that order's pane, not on a page.
 - On a narrow screen the pane comes first, then the object it belongs to.
 
 ## Not designed
 
 - Operator surfaces: N/A, internal.
 - Tenant provisioning and identity linking: N/A, the operator does it.
-- Sign-up and account settings: N/A, one linked identity.
+- Sign-up and account settings beyond the notification email: N/A, one linked identity.
+- Per-offer plan version pins: N/A, a plan's live version moves every offer that uses it.
 
 ## Open
 
-- Locked by the owner on 2026-12-10 (`<!-- design:locked:da7ba99 2026-12-10 -->`).
+- Locked by the owner on 2026-12-10 and re-locked on 2026-12-11 to the approved function map
+  (`<!-- design:locked:da7ba99 2026-12-10 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
-- The screens are mocked in the v3 style and reviewed at 940 and 390: Sales, Offers, Offer, Setup, plus Setup's Your service and Payments pages.
-- The icons are a first sheet and may be redrawn before implementation; the term map is fixed.
-- Create and edit sheets (new offer, create key, rename) are named but not drawn yet.
+- The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sales, Offers,
+  Offer, Plans, Setup, Project, Your service, Payments, Server keys, Activity.
+- The icons are a first sheet and may be redrawn before implementation; the term map is
+  fixed.
+- Create and edit sheets (new offer, issue key, rename, coupon) are named and drawn as the
+  sheet part; a future page uses the same part.
 - Change this file only by re-running the design task and overwriting the lock marker.

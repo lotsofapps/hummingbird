@@ -153,13 +153,13 @@
 </svg>
 
 <div class="doc">
-<div class="eyebrow">Hummingbird · design kit · v3</div>
+<div class="eyebrow">Hummingbird · design kit · v3.1</div>
 <h1>Parts and states</h1>
 <p>Each block is the real component from <code>components.css</code>, drawn at 900 px so the container units scale as they do on a page.</p>
 
 <h2>Header and rail</h2>
 <div class="block"><div class="cap"><b>.f-top, .f-rail</b> — cream top bar with the app mark; charcoal rail, orange block for the current place.</div>
-<div class="frame"><div class="preview"><div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div><div class="f-body"><nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav><main class="f-main"><div class="head"><h2>Sales</h2><div class="today"><b>$140</b> today · 12 paid · 3 waiting</div></div></main></div></div></div></div>
+<div class="frame"><div class="preview"><div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div><div class="f-body"><nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav><main class="f-main"><div class="head"><h2>Sales</h2><div class="today"><b>$66</b> paid today · 3 waiting · 1 needs you</div></div></main></div></div></div></div>
 
 <h2>Trail</h2>
 <div class="block"><div class="cap"><b>.trail</b> — place as a link, faint slash, page in ink. One level only.</div>
@@ -174,35 +174,43 @@
 </div>
 <div class="sect first"><div class="k">Host</div><div class="v">northline.dev</div></div>
 <div class="sect"><div class="k">Actions</div><div class="v"><div class="acts"><a href="#">Replace</a><a href="#">Remove</a></div></div></div>
-<div class="sect"><div class="k">To rotate, in order</div><div class="v"><div class="steps"><span><b>01</b> add</span><span><b>02</b> repoint</span><span><b>03</b> verify</span><span><b>04</b> retire</span></div></div></div>
+<div class="sect"><div class="k">To rotate, in order</div><div class="v"><div class="steps"><span><b>01</b> paste secret</span><span><b>02</b> verify one event</span><span><b>03</b> repoint offers</span><span><b>04</b> retire old</span></div></div></div>
 </main></div></div></div>
 
 <h2>Text action and control</h2>
 <div class="block"><div class="cap"><b>.lnk</b> — underlined mono, used outside the pane. <b>.btn</b> — the orange fill, used for one primary action.</div>
 <div class="frame"><div class="preview"><main class="f-main">
-<p style="margin:0;display:flex;gap:28px;align-items:baseline"><a class="lnk" href="#">Show</a><a class="lnk" href="#">New item</a><a class="lnk" href="#">Replace</a></p>
+<p style="margin:0;display:flex;gap:28px;align-items:baseline"><a class="lnk" href="#">Show</a><a class="lnk" href="#">New offer</a><a class="lnk" href="#">Replace</a></p>
 <div class="pane buy" style="max-width:340px;margin-top:20px"><div class="bl">Buy link</div><div class="url">hmb.sh/xA568</div><div class="row"><a class="btn" href="#">Copy</a><span class="note">same link for every buyer</span></div></div>
 </main></div></div></div>
 
 <h2>Live pane</h2>
 <div class="block"><div class="cap"><b>.pane</b> — one per page: charcoal, an orange top rule and barcode, then label, key, note, facts, actions.</div>
 <div class="frame"><div class="preview"><main class="f-main"><div class="pane">
-  <div class="plabel">Claim</div><div class="pkey">HB-9F2C-••••</div>
-  <div class="pnote">Shown once. Reissue it if the buyer lost the code.</div>
+  <div class="plabel">Claim</div><div class="pkey">HB-7C4A-••••</div>
+  <div class="pnote">Shown once. Reveal returns the code in this response, records the reveal in history, and clears it when you close the sale.</div>
   <div class="facts">
-    <div class="fa"><div class="k">Payment</div><div class="v">Paddle · verified<i>txn_01j9…4f</i></div></div>
-    <div class="fa"><div class="k">Access</div><div class="v">334 of 500 left<i>expires in 27 days</i></div></div>
-    <div class="fa"><div class="k">Delivery</div><div class="v">delivered<i>41 ms</i></div></div>
+    <div class="fa"><div class="k">Payment</div><div class="v">Paddle · paid<i>txn_01j9k2m7…4f</i></div></div>
+    <div class="fa"><div class="k">Fulfilment</div><div class="v">confirmed<i>reservation consumed</i></div></div>
+    <div class="fa"><div class="k">Claim</div><div class="v">issued<i>not revealed yet</i></div></div>
   </div>
-  <div class="pacts"><a href="#">Reissue code</a><a href="#">Revoke access</a><a href="#">History</a><span class="q">no resend: this one is claimed</span></div>
+  <div class="pacts"><a href="#">Reveal code</a><a href="#">History</a><a href="#">Contact support</a><span class="q">no resend: the code is issued</span></div>
+</div></main></div></div></div>
+
+<h2>Sheet</h2>
+<div class="block"><div class="cap"><b>.sheetlayer, .sheet</b> — one object over the page, cream on a charcoal scrim, square, one primary action, Close and Esc. Never a page.</div>
+<div class="frame"><div class="preview"><main class="f-main"><div class="sheet">
+  <div class="stop"><div><div class="slab">Plan</div><h3 class="sname">Starter</h3><div class="smeta">$12.00 · v3 · used by 2 offers</div></div><a class="lnk close" href="#">Close</a></div>
+  <div class="confirm"><div class="clab">Confirm rollback</div><p class="cline">Roll back to v2: <b>xA568</b> and <b>STARTER</b> move to <b>$12.00</b>.</p><p class="csub">The change applies to every offer using the plan.</p><div class="acts"><a href="#">Confirm rollback to v2</a><a href="#">Cancel</a></div></div>
+  <div class="sect first"><div class="k">Offers</div><div class="v"><b>xA568</b> · STARTER <span class="mut">2 offers follow the live version</span></div></div>
 </div></main></div></div></div>
 
 <h2>List row</h2>
 <div class="block"><div class="cap"><b>.sale</b> — the row opens in place; the open row takes <b>.open</b> and the pane follows it.</div>
 <div class="frame"><div class="preview"><main class="f-main">
-<div class="cols"><span>Time</span><span>Item</span><span class="c-buyer">Buyer</span><span class="r">Amount</span><span>Stage</span></div>
-<div class="sale open"><span class="tm">14:22</span><span class="it">xA568</span><span class="by">b_9f2c</span><span class="am">$12.00</span><span class="st">in use</span></div>
-<div class="sale"><span class="tm">11:05</span><span class="it">xA568</span><span class="by">b_2d90</span><span class="am">$12.00</span><span class="st warn">failed</span></div>
+<div class="cols"><span>Time</span><span>Offer</span><span class="c-buyer">Buyer reference</span><span class="r">Amount</span><span>Stage</span></div>
+<div class="sale open"><span class="tm">14:22</span><span class="it">xA568</span><span class="by">b_9f2c4a</span><span class="am">$12.00</span><span class="st">in use</span></div>
+<div class="sale"><span class="tm">11:05</span><span class="it">xA568</span><span class="by">b_2d90e8</span><span class="am">$12.00</span><span class="st warn">failed</span></div>
 </main></div></div></div>
 
 <h2>Icon sizes</h2>

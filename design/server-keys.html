@@ -152,21 +152,51 @@
 </svg>
 
 <div class="hb-page">
-<div class="frame">
-<div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
-<div class="f-body">
-<nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a class="on"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
-<main class="f-main">
-<div class="trail"><a href="setup.html">Setup</a><span class="sep">/</span><span class="now">Server keys</span></div>
-<div class="head"><h2>Server keys</h2><div class="today">2 keys</div></div>
-<div class="olist">
-  <div class="orow"><span class="n">prod-server</span><span class="p">last used 14:22 today</span><span class="s"><a class="lnk" href="#">Revoke</a></span></div>
-  <div class="orow"><span class="n">ci</span><span class="p">last used 3 Dec 2026</span><span class="s"><a class="lnk" href="#">Revoke</a></span></div>
-</div>
-<a class="lnk new" href="#">Create key</a>
-<div class="sect"><div class="k"></div><div class="v"><div class="note">A key is shown once, when it is created. Revoking it stops your service at the next call; there is no grace period.</div></div></div>
-</main>
-</div>
+<div class="statewrap">
+
+  <div class="cap"><b>1</b>Server keys<span>One row per key: name, key id, created date and state. There is no last-use column and no rotate button. Issue key is the one action.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a class="on" href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main">
+        <div class="trail"><a href="setup.html">Setup</a><span class="sep">/</span><span class="now">Server keys</span></div>
+        <div class="head"><h2>Server keys</h2><div class="today">2 keys · 1 active</div></div>
+        <div class="olist">
+          <div class="orow"><span class="n">prod-server</span><span class="p">key_01j9k2m7…4f · created 28 Nov 2026</span><span class="s">active · <a class="lnk" href="#">Revoke</a></span></div>
+          <div class="orow"><span class="n">ci</span><span class="p">key_01j7c4b1…9a · created 14 Oct 2026</span><span class="s mut">revoked</span></div>
+        </div>
+        <div class="listacts"><a class="lnk new" href="#">Issue key</a></div>
+        <div class="sect"><div class="k"></div><div class="v"><div class="note">A key is shown once, when it is issued. Revoking it stops your service at the next call; there is no grace period.</div></div></div>
+      </main>
+    </div>
+  </div>
+
+  <div class="cap"><b>2</b>Issue key sheet<span>Issue key opens a sheet: name the key, issue it, and read the secret once. The sheet is the only place the secret appears.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a class="on" href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main sheetgrid"><div class="sheetpage">
+        <div class="trail"><a href="setup.html">Setup</a><span class="sep">/</span><span class="now">Server keys</span></div>
+        <div class="head"><h2>Server keys</h2><div class="today">2 keys · 1 active</div></div>
+        </div>
+        <div class="sheetlayer">
+          <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="keyname">
+            <div class="stop">
+              <div><div class="slab">Server key</div><h3 class="sname" id="keyname">Issue key</h3><div class="smeta">your service · long-lived</div></div>
+              <a class="lnk close" href="#">Close</a>
+            </div>
+            <div class="sect first"><div class="k">Name</div><div class="v">staging-worker <span class="mut">only you see this name</span></div></div>
+            <div class="sect"><div class="k">Scope</div><div class="v">read entitlements <span class="mut">your service · no offer edits</span></div></div>
+            <div class="sect"><div class="k">Secret</div><div class="v"><b>shown once after issue</b> <span class="mut">the console never shows it again</span></div></div>
+            <div class="sect"><div class="k"></div><div class="v"><div class="acts"><a href="#">Issue key</a><a href="#">Cancel</a></div></div></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
 </div>
 </div>
 </body>

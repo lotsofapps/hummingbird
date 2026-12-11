@@ -153,18 +153,36 @@
 
 <div class="hb-page">
 <div class="frame">
-<div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+<div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
 <div class="f-body">
 <nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a class="on"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
 <main class="f-main">
 <div class="trail"><a href="setup.html">Setup</a><span class="sep">/</span><span class="now">Payments</span></div>
-<div class="head"><h2>Payments</h2><div class="today">Paddle · verified</div></div>
-<div class="sect first"><div class="k">Account</div><div class="v">acct_1k2j… <span class="mut">attached by the operator</span></div></div>
-<div class="sect"><div class="k">Connected</div><div class="v">28 Nov 2026</div></div>
-<div class="sect"><div class="k">Used by</div><div class="v">all 3 items</div></div>
-<div class="sect"><div class="k">Secrets</div><div class="v"><b>never shown here</b> <span class="mut">the operator holds them</span></div></div>
-<div class="sect"><div class="k">To rotate this connection, in order</div><div class="v"><div class="steps"><span><b>01</b> add a connection</span><span><b>02</b> repoint the items</span><span><b>03</b> verify one event</span><span><b>04</b> retire the old row</span></div></div></div>
-<div class="sect"><div class="k"></div><div class="v"><div class="note">There is no rotate button, because the database refuses one. The operator attaches it with POST /v1/operator/creators/:creatorId/connections and runs the steps; this page only tells you where the items point.</div></div></div>
+<div class="head"><h2>Payments</h2><div class="today">2 providers · 1 verified</div></div>
+<p class="lead">Connect the provider account that takes the money. Buyers see the provider's payment page, not this one.</p>
+<div class="conns">
+  <div class="conn">
+    <div class="cname">Paddle</div>
+    <div class="cstate">verified</div>
+    <div class="cmeta">acct_01j8…c4 · used by 2 offers</div>
+    <div class="cacts"><a class="lnk" href="#">Change details</a><a class="lnk" href="#">Retire</a></div>
+  </div>
+  <div class="conn">
+    <div class="cname">Stripe</div>
+    <div class="cstate quiet">not attached</div>
+    <div class="cmeta">No account connected. Attach one to take card payments.</div>
+    <div class="cacts"><a class="lnk" href="#">Attach</a></div>
+  </div>
+</div>
+<div class="callout">
+  <div class="clab">Secrets</div>
+  <p>Keys are write-only. You paste a secret once; the console never shows it again. To rotate, paste a new one and retire the old after the provider verifies one event.</p>
+</div>
+<div class="danger">
+  <div class="dhead">Retire Paddle</div>
+  <p>Retiring stops new payments through Paddle. It is refused while an offer still uses the connection, so repoint the 2 offers first.</p>
+  <div class="acts"><a class="lnk" href="#">Retire Paddle</a><a class="lnk" href="#">Cancel</a></div>
+</div>
 </main>
 </div>
 </div>

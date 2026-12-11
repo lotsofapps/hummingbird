@@ -9,6 +9,66 @@
 <link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="components.css">
+<style>
+  /* Offer page. The buy link is the one live pane; coupons are a section. */
+  .cap {
+    font-family: var(--hb-mono); font-size: 11px;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--hb-on-char-2);
+  }
+  .cap b { color: var(--hb-orange-2); font-weight: 500; margin-right: 8px; }
+  .cap span {
+    display: block; margin-top: 5px; max-width: 66ch;
+    font-family: var(--hb-ui); font-size: 13px; line-height: 1.45;
+    letter-spacing: .01em; text-transform: none; color: var(--hb-on-char-3);
+  }
+  .statewrap { display: flex; flex-direction: column; gap: 26px; width: 100%; max-width: var(--hb-frame-max); }
+  .counts {
+    display: inline-block; margin-top: .5cqw;
+    font-family: var(--hb-mono); font-size: .82cqw;
+    letter-spacing: .1em; text-transform: uppercase;
+    color: var(--hb-ink); text-decoration: none;
+    border-bottom: 1px solid var(--hb-orange);
+  }
+  .pageacts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1.2cqw; margin-top: .9cqw; }
+  .pageacts .lnk { margin: 0; }
+  .pageacts .quiet {
+    font-family: var(--hb-mono); font-size: .74cqw;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted);
+  }
+  .pane.buy .pacts a:first-child {
+    background: transparent; color: var(--hb-on-char);
+    border-bottom: 1px solid var(--hb-orange);
+    font-family: var(--hb-mono); font-weight: 400;
+    font-size: .84cqw; letter-spacing: .12em;
+  }
+  .pane.buy .pacts .q { flex-basis: 100%; margin-left: 0; max-width: none; text-align: left; font-size: .8cqw; }
+  .coupons { margin-top: 2.2cqw; }
+  .shead {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 1cqw; padding-top: 1.2cqw; border-top: 1px solid var(--hb-ink);
+  }
+  .shead .lab {
+    font-family: var(--hb-mono); font-size: .8cqw;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--hb-muted);
+  }
+  .shead .lnk { margin: 0; }
+  .coupons .olist { margin-top: .4cqw; }
+  .pvsheet .pv { margin: 0; }
+  @media (max-width: 620px) {
+    .statewrap { gap: 22px; }
+    .cap { padding: 0 16px; font-size: 9px; }
+    .cap b { margin-right: 6px; }
+    .cap span { font-size: 11.5px; margin-top: 4px; }
+    .counts { font-size: 8.5px; margin-top: 6px; }
+    .pageacts { gap: 12px; margin-top: 8px; }
+    .pageacts .quiet { font-size: 8px; }
+    .pane.buy .pacts a:first-child { font-size: 8.5px; }
+    .pane.buy .pacts .q { display: block; flex-basis: 100%; margin: 0; max-width: none; text-align: left; font-size: 7.5px; }
+    .coupons { margin-top: 16px; }
+    .shead { padding-top: 10px; gap: 8px; }
+    .shead .lab { font-size: 8px; }
+  }
+</style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -152,43 +212,87 @@
 </svg>
 
 <div class="hb-page">
-<div class="frame">
-<div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
-<div class="f-body">
-<nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a class="on"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
-<main class="f-main offer">
-<div class="trail"><a href="offers.html">Offers</a><span class="sep">/</span><span class="now">xA568</span></div>
-<div class="o-top">
-  <div class="o-left">
-    <h2 class="o-name">xA568</h2>
-    <div class="o-state">live</div>
-    <div class="price"><span class="n">$12.00</span><span class="u">500 credits</span></div>
-    <div class="o-sub">Valid 30 days from redemption</div>
-    <div class="kv">
-      <div class="k">Endpoint</div><div class="v">northline.dev/meta</div>
-      <div class="k">Provider</div><div class="v">Paddle <i>· suggested at this price</i></div>
-      <div class="k">Coupons</div><div class="v">EARLY 20% · 14 of 50 used</div>
-      <div class="k">Publish</div><div class="v">Buyers see metadata from your endpoint <i>· checked 2 minutes ago</i></div>
-    </div>
-    <div class="money">
-      <div class="mrow"><span>Buyer pays</span><b>$12.00</b></div>
-      <div class="mrow"><span>Paddle keeps</span><b>$1.10</b></div>
-      <div class="mrow"><span>You receive</span><b>$10.90</b></div>
+<div class="statewrap">
+
+  <div class="cap"><b>1</b>Offer page<span>The buy link is the one live pane. Around it: one counts line for the filtered sale list, the real money, the plan, provider and display facts, and coupons as a section.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a class="on" href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main offer">
+        <div class="trail"><a href="offers.html">Offers</a><span class="sep">/</span><span class="now">xA568</span></div>
+        <div class="o-top">
+          <div class="o-left">
+            <h2 class="o-name">xA568</h2>
+            <div class="o-state">live</div>
+            <div class="price"><span class="n">$12.00</span><span class="u">500 credits · 30 days</span></div>
+            <div class="o-sub">Valid from the day the buyer redeems the code.</div>
+            <a class="counts" href="sales.html" title="Open Sales filtered to this offer">Orders 3 · Paid 2 · Access in use 1</a>
+            <div class="pageacts"><a class="lnk" href="#">Edit</a><a class="lnk" href="#">Duplicate</a><span class="quiet">Publish appears on a draft.</span></div>
+            <div class="money">
+              <div class="mrow"><span>Buyer pays</span><b>$12.00</b></div>
+              <div class="mrow"><span>Paddle keeps</span><b>$1.10</b></div>
+              <div class="mrow"><span>You receive</span><b>$10.90</b></div>
+            </div>
+            <div class="kv">
+              <div class="k">Plan</div><div class="v"><a href="plans.html">Starter</a> · v3 · $12.00 · current</div>
+              <div class="k">Provider</div><div class="v">Paddle <i>· suggested at this price</i></div>
+              <div class="k">Product</div><div class="v">pri_01j9k2m7…4f</div>
+              <div class="k">Endpoint</div><div class="v">api.northline.dev/meta</div>
+              <div class="k">Display</div><div class="v">500 Credits <i>· checked 2 minutes ago</i></div>
+            </div>
+          </div>
+          <div class="o-right">
+            <div class="pane buy">
+              <div class="bl">Buy link</div><div class="url">hmb.sh/xA568</div>
+              <div class="pacts"><a href="#">Copy</a><a href="#">Preview</a><span class="q">same link for every buyer</span></div>
+            </div>
+          </div>
+        </div>
+        <section class="coupons">
+          <div class="shead"><span class="lab">Coupons</span><a class="lnk" href="#">New coupon</a></div>
+          <div class="olist">
+            <a class="orow" href="#"><span class="n">EARLY</span><span class="p">20% off · 14 of 50 used</span><span class="s">active</span></a>
+            <a class="orow" href="#"><span class="n">LAUNCH</span><span class="p">10% off · 3 of 25 used</span><span class="s">active</span></a>
+          </div>
+        </section>
+      </main>
     </div>
   </div>
-  <div class="o-right">
-    <div class="pane buy">
-      <div class="bl">Buy link</div><div class="url">hmb.sh/xA568</div>
-      <div class="row"><a class="btn" href="#">Copy</a><span class="note">same link for every buyer</span></div>
-    </div>
-    <div class="pv">
-      <div class="pl">What the buyer sees</div><div class="n">500</div><div class="u">Credits</div>
-      <div class="pane"><div class="plabel">Access key</div><div class="pkey">hmb_9f3a c27e 4b81 d506</div><div class="pnote">Keep it safe. This is the only time it is shown.</div></div>
+
+  <div class="cap"><b>2</b>Buyer preview sheet<span>Preview opens the buyer page in a sheet. It never sits beside the offer, and the buy link stays the one live pane.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a class="on" href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main offer sheetgrid"><div class="sheetpage">
+        <div class="trail"><a href="offers.html">Offers</a><span class="sep">/</span><span class="now">xA568</span></div>
+        <div class="o-top">
+          <div class="o-left">
+            <h2 class="o-name">xA568</h2>
+            <div class="o-state">live</div>
+            <div class="price"><span class="n">$12.00</span><span class="u">500 credits · 30 days</span></div>
+          </div>
+        </div>
+        </div>
+        <div class="sheetlayer">
+          <div class="sheet pvsheet" role="dialog" aria-modal="true" aria-labelledby="prevname">
+            <div class="stop">
+              <div><div class="slab">Preview</div><h3 class="sname" id="prevname">Buyer page</h3><div class="smeta">xA568 · $12.00</div></div>
+              <a class="lnk close" href="#">Close</a>
+            </div>
+            <div class="pv">
+              <div class="pl">What the buyer sees</div><div class="n">500</div><div class="u">Credits</div>
+              <div class="pane"><div class="plabel">Access key</div><div class="pkey">hmb_9f3a c27e 4b81 d506</div><div class="pnote">Keep it safe. This is the only time it is shown.</div></div>
+            </div>
+            <div class="sect first"><div class="k">Display</div><div class="v">500 Credits · valid 30 days <span class="mut">from the endpoint, checked 2 minutes ago</span></div></div>
+            <div class="sect"><div class="k">Buy link</div><div class="v">hmb.sh/xA568 <span class="mut">same link for every buyer</span></div></div>
+          </div>
+        </div>
+      </main>
     </div>
   </div>
-</div>
-</main>
-</div>
+
 </div>
 </div>
 </body>

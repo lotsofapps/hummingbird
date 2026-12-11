@@ -153,17 +153,35 @@
 
 <div class="hb-page">
 <div class="frame">
-<div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+<div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
 <div class="f-body">
-<nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a class="on"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+<nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a class="on" href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
 <main class="f-main">
 <div class="trail"><a href="setup.html">Setup</a><span class="sep">/</span><span class="now">Your service</span></div>
 <div class="head"><h2>Your service</h2><div class="today">northline.dev · in use</div></div>
 <div class="sect first"><div class="k">Host</div><div class="v">northline.dev</div></div>
-<div class="sect"><div class="k">Used by</div><div class="v"><b>xA568</b> <span class="mut">one item</span></div></div>
+<div class="sect"><div class="k">Used by</div><div class="v"><b>xA568</b> <span class="mut">one offer</span></div></div>
 <div class="sect"><div class="k">Changed</div><div class="v">today 09:40 <span class="mut">by you</span></div></div>
 <div class="sect"><div class="k">Actions</div><div class="v"><div class="acts"><a href="#">Replace</a><a href="#">Remove</a></div></div></div>
-<div class="sect"><div class="k"></div><div class="v"><div class="note">Saving asks your service for metadata first. Reachability is not probed. Remove is refused while an item still names this host, and the page says which item.</div></div></div>
+<div class="grouplab">Integration guide</div>
+<div class="sect">
+  <div class="k">Base URL</div>
+  <div class="v">https://api.hummingbird.sh <span class="mut">copy this value</span>
+    <div class="acts"><a href="#">Copy base URL</a></div>
+  </div>
+</div>
+<div class="sect">
+  <div class="k">Auth</div>
+  <div class="v">Bearer server key <span class="mut">read entitlements only</span></div>
+</div>
+<div class="sect">
+  <div class="k">Three calls</div>
+  <div class="v">
+    <div class="steps"><span><b>01</b> GET /v1/catalog</span><span><b>02</b> POST /v1/entitlements/verify</span><span><b>03</b> POST /v1/provider/prices/ack</span></div>
+    <div class="acts"><a href="#">Copy example request</a></div>
+  </div>
+</div>
+<div class="sect"><div class="k"></div><div class="v"><div class="note">Saving asks your service for metadata first. Reachability is not probed. Remove is refused while an offer still names this host, and the page says which offer.</div></div></div>
 </main>
 </div>
 </div>

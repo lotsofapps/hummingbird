@@ -97,14 +97,19 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 - **Alert strip** (`.needs`): charcoal; orange count; mono facts; underlined action; barcode.
 - **Table** (`.cols`, `.sale`): mono head, condensed item and amount, mono buyer and time, stage
   stamps. The open row is paper with an orange left bar and an `open` stamp.
-- **Live pane** (`.pane`): charcoal; orange rule; barcode; label, key, note; three facts split by
-  hairlines; one orange primary action and underlined mono actions.
+- **Live pane** (`.pane`): charcoal; orange rule; barcode; label, key, note; facts split by
+  hairlines; actions are underlined mono text, the live action underlined in orange.
+- **Sheet** (`.sheetlayer` + `.sheet`): the scrim is charcoal at 58%; the sheet is paper with a
+  1 px ink border. A mono label, an Anton name and one mono meta line share a header with
+  `Close`; the body holds section rows and one primary action. A sheet never carries a trail.
+  The plan sheet puts its version-change confirm first: the affected offers and the new price
+  are named before `Confirm`.
 - **Offer head** (`.o-name`, `.price`): Anton name and price, outline state chip, mono facts,
   paper money sheet. The buy link is a pane of its own.
 - **Sections and rows** (`.sect`, `.srow`): label column in mono, value in condensed; whole row
   is the link where it navigates.
-- **Actions**: `.lnk` is underlined mono; `.btn` and the first pane action are the orange fill;
-  focus is a 2 px ink ring at 3 px offset.
+- **Actions**: `.lnk` is underlined mono; `.btn` is the one orange fill; pane actions are text,
+  the live action underlined in orange. Focus is a 2 px ink ring at 3 px offset.
 - **Icons**: 24 grid, 1.5 stroke, round caps, no fill, `currentColor`. One term, one icon; the
   map is in `ux.md`. Sizes: 16 rail, 14 row/action, 12 inline. Idle is 62% ink on cream.
 - **App icon**: an orange period badge on a charcoal grid tile, with a cream ring, four ticks and
@@ -113,8 +118,11 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 ## States
 
 - **Open**: paper row, orange bar, `open` stamp, pane below. One open row at a time.
-- **Needs a person**: `.st.warn` is an orange fill with ink text (`failed`); an outline stamp is
-  neutral (`claimed`, `held`, `paid`). The alert strip counts them in words.
+- **Needs a person**: `.st.warn` is an orange fill with ink text (`failed`, `needs support`); an
+  outline stamp is neutral (`awaiting payment`, `confirming`, `code issued`, `in use`). The
+  alert strip counts them in words: `N needs you` and `M we are retrying`.
+- **Sheet**: the page behind is dimmed and `aria-hidden`; the sheet sits over it with one
+  primary action. `Close` and Esc dismiss it; no trail, no second level.
 - **Hover**: links darken to ink; the active rail block stays orange. Motion is 160 ms.
 - **Focus**: 2 px ink ring, 3 px offset; never removed.
 - **Disabled and loading**: not drawn in v3.1; a page that needs them adds a muted stamp, not a
@@ -131,11 +139,12 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 
 ## Verification
 
-- Every page was rendered at 1440 and 390 on 2026-12-11 and checked for overflow, overlap and
-  contrast. Screenshots: [`docs/evidence/design-kit-rally/`](../docs/evidence/design-kit-rally/).
+- Every page was rendered at 1280 and 390 on 2026-12-11 and checked for overflow, overlap and
+  contrast. Screenshots: [`docs/evidence/design-kit-hummingbird-map/`](../docs/evidence/design-kit-hummingbird-map/).
 - The app icon was rendered at 16, 32, 64, 180, 192 and 512, and compared before and after:
   [`app-icon-before-after.png`](../docs/evidence/design-kit-rally/app-icon-before-after.png).
-- The term-to-icon map was checked against `ux.md`; `Reissue code` still has no icon.
+- The term-to-icon map was checked against `ux.md`; `Reveal code` uses the eye icon and
+  `Reissue` is not a term.
 
 ## Open
 
