@@ -42,9 +42,31 @@ mocks were retired and removed; git history holds them.
 
 The three words, always in this order: **Sales**, **Offers**, **Setup**.
 
+## Sign in
+
+- The console has one entry, not a project gate. It asks `/auth/providers` and shows one link
+  per complete provider. The first provider is the one orange action; any further provider is
+  a quiet outlined action.
+- OIDC and GitHub OAuth are the only methods. OIDC is one parameterised adapter (Google,
+  Entra, Auth0, Keycloak); GitHub identifies the user by numeric account id. There is no email
+  or code-entry screen: the provider holds the credential.
+- After a link is pressed the entry waits (`signing in…`) while the browser goes to the
+  provider. On return, the callback sets a server-managed session and Sales opens.
+- A refused callback shows one message, with `Retry` and the entry as the way back:
+  `invalid_request` (the response was incomplete), `signin_failed` (the exchange or state
+  check failed), or `unprovisioned` (no creator tenant is linked).
+- Sign-in creates no tenant. The operator provisions one creator tenant and links one identity
+  to it. An unprovisioned identity is refused with no session and no creator data.
+- With no complete provider, `/auth/providers` is empty and the entry says `Sign-in is not
+  configured. Ask the platform operator.` and offers no action.
+- A returning creator lands on Sales. A new creator lands on Sales with the name-project card
+  first. Sales opens in both cases.
+- The entry has no rail, no trail, no sheet and no pane; its band is the page title. The entry,
+  its handoff, its three callback errors and the no-provider state are drawn in `login.html`.
+
 ## The login landing
 
-A returning creator sees:
+Both landings come after the entry above. A returning creator sees:
 
 1. A today line: today's money and the counts that matter, as one sentence, not a card.
 2. A two-count band: **N needs you** (paid notice to resend, a connection to fix) and
@@ -238,8 +260,8 @@ A new creator sees:
 - Locked by the owner on 2026-12-10 and re-locked on 2026-12-11 to the approved function map
   (`<!-- design:locked:9fec5cc 2026-12-11 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
-- The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sales, Offers,
-  Offer, Plans, Setup, Project, Your service, Payments, Server keys, Activity.
+- The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
+  Offers, Offer, Plans, Setup, Project, Your service, Payments, Server keys, Activity.
 - The icons are a first sheet and may be redrawn before implementation; the term map is
   fixed.
 - Create and edit sheets (new offer, issue key, rename, coupon) are named and drawn as the
