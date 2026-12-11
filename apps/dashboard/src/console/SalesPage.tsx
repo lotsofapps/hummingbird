@@ -1,0 +1,772 @@
+import {
+  useCallback,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import type {
+  AuditEntryView,
+  ClaimView,
+  CreatorConnectionView,
+  EntitlementView,
+  ItemView,
+  OrderView,
+  ProjectView,
+  ProviderConnectionView,
+} from '@flea-market/contracts';
+import { api } from '../api';
+import { formatMoney, majorToMinor, shortId } from '../format';
+import { useRemote } from '../useRemote';
+import {
+  CopyLink,
+  ErrorNote,
+  Field,
+  LoadingNote,
+  Sheet,
+  clock,
+  dayLabel,
+  isToday,
+  stageLabels,
+  stageOf,
+  type Stage,
+} from './ui';
+
+type SalesData = {
+  orders: OrderView[];
+  claims: ClaimView[];
+  entitlements: EntitlementView[];
+  items: ItemView[];
+  connections: CreatorConnectionView[];
+  providers: ProviderConnectionView[];
+};
+
+const filters: { id: Stage | 'all'; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'awaiting_payment', label: 'Awaiting payment' },
+  { id: 'confirming', label: 'Confirming' },
+  { id: 'code_issued', label: 'Code issued' },
+  { id: 'in_use', label: 'In use' },
+  { id: 'failed', label: 'Failed' },
+  { id: 'needs_support', label: 'Needs support' },
+];
+
+function supportUrl(): string | null {
+  return (import.meta.env.VITE_SUPPORT_URL as string | undefined) ?? null;
+}
+
+function time(iso: string): string {
+  return clock(iso);
+}
+
+function fact(label: string, value: string, notes: string[] = []): ReactNode {
+  return (
+    <div className="fa">
+      <div className="k">{label}</div>
+      <div className="v">
+        {value}
+        {notes.map((note) => (
+          <i key={note}>{note}</i>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function HistorySheet({
+  projectId,
+  order,
+  onClose,
+}: {
+  projectId: string;
+  order: OrderView;
+  onClose: () => void;
+}) {
+  const load = useCallback(() => api.listAudit(projectId, 100), [projectId]);
+  const remote = useRemote(load);
+  const entries: AuditEntryView[] = (remote.data ?? []).filter(
+    (entry) => entry.entity_id === order.id,
+  );
+
+  return (
+    <Sheet
+      label="History"
+      name={order.slug}
+      meta={`${time(order.created_at)} · ${dayLabel(order.created_at)}`}
+      onClose={onClose}
+    >
+      {remote.loading ? <LoadingNote what="history" /> : null}
+      <ErrorNote error={remote.error} />
+      <div className="sect first">
+        <div className="k">Events</div>
+        <div className="v">
+          <div className="olist">
+            {entries.map((entry) => (
+              <div className="orow" key={entry.id}>
+                <span className="n">{clock(entry.occurred_at)}</span>
+                <span className="p">
+                  {entry.action.replaceAll('.', ' ')} · {entry.entity_type}
+                </span>
+                <span className="s mut">{entry.actor_type}</span>
+              </div>
+            ))}
+            {!remote.loading && entries.length === 0 ? (
+              <div className="empty">No recorded events for this sale.</div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+function MintSheet({
+  project,
+  items,
+  onClose,
+  onMinted,
+}: {
+  project: ProjectView;
+  items: ItemView[];
+  onClose: () => void;
+  onMinted: () => void;
+}) {
+  const [itemId, setItemId] = useState(items[0]?.id ?? '');
+  const [amount, setAmount] = useState('');
+  const [channel, setChannel] = useState('');
+  const [link, setLink] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function mint(event: FormEvent) {
+    event.preventDefault();
+    if (!itemId || busy) return;
+    setBusy(true);
+    setError(null);
+    setLink(null);
+    try {
+      const parsed = amount.trim() ? Number(amount) : 0;
+      const minor =
+        Number.isFinite(parsed) && parsed > 0 ? majorToMinor(parsed, 'USD') : 0;
+      const ticket = await api.mintTicket({
+        project_id: project.id,
+        sellable_item_id: itemId,
+        idempotency_key: crypto.randomUUID(),
+        ...(channel.trim() ? { channel: channel.trim() } : {}),
+        ...(minor > 0 ? { amount_minor: minor } : {}),
+      });
+      setLink(ticket.link);
+      onMinted();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Off-platform sale"
+      name="Record a sale"
+      meta="the buyer paid you elsewhere"
+      onClose={onClose}
+    >
+      <form className="sect first" onSubmit={mint}>
+        <div className="k">Payment</div>
+        <div className="v">
+          <p className="note">
+            Mint a one-time link for a buyer who paid you outside checkout. The
+            link issues a code when the buyer opens it; it is not a reissue of
+            an existing code.
+          </p>
+          <Field label="Offer">
+            <select
+              value={itemId}
+              onChange={(event) => setItemId(event.target.value)}
+            >
+              {items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.slug} · {item.display_metadata.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field
+            label="Amount"
+            hint="optional; leave blank when the offer price applies"
+          >
+            <input
+              type="text"
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              placeholder="12.00"
+            />
+          </Field>
+          <Field
+            label="Channel"
+            hint="where the payment happened; only you see this"
+          >
+            <input
+              type="text"
+              value={channel}
+              onChange={(event) => setChannel(event.target.value)}
+              placeholder="bank transfer"
+            />
+          </Field>
+          <div className="acts">
+            <button
+              type="submit"
+              className="btn"
+              disabled={busy || !itemId || items.length === 0}
+            >
+              {busy ? 'Minting…' : 'Mint link'}
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+          {items.length === 0 ? (
+            <div className="mut">
+              Create an offer first; a link names one offer.
+            </div>
+          ) : null}
+          {link ? (
+            <div className="pane">
+              <div className="plabel">Sale link</div>
+              <div className="pkey">{link}</div>
+              <div className="pacts">
+                <CopyLink text={link} label="Copy link" />
+                <span className="q">
+                  Send it to the buyer once. The link expires on its own.
+                </span>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function SalePane({
+  order,
+  claim,
+  entitlement,
+  provider,
+  reveal,
+  onReveal,
+  onHistory,
+  onResend,
+  resending,
+  actionError,
+}: {
+  order: OrderView;
+  claim: ClaimView | undefined;
+  entitlement: EntitlementView | undefined;
+  provider: ProviderConnectionView | undefined;
+  reveal: string | null;
+  onReveal: () => void;
+  onHistory: () => void;
+  onResend: () => void;
+  resending: boolean;
+  actionError: unknown;
+}) {
+  const stage = stageOf(order, claim, entitlement);
+  const support = supportUrl();
+  const canReveal = claim?.state === 'issued';
+  const canResend = stage === 'awaiting_payment';
+
+  return (
+    <div className="pane">
+      <div className="plabel">
+        {claim
+          ? 'Claim'
+          : order.source === 'off_platform'
+            ? 'Sale link'
+            : 'Payment'}
+      </div>
+      <div className="pkey">
+        {reveal
+          ? reveal
+          : claim
+            ? `${shortId(claim.id).toUpperCase().slice(0, 4)}-${shortId(
+                claim.id,
+              )
+                .toUpperCase()
+                .slice(4, 8)}-••••`
+            : order.source === 'off_platform'
+              ? 'Off-platform sale'
+              : 'Waiting on your notice'}
+      </div>
+      <div className="pnote">
+        {reveal
+          ? 'Shown once. The reveal is recorded in history; close the sale to clear it.'
+          : canReveal
+            ? 'The code is issued. Reveal returns it once and records the reveal in history.'
+            : canResend
+              ? 'Resend records your authenticated paid notice for this order. It does not resend a claim code.'
+              : 'The buyer holds this sale; no creator action changes it.'}
+      </div>
+      <div className={claim ? 'facts six' : 'facts'}>
+        {fact(
+          'Payment',
+          `${provider ? provider.provider : order.provider} · ${order.payment_status}`,
+          order.source === 'off_platform'
+            ? ['paid elsewhere', order.channel ?? 'channel not named']
+            : ['hosted checkout'],
+        )}
+        {fact(
+          'Fulfilment',
+          order.fulfillment_status.replaceAll('_', ' '),
+          order.fulfillment_status === 'fulfilled'
+            ? ['reservation consumed']
+            : ['no reservation consumed yet'],
+        )}
+        {claim
+          ? fact(
+              'Claim',
+              claim.state,
+              claim.state === 'issued'
+                ? ['not redeemed yet']
+                : claim.state === 'redeemed'
+                  ? ['redeemed; a code cannot be shown again']
+                  : [
+                      claim.valid_until
+                        ? dayLabel(claim.valid_until)
+                        : 'no window',
+                    ],
+            )
+          : null}
+        {entitlement
+          ? fact(
+              'Access',
+              `${entitlement.state} · ${entitlement.remaining} left`,
+              [
+                entitlement.expires_at
+                  ? `expires ${dayLabel(entitlement.expires_at)}`
+                  : 'no expiry',
+                `${entitlement.used} used`,
+              ],
+            )
+          : null}
+        {fact(
+          'Delivery',
+          order.fulfillment_status === 'fulfilled'
+            ? 'delivered'
+            : 'not delivered',
+          ['buyer page'],
+        )}
+        {fact(
+          'Source',
+          order.source === 'off_platform' ? 'off-platform' : 'hosted checkout',
+          [order.source === 'off_platform' ? 'minted link' : 'offer buy link'],
+        )}
+      </div>
+      {actionError ? <ErrorNote error={actionError} /> : null}
+      <div className="pacts">
+        {canReveal ? (
+          <button type="button" className="lnk" onClick={onReveal}>
+            Reveal code
+          </button>
+        ) : canResend ? (
+          <button
+            type="button"
+            className="lnk"
+            onClick={onResend}
+            disabled={resending}
+          >
+            {resending ? 'Resending…' : 'Resend paid notice'}
+          </button>
+        ) : (
+          <button type="button" className="lnk" onClick={onHistory}>
+            History
+          </button>
+        )}
+        {canReveal || canResend ? (
+          <button type="button" className="lnk" onClick={onHistory}>
+            History
+          </button>
+        ) : null}
+        {support ? <a href={support}>Contact support</a> : null}
+        <span className="q">
+          {canResend
+            ? 'One confirmed action; no claim is issued until the payment is verified'
+            : canReveal
+              ? 'Resend paid notice shows only on a sale awaiting your notice'
+              : 'No reissue, no revoke; the claim rules are final'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function SalesPage({
+  project,
+  search,
+  navigate,
+  onProjectReload,
+}: {
+  project: ProjectView;
+  search: string;
+  navigate: (next: string) => void;
+  onProjectReload: () => void;
+}) {
+  const load = useCallback(async (): Promise<SalesData> => {
+    const [orders, claims, entitlements, items, connections, providers] =
+      await Promise.all([
+        api.listOrders(project.id, 100),
+        api.listClaims(project.id, 100),
+        api.listEntitlements(project.id, 100),
+        api.listItems(project.id),
+        api.listConnections(project.id),
+        api.listProviderConnections(),
+      ]);
+    return {
+      orders,
+      claims,
+      entitlements,
+      items,
+      connections: connections.creator_connections,
+      providers: providers.connections,
+    };
+  }, [project.id]);
+  const remote = useRemote(load);
+
+  const params = new URLSearchParams(search);
+  const offerFilter = params.get('offer');
+  const queryOrder = params.get('order');
+
+  const [filter, setFilter] = useState<Stage | 'all'>('all');
+  const [find, setFind] = useState('');
+  const [openId, setOpenId] = useState<string | null>(queryOrder);
+  const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const [historyId, setHistoryId] = useState<string | null>(null);
+  const [mintOpen, setMintOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<unknown>(null);
+
+  const data = remote.data;
+  const claimByOrder = useMemo(
+    () => new Map((data?.claims ?? []).map((claim) => [claim.order_id, claim])),
+    [data],
+  );
+  const entitlementByOrder = useMemo(
+    () =>
+      new Map(
+        (data?.entitlements ?? []).map((entry) => [entry.order_id, entry]),
+      ),
+    [data],
+  );
+
+  const orders = data?.orders ?? [];
+  const stages = useMemo(
+    () =>
+      new Map(
+        orders.map((order) => [
+          order.id,
+          stageOf(
+            order,
+            claimByOrder.get(order.id),
+            entitlementByOrder.get(order.id),
+          ),
+        ]),
+      ),
+    [orders, claimByOrder, entitlementByOrder],
+  );
+
+  const today = orders.filter(
+    (order) => order.payment_status === 'paid' && isToday(order.created_at),
+  );
+  const paidToday = today.reduce((sum, order) => {
+    if (order.currency !== (today[0]?.currency ?? order.currency)) return sum;
+    return sum + order.price_minor;
+  }, 0);
+  const waiting = orders.filter((order) => {
+    const stage = stages.get(order.id);
+    return stage === 'awaiting_payment' || stage === 'confirming';
+  }).length;
+  const needsYou = orders.filter(
+    (order) => stages.get(order.id) === 'awaiting_payment',
+  ).length;
+  const retrying = orders.filter(
+    (order) => stages.get(order.id) === 'confirming',
+  ).length;
+
+  const needle = find.trim().toLowerCase();
+  const visible = orders.filter((order) => {
+    const stage = stages.get(order.id) ?? 'awaiting_payment';
+    if (filter !== 'all' && stage !== filter) return false;
+    if (offerFilter && order.slug !== offerFilter) return false;
+    if (!needle) return true;
+    const buyer = entitlementByOrder.get(order.id)?.buyer_ref ?? '';
+    return `${order.id} ${order.slug} ${buyer}`.toLowerCase().includes(needle);
+  });
+
+  const firstRun = (() => {
+    if (orders.length > 0) return null;
+    if (!data) return null;
+    if (data.connections.length === 0)
+      return {
+        step: 2,
+        title: 'Add your service endpoint',
+        body: 'Paste the URL your service listens on. You will use it to fetch entitlements for every sale.',
+        link: '/setup/your-service',
+        label: 'Open Your service',
+      };
+    if (!data.providers.some((provider) => !provider.retired_at))
+      return {
+        step: 3,
+        title: 'Connect a payment provider',
+        body: 'Attach the account that takes the money. Buyers pay on the provider page.',
+        link: '/setup/payments',
+        label: 'Open Payments',
+      };
+    if (data.items.length === 0)
+      return {
+        step: 4,
+        title: 'Create your first offer',
+        body: 'Put a price and your service together, then publish it.',
+        link: '/offers',
+        label: 'Open Offers',
+      };
+    return {
+      step: 4,
+      title: 'Share your first buy link',
+      body: 'Your offer is ready. Send the buy link to a buyer; the first sale will appear here.',
+      link: `/offers/${encodeURIComponent(data.items[0]!.slug)}`,
+      label: 'Open the offer',
+    };
+  })();
+
+  async function reveal(order: OrderView) {
+    const claim = claimByOrder.get(order.id);
+    if (!claim) return;
+    setBusy(order.id);
+    setActionError(null);
+    try {
+      const result = await api.revealClaim(project.id, claim.id);
+      setRevealed((current) => ({ ...current, [order.id]: result.claim_code }));
+      remote.reload();
+    } catch (failure) {
+      setActionError(failure);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function resend(order: OrderView) {
+    setBusy(order.id);
+    setActionError(null);
+    try {
+      await api.paidNotice(order.id, {
+        amount_minor: order.price_minor,
+        currency: order.currency,
+      });
+      remote.reload();
+    } catch (failure) {
+      setActionError(failure);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (remote.loading && !data) return <LoadingNote what="sales" />;
+  if (remote.error && !data) return <ErrorNote error={remote.error} />;
+
+  return (
+    <>
+      <div className="head band-sales">
+        <h2>Sales</h2>
+        <div className="today">
+          {orders.length === 0 ? (
+            'No sales yet.'
+          ) : (
+            <>
+              <b>{formatMoney(paidToday, today[0]?.currency ?? 'USD')}</b> paid
+              today · {waiting} waiting · {needsYou} needs you
+            </>
+          )}
+        </div>
+      </div>
+
+      {needsYou + retrying > 0 ? (
+        <div className="needs">
+          <b>{needsYou} needs you</b>
+          <span>paid notice to resend</span>
+          <a
+            className="lnk"
+            href="#"
+            onClick={(event) => {
+              event.preventDefault();
+              setFilter('awaiting_payment');
+            }}
+          >
+            Show
+          </a>
+          <span className="vsep" />
+          <b className="mut">{retrying} we are retrying</b>
+          <span className="mut">payment confirmation</span>
+          <a
+            className="lnk"
+            href="#"
+            onClick={(event) => {
+              event.preventDefault();
+              setFilter('confirming');
+            }}
+          >
+            Show
+          </a>
+        </div>
+      ) : null}
+
+      <div className="controls">
+        <div className="filters">
+          {filters.map((entry) => (
+            <a
+              key={entry.id}
+              href="#"
+              className={filter === entry.id ? 'on' : ''}
+              onClick={(event) => {
+                event.preventDefault();
+                setFilter(entry.id);
+              }}
+            >
+              {entry.label}
+            </a>
+          ))}
+        </div>
+        <label className="find">
+          <input
+            type="search"
+            value={find}
+            onChange={(event) => setFind(event.target.value)}
+            placeholder="Order id or buyer reference"
+            aria-label="Order id or buyer reference"
+          />
+        </label>
+      </div>
+
+      {firstRun ? (
+        <div className="firstcard firstrun">
+          <div className="step">
+            <b>Step {firstRun.step} of 4</b> · {firstRun.title}
+          </div>
+          <p>{firstRun.body}</p>
+          <a
+            className="lnk"
+            href={firstRun.link}
+            onClick={(event) => {
+              event.preventDefault();
+              navigate(firstRun.link);
+            }}
+          >
+            {firstRun.label}
+          </a>
+        </div>
+      ) : null}
+
+      <div className="cols">
+        <span>Time</span>
+        <span>Offer</span>
+        <span className="c-buyer">Buyer reference</span>
+        <span className="r">Amount</span>
+        <span>Stage</span>
+      </div>
+
+      {visible.length === 0 ? (
+        <div className="empty">
+          {orders.length === 0
+            ? 'No sales yet. Your first sale will appear here.'
+            : 'No sales match this view.'}
+        </div>
+      ) : null}
+
+      {visible.map((order) => {
+        const claim = claimByOrder.get(order.id);
+        const entitlement = entitlementByOrder.get(order.id);
+        const stage = stages.get(order.id) ?? 'awaiting_payment';
+        const open = openId === order.id;
+        return (
+          <div key={order.id}>
+            <button
+              type="button"
+              className={open ? 'sale open' : 'sale'}
+              onClick={() => {
+                setOpenId(open ? null : order.id);
+                setActionError(null);
+              }}
+            >
+              <span className="tm">{time(order.created_at)}</span>
+              <span className="it">{order.slug}</span>
+              <span className="by">{entitlement?.buyer_ref ?? '—'}</span>
+              <span className="am">
+                {formatMoney(order.price_minor, order.currency)}
+              </span>
+              <span
+                className={
+                  stage === 'failed' || stage === 'needs_support'
+                    ? 'st warn'
+                    : 'st'
+                }
+              >
+                {stageLabels[stage]}
+              </span>
+            </button>
+            {open ? (
+              <SalePane
+                order={order}
+                claim={claim}
+                entitlement={entitlement}
+                provider={(data?.providers ?? []).find(
+                  (entry) =>
+                    entry.provider === order.provider && !entry.retired_at,
+                )}
+                reveal={revealed[order.id] ?? null}
+                onReveal={() => void reveal(order)}
+                onHistory={() => setHistoryId(order.id)}
+                onResend={() => void resend(order)}
+                resending={busy === order.id}
+                actionError={openId === order.id ? actionError : null}
+              />
+            ) : null}
+          </div>
+        );
+      })}
+
+      <div className="listacts">
+        <a
+          className="lnk"
+          href="#"
+          onClick={(event) => {
+            event.preventDefault();
+            setMintOpen(true);
+          }}
+        >
+          Record an off-platform sale
+        </a>
+      </div>
+
+      {historyId && data ? (
+        <HistorySheet
+          projectId={project.id}
+          order={orders.find((order) => order.id === historyId)!}
+          onClose={() => setHistoryId(null)}
+        />
+      ) : null}
+
+      {mintOpen ? (
+        <MintSheet
+          project={project}
+          items={data?.items ?? []}
+          onClose={() => setMintOpen(false)}
+          onMinted={() => {
+            remote.reload();
+            onProjectReload();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

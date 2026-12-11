@@ -1,34 +1,40 @@
 import { useCallback, useEffect, useState } from 'react';
 
-/** The five rail destinations, in design order (design-system §3). */
-export const destinations = [
-  { id: 'today', label: 'Today' },
-  { id: 'offers', label: 'Offers' },
+/** The three places, in design order (design-system §3). */
+export const places = [
   { id: 'sales', label: 'Sales' },
-  { id: 'access', label: 'Access' },
-  { id: 'shop', label: 'Shop' },
+  { id: 'offers', label: 'Offers' },
+  { id: 'setup', label: 'Setup' },
 ] as const;
 
-export type Destination = (typeof destinations)[number]['id'];
+export type Place = (typeof places)[number]['id'];
 
-const destinationSet = new Set<string>(destinations.map((entry) => entry.id));
+export type OfferView =
+  { kind: 'index' } | { kind: 'plans' } | { kind: 'offer'; id: string };
+
+export type SetupView =
+  | 'index'
+  | 'project'
+  | 'your-service'
+  | 'payments'
+  | 'server-keys'
+  | 'activity';
+
+export type Route =
+  | { place: 'sales' }
+  | { place: 'offers'; view: OfferView }
+  | { place: 'setup'; view: SetupView };
+
+const setupViews = new Set<SetupView>([
+  'project',
+  'your-service',
+  'payments',
+  'server-keys',
+  'activity',
+]);
 
 function normalize(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/';
-}
-
-export function pathForDestination(destination: Destination): string {
-  return destination === 'today' ? '/' : `/${destination}`;
-}
-
-/** A detail route keeps its parent destination selected. */
-export function destinationFromPath(path: string): Destination {
-  const first = path.split('/')[1] ?? '';
-  // The store is served under /store on this host, so it opens the same page
-  // as the shop destination rather than the Today page.
-  if (first === 'store') return 'shop';
-  if (destinationSet.has(first)) return first as Destination;
-  return 'today';
 }
 
 function segment(path: string, prefix: string): string | null {
@@ -41,48 +47,63 @@ function segment(path: string, prefix: string): string | null {
   }
 }
 
-/** `/offers/plans/:name` is the plan sub-view. */
-export function planNameFromPath(path: string): string | null {
-  return segment(path, 'offers/plans');
+/** Sales always opens. `/store` keeps its old buyer-facing flag and lands there. */
+export function routeFromPath(path: string): Route {
+  if (path === '/offers') return { place: 'offers', view: { kind: 'index' } };
+  if (path === '/offers/plans')
+    return { place: 'offers', view: { kind: 'plans' } };
+  const offerId = segment(path, 'offers');
+  if (offerId !== null)
+    return { place: 'offers', view: { kind: 'offer', id: offerId } };
+
+  if (path === '/setup') return { place: 'setup', view: 'index' };
+  const setup = path.startsWith('/setup/')
+    ? (path.slice('/setup/'.length) as SetupView)
+    : null;
+  if (setup !== null && setupViews.has(setup))
+    return { place: 'setup', view: setup };
+
+  return { place: 'sales' };
 }
 
-/** `/offers/:id` is an offer detail route, never a destination. */
-export function offerIdFromPath(path: string): string | null {
-  if (path === '/offers/plans' || path.startsWith('/offers/plans/'))
-    return null;
-  if (path === '/offers/coupons') return null;
-  return segment(path, 'offers');
-}
-
-export type AccessView = 'entitlements' | 'claims';
-
-export function accessViewFromPath(path: string): AccessView {
-  return path === '/access/claims' ? 'claims' : 'entitlements';
+export function pathForRoute(route: Route): string {
+  if (route.place === 'sales') return '/sales';
+  if (route.place === 'offers') {
+    if (route.view.kind === 'index') return '/offers';
+    if (route.view.kind === 'plans') return '/offers/plans';
+    return `/offers/${encodeURIComponent(route.view.id)}`;
+  }
+  return route.view === 'index' ? '/setup' : `/setup/${route.view}`;
 }
 
 /**
- * Detail views are real routes: the `←` control and the browser back button
- * agree. The hook keeps one path state for the whole console.
+ * Console routes are real routes: the rail, trail and browser back button all
+ * agree. The query is kept so `?order=` and `?plan=` deep links open a pane.
  */
 export function useRoute(): {
   path: string;
+  search: string;
   navigate: (next: string) => void;
 } {
-  const [path, setPath] = useState(() => normalize(window.location.pathname));
+  const read = () => ({
+    path: normalize(window.location.pathname),
+    search: window.location.search,
+  });
+  const [location, setLocation] = useState(read);
 
   useEffect(() => {
-    const onPop = () => setPath(normalize(window.location.pathname));
+    const onPop = () => setLocation(read());
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   const navigate = useCallback((next: string) => {
-    const target = normalize(next);
-    if (target !== normalize(window.location.pathname)) {
-      window.history.pushState(null, '', target);
-    }
-    setPath(target);
+    window.history.pushState(null, '', next);
+    setLocation({
+      path: normalize(window.location.pathname),
+      search: window.location.search,
+    });
   }, []);
 
-  return { path, navigate };
+  return { ...location, navigate };
 }

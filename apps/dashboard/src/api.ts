@@ -20,6 +20,8 @@ import type {
   ItemMetadataPreview,
   ItemMetadataPreviewRequest,
   ItemView,
+  MintedTicket,
+  MintTicketRequest,
   NotificationView,
   OfferOptionsView,
   OperatorRequestsView,
@@ -327,6 +329,9 @@ export const api = {
       `/v1/orders/${encodeURIComponent(orderId)}/paid-notice`,
       input,
     ),
+  /** S10: mint a one-time link for a buyer who paid the creator elsewhere. */
+  mintTicket: (input: MintTicketRequest) =>
+    request<MintedTicket>('POST', '/v1/tickets', input),
   listAudit: (projectId: string, limit = 50) =>
     request<AuditEntryView[]>(
       'GET',
@@ -339,6 +344,11 @@ export const api = {
     ),
   setNotification: (email: string | null) =>
     request<NotificationView>('PUT', '/v1/notifications', { email }),
+  /** The creator-wide name the buyer page shows; blank clears it. */
+  saveProfile: (displayName: string | null) =>
+    request<{ display_name: string | null }>('PUT', '/v1/profile', {
+      display_name: displayName,
+    }),
 
   quoteFees: (input: {
     price_minor: number;

@@ -1,0 +1,1549 @@
+import { useCallback, useState, type FormEvent } from 'react';
+import type {
+  AuditEntryView,
+  CreatorConnectionView,
+  CreatorKeyView,
+  ItemView,
+  OfferOptionsView,
+  ProjectView,
+  ProviderConnectionView,
+} from '@flea-market/contracts';
+import { api, creatorApiBase } from '../api';
+import { formatDate, maskAccount, providerName, shortId } from '../format';
+import { Icon } from '../icons';
+import { useRemote } from '../useRemote';
+import { clock, ErrorNote, Field, LoadingNote, Sheet } from './ui';
+
+type SetupView =
+  | 'index'
+  | 'project'
+  | 'your-service'
+  | 'payments'
+  | 'server-keys'
+  | 'activity';
+
+function hostOf(url: string | null | undefined): string {
+  if (!url) return 'No endpoint';
+  try {
+    const parsed = new URL(url);
+    return `${parsed.host}${parsed.pathname.replace(/\/$/, '')}`;
+  } catch {
+    return url;
+  }
+}
+
+function SetupIndex({
+  project,
+  navigate,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+}) {
+  const load = useCallback(async () => {
+    const [connections, providers, keys, audit, items] = await Promise.all([
+      api.listConnections(project.id),
+      api.listProviderConnections(),
+      api.listCreatorKeys(),
+      api.listAudit(project.id, 100),
+      api.listItems(project.id),
+    ]);
+    return { connections, providers, keys, audit, items };
+  }, [project.id]);
+  const remote = useRemote(load);
+
+  if (remote.loading && !remote.data) return <LoadingNote what="setup" />;
+  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+
+  const endpoint = remote.data?.connections.creator_connections[0];
+  const provider = remote.data?.providers.connections.find(
+    (entry) => !entry.retired_at,
+  );
+  const activeKeys = (remote.data?.keys.keys ?? []).filter(
+    (key) => key.revoked_at === null,
+  ).length;
+  const today = (remote.data?.audit ?? []).filter(
+    (entry) =>
+      new Date(entry.occurred_at).toDateString() === new Date().toDateString(),
+  ).length;
+  const offerName = remote.data?.items[0]?.slug;
+
+  return (
+    <>
+      <div className="head band-setup">
+        <h2>Setup</h2>
+        <div className="today">
+          {project.name} · {endpoint ? 'one service' : 'no service yet'}
+        </div>
+      </div>
+      <div className="slist">
+        <a
+          className="srow"
+          href="/setup/project"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup/project');
+          }}
+        >
+          <span className="n">
+            <Icon name="project" />
+            Project
+          </span>
+          <span className="d">{project.name} · buyers see this name</span>
+        </a>
+        <a
+          className="srow"
+          href="/setup/your-service"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup/your-service');
+          }}
+        >
+          <span className="n">
+            <Icon name="service" />
+            Your service
+          </span>
+          <span className="d">
+            {endpoint ? hostOf(endpoint.endpoint_url) : 'No endpoint'}
+            {offerName ? ` · used by ${offerName}` : ''}
+          </span>
+        </a>
+        <a
+          className="srow"
+          href="/setup/payments"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup/payments');
+          }}
+        >
+          <span className="n">
+            <Icon name="payments" />
+            Payments
+          </span>
+          <span className="d">
+            {provider
+              ? `${providerName(provider.provider)} · ${provider.verification_state}`
+              : 'No provider connected'}
+          </span>
+        </a>
+        <a
+          className="srow"
+          href="/setup/server-keys"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup/server-keys');
+          }}
+        >
+          <span className="n">
+            <Icon name="keys" />
+            Server keys
+          </span>
+          <span className="d">
+            {remote.data?.keys.keys.length ?? 0} keys · {activeKeys} active
+          </span>
+        </a>
+        <a
+          className="srow"
+          href="/setup/activity"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup/activity');
+          }}
+        >
+          <span className="n">
+            <Icon name="activity" />
+            Activity
+          </span>
+          <span className="d">
+            {today} {today === 1 ? 'event' : 'events'} today
+          </span>
+        </a>
+      </div>
+    </>
+  );
+}
+
+function ProjectSection({
+  project,
+  navigate,
+  onProjectsChanged,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+  onProjectsChanged: () => void;
+}) {
+  const load = useCallback(async () => {
+    const [connections, options] = await Promise.all([
+      api.listConnections(project.id),
+      api.offerOptions(project.id),
+    ]);
+    return { connections, options };
+  }, [project.id]);
+  const remote = useRemote(load);
+  const [rename, setRename] = useState(false);
+  const [profile, setProfile] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  if (remote.loading && !remote.data) return <LoadingNote what="the project" />;
+  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+
+  const options = remote.data!.options;
+  const displayName = remote.data!.connections.display_name;
+
+  async function archive() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.archiveProject(project.id);
+      onProjectsChanged();
+      navigate('/sales');
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="trail">
+        <a
+          href="/setup"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup');
+          }}
+        >
+          Setup
+        </a>
+        <span className="sep">/</span>
+        <span className="now">Project</span>
+      </div>
+      <div className="head band-project">
+        <h2>Project</h2>
+        <div className="today">
+          {project.name} · {options.currencies.length} currencies ·{' '}
+          {options.quota_units.length} units
+        </div>
+      </div>
+      <div className="sect first">
+        <div className="k">Name</div>
+        <div className="v">
+          {project.name} <span className="mut">only you see this</span>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => setRename(true)}
+            >
+              Rename
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Buyer-facing name</div>
+        <div className="v">
+          {displayName ?? 'Not set'}{' '}
+          <span className="mut">shown on the buy page</span>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => setProfile(true)}
+            >
+              Change name
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="grouplab">Offer options</div>
+      <div className="sect">
+        <div className="k">Currencies</div>
+        <div className="v">
+          {options.currencies.join(' · ')}{' '}
+          <span className="mut">offers may use any of them</span>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Units</div>
+        <div className="v">
+          {options.quota_units.join(' · ')}{' '}
+          <span className="mut">the unit buyers see</span>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Operation names</div>
+        <div className="v">
+          {options.operation_names.length > 0
+            ? options.operation_names.join(' · ')
+            : 'none'}{' '}
+          <span className="mut">each cost comes from the plan</span>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => setOptionsOpen(true)}
+            >
+              Edit offer options
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="danger">
+        <div className="dhead">Archive project</div>
+        <p>
+          This stops selling the service. Buyers can no longer open the project
+          or its offers.
+        </p>
+        {confirmArchive ? (
+          <>
+            <p className="mut">
+              Two-step confirm: archiving {project.name} cannot be undone here.
+            </p>
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => void archive()}
+                disabled={busy}
+              >
+                {busy ? 'Archiving…' : `Archive ${project.name}`}
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setConfirmArchive(false)}
+              >
+                Cancel
+              </button>
+            </div>
+            <ErrorNote error={error} />
+          </>
+        ) : (
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => setConfirmArchive(true)}
+            >
+              Archive project
+            </button>
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => navigate('/setup')}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+      </div>
+
+      {rename ? (
+        <SimpleNameSheet
+          title="Rename project"
+          label="Project"
+          initial={project.name}
+          hint="only you see this name"
+          field="Name"
+          onClose={() => setRename(false)}
+          onSave={async (value) => {
+            await api.renameProject(project.id, { name: value });
+            remote.reload();
+            onProjectsChanged();
+          }}
+        />
+      ) : null}
+      {profile ? (
+        <SimpleNameSheet
+          title="Buyer-facing name"
+          label="Project"
+          initial={displayName ?? ''}
+          hint="shown on the buy page; one name for your account"
+          field="Name"
+          allowEmpty
+          onClose={() => setProfile(false)}
+          onSave={async (value) => {
+            await api.saveProfile(value || null);
+            remote.reload();
+          }}
+        />
+      ) : null}
+      {optionsOpen ? (
+        <OfferOptionsSheet
+          projectId={project.id}
+          options={options}
+          onClose={() => setOptionsOpen(false)}
+          onSaved={remote.reload}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function SimpleNameSheet({
+  title,
+  label,
+  initial,
+  hint,
+  field,
+  allowEmpty = false,
+  onClose,
+  onSave,
+}: {
+  title: string;
+  label: string;
+  initial: string;
+  hint: string;
+  field: string;
+  allowEmpty?: boolean;
+  onClose: () => void;
+  onSave: (value: string) => Promise<void>;
+}) {
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!value.trim() && !allowEmpty) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave(value.trim());
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet label={label} name={title} meta={hint} onClose={onClose}>
+      <form className="sect first" onSubmit={save}>
+        <div className="k">{field}</div>
+        <div className="v">
+          <Field label={field}>
+            <input
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </Field>
+          <div className="acts">
+            <button type="submit" className="btn" disabled={busy}>
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function OfferOptionsSheet({
+  projectId,
+  options,
+  onClose,
+  onSaved,
+}: {
+  projectId: string;
+  options: OfferOptionsView;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [currencies, setCurrencies] = useState(options.currencies.join(', '));
+  const [units, setUnits] = useState(options.quota_units.join(', '));
+  const [operations, setOperations] = useState(
+    options.operation_names.join(', '),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.saveOfferOptions(projectId, {
+        currencies: currencies
+          .split(',')
+          .map((value) => value.trim().toUpperCase())
+          .filter(Boolean),
+        quota_units: units
+          .split(',')
+          .map((value) => value.trim())
+          .filter(Boolean),
+        validity_presets: options.validity_presets,
+        operation_names: operations
+          .split(',')
+          .map((value) => value.trim())
+          .filter(Boolean),
+      });
+      onSaved();
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Project"
+      name="Offer options"
+      meta="the short lists every offer draws"
+      onClose={onClose}
+    >
+      <form className="sect first" onSubmit={save}>
+        <div className="k">Lists</div>
+        <div className="v">
+          <Field label="Currencies" hint="comma separated, three-letter codes">
+            <input
+              value={currencies}
+              onChange={(event) => setCurrencies(event.target.value)}
+            />
+          </Field>
+          <Field label="Units" hint="comma separated">
+            <input
+              value={units}
+              onChange={(event) => setUnits(event.target.value)}
+            />
+          </Field>
+          <Field label="Operation names" hint="comma separated">
+            <input
+              value={operations}
+              onChange={(event) => setOperations(event.target.value)}
+            />
+          </Field>
+          <div className="acts">
+            <button type="submit" className="btn" disabled={busy}>
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function YourServiceSection({
+  project,
+  navigate,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+}) {
+  const load = useCallback(async () => {
+    const [connections, items] = await Promise.all([
+      api.listConnections(project.id),
+      api.listItems(project.id),
+    ]);
+    return { connections, items };
+  }, [project.id]);
+  const remote = useRemote(load);
+  const [replace, setReplace] = useState(false);
+  const [remove, setRemove] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  if (remote.loading && !remote.data)
+    return <LoadingNote what="your service" />;
+  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+
+  const connection: CreatorConnectionView | undefined =
+    remote.data!.connections.creator_connections[0];
+  const items: ItemView[] = remote.data!.items;
+  const usedBy = connection
+    ? items.filter(
+        (item) =>
+          item.creator_connection_id === connection.id ||
+          item.endpoint_url === connection.endpoint_url,
+      )
+    : [];
+
+  async function removeEndpoint() {
+    if (!connection) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.removeCreatorEndpoint(project.id, connection.id);
+      remote.reload();
+      setRemove(false);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const base = creatorApiBase;
+
+  return (
+    <>
+      <div className="trail">
+        <a
+          href="/setup"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup');
+          }}
+        >
+          Setup
+        </a>
+        <span className="sep">/</span>
+        <span className="now">Your service</span>
+      </div>
+      <div className="head band-service">
+        <h2>Your service</h2>
+        <div className="today">
+          {connection ? hostOf(connection.endpoint_url) : 'No endpoint'} ·{' '}
+          {connection ? 'in use' : 'not set'}
+        </div>
+      </div>
+      <div className="sect first">
+        <div className="k">Host</div>
+        <div className="v">
+          {connection ? hostOf(connection.endpoint_url) : 'No endpoint yet'}
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Used by</div>
+        <div className="v">
+          {usedBy.length > 0 ? (
+            <>
+              <b>{usedBy.map((item) => item.slug).join(' · ')}</b>{' '}
+              <span className="mut">
+                {usedBy.length} {usedBy.length === 1 ? 'offer' : 'offers'}
+              </span>
+            </>
+          ) : (
+            <span className="mut">No offer uses this endpoint yet.</span>
+          )}
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Changed</div>
+        <div className="v">
+          {connection ? (
+            <>
+              {formatDate(connection.updated_at)}{' '}
+              <span className="mut">by you</span>
+            </>
+          ) : (
+            '—'
+          )}
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Actions</div>
+        <div className="v">
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => setReplace(true)}
+            >
+              {connection ? 'Replace' : 'Add endpoint'}
+            </button>
+            {connection ? (
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setRemove(true)}
+              >
+                Remove
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+      <div className="grouplab">Integration guide</div>
+      <div className="sect">
+        <div className="k">Base URL</div>
+        <div className="v">
+          {base} <span className="mut">copy this value</span>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => {
+                void navigator.clipboard?.writeText(base);
+              }}
+            >
+              Copy base URL
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Auth</div>
+        <div className="v">
+          Bearer server key <span className="mut">read entitlements only</span>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Three calls</div>
+        <div className="v">
+          <div className="steps">
+            <span>
+              <b>01</b> GET /v1/catalog
+            </span>
+            <span>
+              <b>02</b> POST /v1/entitlements/verify
+            </span>
+            <span>
+              <b>03</b> POST /v1/provider/prices/ack
+            </span>
+          </div>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => {
+                void navigator.clipboard?.writeText(
+                  `curl -H "Authorization: Bearer $SERVER_KEY" ${base}/v1/catalog`,
+                );
+              }}
+            >
+              Copy example request
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k" />
+        <div className="v">
+          <div className="note">
+            Saving asks your service for metadata first. Reachability is not
+            probed. Remove is refused while an offer still names this host, and
+            the page says which offer.
+          </div>
+        </div>
+      </div>
+
+      {replace ? (
+        <EndpointSheet
+          projectId={project.id}
+          connection={connection}
+          onClose={() => setReplace(false)}
+          onSaved={remote.reload}
+        />
+      ) : null}
+      {remove && connection ? (
+        <Sheet
+          label="Your service"
+          name="Remove endpoint"
+          meta={hostOf(connection.endpoint_url)}
+          onClose={() => setRemove(false)}
+        >
+          <div className="confirm">
+            <div className="clab">Confirm remove</div>
+            <p className="cline">
+              Remove {hostOf(connection.endpoint_url)} from {project.name}.
+            </p>
+            <p className="csub">
+              Refused while an offer still names this host. The offer list on
+              this page shows what uses it.
+            </p>
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => void removeEndpoint()}
+                disabled={busy}
+              >
+                {busy ? 'Removing…' : 'Remove endpoint'}
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setRemove(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+          <ErrorNote error={error} />
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
+
+function EndpointSheet({
+  projectId,
+  connection,
+  onClose,
+  onSaved,
+}: {
+  projectId: string;
+  connection: CreatorConnectionView | undefined;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [url, setUrl] = useState(connection?.endpoint_url ?? '');
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.saveCreatorEndpoint({
+        ...(connection ? { id: connection.id } : {}),
+        projectId,
+        url: url.trim(),
+        ...(token.trim() ? { bearerToken: token.trim() } : {}),
+      });
+      onSaved();
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Your service"
+      name={connection ? 'Replace endpoint' : 'Add endpoint'}
+      meta="one endpoint per project"
+      onClose={onClose}
+    >
+      <form className="sect first" onSubmit={save}>
+        <div className="k">Endpoint</div>
+        <div className="v">
+          <Field label="URL" hint="the host your service listens on">
+            <input
+              type="url"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://northline.dev/meta"
+            />
+          </Field>
+          <Field
+            label="Bearer token"
+            hint={
+              connection
+                ? 'leave blank to keep the stored token'
+                : 'write-only; shown once when saved'
+            }
+          >
+            <input
+              type="password"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              placeholder={
+                connection ? 'keep the stored token' : 'server token'
+              }
+            />
+          </Field>
+          <div className="acts">
+            <button
+              type="submit"
+              className="btn"
+              disabled={busy || !url.trim()}
+            >
+              {busy ? 'Saving…' : 'Save endpoint'}
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function PaymentsSection({ project }: { project: ProjectView }) {
+  const load = useCallback(async () => {
+    const [providers, items] = await Promise.all([
+      api.listProviderConnections(),
+      api.listItems(project.id),
+    ]);
+    return { providers, items };
+  }, [project.id]);
+  const remote = useRemote(load);
+  const [attach, setAttach] = useState<'stripe' | 'paddle' | 'paypal' | null>(
+    null,
+  );
+  const [rotate, setRotate] = useState<ProviderConnectionView | null>(null);
+  const [retire, setRetire] = useState<ProviderConnectionView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  if (remote.loading && !remote.data) return <LoadingNote what="payments" />;
+  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+
+  const connections = remote.data!.providers.connections;
+  const items = remote.data!.items;
+  const active = connections.filter((entry) => !entry.retired_at);
+  const verified = active.filter(
+    (entry) => entry.verification_state === 'verified',
+  );
+  const providers: ('stripe' | 'paddle' | 'paypal')[] = [
+    'paddle',
+    'stripe',
+    'paypal',
+  ];
+
+  async function retireConnection() {
+    if (!retire) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.retireProviderConnection(retire.id);
+      remote.reload();
+      setRetire(null);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="head band-payments">
+        <h2>Payments</h2>
+        <div className="today">
+          {active.length} providers · {verified.length} verified
+        </div>
+      </div>
+      <p className="lead">
+        Connect the provider account that takes the money. Buyers see the
+        provider's payment page, not this one.
+      </p>
+      <div className="conns">
+        {providers.map((name) => {
+          const connection = active.find((entry) => entry.provider === name);
+          const used = items.filter((item) => item.provider === name).length;
+          return (
+            <div className="conn" key={name}>
+              <div className="cname">{providerName(name)}</div>
+              <div className={connection ? 'cstate' : 'cstate quiet'}>
+                {connection ? connection.verification_state : 'not attached'}
+              </div>
+              <div className="cmeta">
+                {connection
+                  ? `${maskAccount(connection.provider_account_id)} · used by ${used} ${
+                      used === 1 ? 'offer' : 'offers'
+                    }`
+                  : 'No account connected. Attach one to take card payments.'}
+              </div>
+              <div className="cacts">
+                {connection ? (
+                  <>
+                    <button
+                      type="button"
+                      className="lnk"
+                      onClick={() => setRotate(connection)}
+                    >
+                      Change details
+                    </button>
+                    <button
+                      type="button"
+                      className="lnk"
+                      onClick={() => setRetire(connection)}
+                    >
+                      Retire
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => setAttach(name)}
+                  >
+                    Attach
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="callout">
+        <div className="clab">Secrets</div>
+        <p>
+          Keys are write-only. You paste a secret once; the console never shows
+          it again. To rotate, paste a new one and retire the old after the
+          provider verifies one event.
+        </p>
+      </div>
+      {active[0] ? (
+        <div className="danger">
+          <div className="dhead">Retire {providerName(active[0].provider)}</div>
+          <p>
+            Retiring stops new payments through{' '}
+            {providerName(active[0].provider)}. It is refused while an offer
+            still uses the connection, so repoint the{' '}
+            {
+              items.filter((item) => item.provider === active[0]!.provider)
+                .length
+            }{' '}
+            offers first.
+          </p>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => setRetire(active[0]!)}
+            >
+              Retire {providerName(active[0].provider)}
+            </button>
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => setRetire(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {attach ? (
+        <ProviderSheet
+          provider={attach}
+          connection={null}
+          onClose={() => setAttach(null)}
+          onSaved={remote.reload}
+        />
+      ) : null}
+      {rotate ? (
+        <ProviderSheet
+          provider={rotate.provider}
+          connection={rotate}
+          onClose={() => setRotate(null)}
+          onSaved={remote.reload}
+        />
+      ) : null}
+      {retire ? (
+        <Sheet
+          label="Payments"
+          name={`Retire ${providerName(retire.provider)}`}
+          meta={maskAccount(retire.provider_account_id)}
+          onClose={() => setRetire(null)}
+        >
+          <div className="confirm">
+            <div className="clab">Confirm retire</div>
+            <p className="cline">
+              Stop new payments through {providerName(retire.provider)}.
+            </p>
+            <p className="csub">
+              Refused while an offer still uses the connection. Existing orders
+              are not changed.
+            </p>
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => void retireConnection()}
+                disabled={busy}
+              >
+                {busy ? 'Retiring…' : 'Retire connection'}
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setRetire(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+          <ErrorNote error={error} />
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
+
+function ProviderSheet({
+  provider,
+  connection,
+  onClose,
+  onSaved,
+}: {
+  provider: 'stripe' | 'paddle' | 'paypal';
+  connection: ProviderConnectionView | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [account, setAccount] = useState(connection?.provider_account_id ?? '');
+  const [checkout, setCheckout] = useState(connection?.checkout_url ?? '');
+  const [notification, setNotification] = useState('');
+  const [readKey, setReadKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const input = {
+        ...(account.trim() ? { providerAccountId: account.trim() } : {}),
+        ...(checkout.trim() ? { checkoutUrl: checkout.trim() } : {}),
+        ...(notification.trim()
+          ? { notificationSecret: notification.trim() }
+          : {}),
+        ...(readKey.trim() ? { transactionReadKey: readKey.trim() } : {}),
+      };
+      if (connection) {
+        await api.rotateProviderConnection(connection.id, input);
+      } else {
+        await api.attachProviderConnection({ provider, ...input });
+      }
+      onSaved();
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Payments"
+      name={connection ? 'Change details' : `Attach ${providerName(provider)}`}
+      meta={
+        connection
+          ? maskAccount(connection.provider_account_id)
+          : 'secrets are write-only'
+      }
+      onClose={onClose}
+    >
+      <form className="sect first" onSubmit={save}>
+        <div className="k">Connection</div>
+        <div className="v">
+          <Field label="Account reference">
+            <input
+              value={account}
+              onChange={(event) => setAccount(event.target.value)}
+              placeholder="acct_…"
+            />
+          </Field>
+          <Field label="Checkout URL" hint="optional; where buyers pay">
+            <input
+              type="url"
+              value={checkout}
+              onChange={(event) => setCheckout(event.target.value)}
+              placeholder="https://…"
+            />
+          </Field>
+          <Field
+            label="Notification secret"
+            hint="write-only; leave blank to keep it"
+          >
+            <input
+              type="password"
+              value={notification}
+              onChange={(event) => setNotification(event.target.value)}
+            />
+          </Field>
+          <Field
+            label="Transaction read key"
+            hint="write-only; leave blank to keep it"
+          >
+            <input
+              type="password"
+              value={readKey}
+              onChange={(event) => setReadKey(event.target.value)}
+            />
+          </Field>
+          <div className="acts">
+            <button type="submit" className="btn" disabled={busy}>
+              {busy
+                ? 'Saving…'
+                : connection
+                  ? 'Save details'
+                  : `Attach ${providerName(provider)}`}
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function ServerKeysSection() {
+  const load = useCallback(async () => api.listCreatorKeys(), []);
+  const remote = useRemote(load);
+  const [issue, setIssue] = useState(false);
+  const [revoke, setRevoke] = useState<CreatorKeyView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  if (remote.loading && !remote.data) return <LoadingNote what="server keys" />;
+  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+
+  const keys = remote.data!.keys;
+  const active = keys.filter((key) => key.revoked_at === null).length;
+
+  async function revokeKey() {
+    if (!revoke) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.revokeCreatorKey(revoke.id);
+      remote.reload();
+      setRevoke(null);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="head band-keys">
+        <h2>Server keys</h2>
+        <div className="today">
+          {keys.length} keys · {active} active
+        </div>
+      </div>
+      <div className="olist">
+        {keys.map((key) => (
+          <div className="orow" key={key.id}>
+            <span className="n">{shortId(key.id)}</span>
+            <span className="p">
+              {key.id} · created {formatDate(key.created_at)}
+            </span>
+            <span className={key.revoked_at ? 's mut' : 's'}>
+              {key.revoked_at ? (
+                'revoked'
+              ) : (
+                <>
+                  active ·{' '}
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => setRevoke(key)}
+                  >
+                    Revoke
+                  </button>
+                </>
+              )}
+            </span>
+          </div>
+        ))}
+        {keys.length === 0 ? <div className="empty">No keys yet.</div> : null}
+      </div>
+      <div className="listacts">
+        <button
+          type="button"
+          className="lnk new"
+          onClick={() => setIssue(true)}
+        >
+          Issue key
+        </button>
+      </div>
+      <div className="sect">
+        <div className="k" />
+        <div className="v">
+          <div className="note">
+            A key is shown once, when it is issued. Revoking it stops your
+            service at the next call; there is no grace period.
+          </div>
+        </div>
+      </div>
+
+      {issue ? (
+        <IssueKeySheet
+          onClose={() => setIssue(false)}
+          onIssued={remote.reload}
+        />
+      ) : null}
+      {revoke ? (
+        <Sheet
+          label="Server key"
+          name="Revoke key"
+          meta={shortId(revoke.id)}
+          onClose={() => setRevoke(null)}
+        >
+          <div className="confirm">
+            <div className="clab">Confirm revoke</div>
+            <p className="cline">
+              Revoke <b>{shortId(revoke.id)}</b> now.
+            </p>
+            <p className="csub">
+              Your service stops at the next call. There is no grace period.
+            </p>
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => void revokeKey()}
+                disabled={busy}
+              >
+                {busy ? 'Revoking…' : 'Revoke key'}
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setRevoke(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+          <ErrorNote error={error} />
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
+
+function IssueKeySheet({
+  onClose,
+  onIssued,
+}: {
+  onClose: () => void;
+  onIssued: () => void;
+}) {
+  const [secret, setSecret] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function issue() {
+    setBusy(true);
+    setError(null);
+    try {
+      const issued = await api.issueCreatorKey();
+      setSecret(issued.api_key);
+      onIssued();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Server key"
+      name="Issue key"
+      meta="your service · long-lived"
+      onClose={onClose}
+    >
+      {secret ? (
+        <>
+          <div className="sect first">
+            <div className="k">Secret</div>
+            <div className="v">
+              <div className="pane">
+                <div className="plabel">Server key</div>
+                <div className="pkey">{secret}</div>
+                <div className="pnote">
+                  This is the only time the console shows it. Copy it now.
+                </div>
+                <div className="pacts">
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(secret);
+                    }}
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="sect">
+            <div className="k" />
+            <div className="v">
+              <div className="acts">
+                <button type="button" className="lnk" onClick={onClose}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="sect first">
+            <div className="k">Scope</div>
+            <div className="v">
+              read entitlements{' '}
+              <span className="mut">your service · no offer edits</span>
+            </div>
+          </div>
+          <div className="sect">
+            <div className="k">Secret</div>
+            <div className="v">
+              <b>shown once after issue</b>{' '}
+              <span className="mut">the console never shows it again</span>
+            </div>
+          </div>
+          <div className="sect">
+            <div className="k" />
+            <div className="v">
+              <div className="acts">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void issue()}
+                  disabled={busy}
+                >
+                  {busy ? 'Issuing…' : 'Issue key'}
+                </button>
+                <button type="button" className="lnk" onClick={onClose}>
+                  Cancel
+                </button>
+              </div>
+              <ErrorNote error={error} />
+            </div>
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+function ActivitySection({
+  project,
+  navigate,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+}) {
+  const load = useCallback(() => api.listAudit(project.id, 100), [project.id]);
+  const remote = useRemote(load);
+  const [sevenDays, setSevenDays] = useState(false);
+
+  if (remote.loading && !remote.data) return <LoadingNote what="activity" />;
+  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+
+  const all = remote.data ?? [];
+  const today = all.filter(
+    (entry) =>
+      new Date(entry.occurred_at).toDateString() === new Date().toDateString(),
+  ).length;
+  const cutoff = Date.now() - 7 * 86_400_000;
+  const entries = sevenDays
+    ? all.filter((entry) => new Date(entry.occurred_at).getTime() >= cutoff)
+    : all.filter(
+        (entry) =>
+          new Date(entry.occurred_at).toDateString() ===
+          new Date().toDateString(),
+      );
+
+  function actor(entry: AuditEntryView): string {
+    if (entry.actor_type === 'creator') return 'you';
+    return entry.actor_type;
+  }
+
+  return (
+    <>
+      <div className="trail">
+        <a
+          href="/setup"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup');
+          }}
+        >
+          Setup
+        </a>
+        <span className="sep">/</span>
+        <span className="now">Activity</span>
+      </div>
+      <div className="head band-activity">
+        <h2>Activity</h2>
+        <div className="today">
+          {today} {today === 1 ? 'event' : 'events'} today
+        </div>
+      </div>
+      <div className="olist">
+        {entries.map((entry) => (
+          <div className="orow" key={entry.id}>
+            <span className="n">{clock(entry.occurred_at)}</span>
+            <span className="p">
+              {entry.action.replaceAll('.', ' ')} · {entry.entity_type}{' '}
+              {shortId(entry.entity_id)}
+            </span>
+            <span className="s">{actor(entry)}</span>
+          </div>
+        ))}
+        {entries.length === 0 ? (
+          <div className="empty">
+            {sevenDays ? 'No events in the last 7 days.' : 'No events today.'}
+          </div>
+        ) : null}
+      </div>
+      <div className="listacts">
+        <button
+          type="button"
+          className="lnk"
+          onClick={() => setSevenDays((value) => !value)}
+        >
+          {sevenDays ? 'Show today' : 'Show last 7 days'}
+        </button>
+      </div>
+    </>
+  );
+}
+
+export function SetupPage({
+  project,
+  view,
+  navigate,
+  onProjectsChanged,
+}: {
+  project: ProjectView;
+  view: SetupView;
+  navigate: (next: string) => void;
+  onProjectsChanged: () => void;
+}) {
+  if (view === 'index') {
+    return <SetupIndex project={project} navigate={navigate} />;
+  }
+  if (view === 'project') {
+    return (
+      <ProjectSection
+        project={project}
+        navigate={navigate}
+        onProjectsChanged={onProjectsChanged}
+      />
+    );
+  }
+  if (view === 'your-service') {
+    return <YourServiceSection project={project} navigate={navigate} />;
+  }
+  if (view === 'payments') {
+    return <PaymentsSection project={project} />;
+  }
+  if (view === 'server-keys') {
+    return <ServerKeysSection />;
+  }
+  return <ActivitySection project={project} navigate={navigate} />;
+}
