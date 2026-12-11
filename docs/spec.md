@@ -1,14 +1,14 @@
-<!-- specs:locked:ecbf928 2026-12-07 type=spec -->
+<!-- specs:locked:9fec5cc 2026-12-11 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
-- **referrers** (must cite this when they change): README.md, docs/system-design.md, docs/architecture.md, design/current/design-system.md
+- **referrers** (must cite this when they change): README.md, docs/system-design.md, docs/architecture.md, design/design-system.md
 
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 
 **Status:** locked
 **Version:** 1.5
-**Input:** none. The original draft was superseded by this spec and retired with the old design docs; `design/current` is the only design. Git history holds the draft.
+**Input:** none. The original draft was superseded by this spec and retired with the old design docs; `design/` is the only design. Git history holds the draft.
 
 ## Problem & who breaks
 
@@ -64,7 +64,7 @@
 - `scope-secret` Access secrets. Opaque, hashed at rest, revocable, with expiry. The secret is returned to the buyer once at successful claim redemption or at a ticket direct redeem, and every usage decision presents it with the creator API key; the platform compares its stored hash. The platform does not recover or re-display it.
 - `scope-usage` Usage API. `authorize` (hold), `settle`, `release`. Idempotent on every call.
 - `scope-balance` Balance read. Remaining budget queryable by the creator and by the buyer through the creator's UI.
-- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. A Projects view lists the creator's projects and offers create, rename and archive. Choosing a project scopes Plans, Items, Orders, Claims and Entitlements to it; Connections shows that project's endpoints read-only and the creator-wide provider connections. Project settings sits in the account area and is the one write surface for the creator's API keys and the selected project's endpoint; it also carries an in-page integration guide for the three creator-facing APIs (the endpoint contract, the catalog read and the provider price ack) with diagrams and copyable values, and shows no stored secret. The rail groups the project tabs apart from Projects and Connections, marks the group as needing a project, and disables it until one is chosen. The dashboard offers Plan and sellable-item lists with a detail view for each, provider selection with advisory ranking, the checkout-flow diagram, coupon create/list/edit/deactivate, orders, claims, entitlements, balance, alerts and audit log. Plan, provider and endpoint references in a list open their detail; one back control returns to the list. The plan editor takes its few-choice values from the project's offer options. The Connections page attaches and rotates provider connections and shows each one's status. Orders that wait for the creator's paid notice are listed with a resend control, and off-platform ticket sales appear with their source, ticket state and optional channel. Read for history, write for offer setup, coupons, the creator's own endpoint, display name and provider connections.
+- `scope-dashboard` Dashboard. Sign-in through any enabled provider for platform users; creator functions require an operator-provisioned creator tenant linked to that user. A Projects view lists the creator's projects and offers create, rename and archive. Choosing a project scopes Plans, Items, Orders, Claims and Entitlements to it; Connections shows that project's endpoints read-only and the creator-wide provider connections. Project settings sits in the account area and is the one write surface for the creator's API keys and the selected project's endpoint; the Your service page carries the in-page integration guide for the three creator-facing APIs (the endpoint contract, the catalog read and the provider price ack) with diagrams and copyable values, and shows no stored secret. The rail groups the project tabs apart from Projects and Connections, marks the group as needing a project, and disables it until one is chosen. The dashboard offers Plan and sellable-item lists with a detail view for each, provider selection with advisory ranking, the checkout-flow diagram, coupon create/list/edit/deactivate, orders, claims, entitlements, balance, alerts and audit log. Plan, provider and endpoint references in a list open their detail; one back control returns to the list. The plan editor takes its few-choice values from the project's offer options. The Connections page attaches and rotates provider connections and shows each one's status. Orders that wait for the creator's paid notice are listed with a resend control, and off-platform ticket sales appear with their source, ticket state and optional channel. Read for history, write for offer setup, coupons, the creator's own endpoint, display name and provider connections.
 - `scope-audit` Audit log. Every state change recorded and queryable for support, including project create, rename and archive. Project-scoped reads filter on the selected project.
 - `scope-callbacks` Inbound provider callbacks. Signature verified before an order becomes paid. The verified provider account, order id, currency and amount must match the order's final price; the checkout key must match too.
 - `scope-provider` Provider adapters. Stripe, Paddle, PayPal. Every provider account is the creator's; the platform never owns, provides or operates one. Each adapter builds the handoff to the creator's hosted checkout when one is configured, verifies an inbound notification, and never changes a seller's catalog, price or payouts. The platform ranks connected providers by effective fee and fit for the current price, marks one suggested, and never blocks a choice. Any further provider is an adapter, not a core change. One plain-language diagram explains the checkout flow and why the suggested provider fits the price.
@@ -384,13 +384,13 @@ The ticket path adds a way to issue the same claimable unit. It is not a second 
   ac-37-test: test dashboard visual > warns once about items on an older connection and explains the rotation passes
   ```
 
-- `ac-38` Given a creator with claim codes, when the Claims page reads `GET /v1/claims`, then each row shows a claim reference, the order short id, the item slug, the issue time, the access window end once redeemed, the remaining and total budget from the entitlement, and exactly one state word — `issued`, `redeemed`, `expired` or `void`, where `void` means the order never completed; the response and the page never carry the code in any form, so the first column is a mask derived from the claim id; and another creator's claim is refused 404 on reveal.
+- `ac-38` Given a creator with claim codes, when a sale is opened, then the sale pane reads the claim rows from `GET /v1/claims`, selects the row for that order, and shows a claim reference, the order short id, the offer slug, the issue time, the access window end once redeemed, the remaining and total budget from the entitlement, and exactly one state word — `issued`, `redeemed`, `expired` or `void`, where `void` means the order never completed; the response and the page never carry the code in any form, so the first column is a mask derived from the claim id; and another creator's claim is refused 404 on reveal.
 
   ```check
   ac-38-test: test creator-api server > lists claims with state and budget, never the code, and hides another tenant claim passes
   ```
 
-- `ac-39` Given one of the creator's claims, when reveal is requested, then the decrypted code is returned once in that response with `Cache-Control: no-store`, exactly one append-only `audit_log` row names the claim and the consumer and never the code, the code is absent from every `GET /v1/claims` response, and closing the expanded row removes the code from the page.
+- `ac-39` Given one of the creator's claims, when reveal is requested, then the decrypted code is returned once in that response with `Cache-Control: no-store`, exactly one append-only `audit_log` row names the claim and the consumer and never the code, the code is absent from every `GET /v1/claims` response, and closing the sale removes the code from the page.
 
   ```check
   ac-39-test: test creator-api server > reveals the code once, writes one audit row, and the list never contains it passes
@@ -1037,5 +1037,5 @@ These sub-assertions have none, and why:
 ## 12 · Link contract
 
 - Upstream: none. This is the root doc.
-- Referrers: `README.md`, `docs/system-design.md`, `docs/architecture.md`, `design/current/design-system.md`, and dev tasks in this repo.
-- The original draft was retired with the old design docs. `design/current/design-system.md` is the only design input; git history holds the draft.
+- Referrers: `README.md`, `docs/system-design.md`, `docs/architecture.md`, `design/design-system.md`, and dev tasks in this repo.
+- The original draft was retired with the old design docs. `design/design-system.md` is the only design input; git history holds the draft.

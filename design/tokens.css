@@ -1,0 +1,57 @@
+/* Hummingbird design kit — tokens (v3.1 rally, 2026-12-11)
+   Every value here comes from design-system.md. Do not add a colour,
+   a size or a font that is not in that file. */
+
+:root {
+  /* ground */
+  --hb-ground: #141617;
+  --hb-char: #1b1d1e;
+  --hb-char-2: #242728;
+  --hb-cream: #e9e1cd;
+  --hb-paper: #f1ead8;
+  --hb-cream-2: #ded3b8;
+
+  /* ink on cream */
+  --hb-ink: #191a1b;
+  --hb-ink-2: #3d3a33;
+  --hb-muted: #635c4e;
+  --hb-rule: rgba(25, 26, 27, .24);
+  --hb-rule-soft: rgba(25, 26, 27, .13);
+
+  /* accent */
+  --hb-orange: #f26b21;
+  --hb-orange-2: #ff7d2e;
+
+  /* on charcoal */
+  --hb-on-char: #e9e1cd;
+  --hb-on-char-2: rgba(233, 225, 205, .68);
+  --hb-on-char-3: rgba(233, 225, 205, .42);
+  --hb-char-rule: rgba(233, 225, 205, .22);
+  --hb-char-rule-soft: rgba(233, 225, 205, .12);
+
+  /* icon */
+  --hb-icon-idle: rgba(25, 26, 27, .62);
+  --hb-icon-char: rgba(233, 225, 205, .72);
+
+  /* type */
+  --hb-display: "Anton", Impact, "Arial Narrow", sans-serif;
+  --hb-cond: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --hb-ui: "Barlow", system-ui, sans-serif;
+  --hb-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  /* motion */
+  --hb-motion: 160ms;
+
+  /* layout */
+  --hb-frame-max: 940px;
+  --hb-rail: 17%;
+  --hb-pad: 2.4cqw;
+
+  /* texture */
+  --hb-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.05'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  --hb-blueprint:
+    linear-gradient(rgba(233, 225, 205, .055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(233, 225, 205, .055) 1px, transparent 1px),
+    linear-gradient(rgba(233, 225, 205, .085) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(233, 225, 205, .085) 1px, transparent 1px);
+}

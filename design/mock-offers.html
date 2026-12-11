@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock · Offers, offer, plans · Hummingbird</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+  /* Mock page only. Three surfaces, captions, one counts line, a coupon
+     section and a plan sheet. Every colour and type value comes from
+     tokens.css; every size follows the kit's cqw scale so a frame still
+     scales as one piece. */
+
+  .mockwrap { display: flex; flex-direction: column; gap: 26px; width: 100%; max-width: var(--hb-frame-max); }
+
+  .cap {
+    font-family: var(--hb-mono); font-size: 11px;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--hb-on-char-2);
+  }
+  .cap b { color: var(--hb-orange-2); font-weight: 500; margin-right: 8px; }
+  .cap span {
+    display: block; margin-top: 5px; max-width: 66ch;
+    font-family: var(--hb-ui); font-size: 13px; line-height: 1.45;
+    letter-spacing: .01em; text-transform: none; color: var(--hb-on-char-3);
+  }
+
+  /* offers index: two text actions under the list */
+  .listacts { display: flex; align-items: center; flex-wrap: wrap; gap: 1.6cqw; margin-top: 1.6cqw; }
+  .listacts .lnk { margin: 0; }
+
+  /* the offer's one counts line, linked to the filtered sale list */
+  .counts {
+    display: inline-block; margin-top: 1.1cqw;
+    font-family: var(--hb-mono); font-size: .82cqw;
+    letter-spacing: .1em; text-transform: uppercase;
+    color: var(--hb-ink); text-decoration: none;
+    border-bottom: 1px solid var(--hb-ink); padding-bottom: .2cqw;
+  }
+  .counts:hover { border-bottom-color: var(--hb-orange); }
+
+  .pageacts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1.4cqw; margin-top: 1.3cqw; }
+  .pageacts .lnk { margin: 0; }
+  .pageacts .quiet { font-family: var(--hb-ui); font-size: 1.05cqw; color: var(--hb-muted); }
+
+  /* the offer reads the plan's live version; the name links to Plans */
+  .kv .v a {
+    color: inherit; text-decoration: none;
+    border-bottom: 1px solid var(--hb-ink);
+  }
+  .kv .v a:hover { border-bottom-color: var(--hb-orange); }
+
+  /* the map's rule: pane actions are text, not buttons */
+  .pane .pacts a:first-child {
+    background: transparent; color: var(--hb-on-char);
+    border-bottom: 1px solid var(--hb-orange);
+    padding: .45cqw 0;
+    font-family: var(--hb-mono); font-weight: 400;
+    font-size: .84cqw; letter-spacing: .12em;
+  }
+  .pane .pacts .q {
+    flex-basis: 100%; margin-left: 0;
+    max-width: none; text-align: left;
+    font-size: .8cqw; letter-spacing: .08em;
+  }
+
+  /* coupons: a section on the offer, not a page */
+  .coupons { margin-top: 2.2cqw; }
+  .shead {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 1cqw; padding-top: 1.2cqw; border-top: 1px solid var(--hb-ink);
+  }
+  .shead .lab {
+    font-family: var(--hb-mono); font-size: .8cqw;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--hb-muted);
+  }
+  .shead .lnk { margin: 0; }
+  .coupons .olist { margin-top: .4cqw; }
+
+  /* plans: the page stays behind, the plan opens over it */
+  .planmain { display: grid; }
+  .planmain > * { grid-area: 1 / 1; }
+  .planpage { min-width: 0; }
+  .planpage .olist { margin-top: 1.2cqw; }
+  .planhint {
+    margin: 1.2cqw 0 0; font-size: 1.12cqw; line-height: 1.5;
+    color: var(--hb-muted); max-width: 58ch;
+  }
+  .sheetlayer {
+    position: relative; z-index: 2;
+    margin: 0 calc(-1 * var(--hb-pad)) calc(-1 * var(--hb-pad));
+    padding: 1.6cqw var(--hb-pad) var(--hb-pad);
+    background: rgba(20, 22, 23, .58);
+    display: flex; align-items: flex-start; justify-content: flex-end;
+  }
+  .sheet {
+    width: 62%;
+    background: var(--hb-paper);
+    border: 1px solid var(--hb-ink);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, .35);
+    padding: 1.4cqw 1.5cqw 1.2cqw;
+  }
+  .sheet .stop { display: flex; align-items: flex-start; gap: 1.2cqw; padding-bottom: 1cqw; border-bottom: 1px solid var(--hb-ink); }
+  .sheet .slab {
+    font-family: var(--hb-mono); font-size: .78cqw;
+    letter-spacing: .18em; text-transform: uppercase; color: var(--hb-muted);
+  }
+  .sheet .sname {
+    margin: .3cqw 0 0;
+    font-family: var(--hb-display); font-weight: 400;
+    font-size: 3.6cqw; line-height: .9; letter-spacing: .01em;
+    text-transform: uppercase;
+  }
+  .sheet .smeta {
+    margin-top: .4cqw;
+    font-family: var(--hb-mono); font-size: .78cqw;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted);
+  }
+  .sheet .close { margin-left: auto; flex: none; }
+  .sheet .confirm {
+    margin-top: 1.1cqw; padding: 1.05cqw 1.1cqw;
+    background: var(--hb-orange);
+  }
+  .sheet .confirm .clab {
+    font-family: var(--hb-mono); font-size: .72cqw;
+    letter-spacing: .16em; text-transform: uppercase; color: var(--hb-ink);
+  }
+  .sheet .confirm .cline {
+    margin: .4cqw 0 0;
+    font-family: var(--hb-cond); font-weight: 700;
+    font-size: 1.55cqw; line-height: 1.3; letter-spacing: .02em;
+  }
+  .sheet .confirm .cline b { font-weight: 700; }
+  .sheet .confirm .csub {
+    margin: .35cqw 0 0;
+    font-family: var(--hb-ui); font-size: 1.02cqw; line-height: 1.4;
+  }
+  .sheet .confirm .acts { margin-top: .7cqw; }
+  .sheet .confirm .acts a {
+    font-family: var(--hb-mono); font-size: .78cqw;
+    letter-spacing: .1em; text-transform: uppercase;
+    text-decoration: none; color: var(--hb-ink);
+    border-bottom: 1px solid var(--hb-ink); padding-bottom: .12cqw;
+  }
+  .sheet .sect { grid-template-columns: 26% 1fr; gap: 1.4cqw; padding: 1.05cqw 0; font-size: 1.15cqw; }
+  .sheet .sect.first { margin-top: 0; border-top: 0; }
+  .sheet .sect .k { font-size: .74cqw; }
+  .sheet .sect .v { font-size: 1.2cqw; }
+  .sheet .sect .v .mut { font-size: 1cqw; }
+  .vers { display: grid; gap: .45cqw; }
+  .ver {
+    display: grid; grid-template-columns: 3.2cqw 5.2cqw 1fr;
+    gap: 1cqw; align-items: baseline;
+    font-family: var(--hb-mono); font-size: .8cqw;
+  }
+  .ver b { font-weight: 500; color: var(--hb-ink); }
+  .ver span { color: var(--hb-muted); }
+  .ver .cur { color: var(--hb-ink); }
+  .sheet .acts { display: flex; gap: 1.2cqw; margin-top: .6cqw; }
+  .sheet .note { margin-top: .45cqw; }
+
+  @media (max-width: 620px) {
+    .hb-page { padding: 16px 0 56px; }
+    .mockwrap { gap: 22px; }
+    .cap { padding: 0 16px; font-size: 9px; }
+    .cap b { margin-right: 6px; }
+    .cap span { font-size: 11.5px; margin-top: 4px; }
+    .lnk { font-size: 8.5px; }
+    .listacts { gap: 14px; margin-top: 12px; }
+    .counts { font-size: 8.5px; margin-top: 10px; }
+    .pageacts { gap: 12px; margin-top: 11px; }
+    .pageacts .quiet { font-size: 9px; }
+    .pane .pacts a:first-child { font-size: 8.5px; padding: 8px 0; }
+    .pane .pacts .q { display: block; flex-basis: 100%; margin: 0; max-width: none; text-align: left; font-size: 7.5px; }
+    .offer .coupons { order: 4; }
+    .coupons { margin-top: 18px; }
+    .shead { padding-top: 10px; gap: 10px; }
+    .shead .lab { font-size: 7.5px; }
+    .shead .lnk { font-size: 8.5px; }
+    .sheetlayer { margin: 0 -16px; padding: 12px 16px 16px; }
+    .sheet { width: 100%; padding: 13px 14px 11px; }
+    .sheet .stop { gap: 10px; padding-bottom: 10px; }
+    .sheet .slab { font-size: 7.5px; }
+    .sheet .sname { font-size: 24px; }
+    .sheet .smeta { font-size: 7.5px; }
+    .sheet .close { font-size: 8.5px; }
+    .sheet .confirm { margin-top: 10px; padding: 9px 10px; }
+    .sheet .confirm .clab { font-size: 7.5px; }
+    .sheet .confirm .cline { font-size: 13px; margin-top: 4px; }
+    .sheet .confirm .csub { font-size: 9.5px; margin-top: 3px; }
+    .sheet .confirm .acts { margin-top: 6px; }
+    .sheet .confirm .acts a { font-size: 8px; }
+    .sheet .sect { grid-template-columns: 1fr; gap: 4px; padding: 10px 0; }
+    .sheet .sect .k { font-size: 7.5px; }
+    .sheet .sect .v { font-size: 11px; }
+    .sheet .sect .v .mut { font-size: 9.5px; }
+    .ver { grid-template-columns: 24px 44px 1fr; gap: 8px; font-size: 8px; }
+    .sheet .acts { gap: 12px; margin-top: 5px; }
+    .sect .v .acts a { font-size: 8px; }
+    .planhint { font-size: 9.5px; }
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <!-- The rail icons this mock uses, copied from icons.svg. -->
+  <symbol id="i-sales" viewBox="0 0 24 24">
+    <path d="M6.3 3.5h11.4v16.7l-1.6-1-1.6 1-1.6-1-1.6 1-1.6-1-1.6 1-1.8-1.1z"/>
+    <path d="M9 6.4h6M9 9.4h6M9 12.4h3.6"/>
+    <path d="M9 15.5h6" stroke-dasharray="1.2 1.8"/>
+  </symbol>
+  <symbol id="i-offers" viewBox="0 0 24 24">
+    <path d="M20.4 5.3v5.4a1.8 1.8 0 0 1-.5 1.3l-8 8a1.8 1.8 0 0 1-2.5 0l-4.7-4.7a1.8 1.8 0 0 1 0-2.5l8-8a1.8 1.8 0 0 1 1.3-.5h5.4a1 1 0 0 1 1 1z"/>
+    <circle cx="17.6" cy="7.6" r="1.25"/>
+  </symbol>
+  <symbol id="i-setup" viewBox="0 0 24 24">
+    <rect x="3.6" y="4.4" width="16.8" height="15.2" rx="1.4"/>
+    <path d="M6.2 8.3h11.6M6.2 12.1h11.6M6.2 15.9h11.6"/>
+    <circle cx="10.2" cy="8.3" r="1.4"/>
+    <circle cx="14.6" cy="12.1" r="1.4"/>
+    <circle cx="8.6" cy="15.9" r="1.4"/>
+  </symbol>
+</svg>
+
+<div class="hb-page">
+<div class="mockwrap">
+
+  <div class="cap" id="offers"><b>1</b>Offers index<span>One row per offer, with price, quota, validity and one state word. Plans sits under the list; there are no counts cards.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="mock-sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a class="on"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="mock-setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main">
+        <div class="head band-offers"><h2>Offers</h2><div class="today">3 offers · 2 live · 1 draft</div></div>
+        <div class="olist">
+          <a class="orow" href="#offer"><span class="n">xA568</span><span class="p">$12.00 · 500 credits · valid 30 days</span><span class="s">live</span></a>
+          <a class="orow" href="#"><span class="n">starter</span><span class="p">$3.00 · 50 credits · valid 30 days</span><span class="s">live</span></a>
+          <a class="orow" href="#"><span class="n">beta-1</span><span class="p">$9.00 · 200 credits · valid 30 days</span><span class="s">draft</span></a>
+        </div>
+        <div class="listacts"><a class="lnk" href="#">New offer</a><a class="lnk" href="#plans">Plans · 2 plans</a></div>
+      </main>
+    </div>
+  </div>
+
+  <div class="cap" id="offer"><b>2</b>Offer page<span>The buy link is the one live pane. Below it: one counts line for the filtered sale list, the real money, coupons, and the plan, provider and display facts.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="mock-sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a class="on"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="mock-setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main offer">
+        <div class="trail"><a href="#offers">Offers</a><span class="sep">/</span><span class="now">xA568</span></div>
+        <div class="o-top">
+          <div class="o-left">
+            <h2 class="o-name">xA568</h2>
+            <div class="o-state">live</div>
+            <div class="price"><span class="n">$12.00</span><span class="u">500 credits · 30 days</span></div>
+            <div class="o-sub">Valid from the day the buyer redeems the code.</div>
+            <a class="counts" href="mock-sales.html?offer=xA568" title="Open Sales filtered to this offer">Orders 3 · Paid 2 · Access in use 1</a>
+            <div class="pageacts"><a class="lnk" href="#">Edit</a><a class="lnk" href="#">Duplicate</a><span class="quiet">Publish appears on a draft.</span></div>
+            <div class="money">
+              <div class="mrow"><span>Buyer pays</span><b>$12.00</b></div>
+              <div class="mrow"><span>Paddle keeps</span><b>$1.10</b></div>
+              <div class="mrow"><span>You receive</span><b>$10.90</b></div>
+            </div>
+            <div class="kv">
+              <div class="k">Plan</div><div class="v"><a href="#plans">Starter</a> · v3 · $12.00 · current</div>
+              <div class="k">Provider</div><div class="v">Paddle <i>· suggested at this price</i></div>
+              <div class="k">Product</div><div class="v">pri_01j9k2m7…4f</div>
+              <div class="k">Endpoint</div><div class="v">api.northline.dev/meta</div>
+              <div class="k">Display</div><div class="v">500 Credits <i>· checked 2 minutes ago</i></div>
+            </div>
+          </div>
+          <div class="o-right">
+            <div class="pane buy">
+              <div class="bl">Buy link</div><div class="url">hmb.sh/xA568</div>
+              <div class="pacts"><a href="#">Copy</a><a href="#">Preview</a><span class="q">same link for every buyer</span></div>
+            </div>
+          </div>
+        </div>
+        <section class="coupons">
+          <div class="shead"><span class="lab">Coupons</span><a class="lnk" href="#">New coupon</a></div>
+          <div class="olist">
+            <a class="orow" href="#"><span class="n">EARLY</span><span class="p">20% off · 14 of 50 used</span><span class="s">active</span></a>
+            <a class="orow" href="#"><span class="n">LAUNCH</span><span class="p">10% off · 3 of 25 used</span><span class="s">active</span></a>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="cap" id="plans"><b>3</b>Plans<span>One row per plan. The open plan is a sheet over Plans; the trail stays Offers / Plans. The confirm comes first and names every affected offer and the new price.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="mock-sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a class="on"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="mock-setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main planmain">
+        <div class="planpage" aria-hidden="true">
+          <div class="trail"><a href="#offers">Offers</a><span class="sep">/</span><span class="now">Plans</span></div>
+          <div class="head band-plans"><h2>Plans</h2><div class="today">2 plans · shared by 3 offers</div></div>
+          <div class="olist">
+            <a class="orow" href="#"><span class="n">STARTER</span><span class="p">$12.00 · used by 2 offers</span><span class="s">v3</span></a>
+            <a class="orow" href="#"><span class="n">PRO</span><span class="p">$29.00 · used by 1 offer</span><span class="s">v1</span></a>
+          </div>
+          <p class="planhint">A plan sets the price and operation costs every offer using it follows. Offers can share one plan.</p>
+        </div>
+        <div class="sheetlayer">
+          <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetname">
+            <div class="stop">
+              <div>
+                <div class="slab">Plan</div>
+                <h3 class="sname" id="sheetname">Starter</h3>
+                <div class="smeta">$12.00 · v3 · used by 2 offers</div>
+              </div>
+              <a class="lnk close" href="#">Close</a>
+            </div>
+            <div class="confirm">
+              <div class="clab">Confirm rollback</div>
+              <p class="cline">Roll back to v2: <b>xA568</b> and <b>STARTER</b> move to <b>$12.00</b>.</p>
+              <p class="csub">The change applies to every offer using the plan.</p>
+              <div class="acts"><a href="#">Confirm rollback to v2</a><a href="#">Cancel</a></div>
+            </div>
+            <div class="sect first">
+              <div class="k">Operation costs</div>
+              <div class="v">lookup <b>1</b> · verify <b>2</b> · bulk <b>5</b> <span class="mut">credits per call</span></div>
+            </div>
+            <div class="sect">
+              <div class="k">Offers</div>
+              <div class="v"><b>xA568</b> · STARTER <span class="mut">2 offers follow the live version</span></div>
+            </div>
+            <div class="sect">
+              <div class="k">Versions</div>
+              <div class="v">
+                <div class="vers">
+                  <div class="ver"><b>v3</b><span class="cur">$12.00</span><span>current · 28 Nov 2026</span></div>
+                  <div class="ver"><b>v2</b><span>$12.00</span><span>14 Oct 2026</span></div>
+                  <div class="ver"><b>v1</b><span>$8.00</span><span>02 Sep 2026</span></div>
+                </div>
+                <div class="acts"><a href="#">Add version</a></div>
+                <div class="note">This plan is used by 2 offers. Adding v4 moves xA568 and STARTER to $14.00.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+</div>
+</div>
+</body>
+</html>

@@ -1,8 +1,8 @@
-<!-- specs:locked:d6becbe 2026-12-08 type=system-design -->
+<!-- specs:locked:9fec5cc 2026-12-11 type=system-design -->
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md
-- **referrers** (must cite this when they change): docs/architecture.md, design/current/design-system.md
+- **referrers** (must cite this when they change): docs/architecture.md, design/design-system.md
 
 # V1 System Design — Digital Product Distribution and Entitlement Platform
 **Status:** locked
@@ -252,4 +252,4 @@ CREATOR SERVICE ──► USAGE API ──► BUDGET LEDGER ──► AUDIT
 ## Link contract
 
 - Upstream: `docs/spec.md` (locked).
-- Referrers: `docs/architecture.md`, `design/current/design-system.md`. Future dev-task docs must cite this design when they change its component, data, interface, failure or scale decisions.
+- Referrers: `docs/architecture.md`, `design/design-system.md`. Future dev-task docs must cite this design when they change its component, data, interface, failure or scale decisions.

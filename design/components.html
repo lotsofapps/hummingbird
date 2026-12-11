@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Components · Hummingbird design kit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="doc.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <!-- Hummingbird design kit — icons (v3, locked 2026-12-10)
+       24 grid, 1.5 stroke, round caps, no fill, currentColor.
+       Use: <svg class="ic ic-16"><use href="icons.svg#i-sales"/></svg>
+       One term, one icon. The map is in ux.md.
+       Redrawn 2026-12-11 as old objects in the kit's hand; the term map is unchanged. -->
+
+  <symbol id="i-sales" viewBox="0 0 24 24">
+    <path d="M6.3 3.5h11.4v16.7l-1.6-1-1.6 1-1.6-1-1.6 1-1.6-1-1.6 1-1.8-1.1z"/>
+    <path d="M9 6.4h6M9 9.4h6M9 12.4h3.6"/>
+    <path d="M9 15.5h6" stroke-dasharray="1.2 1.8"/>
+  </symbol>
+
+  <symbol id="i-offers" viewBox="0 0 24 24">
+    <path d="M20.4 5.3v5.4a1.8 1.8 0 0 1-.5 1.3l-8 8a1.8 1.8 0 0 1-2.5 0l-4.7-4.7a1.8 1.8 0 0 1 0-2.5l8-8a1.8 1.8 0 0 1 1.3-.5h5.4a1 1 0 0 1 1 1z"/>
+    <circle cx="17.6" cy="7.6" r="1.25"/>
+  </symbol>
+
+  <symbol id="i-setup" viewBox="0 0 24 24">
+    <rect x="3.6" y="4.4" width="16.8" height="15.2" rx="1.4"/>
+    <path d="M6.2 8.3h11.6M6.2 12.1h11.6M6.2 15.9h11.6"/>
+    <circle cx="10.2" cy="8.3" r="1.4"/>
+    <circle cx="14.6" cy="12.1" r="1.4"/>
+    <circle cx="8.6" cy="15.9" r="1.4"/>
+  </symbol>
+
+  <symbol id="i-project" viewBox="0 0 24 24">
+    <path d="M3.5 8.2V6.3a1.5 1.5 0 0 1 1.5-1.5h3.6l1.8 1.9h7.6a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/>
+    <path d="M3.5 9.5h17"/>
+    <circle cx="16.6" cy="12.6" r="1.1"/>
+    <path d="M8 12.6h5.8"/>
+  </symbol>
+
+  <symbol id="i-service" viewBox="0 0 24 24">
+    <rect x="3.9" y="4" width="16.2" height="6.8" rx="1.2"/>
+    <rect x="3.9" y="13.2" width="16.2" height="6.8" rx="1.2"/>
+    <path d="M7.2 7.4h2M12.2 7.4h2"/>
+    <path d="M7.2 16.6h6.6"/>
+    <circle cx="17" cy="16.6" r=".9"/>
+  </symbol>
+
+  <symbol id="i-payments" viewBox="0 0 24 24">
+    <rect x="3.2" y="5.8" width="17.6" height="12.4" rx="1.6"/>
+    <path d="M3.2 9.2h17.6"/>
+    <path d="M6.4 12.4h3M6.4 15h2.2M12.4 12.4h2M12.4 15h3.4"/>
+    <circle cx="17.6" cy="15" r="1"/>
+  </symbol>
+
+  <symbol id="i-keys" viewBox="0 0 24 24">
+    <ellipse cx="12" cy="5.9" rx="3.1" ry="3.3"/>
+    <ellipse cx="12" cy="5.9" rx="1.1" ry="1.2"/>
+    <path d="M12 9.2v11.4"/>
+    <path d="M12 13.8h3.4v2.3H12"/>
+    <path d="M12 18.3h2.2v1.9H12"/>
+    <path d="M10.7 9.2h2.6"/>
+  </symbol>
+
+  <symbol id="i-activity" viewBox="0 0 24 24">
+    <path d="M3.2 4.9c5.9-.5 11.8-.5 17.6 0M3.2 19.1c5.9.5 11.8.5 17.6 0"/>
+    <path d="M3.2 12h3.2l2-4.4 3 8.8 2.4-5.8 1.6 3.4h5.4"/>
+  </symbol>
+
+  <symbol id="i-claim" viewBox="0 0 24 24">
+    <path d="M3.4 8.4a2 2 0 0 1 2-2h13.2a2 2 0 0 1 2 2v1.4a1.6 1.6 0 0 0 0 3.2v1.4a2 2 0 0 1-2 2H5.4a2 2 0 0 1-2-2v-1.4a1.6 1.6 0 0 0 0-3.2z"/>
+    <path d="M13.9 6.6v10.8" stroke-dasharray="1.4 2"/>
+    <path d="M6.1 10.3h4.8M6.1 13.3h3.6"/>
+  </symbol>
+
+  <symbol id="i-access" viewBox="0 0 24 24">
+    <circle cx="12" cy="10.6" r="7.2"/>
+    <path d="M12 3.4v1.6M18.6 10.6h-1.6M5.4 10.6h1.6M16.7 5.9l-1.1 1.1M7.3 5.9l1.1 1.1"/>
+    <path d="M12 10.6 15.4 7.3"/>
+    <circle cx="12" cy="10.6" r=".9"/>
+    <path d="M9.8 17.8h4.4l1 2.6H8.8z"/>
+  </symbol>
+
+  <symbol id="i-delivery" viewBox="0 0 24 24">
+    <path d="M20.8 3.8 3.4 10.9l6.5 2.5 2.5 6.5z"/>
+    <path d="M20.8 3.8 9.9 13.4"/>
+    <path d="M2.8 20.4c1.8.2 3.3-.3 4.5-1.5" stroke-dasharray="1.2 1.8"/>
+  </symbol>
+
+  <symbol id="i-buy" viewBox="0 0 24 24">
+    <path d="M9.4 14.6 14.7 9.3"/>
+    <path d="M12.3 7.6 14.2 5.7a3.5 3.5 0 0 1 4.9 4.9l-1.9 1.9"/>
+    <path d="M11.7 16.4l-1.9 1.9a3.5 3.5 0 0 1-4.9-4.9l1.9-1.9"/>
+  </symbol>
+
+  <symbol id="i-copy" viewBox="0 0 24 24">
+    <rect x="9" y="3.4" width="11" height="13" rx="1.4"/>
+    <path d="M5.3 6.9h8.5l3.5 3.5v9.2a1.5 1.5 0 0 1-1.5 1.5H6.8a1.5 1.5 0 0 1-1.5-1.5z"/>
+    <path d="M13.8 6.9v3.5h3.5"/>
+    <path d="M8 14.1h6M8 16.5h4.2"/>
+  </symbol>
+
+  <symbol id="i-reveal" viewBox="0 0 24 24">
+    <path d="M2.8 12s3.5-5.6 9.2-5.6S21.2 12 21.2 12s-3.5 5.6-9.2 5.6S2.8 12 2.8 12z"/>
+    <circle cx="12" cy="12" r="2.7"/>
+    <circle cx="12" cy="12" r=".8"/>
+    <path d="M5.7 7.7 4.8 6.3M9.5 6.2 9 4.7M14.5 6.2l.5-1.5M18.3 7.7l.9-1.4"/>
+  </symbol>
+
+  <symbol id="i-replace" viewBox="0 0 24 24">
+    <path d="M4.1 8.4c4.3-.6 8.7-.5 13.2.2"/>
+    <path d="M14.4 5.4l3.1 3.1-3.1 3.1"/>
+    <path d="M19.9 15.6c-4.3.6-8.7.5-13.2-.2"/>
+    <path d="M9.6 18.6l-3.1-3.1 3.1-3.1"/>
+  </symbol>
+
+  <symbol id="i-remove" viewBox="0 0 24 24">
+    <path d="M12 3.5c2.2 0 4.2.8 5.7 2.3 1.5 1.5 2.3 3.5 2.3 5.7 0 2.2-.8 4.2-2.3 5.7-1.5 1.5-3.5 2.3-5.7 2.3s-4.2-.8-5.7-2.3C4.8 15.7 4 13.7 4 11.5c0-2.2.8-4.2 2.3-5.7C7.8 4.3 9.8 3.5 12 3.5z"/>
+    <path d="M8.6 11.5h6.8"/>
+    <path d="M9.6 16.4 8.2 21l3.8-1.3 3.8 1.3-1.4-4.6"/>
+  </symbol>
+
+  <symbol id="i-revoke" viewBox="0 0 24 24">
+    <path d="M12 3.5c2.2 0 4.2.8 5.7 2.3 1.5 1.5 2.3 3.5 2.3 5.7 0 2.2-.8 4.2-2.3 5.7-1.5 1.5-3.5 2.3-5.7 2.3s-4.2-.8-5.7-2.3C4.8 15.7 4 13.7 4 11.5c0-2.2.8-4.2 2.3-5.7C7.8 4.3 9.8 3.5 12 3.5z"/>
+    <path d="M6 17.5 17.8 5.7"/>
+    <path d="M9.6 16.4 8.2 21l3.8-1.3 3.8 1.3-1.4-4.6"/>
+  </symbol>
+
+  <symbol id="i-history" viewBox="0 0 24 24">
+    <circle cx="12" cy="13" r="7"/>
+    <path d="M10 6h4v1.7h-4z"/>
+    <path d="M10.7 6V4.4a1.3 1.3 0 0 1 2.6 0V6"/>
+    <path d="M12 9.1v3.8l2.5 1.5"/>
+  </symbol>
+
+  <symbol id="i-create" viewBox="0 0 24 24">
+    <path d="M12 4.3v15.4M4.3 12h15.4"/>
+    <path d="M10.7 4.3h2.6M10.7 19.7h2.6M4.3 10.7v2.6M19.7 10.7v2.6"/>
+  </symbol>
+
+  <symbol id="i-filter" viewBox="0 0 24 24">
+    <path d="M3.6 4.9h16.8l-6.6 7.7v6.6l-3.6 1.3v-7.9z"/>
+    <path d="M4.7 6.1c4.9 1.1 9.7 1.1 14.6 0"/>
+    <path d="M10 17.2h4"/>
+  </symbol>
+</svg>
+
+<div class="doc">
+<div class="eyebrow">Hummingbird · design kit · v3.1</div>
+<h1>Parts and states</h1>
+<p>Each block is the real component from <code>components.css</code>, drawn at 900 px so the container units scale as they do on a page.</p>
+
+<h2>Header and rail</h2>
+<div class="block"><div class="cap"><b>.f-top, .f-rail</b> — cream top bar with the app mark; charcoal rail, orange block for the current place.</div>
+<div class="frame"><div class="preview"><div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div><div class="f-body"><nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav><main class="f-main"><div class="head band-sales"><h2>Sales</h2><div class="today"><b>$66</b> paid today · 3 waiting · 1 needs you</div></div></main></div></div></div></div>
+
+<h2>Trail</h2>
+<div class="block"><div class="cap"><b>.trail</b> — place as a link, faint slash, page in ink. One level only.</div>
+<div class="frame"><div class="preview"><main class="f-main"><div class="trail"><a href="#">Setup</a><span class="sep">/</span><span class="now">Your service</span></div><div class="head band-service"><h2>Your service</h2><div class="today">northline.dev · in use</div></div></main></div></div></div>
+
+<h2>Band per place</h2>
+<div class="block"><div class="cap"><b>.head.band-*</b> — same orange field, height, title and meta line; each place swaps the motif and the mark. <b>Sales .band-sales · Offers .band-offers · Offer .band-offer · Plans .band-plans · Setup .band-setup · Project .band-project · Your service .band-service · Payments .band-payments · Server keys .band-keys · Activity .band-activity</b>. The family mark is the default.</div>
+<div class="frame"><div class="preview"><main class="f-main"><div class="head"><h2>Family</h2><div class="today">the kit · default band</div></div></main></div></div></div>
+
+<h2>Index row and section row</h2>
+<div class="block"><div class="cap"><b>.srow</b> — the whole row is the link. <b>.sect</b> — a label column and its value, hairline separators.</div>
+<div class="frame"><div class="preview"><main class="f-main">
+<div class="slist">
+  <a class="srow" href="#"><span class="n"><svg class="ic"><use href="#i-project"/></svg>Project</span><span class="d">Northline · buyers see this name</span></a>
+  <a class="srow" href="#"><span class="n"><svg class="ic"><use href="#i-service"/></svg>Your service</span><span class="d">northline.dev · used by xA568</span></a>
+</div>
+<div class="sect first"><div class="k">Host</div><div class="v">northline.dev</div></div>
+<div class="sect"><div class="k">Actions</div><div class="v"><div class="acts"><a href="#">Replace</a><a href="#">Remove</a></div></div></div>
+<div class="sect"><div class="k">To rotate, in order</div><div class="v"><div class="steps"><span><b>01</b> paste secret</span><span><b>02</b> verify one event</span><span><b>03</b> repoint offers</span><span><b>04</b> retire old</span></div></div></div>
+</main></div></div></div>
+
+<h2>Text action and control</h2>
+<div class="block"><div class="cap"><b>.lnk</b> — underlined mono, used outside the pane. <b>.btn</b> — the orange fill, used for one primary action.</div>
+<div class="frame"><div class="preview"><main class="f-main">
+<p style="margin:0;display:flex;gap:28px;align-items:baseline"><a class="lnk" href="#">Show</a><a class="lnk" href="#">New offer</a><a class="lnk" href="#">Replace</a></p>
+<div class="pane buy" style="max-width:340px;margin-top:20px"><div class="bl">Buy link</div><div class="url">hmb.sh/xA568</div><div class="row"><a class="btn" href="#">Copy</a><span class="note">same link for every buyer</span></div></div>
+</main></div></div></div>
+
+<h2>Live pane</h2>
+<div class="block"><div class="cap"><b>.pane</b> — one per page: charcoal, an orange top rule and barcode, then label, key, note, facts, actions.</div>
+<div class="frame"><div class="preview"><main class="f-main"><div class="pane">
+  <div class="plabel">Claim</div><div class="pkey">HB-7C4A-••••</div>
+  <div class="pnote">Shown once. Reveal returns the code in this response, records the reveal in history, and clears it when you close the sale.</div>
+  <div class="facts">
+    <div class="fa"><div class="k">Payment</div><div class="v">Paddle · paid<i>txn_01j9k2m7…4f</i></div></div>
+    <div class="fa"><div class="k">Fulfilment</div><div class="v">confirmed<i>reservation consumed</i></div></div>
+    <div class="fa"><div class="k">Claim</div><div class="v">issued<i>not revealed yet</i></div></div>
+  </div>
+  <div class="pacts"><a href="#">Reveal code</a><a href="#">History</a><a href="#">Contact support</a><span class="q">no resend: the code is issued</span></div>
+</div></main></div></div></div>
+
+<h2>Sheet</h2>
+<div class="block"><div class="cap"><b>.sheetlayer, .sheet</b> — one object over the page, cream on a charcoal scrim, square, one primary action, Close and Esc. Never a page.</div>
+<div class="frame"><div class="preview"><main class="f-main"><div class="sheet">
+  <div class="stop"><div><div class="slab">Plan</div><h3 class="sname">Starter</h3><div class="smeta">$12.00 · v3 · used by 2 offers</div></div><a class="lnk close" href="#">Close</a></div>
+  <div class="confirm"><div class="clab">Confirm rollback</div><p class="cline">Roll back to v2: <b>xA568</b> and <b>STARTER</b> move to <b>$12.00</b>.</p><p class="csub">The change applies to every offer using the plan.</p><div class="acts"><a href="#">Confirm rollback to v2</a><a href="#">Cancel</a></div></div>
+  <div class="sect first"><div class="k">Offers</div><div class="v"><b>xA568</b> · STARTER <span class="mut">2 offers follow the live version</span></div></div>
+</div></main></div></div></div>
+
+<h2>List row</h2>
+<div class="block"><div class="cap"><b>.sale</b> — the row opens in place; the open row takes <b>.open</b> and the pane follows it.</div>
+<div class="frame"><div class="preview"><main class="f-main">
+<div class="cols"><span>Time</span><span>Offer</span><span class="c-buyer">Buyer reference</span><span class="r">Amount</span><span>Stage</span></div>
+<div class="sale open"><span class="tm">14:22</span><span class="it">xA568</span><span class="by">b_9f2c4a</span><span class="am">$12.00</span><span class="st">in use</span></div>
+<div class="sale"><span class="tm">11:05</span><span class="it">xA568</span><span class="by">b_2d90e8</span><span class="am">$12.00</span><span class="st warn">failed</span></div>
+</main></div></div></div>
+
+<h2>Icon sizes</h2>
+<div class="block"><div class="cap"><b>.ic-16</b> rail · <b>.ic-14</b> row or action · <b>.ic-12</b> inline. Idle draws at muted ink.</div>
+<div class="frame"><div class="preview"><main class="f-main">
+<p style="display:flex;gap:36px;align-items:center;margin:0;font-size:1.4cqw;color:var(--hb-ink-2)">
+<span><svg class="ic ic-16"><use href="#i-sales"/></svg> 16</span><span><svg class="ic ic-14"><use href="#i-replace"/></svg> 14</span><span><svg class="ic ic-12"><use href="#i-history"/></svg> 12</span><span style="color:var(--hb-icon-idle)"><svg class="ic ic-14"><use href="#i-buy"/></svg> idle</span>
+</p>
+</main></div></div></div>
+</div>
+</body>
+</html>

@@ -1,0 +1,142 @@
+/* Hummingbird design kit — documentation pages (not part of the product).
+   Rally language: charcoal ground, cream text, orange markers. */
+
+body {
+  margin: 0;
+  background-color: var(--hb-ground);
+  background-image: var(--hb-blueprint);
+  background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
+  color: var(--hb-cream);
+  font-family: var(--hb-ui);
+  -webkit-font-smoothing: antialiased;
+}
+.doc { max-width: 980px; margin: 0 auto; padding: 40px 24px 80px; }
+.eyebrow {
+  font-family: var(--hb-mono); font-size: 10px;
+  letter-spacing: .22em; text-transform: uppercase; color: var(--hb-orange-2);
+}
+h1 {
+  font-family: var(--hb-display); font-weight: 400;
+  font-size: clamp(38px, 6vw, 64px); line-height: .9; letter-spacing: .01em;
+  text-transform: uppercase; margin: 10px 0 14px; color: var(--hb-cream);
+}
+h2 {
+  font-family: var(--hb-display); font-weight: 400;
+  font-size: 26px; line-height: 1; letter-spacing: .02em;
+  text-transform: uppercase; margin: 48px 0 12px; color: var(--hb-cream);
+}
+p { font-size: 15px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 12px; max-width: 68ch; }
+p a, li a { color: var(--hb-cream); text-decoration: none; border-bottom: 1px solid var(--hb-orange); }
+code {
+  font-family: var(--hb-mono); font-size: 12px;
+  background: rgba(233, 225, 205, .08); color: var(--hb-cream);
+  border: 1px solid var(--hb-char-rule-soft);
+  padding: 1px 5px; border-radius: 0;
+}
+ul { font-size: 15px; line-height: 1.6; color: var(--hb-on-char-2); padding-left: 20px; margin: 0 0 12px; }
+.hr { border: 0; border-top: 1px solid var(--hb-char-rule); margin: 32px 0; }
+
+/* preview frame: fixed width so cqw scales as on a real page */
+.preview { width: 100%; max-width: 900px; }
+
+/* links index */
+.links { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 24px; margin: 12px 0 0; }
+.links a {
+  display: block; font-family: var(--hb-cond); font-weight: 600;
+  font-size: 17px; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--hb-cream); text-decoration: none;
+  padding: 10px 0; border-bottom: 1px solid var(--hb-char-rule);
+}
+.links a:hover { color: var(--hb-orange-2); }
+.links a span {
+  display: block; font-family: var(--hb-mono); font-weight: 400;
+  font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--hb-on-char-2); margin-top: 3px;
+}
+
+/* swatches */
+.sw { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+.sw div {
+  font-family: var(--hb-mono); font-size: 10px; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--hb-on-char-2);
+}
+.sw i {
+  display: block; height: 64px; border-radius: 0; margin-bottom: 7px;
+  box-shadow: inset 0 0 0 1px rgba(233, 225, 205, .3);
+}
+
+/* type */
+.type { color: var(--hb-ink); background: var(--hb-cream); background-image: var(--hb-grain); padding: 20px; }
+.type .n {
+  font-family: var(--hb-display); font-weight: 400;
+  font-size: 72px; line-height: .84; letter-spacing: .01em; text-transform: uppercase;
+}
+.type .u {
+  font-family: var(--hb-cond); font-weight: 600;
+  font-size: 15px; letter-spacing: .1em; text-transform: uppercase; color: var(--hb-ink-2);
+}
+.type .s { font-family: var(--hb-ui); font-size: 15px; margin-top: 16px; line-height: 1.5; }
+.type .s b { font-weight: 600; }
+.type .m { font-family: var(--hb-mono); font-size: 13px; margin-top: 8px; }
+.type .l {
+  font-family: var(--hb-mono); font-size: 10px; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--hb-muted); margin-top: 18px;
+  border-top: 1px solid var(--hb-rule); padding-top: 10px;
+}
+
+/* component block */
+.block {
+  border: 1px solid var(--hb-char-rule);
+  border-radius: 0; padding: 18px; margin: 14px 0;
+  background: rgba(233, 225, 205, .03);
+}
+.block .cap {
+  font-family: var(--hb-mono); font-size: 10px;
+  letter-spacing: .14em; text-transform: uppercase;
+  color: var(--hb-on-char-2); margin: 0 0 14px;
+}
+.block .cap b { color: var(--hb-orange-2); font-weight: 500; }
+
+/* icon grid */
+.icons { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 16px; }
+.icon-cell {
+  background: var(--hb-cream); background-image: var(--hb-grain);
+  border: 0; border-radius: 0; padding: 14px;
+  text-align: center; color: var(--hb-ink); font-family: var(--hb-ui);
+}
+.icon-cell svg {
+  width: 28px; height: 28px; fill: none; stroke: currentColor;
+  stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+}
+.icon-cell b {
+  display: block; font-family: var(--hb-cond); font-size: 13px;
+  letter-spacing: .06em; text-transform: uppercase; margin-top: 8px;
+}
+.icon-cell i { display: block; font-size: 10px; color: var(--hb-muted); font-style: normal; margin-top: 2px; }
+
+/* app icon */
+.appicon-row { display: flex; gap: 28px; align-items: flex-end; flex-wrap: wrap; margin-top: 16px; }
+.appicon-cell {
+  font-family: var(--hb-mono); font-size: 10px; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--hb-on-char-2); text-align: center;
+}
+.appicon-cell img { display: block; margin: 0 auto 8px; }
+.appicon-tabs { display: flex; gap: 6px; margin-top: 20px; flex-wrap: wrap; }
+.appicon-tab {
+  display: flex; align-items: center; gap: 7px;
+  background: var(--hb-cream); color: var(--hb-ink);
+  border-radius: 0; padding: 8px 13px 9px;
+  font-family: var(--hb-cond); font-size: 12px; letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.appicon-tab.off { background: var(--hb-cream-2); color: var(--hb-ink-2); }
+.appicon-tab img { width: 16px; height: 16px; }
+.appicon-note { margin-top: 14px; }
+
+@media (max-width: 620px) {
+  .doc { padding: 24px 16px 56px; }
+  .links, .sw { grid-template-columns: 1fr 1fr; }
+  .icons { grid-template-columns: repeat(3, 1fr); }
+  .appicon-row { gap: 18px; }
+  .type .n { font-size: 52px; }
+}

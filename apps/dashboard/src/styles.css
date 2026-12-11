@@ -1,7 +1,7 @@
 /*
  * Hummingbird — the paper system.
  *
- * Implements design/current/design-system.md. The document wins over the code.
+ * Implements design/design-system.md. The document wins over the code.
  *
  * Three grammars, each with one job:
  *   punk      identity — sign-in, cover, empty states, section heads
@@ -12,7 +12,7 @@
  */
 
 :root {
-  /* Colour — design/current/design-system.md §6 */
+  /* Colour — design/design-system.md §6 */
   --paper: #f5f3ec;
   --slip: #fcfaf3;
   --band: #efebde;
@@ -4232,7 +4232,7 @@ button.quiet,
 }
 
 /* ── The Counter (Phase 1) ───────────────────────────────────────────────
- * design/current/design-system.md wins. These rules sit last so the frozen
+ * design/design-system.md wins. These rules sit last so the frozen
  * paper tokens, type floor, control sizes and shell take precedence over the
  * retired Hummingbird layout.
  */
