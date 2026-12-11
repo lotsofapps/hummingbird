@@ -1,4 +1,4 @@
-<!-- design:locked:9fec5cc 2026-12-11 -->
+<!-- design:locked:b71b32f 2026-12-11 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. This file replaces the v3 paper-and-glass direction. The structure
@@ -192,5 +192,5 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 
 ---
 
-- Locked by the owner on 2026-12-11 (`<!-- design:locked:9fec5cc 2026-12-11 -->`).
+- Locked by the owner on 2026-12-11 (`<!-- design:locked:b71b32f 2026-12-11 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
