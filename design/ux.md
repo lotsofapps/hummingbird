@@ -1,4 +1,4 @@
-<!-- design:locked:da7ba99 2026-12-10 -->
+<!-- design:locked:9fec5cc 2026-12-11 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -236,7 +236,7 @@ A new creator sees:
 ## Open
 
 - Locked by the owner on 2026-12-10 and re-locked on 2026-12-11 to the approved function map
-  (`<!-- design:locked:da7ba99 2026-12-10 -->`).
+  (`<!-- design:locked:9fec5cc 2026-12-11 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sales, Offers,
   Offer, Plans, Setup, Project, Your service, Payments, Server keys, Activity.
