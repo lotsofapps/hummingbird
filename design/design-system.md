@@ -1,4 +1,4 @@
-<!-- design:locked:b71b32f 2026-12-11 -->
+<!-- design:locked:26f8fb1 2026-12-11 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. This file replaces the v3 paper-and-glass direction. The structure
@@ -75,6 +75,7 @@ the old shared route texture. The mark is solid ink so it reads at 390 as well a
 
 | Place / page | Class | Motif, behind right | Mark, top right |
 | --- | --- | --- | --- |
+| Sign in | `.band-login` | start gate and checkered line | checkered flag |
 | Sales | `.band-sales` | timing stripes and a start clock | start clock over bars |
 | Offers | `.band-offers` | price tag | price tag |
 | Offer | `.band-offer` | one buy-link route | route with arrow |
@@ -119,6 +120,8 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 - Main: padding `0 2.4cqw 2.4cqw`. Trail, band and alert strip bleed through the side padding.
 - The band's title is `7cqw` Anton; its stat block is right aligned, `3.2cqw` for the number.
 - One level of trail only. It sits above the band on child pages and is absent on Places.
+- The sign-in page has no rail and no trail. Its band sits directly under the top bar; the
+  entry is two columns at desktop and one at 620 and below.
 - Breakpoint at `620px`: the rail becomes a fixed bottom bar with three equal links; the table
   drops the buyer column; facts stack; the checker shrinks but stays.
 
@@ -142,10 +145,15 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
   are named before `Confirm`.
 - **Offer head** (`.o-name`, `.price`): Anton name and price, outline state chip, mono facts,
   paper money sheet. The buy link is a pane of its own.
+- **Sign-in entry** (`.entry-card`, `.entry-*`): a paper card with a mono label, one sentence
+  line, one action per enabled provider, and the operator-linked identity note. A second
+  provider is a quiet outlined action, never a second orange fill. The side block lists the
+  three jobs or the provider set; it is not a pane.
 - **Sections and rows** (`.sect`, `.srow`): label column in mono, value in condensed; whole row
   is the link where it navigates.
-- **Actions**: `.lnk` is underlined mono; `.btn` is the one orange fill; pane actions are text,
-  the live action underlined in orange. Focus is a 2 px ink ring at 3 px offset.
+- **Actions**: `.lnk` is underlined mono; `.btn` is the one orange fill; `.btn.quiet` is the
+  outlined second provider; `.btn.off` is the provider that waits; pane actions are text, the
+  live action underlined in orange. Focus is a 2 px ink ring at 3 px offset.
 - **Icons**: 24 grid, 1.5 stroke, round caps, no fill, `currentColor`. One term, one icon; the
   map is in `ux.md`. Sizes: 16 rail, 14 row/action, 12 inline. Idle is 62% ink on cream.
 - **App icon**: an orange period badge on a charcoal grid tile, with a cream ring, four ticks and
@@ -159,6 +167,13 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
   alert strip counts them in words: `N needs you` and `M we are retrying`.
 - **Sheet**: the page behind is dimmed and `aria-hidden`; the sheet sits over it with one
   primary action. `Close` and Esc dismiss it; no trail, no second level.
+- **Sign-in handoff**: the pressed provider action reads `signing in…`; the other provider is
+  `.off`; a muted stamp names the wait. There is no spinner and no new colour.
+- **Sign-in refused**: one real callback message (`invalid_request`, `signin_failed`,
+  `unprovisioned`) in a paper alert with an orange left bar, one `Retry` and one way back to
+  the entry.
+- **Sign-in not configured**: the app's line replaces the provider actions; no method is
+  drawn to fill the gap.
 - **Hover**: links darken to ink; the active rail block stays orange. Motion is 160 ms.
 - **Focus**: 2 px ink ring, 3 px offset; never removed.
 - **Disabled and loading**: not drawn in v3.1; a page that needs them adds a muted stamp, not a
@@ -179,6 +194,9 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
   contrast. Screenshots: [`docs/evidence/design-kit-hummingbird-map/`](../docs/evidence/design-kit-hummingbird-map/).
 - Every band variant was rendered at 1280 and 390 on 2026-12-11 and checked for a clear title,
   a readable meta line and a distinct mark: same evidence folder.
+- Every sign-in state was rendered at 1280 and 390 on 2026-12-11 and checked for overflow,
+  overlap and contrast: [`docs/evidence/design-kit-login/`](../docs/evidence/design-kit-login/).
+  The checkered flag mark keeps its 30 × 15 px floor at 390.
 - The app icon was rendered at 16, 32, 64, 180, 192 and 512, and compared before and after:
   [`app-icon-before-after.png`](../docs/evidence/design-kit-rally/app-icon-before-after.png).
 - The term-to-icon map was checked against `ux.md`; `Reveal code` uses the eye icon and
@@ -187,10 +205,13 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 ## Open
 
 - No dark/light switch: the console is one fixed surface, charcoal and cream.
+- Sign-in has two methods only: OIDC and GitHub OAuth. There is no email or code-entry screen;
+  the provider holds the credential. The entry, its handoff, its three callback errors and the
+  no-provider state are in `login.html`.
 - No new colour, radius, type family or icon enters the kit without a change to this document.
 - The buyer access page is designed and locked elsewhere; it inherits these tokens.
 
 ---
 
-- Locked by the owner on 2026-12-11 (`<!-- design:locked:b71b32f 2026-12-11 -->`).
+- Locked by the owner on 2026-12-11 (`<!-- design:locked:26f8fb1 2026-12-11 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
