@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="hb-np-title hb-np-desc">
+  <title id="hb-np-title">Hummingbird number plate</title>
+  <desc id="hb-np-desc">A clean cream number plate with charcoal HMB 01 and a small charcoal hummingbird, on a full-bleed charcoal tile, for masked app icons.</desc>
+  <defs>
+    <g id="hb-np-bird">
+      <g transform="translate(256,256) scale(0.6) translate(-269,-294)">
+        <g transform="translate(-30,-10) scale(1.03)">
+          <path d="M338 198 L450 178 L452 190 L340 218 Z"/>
+          <circle cx="316" cy="212" r="30"/>
+          <path d="M344 214 C356 248 348 296 322 326 C296 356 258 358 236 342 C214 326 218 292 238 266 C258 240 288 206 316 208 Z"/>
+          <path d="M296 300 Q282 150 130 140 Q176 286 296 300 Z"/>
+          <path d="M246 334 C228 376 200 414 164 442 L198 430 L210 452 L228 428 L248 444 L258 404 C258 378 254 350 246 334 Z"/>
+        </g>
+      </g>
+    </g>
+    <g id="hb-np-h">
+      <path d="M0 0H24V38H54V62H24V100H0Z"/>
+      <path d="M54 0H78V100H54Z"/>
+    </g>
+    <path id="hb-np-m" d="M0 100V0H26L48 46L70 0H96V100H70V52L58 72H38L26 52V100Z"/>
+    <path id="hb-np-b" fill-rule="evenodd" d="M0 0H58C72 0 80 8 80 20V38C80 50 72 56 60 56H54V64H62C74 64 82 72 82 84C82 94 74 100 62 100H0Z M30 18H56C60 18 62 20 62 24V38C62 42 60 44 56 44H30Z M30 64H58C62 64 64 66 64 70V84C64 88 62 90 58 90H30Z"/>
+    <path id="hb-np-0" fill-rule="evenodd" d="M0 22C0 8 10 0 24 0H56C70 0 80 8 80 22V78C80 92 70 100 56 100H24C10 100 0 92 0 78Z M24 22H56V78H24Z"/>
+    <path id="hb-np-1" d="M20 26L44 4H58V100H32V40H20Z"/>
+  </defs>
+  <rect width="1024" height="1024" fill="#1b1d1e"/>
+  <g transform="translate(512,512) scale(0.9) translate(-512,-512)">
+
+    <rect x="150" y="290" width="724" height="444" rx="24" fill="#e9e1cd"/>
+
+    <g fill="#191a1b">
+      <use href="#hb-np-h" transform="translate(200,370) scale(1.5)"/>
+      <use href="#hb-np-m" transform="translate(335,370) scale(1.5)"/>
+      <use href="#hb-np-b" transform="translate(497,370) scale(1.5)"/>
+    </g>
+    <g fill="#f26b21">
+      <use href="#hb-np-0" transform="translate(200,545) scale(1.4)"/>
+      <use href="#hb-np-1" transform="translate(328,545) scale(1.4)"/>
+    </g>
+
+    <g transform="translate(720,480) scale(0.5) translate(-256,-256)">
+      <use href="#hb-np-bird" fill="#191a1b"/>
+      <circle cx="273" cy="202" r="3.2" fill="#e9e1cd"/>
+    </g>
+
+  </g>
+</svg>

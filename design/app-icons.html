@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App icon · Hummingbird</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<style>
+  body {
+    margin: 0;
+    background: var(--hb-cream);
+    color: var(--hb-ink);
+    font-family: var(--hb-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 48px 24px 72px; }
+  .eyebrow {
+    font-family: var(--hb-mono); font-size: 10px; letter-spacing: .18em;
+    text-transform: uppercase; color: var(--hb-muted);
+  }
+  h1 {
+    font-family: var(--hb-cond); font-weight: 600; font-size: 42px;
+    line-height: 1.05; letter-spacing: .005em; margin: 10px 0 12px; color: var(--hb-ink);
+  }
+  .lede { font-size: 15.5px; line-height: 1.6; color: var(--hb-ink-2); max-width: 66ch; margin: 0; }
+  h2 {
+    font-family: var(--hb-cond); font-weight: 600; font-size: 19px;
+    letter-spacing: .03em; text-transform: uppercase; color: var(--hb-ink);
+    margin: 44px 0 14px; padding-top: 12px; border-top: 1px solid var(--hb-rule);
+  }
+  p { font-size: 13.5px; line-height: 1.6; color: var(--hb-ink-2); }
+  .ref { display: flex; align-items: flex-end; gap: 30px; flex-wrap: wrap; }
+  .ref p { margin: 0; max-width: 42ch; }
+
+  .hero {
+    display: grid; grid-template-columns: 256px 1fr; gap: 36px; align-items: center;
+    background: var(--hb-paper); border: 1px solid var(--hb-rule-soft); padding: 24px;
+  }
+  .hero-art { display: block; width: 100%; max-width: 256px; }
+  .hero-art img { display: block; width: 100%; height: auto; }
+  .tag {
+    font-family: var(--hb-mono); font-size: 9px; letter-spacing: .18em;
+    text-transform: uppercase; color: var(--hb-orange);
+  }
+  .hero-meta h3 {
+    font-family: var(--hb-cond); font-weight: 600; font-size: 26px; letter-spacing: .02em;
+    text-transform: uppercase; margin: 6px 0 8px; color: var(--hb-ink);
+  }
+  .hero-meta p { font-size: 13.5px; line-height: 1.6; margin: 0 0 18px; max-width: 46ch; }
+  .sizes { display: flex; align-items: flex-end; gap: 22px; flex-wrap: wrap; row-gap: 14px; margin-bottom: 16px; }
+  .size {
+    font-family: var(--hb-mono); font-size: 8.5px; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--hb-muted); text-align: center;
+  }
+  .size img { display: block; margin: 0 auto 6px; }
+  .files {
+    font-family: var(--hb-mono); font-size: 9.5px; line-height: 1.6;
+    color: var(--hb-muted); border-top: 1px solid var(--hb-rule-soft); padding-top: 10px;
+  }
+  .files a { color: var(--hb-ink); text-decoration: none; border-bottom: 1px solid var(--hb-rule); }
+
+  .tiny {
+    display: flex; align-items: flex-end; gap: 30px; flex-wrap: wrap;
+    background: var(--hb-paper); border: 1px solid var(--hb-rule-soft); padding: 18px 20px;
+  }
+  .tiny .size.on { color: var(--hb-ink); }
+
+  .earlier { display: flex; align-items: flex-start; gap: 26px; flex-wrap: wrap; }
+  .earlier a { color: var(--hb-ink); text-decoration: none; }
+  .earlier .item { text-align: center; font-family: var(--hb-mono); font-size: 8.5px;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); }
+  .earlier .item img { display: block; margin: 0 auto 7px; }
+  .earlier .item a { border-bottom: 1px solid var(--hb-rule); }
+
+  .notes { margin: 0; padding-left: 18px; }
+  .notes li { font-size: 13.5px; line-height: 1.7; color: var(--hb-ink-2); margin-bottom: 4px; }
+
+  @media (max-width: 760px) {
+    .wrap { padding: 28px 16px 56px; }
+    h1 { font-size: 34px; }
+    .hero { grid-template-columns: 1fr; gap: 20px; padding: 18px; }
+    .hero-art { max-width: 280px; }
+    .ref, .tiny, .earlier { gap: 22px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">App icon direction · Hummingbird</div>
+  <h1>An abstract hummingbird</h1>
+  <p class="lede">The bird alone, reduced to its flight: a sharp cream form with the wing lifted clear of the body, one orange throat, flat on charcoal. No eye, no badge, no flag, no dial. The current icon is unchanged and stays in the app until the owner picks.</p>
+
+  <h2>The mark</h2>
+  <div class="hero">
+    <a class="hero-art" href="app-icon-hummingbird.svg"><img src="app-icon-hummingbird.svg" alt="Hummingbird: an abstract cream hummingbird in mid-flight with an orange throat on charcoal"></a>
+    <div class="hero-meta">
+      <div class="tag">Hummingbird</div>
+      <h3>Clean, sharp, agile</h3>
+      <p>The wing rides clear of the body, the beak cuts forward and the tail forks back. The throat carries the only orange.</p>
+      <div class="sizes">
+        <div class="size"><img src="app-icon-hummingbird.svg" width="128" height="128" alt="">128</div>
+        <div class="size"><img src="app-icon-hummingbird.svg" width="64" height="64" alt="">64</div>
+        <div class="size"><img src="app-icon-hummingbird-32.png" width="32" height="32" alt="">32</div>
+        <div class="size"><img src="app-icon-hummingbird-maskable.svg" width="56" height="56" alt="">56 · maskable</div>
+      </div>
+      <div class="files"><a href="app-icon-hummingbird.svg">app-icon-hummingbird.svg</a> · 1024<br>PNG 512 / 180 / 32 · maskable 512</div>
+    </div>
+  </div>
+
+  <h2>At 32</h2>
+  <p>Shown at 32 px, not scaled up, on the cream paper.</p>
+  <div class="tiny">
+    <div class="size"><img src="app-icon-32.png" width="32" height="32" alt="">Current<br>period badge</div>
+    <div class="size on"><img src="app-icon-hummingbird-32.png" width="32" height="32" alt="">Hummingbird<br>the bird alone</div>
+  </div>
+
+  <h2>Earlier studies</h2>
+  <p>Set aside after the direction changed to the bird alone. Files stay in the kit.</p>
+  <div class="earlier">
+    <div class="item"><img src="app-icon-finish.svg" width="56" height="56" alt=""><a href="app-icon-finish.svg">Finish flag</a></div>
+    <div class="item"><img src="app-icon-plate.svg" width="56" height="56" alt=""><a href="app-icon-plate.svg">Number plate</a></div>
+    <div class="item"><img src="app-icon-stopwatch.svg" width="56" height="56" alt=""><a href="app-icon-stopwatch.svg">Stopwatch</a></div>
+  </div>
+
+  <h2>Notes</h2>
+  <ul class="notes">
+    <li>One 1024 SVG plus an opaque maskable variant; PNG renders are 512, 180 and 32.</li>
+    <li>Flat charcoal, cream and one orange throat. No eye, no interior lines, no new colour, radius or font.</li>
+    <li>The current icon stays until the owner chooses.</li>
+  </ul>
+</div>
+</body>
+</html>

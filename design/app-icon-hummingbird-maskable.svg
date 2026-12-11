@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="hb-hm-title hb-hm-desc">
+  <title id="hb-hm-title">Hummingbird</title>
+  <desc id="hb-hm-desc">An abstract cream hummingbird in mid-flight, wing lifted clear of the body and beak forward, with an orange throat, on a full-bleed charcoal tile, for masked app icons.</desc>
+  <defs>
+    <clipPath id="hb-hm-body">
+      <path d="M618 347C642 415 626 512 574 572C522 632 445 636 401 604C357 572 365 504 405 452C445 399 505 331 562 335Z"/>
+    </clipPath>
+  </defs>
+  <rect width="1024" height="1024" fill="#1b1d1e"/>
+  <g transform="translate(476,484) scale(0.75) translate(-476,-484)">
+    <g fill="#e9e1cd">
+      <path d="M606 315L831 275L835 299L610 355Z"/>
+      <circle cx="562" cy="343" r="60"/>
+      <path d="M618 347C642 415 626 512 574 572C522 632 445 636 401 604C357 572 365 504 405 452C445 399 505 331 562 335Z"/>
+      <path d="M521 520Q493 218 188 198Q280 492 521 520Z" transform="translate(-70,-55) translate(188,198) scale(0.85) translate(-188,-198)"/>
+      <path d="M421 588C385 672 329 749 256 805L325 781L349 825L385 777L425 809L445 729C445 677 437 620 421 588Z"/>
+    </g>
+    <path d="M566 399C602 383 634 399 650 427C640 480 612 540 566 576C550 530 550 460 566 399Z" fill="#f26b21" clip-path="url(#hb-hm-body)"/>
+  </g>
+</svg>

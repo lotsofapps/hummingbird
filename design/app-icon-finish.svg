@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="hb-ff-title hb-ff-desc">
+  <title id="hb-ff-title">Hummingbird finish</title>
+  <desc id="hb-ff-desc">A cream hummingbird whose raised wing is a cream flag with an orange finish check and whose tail is the pole, on a flat charcoal tile.</desc>
+  <defs>
+    <g id="hb-ff-bird">
+      <path d="M560 500C620 470 700 490 722 550C744 610 710 660 650 664C590 668 558 626 556 578C554 544 536 520 560 500Z"/>
+      <circle cx="712" cy="480" r="66"/>
+      <path d="M612 650H672L660 900H624Z"/>
+      <rect x="596" y="898" width="92" height="18" rx="6"/>
+    </g>
+  </defs>
+  <rect width="1024" height="1024" rx="216" fill="#1b1d1e"/>
+  <rect x="2" y="2" width="1020" height="1020" rx="214" fill="none" stroke="#e9e1cd" stroke-opacity=".12" stroke-width="4"/>
+
+  <!-- raised wing as the finish flag -->
+  <rect x="220" y="280" width="410" height="220" fill="#e9e1cd"/>
+  <path d="M342 400L426 478L556 326" fill="none" stroke="#f26b21" stroke-width="44" stroke-linecap="butt" stroke-linejoin="miter"/>
+
+  <!-- bird and pole, cut clean against the flag -->
+  <g fill="#e9e1cd">
+    <use href="#hb-ff-bird"/>
+  </g>
+  <path d="M766 464L904 440L906 466L768 500Z" fill="#f26b21"/>
+  <circle cx="736" cy="468" r="7" fill="#1b1d1e"/>
+</svg>
