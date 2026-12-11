@@ -446,16 +446,16 @@
 
           <div class="sectionline">Coupons · rows + sheet</div>
           <div class="sheetline"><span class="tag sheet">sheet</span> Buyer preview · paper card</div>
-          <div class="sheetline"><span class="tag sheet">sheet</span> Change plan version · confirm</div>
+          <div class="sectionline">Plan · Starter v3 · $12 · links to Plans</div>
         </div>
 
         <div class="node pagecard">
           <div class="pagehead"><h4>Plans</h4><span class="tag page">page</span></div>
           <div class="offerrow"><b>Starter</b><span>$12 · v3</span><i>used by 2</i></div>
           <div class="offerrow"><b>Pro</b><span>$29 · v1</span><i>used by 1</i></div>
-          <div class="sheetline"><span class="tag sheet">sheet</span> One plan · price, ops, items, versions, rollback</div>
+          <div class="sheetline"><span class="tag sheet">sheet</span> One plan · price, ops, items, versions · confirm names offers + new price</div>
         </div>
-        <div class="mapnote">A plan is a sheet over Plans, not a third trail level. Offer options live in Setup &gt; Project. A shared plan says “used by N offers”.</div>
+        <div class="mapnote">A plan is a sheet over Plans, not a third trail level. Offer options live in Setup &gt; Project. A shared plan says “used by N offers”; a version change moves every offer using it.</div>
       </section>
 
       <!-- Setup -->
@@ -488,7 +488,7 @@
     <div><b>3</b><span>places</span></div>
     <div><b>10</b><span>pages</span></div>
     <div><b>2</b><span>panes</span></div>
-    <div><b>11</b><span>sheets drawn</span></div>
+    <div><b>10</b><span>sheets drawn</span></div>
     <div><b>1</b><span>card</span></div>
     <div><b>8</b><span>row types</span></div>
   </div>
@@ -531,14 +531,14 @@
 
   <h2>Open questions</h2>
   <ol class="openq">
-    <li><b>Can one plan serve several offers?</b> The API allows it; the lock says plans live inside an offer. The answer decides whether the Plans page stays.</li>
+    <li><b>Can one plan serve several offers?</b> Yes (owner, 2026-12-11). Plans are live and shared; one active version moves every offer that uses the plan. The Plans page and its “used by N offers” count stay.</li>
     <li><b>Does the waiting band count only what the creator can act on?</b> I propose two counts: “needs you” and “we are retrying”.</li>
     <li><b>Is sale search server-side?</b> The list reads at most 100 rows and has no query. Old orders need a search route or a deep link.</li>
     <li><b>Where does the integration guide live?</b> The spec says Project settings; the job belongs to Your service. Moving it needs a spec re-lock.</li>
     <li><b>Is the notification email account-wide or per project?</b> The route is creator-wide; the lock has not designed it.</li>
     <li><b>Do large creators still need a claims list?</b> I say no for v1: the sale is the object. A cross-sale export is a support tool.</li>
     <li><b>Can the first-run card be dismissed?</b> It should return only while a setup step is missing, and never block the list.</li>
-    <li><b>What does rollback promise?</b> It moves the current pointer for future selection; existing offers keep their version until repointed. The confirm must say that.</li>
+    <li><b>What does rollback promise?</b> Answered (owner, 2026-12-11): it changes the live version for every offer using the plan. Offers do not keep an older version until repointed. The confirm names the offers and the new price.</li>
   </ol>
 
   <div class="foot">

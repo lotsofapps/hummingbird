@@ -46,6 +46,13 @@
   .pageacts .lnk { margin: 0; }
   .pageacts .quiet { font-family: var(--hb-ui); font-size: 1.05cqw; color: var(--hb-muted); }
 
+  /* the offer reads the plan's live version; the name links to Plans */
+  .kv .v a {
+    color: inherit; text-decoration: none;
+    border-bottom: 1px solid var(--hb-ink);
+  }
+  .kv .v a:hover { border-bottom-color: var(--hb-orange); }
+
   /* the map's rule: pane actions are text, not buttons */
   .pane .pacts a:first-child {
     background: transparent; color: var(--hb-on-char);
@@ -113,6 +120,31 @@
     letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted);
   }
   .sheet .close { margin-left: auto; flex: none; }
+  .sheet .confirm {
+    margin-top: 1.1cqw; padding: 1.05cqw 1.1cqw;
+    background: var(--hb-orange);
+  }
+  .sheet .confirm .clab {
+    font-family: var(--hb-mono); font-size: .72cqw;
+    letter-spacing: .16em; text-transform: uppercase; color: var(--hb-ink);
+  }
+  .sheet .confirm .cline {
+    margin: .4cqw 0 0;
+    font-family: var(--hb-cond); font-weight: 700;
+    font-size: 1.55cqw; line-height: 1.3; letter-spacing: .02em;
+  }
+  .sheet .confirm .cline b { font-weight: 700; }
+  .sheet .confirm .csub {
+    margin: .35cqw 0 0;
+    font-family: var(--hb-ui); font-size: 1.02cqw; line-height: 1.4;
+  }
+  .sheet .confirm .acts { margin-top: .7cqw; }
+  .sheet .confirm .acts a {
+    font-family: var(--hb-mono); font-size: .78cqw;
+    letter-spacing: .1em; text-transform: uppercase;
+    text-decoration: none; color: var(--hb-ink);
+    border-bottom: 1px solid var(--hb-ink); padding-bottom: .12cqw;
+  }
   .sheet .sect { grid-template-columns: 26% 1fr; gap: 1.4cqw; padding: 1.05cqw 0; font-size: 1.15cqw; }
   .sheet .sect.first { margin-top: 0; border-top: 0; }
   .sheet .sect .k { font-size: .74cqw; }
@@ -155,6 +187,12 @@
     .sheet .sname { font-size: 24px; }
     .sheet .smeta { font-size: 7.5px; }
     .sheet .close { font-size: 8.5px; }
+    .sheet .confirm { margin-top: 10px; padding: 9px 10px; }
+    .sheet .confirm .clab { font-size: 7.5px; }
+    .sheet .confirm .cline { font-size: 13px; margin-top: 4px; }
+    .sheet .confirm .csub { font-size: 9.5px; margin-top: 3px; }
+    .sheet .confirm .acts { margin-top: 6px; }
+    .sheet .confirm .acts a { font-size: 8px; }
     .sheet .sect { grid-template-columns: 1fr; gap: 4px; padding: 10px 0; }
     .sheet .sect .k { font-size: 7.5px; }
     .sheet .sect .v { font-size: 11px; }
@@ -207,7 +245,7 @@
     </div>
   </div>
 
-  <div class="cap" id="offer"><b>2</b>Offer page<span>The buy link is the one live pane. Below it: one counts line for the filtered sale list, the real money, coupons, and the provider and display facts.</span></div>
+  <div class="cap" id="offer"><b>2</b>Offer page<span>The buy link is the one live pane. Below it: one counts line for the filtered sale list, the real money, coupons, and the plan, provider and display facts.</span></div>
   <div class="frame">
     <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
     <div class="f-body">
@@ -228,6 +266,7 @@
               <div class="mrow"><span>You receive</span><b>$10.90</b></div>
             </div>
             <div class="kv">
+              <div class="k">Plan</div><div class="v"><a href="#plans">Starter</a> · v3 · $12.00 · current</div>
               <div class="k">Provider</div><div class="v">Paddle <i>· suggested at this price</i></div>
               <div class="k">Product</div><div class="v">pri_01j9k2m7…4f</div>
               <div class="k">Endpoint</div><div class="v">api.northline.dev/meta</div>
@@ -252,7 +291,7 @@
     </div>
   </div>
 
-  <div class="cap" id="plans"><b>3</b>Plans<span>One row per plan. The open plan is a sheet over Plans; the trail stays Offers / Plans. Rollback names the consequence for the offers that still use v3.</span></div>
+  <div class="cap" id="plans"><b>3</b>Plans<span>One row per plan. The open plan is a sheet over Plans; the trail stays Offers / Plans. The confirm comes first and names every affected offer and the new price.</span></div>
   <div class="frame">
     <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
     <div class="f-body">
@@ -265,7 +304,7 @@
             <a class="orow" href="#"><span class="n">STARTER</span><span class="p">$12.00 · used by 2 offers</span><span class="s">v3</span></a>
             <a class="orow" href="#"><span class="n">PRO</span><span class="p">$29.00 · used by 1 offer</span><span class="s">v1</span></a>
           </div>
-          <p class="planhint">A plan sets the price and the operation costs an offer starts from. Offers can share one plan.</p>
+          <p class="planhint">A plan sets the price and operation costs every offer using it follows. Offers can share one plan.</p>
         </div>
         <div class="sheetlayer">
           <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetname">
@@ -277,24 +316,30 @@
               </div>
               <a class="lnk close" href="#">Close</a>
             </div>
+            <div class="confirm">
+              <div class="clab">Confirm rollback</div>
+              <p class="cline">Roll back to v2: <b>xA568</b> and <b>STARTER</b> move to <b>$12.00</b>.</p>
+              <p class="csub">The change applies to every offer using the plan.</p>
+              <div class="acts"><a href="#">Confirm rollback to v2</a><a href="#">Cancel</a></div>
+            </div>
             <div class="sect first">
               <div class="k">Operation costs</div>
               <div class="v">lookup <b>1</b> · verify <b>2</b> · bulk <b>5</b> <span class="mut">credits per call</span></div>
             </div>
             <div class="sect">
-              <div class="k">Items</div>
-              <div class="v"><b>xA568</b> · starter <span class="mut">2 offers use this version</span></div>
+              <div class="k">Offers</div>
+              <div class="v"><b>xA568</b> · STARTER <span class="mut">2 offers follow the live version</span></div>
             </div>
             <div class="sect">
               <div class="k">Versions</div>
               <div class="v">
                 <div class="vers">
                   <div class="ver"><b>v3</b><span class="cur">$12.00</span><span>current · 28 Nov 2026</span></div>
-                  <div class="ver"><b>v2</b><span>$10.00</span><span>14 Oct 2026</span></div>
+                  <div class="ver"><b>v2</b><span>$12.00</span><span>14 Oct 2026</span></div>
                   <div class="ver"><b>v1</b><span>$8.00</span><span>02 Sep 2026</span></div>
                 </div>
-                <div class="acts"><a href="#">Confirm rollback to v2</a><a href="#">Cancel</a></div>
-                <div class="note">Existing offers keep v3 until you repoint them.</div>
+                <div class="acts"><a href="#">Add version</a></div>
+                <div class="note">This plan is used by 2 offers. Adding v4 moves xA568 and STARTER to $14.00.</div>
               </div>
             </div>
           </div>

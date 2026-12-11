@@ -20,7 +20,7 @@ an icon set, nine page mocks, three documentation pages and a sheet of component
 - `app-icon.svg` — the app mark: a cream hummingbird on an orange period badge, on a charcoal grid tile, with a ring, four ticks and engraved depth. `app-icon-maskable.svg` is the same emblem full bleed for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
 - `sales.html`, `offers.html`, `offer.html`, `setup.html`, `project.html`, `your-service.html`, `payments.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.
 - `mock-sales.html` — the proposed login landing: returning and new creator, two states on one page. It uses the kit's tokens and components; it is a mock, not a locked page.
-- `mock-offers.html` — the Offers concept: the index, one live offer, and a plan sheet over Plans. Same kit; a mock, not a locked page.
+- `mock-offers.html` — the Offers concept: the index, one live offer, and a plan sheet with a version-change confirm over Plans. Same kit; a mock, not a locked page.
 - `mock-setup.html` — the Setup concept: the index, self-service Payments, and Project. Same kit; a mock, not a locked page.
 - `index.html` — the pack: page links, palette, type.
 - `components.html` — every part, drawn at 900 px, with its class names.

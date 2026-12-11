@@ -42,11 +42,11 @@ OFFERS
 ├─ offer page
 │   ├─ pane: the buy link
 │   ├─ sheet: buyer preview
-│   ├─ sheet: plan version and change
+│   ├─ fact: plan, its live version and price (links to Plans)
 │   ├─ section: coupons, with a sheet for one coupon
 │   └─ parts: price, real money, provider, display
 └─ Plans  (page: one row per plan)
-    └─ sheet: one plan, its operation costs, items and versions
+    └─ sheet: one plan, its operation costs, items, versions and version-change confirm
 
 SETUP
 ├─ index: five rows, one question each
@@ -105,12 +105,11 @@ current code or kit surface, so a reader can find it.
 | O7 | Copy the buy link | Share the one link every buyer uses | Weekly | Offer detail Copy link / Copy buy link | Pane |
 | O8 | Preview the buyer page | See what the buyer will see | Occasional | Buyer preview in `ItemsPage` | Sheet |
 | O9 | Read metadata from the service | Fill display fields from the product ref | Occasional | `itemMetadataPreview` / Read from endpoint | Form action |
-| O10 | Change the plan version | Point an offer at a newer price | Rare | `ItemForm` plan version, with confirm | Confirm sheet |
 | O11 | Browse Plans | See the project's prices and versions | Monthly | `PlansPage` index | Page list under Offers |
 | O12 | Read a plan | Check price, operation costs, items and versions | Monthly | `PlansPage` detail | Sheet over Plans |
 | O13 | Create a plan | Add a reusable price | Occasional | `PlanForm` | Sheet |
-| O14 | Add a plan version | Change a price without losing the old one | Occasional | `addPlanVersion` | Action in the plan sheet |
-| O15 | Roll back a plan | Make an older version current again | Rare | `rollbackPlan` | Action in the plan sheet, with confirm |
+| O14 | Add a plan version | Change a price; every offer using the plan moves to it | Occasional | `addPlanVersion` | Action in the plan sheet, with confirm |
+| O15 | Roll back a plan | Make an older version current for every offer using the plan | Rare | `rollbackPlan` | Action in the plan sheet, with confirm |
 | O16 | Configure offer options | Set the currencies, units and operation names | Once per project | Offer options page under Offers | Section in Setup > Project |
 | O17 | Read an offer's coupons | See the codes for this item | Occasional | `CouponsPage` list | Section on the offer |
 | O18 | Create, edit or deactivate a coupon | Change the price for a set of buyers | Occasional | `CouponForm` | Sheet from the coupon section |
@@ -173,12 +172,11 @@ One line per entry: why it is that unit and not smaller or larger.
 | O7 | One live link; a pane, and the only live thing on the offer page. |
 | O8 | A read-only view of the buyer's page; a sheet, because it is a preview, not the offer. |
 | O9 | One read from the service; an action in the form. |
-| O10 | One pointer change on one offer; a confirm sheet, because it changes what buyers get. |
 | O11 | A page lists one object type: plans. |
 | O12 | A plan is a short record with versions; a sheet over Plans, so the trail stays one level. |
 | O13 | Creates one plan; a sheet. |
-| O14 | Adds one version to one plan; an action in the plan sheet. |
-| O15 | Moves the current pointer; an action in the plan sheet, with confirm. |
+| O14 | Adds a live version to one plan; every offer using it moves. An action in the plan sheet, with a confirm that names the offers and the new price. |
+| O15 | Moves the plan's live version; every offer using it moves. An action in the plan sheet, with the same confirm. |
 | O16 | Project vocabulary; a section in Setup > Project, because the plan editor reads it. |
 | O17 | Coupons are item-scoped; a section on the offer, not a page. |
 | O18 | One coupon write; a sheet from the coupon section. |
@@ -294,18 +292,22 @@ reads claim state and a reveal returns the code once in that response
 1. **Offers** (O1) → **New offer** (O3). A three-step sheet.
 2. **Price**: name, price and currency, quota and unit, validity, operation
    costs. The few-choice values come from offer options (O16). The creator may
-   instead pick an existing plan (O11, O12).
+   instead pick an existing plan (O11, O12); the offer then reads that plan's
+   live version and price, and links to the plan.
 3. **Service**: provider account (P10 if none), product reference, endpoint
    (P6 if none), Read metadata (O9), display name, description, image.
 4. **Review**: the real-money line (buyer pays, provider keeps, you receive),
    the buyer preview (O8), then Create and publish (O5).
 5. Copy the buy link (O7) and share it.
-6. Later, a price change is a new plan version (O14) plus a deliberate repoint
-   of the offer (O10), or a rollback of the current pointer (O15). An offer's
-   provider cannot change after its first order; duplicate the offer (O6).
+6. Later, a price change is a new version of the plan (O14) or a rollback
+   (O15). The plan has one live version, and that version moves every offer
+   using the plan; there is no per-offer version pin. Before it applies, the
+   confirm names the count of affected offers, their names and the new price.
+   An offer's provider cannot change after its first order; duplicate the offer
+   (O6).
 
 Edge: `createOffer` requires a provider connection, an endpoint and a plan
-version in one request. If either connection is missing, the sheet must keep
+reference in one request. If either connection is missing, the sheet must keep
 the typed values and link to Setup. Today the wizard can dead-end on a missing
 prerequisite. That is a real first-run failure, not a cosmetic one.
 
@@ -398,7 +400,7 @@ wiring?" Those are the three places.
 | 1 | Three places; Sales opens (`ux.md`) | Five rail destinations; Today is `/` (`route.ts`, `App.tsx`) | Three places. Sales opens. Delete Today. |
 | 2 | Claims and entitlements live inside a sale | Separate `AccessPage` with two tabs | Inside the sale. Delete the Access place. |
 | 3 | Alerts are not designed; notification email is account-level by implication | `AlertsPage` is a page; `/shop` holds the email form; spec requires alerts and notification email | Alert facts in the sale pane; email in the account sheet; delete the Alerts page. |
-| 4 | Plans live inside their offer | Plans are project-scoped (`createPlanRequest.project_id`, `/v1/plans`) and can be shared by items | A Plans page under Offers; a plan opens as a sheet. A shared plan must show "used by N offers". |
+| 4 | Plans live inside their offer | Plans are project-scoped (`createPlanRequest.project_id`, `/v1/plans`) and can be shared by items | A Plans page under Offers; a plan opens as a sheet. A shared plan must show "used by N offers"; that count feeds the version-change warning. |
 | 5 | Payments is read-only | `scope-provider-connection` and `ConnectionsPage` allow attach, rotate and retire | Self-service. The locked read-only page is wrong and needs a design change. |
 | 6 | `Reissue code` in the sale pane | No reissue exists; reveal returns the code once per response, audited (`scope-claim`, `ac-39`) | Replace with **Reveal code**. Delete reissue. |
 | 7 | `Revoke access` in the sale pane | Only the platform operator revokes an entitlement, through an audited operator route (`server.ts`; `spec.md` line 937) | Remove it from the creator pane. Support is the path. |
@@ -515,7 +517,7 @@ uses, and which parts still need drawing.
 | Buyer preview | `.pv` in a sheet | Cream paper, the buyer's view, the access-key note. Never a standing pane. |
 | Real money | `.money`, `.mrow` | Buyer pays, provider keeps, you receive. Three rows, no percentages only. |
 | Coupons | `.olist` / `.orow` inside the offer | One row per code; New coupon and row actions open a sheet. |
-| Plans | `.olist` / `.orow`, then a sheet | Plan name, current price, version, used-by count. The sheet holds operation costs, items, versions, rollback. |
+| Plans | `.olist` / `.orow`, then a sheet | Plan name, live price, live version, used-by count. The sheet holds operation costs, items, versions, and the add-version or rollback confirm. The confirm names the affected offers and the new price. |
 | Setup index | `.olist` / `.orow` or `.slist` / `.srow` | Five rows, each with icon, name, one state sentence. |
 | Setup page | `.head`, `.sect` | Settings rows. No pane anywhere in Setup. |
 | Server keys | `.slist` / `.srow` | Key id, created, state; Issue and Revoke. |
@@ -524,6 +526,11 @@ uses, and which parts still need drawing.
 | Sheets | New part: cream panel over charcoal | Square corners, one primary action, Close and Esc. The kit names sheets but does not draw them. |
 | Confirmations | Sheet with the consequence in the first line | Archive, revoke, retire, rollback, resend paid notice. |
 | Terms | Locked map | Sales, Offers, Setup, Project, Your service, Payments, Server keys, Activity, Claim, Access, Delivery, Buy link, Reveal, Replace, Remove, Revoke, History, Create, Filter. |
+
+**Plan model implication.** An offer references its plan and resolves the
+plan's live version when it reads price and operation costs. It does not store
+a frozen version. Today's model pins a plan version to the item, so this is a
+build change, recorded here but not made in this design pass.
 
 **Status words.** Use the model's words, not new ones.
 
@@ -541,10 +548,10 @@ The sale row shows one derived stage: `awaiting payment`, `failed`,
 
 ## 9. Open questions
 
-1. **Can one plan serve several offers?** The API allows it; the lock says plans
-   live inside an offer. If yes, the Plans page and the "used by N offers"
-   warning are required. If no, drop the page and keep plan editing on the
-   offer. This changes the map.
+1. **Can one plan serve several offers?** Yes (owner, 2026-12-11). Plans are
+   live and shared. A plan has one active version, and adding a version or
+   rolling back moves every offer that uses the plan. The Plans page and the
+   "used by N offers" count stay; the count feeds the version-change warning.
 2. **Does the waiting band count only what the creator can act on?** I propose
    two counts: "needs you" (resend, fix a connection) and "we are retrying"
    (confirmation pending, replacement unavailable). The lock's single "need
@@ -561,9 +568,10 @@ The sale row shows one derived stage: `awaiting payment`, `failed`,
    that is a support tool, not a creator place.
 7. **Can the first-run card be dismissed?** It should return only while a setup
    step is missing, and never block the list.
-8. **What does rollback promise?** It moves the current pointer for future
-   selection; existing offers keep their plan version until repointed. The
-   confirm copy must say that, not "this changes your live offers".
+8. **What does rollback promise?** Answered (owner, 2026-12-11): rollback
+   changes the live version for every offer using the plan. Offers do not keep
+   an older version until repointed. The confirm names the count of offers,
+   their names and the new price before it applies.
 
 ---
 
