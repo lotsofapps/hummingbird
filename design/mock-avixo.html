@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales · Hummingbird · Avixo exploration</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+/* Hummingbird — Avixo-style exploration. Not part of the kit. */
+:root{
+  --char:#1b1d1e;
+  --char-2:#242728;
+  --cream:#e9e1cd;
+  --cream-2:#ded3b8;
+  --paper:#f1ead8;
+  --orange:#f26b21;
+  --orange-2:#ff7d2e;
+  --ink:#191a1b;
+  --muted:#716a5b;
+  --line:rgba(25,26,27,.18);
+  --line-soft:rgba(25,26,27,.10);
+  --cream-line:rgba(233,225,205,.22);
+  --display:"Anton",Impact,sans-serif;
+  --cond:"Barlow Condensed",Arial,sans-serif;
+  --ui:"Barlow",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html{background:#141617}
+body{
+  margin:0;
+  min-height:100vh;
+  padding:48px 40px 64px;
+  color:var(--ink);
+  font-family:var(--ui);
+  background-color:#141617;
+  background-image:
+    linear-gradient(rgba(233,225,205,.05) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(233,225,205,.05) 1px,transparent 1px),
+    linear-gradient(rgba(233,225,205,.09) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(233,225,205,.09) 1px,transparent 1px);
+  background-size:24px 24px,24px 24px,120px 120px,120px 120px;
+}
+.ground-lines{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:.55}
+
+.frame{
+  position:relative;
+  max-width:1240px;
+  margin:0 auto;
+  background-color:var(--cream);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.05'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  box-shadow:0 40px 90px rgba(0,0,0,.5),0 0 0 1px rgba(233,225,205,.08);
+}
+.corner{position:absolute;width:14px;height:14px;z-index:5;pointer-events:none}
+.corner::before,.corner::after{content:"";position:absolute;background:var(--ink)}
+.corner::before{left:0;top:6px;width:14px;height:1px}
+.corner::after{left:6px;top:0;width:1px;height:14px}
+.corner.tl{left:10px;top:10px}
+.corner.tr{right:10px;top:10px}
+.corner.br{right:10px;bottom:10px}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:18px;padding:18px 28px 16px;border-bottom:1px solid var(--line)}
+.app-mark{width:32px;height:32px;display:block}
+.brand{display:flex;flex-direction:column;gap:1px;line-height:1}
+.brand .name{font-family:var(--display);font-size:24px;letter-spacing:.035em}
+.brand .sub{font-family:var(--mono);font-size:9px;letter-spacing:.22em;color:var(--muted);text-transform:uppercase}
+.brand .ss{display:none}
+.top .sp{flex:1}
+.chip{display:flex;align-items:center;gap:8px;border:1px solid var(--ink);padding:6px 10px;font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase}
+.chip i{font-style:normal;font-size:9px}
+.who{display:grid;place-items:center;width:32px;height:32px;background:var(--char);color:var(--cream);font-family:var(--cond);font-weight:700;font-size:14px;letter-spacing:.06em}
+.ops{font-family:var(--mono);font-size:9px;letter-spacing:.18em;color:var(--muted);text-align:right;line-height:1.6;text-transform:uppercase}
+
+/* shell */
+.shell{display:grid;grid-template-columns:196px 1fr}
+.rail{position:relative;background:var(--char);color:var(--cream);display:flex;flex-direction:column;padding:22px 0 18px;background-image:
+  linear-gradient(rgba(233,225,205,.045) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(233,225,205,.045) 1px,transparent 1px);
+  background-size:20px 20px}
+.rail a{display:grid;grid-template-columns:26px 22px 1fr;align-items:center;gap:2px;padding:13px 20px;color:var(--cream);text-decoration:none;font-family:var(--cond);font-weight:600;font-size:19px;letter-spacing:.06em;text-transform:uppercase}
+.rail a .n{font-family:var(--mono);font-size:9px;font-weight:400;letter-spacing:.1em;color:rgba(233,225,205,.5)}
+.rail a .ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.rail a.on{background:var(--orange);color:var(--ink)}
+.rail a.on .n{color:rgba(25,26,27,.6)}
+.rail-foot{margin-top:auto;padding:18px 20px 0;display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--cream-line)}
+.rail-foot .coord{font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:rgba(233,225,205,.55);text-transform:uppercase;line-height:1.7}
+
+/* main */
+.main{min-width:0;position:relative}
+.trail{display:flex;align-items:center;gap:10px;padding:12px 28px;font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;border-bottom:1px solid var(--line-soft)}
+.trail a{color:var(--muted);text-decoration:none}
+.trail i{font-style:normal;color:rgba(25,26,27,.3)}
+.trail span{color:var(--ink)}
+.trail .tm{margin-left:auto;font-size:9px;color:var(--muted);letter-spacing:.1em}
+
+/* orange band */
+.band{position:relative;overflow:hidden;background:var(--orange);padding:20px 28px 22px;display:flex;align-items:flex-end;gap:28px}
+.band-lines{position:absolute;inset:0;width:100%;height:100%;opacity:.9;pointer-events:none}
+.band h1{position:relative;font-family:var(--display);font-size:132px;line-height:.8;letter-spacing:-.012em;margin:0;color:var(--ink);font-weight:400}
+.band-meta{position:relative;margin-left:auto;display:flex;gap:26px;padding-bottom:6px}
+.band-meta div{display:flex;flex-direction:column;gap:1px;min-width:58px}
+.band-meta b{font-family:var(--display);font-size:30px;font-weight:400;line-height:1}
+.band-meta span{font-family:var(--mono);font-size:9px;letter-spacing:.18em;text-transform:uppercase;border-top:1px solid rgba(25,26,27,.4);padding-top:4px;margin-top:4px}
+.checker{position:absolute;right:28px;top:20px;width:56px;height:28px;background:conic-gradient(var(--ink) 25%,transparent 0 50%,var(--ink) 0 75%,transparent 0) 0 0/14px 14px}
+
+/* alert strip */
+.alert{display:flex;align-items:center;gap:14px;padding:11px 28px;background:var(--char);color:var(--cream);font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase}
+.alert b{color:var(--orange-2)}
+.alert span{color:rgba(233,225,205,.66)}
+.alert a{margin-left:auto;color:var(--cream);text-decoration:none;border-bottom:1px solid var(--orange)}
+
+/* table */
+.thead{display:grid;grid-template-columns:72px 1.25fr 1fr 104px 122px;align-items:center;gap:14px;padding:10px 28px;border-bottom:1px solid var(--ink);font-family:var(--mono);font-size:9px;letter-spacing:.18em;color:var(--muted);text-transform:uppercase}
+.thead .bars{justify-self:end;width:96px;height:14px;color:var(--ink)}
+.rows{padding:0}
+.sale{display:grid;grid-template-columns:72px 1.25fr 1fr 104px 122px;align-items:center;gap:14px;padding:15px 28px;border-bottom:1px solid var(--line-soft);position:relative;background:rgba(241,234,216,0)}
+.sale .tm{font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;color:var(--muted)}
+.sale .it{font-family:var(--cond);font-weight:700;font-size:19px;letter-spacing:.05em;text-transform:uppercase}
+.sale .by{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--muted)}
+.sale .am{font-family:var(--cond);font-weight:600;font-size:19px;text-align:right;letter-spacing:.02em}
+.sale .st{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;justify-self:start;padding:4px 8px 3px;border:1px solid var(--line)}
+.sale .st.use{background:var(--ink);color:var(--cream);border-color:var(--ink)}
+.sale .st.fail{background:var(--orange);border-color:var(--orange);color:var(--ink);font-weight:600}
+.sale .st.hold{border-color:var(--orange);color:var(--ink)}
+.sale.open{background:var(--paper);box-shadow:inset 4px 0 0 var(--orange)}
+.sale.open .it::after{content:" / OPEN";font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--orange);vertical-align:3px;margin-left:8px}
+.sale.open .st.use{background:var(--orange);border-color:var(--orange);color:var(--ink);font-weight:600}
+
+/* opened panel */
+.panel{position:relative;margin:0 28px 18px;background:var(--char);color:var(--cream);padding:20px 22px 18px;background-image:
+  linear-gradient(rgba(233,225,205,.04) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(233,225,205,.04) 1px,transparent 1px);
+  background-size:18px 18px}
+.panel::before{content:"";position:absolute;left:0;top:0;width:100%;height:3px;background:var(--orange)}
+.panel-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.panel-head .lab{font-family:var(--mono);font-size:9px;letter-spacing:.22em;text-transform:uppercase;color:rgba(233,225,205,.6)}
+.panel-head .lab b{color:var(--orange-2);font-weight:600}
+.panel-head .bars{margin-left:auto;width:120px;height:18px;color:var(--orange)}
+.pkey{font-family:var(--mono);font-size:26px;letter-spacing:.06em;font-weight:500;color:var(--paper)}
+.pkey span{color:rgba(233,225,205,.35)}
+.pnote{font-family:var(--ui);font-size:12.5px;color:rgba(233,225,205,.62);margin:6px 0 18px}
+.facts{display:grid;grid-template-columns:1.1fr 1.1fr 1fr;gap:0;border-top:1px solid var(--cream-line);border-bottom:1px solid var(--cream-line)}
+.fa{padding:12px 16px 12px 0}
+.fa + .fa{border-left:1px solid var(--cream-line);padding-left:16px}
+.fa .k{font-family:var(--mono);font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:rgba(233,225,205,.5);margin-bottom:5px}
+.fa .v{font-family:var(--cond);font-weight:600;font-size:17px;letter-spacing:.04em;text-transform:uppercase}
+.fa .v i{display:block;font-family:var(--mono);font-style:normal;font-size:9.5px;letter-spacing:.06em;text-transform:none;color:rgba(233,225,205,.55);margin-top:3px}
+.acts{display:flex;align-items:center;gap:18px;margin-top:16px;flex-wrap:wrap}
+.acts a{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--cream);text-decoration:none;border-bottom:1px solid rgba(233,225,205,.45);padding-bottom:4px}
+.acts a .ic{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.acts a.primary{background:var(--orange);color:var(--ink);border-bottom:0;padding:9px 14px;font-weight:600;font-family:var(--cond);font-size:14px;letter-spacing:.12em}
+.acts a.primary .ic{stroke-width:1.6}
+.acts .q{margin-left:auto;font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:rgba(233,225,205,.45);text-align:right;max-width:190px;line-height:1.6}
+
+.foot{display:flex;align-items:center;gap:16px;padding:14px 28px 20px;font-family:var(--mono);font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.foot .bars{width:110px;height:14px;color:var(--ink)}
+.foot span:last-child{margin-left:auto}
+
+@media (max-width: 900px){
+  .band h1{font-size:104px}
+  .band-meta{gap:16px}
+}
+@media (max-width: 620px){
+  body{padding:0 0 64px;background-size:20px 20px,20px 20px,100px 100px,100px 100px}
+  .ground-lines{opacity:.35}
+  .frame{box-shadow:none;max-width:none}
+  .corner{display:none}
+  .top{padding:12px 16px;gap:12px}
+  .app-mark{width:26px;height:26px}
+  .brand .name{font-size:19px}
+  .brand .sub{font-size:8px}
+  .chip{font-size:9px;padding:5px 8px}
+  .who{width:28px;height:28px;font-size:12px}
+  .ops{display:none}
+  .shell{display:block}
+  .rail{position:fixed;left:0;right:0;bottom:0;z-index:20;flex-direction:row;padding:0;height:64px;border-top:2px solid var(--orange)}
+  .rail a{flex:1;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:8px 0 6px;font-size:12px;letter-spacing:.08em;border-top:2px solid transparent;margin-top:-2px}
+  .rail a .n{display:none}
+  .rail a .ic{width:16px;height:16px}
+  .rail a.on{background:transparent;color:var(--cream);border-top-color:var(--orange)}
+  .rail a.on .ic{color:var(--orange-2)}
+  .rail-foot{display:none}
+  .brand .sl{display:none}
+  .brand .ss{display:inline}
+  .trail{padding:10px 16px;font-size:9px}
+  .band{display:block;padding:14px 16px 16px}
+  .band h1{font-size:72px;line-height:.82}
+  .band-meta{margin:10px 0 0;padding:0;gap:18px}
+  .band-meta b{font-size:22px}
+  .band-meta span{font-size:8px;padding-top:3px;margin-top:2px}
+  .checker{width:42px;height:21px;right:16px;top:14px;background-size:10.5px 10.5px}
+  .alert{padding:9px 16px;font-size:9px;gap:8px}
+  .alert span{display:none}
+  .thead,.sale{grid-template-columns:50px 1fr 78px 92px;padding-left:16px;padding-right:16px;gap:8px}
+  .thead span:nth-child(3){display:none}
+  .thead .bars{display:none}
+  .sale .by{display:none}
+  .sale .it{font-size:16px}
+  .sale .am{font-size:16px}
+  .sale .st{font-size:8.5px;padding:3px 6px 2px}
+  .sale.open .it::after{content:" / OPEN";font-size:8px;margin-left:5px}
+  .panel{margin:0 16px 14px;padding:16px 16px 14px}
+  .pkey{font-size:20px}
+  .facts{grid-template-columns:1fr}
+  .fa{padding:10px 0}
+  .fa + .fa{border-left:0;border-top:1px solid var(--cream-line);padding-left:0}
+  .acts{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:center}
+  .acts a.primary{grid-column:1/-1;justify-content:center}
+  .acts .q{grid-column:1/-1;margin-left:0;max-width:none;width:100%}
+  .foot{padding:12px 16px 18px}
+  .foot span:nth-of-type(1){display:none}
+  .foot span:last-child{margin-left:auto;text-align:right}
+}
+</style>
+</head>
+<body>
+<svg class="ground-lines" viewBox="0 0 1440 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <g fill="none" stroke="#e9e1cd" stroke-opacity=".10" stroke-width="1">
+    <path d="M-60 140 C160 80 300 210 520 160 S880 30 1100 96 1340 236 1500 170"/>
+    <path d="M-60 190 C150 128 300 258 530 206 S900 76 1120 142 1360 282 1500 216"/>
+    <path d="M-60 240 C160 178 320 306 540 252 S900 122 1140 188 1370 328 1500 262"/>
+    <path d="M-40 760 C180 700 320 830 560 776 S940 650 1160 714 1380 850 1500 790"/>
+    <path d="M-40 810 C180 750 330 878 570 824 S950 700 1170 764 1390 900 1500 840"/>
+    <path d="M1060 -40 C1120 120 1040 260 1120 420 S1180 700 1100 860 1080 1000 1120 1060"/>
+  </g>
+  <g fill="none" stroke="#f26b21" stroke-opacity=".55" stroke-width="1.2">
+    <path d="M70 520 L190 470 L300 520 L410 430"/>
+    <circle cx="70" cy="520" r="3"/><circle cx="410" cy="430" r="3"/>
+    <path d="M288 468 L312 492 M312 468 L288 492" stroke-opacity=".7"/>
+  </g>
+  <g fill="#e9e1cd" fill-opacity=".35">
+    <rect x="190" y="640" width="3" height="3"/><rect x="1260" y="300" width="3" height="3"/>
+    <rect x="980" y="880" width="3" height="3"/><rect x="420" y="120" width="3" height="3"/>
+  </g>
+</svg>
+
+<div class="frame">
+<span class="corner tl"></span><span class="corner tr"></span><span class="corner br"></span>
+
+<header class="top">
+  <img class="app-mark" src="app-icon.svg" alt="">
+  <div class="brand"><span class="name">HUMMINGBIRD</span><span class="sub"><span class="sl">Creator console / v3 / avixo study</span><span class="ss">Console / avixo study</span></span></div>
+  <div class="sp"></div>
+  <div class="ops">OPS 03<br>12.11.26 / 14:24</div>
+  <div class="chip">Northline <i>▾</i></div>
+  <div class="who">IL</div>
+</header>
+
+<div class="shell">
+  <nav class="rail">
+    <a class="on"><span class="n">01</span><svg class="ic"><use href="#i-sales"/></svg>Sales</a>
+    <a href="offers.html"><span class="n">02</span><svg class="ic"><use href="#i-offers"/></svg>Offers</a>
+    <a href="setup.html"><span class="n">03</span><svg class="ic"><use href="#i-setup"/></svg>Setup</a>
+    <div class="rail-foot">
+      <span class="coord">GRID 44.36<br>ROUTE / SALES<br>PASS 500 CR</span>
+      <svg class="bars" viewBox="0 0 110 16" width="110" height="16" fill="currentColor" style="color:#e9e1cd;opacity:.7"><rect x="0" width="2" height="16"/><rect x="4" width="1" height="16"/><rect x="7" width="3" height="16"/><rect x="12" width="1" height="16"/><rect x="15" width="2" height="16"/><rect x="19" width="1" height="16"/><rect x="22" width="3" height="16"/><rect x="27" width="1" height="16"/><rect x="30" width="2" height="16"/><rect x="34" width="1" height="16"/><rect x="37" width="3" height="16"/><rect x="42" width="1" height="16"/><rect x="45" width="2" height="16"/><rect x="49" width="1" height="16"/><rect x="52" width="3" height="16"/><rect x="57" width="1" height="16"/><rect x="60" width="2" height="16"/><rect x="64" width="1" height="16"/><rect x="67" width="3" height="16"/><rect x="72" width="1" height="16"/><rect x="75" width="2" height="16"/><rect x="79" width="1" height="16"/><rect x="82" width="3" height="16"/><rect x="87" width="1" height="16"/><rect x="90" width="2" height="16"/><rect x="94" width="1" height="16"/><rect x="97" width="2" height="16"/><rect x="101" width="1" height="16"/><rect x="104" width="3" height="16"/><rect x="109" width="1" height="16"/></svg>
+    </div>
+  </nav>
+
+  <main class="main">
+    <div class="trail"><a href="#">Sales</a><i>/</i><span>Today</span><em class="tm">TM / HB-V3</em></div>
+
+    <section class="band">
+      <svg class="band-lines" viewBox="0 0 1000 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <g fill="none" stroke="#191a1b" stroke-opacity=".16" stroke-width="1">
+          <path d="M-20 40 C 140 10 220 90 360 64 S 620 6 760 44 900 100 1020 70"/>
+          <path d="M-20 68 C 150 38 230 116 370 92 S 630 34 770 72 910 128 1020 98"/>
+          <path d="M-20 178 C 160 150 260 210 400 186 S 680 128 820 164 940 208 1020 186"/>
+        </g>
+        <g fill="none" stroke="#191a1b" stroke-opacity=".28" stroke-width="1.2">
+          <path d="M620 128 L700 96 L790 120 L870 84"/>
+          <circle cx="620" cy="128" r="2.6"/><circle cx="870" cy="84" r="2.6"/>
+          <path d="M786 116 L794 124 M794 116 L786 124"/>
+        </g>
+        <g fill="#191a1b" fill-opacity=".28" font-family="IBM Plex Mono,monospace" font-size="8" letter-spacing="2">
+          <text x="900" y="30">A-07</text>
+        </g>
+      </svg>
+      <h1>SALES</h1>
+      <div class="band-meta">
+        <div><b>$140</b><span>Today</span></div>
+        <div><b>12</b><span>Paid</span></div>
+        <div><b>3</b><span>Waiting</span></div>
+      </div>
+      <span class="checker" aria-hidden="true"></span>
+    </section>
+
+    <div class="alert"><b>3 NEED YOU</b><span>1 failed · 1 held · 1 to resend</span><a href="#">Show →</a></div>
+
+    <div class="thead"><span>Time</span><span>Item</span><span>Buyer</span><span style="text-align:right">Amount</span><span>Stage</span></div>
+
+    <div class="rows">
+      <div class="sale open"><span class="tm">14:22</span><span class="it">xA568</span><span class="by">b_9f2c</span><span class="am">$12.00</span><span class="st use">in use</span></div>
+
+      <article class="panel">
+        <div class="panel-head"><span class="lab">Claim / <b>live</b> · sale 04</span><svg class="bars" viewBox="0 0 110 16" fill="currentColor" aria-hidden="true"><rect x="0" width="2" height="16"/><rect x="4" width="1" height="16"/><rect x="7" width="3" height="16"/><rect x="12" width="1" height="16"/><rect x="15" width="2" height="16"/><rect x="19" width="1" height="16"/><rect x="22" width="3" height="16"/><rect x="27" width="1" height="16"/><rect x="30" width="2" height="16"/><rect x="34" width="1" height="16"/><rect x="37" width="3" height="16"/><rect x="42" width="1" height="16"/><rect x="45" width="2" height="16"/><rect x="49" width="1" height="16"/><rect x="52" width="3" height="16"/><rect x="57" width="1" height="16"/><rect x="60" width="2" height="16"/><rect x="64" width="1" height="16"/><rect x="67" width="3" height="16"/><rect x="72" width="1" height="16"/><rect x="75" width="2" height="16"/><rect x="79" width="1" height="16"/><rect x="82" width="3" height="16"/><rect x="87" width="1" height="16"/><rect x="90" width="2" height="16"/><rect x="94" width="1" height="16"/><rect x="97" width="2" height="16"/><rect x="101" width="1" height="16"/><rect x="104" width="3" height="16"/><rect x="109" width="1" height="16"/></svg></div>
+        <div class="pkey">HB-9F2C<span>-••••</span></div>
+        <div class="pnote">Shown once. Reissue it if the buyer lost the code.</div>
+        <div class="facts">
+          <div class="fa"><div class="k">Payment</div><div class="v">Paddle · verified<i>txn_01j9…4f</i></div></div>
+          <div class="fa"><div class="k">Access</div><div class="v">334 of 500 left<i>expires in 27 days</i></div></div>
+          <div class="fa"><div class="k">Delivery</div><div class="v">delivered<i>41 ms</i></div></div>
+        </div>
+        <div class="acts">
+          <a class="primary" href="#">Reissue code</a>
+          <a href="#"><svg class="ic"><use href="#i-revoke"/></svg>Revoke access</a>
+          <a href="#"><svg class="ic"><use href="#i-history"/></svg>History</a>
+          <span class="q">no resend: this one is claimed</span>
+        </div>
+      </article>
+
+      <div class="sale"><span class="tm">14:18</span><span class="it">xA568</span><span class="by">b_71af</span><span class="am">$12.00</span><span class="st">claimed</span></div>
+      <div class="sale"><span class="tm">11:05</span><span class="it">xA568</span><span class="by">b_2d90</span><span class="am">$12.00</span><span class="st fail">failed</span></div>
+      <div class="sale"><span class="tm">10:41</span><span class="it">starter</span><span class="by">b_5c14</span><span class="am">$3.00</span><span class="st hold">held</span></div>
+      <div class="sale"><span class="tm">09:12</span><span class="it">xA568</span><span class="by">b_88e1</span><span class="am">$12.00</span><span class="st">paid</span></div>
+    </div>
+
+    <footer class="foot">
+      <svg class="bars" viewBox="0 0 110 16" fill="currentColor" aria-hidden="true"><rect x="0" width="2" height="16"/><rect x="4" width="1" height="16"/><rect x="7" width="3" height="16"/><rect x="12" width="1" height="16"/><rect x="15" width="2" height="16"/><rect x="19" width="1" height="16"/><rect x="22" width="3" height="16"/><rect x="27" width="1" height="16"/><rect x="30" width="2" height="16"/><rect x="34" width="1" height="16"/><rect x="37" width="3" height="16"/><rect x="42" width="1" height="16"/><rect x="45" width="2" height="16"/><rect x="49" width="1" height="16"/><rect x="52" width="3" height="16"/><rect x="57" width="1" height="16"/><rect x="60" width="2" height="16"/><rect x="64" width="1" height="16"/><rect x="67" width="3" height="16"/><rect x="72" width="1" height="16"/><rect x="75" width="2" height="16"/><rect x="79" width="1" height="16"/><rect x="82" width="3" height="16"/><rect x="87" width="1" height="16"/><rect x="90" width="2" height="16"/><rect x="94" width="1" height="16"/><rect x="97" width="2" height="16"/><rect x="101" width="1" height="16"/><rect x="104" width="3" height="16"/><rect x="109" width="1" height="16"/></svg>
+      <span>Hummingbird / Sales</span>
+      <span>DOCKET 12-11 / AVX-04</span>
+    </footer>
+  </main>
+</div>
+</div>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-sales" viewBox="0 0 24 24"><path d="M6.3 3.5h11.4v16.7l-1.6-1-1.6 1-1.6-1-1.6 1-1.6-1-1.6 1-1.8-1.1z"/><path d="M9 6.4h6M9 9.4h6M9 12.4h3.6"/><path d="M9 15.5h6" stroke-dasharray="1.2 1.8"/></symbol>
+  <symbol id="i-offers" viewBox="0 0 24 24"><path d="M20.4 5.3v5.4a1.8 1.8 0 0 1-.5 1.3l-8 8a1.8 1.8 0 0 1-2.5 0l-4.7-4.7a1.8 1.8 0 0 1 0-2.5l8-8a1.8 1.8 0 0 1 1.3-.5h5.4a1 1 0 0 1 1 1z"/><circle cx="17.6" cy="7.6" r="1.25"/></symbol>
+  <symbol id="i-setup" viewBox="0 0 24 24"><rect x="3.6" y="4.4" width="16.8" height="15.2" rx="1.4"/><path d="M6.2 8.3h11.6M6.2 12.1h11.6M6.2 15.9h11.6"/><circle cx="10.2" cy="8.3" r="1.4"/><circle cx="14.6" cy="12.1" r="1.4"/><circle cx="8.6" cy="15.9" r="1.4"/></symbol>
+  <symbol id="i-revoke" viewBox="0 0 24 24"><path d="M12 3.5c2.2 0 4.2.8 5.7 2.3 1.5 1.5 2.3 3.5 2.3 5.7 0 2.2-.8 4.2-2.3 5.7-1.5 1.5-3.5 2.3-5.7 2.3s-4.2-.8-5.7-2.3C4.8 15.7 4 13.7 4 11.5c0-2.2.8-4.2 2.3-5.7C7.8 4.3 9.8 3.5 12 3.5z"/><path d="M6 17.5 17.8 5.7"/><path d="M9.6 16.4 8.2 21l3.8-1.3 3.8 1.3-1.4-4.6"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M10 6h4v1.7h-4z"/><path d="M10.7 6V4.4a1.3 1.3 0 0 1 2.6 0V6"/><path d="M12 9.1v3.8l2.5 1.5"/></symbol>
+</svg>
+</body>
+</html>
