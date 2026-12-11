@@ -1614,8 +1614,9 @@ BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --verify
 ```
 
 The script uses only the public HTTP routes and no SQL. It provisions a
-creator, a Paddle connection, a creator endpoint, a plan, a second plan version
-and a sellable item, then publishes the item. `--verify` starts a checkout,
+creator, a project, a Paddle connection, a creator endpoint, a plan, a second
+plan version and a sellable item, acknowledges the provider price and publishes
+the item. `--verify` starts a checkout,
 posts one notification signed with `PADDLE_WEBHOOK_SECRET` (HMAC-SHA256 over
 `<ts>:<body>`, sent as `paddle-signature`), waits for the order to become `paid`
 and `fulfilled`, redeems the claim and asserts the order produced one
@@ -1637,8 +1638,9 @@ posts the fake's pay form, and waits for the paid, fulfilled order and one
 entitlement. The fake signs the notice and sends it to the callback route, so
 no signed event is made by the script in this mode.
 
-It prints the creator id, the connection id, the item slug and the callback URL,
-plus the order id and the entitlement id under `--verify`. It never prints a
+It prints the creator id, the project id, the connection id, the item slug and
+the callback URL, plus the order id, the claim id and the entitlement id under
+`--verify`. It never prints a
 secret or a creator key. It refuses to start without `DATABASE_URL`,
 `OPERATOR_TOKEN`, `PADDLE_WEBHOOK_SECRET`, `CREATOR_ENDPOINT` and
 `CREATOR_BEARER_TOKEN`, and with no `PADDLE_API_KEY` unless `FAKE_CHECKOUT_URL`
