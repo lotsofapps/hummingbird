@@ -473,6 +473,8 @@ function chromiumExecutable(): string {
 type PageOptions = {
   /** Replaces a global stub for one path; looked up on every request. */
   overrides?: Record<string, unknown>;
+  /** Delays a path's answer, so a loading state can be read. */
+  delays?: Record<string, number>;
   /** Paths that answer 404, to exercise an error state without a 5xx. */
   notFound?: string[];
   /** Every /v1 and /auth path the page requests, in order. */
@@ -579,6 +581,8 @@ async function openPage(
       });
       return;
     }
+    const delay = options.delays?.[pathname];
+    if (delay) await new Promise((wait) => setTimeout(wait, delay));
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -709,6 +713,134 @@ describe('dashboard visual', () => {
           } finally {
             await page.context().close();
           }
+        }
+      }
+    },
+  );
+
+  it(
+    'fills the viewport at short, loading and long content, and never crops a sheet',
+    { timeout: 240_000 },
+    async () => {
+      const empty = {
+        '/v1/orders': [],
+        '/v1/claims': [],
+        '/v1/entitlements': [],
+      };
+      const longOrders = Array.from({ length: 40 }, (_, index) => ({
+        ...order,
+        id: `order_${index + 10}`,
+        created_at: new Date(
+          Date.parse(fixtureTime) - index * 3_600_000,
+        ).toISOString(),
+      }));
+
+      const measure = (page: Page) =>
+        page.evaluate(() => {
+          const rect = (selector: string) => {
+            const element = document.querySelector(selector);
+            if (!element) return null;
+            const box = element.getBoundingClientRect();
+            return { height: box.height };
+          };
+          return {
+            document: document.documentElement.scrollHeight,
+            frame: rect('.frame'),
+            main: rect('.f-main'),
+          };
+        });
+
+      for (const width of widths) {
+        const height = width === 390 ? 844 : 900;
+
+        const short = await openPage(browser!, width, origin, '/sales', {
+          overrides: empty,
+        });
+        try {
+          await visible(short.page.locator('.head'), 'short sales head');
+          const box = await measure(short.page);
+          expect(
+            box.document,
+            `${width}px short: no page below the viewport`,
+          ).toBeLessThanOrEqual(height + 1);
+          expect(
+            box.frame!.height,
+            `${width}px short: the frame fills the viewport`,
+          ).toBeGreaterThanOrEqual(height - 100);
+          expect(
+            box.main!.height,
+            `${width}px short: the main fills the frame`,
+          ).toBeGreaterThanOrEqual(box.frame!.height - 120);
+
+          await short.page.getByText('Record an off-platform sale').click();
+          await visible(
+            short.page.locator('.f-main .sheet'),
+            'off-platform sale sheet',
+          );
+          const sheet = await short.page.evaluate(() => {
+            const layer = document
+              .querySelector('.f-main .sheetlayer')!
+              .getBoundingClientRect();
+            const dialog = document
+              .querySelector('.f-main .sheet')!
+              .getBoundingClientRect();
+            return {
+              layerHeight: layer.height,
+              sheetHeight: dialog.height,
+              sheetBottom: dialog.bottom,
+            };
+          });
+          expect(
+            sheet.layerHeight,
+            `${width}px short: the sheet scroll box covers the sheet`,
+          ).toBeGreaterThanOrEqual(sheet.sheetHeight);
+          expect(
+            sheet.sheetBottom,
+            `${width}px short: the sheet ends inside the viewport`,
+          ).toBeLessThanOrEqual(height);
+          expect(short.failures).toEqual([]);
+        } finally {
+          await short.page.context().close();
+        }
+
+        const loading = await openPage(browser!, width, origin, '/sales', {
+          delays: { '/v1/projects': 5000 },
+        });
+        try {
+          await visible(
+            loading.page.getByText('Reading your projects…'),
+            `${width}px loading note`,
+          );
+          const box = await measure(loading.page);
+          expect(
+            box.document,
+            `${width}px loading: no page below the viewport`,
+          ).toBeLessThanOrEqual(height + 1);
+          expect(
+            box.frame!.height,
+            `${width}px loading: the frame keeps its place`,
+          ).toBeGreaterThanOrEqual(height - 100);
+        } finally {
+          await loading.page.context().close();
+        }
+
+        const long = await openPage(browser!, width, origin, '/sales', {
+          overrides: { ...empty, '/v1/orders': longOrders },
+        });
+        try {
+          await visible(long.page.locator('.sale').first(), 'long sale list');
+          const box = await measure(long.page);
+          expect(
+            box.document,
+            `${width}px long: the document scrolls`,
+          ).toBeGreaterThan(height);
+          expect(
+            box.frame!.height,
+            `${width}px long: the frame grows with its content`,
+          ).toBeGreaterThan(height);
+          expect(long.failures).toEqual([]);
+        } finally {
+          await long.page.context().close();
         }
       }
     },
