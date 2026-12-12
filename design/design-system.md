@@ -1,4 +1,4 @@
-<!-- design:locked:26f8fb1 2026-12-11 -->
+<!-- design:locked:9a471d5 2026-12-12 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. This file replaces the v3 paper-and-glass direction. The structure
@@ -206,12 +206,13 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 
 - No dark/light switch: the console is one fixed surface, charcoal and cream.
 - Sign-in has two methods only: OIDC and GitHub OAuth. There is no email or code-entry screen;
-  the provider holds the credential. The entry, its handoff, its three callback errors and the
+  the provider holds the credential. The entry, its handoff, its four callback errors and the
   no-provider state are in `login.html`.
 - No new colour, radius, type family or icon enters the kit without a change to this document.
 - The buyer access page is designed and locked elsewhere; it inherits these tokens.
 
 ---
 
-- Locked by the owner on 2026-12-11 (`<!-- design:locked:26f8fb1 2026-12-11 -->`).
+- Locked by the owner on 2026-12-11, then re-locked on 2026-12-12 to the verified-email sign-in
+  copy (`<!-- design:locked:9a471d5 2026-12-12 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

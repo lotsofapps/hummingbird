@@ -28,6 +28,8 @@ import { build } from 'vite';
 
 const dashboardRoot = fileURLToPath(new URL('..', import.meta.url));
 const screenshotDir = join(dashboardRoot, 'test-results', 'dashboard-visual');
+/** Set to a folder to also keep review screenshots there (for docs/evidence). */
+const evidenceDir = process.env.DASHBOARD_EVIDENCE_DIR;
 const fixtureTime = '2026-11-18T08:00:00.000Z';
 const onePixelGif =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -212,6 +214,25 @@ const providerFees = {
     },
   ],
 };
+
+const signInProviders = [
+  { id: 'oidc', label: 'OIDC', login_path: '/auth/login/oidc' },
+  { id: 'github', label: 'GitHub', login_path: '/auth/login/github' },
+];
+
+const signedOut = {
+  getReplies: {
+    '/auth/me': {
+      status: 401,
+      body: { code: 'unauthorized', message: 'Not signed in' },
+    },
+  },
+};
+
+/** A signed-out `/auth/me` is the expected 401, not a page failure. */
+function withoutSignedOut401(failures: string[]): string[] {
+  return failures.filter((failure) => !failure.includes('401 (Unauthorized)'));
+}
 
 const stubs: Record<string, unknown> = {
   '/auth/me': { creator_id: 'creator_1' },
@@ -483,6 +504,8 @@ type PageOptions = {
   written?: { path: string; method: string; body: unknown }[];
   /** A non-GET answer, keyed by path. */
   replies?: Record<string, { status: number; body: unknown }>;
+  /** A specific answer for a GET, so a page's signed-out state can render. */
+  getReplies?: Record<string, { status: number; body: unknown }>;
 };
 
 async function openPage(
@@ -562,6 +585,15 @@ async function openPage(
       });
       return;
     }
+    const getReply = options.getReplies?.[pathname];
+    if (getReply) {
+      await route.fulfill({
+        status: getReply.status,
+        contentType: 'application/json',
+        body: JSON.stringify(getReply.body),
+      });
+      return;
+    }
     const overridden = options.overrides;
     const body =
       overridden && pathname in overridden
@@ -616,6 +648,33 @@ async function visible(
     await locator.waitFor({ state: 'visible', timeout: 15_000 });
   } catch {
     throw new Error(`${label} did not become visible`);
+  }
+}
+
+/** Wait until the entry has replaced its fallback link with the provider set. */
+async function firstProviderHref(page: Page, href: string): Promise<void> {
+  await page.waitForFunction(
+    (expected) =>
+      document.querySelector('.entry-acts a')?.getAttribute('href') ===
+      expected,
+    href,
+  );
+}
+
+/** The rendered text, lowercased so the kit's uppercase styling does not matter. */
+async function text(locator: ReturnType<Page['locator']>): Promise<string> {
+  return (await locator.innerText()).toLowerCase();
+}
+
+/** Keep a review screenshot beside the run, and in docs/evidence when asked. */
+async function capture(page: Page, name: string): Promise<void> {
+  await page.screenshot({ path: join(screenshotDir, name), fullPage: true });
+  if (evidenceDir) {
+    mkdirSync(evidenceDir, { recursive: true });
+    await page.screenshot({
+      path: join(evidenceDir, name),
+      fullPage: true,
+    });
   }
 }
 
@@ -906,6 +965,237 @@ describe('dashboard visual', () => {
         expect(mobile.failures).toEqual([]);
       } finally {
         await mobile.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'draws the sign-in entry, its handoff and a callback refusal at both widths',
+    { timeout: 240_000 },
+    async () => {
+      for (const width of widths) {
+        const two = await openPage(browser!, width, origin, '/', {
+          ...signedOut,
+          overrides: { '/auth/providers': { providers: signInProviders } },
+        });
+        try {
+          await firstProviderHref(two.page, '/auth/login/oidc');
+          await visible(
+            two.page.getByRole('heading', { level: 2, name: 'Sign in' }),
+            `${width}px sign-in heading`,
+          );
+          const acts = two.page.locator('.entry-acts a');
+          await visible(acts.first(), `${width}px provider actions`);
+          expect(await acts.count()).toBe(2);
+          expect(await text(acts.nth(0))).toBe('sign in with oidc');
+          expect(await acts.nth(0).getAttribute('class')).toBe('btn');
+          expect(await acts.nth(0).getAttribute('href')).toBe(
+            '/auth/login/oidc',
+          );
+          expect(await text(acts.nth(1))).toBe('sign in with github');
+          expect(await acts.nth(1).getAttribute('class')).toBe('btn quiet');
+          expect(await acts.nth(1).getAttribute('href')).toBe(
+            '/auth/login/github',
+          );
+          expect(await text(two.page.locator('.head .today'))).toContain(
+            'oidc or github',
+          );
+          expect(await text(two.page.locator('.entry-card'))).toContain(
+            'one creator may link several identities',
+          );
+          expect(await text(two.page.locator('.entry-side'))).toContain(
+            'what this console is',
+          );
+          expect(
+            await two.page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+            `${width}px: the entry does not overflow`,
+          ).toBeLessThanOrEqual(1);
+          await two.page.waitForTimeout(250);
+          await capture(two.page, `${width}-entry-two-providers.png`);
+
+          // Press the orange action. Cancel the link's navigation in the page
+          // so the handoff stays on screen; React still sees the click and
+          // marks the action busy.
+          await two.page.evaluate(() => {
+            document.addEventListener(
+              'click',
+              (event) => {
+                const target = event.target;
+                if (
+                  target instanceof Element &&
+                  target.closest('.entry-acts a')
+                )
+                  event.preventDefault();
+              },
+              { capture: true },
+            );
+          });
+          await acts.nth(0).click();
+          await visible(
+            two.page.getByText('signing in…', { exact: true }),
+            `${width}px provider handoff`,
+          );
+          expect(await acts.nth(0).getAttribute('aria-busy')).toBe('true');
+          expect(await acts.nth(1).getAttribute('class')).toContain('off');
+          expect(await acts.nth(1).getAttribute('aria-disabled')).toBe('true');
+          expect(
+            (await two.page.locator('.entry-stamp').innerText()).toLowerCase(),
+          ).toBe('waiting for the provider');
+          expect(await text(two.page.locator('.head .today'))).toContain(
+            'redirecting',
+          );
+          expect(await text(two.page.locator('.entry-side'))).toContain(
+            'what happens next',
+          );
+          await capture(two.page, `${width}-handoff.png`);
+          expect(withoutSignedOut401(two.failures)).toEqual([]);
+        } finally {
+          await two.page.context().close();
+        }
+
+        const one = await openPage(browser!, width, origin, '/', {
+          ...signedOut,
+          overrides: {
+            '/auth/providers': { providers: [signInProviders[0]] },
+          },
+        });
+        try {
+          await firstProviderHref(one.page, '/auth/login/oidc');
+          await visible(
+            one.page.locator('.entry-acts a').first(),
+            `${width}px one-provider action`,
+          );
+          expect(await one.page.locator('.entry-acts a').count()).toBe(1);
+          expect(await text(one.page.locator('.entry-acts a'))).toBe(
+            'sign in with oidc',
+          );
+          expect(await text(one.page.locator('.entry-side'))).toContain(
+            'provider set',
+          );
+          expect(await text(one.page.locator('.entry-side'))).toContain(
+            'absent',
+          );
+          await one.page.waitForTimeout(250);
+          await capture(one.page, `${width}-entry-one-provider.png`);
+          expect(withoutSignedOut401(one.failures)).toEqual([]);
+        } finally {
+          await one.page.context().close();
+        }
+
+        const none = await openPage(browser!, width, origin, '/', {
+          ...signedOut,
+          overrides: { '/auth/providers': { providers: [] } },
+        });
+        try {
+          await visible(
+            none.page.locator('.entry-alert'),
+            `${width}px no-provider alert`,
+          );
+          const card = await text(none.page.locator('.entry-card'));
+          expect(card).toContain('no provider');
+          expect(card).toContain(
+            'sign-in is not configured. ask the platform operator.',
+          );
+          expect(await none.page.locator('.entry-acts a').count()).toBe(0);
+          expect(await text(none.page.locator('.entry-side'))).toContain(
+            'what is missing',
+          );
+          await none.page.waitForTimeout(250);
+          await capture(none.page, `${width}-not-configured.png`);
+          expect(withoutSignedOut401(none.failures)).toEqual([]);
+        } finally {
+          await none.page.context().close();
+        }
+
+        const refused = await openPage(
+          browser!,
+          width,
+          origin,
+          '/?error=signin_failed',
+          {
+            ...signedOut,
+            overrides: { '/auth/providers': { providers: signInProviders } },
+          },
+        );
+        try {
+          await firstProviderHref(refused.page, '/auth/login/oidc');
+          await visible(
+            refused.page.locator('.entry-alert'),
+            `${width}px callback refusal`,
+          );
+          const card = await text(refused.page.locator('.entry-card'));
+          expect(card).toContain('sign-in error');
+          expect(card).toContain('sign-in failed. please try again.');
+          expect(card).toContain('signin_failed');
+          const retry = refused.page.getByRole('link', { name: 'Retry' });
+          expect(await retry.getAttribute('href')).toBe('/auth/login/oidc');
+          expect(
+            await refused.page
+              .getByRole('link', { name: 'Back to sign in' })
+              .getAttribute('href'),
+          ).toBe('/');
+          expect(await text(refused.page.locator('.entry-side'))).toContain(
+            'callback messages',
+          );
+          expect(await text(refused.page.locator('.entry-side'))).toContain(
+            'email_unverified',
+          );
+          expect(await text(refused.page.locator('.entry-side'))).toContain(
+            'did not verify an email address',
+          );
+          await refused.page.waitForTimeout(250);
+          await capture(refused.page, `${width}-callback-error.png`);
+          expect(withoutSignedOut401(refused.failures)).toEqual([]);
+        } finally {
+          await refused.page.context().close();
+        }
+
+        const unverified = await openPage(
+          browser!,
+          width,
+          origin,
+          '/?error=email_unverified',
+          {
+            ...signedOut,
+            overrides: { '/auth/providers': { providers: signInProviders } },
+          },
+        );
+        try {
+          await firstProviderHref(unverified.page, '/auth/login/oidc');
+          await visible(
+            unverified.page.locator('.entry-alert'),
+            `${width}px email-unverified refusal`,
+          );
+          const card = await text(unverified.page.locator('.entry-card'));
+          expect(card).toContain('sign-in error');
+          expect(card).toContain(
+            'the sign-in provider did not verify an email address.',
+          );
+          expect(card).toContain('email_unverified');
+          expect(
+            await unverified.page
+              .getByRole('link', { name: 'Retry' })
+              .getAttribute('href'),
+          ).toBe('/auth/login/oidc');
+          expect(
+            await unverified.page
+              .getByRole('link', { name: 'Back to sign in' })
+              .getAttribute('href'),
+          ).toBe('/');
+          expect(await text(unverified.page.locator('.entry-side'))).toContain(
+            'callback messages',
+          );
+          await unverified.page.waitForTimeout(250);
+          await capture(
+            unverified.page,
+            `${width}-callback-email-unverified.png`,
+          );
+          expect(withoutSignedOut401(unverified.failures)).toEqual([]);
+        } finally {
+          await unverified.page.context().close();
+        }
       }
     },
   );

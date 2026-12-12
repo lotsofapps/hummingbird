@@ -1,9 +1,11 @@
-<!-- design:locked:26f8fb1 2026-12-11 -->
+<!-- design:locked:4b54504 2026-12-12 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
-(`design/function-map.md`, approved 2026-12-11). The owner approved the three places, the
-login landing, the sale pane and its actions, Plans under Offers, and self-service Payments.
+(`design/function-map.md`, approved 2026-12-11), then re-locked 2026-12-12 to the
+verified-email creator accounts (owner decision 2026-12-10). The owner approved the three
+places, the login landing, the sale pane and its actions, Plans under Offers, and self-service
+Payments.
 Every console page here is drawn in this folder (open `index.html`). The earlier one-page
 mocks were retired and removed; git history holds them.
 
@@ -54,15 +56,18 @@ The three words, always in this order: **Sales**, **Offers**, **Setup**.
   provider. On return, the callback sets a server-managed session and Sales opens.
 - A refused callback shows one message, with `Retry` and the entry as the way back:
   `invalid_request` (the response was incomplete), `signin_failed` (the exchange or state
-  check failed), or `unprovisioned` (no creator tenant is linked).
-- Sign-in creates no tenant. The operator provisions one creator tenant and links one identity
-  to it. An unprovisioned identity is refused with no session and no creator data.
+  check failed), `email_unverified` (the provider did not verify an email address), or
+  `unprovisioned` (no creator keyed by the verified email is provisioned).
+- Sign-in creates no tenant. The operator provisions one creator tenant keyed by a verified
+  email, and one creator may link several identities when each presents the same verified
+  email. An unprovisioned or unverified identity is refused with no session and no creator
+  data.
 - With no complete provider, `/auth/providers` is empty and the entry says `Sign-in is not
   configured. Ask the platform operator.` and offers no action.
 - A returning creator lands on Sales. A new creator lands on Sales with the name-project card
   first. Sales opens in both cases.
 - The entry has no rail, no trail, no sheet and no pane; its band is the page title. The entry,
-  its handoff, its three callback errors and the no-provider state are drawn in `login.html`.
+  its handoff, its four callback errors and the no-provider state are drawn in `login.html`.
 
 ## The login landing
 
@@ -252,13 +257,15 @@ A new creator sees:
 
 - Operator surfaces: N/A, internal.
 - Tenant provisioning and identity linking: N/A, the operator does it.
-- Sign-up and account settings beyond the notification email: N/A, one linked identity.
+- Sign-up and account settings beyond the notification email: N/A, the operator provisions the
+  creator and links identities to it.
 - Per-offer plan version pins: N/A, a plan's live version moves every offer that uses it.
 
 ## Open
 
-- Locked by the owner on 2026-12-10 and re-locked on 2026-12-11 to the approved function map
-  (`<!-- design:locked:26f8fb1 2026-12-11 -->`).
+- Locked by the owner on 2026-12-10, re-locked on 2026-12-11 to the approved function map,
+  then re-locked on 2026-12-12 to the verified-email creator accounts
+  (`<!-- design:locked:4b54504 2026-12-12 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Payments, Server keys, Activity.

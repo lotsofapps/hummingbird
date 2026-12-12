@@ -86,7 +86,7 @@
             <a class="btn" href="#">Sign in with OIDC</a>
             <a class="btn quiet" href="#">Sign in with GitHub</a>
           </div>
-          <p class="entry-fine">One identity per creator. The platform operator links it to your tenant; signing in does not create an account. The provider keeps the password, so this console never sees one.</p>
+          <p class="entry-fine">One creator may link several identities when each presents the same verified email. The platform operator provisions the creator; signing in does not create an account. The provider keeps the password, so this console never sees one.</p>
         </div>
         <aside class="entry-side">
           <div class="slab">What this console is</div>
@@ -112,7 +112,7 @@
           <div class="entry-acts">
             <a class="btn" href="#">Sign in with OIDC</a>
           </div>
-          <p class="entry-fine">One identity per creator. The platform operator links it to your tenant; signing in does not create an account.</p>
+          <p class="entry-fine">One creator may link several identities when each presents the same verified email. The platform operator provisions the creator; signing in does not create an account.</p>
         </div>
         <aside class="entry-side">
           <div class="slab">Provider set</div>
@@ -151,7 +151,7 @@
     </main>
   </div>
 
-  <div class="cap"><b>4</b>Callback error<span>A refused callback returns one of three messages from the app, one at a time. The app shows the message with Retry; the design adds the entry as the way back. There is no code-entry screen, so a wrong or expired code or link never reaches this console.</span></div>
+  <div class="cap"><b>4</b>Callback error<span>A refused callback returns one of four messages from the app, one at a time. The app shows the message with Retry; the design adds the entry as the way back. There is no code-entry screen, so a wrong or expired code or link never reaches this console.</span></div>
   <div class="frame">
     <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div></div>
     <main class="f-main entry-main">
@@ -173,8 +173,9 @@
           <div class="slab">Callback messages</div>
           <div class="sect first"><div class="k">invalid_request</div><div class="v"><span class="msg">The sign-in response was incomplete. Please start sign-in again.</span></div></div>
           <div class="sect"><div class="k">signin_failed</div><div class="v"><span class="msg">Sign-in failed. Please try again.</span></div></div>
+          <div class="sect"><div class="k">email_unverified</div><div class="v"><span class="msg">The sign-in provider did not verify an email address. Use an account with a verified email, then sign in again.</span></div></div>
           <div class="sect"><div class="k">unprovisioned</div><div class="v"><span class="msg">This account has no creator access. Ask the platform operator to provision it, then sign in again.</span></div></div>
-          <p class="entry-note">An unprovisioned identity is refused with no session. The operator links one identity to one creator tenant.</p>
+          <p class="entry-note">An unprovisioned or unverified identity is refused with no session. The operator provisions the creator; identities that present its verified email link to it.</p>
         </aside>
       </div>
     </main>
