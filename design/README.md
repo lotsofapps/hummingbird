@@ -20,6 +20,7 @@ sheet of components.
 - `components.css` — the frame, header, rail, trail, orange band with a per-place motif and mark, alert strip, table, live pane, offer head, sign-in entry, index and section rows, actions, steps, sheets, icons, and the 620 breakpoint.
 - `icons.svg` — the sprite. 20 symbols, one per term in the map in `ux.md`.
 - `app-icon.svg` — the app mark: a cream hummingbird on an orange period badge, on a charcoal grid tile, with a ring, four ticks and engraved depth. `app-icon-maskable.svg` is the same emblem full bleed for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
+- `hummingbird-shape.svg` — the raw bird shape, separate from the locked app icon: no background, `currentColor`, cropped to the bird. `hummingbird-shape-4096.png` is the same shape at 3704×4096, transparent, ink `#191a1b`.
 - `sales.html`, `offers.html`, `offer.html`, `plans.html`, `setup.html`, `project.html`, `your-service.html`, `payments.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.
 - `login.html` — the sign-in entry: the provider set, the handoff, the four callback errors, the no-provider line and the Sales landing. No rail, no trail, no pane.
 - `mock-sales.html` — the proposed login landing: returning and new creator, two states on one page. It uses the kit's tokens and components; it is a mock, not a locked page.
