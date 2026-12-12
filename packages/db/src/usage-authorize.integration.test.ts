@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createLedgerUseCases } from '@flea-market/application';
+import { createLedgerUseCases } from '@hummingbird/application';
 import { PostgresLedger } from './ledger.js';
 import { applyMigrations } from './migrate.js';
 import { PostgresOperationPolicies } from './operations.js';

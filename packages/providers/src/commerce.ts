@@ -1,7 +1,7 @@
 import type {
   CreatorMetadata,
   ProviderName,
-} from '@flea-market/contracts/commerce';
+} from '@hummingbird/contracts/commerce';
 
 export type CreateCheckoutInput = {
   orderId: string;

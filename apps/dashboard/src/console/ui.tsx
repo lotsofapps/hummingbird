@@ -3,7 +3,7 @@ import type {
   ClaimView,
   EntitlementView,
   OrderView,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 import { errorMessage } from '../api';
 
 export type Stage =

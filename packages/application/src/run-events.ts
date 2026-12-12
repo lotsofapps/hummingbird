@@ -7,7 +7,7 @@ import {
   type LogWrite,
   type LogService,
   type RunLog,
-} from '@flea-market/observability';
+} from '@hummingbird/observability';
 
 /**
  * One durable money-path step. Every field is an id, an outcome or a cause:

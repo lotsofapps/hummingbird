@@ -196,7 +196,7 @@ async function creatorIdentity() {
         'POST',
         '/v1/operator/creators',
         {
-          issuer: 'https://stg-fixtures.flea-market',
+          issuer: 'https://stg-fixtures.hummingbird',
           subject: `stg-fixture-${runId}`,
         },
         operatorAuth,

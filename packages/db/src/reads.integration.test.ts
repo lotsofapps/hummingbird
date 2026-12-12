@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createAesGcmEncryption } from '@flea-market/application/commerce';
+import { createAesGcmEncryption } from '@hummingbird/application/commerce';
 import { PostgresConnectionStore } from './connections.js';
 import { PostgresCreatorSettingsStore } from './notifications.js';
 import { PostgresCreatorReadStore } from './reads.js';

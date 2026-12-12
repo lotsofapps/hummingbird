@@ -4,8 +4,8 @@ import type {
   AuditContext,
   AuthorizeDenial,
   Ledger,
-} from '@flea-market/application';
-import { LedgerError } from '@flea-market/domain/errors';
+} from '@hummingbird/application';
+import { LedgerError } from '@hummingbird/domain/errors';
 
 type IdempotencyResult<T> = { value: T; replayed: true };
 

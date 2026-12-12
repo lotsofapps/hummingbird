@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ClaimRedemptionResponse } from '@flea-market/contracts';
+import type { ClaimRedemptionResponse } from '@hummingbird/contracts';
 import { api, errorMessage } from '../api';
 import { ErrorBanner, Loading } from '../components';
 import {

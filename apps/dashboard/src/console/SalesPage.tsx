@@ -14,7 +14,7 @@ import type {
   OrderView,
   ProjectView,
   ProviderConnectionView,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 import { api } from '../api';
 import { formatMoney, majorToMinor, shortId } from '../format';
 import { useRemote } from '../useRemote';

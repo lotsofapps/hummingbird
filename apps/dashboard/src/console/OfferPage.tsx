@@ -11,7 +11,7 @@ import type {
   ProviderConnectionView,
   ProviderFeesView,
   PublicItem,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 import { api } from '../api';
 import {
   buyLink,

@@ -5,14 +5,14 @@ import {
   createAesGcmEncryption,
   createCommerceUseCases,
   createPurchaseHandleSigner,
-} from '@flea-market/application/commerce';
-import { createReadUseCases } from '@flea-market/application/reads';
-import { ticketLifetimeMs } from '@flea-market/domain';
+} from '@hummingbird/application/commerce';
+import { createReadUseCases } from '@hummingbird/application/reads';
+import { ticketLifetimeMs } from '@hummingbird/domain';
 import type {
   ConfirmInput,
   CreatorService,
   PaymentProviderReader,
-} from '@flea-market/providers';
+} from '@hummingbird/providers';
 import { PostgresCommerceStore } from './commerce.js';
 import { applyMigrations } from './migrate.js';
 import { PostgresCreatorReadStore } from './reads.js';

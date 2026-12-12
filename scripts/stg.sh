@@ -50,7 +50,7 @@ find_repo_root() {
 }
 
 repo_root=$(find_repo_root) ||
-  die "run from inside the flea-market checkout (no pnpm-workspace.yaml above $PWD)"
+  die "run from inside the Hummingbird checkout (no pnpm-workspace.yaml above $PWD)"
 cd "$repo_root"
 
 stack() {
@@ -160,7 +160,7 @@ EOF
   # The same project name means `up` here would replace the containers a running
   # deployment is serving from. Refuse instead of taking it over.
   if [[ $(stack status 2>/dev/null | grep -vc '^stack: ') -gt 1 ]]; then
-    die "a flea-market stack is already running; stop it first: scripts/stack.sh down (or nix run .#stg -- down)"
+    die "a Hummingbird stack is already running; stop it first: scripts/stack.sh down (or nix run .#stg -- down)"
   fi
   stack build --env-file "$env_file"
   stack up --env-file "$env_file"

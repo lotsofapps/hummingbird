@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type {
   OperatorRequestRecord,
   OperatorStore,
-} from '@flea-market/application/operator';
+} from '@hummingbird/application/operator';
 
 /**
  * The operator queue is a read across creators. It selects only what the

@@ -1,4 +1,4 @@
-import type { OperatorRequestView } from '@flea-market/contracts';
+import type { OperatorRequestView } from '@hummingbird/contracts';
 
 export type OperatorRequestRecord = {
   id: string;

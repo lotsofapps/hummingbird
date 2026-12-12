@@ -1,5 +1,5 @@
 {
-  "name": "@flea-market/fake-creator",
+  "name": "@hummingbird/fake-creator",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -18,6 +18,6 @@
   },
   "dependencies": {
     "hummingbird-creator-sdk": "workspace:*",
-    "@flea-market/observability": "workspace:*"
+    "@hummingbird/observability": "workspace:*"
   }
 }

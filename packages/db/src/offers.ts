@@ -9,14 +9,14 @@ import type {
   OfferStore,
   PlanRecord,
   ProjectRecord,
-} from '@flea-market/application/offers';
+} from '@hummingbird/application/offers';
 import type {
   CouponView,
   ItemView,
   ProviderCatalogItem,
   ProviderPriceLinkView,
-} from '@flea-market/contracts';
-import { CommerceError } from '@flea-market/domain/errors';
+} from '@hummingbird/contracts';
+import { CommerceError } from '@hummingbird/domain/errors';
 
 async function transaction<T>(
   pool: Pool,

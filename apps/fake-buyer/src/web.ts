@@ -290,7 +290,7 @@ const PAGE = String.raw`<!doctype html>
 </main>
 <script>
   (function () {
-    var KEY = 'flea-market-smoke-token';
+    var KEY = 'hummingbird-smoke-token';
     var tokenInput = document.getElementById('token');
     var runButton = document.getElementById('run');
     var statusEl = document.getElementById('status');

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
-import type { CreatorSettingsStore } from '@flea-market/application/notifications';
-import { CommerceError } from '@flea-market/domain/errors';
+import type { CreatorSettingsStore } from '@hummingbird/application/notifications';
+import { CommerceError } from '@hummingbird/domain/errors';
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');

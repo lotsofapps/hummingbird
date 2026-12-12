@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working in this
 
 ## Project state
 
-The repository has a pnpm workspace and Nix development shell. Enter the shell with `nix develop` before running workspace commands. Use `pnpm install --frozen-lockfile` to install, `pnpm check` for formatting, lint, typecheck, boundary checks, unit tests and builds, and `pnpm --filter @flea-market/domain test` for the domain tests. PostgreSQL integration tests need `DATABASE_URL`; run them with `pnpm test:integration`. The Usage API budget ledger is implemented. The Creator API serves commerce, read, alert, and notification routes backed by PostgreSQL, and the dashboard calls them.
+The repository has a pnpm workspace and Nix development shell. Enter the shell with `nix develop` before running workspace commands. Use `pnpm install --frozen-lockfile` to install, `pnpm check` for formatting, lint, typecheck, boundary checks, unit tests and builds, and `pnpm --filter @hummingbird/domain test` for the domain tests. PostgreSQL integration tests need `DATABASE_URL`; run them with `pnpm test:integration`. The Usage API budget ledger is implemented. The Creator API serves commerce, read, alert, and notification routes backed by PostgreSQL, and the dashboard calls them.
 
 ## Locked design documents
 

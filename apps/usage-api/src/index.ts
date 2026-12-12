@@ -4,9 +4,9 @@ import {
   PostgresLedger,
   PostgresOperationPolicies,
   PostgresRunEvents,
-} from '@flea-market/db';
-import { applyMigrations } from '@flea-market/db/migrate';
-import { createServiceLog, serviceSink } from '@flea-market/observability';
+} from '@hummingbird/db';
+import { applyMigrations } from '@hummingbird/db/migrate';
+import { createServiceLog, serviceSink } from '@hummingbird/observability';
 import { createServer } from './server.js';
 
 const pool = createPool();

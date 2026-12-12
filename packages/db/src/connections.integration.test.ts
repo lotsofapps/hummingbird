@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createAesGcmEncryption } from '@flea-market/application/commerce';
-import { parseCreatorEndpointAllowlist } from '@flea-market/providers';
+import { createAesGcmEncryption } from '@hummingbird/application/commerce';
+import { parseCreatorEndpointAllowlist } from '@hummingbird/providers';
 import { PostgresConnectionStore } from './connections.js';
 import { applyMigrations } from './migrate.js';
 

@@ -5,16 +5,16 @@ import type {
   CommerceAudit,
   PaymentOrder,
   PurchaseSnapshot,
-} from '@flea-market/application/commerce';
+} from '@hummingbird/application/commerce';
 import {
   createAesGcmEncryption,
   createCommerceUseCases,
   createPurchaseHandleSigner,
-} from '@flea-market/application/commerce';
+} from '@hummingbird/application/commerce';
 import {
   claimClientAttemptLimit,
   recoveryCodeAttemptLimit,
-} from '@flea-market/domain';
+} from '@hummingbird/domain';
 import { PostgresCommerceStore } from './commerce.js';
 import { PostgresConnectionStore } from './connections.js';
 import { applyMigrations } from './migrate.js';

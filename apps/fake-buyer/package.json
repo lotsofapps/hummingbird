@@ -1,5 +1,5 @@
 {
-  "name": "@flea-market/fake-buyer",
+  "name": "@hummingbird/fake-buyer",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -18,14 +18,14 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
-    "@flea-market/application": "workspace:*",
-    "@flea-market/creator-api": "workspace:*",
-    "@flea-market/db": "workspace:*",
-    "@flea-market/fake-creator": "workspace:*",
-    "@flea-market/providers": "workspace:*",
-    "@flea-market/usage-api": "workspace:*"
+    "@hummingbird/application": "workspace:*",
+    "@hummingbird/creator-api": "workspace:*",
+    "@hummingbird/db": "workspace:*",
+    "@hummingbird/fake-creator": "workspace:*",
+    "@hummingbird/providers": "workspace:*",
+    "@hummingbird/usage-api": "workspace:*"
   },
   "dependencies": {
-    "@flea-market/observability": "workspace:*"
+    "@hummingbird/observability": "workspace:*"
   }
 }

@@ -4,7 +4,7 @@ import type {
   OfferOptionsView,
   PlanView,
   ProjectView,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 import { api } from '../api';
 import {
   formatDuration,

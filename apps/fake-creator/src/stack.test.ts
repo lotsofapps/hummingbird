@@ -408,7 +408,7 @@ describe('stack contract', () => {
     expect(dashboard).toMatch(
       /- type: rewrite\n\s+source: \/\*\n\s+destination: \/index\.html/,
     );
-    expect(dashboard).toContain('pnpm --filter @flea-market/contracts build');
+    expect(dashboard).toContain('pnpm --filter @hummingbird/contracts build');
     // engine-strict refuses a Node outside the range every package asks for,
     // so the version is pinned instead of left to the platform default.
     expect(dashboard).toMatch(/- key: NODE_VERSION\n\s+value: '24'/);
@@ -465,7 +465,7 @@ describe('stack contract', () => {
     expect(fixture).toContain('plan: free');
     expect(fixture).toContain('healthCheckPath: /health');
     expect(fixture).toContain(
-      'pnpm --filter @flea-market/fake-creator... build',
+      'pnpm --filter @hummingbird/fake-creator... build',
     );
     expect(fixture).toContain(
       'startCommand: node apps/fake-creator/dist/index.js',

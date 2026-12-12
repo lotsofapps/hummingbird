@@ -92,7 +92,7 @@
               && !(lib.hasSuffix ".tsbuildinfo" base);
           };
           workspace = pkgs.stdenv.mkDerivation (finalAttrs: {
-            pname = "flea-market-workspace";
+            pname = "hummingbird-workspace";
             inherit version;
             inherit src;
             pnpmDeps = pkgs.fetchPnpmDeps {
@@ -120,16 +120,16 @@
             '';
             installPhase = ''
               runHook preInstall
-              mkdir -p $out/lib/flea-market
+              mkdir -p $out/lib/hummingbird
               cp -a apps packages node_modules package.json pnpm-workspace.yaml \
-                $out/lib/flea-market/
+                $out/lib/hummingbird/
               runHook postInstall
             '';
           });
           service =
             name: entrypoint:
             pkgs.writeShellScriptBin name ''
-              cd ${workspace}/lib/flea-market
+              cd ${workspace}/lib/hummingbird
               exec ${nodejs}/bin/node ${entrypoint} "$@"
             '';
           creator-api = service "creator-api" "apps/creator-api/dist/index.js";
@@ -142,9 +142,9 @@
           # only by deploy/creator-test/compose.yaml. It shares the repository
           # and the test gate, and is in no platform image or the default set.
           fake-creator = service "fake-creator" "apps/fake-creator/dist/index.js";
-          dashboard = pkgs.runCommand "flea-market-dashboard" { } ''
+          dashboard = pkgs.runCommand "hummingbird-dashboard" { } ''
             mkdir -p $out
-            cp -a ${workspace}/lib/flea-market/apps/dashboard/dist/. $out/
+            cp -a ${workspace}/lib/hummingbird/apps/dashboard/dist/. $out/
           '';
           # Container images package the same service derivations the binary
           # outputs expose, so the image and the store path cannot drift.
@@ -235,7 +235,7 @@
             cmd = [ "/bin/db-migrate" ];
           };
           # Caddy plus the dashboard build: the edge in the documented topology.
-          edge-root = pkgs.runCommand "flea-market-edge-root" { } ''
+          edge-root = pkgs.runCommand "hummingbird-edge-root" { } ''
             mkdir -p $out/srv/dashboard $out/etc/caddy $out/tmp
             cp -a ${dashboard}/. $out/srv/dashboard/
             cp ${./Caddyfile} $out/etc/caddy/Caddyfile
@@ -262,7 +262,7 @@
             ];
           };
           default = pkgs.symlinkJoin {
-            name = "flea-market";
+            name = "hummingbird";
             paths = [
               creator-api
               creator-provision

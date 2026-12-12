@@ -6,14 +6,14 @@ import {
   createCommerceUseCases,
   createPurchaseHandleSigner,
   type PurchaseSnapshot,
-} from '@flea-market/application/commerce';
-import { createRunEventLog } from '@flea-market/application/run-events';
+} from '@hummingbird/application/commerce';
+import { createRunEventLog } from '@hummingbird/application/run-events';
 import type {
   CreatorService,
   PaymentProvider,
   PaymentProviderReader,
   VerifiedPayment,
-} from '@flea-market/providers/commerce';
+} from '@hummingbird/providers/commerce';
 import { PostgresCommerceStore } from './commerce.js';
 import { PostgresConnectionStore } from './connections.js';
 import { applyMigrations } from './migrate.js';

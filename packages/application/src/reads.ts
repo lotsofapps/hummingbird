@@ -9,7 +9,7 @@ import type {
   OrderView,
   ProviderConnectionView,
   ProviderConnectionsView,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 import type { CommerceEncryption } from './commerce.js';
 import type { SessionStore } from './session.js';
 

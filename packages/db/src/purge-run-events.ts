@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import type { Pool } from 'pg';
-import { createServiceLog } from '@flea-market/observability';
+import { createServiceLog } from '@hummingbird/observability';
 import { createPool } from './pool.js';
 
 /** Money-path run events are kept this long unless the env says otherwise. */

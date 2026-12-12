@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type {
   OperationCost,
   OperationPolicyReader,
-} from '@flea-market/application';
+} from '@hummingbird/application';
 
 export class PostgresOperationPolicies implements OperationPolicyReader {
   constructor(private readonly pool: Pool) {}

@@ -8,37 +8,37 @@ import type {
   CommerceStore,
   EmailSender,
   PurchaseHandleSigner,
-} from '@flea-market/application/commerce';
-import { createCommerceUseCases } from '@flea-market/application/commerce';
-import type { Ledger } from '@flea-market/application';
+} from '@hummingbird/application/commerce';
+import { createCommerceUseCases } from '@hummingbird/application/commerce';
+import type { Ledger } from '@hummingbird/application';
 import {
   createBalanceUseCase,
   createEntitlementRevocationUseCase,
-} from '@flea-market/application';
+} from '@hummingbird/application';
 import type {
   FeeModelStore,
   FeeQuoteInput,
-} from '@flea-market/application/fees';
+} from '@hummingbird/application/fees';
 import {
   CreatorEndpointInUseError,
   CreatorEndpointNotFoundError,
   CreatorEndpointUnreachableError,
   createCreatorEndpointUseCases,
-} from '@flea-market/application/creator-endpoints';
+} from '@hummingbird/application/creator-endpoints';
 import {
   ProviderConnectionInUseError,
   ProviderConnectionInputError,
   ProviderConnectionNotFoundError,
   createProviderConnectionUseCases,
-} from '@flea-market/application/provider-connections';
-import { createFeeQuoteUseCases } from '@flea-market/application/fees';
-import type { OfferStore } from '@flea-market/application/offers';
-import { createOfferUseCases } from '@flea-market/application/offers';
-import type { CreatorReadStore } from '@flea-market/application/reads';
-import { createReadUseCases } from '@flea-market/application/reads';
-import type { NotificationUseCases } from '@flea-market/application/notifications';
-import type { RunEventPort } from '@flea-market/application/run-events';
-import { createRunEventLog } from '@flea-market/application/run-events';
+} from '@hummingbird/application/provider-connections';
+import { createFeeQuoteUseCases } from '@hummingbird/application/fees';
+import type { OfferStore } from '@hummingbird/application/offers';
+import { createOfferUseCases } from '@hummingbird/application/offers';
+import type { CreatorReadStore } from '@hummingbird/application/reads';
+import { createReadUseCases } from '@hummingbird/application/reads';
+import type { NotificationUseCases } from '@hummingbird/application/notifications';
+import type { RunEventPort } from '@hummingbird/application/run-events';
+import { createRunEventLog } from '@hummingbird/application/run-events';
 import {
   createHttpMetrics,
   createMetricsRegistry,
@@ -51,12 +51,12 @@ import {
   type LogService,
   type RunLog,
   type ServiceLog,
-} from '@flea-market/observability';
+} from '@hummingbird/observability';
 import {
   createSessionUseCases,
   pendingLoginTtlMs,
   sessionTtlMs,
-} from '@flea-market/application/session';
+} from '@hummingbird/application/session';
 import {
   acknowledgeProviderPriceRequest,
   attachCreatorEndpointRequest,
@@ -93,21 +93,21 @@ import {
   updateCouponRequest,
   updateItemRequest,
   updateNotificationRequest,
-} from '@flea-market/contracts';
-import type { OperatorRequestView } from '@flea-market/contracts';
-import type { ConnectionStore } from '@flea-market/db';
-import { ConnectionExistsError, ConnectionInputError } from '@flea-market/db';
+} from '@hummingbird/contracts';
+import type { OperatorRequestView } from '@hummingbird/contracts';
+import type { ConnectionStore } from '@hummingbird/db';
+import { ConnectionExistsError, ConnectionInputError } from '@hummingbird/db';
 import type {
   CreatorEndpointAllowlist,
   CreatorService,
   PaymentProviderReader,
-} from '@flea-market/providers';
+} from '@hummingbird/providers';
 import {
   isAllowedCreatorEndpoint,
   noCreatorEndpoints,
   PaymentProviderError,
-} from '@flea-market/providers';
-import { CommerceError, LedgerError } from '@flea-market/domain/errors';
+} from '@hummingbird/providers';
+import { CommerceError, LedgerError } from '@hummingbird/domain/errors';
 import { clearCookie, readCookie, serializeCookie } from './cookies.js';
 import { forwardedForIgnoredMetric, type TrustProxy } from './deployment.js';
 import type { DashboardAuth } from './sign-in.js';

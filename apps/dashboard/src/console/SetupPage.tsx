@@ -7,7 +7,7 @@ import type {
   OfferOptionsView,
   ProjectView,
   ProviderConnectionView,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 import { api, creatorApiBase } from '../api';
 import { formatDate, maskAccount, providerName, shortId } from '../format';
 import { Icon } from '../icons';

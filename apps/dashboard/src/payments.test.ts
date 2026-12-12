@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderConnectionView } from '@flea-market/contracts';
+import type { ProviderConnectionView } from '@hummingbird/contracts';
 import { itemStatus, paymentBlocker } from './payments';
 
 function connection(

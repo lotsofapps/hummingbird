@@ -9,33 +9,33 @@ import {
   it,
 } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { Ledger } from '@flea-market/application';
+import type { Ledger } from '@hummingbird/application';
 import {
   createAesGcmEncryption,
   createPurchaseHandleSigner,
-} from '@flea-market/application/commerce';
-import type { OfferAudit } from '@flea-market/application/offers';
-import type { CreatorReadStore } from '@flea-market/application/reads';
+} from '@hummingbird/application/commerce';
+import type { OfferAudit } from '@hummingbird/application/offers';
+import type { CreatorReadStore } from '@hummingbird/application/reads';
 import type {
   CreatorEndpointAllowlist,
   CreatorService,
-} from '@flea-market/providers';
+} from '@hummingbird/providers';
 import {
   createCreatorService,
   createPaddlePaymentProvider,
   createPaymentProviderReader,
   parseCreatorEndpointAllowlist,
-} from '@flea-market/providers';
+} from '@hummingbird/providers';
 import {
   createPool,
   hashCreatorKey,
   PostgresCommerceStore,
   PostgresConnectionStore,
   PostgresOfferStore,
-} from '@flea-market/db';
-import { applyMigrations } from '@flea-market/db/migrate';
-import type { FakeCreatorServer } from '@flea-market/fake-creator';
-import { createFakeCreator } from '@flea-market/fake-creator';
+} from '@hummingbird/db';
+import { applyMigrations } from '@hummingbird/db/migrate';
+import type { FakeCreatorServer } from '@hummingbird/fake-creator';
+import { createFakeCreator } from '@hummingbird/fake-creator';
 import { createServer } from './server.js';
 
 // Drives the real creator client over loopback against apps/fake-creator and

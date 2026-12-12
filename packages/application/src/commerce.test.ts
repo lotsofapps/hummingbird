@@ -14,8 +14,8 @@ import {
 import type {
   CreatorService,
   PaymentProvider,
-} from '@flea-market/providers/commerce';
-import { PaymentProviderError } from '@flea-market/providers/commerce';
+} from '@hummingbird/providers/commerce';
+import { PaymentProviderError } from '@hummingbird/providers/commerce';
 
 const snapshot: PurchaseSnapshot = {
   sellableItemId: 'item-1',

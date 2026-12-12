@@ -6,7 +6,7 @@ import type {
   PlanView,
   ProjectView,
   ProviderConnectionView,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 import { api } from '../api';
 import { formatDuration, formatMoney, pluralize } from '../format';
 import { useRemote } from '../useRemote';

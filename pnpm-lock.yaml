@@ -44,35 +44,35 @@ importers:
       '@fastify/cors':
         specifier: ^11.4.0
         version: 11.4.0
-      '@flea-market/application':
+      '@hummingbird/application':
         specifier: workspace:*
         version: link:../../packages/application
-      '@flea-market/contracts':
+      '@hummingbird/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@flea-market/db':
+      '@hummingbird/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@flea-market/domain':
+      '@hummingbird/domain':
         specifier: workspace:*
         version: link:../../packages/domain
-      '@flea-market/observability':
+      '@hummingbird/observability':
         specifier: workspace:*
         version: link:../../packages/observability
-      '@flea-market/providers':
+      '@hummingbird/providers':
         specifier: workspace:*
         version: link:../../packages/providers
       fastify:
         specifier: ^5.6.2
         version: 5.12.7
     devDependencies:
-      '@flea-market/fake-creator':
+      '@hummingbird/fake-creator':
         specifier: workspace:*
         version: link:../fake-creator
 
   apps/dashboard:
     dependencies:
-      '@flea-market/contracts':
+      '@hummingbird/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@vitejs/plugin-react':
@@ -100,32 +100,32 @@ importers:
 
   apps/fake-buyer:
     dependencies:
-      '@flea-market/observability':
+      '@hummingbird/observability':
         specifier: workspace:*
         version: link:../../packages/observability
     devDependencies:
-      '@flea-market/application':
+      '@hummingbird/application':
         specifier: workspace:*
         version: link:../../packages/application
-      '@flea-market/creator-api':
+      '@hummingbird/creator-api':
         specifier: workspace:*
         version: link:../creator-api
-      '@flea-market/db':
+      '@hummingbird/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@flea-market/fake-creator':
+      '@hummingbird/fake-creator':
         specifier: workspace:*
         version: link:../fake-creator
-      '@flea-market/providers':
+      '@hummingbird/providers':
         specifier: workspace:*
         version: link:../../packages/providers
-      '@flea-market/usage-api':
+      '@hummingbird/usage-api':
         specifier: workspace:*
         version: link:../usage-api
 
   apps/fake-creator:
     dependencies:
-      '@flea-market/observability':
+      '@hummingbird/observability':
         specifier: workspace:*
         version: link:../../packages/observability
       hummingbird-creator-sdk:
@@ -134,19 +134,19 @@ importers:
 
   apps/usage-api:
     dependencies:
-      '@flea-market/application':
+      '@hummingbird/application':
         specifier: workspace:*
         version: link:../../packages/application
-      '@flea-market/contracts':
+      '@hummingbird/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@flea-market/db':
+      '@hummingbird/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@flea-market/domain':
+      '@hummingbird/domain':
         specifier: workspace:*
         version: link:../../packages/domain
-      '@flea-market/observability':
+      '@hummingbird/observability':
         specifier: workspace:*
         version: link:../../packages/observability
       fastify:
@@ -155,16 +155,16 @@ importers:
 
   packages/application:
     dependencies:
-      '@flea-market/contracts':
+      '@hummingbird/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@flea-market/domain':
+      '@hummingbird/domain':
         specifier: workspace:*
         version: link:../domain
-      '@flea-market/observability':
+      '@hummingbird/observability':
         specifier: workspace:*
         version: link:../observability
-      '@flea-market/providers':
+      '@hummingbird/providers':
         specifier: workspace:*
         version: link:../providers
     devDependencies:
@@ -184,19 +184,19 @@ importers:
 
   packages/db:
     dependencies:
-      '@flea-market/application':
+      '@hummingbird/application':
         specifier: workspace:*
         version: link:../application
-      '@flea-market/contracts':
+      '@hummingbird/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@flea-market/domain':
+      '@hummingbird/domain':
         specifier: workspace:*
         version: link:../domain
-      '@flea-market/observability':
+      '@hummingbird/observability':
         specifier: workspace:*
         version: link:../observability
-      '@flea-market/providers':
+      '@hummingbird/providers':
         specifier: workspace:*
         version: link:../providers
       pg:
@@ -213,7 +213,7 @@ importers:
 
   packages/providers:
     dependencies:
-      '@flea-market/contracts':
+      '@hummingbird/contracts':
         specifier: workspace:*
         version: link:../contracts
       jose:

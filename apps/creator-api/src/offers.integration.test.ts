@@ -8,25 +8,25 @@ import {
   expect,
   it,
 } from 'vitest';
-import type { Ledger } from '@flea-market/application';
+import type { Ledger } from '@hummingbird/application';
 import {
   createAesGcmEncryption,
   createPurchaseHandleSigner,
-} from '@flea-market/application/commerce';
-import type { CreatorReadStore } from '@flea-market/application/reads';
-import type { CreateOfferView } from '@flea-market/contracts';
+} from '@hummingbird/application/commerce';
+import type { CreatorReadStore } from '@hummingbird/application/reads';
+import type { CreateOfferView } from '@hummingbird/contracts';
 import {
   createPool,
   hashCreatorKey,
   PostgresCommerceStore,
   PostgresConnectionStore,
   PostgresOfferStore,
-} from '@flea-market/db';
-import { applyMigrations } from '@flea-market/db/migrate';
+} from '@hummingbird/db';
+import { applyMigrations } from '@hummingbird/db/migrate';
 import {
   createCreatorService,
   createPaymentProviderReader,
-} from '@flea-market/providers';
+} from '@hummingbird/providers';
 import { createServer } from './server.js';
 
 // Drives the combined POST /v1/offers wizard over real HTTP against the real

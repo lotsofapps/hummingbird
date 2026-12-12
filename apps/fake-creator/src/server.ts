@@ -2,7 +2,7 @@ import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { platformOrigins, postToPlatform } from 'hummingbird-creator-sdk';
 import type { PlatformTarget } from 'hummingbird-creator-sdk';
-import { createServiceLog } from '@flea-market/observability';
+import { createServiceLog } from '@hummingbird/observability';
 import { paddleCallbackPath, signedPaddlePaidNotice } from './paddle.js';
 
 // A stand-in for the two outbound dependencies the buyer path calls. One

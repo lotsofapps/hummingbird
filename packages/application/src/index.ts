@@ -3,10 +3,10 @@ import type {
   AuthorizeRequest,
   ReleaseRequest,
   SettleRequest,
-} from '@flea-market/contracts';
-import { LedgerError } from '@flea-market/domain/errors';
-import type { RunLog } from '@flea-market/observability';
-import { noRunLog } from '@flea-market/observability';
+} from '@hummingbird/contracts';
+import { LedgerError } from '@hummingbird/domain/errors';
+import type { RunLog } from '@hummingbird/observability';
+import { noRunLog } from '@hummingbird/observability';
 
 export type TrustedCreator = { creatorId: string };
 export type OperationCost =

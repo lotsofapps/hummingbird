@@ -111,7 +111,7 @@ case "$verb" in
 esac
 
 repo_root=$(find_repo_root) ||
-  die "run from inside the flea-market checkout (no pnpm-workspace.yaml above $PWD)"
+  die "run from inside the Hummingbird checkout (no pnpm-workspace.yaml above $PWD)"
 cd "$repo_root"
 
 env_file=""

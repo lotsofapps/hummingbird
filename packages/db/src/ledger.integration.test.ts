@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { AuditContext } from '@flea-market/application';
+import type { AuditContext } from '@hummingbird/application';
 import { PostgresLedger } from './ledger.js';
 import { applyMigrations } from './migrate.js';
 

@@ -10,8 +10,8 @@ import type {
   EntitlementRecord,
   OrderRecord,
   ProviderConnectionRecord,
-} from '@flea-market/application/reads';
-import type { OrderView } from '@flea-market/contracts';
+} from '@hummingbird/application/reads';
+import type { OrderView } from '@hummingbird/contracts';
 
 async function transaction<T>(
   pool: Pool,

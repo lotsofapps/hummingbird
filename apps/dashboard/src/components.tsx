@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { ProjectView } from '@flea-market/contracts';
+import type { ProjectView } from '@hummingbird/contracts';
 import type { PaymentBlocker } from './payments';
 
 /**

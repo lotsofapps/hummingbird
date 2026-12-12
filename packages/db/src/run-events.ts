@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type {
   RunEventPort,
   RunEventRecord,
-} from '@flea-market/application/run-events';
+} from '@hummingbird/application/run-events';
 
 const insertSql = `
   INSERT INTO run_event

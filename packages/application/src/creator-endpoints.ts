@@ -1,4 +1,4 @@
-import type { CreatorService } from '@flea-market/providers/commerce';
+import type { CreatorService } from '@hummingbird/providers/commerce';
 
 /** The tenant's own endpoint, as a save needs to see it before replacing it. */
 export type StoredCreatorEndpoint = {

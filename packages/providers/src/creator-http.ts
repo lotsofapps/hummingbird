@@ -7,7 +7,7 @@ import type { IncomingMessage } from 'node:http';
 import {
   creatorMetadata,
   reservationResult,
-} from '@flea-market/contracts/commerce';
+} from '@hummingbird/contracts/commerce';
 import type { CreatorService } from './commerce.js';
 import {
   type CreatorEndpointAllowlist,

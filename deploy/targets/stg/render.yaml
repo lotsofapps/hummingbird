@@ -196,7 +196,7 @@ services:
     # No `corepack enable`: Render's image has a read-only /usr and already
     # ships pnpm at /usr/bin/pnpm, provisioned from `packageManager` in
     # package.json. Enabling it again tries to unlink that shim and fails EROFS.
-    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @flea-market/contracts build && pnpm --filter @flea-market/dashboard build
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @hummingbird/contracts build && pnpm --filter @hummingbird/dashboard build
     staticPublishPath: apps/dashboard/dist
     envVars:
       # engine-strict is set in .npmrc and every package asks for Node 24, so a
@@ -247,7 +247,7 @@ services:
     region: singapore
     # No `corepack enable`, for the reason given on the dashboard above: the
     # image's pnpm already reads the `packageManager` pin, and /usr is read-only.
-    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @flea-market/fake-creator... build
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @hummingbird/fake-creator... build
     startCommand: node apps/fake-creator/dist/index.js
     # Liveness, not readiness. The fake holds no database, and the whole point
     # of this probe is that a test can wake it with one cheap request.

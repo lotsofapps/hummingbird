@@ -2,7 +2,7 @@ import type {
   ProviderFeeQuoteView,
   ProviderFeesView,
   ProviderName,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 
 export type FeeModelRecord = {
   provider: ProviderName;

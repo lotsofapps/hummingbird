@@ -187,7 +187,7 @@ function startFake() {
 function provision(args, env) {
   return execFileSync(
     'pnpm',
-    ['--filter', '@flea-market/creator-api', 'provision-connection', ...args],
+    ['--filter', '@hummingbird/creator-api', 'provision-connection', ...args],
     {
       cwd: repoRoot,
       env: { ...process.env, ...env },
