@@ -1,9 +1,14 @@
 import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import { platformOrigins, postToPlatform } from 'hummingbird-creator-sdk';
+import {
+  convertPaddleWebhook,
+  platformOrigins,
+  postPaidNotice,
+  verifyPaddleWebhook,
+} from 'hummingbird-creator-sdk';
 import type { PlatformTarget } from 'hummingbird-creator-sdk';
 import { createServiceLog } from '@hummingbird/observability';
-import { paddleCallbackPath, signedPaddlePaidNotice } from './paddle.js';
+import { signedPaddlePaidNotice } from './paddle.js';
 
 // A stand-in for the two outbound dependencies the buyer path calls. One
 // process carries four faces:
@@ -15,18 +20,20 @@ import { paddleCallbackPath, signedPaddlePaidNotice } from './paddle.js';
 //             idempotent reservations, CAPACITY and RESERVATION_TTL_SECONDS.
 //   provider  POST /paddle/transactions
 //   checkout  GET  /checkout       the fake Paddle page a seller-owned
-//             POST /checkout/pay   connection hands the buyer to; Pay signs
-//                                  and posts the Paddle transaction.completed
-//                                  notice to the platform's callback route
+//             POST /checkout/pay   connection hands the buyer to. Pay acts as
+//                                  the creator: it receives the provider's
+//                                  signed notice, verifies it with the
+//                                  notification secret, converts it with the
+//                                  SDK and tells the platform the order is
+//                                  paid with the creator API key.
 //   fault     POST   /fake/fault   {mode, count} arms the next creator calls
 //             DELETE /fake/fault   clears every armed fault
 //             GET    /fake/report  what the fake actually saw
 //   health    GET /health          200, no counters, always on
 //
 // The checkout face is opt-in: it answers 404 unless the process is given that
-// connection's notification secret. The SDK owns the platform origin; the
-// connection id and checkout key come from each handoff link. The page never
-// shows or logs the secret.
+// connection's notification secret and a creator API key. The SDK owns the
+// platform origin. The page never shows or logs either secret.
 //
 // The fault face is deterministic: one armed mode is consumed by the next
 // matching creator call (metadata for bad-metadata, reservations for
@@ -57,14 +64,15 @@ export type FakeCreatorItem = {
 
 /**
  * The checkout face: the fake Paddle page a seller-owned connection hands the
- * buyer to. Pay posts a signed transaction.completed notice to the platform and
- * sends the buyer back to the purchase page.
+ * buyer to. Pay receives the provider's signed transaction.completed notice,
+ * verifies it, converts it with the SDK, tells the platform the order is paid
+ * with the creator API key, and sends the buyer back to the purchase page.
  */
 export type FakeCheckoutOptions = {
-  /** That connection's notification secret. Used only to sign the notice. */
-  webhookSecret: string;
-  /** Paddle business id to put on the notice, when the connection has one. */
-  sellerId?: string;
+  /** That connection's notification secret, used to verify the provider notice. */
+  notificationSecret: string;
+  /** The creator server API key that proves the tenant to the platform. */
+  creatorApiKey: string;
   /**
    * The platform Pay posts to and returns the buyer to. Defaults to the local
    * platform; the entrypoint pins staging when it runs as production.
@@ -209,7 +217,6 @@ type CheckoutFields = {
   checkoutKey: string;
   amountMinor: string;
   currency: string;
-  connectionId: string;
 };
 
 function validCheckoutFields(fields: CheckoutFields): boolean {
@@ -219,9 +226,7 @@ function validCheckoutFields(fields: CheckoutFields): boolean {
     fields.checkoutKey.length > 0 &&
     fields.checkoutKey.length <= 200 &&
     /^[0-9]{1,12}$/.test(fields.amountMinor) &&
-    /^[A-Z]{3}$/.test(fields.currency) &&
-    fields.connectionId.length > 0 &&
-    fields.connectionId.length <= 200
+    /^[A-Z]{3}$/.test(fields.currency)
   );
 }
 
@@ -251,7 +256,7 @@ button { width: 100%; padding: 0.8rem 1rem; font: inherit; font-weight: 600; col
 <main>
 <p class="badge">Fake creator &middot; test checkout</p>
 <h1>Confirm your purchase</h1>
-<p>This page stands in for the seller's Paddle checkout. Pay sends a signed test notice to the platform; no money moves.</p>
+<p>This page stands in for the seller's Paddle checkout. Pay receives and verifies a signed test notice, then tells the platform the order is paid; no money moves.</p>
 <dl>
 <dt>Order</dt><dd>${escapeHtml(fields.orderId)}</dd>
 <dt>Amount</dt><dd>${price}</dd>
@@ -261,7 +266,6 @@ button { width: 100%; padding: 0.8rem 1rem; font: inherit; font-weight: 600; col
 <input type="hidden" name="checkout_key" value="${escapeHtml(fields.checkoutKey)}">
 <input type="hidden" name="amount_minor" value="${escapeHtml(fields.amountMinor)}">
 <input type="hidden" name="currency" value="${escapeHtml(fields.currency)}">
-<input type="hidden" name="provider_connection_id" value="${escapeHtml(fields.connectionId)}">
 <button type="submit">Pay</button>
 </form>
 </main>
@@ -328,8 +332,10 @@ function wait(ms: number, request: IncomingMessage): Promise<void> {
 }
 
 function normalizeCheckout(options: FakeCheckoutOptions): FakeCheckoutOptions {
-  if (!options.webhookSecret)
-    throw new Error('checkout.webhookSecret is required');
+  if (!options.notificationSecret)
+    throw new Error('checkout.notificationSecret is required');
+  if (!options.creatorApiKey)
+    throw new Error('checkout.creatorApiKey is required');
   if (options.returnUrl === undefined) return options;
   const returnUrl = options.returnUrl.trim();
   const returnParsed = new URL(returnUrl);
@@ -507,8 +513,6 @@ export function createFakeCreator(
       checkoutKey: url.searchParams.get('checkout_key')?.trim() ?? '',
       amountMinor: url.searchParams.get('amount_minor')?.trim() ?? '',
       currency: (url.searchParams.get('currency')?.trim() ?? '').toUpperCase(),
-      connectionId:
-        url.searchParams.get('provider_connection_id')?.trim() ?? '',
     };
     if (!validCheckoutFields(fields)) {
       sendHtml(
@@ -524,8 +528,9 @@ export function createFakeCreator(
     sendHtml(response, 200, checkoutHtml(fields));
   }
 
-  // Build and sign the Paddle paid notice here, then hand the bytes to the
-  // SDK for delivery. The secret stays in this process.
+  // Play the creator: take the provider's signed notice, verify it with the
+  // notification secret, convert it with the SDK, then tell the platform the
+  // order is paid with the creator API key. The secrets stay in this process.
   async function payCheckout(
     request: IncomingMessage,
     response: ServerResponse,
@@ -537,7 +542,6 @@ export function createFakeCreator(
       checkoutKey: form.get('checkout_key')?.trim() ?? '',
       amountMinor: form.get('amount_minor')?.trim() ?? '',
       currency: (form.get('currency')?.trim() ?? '').toUpperCase(),
-      connectionId: form.get('provider_connection_id')?.trim() ?? '',
     };
     if (!validCheckoutFields(fields)) {
       sendHtml(
@@ -561,22 +565,30 @@ export function createFakeCreator(
     let failure = '';
     try {
       const notice = signedPaddlePaidNotice({
-        notificationSecret: checkout.webhookSecret,
+        notificationSecret: checkout.notificationSecret,
         orderId: fields.orderId,
         checkoutKey: fields.checkoutKey,
         amountMinor: fields.amountMinor,
         currency: fields.currency,
-        ...(checkout.sellerId ? { sellerId: checkout.sellerId } : {}),
         now,
       });
-      const answer = await postToPlatform({
+      if (
+        !verifyPaddleWebhook({
+          rawBody: notice.body,
+          signature: notice.signature,
+          secret: checkout.notificationSecret,
+          now: new Date(now()),
+        })
+      )
+        throw new Error('the provider notice did not verify');
+      const order = convertPaddleWebhook(JSON.parse(notice.body));
+      const answer = await postPaidNotice({
         target: platform,
-        path: paddleCallbackPath(fields.connectionId),
-        body: notice.body,
-        headers: {
-          'content-type': 'application/json',
-          'paddle-signature': notice.signature,
-        },
+        apiKey: checkout.creatorApiKey,
+        orderId: order.orderId,
+        checkoutKey: order.checkoutKey,
+        amountMinor: order.amountMinor,
+        currency: order.currency,
         ...(checkout.fetch ? { fetch: checkout.fetch } : {}),
         signal: AbortSignal.timeout(noticeTimeoutMs),
       });
@@ -589,7 +601,7 @@ export function createFakeCreator(
         error instanceof Error &&
         (error.name === 'TimeoutError' || error.name === 'AbortError')
           ? `The platform did not answer within ${noticeTimeoutMs / 1000} seconds.`
-          : 'The platform could not be reached.';
+          : 'The platform could not be reached or refused the notice.';
     }
 
     if (!delivered) {

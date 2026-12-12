@@ -263,8 +263,6 @@ export const api = {
     provider: 'stripe' | 'paddle' | 'paypal';
     providerAccountId?: string;
     checkoutUrl?: string;
-    notificationSecret?: string;
-    transactionReadKey?: string;
   }) =>
     request<{ connection_id: string }>('POST', '/v1/provider-connections', {
       provider: input.provider,
@@ -272,12 +270,6 @@ export const api = {
         ? { provider_account_id: input.providerAccountId }
         : {}),
       ...(input.checkoutUrl ? { checkout_url: input.checkoutUrl } : {}),
-      ...(input.notificationSecret
-        ? { notification_secret: input.notificationSecret }
-        : {}),
-      ...(input.transactionReadKey
-        ? { transaction_read_key: input.transactionReadKey }
-        : {}),
     }),
   retireProviderConnection: (id: string) =>
     request<{ id: string }>(
@@ -290,8 +282,6 @@ export const api = {
     input: {
       checkoutUrl?: string;
       providerAccountId?: string;
-      notificationSecret?: string;
-      transactionReadKey?: string;
     },
   ) =>
     request<{ connection_id: string }>(
@@ -302,19 +292,9 @@ export const api = {
         ...(input.providerAccountId
           ? { provider_account_id: input.providerAccountId }
           : {}),
-        ...(input.notificationSecret
-          ? { notification_secret: input.notificationSecret }
-          : {}),
-        ...(input.transactionReadKey
-          ? { transaction_read_key: input.transactionReadKey }
-          : {}),
       },
     ),
-  setProviderSecret: (
-    id: string,
-    purpose: 'notification' | 'transaction_read',
-    value: string,
-  ) =>
+  setProviderSecret: (id: string, purpose: 'catalog_read', value: string) =>
     request<{ purpose: string }>(
       'PUT',
       `/v1/provider-connections/${encodeURIComponent(id)}/secrets/${purpose}`,

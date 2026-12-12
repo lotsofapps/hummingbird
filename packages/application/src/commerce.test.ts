@@ -127,13 +127,7 @@ function fixture(
       productRef: snapshot.productRef,
       createdAt: new Date('2026-02-01T00:00:00Z'),
     })),
-    recordPayment: vi.fn(async () => ({
-      duplicate: false,
-      confirmationKey: 'confirm:order-1',
-    })),
-    markProviderConnectionInvalid: vi.fn(async () => undefined),
     completeFulfillment: vi.fn(async () => ({ claimId: 'claim-1' })),
-    findOrderRunId: vi.fn(async () => null),
     startReplacementReservation: vi.fn(async (input) => ({
       attemptKey: input.attemptKey,
       confirmationKey: input.confirmationKey,
@@ -226,21 +220,9 @@ function fixture(
     checkoutUrl: 'https://pay.example/session-1',
     expiresAt: new Date('2026-10-29T12:05:00Z'),
   }));
-  const verifyPayment = vi.fn<PaymentProvider['verifyPayment']>(async () => ({
-    provider: 'stripe',
-    connectionId: snapshot.providerConnectionId,
-    eventId: 'evt-1',
-    orderId: 'order-1',
-    providerSessionId: 'session-1',
-    amountMinor: 500,
-    currency: 'USD',
-    payloadHash: id('event'),
-    verified: true as const,
-  }));
   const paymentProvider: PaymentProvider = {
     name: 'stripe',
     createCheckout,
-    verifyPayment,
   };
   const creator = reservationCalls satisfies CreatorService;
   const providers = { forProvider: vi.fn(() => paymentProvider) };
@@ -270,7 +252,6 @@ function fixture(
     creator,
     paymentProvider,
     createCheckout,
-    verifyPayment,
     reserve,
     confirm,
     fetchMetadata,
@@ -507,27 +488,6 @@ describe('commerce use cases', () => {
       action: 'provider_checkout_created',
     });
 
-    await f.useCases.recordVerifiedPayment({
-      provider: 'stripe',
-      connectionId: snapshot.providerConnectionId,
-      eventId: 'evt-1',
-      orderId: 'order-1',
-      providerSessionId: 'session-1',
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: id('event'),
-      verified: true,
-    });
-    const paid = vi.mocked(f.store.recordPayment).mock.calls[0]![0].audit;
-    expectAudit(paid);
-    expect(paid).toMatchObject({
-      actorType: 'provider',
-      actorId: 'stripe',
-      action: 'payment_recorded',
-      before: { paymentStatus: 'pending' },
-      after: { paymentStatus: 'paid' },
-    });
-
     vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
       {
         creatorId: 'creator-1',
@@ -559,24 +519,20 @@ describe('commerce use cases', () => {
     });
   });
 
-  it('issues a claim only after verified payment and consumed fulfillment', async () => {
+  it('issues a claim after confirmation consumes the reservation', async () => {
     const f = fixture();
-    await f.useCases.checkout({
-      sellable_item_slug: 'starter',
-      idempotency_key: 'checkout',
-    });
-    await f.useCases.recordVerifiedPayment({
-      provider: 'stripe',
-      connectionId: snapshot.providerConnectionId,
-      eventId: 'evt-1',
-      orderId: 'order-1',
-      providerSessionId: 'session-1',
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: id('event'),
-      verified: true,
-    });
-    expect(f.store.recordPayment).toHaveBeenCalledOnce();
+    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
+      {
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        creatorConnectionId: snapshot.creatorConnectionId,
+        productRef: snapshot.productRef,
+        reservationId: 'reservation-1',
+        confirmationKey: 'confirm:order-1',
+        replacement: null,
+      },
+    ]);
+    await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
     expect(f.creator.confirm).toHaveBeenCalledWith({
       connectionId: snapshot.creatorConnectionId,
       reservationId: 'reservation-1',
@@ -592,55 +548,21 @@ describe('commerce use cases', () => {
     );
   });
 
-  it('records a duplicate event without confirming once resolution is required', async () => {
-    const f = fixture();
-    await f.useCases.checkout({
-      sellable_item_slug: 'starter',
-      idempotency_key: 'checkout',
-    });
-    vi.mocked(f.store.getOrderForPayment).mockResolvedValueOnce({
-      orderId: 'order-1',
-      creatorId: 'creator-1',
-      projectId: 'project-1',
-      provider: 'stripe',
-      paymentStatus: 'paid',
-      fulfillmentStatus: 'resolution_required',
-      amountMinor: 500,
-      currency: 'USD',
-      reservationId: 'reservation-1',
-      creatorConnectionId: snapshot.creatorConnectionId,
-      providerConnectionId: snapshot.providerConnectionId,
-      confirmationKey: 'confirm:order-1',
-      providerSessionId: 'session-1',
-      productRef: snapshot.productRef,
-      createdAt: new Date('2026-02-01T00:00:00Z'),
-    });
-
-    await f.useCases.recordVerifiedPayment({
-      provider: 'stripe',
-      connectionId: snapshot.providerConnectionId,
-      eventId: 'evt-1',
-      orderId: 'order-1',
-      providerSessionId: 'session-1',
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: id('event'),
-      verified: true,
-    });
-
-    expect(f.store.recordPayment).toHaveBeenCalledOnce();
-    expect(f.creator.confirm).not.toHaveBeenCalled();
-    expect(f.store.completeFulfillment).not.toHaveBeenCalled();
-  });
-
   it.each(['expired', 'unknown'] as const)(
     'creates one persisted replacement after explicit %s confirmation',
     async (status) => {
       const f = fixture();
-      await f.useCases.checkout({
-        sellable_item_slug: 'starter',
-        idempotency_key: 'checkout',
-      });
+      vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
+        {
+          creatorId: 'creator-1',
+          orderId: 'order-1',
+          creatorConnectionId: snapshot.creatorConnectionId,
+          productRef: snapshot.productRef,
+          reservationId: 'reservation-1',
+          confirmationKey: 'confirm:order-1',
+          replacement: null,
+        },
+      ]);
       f.confirm.mockResolvedValueOnce(status);
       f.reserve.mockResolvedValueOnce({
         status: 'reserved',
@@ -649,17 +571,7 @@ describe('commerce use cases', () => {
       });
       f.confirm.mockResolvedValueOnce('consumed');
 
-      await f.useCases.recordVerifiedPayment({
-        provider: 'stripe',
-        connectionId: snapshot.providerConnectionId,
-        eventId: 'evt-1',
-        orderId: 'order-1',
-        providerSessionId: 'session-1',
-        amountMinor: 500,
-        currency: 'USD',
-        payloadHash: id('event'),
-        verified: true,
-      });
+      await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
 
       expect(f.store.startReplacementReservation).toHaveBeenCalledOnce();
       expect(f.reserve).toHaveBeenCalledWith({
@@ -683,19 +595,20 @@ describe('commerce use cases', () => {
       sellable_item_slug: 'starter',
       idempotency_key: 'checkout',
     });
+    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
+      {
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        creatorConnectionId: snapshot.creatorConnectionId,
+        productRef: snapshot.productRef,
+        reservationId: 'reservation-1',
+        confirmationKey: 'confirm:order-1',
+        replacement: null,
+      },
+    ]);
     f.confirm.mockRejectedValueOnce(new Error('creator timed out'));
 
-    await f.useCases.recordVerifiedPayment({
-      provider: 'stripe',
-      connectionId: snapshot.providerConnectionId,
-      eventId: 'evt-1',
-      orderId: 'order-1',
-      providerSessionId: 'session-1',
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: id('event'),
-      verified: true,
-    });
+    await expect(f.useCases.retryConfirmations()).resolves.toBe(0);
 
     expect(f.store.startReplacementReservation).not.toHaveBeenCalled();
     expect(f.reserve).toHaveBeenCalledOnce();
@@ -737,24 +650,21 @@ describe('commerce use cases', () => {
 
   it('moves to resolution_required when the replacement is unavailable', async () => {
     const f = fixture();
-    await f.useCases.checkout({
-      sellable_item_slug: 'starter',
-      idempotency_key: 'checkout',
-    });
+    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
+      {
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        creatorConnectionId: snapshot.creatorConnectionId,
+        productRef: snapshot.productRef,
+        reservationId: 'reservation-1',
+        confirmationKey: 'confirm:order-1',
+        replacement: null,
+      },
+    ]);
     f.confirm.mockResolvedValueOnce('expired');
     f.reserve.mockResolvedValueOnce({ status: 'unavailable' });
 
-    await f.useCases.recordVerifiedPayment({
-      provider: 'stripe',
-      connectionId: snapshot.providerConnectionId,
-      eventId: 'evt-1',
-      orderId: 'order-1',
-      providerSessionId: 'session-1',
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: id('event'),
-      verified: true,
-    });
+    await expect(f.useCases.retryConfirmations()).resolves.toBe(0);
 
     expect(f.store.markReplacementUnavailable).toHaveBeenCalledOnce();
     expect(f.store.setResolutionRequired).not.toHaveBeenCalled();
@@ -835,27 +745,6 @@ describe('commerce use cases', () => {
       expect.objectContaining({ reason: 'replacement confirmation unknown' }),
     );
     expect(f.reserve).not.toHaveBeenCalled();
-    expect(f.store.completeFulfillment).not.toHaveBeenCalled();
-  });
-
-  it('does not complete fulfillment if reservation confirmation times out', async () => {
-    const f = fixture();
-    await f.useCases.checkout({
-      sellable_item_slug: 'starter',
-      idempotency_key: 'checkout',
-    });
-    f.confirm.mockRejectedValueOnce(new Error('creator timed out'));
-    await f.useCases.recordVerifiedPayment({
-      provider: 'stripe',
-      connectionId: snapshot.providerConnectionId,
-      eventId: 'evt-1',
-      orderId: 'order-1',
-      providerSessionId: 'session-1',
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: id('event'),
-      verified: true,
-    });
     expect(f.store.completeFulfillment).not.toHaveBeenCalled();
   });
 
@@ -1622,47 +1511,5 @@ describe('support handle recovery', () => {
         currency: 'USD',
       }),
     ).rejects.toMatchObject({ code });
-  });
-
-  it('marks the provider connection invalid when the callback signature fails', async () => {
-    const f = fixture();
-    f.verifyPayment.mockRejectedValueOnce(
-      new PaymentProviderError('invalid_signature', 'bad signature'),
-    );
-    await expect(
-      f.useCases.paymentNotification('stripe', {
-        connectionId: snapshot.providerConnectionId,
-        rawBody: Buffer.from('{}'),
-        signature: 'bad',
-      }),
-    ).rejects.toMatchObject({ code: 'invalid_signature' });
-    expect(f.store.markProviderConnectionInvalid).toHaveBeenCalledWith(
-      snapshot.providerConnectionId,
-    );
-  });
-
-  it('marks the provider connection invalid when the verified event names another provider', async () => {
-    const f = fixture();
-    f.verifyPayment.mockResolvedValueOnce({
-      provider: 'paddle',
-      connectionId: snapshot.providerConnectionId,
-      eventId: 'evt-1',
-      orderId: 'order-1',
-      providerSessionId: 'session-1',
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: id('event'),
-      verified: true,
-    });
-    await expect(
-      f.useCases.paymentNotification('stripe', {
-        connectionId: snapshot.providerConnectionId,
-        rawBody: Buffer.from('{}'),
-        signature: 'sig',
-      }),
-    ).rejects.toMatchObject({ code: 'forbidden' });
-    expect(f.store.markProviderConnectionInvalid).toHaveBeenCalledWith(
-      snapshot.providerConnectionId,
-    );
   });
 });

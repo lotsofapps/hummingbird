@@ -4,12 +4,12 @@
 //   BASE_URL=http://127.0.0.1:3000 USAGE_BASE_URL=http://127.0.0.1:3001 \
 //   OPERATOR_TOKEN=<token> CREATOR_ENDPOINT=http://127.0.0.1:4100/creator \
 //   CREATOR_BEARER_TOKEN=dev-creator-token PADDLE_API_KEY=... \
-//   PADDLE_WEBHOOK_SECRET=... node apps/fake-buyer/dist/index.js
+//   node apps/fake-buyer/dist/index.js
 //
 // Environment: BASE_URL (3000), USAGE_BASE_URL (3001), OPERATOR_TOKEN,
-// CREATOR_ENDPOINT, CREATOR_BEARER_TOKEN, PADDLE_API_KEY,
-// PADDLE_WEBHOOK_SECRET (all required), PADDLE_BUSINESS_ID, JOURNAL_DIR
-// (default var/runs). scripts/demo.sh starts the stack and runs this once.
+// CREATOR_ENDPOINT, CREATOR_BEARER_TOKEN, PADDLE_API_KEY (all required),
+// PADDLE_BUSINESS_ID, JOURNAL_DIR (default var/runs). scripts/demo.sh starts
+// the stack and runs this once.
 //
 // It is a development and test tool. NODE_ENV=production is refused. A failing
 // step exits non-zero and never stops the stack it drove.
@@ -45,7 +45,6 @@ const result = await runFakeBuyer({
   creatorEndpoint: required('CREATOR_ENDPOINT'),
   creatorBearerToken: required('CREATOR_BEARER_TOKEN'),
   paddleApiKey: required('PADDLE_API_KEY'),
-  paddleWebhookSecret: required('PADDLE_WEBHOOK_SECRET'),
   ...(process.env.PADDLE_BUSINESS_ID
     ? { paddleBusinessId: process.env.PADDLE_BUSINESS_ID }
     : {}),

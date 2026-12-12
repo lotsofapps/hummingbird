@@ -8,24 +8,33 @@ every process, without guessing.
 
 Every service writes the same shape. Nothing else is written to stdout.
 
-| field | required | meaning |
-| --- | --- | --- |
-| `ts` | yes | instant, RFC 3339 in UTC with milliseconds |
-| `level` | yes | `debug`, `info`, `warn`, `error` |
-| `service` | yes | `creator-api`, `usage-api`, `edge`, `jobs`, `fake-creator`, `fake-buyer` |
-| `event` | yes | stable name from the catalogue, `subject.past_participle` |
-| `req_id` | inside a request | one per inbound request, echoed on the response |
-| `run_id` | when the work belongs to a buyer's run | same value in every process that touches that run |
-| `outcome` | when the event has one | `ok`, `paid`, `duplicate`, `refused`, `failed`, … |
-| `cause` | with `refused` and `failed` | short reason, never a secret or an email |
-| `msg` | no | human fallback only; it is never the only field that carries meaning |
+| field     | required                               | meaning                                                                  |
+| --------- | -------------------------------------- | ------------------------------------------------------------------------ |
+| `ts`      | yes                                    | instant, RFC 3339 in UTC with milliseconds                               |
+| `level`   | yes                                    | `debug`, `info`, `warn`, `error`                                         |
+| `service` | yes                                    | `creator-api`, `usage-api`, `edge`, `jobs`, `fake-creator`, `fake-buyer` |
+| `event`   | yes                                    | stable name from the catalogue, `subject.past_participle`                |
+| `req_id`  | inside a request                       | one per inbound request, echoed on the response                          |
+| `run_id`  | when the work belongs to a buyer's run | same value in every process that touches that run                        |
+| `outcome` | when the event has one                 | `ok`, `paid`, `duplicate`, `refused`, `failed`, …                        |
+| `cause`   | with `refused` and `failed`            | short reason, never a secret or an email                                 |
+| `msg`     | no                                     | human fallback only; it is never the only field that carries meaning     |
 
 Identifiers allowed in a line: `order_id`, `item_id`, `claim_id`,
 `entitlement_id`, `hold_id`, `reservation_id`, `connection_id`,
 `provider_session_id`, `ticket_id`, `operation`, `actor`.
 
 ```json
-{"ts":"2026-11-19T16:16:01.296Z","level":"info","service":"creator-api","event":"order.paid","req_id":"req-e","run_id":"fb-mwnr58rt-15c858","order_id":"02235166-159d-4c68-8254-da80e142429c","outcome":"paid"}
+{
+  "ts": "2026-11-19T16:16:01.296Z",
+  "level": "info",
+  "service": "creator-api",
+  "event": "order.paid",
+  "req_id": "req-e",
+  "run_id": "fb-mwnr58rt-15c858",
+  "order_id": "02235166-159d-4c68-8254-da80e142429c",
+  "outcome": "paid"
+}
 ```
 
 Never written: claim codes, access secrets, API keys, creator keys, provider
@@ -54,7 +63,7 @@ request the platform makes.
 
 ```
 order.paid            claim.redeemed        usage.authorized
-provider.callback.received                   checkout.started
+provider.checkout.created                    checkout.started
 entitlement.created   reservation.created   run.failed
 ```
 
@@ -136,11 +145,11 @@ container log is a cache; `run_event` is the record of the money path.
 
 ## 6 · Where to look
 
-| question | where |
-| --- | --- |
+| question                            | where                                                                                                |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | what happened in this run, in order | `run_event` where `run_id = …`, then `var/runs/<run-id>.jsonl` and `grep <run-id>` over service logs |
-| did the platform pay this order | `run_event` where `order_id = …`, then `audit_log` |
-| why was this request refused | the line with `outcome` and `cause` |
-| is the stack healthy | `/readyz` per API, edge `/healthz` |
-| staging services | `scripts/stack.sh logs [service...]` |
-| containers | `podman compose logs -f creator-api` |
+| did the platform pay this order     | `run_event` where `order_id = …`, then `audit_log`                                                   |
+| why was this request refused        | the line with `outcome` and `cause`                                                                  |
+| is the stack healthy                | `/readyz` per API, edge `/healthz`                                                                   |
+| staging services                    | `scripts/stack.sh logs [service...]`                                                                 |
+| containers                          | `podman compose logs -f creator-api`                                                                 |

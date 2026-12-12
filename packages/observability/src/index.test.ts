@@ -162,7 +162,7 @@ describe('run log', () => {
       access_secret: 'secret-value',
       creator_key: 'fm_live_key',
       api_key: 'pdl_live_key',
-      webhook_secret: 'webhook-value',
+      client_secret: 'client-secret-value',
       oidc_secret: 'oidc-value',
       buyer_email: 'buyer@example.com',
       order_id: 'buyer@example.com',

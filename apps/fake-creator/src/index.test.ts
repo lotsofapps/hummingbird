@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// The checkout face is opt-in by one value: PADDLE_WEBHOOK_SECRET. Code owns
-// the platform origin; the connection id comes from each checkout link.
+// The checkout face is opt-in by two values: PADDLE_NOTIFICATION_SECRET and
+// CREATOR_API_KEY. Code owns the platform origin.
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = fileURLToPath(new URL('./index.ts', import.meta.url));
@@ -42,8 +42,8 @@ function baseEnv(): NodeJS.ProcessEnv {
   for (const name of [
     'HUMMING_BIRD_BASE_URL',
     'PADDLE_CONNECTION_ID',
-    'PADDLE_WEBHOOK_SECRET',
-    'PADDLE_BUSINESS_ID',
+    'PADDLE_NOTIFICATION_SECRET',
+    'CREATOR_API_KEY',
     'CHECKOUT_RETURN_URL',
     'FAKE_ALLOWED_PLATFORM_ORIGINS',
     'FAKE_FAULTS',
@@ -54,10 +54,11 @@ function baseEnv(): NodeJS.ProcessEnv {
 }
 
 describe('fake-creator entrypoint', () => {
-  it('serves the checkout face when only the notification secret is set', async () => {
+  it('serves the checkout face when the notification secret and API key are set', async () => {
     const line = await startupLine({
       ...baseEnv(),
-      PADDLE_WEBHOOK_SECRET: 'whsec_test',
+      PADDLE_NOTIFICATION_SECRET: 'whsec_test',
+      CREATOR_API_KEY: 'fm_creator_key',
     });
 
     expect(line).toContain('checkout served at /checkout');
@@ -66,11 +67,14 @@ describe('fake-creator entrypoint', () => {
   it('ignores the removed allowlist and posts to the local platform', async () => {
     const line = await startupLine({
       ...baseEnv(),
-      PADDLE_WEBHOOK_SECRET: 'whsec_test',
+      PADDLE_NOTIFICATION_SECRET: 'whsec_test',
+      CREATOR_API_KEY: 'fm_creator_key',
       FAKE_ALLOWED_PLATFORM_ORIGINS: 'https://attacker.test',
     });
 
-    expect(line).toContain('Pay posts to the development platform');
+    expect(line).toContain(
+      'Pay verifies the provider notice and posts to the development platform',
+    );
     expect(line).not.toContain('attacker.test');
   });
 
@@ -78,21 +82,28 @@ describe('fake-creator entrypoint', () => {
     const line = await startupLine({
       ...baseEnv(),
       NODE_ENV: 'production',
-      PADDLE_WEBHOOK_SECRET: 'whsec_test',
+      PADDLE_NOTIFICATION_SECRET: 'whsec_test',
+      CREATOR_API_KEY: 'fm_creator_key',
     });
 
-    expect(line).toContain('Pay posts to the staging platform');
+    expect(line).toContain('posts to the staging platform');
   });
 
-  it('keeps the checkout face off without the secret, and ignores the retired names', async () => {
-    const line = await startupLine({
+  it('keeps the checkout face off without both values, and ignores the retired names', async () => {
+    const missingKey = await startupLine({
       ...baseEnv(),
       HUMMING_BIRD_BASE_URL: 'https://dashboard.test',
       PADDLE_CONNECTION_ID: 'connection-1',
+      PADDLE_NOTIFICATION_SECRET: 'whsec_test',
     });
+    expect(missingKey).toContain('checkout disabled, /checkout answers 404');
+    expect(missingKey).not.toContain('https://dashboard.test');
+    expect(missingKey).not.toContain('connection-1');
 
-    expect(line).toContain('checkout disabled, /checkout answers 404');
-    expect(line).not.toContain('https://dashboard.test');
-    expect(line).not.toContain('connection-1');
+    const missingSecret = await startupLine({
+      ...baseEnv(),
+      CREATOR_API_KEY: 'fm_creator_key',
+    });
+    expect(missingSecret).toContain('checkout disabled, /checkout answers 404');
   });
 });

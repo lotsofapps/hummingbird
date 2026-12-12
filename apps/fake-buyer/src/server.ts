@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LogEventName } from '@hummingbird/observability';
@@ -6,9 +6,9 @@ import { createServiceLog } from '@hummingbird/observability';
 
 // A fake buyer for one run of the money path. It talks to a running Creator
 // API and Usage API over public HTTP only, never SQL, and drives the loopback
-// fake creator through them: provisioning, buyer read, checkout, a signed
-// provider callback posted twice, claim redemption twice and the usage
-// authorize, settle and release calls.
+// fake creator through them: provisioning, buyer read, checkout, the creator's
+// paid notice sent twice, claim redemption twice and the usage authorize,
+// settle and release calls.
 //
 // One run is one story. It carries one run id on every request, prints exactly
 // one line per step as it happens and appends the same lines to
@@ -30,9 +30,9 @@ export const buyerSteps = [
   'item.published',
   'buyer.item.read',
   'buyer.checkout.started',
-  'provider.callback.paid',
+  'creator.paid_notice.sent',
   'buyer.purchase.paid',
-  'provider.callback.duplicate',
+  'creator.paid_notice.duplicate',
   'claim.redeemed',
   'claim.redeem.refused',
   'usage.authorized',
@@ -55,9 +55,7 @@ export type FakeBuyerOptions = {
   creatorBearerToken: string;
   /** Paddle sandbox key stored on the provider connection. */
   paddleApiKey: string;
-  /** Paddle notification secret used to sign the callback. */
-  paddleWebhookSecret: string;
-  /** Paddle seller id the callback carries. Defaults to a fixture value. */
+  /** Paddle seller id the connection names. Defaults to a fixture value. */
   paddleBusinessId?: string;
   /** Where the run journal is written. Defaults to var/runs. */
   journalDir?: string;
@@ -82,7 +80,9 @@ export type FakeBuyerResult = {
 const defaultJournalDir = 'var/runs';
 const defaultBusinessId = 'biz_fake_buyer';
 const defaultTimeoutMs = 15_000;
-const purchaseTimeoutMs = 15_000;
+// Fulfilment is driven by the Creator API's 30-second confirmation sweep, not
+// by the paid notice itself, so the wait must clear one full interval.
+const purchaseTimeoutMs = 45_000;
 const priceMinor = 500;
 const currency = 'USD';
 const quota = 100;
@@ -178,6 +178,19 @@ function expect(condition: boolean, cause: string): void {
   if (!condition) throw new Error(cause);
 }
 
+// The fake Paddle transaction carries the platform's checkout key in its
+// custom_data. The fake creator reports the last transaction, so the buyer can
+// prove it paid with the same key the handoff carried.
+function checkoutKeyFromReport(payload: unknown, orderId: string): string {
+  const last = objectField(payload).last_transaction;
+  if (!last || typeof last !== 'object' || Array.isArray(last))
+    throw new Error('the fake creator reported no Paddle transaction');
+  const custom = objectField((last as Json).custom_data);
+  if (custom.order_id !== orderId)
+    throw new Error('the fake creator reported another order');
+  return stringField(custom, 'checkout_nonce');
+}
+
 function failureDetail(result: HttpResult): string {
   const payload = result.payload;
   if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
@@ -185,28 +198,6 @@ function failureDetail(result: HttpResult): string {
     if (typeof code === 'string' && code) return `${result.status} ${code}`;
   }
   return String(result.status);
-}
-
-// Paddle signs `<timestamp>:<raw body>` with HMAC-SHA256 and sends both parts
-// in the paddle-signature header. The verifier allows five seconds of clock
-// difference, so the timestamp is the current one.
-function paddleSignature(rawBody: string, secret: string): string {
-  const timestamp = Math.floor(Date.now() / 1000);
-  const digest = createHmac('sha256', secret)
-    .update(`${timestamp}:${rawBody}`)
-    .digest('hex');
-  return `ts=${timestamp};h1=${digest}`;
-}
-
-function transactionIdFrom(checkoutUrl: string): string | null {
-  const url = new URL(checkoutUrl);
-  const ptxn = url.searchParams.get('_ptxn');
-  if (ptxn) return ptxn;
-  const segment = url.pathname
-    .split('/')
-    .filter(Boolean)
-    .find((part) => part.startsWith('txn_'));
-  return segment ?? null;
 }
 
 function purchaseHandleFrom(headers: Headers): string | null {
@@ -390,7 +381,6 @@ export async function runFakeBuyer(
                 provider: 'paddle',
                 provider_account_id: businessId,
                 api_key: options.paddleApiKey,
-                webhook_secret: options.paddleWebhookSecret,
               },
               headers: operatorAuth,
             },
@@ -588,53 +578,49 @@ export async function runFakeBuyer(
         const purchaseHandle = purchaseHandleFrom(result.headers);
         if (!purchaseHandle)
           throw new Error('checkout returned no purchase handle');
-        const checkoutUrl = stringField(result.payload, 'checkout_url');
-        const transactionId = transactionIdFrom(checkoutUrl);
-        if (!transactionId)
-          throw new Error(
-            'could not read the Paddle transaction id from the checkout URL',
-          );
+        const orderId = stringField(result.payload, 'order_id');
+        const report = accepted(
+          await request(
+            new URL(options.creatorEndpoint).origin,
+            'GET',
+            '/fake/report',
+          ),
+          'GET',
+          '/fake/report',
+        );
+        const checkoutKey = checkoutKeyFromReport(report.payload, orderId);
         return {
-          orderId: stringField(result.payload, 'order_id'),
+          orderId,
           purchaseHandle,
-          transactionId,
+          checkoutKey,
         };
       },
       (value) => ({ order_id: value.orderId }),
     );
 
-    const event = JSON.stringify({
-      event_id: `evt_${randomUUID()}`,
-      event_type: 'transaction.completed',
-      data: {
-        id: checkout.transactionId,
-        business_id: businessId,
-        custom_data: { order_id: checkout.orderId },
-        details: { totals: { subtotal: String(publicItem.priceMinor) } },
-        currency_code: publicItem.currency,
-      },
-    });
-    const callbackPath = `/v1/public/provider-callbacks/paddle/${providerConnectionId}`;
-
     await step(
-      'provider.callback.paid',
+      'creator.paid_notice.sent',
       async () => {
         const result = accepted(
-          await request(options.creatorApiUrl, 'POST', callbackPath, {
-            rawBody: event,
-            headers: {
-              'paddle-signature': paddleSignature(
-                event,
-                options.paddleWebhookSecret,
-              ),
+          await request(
+            options.creatorApiUrl,
+            'POST',
+            `/v1/orders/${encodeURIComponent(checkout.orderId)}/paid-notice`,
+            {
+              body: {
+                checkout_key: checkout.checkoutKey,
+                amount_minor: publicItem.priceMinor,
+                currency: publicItem.currency,
+              },
+              headers: creatorAuth,
             },
-          }),
+          ),
           'POST',
-          callbackPath,
+          `/v1/orders/${encodeURIComponent(checkout.orderId)}/paid-notice`,
         );
         expect(
-          booleanField(result.payload, 'duplicate') === false,
-          'the first callback was treated as a duplicate',
+          objectField(result.payload).outcome === 'paid',
+          'the first paid notice was not reported as paid',
         );
         return null;
       },
@@ -675,24 +661,28 @@ export async function runFakeBuyer(
     );
 
     await step(
-      'provider.callback.duplicate',
+      'creator.paid_notice.duplicate',
       async () => {
         const result = accepted(
-          await request(options.creatorApiUrl, 'POST', callbackPath, {
-            rawBody: event,
-            headers: {
-              'paddle-signature': paddleSignature(
-                event,
-                options.paddleWebhookSecret,
-              ),
+          await request(
+            options.creatorApiUrl,
+            'POST',
+            `/v1/orders/${encodeURIComponent(checkout.orderId)}/paid-notice`,
+            {
+              body: {
+                checkout_key: checkout.checkoutKey,
+                amount_minor: publicItem.priceMinor,
+                currency: publicItem.currency,
+              },
+              headers: creatorAuth,
             },
-          }),
+          ),
           'POST',
-          callbackPath,
+          `/v1/orders/${encodeURIComponent(checkout.orderId)}/paid-notice`,
         );
         expect(
-          booleanField(result.payload, 'duplicate') === true,
-          'the repeated callback was not reported as a duplicate',
+          objectField(result.payload).outcome === 'duplicate',
+          'the repeated paid notice was not reported as a duplicate',
         );
         return null;
       },

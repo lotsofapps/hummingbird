@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import Stripe from 'stripe';
 import { describe, expect, it, vi } from 'vitest';
 import type { StripeConnectionReader } from './commerce.js';
@@ -9,7 +8,6 @@ import {
 import { createStripePaymentProvider } from './stripe.js';
 
 const apiKey = 'sk_test_123';
-const webhookSecret = 'whsec_test_secret';
 
 function fixture() {
   const stripe = new Stripe(apiKey);
@@ -18,7 +16,7 @@ function fixture() {
     StripeConnectionReader['forStripeConnection']
   >(async (connectionId) =>
     connectionId === 'conn-1'
-      ? { providerAccountId: 'acct_test', apiKey, webhookSecret }
+      ? { providerAccountId: 'acct_test', apiKey }
       : null,
   );
   const provider = createStripePaymentProvider({
@@ -29,44 +27,7 @@ function fixture() {
     createClient: () => stripe,
   });
 
-  function signedEvent(
-    overrides: Partial<Stripe.Checkout.Session> = {},
-    type = 'checkout.session.completed',
-    account: string | null = 'acct_test',
-  ) {
-    const payload = JSON.stringify({
-      id: 'evt_test_1',
-      object: 'event',
-      ...(account === null ? {} : { account }),
-      api_version: '2026-10-28.endive',
-      created: 1761912000,
-      data: {
-        object: {
-          id: 'cs_test_1',
-          object: 'checkout.session',
-          amount_total: 500,
-          currency: 'usd',
-          metadata: { order_id: 'order-1' },
-          payment_status: 'paid',
-          ...overrides,
-        },
-      },
-      livemode: false,
-      pending_webhooks: 0,
-      request: null,
-      type,
-    });
-    return {
-      payload,
-      rawBody: Buffer.from(payload),
-      signature: stripe.webhooks.generateTestHeaderString({
-        payload,
-        secret: webhookSecret,
-      }),
-    };
-  }
-
-  return { stripe, now, forStripeConnection, provider, signedEvent };
+  return { stripe, now, forStripeConnection, provider };
 }
 
 describe('Stripe payment provider', () => {
@@ -160,147 +121,6 @@ describe('Stripe payment provider', () => {
         idempotencyKey: 'idem-1',
       }),
     ).rejects.toMatchObject({ code: 'connection_not_found' });
-  });
-
-  it('verifies a paid Checkout Session and returns the payment fields', async () => {
-    const f = fixture();
-    const event = f.signedEvent();
-
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: event.rawBody,
-        signature: event.signature,
-      }),
-    ).resolves.toEqual({
-      provider: 'stripe',
-      connectionId: 'conn-1',
-      eventId: 'evt_test_1',
-      orderId: 'order-1',
-      providerSessionId: 'cs_test_1',
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: createHash('sha256').update(event.payload).digest('hex'),
-      verified: true,
-    });
-  });
-
-  it('accepts a paid delayed-payment Session', async () => {
-    const f = fixture();
-    const event = f.signedEvent({}, 'checkout.session.async_payment_succeeded');
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: event.rawBody,
-        signature: event.signature,
-      }),
-    ).resolves.toMatchObject({ orderId: 'order-1', verified: true });
-  });
-
-  it('accepts a paid Session for the provisioned provider account', async () => {
-    const f = fixture();
-    const event = f.signedEvent({}, 'checkout.session.completed', 'acct_test');
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: event.rawBody,
-        signature: event.signature,
-      }),
-    ).resolves.toMatchObject({ orderId: 'order-1', verified: true });
-  });
-
-  it('rejects an event without an account binding', async () => {
-    const f = fixture();
-    const event = f.signedEvent({}, 'checkout.session.completed', null);
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: event.rawBody,
-        signature: event.signature,
-      }),
-    ).rejects.toMatchObject({ code: 'account_mismatch' });
-  });
-
-  it('rejects a paid Session for a different provider account', async () => {
-    const f = fixture();
-    const event = f.signedEvent({}, 'checkout.session.completed', 'acct_other');
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: event.rawBody,
-        signature: event.signature,
-      }),
-    ).rejects.toMatchObject({ code: 'account_mismatch' });
-  });
-
-  it('rejects a payload with an invalid signature', async () => {
-    const f = fixture();
-    const event = f.signedEvent();
-    const signature = f.stripe.webhooks.generateTestHeaderString({
-      payload: event.payload,
-      secret: 'whsec_wrong_secret',
-    });
-
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: event.rawBody,
-        signature,
-      }),
-    ).rejects.toMatchObject({ code: 'invalid_signature' });
-  });
-
-  it('rejects a signed payload that is not valid JSON', async () => {
-    const f = fixture();
-    const payload = '{"id":';
-    const signature = f.stripe.webhooks.generateTestHeaderString({
-      payload,
-      secret: webhookSecret,
-    });
-
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: Buffer.from(payload),
-        signature,
-      }),
-    ).rejects.toMatchObject({ code: 'invalid_payload' });
-  });
-
-  it('ignores an unpaid Checkout Session', async () => {
-    const f = fixture();
-    const event = f.signedEvent({ payment_status: 'unpaid' });
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: event.rawBody,
-        signature: event.signature,
-      }),
-    ).resolves.toBeNull();
-  });
-
-  it('ignores unrelated event types', async () => {
-    const f = fixture();
-    const event = f.signedEvent({}, 'payment_intent.succeeded');
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: event.rawBody,
-        signature: event.signature,
-      }),
-    ).resolves.toBeNull();
-  });
-
-  it('rejects a paid Session without order metadata', async () => {
-    const f = fixture();
-    const event = f.signedEvent({ metadata: {} });
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: event.rawBody,
-        signature: event.signature,
-      }),
-    ).rejects.toMatchObject({ code: 'invalid_payload' });
   });
 
   it('provides a provider reader that preserves provider names', () => {

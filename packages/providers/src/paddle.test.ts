@@ -1,11 +1,8 @@
-import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { PaddleConnectionReader } from './commerce.js';
-import { PaymentProviderError } from './commerce.js';
 import { createPaddlePaymentProvider } from './paddle.js';
 
 const apiKey = 'pdl_test_key';
-const webhookSecret = 'pdl_ntfset_test_secret';
 const now = new Date('2026-11-04T12:00:00Z');
 
 function json(status: number, body: unknown): Response {
@@ -15,7 +12,14 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-function fixture(overrides: { apiBase?: string; apiKey?: string } = {}) {
+function fixture(
+  overrides: {
+    apiBase?: string;
+    apiKey?: string;
+    sellerOwned?: boolean;
+    checkoutUrl?: string | null;
+  } = {},
+) {
   const fetchMock = vi.fn();
   const forPaddleConnection = vi.fn<
     PaddleConnectionReader['forPaddleConnection']
@@ -23,63 +27,21 @@ function fixture(overrides: { apiBase?: string; apiKey?: string } = {}) {
     connectionId === 'conn-1'
       ? {
           providerAccountId: 'seller_test',
-          sellerOwned: false,
+          sellerOwned: overrides.sellerOwned ?? false,
           apiKey: overrides.apiKey ?? apiKey,
-          webhookSecret,
-          checkoutUrl: null,
-          verificationState: 'verified',
+          checkoutUrl: overrides.checkoutUrl ?? null,
         }
       : null,
   );
-  const markNotificationVerified = vi.fn(async () => undefined);
   const provider = createPaddlePaymentProvider({
-    connections: { forPaddleConnection, markNotificationVerified },
+    connections: { forPaddleConnection },
     successUrl: 'https://shop.example/purchase',
     ...(overrides.apiBase ? { apiBase: overrides.apiBase } : {}),
     fetch: fetchMock as unknown as typeof fetch,
     now: () => now,
   });
 
-  function signedEvent(body: unknown, timestamp = now.getTime() / 1000) {
-    const rawBody = Buffer.from(JSON.stringify(body));
-    return {
-      rawBody,
-      signature: '',
-      headers: {
-        'paddle-signature': `ts=${timestamp};h1=${createHmac(
-          'sha256',
-          webhookSecret,
-        )
-          .update(`${timestamp}:${rawBody.toString('utf8')}`)
-          .digest('hex')}`,
-      },
-    };
-  }
-
-  function completedEvent(overrides: Record<string, unknown> = {}) {
-    return {
-      event_id: 'evt_1',
-      event_type: 'transaction.completed',
-      occurred_at: '2026-11-04T12:00:00Z',
-      data: {
-        id: 'txn_1',
-        status: 'completed',
-        business_id: 'seller_test',
-        currency_code: 'USD',
-        custom_data: { order_id: 'order-1' },
-        details: { totals: { subtotal: '500', tax: '50', total: '550' } },
-        ...overrides,
-      },
-    };
-  }
-
-  return {
-    fetchMock,
-    forPaddleConnection,
-    provider,
-    signedEvent,
-    completedEvent,
-  };
+  return { fetchMock, forPaddleConnection, provider };
 }
 
 describe('Paddle payment provider', () => {
@@ -144,48 +106,6 @@ describe('Paddle payment provider', () => {
     ).rejects.toMatchObject({ code: 'checkout_unavailable' });
   });
 
-  it('verifies a completed transaction webhook', async () => {
-    const f = fixture();
-    const signed = f.signedEvent(f.completedEvent());
-    const verified = await f.provider.verifyPayment({
-      connectionId: 'conn-1',
-      rawBody: signed.rawBody,
-      signature: signed.signature,
-      headers: signed.headers,
-    });
-    expect(verified).toEqual({
-      provider: 'paddle',
-      connectionId: 'conn-1',
-      eventId: 'evt_1',
-      orderId: 'order-1',
-      providerSessionId: 'txn_1',
-      providerTransactionId: 'txn_1',
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: expect.stringMatching(/^[0-9a-f]{64}$/),
-      verified: true,
-    });
-  });
-
-  it('accepts a completed transaction from the primary business', async () => {
-    // A Paddle account's primary business sends business_id: null. Demanding a
-    // string here refused every completed transaction from such an account.
-    const f = fixture();
-    const signed = f.signedEvent(f.completedEvent({ business_id: null }));
-    const verified = await f.provider.verifyPayment({
-      connectionId: 'conn-1',
-      rawBody: signed.rawBody,
-      signature: '',
-      headers: signed.headers,
-    });
-    expect(verified).toMatchObject({
-      orderId: 'order-1',
-      providerSessionId: 'txn_1',
-      amountMinor: 500,
-      verified: true,
-    });
-  });
-
   it('refuses a sandbox key against the live API', async () => {
     const live = fixture({
       apiBase: 'https://api.paddle.com',
@@ -220,82 +140,27 @@ describe('Paddle payment provider', () => {
     expect(sandbox.fetchMock.mock.calls).toHaveLength(0);
   });
 
-  it('rejects a transaction from a different seller', async () => {
-    const f = fixture();
-    const signed = f.signedEvent(
-      f.completedEvent({ business_id: 'seller_other' }),
-    );
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: signed.rawBody,
-        signature: '',
-        headers: signed.headers,
-      }),
-    ).rejects.toMatchObject({ code: 'account_mismatch' });
-  });
-
-  it('rejects a tampered or stale signature', async () => {
-    const f = fixture();
-    const signed = f.signedEvent(f.completedEvent());
-    const tampered = Buffer.from(
-      signed.rawBody.toString('utf8').replace('500', '900'),
-    );
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: tampered,
-        signature: '',
-        headers: signed.headers,
-      }),
-    ).rejects.toMatchObject({ code: 'invalid_signature' });
-
-    const stale = f.signedEvent(f.completedEvent(), now.getTime() / 1000 - 10);
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: stale.rawBody,
-        signature: '',
-        headers: stale.headers,
-      }),
-    ).rejects.toMatchObject({ code: 'invalid_signature' });
-
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: signed.rawBody,
-        signature: '',
-      }),
-    ).rejects.toBeInstanceOf(PaymentProviderError);
-  });
-
-  it('ignores other events and rejects malformed payment events', async () => {
-    const f = fixture();
-    const other = f.signedEvent({
-      event_id: 'evt_2',
-      event_type: 'transaction.created',
-      data: {},
+  it('hands a seller-owned checkout to the creator page with the price', async () => {
+    const f = fixture({
+      sellerOwned: true,
+      checkoutUrl: 'https://shop.example/checkout',
     });
-    expect(
-      await f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: other.rawBody,
-        signature: '',
-        headers: other.headers,
-      }),
-    ).toBeNull();
-
-    const malformed = f.signedEvent(
-      f.completedEvent({ custom_data: undefined }),
-    );
-    await expect(
-      f.provider.verifyPayment({
-        connectionId: 'conn-1',
-        rawBody: malformed.rawBody,
-        signature: '',
-        headers: malformed.headers,
-      }),
-    ).rejects.toMatchObject({ code: 'invalid_payload' });
+    const checkout = await f.provider.createCheckout({
+      connectionId: 'conn-1',
+      orderId: 'order-1',
+      amountMinor: 500,
+      currency: 'USD',
+      idempotencyKey: 'key-1',
+      providerPriceId: 'pri_1',
+      checkoutNonce: 'nonce-1',
+      creatorId: 'creator-1',
+    });
+    const url = new URL(checkout.checkoutUrl);
+    expect(url.origin + url.pathname).toBe('https://shop.example/checkout');
+    expect(url.searchParams.get('price_id')).toBe('pri_1');
+    expect(url.searchParams.get('custom_data[order_id]')).toBe('order-1');
+    expect(url.searchParams.get('custom_data[checkout_nonce]')).toBe('nonce-1');
+    expect(f.fetchMock.mock.calls).toHaveLength(0);
   });
 
   it('creates a checkout discount from the platform write key', async () => {

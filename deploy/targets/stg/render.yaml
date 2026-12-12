@@ -279,14 +279,14 @@ services:
       # token when you attach the creator's endpoint.
       - key: CREATOR_TOKEN
         sync: false
-      # Checkout face: the fake serves the seller's page and signs the paid
-      # notice. PADDLE_WEBHOOK_SECRET is the seller-owned connection's
-      # notification secret; unset, the route answers 404. Code selects the
-      # staging origin, not the link; the connection id still arrives in the link.
-      # PADDLE_BUSINESS_ID is optional and must match the connection when set.
-      - key: PADDLE_WEBHOOK_SECRET
+      # Checkout face: the fake serves the seller's page, verifies the signed
+      # Paddle notice, and sends the paid notice with the creator key. Unset
+      # either value and the route answers 404. CREATOR_API_KEY must belong to
+      # the creator whose item the fake serves. Code selects the staging origin,
+      # not the link; the connection id still arrives in the link.
+      - key: PADDLE_NOTIFICATION_SECRET
         sync: false
-      - key: PADDLE_BUSINESS_ID
+      - key: CREATOR_API_KEY
         sync: false
       # Optional; defaults to the platform origin plus /purchase.
       - key: CHECKOUT_RETURN_URL

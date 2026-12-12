@@ -281,16 +281,16 @@ never listens on a public address.
   Production creator access is the OIDC sign-in plus the operator-provisioned
   creator keyed by the provider-verified email, and staging is the environment Access protects by hand. Never
   put Access or an interactive challenge on the public buyer paths
-  (`/v1/public/*`, `/buy/*`, `/purchase`, `/recover`, `/ticket/*`) or on
-  `/v1/public/provider-callbacks/*`.
+  (`/v1/public/*`, `/buy/*`, `/purchase`, `/recover`, `/ticket/*`).
 - **Rate limiting.** Claim redemption, purchase recovery and usage decisions are
   limited in the application (per code, per client address and per keyed email
   hash), and the ledger fails closed. An edge rate-limit rule is a bonus layer
   against floods, never the control that protects a budget.
 
-Provider callbacks must reach the API with the raw body and the provider's
-signature headers unchanged. Do not let the edge buffer, rewrite or challenge
-`POST /v1/public/provider-callbacks/*`.
+The platform accepts no provider webhook. Each creator's service receives its
+provider's event, verifies it there and calls
+`POST /v1/orders/<order-id>/paid-notice` with the creator API key. Do not route
+any provider webhook to this API.
 
 ## Topology
 
@@ -420,14 +420,11 @@ provisioning CLI:
 | `STRIPE_CANCEL_URL`             | unset                                                     | unset                                                                                | Only read when the checkout URL is unset. A stale value silently changes the provider cancel URL.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `PADDLE_API_KEY`                | `pdl_sdbx_…` sandbox key                                  | `pdl_live_…` live key                                                                | Read by the provisioning scripts, never by the running API: the key a request uses belongs to one creator and lives in that connection, encrypted. In an environment that also sets it, a prefix that disagrees with `PADDLE_API_BASE` refuses at startup; a stored key is compared to the base on every checkout, so a sandbox key against the live API (or the reverse) stops the order before any request is sent. Without that, the mismatch surfaces as `provider checkout unavailable` and the buyer sees nothing useful. |
 | `PADDLE_API_BASE`               | `https://sandbox-api.paddle.com`                          | `https://api.paddle.com`                                                             | Outside `NODE_ENV=development` and `NODE_ENV=test`, a set base must name the host Paddle publishes, and must agree with `PADDLE_API_KEY` when that variable is set in this environment. Keys stored per creator connection are not visible at startup, so each checkout compares the key's prefix to this host first. Unset means the live API, so a sandbox key plus an unset base fails at the first buyer.                                                                                                                   |
-| `PADDLE_WEBHOOK_SECRET`         | Sandbox notification-destination secret                   | Live notification-destination secret                                                 | Wrong: callbacks fail signature verification, so paid orders never become paid and no claim is issued.                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `PADDLE_TAX_CATEGORY`           | unset, defaults to `standard`                             | unset, defaults to `standard`                                                        | An unknown category is rejected by Paddle at checkout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `PAYPAL_API_BASE`               | unset                                                     | unset                                                                                | A wrong base sends PayPal calls to the wrong environment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `PAYPAL_CLIENT_ID`              | unset unless a PayPal connection is provisioned           | unset unless a PayPal connection is provisioned                                      | Wrong: provisioning stores a client ID that cannot create a checkout.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `PAYPAL_CLIENT_SECRET`          | unset unless a PayPal connection is provisioned           | unset unless a PayPal connection is provisioned                                      | Wrong: PayPal rejects the token request and every checkout fails.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `PAYPAL_WEBHOOK_ID`             | unset unless a PayPal connection is provisioned           | unset unless a PayPal connection is provisioned                                      | Wrong: callbacks cannot be matched to the connection and paid orders stay unconfirmed.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `STRIPE_API_KEY`                | unset unless a Stripe connection is provisioned           | unset unless a Stripe connection is provisioned                                      | Wrong: provisioning stores a key that fails every checkout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `STRIPE_WEBHOOK_SECRET`         | unset unless a Stripe connection is provisioned           | unset unless a Stripe connection is provisioned                                      | Wrong: callbacks fail signature verification.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `CREATOR_BEARER_TOKEN`          | Per-creator token in the environment or on standard input | Per-creator token in the environment or on standard input                            | Empty: the provisioning CLI throws `creator bearer token is required`. Wrong: the creator endpoint rejects metadata and reservation calls.                                                                                                                                                                                                                                                                                                                                                                                      |
 | `TRUST_PROXY`                   | `10.231.7.10`, the edge's pinned address                  | `10.231.7.10`, same                                                                  | Unset in production: refuses to start. `true`: refused everywhere. `none`: every client is seen as the edge, so one rate-limit bucket is shared and the purchase cookie loses `Secure`.                                                                                                                                                                                                                                                                                                                                         |
 | `NODE_ENV`                      | `production` under `up`; `development` under `check`      | `production`                                                                         | Anything other than exactly `development` or `test`, including unset, keeps the production rule for the allowlist and a custom `PADDLE_API_BASE`. The proxy requirement still keys off exactly `production`.                                                                                                                                                                                                                                                                                                                    |
@@ -458,64 +455,64 @@ is the one artifact Render
 builds](#the-dashboard-is-the-one-artifact-render-builds).
 
 Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
-`scripts/stg.sh`, `scripts/stg-paddle.mjs`, `apps/dashboard/vite.config.ts`):
+`scripts/stg.sh`, `apps/dashboard/vite.config.ts`):
 
-| Variable                  | Staging (`deploy/env/staging.env`)                        | Production (`/etc/flea-market/prd.env`)                               | If wrong                                                                                                                                                                          |
-| ------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POSTGRES_DB`             | not used, staging uses Neon                               | not used, production uses a managed server                            | Only the `local` profile reads it. With the profile off, compose runs no database.                                                                                                |
-| `POSTGRES_USER`           | not used, staging uses Neon                               | not used, production uses a managed server                            | Only the `local` profile reads it.                                                                                                                                                |
-| `POSTGRES_PASSWORD`       | not used, staging uses Neon                               | not used, production uses a managed server                            | Only the `local` profile reads it; the healthcheck fails without it.                                                                                                              |
-| `HB_IMAGE_TAG`            | `0.1.0`                                                   | `0.1.0`                                                               | The stack asks for an image tag that was not built or pulled.                                                                                                                     |
-| `HB_IMAGE_REGISTRY`       | unset, the host builds its own images                     | The registry prefix with a trailing slash, for example `ghcr.io/org/` | Empty: `pull` refuses, because compose would look for the image under `docker.io/library/`.                                                                                       |
-| `HB_IMAGE_PLATFORM`       | `linux/amd64`                                             | `linux/amd64`                                                         | `build` produces an artifact for the wrong architecture; it fails to start or runs emulated.                                                                                      |
-| `HB_PROFILE`              | `tunnel`                                                  | `tunnel`                                                              | Empty, the tunnel service never starts and the public hostname answers nothing. It is a space-separated list: `local` selects the bundled database, `tunnel` selects cloudflared. |
-| `CLOUDFLARE_TUNNEL_TOKEN` | The named tunnel's token                                  | The production tunnel's token                                         | Empty: cloudflared exits and the stack is unreachable from outside the host.                                                                                                      |
-| `HB_EDGE_PORT`            | `8080`                                                    | `8080`                                                                | The edge publishes a port the tunnel or firewall does not expect.                                                                                                                 |
-| `CREATOR_API_UPSTREAM`    | unset, the edge uses the compose service name             | unset, same                                                           | A wrong upstream makes the edge proxy to nothing and `/readyz` fails.                                                                                                             |
-| `USAGE_API_UPSTREAM`      | unset, the edge uses the compose service name             | unset, same                                                           | Usage and entitlement routes return 502.                                                                                                                                          |
-| `DASHBOARD_ROOT`          | unset, the edge image serves `/srv/dashboard`             | unset, same                                                           | The edge serves 404s instead of the dashboard.                                                                                                                                    |
-| `HB_ENV_FILE`             | `~/.local/state/flea-market/stg.env`                      | `/etc/flea-market/prd.env`                                            | `up` reads the wrong source file. `stack.sh` falls back to `deploy/env/local.example.env` when neither the flag nor this variable is set.                                         |
-| `HB_STG_STATE`            | `~/.local/state/flea-market/stg`                          | not used                                                              | `down` cannot find the derived runtime environment file, so it is left behind.                                                                                                    |
-| `HB_PADDLE_CONNECTION_ID` | unset, chosen when one Paddle connection exists           | not used                                                              | The printed callback URL names no connection or the wrong one.                                                                                                                    |
-| `HB_VERSION`              | Baked into the image by the release; unset in development | Baked into the image by the release                                   | `GET /version` answers `null`, and the deploy job's commit check fails: a rollout cannot be proved, so it is refused.                                                             |
-| `HB_COMMIT`               | Baked into the image by the release; unset in development | Baked into the image by the release                                   | Same: the rollout poll cannot tell the new container from the old one, which is exactly how `v0.0.12` shipped while the fleet kept serving `v0.0.11`.                             |
-| `VITE_CREATOR_API_URL`    | unset, same origin                                        | unset, same origin                                                    | The dashboard calls the wrong API origin or breaks same-origin routing.                                                                                                           |
-| `VITE_PADDLE_CLIENT_TOKEN` | Paddle sandbox client-side token                         | Paddle live client-side token                                         | Baked into the bundle at build; unset, Paddle.js never loads and checkout links open no payment form.                                                                              |
-| `VITE_SUPPORT_URL`        | unset, the warning has no `Contact support` link          | unset, the warning has no `Contact support` link                      | Baked into the bundle at build. Unset omits the link; a wrong URL sends a blocked seller nowhere.                                                                                   |
-| `CREATOR_API_PROXY`       | unset, Vite dev server default                            | unset, not part of a deployment                                       | The dev server proxies to the wrong port.                                                                                                                                         |
+| Variable                   | Staging (`deploy/env/staging.env`)                        | Production (`/etc/flea-market/prd.env`)                               | If wrong                                                                                                                                                                          |
+| -------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_DB`              | not used, staging uses Neon                               | not used, production uses a managed server                            | Only the `local` profile reads it. With the profile off, compose runs no database.                                                                                                |
+| `POSTGRES_USER`            | not used, staging uses Neon                               | not used, production uses a managed server                            | Only the `local` profile reads it.                                                                                                                                                |
+| `POSTGRES_PASSWORD`        | not used, staging uses Neon                               | not used, production uses a managed server                            | Only the `local` profile reads it; the healthcheck fails without it.                                                                                                              |
+| `HB_IMAGE_TAG`             | `0.1.0`                                                   | `0.1.0`                                                               | The stack asks for an image tag that was not built or pulled.                                                                                                                     |
+| `HB_IMAGE_REGISTRY`        | unset, the host builds its own images                     | The registry prefix with a trailing slash, for example `ghcr.io/org/` | Empty: `pull` refuses, because compose would look for the image under `docker.io/library/`.                                                                                       |
+| `HB_IMAGE_PLATFORM`        | `linux/amd64`                                             | `linux/amd64`                                                         | `build` produces an artifact for the wrong architecture; it fails to start or runs emulated.                                                                                      |
+| `HB_PROFILE`               | `tunnel`                                                  | `tunnel`                                                              | Empty, the tunnel service never starts and the public hostname answers nothing. It is a space-separated list: `local` selects the bundled database, `tunnel` selects cloudflared. |
+| `CLOUDFLARE_TUNNEL_TOKEN`  | The named tunnel's token                                  | The production tunnel's token                                         | Empty: cloudflared exits and the stack is unreachable from outside the host.                                                                                                      |
+| `HB_EDGE_PORT`             | `8080`                                                    | `8080`                                                                | The edge publishes a port the tunnel or firewall does not expect.                                                                                                                 |
+| `CREATOR_API_UPSTREAM`     | unset, the edge uses the compose service name             | unset, same                                                           | A wrong upstream makes the edge proxy to nothing and `/readyz` fails.                                                                                                             |
+| `USAGE_API_UPSTREAM`       | unset, the edge uses the compose service name             | unset, same                                                           | Usage and entitlement routes return 502.                                                                                                                                          |
+| `DASHBOARD_ROOT`           | unset, the edge image serves `/srv/dashboard`             | unset, same                                                           | The edge serves 404s instead of the dashboard.                                                                                                                                    |
+| `HB_ENV_FILE`              | `~/.local/state/flea-market/stg.env`                      | `/etc/flea-market/prd.env`                                            | `up` reads the wrong source file. `stack.sh` falls back to `deploy/env/local.example.env` when neither the flag nor this variable is set.                                         |
+| `HB_STG_STATE`             | `~/.local/state/flea-market/stg`                          | not used                                                              | `down` cannot find the derived runtime environment file, so it is left behind.                                                                                                    |
+| `HB_VERSION`               | Baked into the image by the release; unset in development | Baked into the image by the release                                   | `GET /version` answers `null`, and the deploy job's commit check fails: a rollout cannot be proved, so it is refused.                                                             |
+| `HB_COMMIT`                | Baked into the image by the release; unset in development | Baked into the image by the release                                   | Same: the rollout poll cannot tell the new container from the old one, which is exactly how `v0.0.12` shipped while the fleet kept serving `v0.0.11`.                             |
+| `VITE_CREATOR_API_URL`     | unset, same origin                                        | unset, same origin                                                    | The dashboard calls the wrong API origin or breaks same-origin routing.                                                                                                           |
+| `VITE_PADDLE_CLIENT_TOKEN` | Paddle sandbox client-side token                          | Paddle live client-side token                                         | Baked into the bundle at build; unset, Paddle.js never loads and checkout links open no payment form.                                                                             |
+| `VITE_SUPPORT_URL`         | unset, the warning has no `Contact support` link          | unset, the warning has no `Contact support` link                      | Baked into the bundle at build. Unset omits the link; a wrong URL sends a blocked seller nowhere.                                                                                 |
+| `CREATOR_API_PROXY`        | unset, Vite dev server default                            | unset, not part of a deployment                                       | The dev server proxies to the wrong port.                                                                                                                                         |
 
 Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 `scripts/stg-fixtures.mjs`, `apps/fake-creator`, `apps/fake-buyer`,
 `scripts/creator-contract.mjs`, `deploy/creator-test/compose.yaml`):
 
-| Variable                  | Staging (`deploy/env/staging.env`)                                                                        | Production (`/etc/flea-market/prd.env`) | If wrong                                                                                                                                                                |
-| ------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BASE_URL`                | Set to the edge URL for a run                                                                             | not used                                | The smoke or load check targets the wrong host.                                                                                                                         |
-| `USAGE_BASE_URL`          | Set to the edge URL for a run                                                                             | not used                                | The metering phase targets the wrong host.                                                                                                                              |
-| `FAKE_PORT`               | Fake creator port, default `4100`                                                                         | not used                                | The smoke check reaches nothing or the wrong process.                                                                                                                   |
-| `HOST`                    | Fake creator bind address; unset means `127.0.0.1`, and `deploy/creator-test/compose.yaml` sets `0.0.0.0` | not used                                | The loopback default answers only inside the container, so a published port reaches nothing.                                                                            |
-| `CREATOR_TOKEN`           | Fake creator and contract-check bearer token                                                              | not used                                | The fake creator rejects the request with 401.                                                                                                                          |
-| `CAPACITY`                | Fake creator capacity, default `5`                                                                        | not used                                | The contract check reserves against a capacity the fake creator does not have.                                                                                          |
-| `RESERVATION_TTL_SECONDS` | Fake reservation lifetime, default `3600`                                                                 | not used                                | Reservations expire before the smoke checkout completes.                                                                                                                |
-| `FAKE_FAULTS`             | `1` in the smoke wrappers; unset wherever the fake port is reachable                                      | not used                                | Unset, the fault face answers 404, so a check that arms a fault or reads the report fails.                                                                              |
-| `FAKE_ITEM_NAME`          | Fake metadata name                                                                                        | not used                                | The smoke check sees metadata it does not expect.                                                                                                                       |
-| `FAKE_ITEM_DESCRIPTION`   | Fake metadata description                                                                                 | not used                                | The smoke check sees metadata it does not expect.                                                                                                                       |
-| `FAKE_ITEM_IMAGE_URL`     | Fake metadata image URL                                                                                   | not used                                | The smoke check sees metadata it does not expect.                                                                                                                       |
-| `CREATOR_ENDPOINT`        | Contract-check creator origin                                                                             | not used                                | The contract check calls the wrong endpoint.                                                                                                                            |
-| `PRODUCT_REF`             | Contract-check product reference                                                                          | not used                                | The contract check reserves an unknown product.                                                                                                                         |
-| `CREATOR_KEY`             | Load-check creator API key                                                                                | not used                                | The load check receives 401.                                                                                                                                            |
-| `ENTITLEMENT_ID`          | Load-check entitlement ID                                                                                 | not used                                | The load check spends against nothing.                                                                                                                                  |
-| `ACCESS_SECRET`           | Load-check access secret                                                                                  | not used                                | Every authorize call is denied.                                                                                                                                         |
-| `OPERATION`               | Load-check operation, default `call`                                                                      | not used                                | The plan may not price the named operation.                                                                                                                             |
-| `REQUESTS`                | Load-check request count, default `200`                                                                   | not used                                | The measurement is too small to mean anything.                                                                                                                          |
-| `CONCURRENCY`             | Load-check concurrency, default `50`                                                                      | not used                                | The measurement does not reach the intended load.                                                                                                                       |
-| `PADDLE_BUSINESS_ID`      | Real Paddle business id, or unset for `biz_stgplaceholder`                                                | not used                                | The fixture signs its event with this value; a real Paddle notification for the connection needs the true business id or the verifier refuses it as `account_mismatch`. |
-| `PADDLE_WEBHOOK_SECRET`   | Fake creator and staging fixture: that connection's notification secret. Its only checkout env value    | not used                                | The signature check fails and every notice is refused as `invalid_signature`. |
-| `CHECKOUT_RETURN_URL`     | Fake creator checkout face: where Pay sends the buyer, default the platform origin plus `/purchase` | not used                                | The buyer lands somewhere other than the purchase page and cannot see the claim code. |
-| `FAKE_CHECKOUT_URL`       | Staging fixture: the fake creator's `/checkout` page; makes the connection seller-owned                   | not used                                | The fixture wants a write key it does not need, and the fake page is never handed the buyer. |
-| `JOURNAL_DIR`             | `var/runs` for the demo                                                                                   | not used                                | The fake buyer writes its journal somewhere the demo does not print.                                                                                                    |
-| `SMOKE_TOKEN`             | A random value of at least 16 characters on the smoke page service                                        | not used                                | Every run is refused, or a weak value makes the page a public trigger.                                                                                                  |
-| `SMOKE_REQUEST_TIMEOUT_MS` | `75000`                                                                                                  | not used                                | A cold service takes longer than the timeout, so the wake fails the run.                                                                                                |
+| Variable                     | Staging (`deploy/env/staging.env`)                                                                        | Production (`/etc/flea-market/prd.env`) | If wrong                                                                                                          |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `BASE_URL`                   | Set to the edge URL for a run                                                                             | not used                                | The smoke or load check targets the wrong host.                                                                   |
+| `USAGE_BASE_URL`             | Set to the edge URL for a run                                                                             | not used                                | The metering phase targets the wrong host.                                                                        |
+| `FAKE_PORT`                  | Fake creator port, default `4100`                                                                         | not used                                | The smoke check reaches nothing or the wrong process.                                                             |
+| `HOST`                       | Fake creator bind address; unset means `127.0.0.1`, and `deploy/creator-test/compose.yaml` sets `0.0.0.0` | not used                                | The loopback default answers only inside the container, so a published port reaches nothing.                      |
+| `CREATOR_TOKEN`              | Fake creator and contract-check bearer token                                                              | not used                                | The fake creator rejects the request with 401.                                                                    |
+| `CAPACITY`                   | Fake creator capacity, default `5`                                                                        | not used                                | The contract check reserves against a capacity the fake creator does not have.                                    |
+| `RESERVATION_TTL_SECONDS`    | Fake reservation lifetime, default `3600`                                                                 | not used                                | Reservations expire before the smoke checkout completes.                                                          |
+| `FAKE_FAULTS`                | `1` in the smoke wrappers; unset wherever the fake port is reachable                                      | not used                                | Unset, the fault face answers 404, so a check that arms a fault or reads the report fails.                        |
+| `FAKE_ITEM_NAME`             | Fake metadata name                                                                                        | not used                                | The smoke check sees metadata it does not expect.                                                                 |
+| `FAKE_ITEM_DESCRIPTION`      | Fake metadata description                                                                                 | not used                                | The smoke check sees metadata it does not expect.                                                                 |
+| `FAKE_ITEM_IMAGE_URL`        | Fake metadata image URL                                                                                   | not used                                | The smoke check sees metadata it does not expect.                                                                 |
+| `CREATOR_ENDPOINT`           | Contract-check creator origin                                                                             | not used                                | The contract check calls the wrong endpoint.                                                                      |
+| `PRODUCT_REF`                | Contract-check product reference                                                                          | not used                                | The contract check reserves an unknown product.                                                                   |
+| `CREATOR_KEY`                | Load-check creator API key                                                                                | not used                                | The load check receives 401.                                                                                      |
+| `ENTITLEMENT_ID`             | Load-check entitlement ID                                                                                 | not used                                | The load check spends against nothing.                                                                            |
+| `ACCESS_SECRET`              | Load-check access secret                                                                                  | not used                                | Every authorize call is denied.                                                                                   |
+| `OPERATION`                  | Load-check operation, default `call`                                                                      | not used                                | The plan may not price the named operation.                                                                       |
+| `REQUESTS`                   | Load-check request count, default `200`                                                                   | not used                                | The measurement is too small to mean anything.                                                                    |
+| `CONCURRENCY`                | Load-check concurrency, default `50`                                                                      | not used                                | The measurement does not reach the intended load.                                                                 |
+| `PADDLE_BUSINESS_ID`         | Real Paddle business id, or unset for `biz_stgplaceholder`                                                | not used                                | The fixture stores this as the connection's provider account id; a real Paddle checkout names the true seller id. |
+| `PADDLE_NOTIFICATION_SECRET` | Fake creator checkout face: the secret Paddle signs its notice with                                       | not used                                | The fake cannot verify the signed notice, so the checkout face stays closed and no paid notice is sent.           |
+| `CREATOR_API_KEY`            | Fake creator checkout face: a key for the creator whose item the fake serves                              | not used                                | The fake cannot post the paid notice; the order stays pending.                                                    |
+| `CHECKOUT_RETURN_URL`        | Fake creator checkout face: where Pay sends the buyer, default the platform origin plus `/purchase`       | not used                                | The buyer lands somewhere other than the purchase page and cannot see the claim code.                             |
+| `FAKE_CHECKOUT_URL`          | Staging fixture: the fake creator's `/checkout` page; makes the connection seller-owned                   | not used                                | The fixture wants a write key it does not need, and the fake page is never handed the buyer.                      |
+| `JOURNAL_DIR`                | `var/runs` for the demo                                                                                   | not used                                | The fake buyer writes its journal somewhere the demo does not print.                                              |
+| `SMOKE_TOKEN`                | A random value of at least 16 characters on the smoke page service                                        | not used                                | Every run is refused, or a weak value makes the page a public trigger.                                            |
+| `SMOKE_REQUEST_TIMEOUT_MS`   | `75000`                                                                                                   | not used                                | A cold service takes longer than the timeout, so the wake fails the run.                                          |
 
 <!-- env-matrix:end -->
 
@@ -532,16 +529,15 @@ key outside those modes, a partial set of `OIDC_ISSUER`,
 adapter is built. The error names the variable, the stated mode and the reason.
 A successful start writes one line naming the mode and the active relaxations.
 
-A Paddle connection is bound to a seller by two things, not three. Paddle sets
-`business_id` on a transaction only for a **secondary** business; an account's
-primary business sends `null`, which is the normal case for a creator who has
-one business. The verifier therefore compares `business_id` to the provisioned
-account id only when Paddle sends a string, and accepts `null`. The remaining
-binding is unchanged and sufficient: the signature is checked with that
-connection's own callback secret, and `recordVerifiedPayment` refuses an order
-whose provider connection is not the one the callback arrived on. Before this,
-every `transaction.completed` from a primary-business account was refused as
-`account_mismatch`, so the buyer paid and the order never left `pending`.
+A connection is bound to a seller when the checkout starts. The platform creates
+the provider checkout with that connection's API key, so the provider charges the
+account that owns the key. The provider notifies the creator service, not the
+platform: the creator verifies the notice with its own notification secret,
+converts it with the creator SDK and sends the paid notice with its creator
+credentials. The platform accepts no provider webhook and stores no provider
+webhook secret. The paid notice must carry the order's checkout key, and the
+order stays bound to the connection that started it, so a notice for one
+connection cannot complete another order.
 
 Sign-in is a registry. Each provider is one entry with an id, a display label,
 its credential group and its adapter. A provider is offered exactly when its
@@ -585,11 +581,11 @@ send `email_verified: true`. No email is logged.
 
 Provisioning CLI (`bin/creator-provision`):
 `creator-provision <creator|stripe|paddle|paypal> <creator-id> <actor-id> [account-id]`.
-Credentials come from `STRIPE_API_KEY` / `STRIPE_WEBHOOK_SECRET`,
-`PADDLE_API_KEY` / `PADDLE_WEBHOOK_SECRET`, or `PAYPAL_CLIENT_ID` /
-`PAYPAL_CLIENT_SECRET` / `PAYPAL_WEBHOOK_ID`. With the API reachable, prefer the
-operator routes in [Connection provisioning](#connection-provisioning); the CLI
-is for a direct database run.
+Credentials come from `STRIPE_API_KEY`, `PADDLE_API_KEY`, or
+`PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET`. The platform stores no provider
+webhook secret. With the API reachable, prefer the operator routes in
+[Connection provisioning](#connection-provisioning); the CLI is for a direct
+database run.
 
 ## Background work
 
@@ -781,11 +777,12 @@ Attach a provider connection:
 POST /v1/operator/creators/<creator-id>/connections
 Authorization: Bearer <OPERATOR_TOKEN>
 
-{"provider": "stripe", "provider_account_id": "acct_123", "api_key": "sk_...", "webhook_secret": "whsec_..."}
+{"provider": "stripe", "provider_account_id": "acct_123", "api_key": "sk_..."}
 ```
 
-Paddle takes `api_key` and `webhook_secret`; PayPal takes `client_id`,
-`client_secret` and `webhook_id`. The response is `201 {"connection_id": "<id>"}`.
+Paddle takes `api_key` (or `checkout_url` for a seller-owned page); PayPal takes
+`client_id` and `client_secret`. There is no webhook secret field: the platform
+receives no provider webhook. The response is `201 {"connection_id": "<id>"}`.
 A connection row is immutable. A repeated provider and provider account id
 answers `409` with the existing id in `connection_id` and the reason in
 `message`; a different account id creates a new row. To rotate a credential,
@@ -1057,15 +1054,17 @@ restart. Three properties keep that honest:
   single test only, and accept that it is public while it is on.
 - Its **checkout face completes the buyer path**. A seller-owned Paddle
   connection points its checkout page at `<fake>/checkout`; the page renders the
-  order from the handoff link, and Pay signs a Paddle `transaction.completed`
-  notice and posts it to the platform callback. No money moves. The face is off
-  unless `PADDLE_WEBHOOK_SECRET` is set. The fake picks the platform:
+  order from the handoff link. Pay builds a Paddle `transaction.completed`
+  notice and signs it with `PADDLE_NOTIFICATION_SECRET`; the fake verifies that
+  signature, converts the event, and posts the paid notice to the platform with
+  `CREATOR_API_KEY`. The platform never receives a Paddle event. No money moves.
+  The face is off unless both values are set. The fake picks the platform:
   `NODE_ENV=production` pins staging
   (`https://hummingbird-creator-api-sg.onrender.com`), and every other run posts
   to the local platform (`http://127.0.0.1:8080`). Inside a container that
   address is the container itself, so a local run of this face belongs on the
   host. Only the connection id comes from the checkout link; no origin allowlist
-  is needed. The fake never shows or logs the secret.
+  is needed. The fake never shows or logs a secret or the checkout key.
   `scripts/stg-fixtures.mjs` with `FAKE_CHECKOUT_URL` creates that connection.
 
 Attach the service URL to a creator once, with the same `CREATOR_TOKEN` the
@@ -1155,11 +1154,10 @@ does. Render asks for them when the blueprint is created — after that they liv
 under **Service → Environment** — and they come from the deployment's secret
 store, the same source `scripts/render-env.sh` reads on a compose host.
 
-Two inventory keys are deliberately absent: `PADDLE_API_KEY` and
-`PADDLE_WEBHOOK_SECRET` belong to `provision-connection`, a command no role runs
-on a schedule, and the compose target does not give them to a service either.
-Per-role parity with compose is a test, so a key added to one target and not the
-other fails before a deploy does.
+One inventory key is deliberately absent: `PADDLE_API_KEY` belongs to
+`provision-connection`, a command no role runs on a schedule, and the compose
+target does not give it to a service either. Per-role parity with compose is a
+test, so a key added to one target and not the other fails before a deploy does.
 
 What must exist before the first deploy, once per workspace:
 
@@ -1374,7 +1372,7 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
    mkdir -p ~/.local/state/flea-market
    install -m 600 deploy/env/staging.example.env ~/.local/state/flea-market/stg.env
    # then replace the values: DATABASE_URL, CREATOR_API_PUBLIC_URL,
-   # CLOUDFLARE_TUNNEL_TOKEN, PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET,
+   # CLOUDFLARE_TUNNEL_TOKEN, PADDLE_API_KEY,
    # COMMERCE_ENCRYPTION_KEY, PURCHASE_HANDLE_KEY, SESSION_KEY, OPERATOR_TOKEN
    ```
 
@@ -1402,24 +1400,16 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
    nix run .#stg -- up
    ```
 
-   It prints the public hostname and the Paddle destination URL,
-   `<public>/v1/public/provider-callbacks/paddle/<connectionId>`. The connection
-   ID is `HB_PADDLE_CONNECTION_ID` when you set it, else the only Paddle
-   connection in `provider_connection`, else none.
+   It prints the public hostname and the runtime file path.
 
-4. `up` re-points the Paddle notification destination at that URL. It calls
-   `PADDLE_API_BASE` with `PADDLE_API_KEY`, and prefers the destination that
-   already names `/v1/public/provider-callbacks/paddle/` when the account has
-   more than one webhook. This is best effort: on 401, 403 or any refusal it
-   prints the status and the Paddle error code, leaves staging running, and
-   still exits 0. Set the destination by hand only when `up` reports that it
-   could not. The webhook secret in Paddle must equal
-   `PADDLE_WEBHOOK_SECRET`.
+4. There is no Paddle notification destination to re-point. The platform
+   accepts no provider webhook. Configure Paddle's destination in each creator's
+   service, not here: that service verifies the event and posts the paid notice
+   with its creator key.
 
-5. A connection that can verify a notification needs both credentials. Create
-   a fresh one through the operator routes with `scripts/stg-fixtures.mjs`, and
-   use the callback URL it prints as the destination; see [Staging money-path
-   fixture](#staging-money-path-fixture).
+5. Create a connection through the operator routes with
+   `scripts/stg-fixtures.mjs`; see
+   [Staging money-path fixture](#staging-money-path-fixture).
 
 6. Stop the stack when finished:
 
@@ -1480,11 +1470,11 @@ A green run proves:
 - the creator endpoint is reached over loopback and its metadata is stored;
 - the item is published and readable on the public buyer route;
 - checkout takes one reservation and creates one Paddle transaction;
-- a signed Paddle `transaction.completed` event is accepted by the callback
-  route, the order becomes `paid` and `fulfilled`, and exactly one claim code
-  exists for it;
-- repeating the same event changes nothing: it is reported as a duplicate, the
-  purchase status is unchanged and no second reservation confirmation is sent;
+- the creator's paid notice is accepted, the order becomes `paid`, the
+  confirmation sweep fulfills it, and exactly one claim code exists for it;
+- repeating the same paid notice changes nothing: it is reported as a
+  duplicate, the purchase status is unchanged and no second reservation
+  confirmation is sent;
 - the claim code redeems into exactly one active entitlement carrying the plan
   budget, with an access secret, and a second redemption is refused with 409;
 - the Usage API denies an operation that costs more than the remaining budget
@@ -1493,9 +1483,9 @@ A green run proves:
   a fresh hold on release.
 
 No real creator endpoint or provider account is needed for this. The wrapper
-sets `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY` and the fake creator's Paddle
-webhook secret `pdl_ntfset_local_smoke`, and the run provisions through the same
-`creator-provision` CLI the deployment uses.
+runs `apps/fake-creator` as the Paddle API boundary, and `scripts/buyer-smoke.mjs`
+holds the creator key in memory to send the paid notice. No provider webhook
+secret is set anywhere.
 
 To drive the same phases by hand, start the pieces yourself.
 `apps/fake-creator` answers the creator endpoint contract and the Paddle
@@ -1551,11 +1541,11 @@ PORT=3001 node apps/usage-api/dist/index.js
 
 Then run the smoke check. It provisions a fresh creator and both connections,
 creates and publishes an item, reads it as a buyer, drives checkout, sends the
-signed provider callback, redeems the claim code and drives the metering calls:
+creator's paid notice, redeems the claim code and drives the metering calls:
 
 ```bash
 set -a; . /tmp/local.env; set +a
-PADDLE_WEBHOOK_SECRET=pdl_ntfset_local_smoke node scripts/buyer-smoke.mjs
+node scripts/buyer-smoke.mjs
 ```
 
 It prints one `PASS` line per step and exits non-zero on the first failure. The
@@ -1568,8 +1558,9 @@ The fake grants five reservations by default, expires them after an hour (longer
 than the 30-minute provider checkout), and enforces the bearer token, so a
 credential mistake fails the same way a real endpoint would. Its `/fake/report`
 route reports call counts per route, the last request and the last Paddle
-transaction, the way a provider dashboard would, so the check can sign an event
-that names the same transaction the buyer was sent to. `POST /fake/fault` arms
+transaction, the way a provider dashboard would, so the check can read the
+checkout key and send a paid notice that names the same order the buyer paid
+for. `POST /fake/fault` arms
 deterministic `slow`, `500`, `bad-metadata`, `dup-reservation` and `429` faults
 for the next creator calls, and `DELETE /fake/fault` clears them. The smoke check
 reuses a fake that already answers on the port and starts one otherwise.
@@ -1595,7 +1586,7 @@ nix develop -c bash scripts/demo.sh
 The fake buyer walks the whole money path against the real Creator API and
 Usage API: it provisions a creator, a Paddle connection, a creator endpoint,
 a plan, a plan version and an item through the operator routes, publishes the
-item, reads it as a buyer, starts checkout, posts a signed Paddle callback
+item, reads it as a buyer, starts checkout, sends the creator's paid notice
 twice, redeems the claim twice (the second must be refused) and drives usage
 authorize, settle and release. It carries one run id on every request, prints
 one line per step and writes the same lines to `var/runs/<run-id>.jsonl`.
@@ -1608,24 +1599,20 @@ non-zero and names the step and its cause; the buyer itself never stops the
 stack, so a hand-run fake buyer leaves the stack up.
 
 The fake buyer reads `BASE_URL`, `USAGE_BASE_URL`, `OPERATOR_TOKEN`,
-`CREATOR_ENDPOINT`, `CREATOR_BEARER_TOKEN`, `PADDLE_API_KEY`,
-`PADDLE_WEBHOOK_SECRET`, optional `PADDLE_BUSINESS_ID` and optional
-`JOURNAL_DIR` (default `var/runs`). It refuses to run with
-`NODE_ENV=production`, and no production entrypoint imports it.
+`CREATOR_ENDPOINT`, `CREATOR_BEARER_TOKEN`, `PADDLE_API_KEY`, optional
+`PADDLE_BUSINESS_ID` and optional `JOURNAL_DIR` (default `var/runs`). It refuses
+to run with `NODE_ENV=production`, and no production entrypoint imports it.
 
 ## Staging money-path fixture
 
-Staging needs a Paddle connection with real credentials before a notification
-can be verified. The rows made out of band cannot be repaired: the
-`provider_connection` immutability trigger refuses an update and the operator
-contract requires both credentials, so the only legitimate route is a new
-connection created through the operator routes. `scripts/stg-fixtures.mjs`
-creates one and, with `--verify`, drives one signed `transaction.completed`
-through it:
+Staging needs a Paddle connection with real credentials before a checkout can
+be created. The platform accepts no provider webhook, so the paid notice comes
+from the creator's service. `scripts/stg-fixtures.mjs` creates the connection
+and, with `--verify`, sends that notice:
 
 ```bash
 DATABASE_URL=<Neon URL> OPERATOR_TOKEN=<token> \
-PADDLE_API_KEY=<sandbox key> PADDLE_WEBHOOK_SECRET=<notification secret> \
+PADDLE_API_KEY=<sandbox key> \
 CREATOR_ENDPOINT=https://creator.example/api CREATOR_BEARER_TOKEN=<token> \
 BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --verify
 ```
@@ -1633,40 +1620,38 @@ BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --verify
 The script uses only the public HTTP routes and no SQL. It provisions a
 creator, a project, a Paddle connection, a creator endpoint, a plan, a second
 plan version and a sellable item, acknowledges the provider price and publishes
-the item. `--verify` starts a checkout,
-posts one notification signed with `PADDLE_WEBHOOK_SECRET` (HMAC-SHA256 over
-`<ts>:<body>`, sent as `paddle-signature`), waits for the order to become `paid`
-and `fulfilled`, redeems the claim and asserts the order produced one
-entitlement.
+the item. `--verify` starts a checkout, reads the transaction's checkout key
+from Paddle with `PADDLE_API_KEY`, posts the paid notice with the creator key,
+waits for the order to become `paid` and `fulfilled`, redeems the claim and
+asserts the order produced one entitlement.
 
 With `FAKE_CHECKOUT_URL=https://<fake-creator>/checkout` the connection is
 seller-owned instead: it carries no write key, and its checkout page is the
-staging fake. `PADDLE_API_KEY` is then optional. The fake needs its checkout
-env set to the same secret. Code selects the staging platform origin, not the
-checkout link; only the connection id arrives in the checkout link:
+staging fake. `PADDLE_API_KEY` is then optional. The fake verifies the signed
+Paddle notice and sends the paid notice itself, so its env needs the signing
+secret and a creator key for the same creator:
 
 ```
-PADDLE_WEBHOOK_SECRET=<the same notification secret>
-PADDLE_BUSINESS_ID=<the business id, when the fixture sets one>
+PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
+CREATOR_API_KEY=<a key for the creator this fixture drives>
 ```
 
 `--verify` then clicks Pay the way a browser does: it reads the handoff URL,
 posts the fake's pay form, and waits for the paid, fulfilled order and one
-entitlement. The fake signs the notice and sends it to the callback route, so
-no signed event is made by the script in this mode.
+entitlement. No Paddle event reaches the platform, and the script signs nothing
+in this mode.
 
-It prints the creator id, the project id, the connection id, the item slug and
-the callback URL, plus the order id, the claim id and the entitlement id under
-`--verify`. It never prints a
-secret or a creator key. It refuses to start without `DATABASE_URL`,
-`OPERATOR_TOKEN`, `PADDLE_WEBHOOK_SECRET`, `CREATOR_ENDPOINT` and
+It prints the creator id, the project id, the connection id and the item slug,
+plus the order id, the claim id and the entitlement id under `--verify`. It
+never prints a secret or a creator key. It refuses to start without
+`DATABASE_URL`, `OPERATOR_TOKEN`, `CREATOR_ENDPOINT` and
 `CREATOR_BEARER_TOKEN`, and with no `PADDLE_API_KEY` unless `FAKE_CHECKOUT_URL`
 is set; it names every missing variable in one line.
 
-`PADDLE_BUSINESS_ID` defaults to `biz_stgplaceholder`, because the fixture signs
-its event with the same value. Set it to the real Paddle business id when the
-connection must also accept live Paddle notifications. `PRODUCT_REF` defaults
-to `stg-fixture`. `CREATOR_ENDPOINT` and `CREATOR_BEARER_TOKEN` name the creator
+`PADDLE_BUSINESS_ID` defaults to `biz_stgplaceholder` and becomes the
+connection's provider account id. Set it to the real Paddle seller id when the
+connection must create live Paddle transactions. `PRODUCT_REF` defaults to
+`stg-fixture`. `CREATOR_ENDPOINT` and `CREATOR_BEARER_TOKEN` name the creator
 service the item calls for metadata, reservations and confirmations.
 
 To prove the duplicate guard, run again against the same creator:
@@ -1678,9 +1663,6 @@ BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs \
 
 The second run issues a fresh creator key through the operator route and stops
 at the connection route, which names the Paddle connection that already exists.
-
-The callback URL the first run prints is what the Paddle notification
-destination must name.
 
 This fixture is for staging only. `scripts/smoke-local.sh` already covers the
 same money path locally, against a temporary PostgreSQL cluster and

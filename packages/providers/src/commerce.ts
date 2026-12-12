@@ -38,31 +38,9 @@ export type ProviderCheckout = {
   expiresAt: Date;
 };
 
-export type VerifyPaymentInput = {
-  connectionId: string;
-  rawBody: Buffer;
-  signature: string;
-  headers?: Record<string, string | undefined> | undefined;
-};
-
-export type VerifiedPayment = {
-  provider: ProviderName;
-  connectionId: string;
-  eventId: string;
-  orderId: string;
-  providerSessionId: string;
-  providerTransactionId?: string;
-  amountMinor: number;
-  currency: string;
-  payloadHash: string;
-  checkoutNonce?: string;
-  verified: true;
-};
-
 export type StripeConnectionCredentials = {
   providerAccountId: string;
   apiKey: string;
-  webhookSecret: string;
 };
 
 export type StripeConnectionReader = {
@@ -75,23 +53,19 @@ export type PaddleConnectionCredentials = {
   providerAccountId: string | null;
   sellerOwned: boolean;
   apiKey: string | null;
-  webhookSecret: string | null;
   checkoutUrl: string | null;
-  verificationState: 'pending' | 'verified' | 'invalid';
 };
 
 export type PaddleConnectionReader = {
   forPaddleConnection(
     connectionId: string,
   ): Promise<PaddleConnectionCredentials | null>;
-  markNotificationVerified?(connectionId: string, at: Date): Promise<void>;
 };
 
 export type PaypalConnectionCredentials = {
   providerAccountId: string;
   clientId: string;
   clientSecret: string;
-  webhookId: string;
 };
 
 export type PaypalConnectionReader = {
@@ -104,9 +78,7 @@ export type PaymentProviderErrorCode =
   | 'connection_not_found'
   | 'provider_not_configured'
   | 'checkout_unavailable'
-  | 'invalid_signature'
-  | 'invalid_payload'
-  | 'account_mismatch';
+  | 'invalid_payload';
 
 export class PaymentProviderError extends Error {
   constructor(
@@ -123,12 +95,7 @@ export type PaymentProvider = {
   createCheckout(
     input: CreateCheckoutInput & { connectionId: string },
   ): Promise<ProviderCheckout>;
-  verifyPayment(input: VerifyPaymentInput): Promise<VerifiedPayment | null>;
   createDiscount?(input: CreateDiscountInput): Promise<ProviderDiscount>;
-  fetchPayment?(input: {
-    connectionId: string;
-    providerSessionId: string;
-  }): Promise<VerifiedPayment | null>;
 };
 
 export function createPaymentProviderReader(

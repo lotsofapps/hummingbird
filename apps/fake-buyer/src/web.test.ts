@@ -13,7 +13,6 @@ const options: FakeBuyerOptions = {
   creatorEndpoint: 'http://127.0.0.1:4100/creator',
   creatorBearerToken: 'test-creator-token',
   paddleApiKey: 'test-paddle-key',
-  paddleWebhookSecret: 'test-paddle-secret',
 };
 
 const passed: FakeBuyerResult = {

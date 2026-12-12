@@ -24,10 +24,8 @@ export {
   type PaypalConnectionReader,
   type StripeConnectionCredentials,
   type StripeConnectionReader,
-  type VerifyPaymentInput,
   type ProviderCheckout,
   type ReservationService,
-  type VerifiedPayment,
   PaymentProviderError,
   type ProviderDiscount,
   createPaymentProviderReader,
@@ -36,7 +34,6 @@ export type { StripePaymentProviderConfig } from './stripe.js';
 export {
   type PaddlePaymentProviderConfig,
   createPaddlePaymentProvider,
-  verifyPaddleSignature,
 } from './paddle.js';
 export {
   type PaypalPaymentProviderConfig,

@@ -85,7 +85,6 @@ suite('Postgres provider connections', () => {
       creatorId,
       providerAccountId: 'seller-1',
       apiKey: 'pdl_live_api_key',
-      webhookSecret: 'pdl_ntfset_secret',
       actorId: 'operator-1',
     });
     const raw = await pool.query<{ credentials_ciphertext: string }>(
@@ -101,9 +100,7 @@ suite('Postgres provider connections', () => {
       providerAccountId: 'seller-1',
       sellerOwned: false,
       apiKey: 'pdl_live_api_key',
-      webhookSecret: 'pdl_ntfset_secret',
       checkoutUrl: null,
-      verificationState: 'pending',
     });
     expect(await store.forPaypalConnection(connectionId)).toBeNull();
 
@@ -147,7 +144,6 @@ suite('Postgres provider connections', () => {
       providerAccountId: 'merchant-1',
       clientId: 'client-1',
       clientSecret: 'client-secret',
-      webhookId: 'webhook-1',
       actorId: 'operator-1',
     });
     await linkItem(paypalId, 'paypal', 'item-paypal');
@@ -156,14 +152,12 @@ suite('Postgres provider connections', () => {
       providerAccountId: 'merchant-1',
       clientId: 'client-1',
       clientSecret: 'client-secret',
-      webhookId: 'webhook-1',
     });
 
     const stripeId = await store.provisionStripe({
       creatorId,
       providerAccountId: 'acct-1',
       apiKey: 'sk_test_fixture',
-      webhookSecret: 'whsec_fixture',
       actorId: 'operator-1',
     });
     await linkItem(stripeId, 'stripe', 'item-stripe');
@@ -171,7 +165,6 @@ suite('Postgres provider connections', () => {
       creatorId,
       providerAccountId: 'acct-1',
       apiKey: 'sk_test_fixture',
-      webhookSecret: 'whsec_fixture',
     });
     expect(await store.forPaddleConnection(stripeId)).toBeNull();
   });
@@ -181,7 +174,6 @@ suite('Postgres provider connections', () => {
       creatorId,
       providerAccountId: 'acct-1',
       apiKey: 'sk_test_fixture',
-      webhookSecret: 'whsec_fixture',
       actorId: 'operator-1',
     });
     await expect(
@@ -189,7 +181,6 @@ suite('Postgres provider connections', () => {
         creatorId,
         providerAccountId: 'acct-1',
         apiKey: 'sk_test_fixture',
-        webhookSecret: 'whsec_fixture',
         actorId: 'operator-2',
       }),
     ).rejects.toThrow(
@@ -200,7 +191,6 @@ suite('Postgres provider connections', () => {
       creatorId,
       providerAccountId: 'seller-1',
       apiKey: 'pdl_live_api_key',
-      webhookSecret: 'pdl_ntfset_secret',
       actorId: 'operator-1',
     });
     await expect(
@@ -208,7 +198,6 @@ suite('Postgres provider connections', () => {
         creatorId,
         providerAccountId: 'seller-1',
         apiKey: 'pdl_live_api_key',
-        webhookSecret: 'pdl_ntfset_secret',
         actorId: 'operator-2',
       }),
     ).rejects.toThrow(
@@ -418,7 +407,6 @@ suite('db connection store', () => {
       creatorId,
       providerAccountId: 'acct_1',
       apiKey: 'sk_test_1',
-      webhookSecret: 'whsec_1',
       actorId: 'operator-test',
     });
     const plan = await ownPool.query<{ id: string }>(
@@ -538,7 +526,6 @@ suite('db connection store', () => {
     const rotated = await typedStore.rotateOwnedConnection({
       creatorId,
       connectionId,
-      notificationSecret: 'notify-1',
       actorId: creatorId,
     });
     if (rotated.outcome !== 'rotated') throw new Error('rotation refused');
@@ -562,7 +549,6 @@ suite('db connection store', () => {
       provider: 'paddle',
       providerAccountId: 'seller-1',
       checkoutUrl: 'https://checkout.example/one',
-      notificationSecret: 'notify-1',
       actorId: creatorId,
     });
     const plan = await ownPool.query<{ id: string }>(
@@ -593,7 +579,6 @@ suite('db connection store', () => {
       creatorId,
       connectionId,
       checkoutUrl: 'https://checkout.example/two',
-      notificationSecret: 'notify-2',
       actorId: creatorId,
     });
     if (rotated.outcome !== 'rotated') throw new Error('rotation refused');
@@ -629,8 +614,8 @@ suite('db connection store', () => {
        WHERE provider_connection_id = $1 ORDER BY purpose`,
       [rotated.id],
     );
-    // The replacement gets the secret the request carries, not the old row's.
-    expect(secrets.rows).toEqual([{ purpose: 'notification' }]);
+    // The replacement carries no provider secret; the platform stores none.
+    expect(secrets.rows).toEqual([]);
     const auditRow = await ownPool.query<{
       actor_id: string;
       actor_kind: string;
@@ -648,40 +633,32 @@ suite('db connection store', () => {
     });
   });
 
-  it('never stores a provider write key', async () => {
+  it('never stores a provider write key or a webhook secret', async () => {
     const connectionId = await ownStore.attachOwnedConnection!({
       creatorId,
       provider: 'paddle',
       providerAccountId: 'seller-1',
       checkoutUrl: 'https://checkout.example/one',
-      notificationSecret: 'notify-1',
-      transactionReadKey: 'read-key',
       actorId: creatorId,
     });
     const row = await ownPool.query<{
       credentials_ciphertext: string | null;
       api_key_ciphertext: string | null;
-      webhook_secret_ciphertext: string | null;
     }>(
-      `SELECT credentials_ciphertext, api_key_ciphertext,
-              webhook_secret_ciphertext
+      `SELECT credentials_ciphertext, api_key_ciphertext
        FROM provider_connection WHERE id = $1`,
       [connectionId],
     );
     expect(row.rows[0]).toEqual({
       credentials_ciphertext: null,
       api_key_ciphertext: null,
-      webhook_secret_ciphertext: null,
     });
     const secrets = await ownPool.query<{ purpose: string }>(
       `SELECT purpose FROM provider_secret
        WHERE provider_connection_id = $1 ORDER BY purpose`,
       [connectionId],
     );
-    expect(secrets.rows).toEqual([
-      { purpose: 'notification' },
-      { purpose: 'transaction_read' },
-    ]);
+    expect(secrets.rows).toEqual([]);
   });
 
   it("refuses a secret write on another creator's connection", async () => {
@@ -701,7 +678,7 @@ suite('db connection store', () => {
       ownStore.saveProviderSecret({
         connectionId,
         creatorId: otherCreatorId,
-        purpose: 'notification',
+        purpose: 'catalog_read',
         value: 'notify-foreign',
         actorId: otherCreatorId,
       }),
@@ -715,7 +692,7 @@ suite('db connection store', () => {
     await ownStore.saveProviderSecret({
       connectionId,
       creatorId,
-      purpose: 'notification',
+      purpose: 'catalog_read',
       value: 'notify-mine',
       actorId: creatorId,
     });
@@ -723,6 +700,6 @@ suite('db connection store', () => {
       'SELECT purpose FROM provider_secret WHERE provider_connection_id = $1',
       [connectionId],
     );
-    expect(written.rows).toEqual([{ purpose: 'notification' }]);
+    expect(written.rows).toEqual([{ purpose: 'catalog_read' }]);
   });
 });

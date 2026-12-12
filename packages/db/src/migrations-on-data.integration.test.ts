@@ -28,6 +28,7 @@ const seededAt = '0003_connections_confirmation.sql';
 async function seed(
   suffix = '',
   scoped = false,
+  legacySecretColumn = false,
 ): Promise<{
   creatorId: string;
   connectionId: string;
@@ -59,11 +60,16 @@ async function seed(
   );
   const connectionId = connection.rows[0]!.id;
   const provider = await pool.query<{ id: string }>(
-    `INSERT INTO provider_connection
-       (creator_id, provider, provider_account_id,
-        api_key_ciphertext, webhook_secret_ciphertext)
-     VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext', 'seed-ciphertext')
-     RETURNING id`,
+    legacySecretColumn
+      ? `INSERT INTO provider_connection
+           (creator_id, provider, provider_account_id,
+            api_key_ciphertext, webhook_secret_ciphertext)
+         VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext', 'seed-ciphertext')
+         RETURNING id`
+      : `INSERT INTO provider_connection
+           (creator_id, provider, provider_account_id, api_key_ciphertext)
+         VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext')
+         RETURNING id`,
     [creatorId],
   );
   const providerConnectionId = provider.rows[0]!.id;
@@ -118,7 +124,7 @@ suite('migrations against rows', () => {
 
   it('applies the rest of the schema over rows the earlier ones left', async () => {
     await applyMigrations(pool, { until: seededAt });
-    const seeded = await seed();
+    const seeded = await seed('', false, true);
 
     // This is the step that failed on staging: everything after the seed point
     // now runs against tables that already hold rows.
@@ -181,12 +187,19 @@ suite('migrations against rows', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     const otherCreatorId = other.rows[0]!.id;
+    const otherConnection = await pool.query<{ id: string }>(
+      `INSERT INTO provider_connection
+         (creator_id, provider, provider_account_id, api_key_ciphertext)
+       VALUES ($1, 'stripe', 'acct_other', 'ciphertext')
+       RETURNING id`,
+      [otherCreatorId],
+    );
 
     await pool.query(
       `INSERT INTO provider_secret
          (creator_id, provider_connection_id, purpose, ciphertext,
           wrapped_dek, key_version, aad)
-       VALUES ($1, $2, 'notification', 'ciphertext', 'wrapped', 'v1', 'aad')`,
+       VALUES ($1, $2, 'catalog_read', 'ciphertext', 'wrapped', 'v1', 'aad')`,
       [seeded.creatorId, seeded.providerConnectionId],
     );
     await expect(
@@ -194,7 +207,7 @@ suite('migrations against rows', () => {
         `INSERT INTO provider_secret
            (creator_id, provider_connection_id, purpose, ciphertext,
             wrapped_dek, key_version, aad)
-         VALUES ($1, $2, 'notification', 'other', 'wrapped', 'v1', 'aad')`,
+         VALUES ($1, $2, 'catalog_read', 'other', 'wrapped', 'v1', 'aad')`,
         [seeded.creatorId, seeded.providerConnectionId],
       ),
     ).rejects.toThrow();
@@ -204,7 +217,7 @@ suite('migrations against rows', () => {
            (creator_id, provider_connection_id, purpose, ciphertext,
             wrapped_dek, key_version, aad)
          VALUES ($1, $2, 'catalog_read', 'ciphertext', 'wrapped', 'v1', 'aad')`,
-        [otherCreatorId, seeded.providerConnectionId],
+        [seeded.creatorId, otherConnection.rows[0]!.id],
       ),
     ).rejects.toThrow();
 

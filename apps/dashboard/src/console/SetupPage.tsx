@@ -1247,8 +1247,6 @@ function ProviderSheet({
 }) {
   const [account, setAccount] = useState(connection?.provider_account_id ?? '');
   const [checkout, setCheckout] = useState(connection?.checkout_url ?? '');
-  const [notification, setNotification] = useState('');
-  const [readKey, setReadKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -1260,10 +1258,6 @@ function ProviderSheet({
       const input = {
         ...(account.trim() ? { providerAccountId: account.trim() } : {}),
         ...(checkout.trim() ? { checkoutUrl: checkout.trim() } : {}),
-        ...(notification.trim()
-          ? { notificationSecret: notification.trim() }
-          : {}),
-        ...(readKey.trim() ? { transactionReadKey: readKey.trim() } : {}),
       };
       if (connection) {
         await api.rotateProviderConnection(connection.id, input);
@@ -1286,7 +1280,7 @@ function ProviderSheet({
       meta={
         connection
           ? maskAccount(connection.provider_account_id)
-          : 'secrets are write-only'
+          : 'provider account details'
       }
       onClose={onClose}
     >
@@ -1306,26 +1300,6 @@ function ProviderSheet({
               value={checkout}
               onChange={(event) => setCheckout(event.target.value)}
               placeholder="https://…"
-            />
-          </Field>
-          <Field
-            label="Notification secret"
-            hint="write-only; leave blank to keep it"
-          >
-            <input
-              type="password"
-              value={notification}
-              onChange={(event) => setNotification(event.target.value)}
-            />
-          </Field>
-          <Field
-            label="Transaction read key"
-            hint="write-only; leave blank to keep it"
-          >
-            <input
-              type="password"
-              value={readKey}
-              onChange={(event) => setReadKey(event.target.value)}
             />
           </Field>
           <div className="acts">

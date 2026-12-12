@@ -12,7 +12,6 @@ const input = {
   provider: 'stripe' as const,
   providerAccountId: 'acct_1',
   checkoutUrl: 'https://checkout.example.com/pay',
-  notificationSecret: 'notify-secret',
   actorId: 'creator-1',
 };
 
@@ -63,13 +62,11 @@ describe('provider connection use cases', () => {
     await useCases.rotate({
       creatorId: 'creator-1',
       connectionId: 'connection-1',
-      notificationSecret: 'notify-2',
       actorId: 'creator-1',
     });
     expect(store.rotateOwnedConnection).toHaveBeenCalledWith({
       creatorId: 'creator-1',
       connectionId: 'connection-1',
-      notificationSecret: 'notify-2',
       actorId: 'creator-1',
       checkoutUrl: undefined,
     });

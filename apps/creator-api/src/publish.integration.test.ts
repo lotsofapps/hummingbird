@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   afterAll,
   afterEach,
@@ -12,6 +12,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Ledger } from '@hummingbird/application';
 import {
   createAesGcmEncryption,
+  createCommerceUseCases,
   createPurchaseHandleSigner,
 } from '@hummingbird/application/commerce';
 import type { OfferAudit } from '@hummingbird/application/offers';
@@ -34,6 +35,7 @@ import {
   PostgresOfferStore,
 } from '@hummingbird/db';
 import { applyMigrations } from '@hummingbird/db/migrate';
+import { createRunLog } from '@hummingbird/observability';
 import type { FakeCreatorServer } from '@hummingbird/fake-creator';
 import { createFakeCreator } from '@hummingbird/fake-creator';
 import { createServer } from './server.js';
@@ -58,6 +60,7 @@ let providerConnectionId = '';
 let itemId = '';
 let allowlist: CreatorEndpointAllowlist;
 let connections: PostgresConnectionStore;
+let sweep: ReturnType<typeof createCommerceUseCases> | undefined;
 let fake: FakeCreatorServer | undefined;
 let fakeUrl = '';
 let server: FastifyInstance | undefined;
@@ -151,8 +154,6 @@ const moneyEvents = new Set([
   'checkout.started',
   'reservation.created',
   'provider.checkout.created',
-  'provider.callback.received',
-  'order.paid',
   'claim.issued',
   'claim.redeemed',
   'entitlement.created',
@@ -180,20 +181,15 @@ function eventLines(runId: string): Record<string, unknown>[] {
   return parsed;
 }
 
-function paddleSignature(raw: string, secret = 'pdl_ntfset_fixture'): string {
-  const timestamp = Math.floor(Date.now() / 1000);
-  const h1 = createHmac('sha256', secret)
-    .update(`${timestamp}:${raw}`)
-    .digest('hex');
-  return `ts=${timestamp};h1=${h1}`;
-}
-
 type PaidPurchase = {
   orderId: string;
   purchaseHandle: string;
   claimCode: string;
   accessSecret: string;
-  callback: { url: string; raw: string; signature: string };
+  notice: {
+    url: string;
+    payload: { checkout_key: string; amount_minor: number; currency: string };
+  };
 };
 
 async function completePurchase(
@@ -222,39 +218,33 @@ async function completePurchase(
 
   const transaction = fake!.report().last_transaction;
   if (!transaction) throw new Error('paddle checkout was not created');
-  const transactionId = transaction.id;
   const customData = (transaction.custom_data ?? {}) as Record<string, unknown>;
   const checkoutNonce =
     typeof customData.checkout_nonce === 'string'
       ? customData.checkout_nonce
       : undefined;
-  const raw = JSON.stringify({
-    event_id: `evt-${randomUUID()}`,
-    event_type: 'transaction.completed',
-    data: {
-      id: transactionId,
-      business_id: 'seller_test',
-      custom_data: {
-        order_id: orderId,
-        ...(checkoutNonce ? { checkout_nonce: checkoutNonce } : {}),
-      },
-      details: { totals: { subtotal: '500' } },
-      currency_code: 'USD',
-    },
-  });
-  const signature = paddleSignature(raw);
-  const callbackUrl = `/v1/public/provider-callbacks/paddle/${providerConnectionId}`;
-  const callback = await server!.inject({
+  if (!checkoutNonce)
+    throw new Error('paddle checkout did not carry a checkout key');
+
+  // The creator verified the provider webhook itself and now tells the
+  // platform about the payment with its own credentials.
+  const noticeUrl = `/v1/orders/${orderId}/paid-notice`;
+  const noticePayload = {
+    checkout_key: checkoutNonce,
+    amount_minor: 500,
+    currency: 'USD' as const,
+  };
+  const notice = await server!.inject({
     method: 'POST',
-    url: callbackUrl,
-    headers: {
-      'content-type': 'application/json',
-      'paddle-signature': signature,
-    },
-    payload: raw,
+    url: noticeUrl,
+    headers: { authorization: `Bearer ${rawKey}` },
+    payload: noticePayload,
   });
-  expect(callback.statusCode).toBe(200);
-  expect(callback.json()).toEqual({ duplicate: false });
+  expect(notice.statusCode).toBe(200);
+  expect(notice.json()).toEqual({ outcome: 'paid' });
+
+  // Fulfilment is driven by the confirmation sweep, not by the notice.
+  expect(await sweep!.retryConfirmations()).toBe(1);
 
   const status = await server!.inject({
     method: 'GET',
@@ -279,7 +269,7 @@ async function completePurchase(
     purchaseHandle,
     claimCode,
     accessSecret,
-    callback: { url: callbackUrl, raw, signature },
+    notice: { url: noticeUrl, payload: noticePayload },
   };
 }
 
@@ -324,7 +314,6 @@ async function startHarness(): Promise<void> {
     creatorId,
     providerAccountId: 'seller_test',
     apiKey: 'pdl_test_fixture',
-    webhookSecret: 'pdl_ntfset_fixture',
     actorId: 'operator-test',
   });
 
@@ -384,6 +373,20 @@ async function startHarness(): Promise<void> {
     successUrl: 'https://dashboard.example/checkout',
     apiBase: `${url}/paddle`,
   });
+  sweep = createCommerceUseCases({
+    store: new PostgresCommerceStore(pool),
+    creator,
+    providers: createPaymentProviderReader([paddle]),
+    handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
+    encryption,
+    email: { send: async () => undefined },
+    runFor: (runId) =>
+      createRunLog({
+        runId,
+        service: 'creator-api',
+        write: (line) => lines.push(JSON.stringify(line)),
+      }),
+  });
   server = createServer({
     store: new PostgresCommerceStore(pool),
     offers,
@@ -413,6 +416,7 @@ async function startHarness(): Promise<void> {
 async function stopHarness(): Promise<void> {
   await server?.close();
   server = undefined;
+  sweep = undefined;
   await fake?.close();
   fake = undefined;
 }
@@ -614,53 +618,51 @@ suite('publish against the fake creator', () => {
 suite('creator-api publish integration', () => {
   startSuite();
 
-  it('logs one line per money-path step under one run id', async () => {
+  it('joins the confirmation sweep to the buyer run', async () => {
     const runId = `run-${randomUUID()}`;
     const purchase = await completePurchase(runId);
 
+    // The paid notice carries no run id, but fulfilment recovers the run that
+    // opened the order, so the sweep's claim joins the buyer's story.
     expect(eventLines(runId).map((line) => line.event)).toEqual([
       'checkout.started',
       'reservation.created',
       'provider.checkout.created',
-      'provider.callback.received',
-      'order.paid',
       'claim.issued',
       'claim.redeemed',
       'entitlement.created',
     ]);
-    expect(eventLines(runId)[3]).toMatchObject({
-      outcome: 'paid',
-      order_id: purchase.orderId,
-    });
+    const issued = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === 'claim.issued');
+    expect(issued).toHaveLength(1);
+    expect(issued[0]).toMatchObject({ order_id: purchase.orderId });
 
-    // A redelivery is one more callback line and no second paid step. The
-    // callback carries no run id; it joins the run through the order's audit.
+    // A redelivery changes nothing: same answer, no second claim.
     const repeat = await server!.inject({
       method: 'POST',
-      url: purchase.callback.url,
-      headers: {
-        'content-type': 'application/json',
-        'paddle-signature': purchase.callback.signature,
-      },
-      payload: purchase.callback.raw,
+      url: purchase.notice.url,
+      headers: { authorization: `Bearer ${rawKey}` },
+      payload: purchase.notice.payload,
     });
     expect(repeat.statusCode).toBe(200);
-    expect(repeat.json()).toEqual({ duplicate: true });
+    expect(repeat.json()).toEqual({ outcome: 'duplicate' });
+    expect(
+      lines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((entry) => entry.event === 'claim.issued'),
+    ).toHaveLength(1);
+    expect(eventLines(runId).map((line) => line.event)).toEqual([
+      'checkout.started',
+      'reservation.created',
+      'provider.checkout.created',
+      'claim.issued',
+      'claim.redeemed',
+      'entitlement.created',
+    ]);
 
-    const after = eventLines(runId);
-    const callbacks = after.filter(
-      (line) => line.event === 'provider.callback.received',
-    );
-    expect(callbacks).toHaveLength(2);
-    expect(callbacks.at(-1)).toMatchObject({ outcome: 'duplicate' });
-    expect(after.filter((line) => line.event === 'order.paid')).toHaveLength(1);
-    expect(after.filter((line) => line.event === 'claim.issued')).toHaveLength(
-      1,
-    );
-    expect(after.every((line) => line.run_id === runId)).toBe(true);
-
-    // Each step's audit row carries the same run id, so the line and the row
-    // can be joined.
+    // Each buyer step's audit row carries the same run id, so the line and the
+    // row can be joined.
     const audit = await pool.query<{ action: string }>(
       `SELECT action FROM audit_log WHERE correlation_id = $1 ORDER BY id`,
       [runId],
@@ -669,7 +671,6 @@ suite('creator-api publish integration', () => {
       'checkout_started',
       'reservation_created',
       'provider_checkout_created',
-      'payment_recorded',
       'reservation_consumed',
       'claim_issued',
       'claim_redeemed',
@@ -687,7 +688,7 @@ suite('creator-api publish integration', () => {
       purchase.purchaseHandle,
       rawKey,
       'pdl_test_fixture',
-      'pdl_ntfset_fixture',
+      purchase.notice.payload.checkout_key,
       'fake-token',
       email,
     ];

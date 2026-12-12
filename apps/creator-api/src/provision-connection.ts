@@ -61,14 +61,11 @@ try {
     const [providerAccountId] = publicArgs;
     if (!providerAccountId) throw new Error('Stripe account ID is required');
     const apiKey = await readSecret('STRIPE_API_KEY');
-    const webhookSecret = await readSecret('STRIPE_WEBHOOK_SECRET');
-    if (!apiKey || !webhookSecret)
-      throw new Error('Stripe credentials are required');
+    if (!apiKey) throw new Error('Stripe credentials are required');
     const id = await connections.provisionStripe({
       creatorId,
       providerAccountId,
       apiKey,
-      webhookSecret,
       actorId,
     });
     process.stdout.write(`${id}\n`);
@@ -79,7 +76,6 @@ try {
       creatorId,
       providerAccountId,
       apiKey: requiredSecret('PADDLE_API_KEY'),
-      webhookSecret: requiredSecret('PADDLE_WEBHOOK_SECRET'),
       actorId,
     });
     process.stdout.write(`${id}\n`);
@@ -91,7 +87,6 @@ try {
       providerAccountId,
       clientId: requiredSecret('PAYPAL_CLIENT_ID'),
       clientSecret: requiredSecret('PAYPAL_CLIENT_SECRET'),
-      webhookId: requiredSecret('PAYPAL_WEBHOOK_ID'),
       actorId,
     });
     process.stdout.write(`${id}\n`);

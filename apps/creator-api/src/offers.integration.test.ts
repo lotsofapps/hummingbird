@@ -140,7 +140,6 @@ async function startHarness(): Promise<void> {
     creatorId,
     providerAccountId: 'acct_test',
     apiKey: 'sk_test_fixture',
-    webhookSecret: 'whsec_fixture',
     actorId: 'operator-test',
   });
 
