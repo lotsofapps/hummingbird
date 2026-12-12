@@ -1,9 +1,10 @@
-<!-- design:locked:4b54504 2026-12-12 -->
+<!-- design:locked:2cad35b 2026-12-12 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
 (`design/function-map.md`, approved 2026-12-11), then re-locked 2026-12-12 to the
-verified-email creator accounts (owner decision 2026-12-10). The owner approved the three
+verified-email creator accounts (owner decision 2026-12-10) and the SDK section of the
+Your service guide (owner decision 2026-12-12). The owner approved the three
 places, the login landing, the sale pane and its actions, Plans under Offers, and self-service
 Payments.
 Every console page here is drawn in this folder (open `index.html`). The earlier one-page
@@ -154,7 +155,8 @@ A new creator sees:
   `Replace`, `Remove`. Saving asks the service for metadata first; reachability is not
   probed; a refused removal names the offer that still holds it. The integration guide lives
   here: the three creator-facing calls (the endpoint contract, the catalog read, the provider
-  price ack) with diagrams and copyable values. No stored secret is shown.
+  price ack) with diagrams and copyable values, and an SDK section for the paid notice with
+  install and use steps. No stored secret is shown.
 - Payments: self-service. Attach a provider account, rotate a connection, retire one. The
   rotation is written once, in four steps (add connection, repoint offers, verify one event,
   retire the old row), because a connection's identity fields are immutable. A secret is
@@ -264,8 +266,8 @@ A new creator sees:
 ## Open
 
 - Locked by the owner on 2026-12-10, re-locked on 2026-12-11 to the approved function map,
-  then re-locked on 2026-12-12 to the verified-email creator accounts
-  (`<!-- design:locked:4b54504 2026-12-12 -->`).
+  then re-locked on 2026-12-12 to the verified-email creator accounts and the SDK section
+  of the Your service guide (`<!-- design:locked:2cad35b 2026-12-12 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Payments, Server keys, Activity.

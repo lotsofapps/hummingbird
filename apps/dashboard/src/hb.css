@@ -695,6 +695,24 @@
   text-decoration: none; border-bottom: 1px solid var(--hb-ink); padding-bottom: .15cqw;
 }
 .hb .sect .v .note { font-family: var(--hb-ui); font-weight: 400; font-size: 1.12cqw; color: var(--hb-muted); line-height: 1.5; }
+.hb .sect .v code { font-family: var(--hb-mono); font-size: .95cqw; letter-spacing: 0; }
+.hb .sect .v .guide-row {
+  display: flex; flex-wrap: wrap; gap: .3cqw 1.2cqw;
+  font-family: var(--hb-ui); font-weight: 400; font-size: 1.12cqw; line-height: 1.5;
+}
+.hb .sect .v .guide-row + .guide-row { margin-top: .3cqw; }
+.hb .sect .v .guide-steps {
+  margin: 0 0 .8cqw; padding-left: 1.4cqw;
+  font-family: var(--hb-ui); font-weight: 400; font-size: 1.12cqw;
+  line-height: 1.55; color: var(--hb-muted);
+}
+.hb .sect .v .guide-steps li + li { margin-top: .35cqw; }
+.hb .sect .v .guide-code {
+  margin: .5cqw 0 0; padding: .9cqw 1.1cqw;
+  overflow-x: auto; white-space: pre;
+  background: var(--hb-paper); border: 1px solid var(--hb-rule-soft);
+  font-family: var(--hb-mono); font-size: .9cqw; line-height: 1.45;
+}
 
 /* setup: steps */
 
@@ -994,6 +1012,9 @@
   .hb .sect .k { font-size: 7.5px; padding-top: 0; }
   .hb .sect .v { font-size: 11px; }
   .hb .sect .v .mut, .hb .sect .v .note { font-size: 9.5px; }
+  .hb .sect .v code { font-size: 9px; }
+  .hb .sect .v .guide-row, .hb .sect .v .guide-steps { font-size: 9.5px; }
+  .hb .sect .v .guide-code { font-size: 8.5px; padding: 8px 9px; }
   .hb .sect .v .acts { font-size: 8px; gap: 12px; margin-top: 5px; }
   .hb .steps { font-size: 10px; gap: 5px 12px; }
   .hb .sheetlayer { padding: 12px 16px 16px; }

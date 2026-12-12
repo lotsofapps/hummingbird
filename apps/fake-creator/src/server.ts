@@ -1,7 +1,7 @@
 import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import { platformOrigins, postToPlatform } from '@flea-market/creator-sdk';
-import type { PlatformTarget } from '@flea-market/creator-sdk';
+import { platformOrigins, postToPlatform } from 'flea-market-creator-sdk';
+import type { PlatformTarget } from 'flea-market-creator-sdk';
 import { createServiceLog } from '@flea-market/observability';
 import { paddleCallbackPath, signedPaddlePaidNotice } from './paddle.js';
 
