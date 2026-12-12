@@ -80,7 +80,10 @@ export function convertPaddleWebhook(payload: unknown): PaddleWebhookOrder {
     throw new Error(
       'creator-sdk: Paddle custom_data.checkout_nonce is missing',
     );
-  const amountMinor = Number(record(record(data?.details)?.totals)?.subtotal);
+  const subtotal = record(record(data?.details)?.totals)?.subtotal;
+  if (typeof subtotal !== 'string')
+    throw new Error('creator-sdk: Paddle transaction subtotal is invalid');
+  const amountMinor = Number(subtotal);
   if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
     throw new Error('creator-sdk: Paddle transaction subtotal is invalid');
   const currency = data?.currency_code;

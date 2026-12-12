@@ -145,6 +145,21 @@ describe('creator SDK Paddle webhook conversion', () => {
     },
   );
 
+  it('throws when the amount is not a string', () => {
+    expect(() =>
+      convertPaddleWebhook({
+        data: {
+          custom_data: {
+            order_id: 'order-1',
+            checkout_nonce: 'checkout-key-0123456789',
+          },
+          details: { totals: { subtotal: true } },
+          currency_code: 'USD',
+        },
+      }),
+    ).toThrow('transaction subtotal is invalid');
+  });
+
   it('throws when the currency is missing', () => {
     expect(() =>
       convertPaddleWebhook({
