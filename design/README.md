@@ -1,4 +1,4 @@
-<!-- design:locked:9a471d5 2026-12-12 -->
+<!-- design:locked:b73eefe 2026-12-12 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -62,5 +62,6 @@ Open `index.html` in a browser to see the pack.
 - The sign-in entry and its states were added on 2026-12-11 and rendered at 1280 and 390:
   `docs/evidence/design-kit-login/`. They use the `.band-login` start gate and checkered flag.
 - The term map and icon sizes were kept; no icon changed in this pass.
-- The app icon is unchanged from the 2026-12-11 rally pass; its exports and before-and-after
-  sheet stay in `docs/evidence/design-kit-rally/`.
+- The app icon now uses the approved designer silhouette from `design/hummingbird-shape.svg`;
+  its exports and the before-and-after sheet are in
+  `docs/evidence/design-kit-app-icon-designer/`.
