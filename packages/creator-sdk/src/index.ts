@@ -56,19 +56,22 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** The order and one-time checkout key carried in a Paddle webhook. */
+/** The order, checkout key and expected amount carried in a Paddle webhook. */
 export type PaddleWebhookOrder = {
   orderId: string;
   checkoutKey: string;
+  amountMinor: number;
+  currency: string;
 };
 
 /**
- * Reads the order id and checkout key Paddle carries in
- * `data.custom_data`. No signature is checked: the platform is the authority
- * that matches the key and amount to the order.
+ * Reads the order id, checkout key, amount and currency Paddle carries in a
+ * completed transaction. No signature is checked: the platform is the
+ * authority that matches them to the order.
  */
 export function convertPaddleWebhook(payload: unknown): PaddleWebhookOrder {
-  const custom = record(record(record(payload)?.data)?.custom_data);
+  const data = record(record(payload)?.data);
+  const custom = record(data?.custom_data);
   const orderId = custom?.order_id;
   const checkoutKey = custom?.checkout_nonce;
   if (typeof orderId !== 'string' || orderId.length === 0)
@@ -77,7 +80,13 @@ export function convertPaddleWebhook(payload: unknown): PaddleWebhookOrder {
     throw new Error(
       'creator-sdk: Paddle custom_data.checkout_nonce is missing',
     );
-  return { orderId, checkoutKey };
+  const amountMinor = Number(record(record(data?.details)?.totals)?.subtotal);
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
+    throw new Error('creator-sdk: Paddle transaction subtotal is invalid');
+  const currency = data?.currency_code;
+  if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency))
+    throw new Error('creator-sdk: Paddle transaction currency is invalid');
+  return { orderId, checkoutKey, amountMinor, currency };
 }
 
 export type PostPaidNoticeOptions = {
@@ -86,6 +95,8 @@ export type PostPaidNoticeOptions = {
   apiKey: string;
   orderId: string;
   checkoutKey: string;
+  amountMinor: number;
+  currency: string;
   fetch?: typeof fetch;
   signal?: AbortSignal;
 };
@@ -99,13 +110,19 @@ export async function postPaidNotice({
   apiKey,
   orderId,
   checkoutKey,
+  amountMinor,
+  currency,
   fetch: send,
   signal,
 }: PostPaidNoticeOptions): Promise<Response> {
   return postToPlatform({
     ...(target ? { target } : {}),
     path: `/v1/orders/${encodeURIComponent(orderId)}/paid-notice`,
-    body: JSON.stringify({ checkout_key: checkoutKey }),
+    body: JSON.stringify({
+      checkout_key: checkoutKey,
+      amount_minor: amountMinor,
+      currency,
+    }),
     headers: {
       'content-type': 'application/json',
       authorization: `Bearer ${apiKey}`,

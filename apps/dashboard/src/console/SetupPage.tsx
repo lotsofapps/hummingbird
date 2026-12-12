@@ -56,16 +56,19 @@ export async function notifyPaid(event) {
 const paidNoticeSdk = `import {
   convertPaddleWebhook,
   postPaidNotice,
-} from '@flea-market/creator-sdk';
+} from 'flea-market-creator-sdk';
 
 const { CREATOR_API_KEY } = process.env;
-const { orderId, checkoutKey } = convertPaddleWebhook(event);
+const { orderId, checkoutKey, amountMinor, currency } =
+  convertPaddleWebhook(event);
 
 await postPaidNotice({
   target: 'staging',
   apiKey: CREATOR_API_KEY,
   orderId,
   checkoutKey,
+  amountMinor,
+  currency,
 });`;
 
 function hostOf(url: string | null | undefined): string {
@@ -771,31 +774,15 @@ function YourServiceSection({
       </div>
       <div className="grouplab">SDK</div>
       <div className="sect">
-        <div className="k">Package</div>
-        <div className="v">
-          No npm package is published yet.{' '}
-          <span className="mut">
-            The package is private and lives at{' '}
-            <code>packages/creator-sdk</code> in this repository. There is no
-            registry install command for an outside service. Call the
-            paid-notice endpoint directly.
-          </span>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Workspace</div>
+        <div className="k">Install</div>
         <div className="v">
           <div className="guide-row">
-            <code>pnpm install --frozen-lockfile</code>
-            <span className="mut">from the repository root</span>
-          </div>
-          <div className="guide-row">
-            <code>pnpm build</code>
-            <span className="mut">builds packages/creator-sdk/dist</span>
+            <code>npm install flea-market-creator-sdk</code>
+            <span className="mut">in your service</span>
           </div>
           <div className="note">
-            A package in this workspace imports the SDK by its name. Code
-            outside the workspace cannot.
+            Node.js 22 or later. The package is an ES module and is published on
+            npm.
           </div>
         </div>
       </div>
@@ -803,34 +790,39 @@ function YourServiceSection({
         <div className="k">Environment</div>
         <div className="v">
           <div className="guide-row">
-            <code>CREATOR_API_URL</code>
-            <span className="mut">set this to {base}</span>
-          </div>
-          <div className="guide-row">
             <code>CREATOR_API_KEY</code>
             <span className="mut">
               set this to the server key from Server keys
             </span>
           </div>
+          <div className="guide-row">
+            <code>CREATOR_API_URL</code>
+            <span className="mut">
+              only for the direct fallback; set this to {base}
+            </span>
+          </div>
         </div>
       </div>
       <div className="sect">
-        <div className="k">Paid notice</div>
+        <div className="k">Steps</div>
         <div className="v">
           <ol className="guide-steps">
+            <li>Install the package with the command above.</li>
             <li>
               Subscribe your service to the Paddle{' '}
               <code>transaction.completed</code> webhook.
             </li>
             <li>
-              Read <code>order_id</code> and <code>checkout_nonce</code> from{' '}
-              <code>data.custom_data</code>. Read <code>amount_minor</code> from{' '}
-              <code>data.details.totals.subtotal</code> and{' '}
-              <code>currency</code> from <code>data.currency_code</code>.
+              Pass the parsed event to <code>convertPaddleWebhook</code>. It
+              returns <code>orderId</code>, <code>checkoutKey</code>,{' '}
+              <code>amountMinor</code> and <code>currency</code>, and throws
+              when a value is missing or invalid.
             </li>
             <li>
-              POST to <code>/v1/orders/&lt;order_id&gt;/paid-notice</code> with{' '}
-              <code>Authorization: Bearer $CREATOR_API_KEY</code>.
+              Pass the four values to <code>postPaidNotice</code> with{' '}
+              <code>CREATOR_API_KEY</code>. Set <code>target</code> to{' '}
+              <code>'staging'</code> for the hosted platform or{' '}
+              <code>'development'</code> for <code>http://127.0.0.1:8080</code>.
             </li>
             <li>
               Treat <code>{'{"outcome":"paid"}'}</code> and{' '}
@@ -838,40 +830,6 @@ function YourServiceSection({
               other answer; the order stays pending.
             </li>
           </ol>
-          <pre className="guide-code">{paidNoticeCurl}</pre>
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => {
-                void navigator.clipboard?.writeText(paidNoticeCurl);
-              }}
-            >
-              Copy curl
-            </button>
-          </div>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Node.js</div>
-        <div className="v">
-          <pre className="guide-code">{paidNoticeNode}</pre>
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => {
-                void navigator.clipboard?.writeText(paidNoticeNode);
-              }}
-            >
-              Copy Node snippet
-            </button>
-          </div>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">SDK use</div>
-        <div className="v">
           <pre className="guide-code">{paidNoticeSdk}</pre>
           <div className="acts">
             <button
@@ -884,11 +842,38 @@ function YourServiceSection({
               Copy SDK snippet
             </button>
           </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Fallback: HTTP</div>
+        <div className="v">
           <div className="note">
-            The SDK has development and staging targets only. The current
-            paid-notice route also requires <code>amount_minor</code> and{' '}
-            <code>currency</code>; <code>postPaidNotice</code> sends{' '}
-            <code>checkout_key</code> only, so use the direct call above.
+            The SDK has development and staging targets only. A self-hosted
+            platform calls the endpoint directly.
+          </div>
+          <pre className="guide-code">{paidNoticeCurl}</pre>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => {
+                void navigator.clipboard?.writeText(paidNoticeCurl);
+              }}
+            >
+              Copy curl
+            </button>
+          </div>
+          <pre className="guide-code">{paidNoticeNode}</pre>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => {
+                void navigator.clipboard?.writeText(paidNoticeNode);
+              }}
+            >
+              Copy Node snippet
+            </button>
           </div>
         </div>
       </div>

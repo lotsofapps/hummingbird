@@ -68,7 +68,7 @@ describe('creator SDK platform target', () => {
 });
 
 describe('creator SDK Paddle webhook conversion', () => {
-  it('reads the order id and checkout key from data.custom_data', () => {
+  it('reads the order id, checkout key, amount and currency', () => {
     expect(
       convertPaddleWebhook({
         event_type: 'transaction.completed',
@@ -77,18 +77,26 @@ describe('creator SDK Paddle webhook conversion', () => {
             order_id: 'order-1',
             checkout_nonce: 'checkout-key-0123456789',
           },
+          details: { totals: { subtotal: '1200' } },
+          currency_code: 'USD',
         },
       }),
     ).toEqual({
       orderId: 'order-1',
       checkoutKey: 'checkout-key-0123456789',
+      amountMinor: 1200,
+      currency: 'USD',
     });
   });
 
   it('throws when the order id is missing', () => {
     expect(() =>
       convertPaddleWebhook({
-        data: { custom_data: { checkout_nonce: 'checkout-key-0123456789' } },
+        data: {
+          custom_data: { checkout_nonce: 'checkout-key-0123456789' },
+          details: { totals: { subtotal: '1200' } },
+          currency_code: 'USD',
+        },
       }),
     ).toThrow('custom_data.order_id is missing');
   });
@@ -96,10 +104,78 @@ describe('creator SDK Paddle webhook conversion', () => {
   it('throws when the checkout key is missing', () => {
     expect(() =>
       convertPaddleWebhook({
-        data: { custom_data: { order_id: 'order-1' } },
+        data: {
+          custom_data: { order_id: 'order-1' },
+          details: { totals: { subtotal: '1200' } },
+          currency_code: 'USD',
+        },
       }),
     ).toThrow('custom_data.checkout_nonce is missing');
   });
+
+  it('throws when the amount is missing', () => {
+    expect(() =>
+      convertPaddleWebhook({
+        data: {
+          custom_data: {
+            order_id: 'order-1',
+            checkout_nonce: 'checkout-key-0123456789',
+          },
+          currency_code: 'USD',
+        },
+      }),
+    ).toThrow('transaction subtotal is invalid');
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '9007199254740992'])(
+    'throws when the amount is invalid: %s',
+    (subtotal) => {
+      expect(() =>
+        convertPaddleWebhook({
+          data: {
+            custom_data: {
+              order_id: 'order-1',
+              checkout_nonce: 'checkout-key-0123456789',
+            },
+            details: { totals: { subtotal } },
+            currency_code: 'USD',
+          },
+        }),
+      ).toThrow('transaction subtotal is invalid');
+    },
+  );
+
+  it('throws when the currency is missing', () => {
+    expect(() =>
+      convertPaddleWebhook({
+        data: {
+          custom_data: {
+            order_id: 'order-1',
+            checkout_nonce: 'checkout-key-0123456789',
+          },
+          details: { totals: { subtotal: '1200' } },
+        },
+      }),
+    ).toThrow('transaction currency is invalid');
+  });
+
+  it.each(['usd', 'US', 'USDX', 840])(
+    'throws when the currency is invalid: %s',
+    (currency) => {
+      expect(() =>
+        convertPaddleWebhook({
+          data: {
+            custom_data: {
+              order_id: 'order-1',
+              checkout_nonce: 'checkout-key-0123456789',
+            },
+            details: { totals: { subtotal: '1200' } },
+            currency_code: currency,
+          },
+        }),
+      ).toThrow('transaction currency is invalid');
+    },
+  );
 });
 
 describe('creator SDK paid notice', () => {
@@ -117,6 +193,8 @@ describe('creator SDK paid notice', () => {
       apiKey: 'fm_creator_key',
       orderId: 'order 1',
       checkoutKey: 'checkout-key-0123456789',
+      amountMinor: 1200,
+      currency: 'USD',
       fetch: async (input, requestInit) => {
         url = String(input);
         init = requestInit;
@@ -133,7 +211,9 @@ describe('creator SDK paid notice', () => {
       'content-type': 'application/json',
       authorization: 'Bearer fm_creator_key',
     });
-    expect(init?.body).toBe('{"checkout_key":"checkout-key-0123456789"}');
+    expect(init?.body).toBe(
+      '{"checkout_key":"checkout-key-0123456789","amount_minor":1200,"currency":"USD"}',
+    );
   });
 
   it('uses the local platform when no target is named outside production', async () => {
@@ -144,6 +224,8 @@ describe('creator SDK paid notice', () => {
       apiKey: 'fm_creator_key',
       orderId: 'order-1',
       checkoutKey: 'checkout-key-0123456789',
+      amountMinor: 1200,
+      currency: 'USD',
       fetch: async (input) => {
         posted = String(input);
         return new Response('{}', { status: 200 });
@@ -164,6 +246,8 @@ describe('creator SDK paid notice', () => {
         apiKey: 'fm_creator_key',
         orderId: 'order-1',
         checkoutKey: 'checkout-key-0123456789',
+        amountMinor: 1200,
+        currency: 'USD',
         fetch: send,
       }),
     ).rejects.toThrow('explicit platform target');
@@ -178,6 +262,8 @@ describe('creator SDK paid notice', () => {
       apiKey: 'fm_creator_key',
       orderId: 'order-1',
       checkoutKey: 'checkout-key-0123456789',
+      amountMinor: 1200,
+      currency: 'USD',
       fetch: async (input) => {
         posted = String(input);
         return new Response('{}', { status: 200 });

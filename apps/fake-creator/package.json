@@ -17,7 +17,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@flea-market/creator-sdk": "workspace:*",
+    "flea-market-creator-sdk": "workspace:*",
     "@flea-market/observability": "workspace:*"
   }
 }

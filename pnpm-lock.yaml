@@ -125,12 +125,12 @@ importers:
 
   apps/fake-creator:
     dependencies:
-      '@flea-market/creator-sdk':
-        specifier: workspace:*
-        version: link:../../packages/creator-sdk
       '@flea-market/observability':
         specifier: workspace:*
         version: link:../../packages/observability
+      flea-market-creator-sdk:
+        specifier: workspace:*
+        version: link:../../packages/creator-sdk
 
   apps/usage-api:
     dependencies:
