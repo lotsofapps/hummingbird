@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { platformOrigins, postToPlatform } from './index.js';
+import {
+  convertPaddleWebhook,
+  platformOrigins,
+  postPaidNotice,
+  postToPlatform,
+} from './index.js';
 
 describe('creator SDK platform target', () => {
   afterEach(() => {
@@ -59,6 +64,129 @@ describe('creator SDK platform target', () => {
     });
 
     expect(posted).toBe(`${platformOrigins.staging}/v1/ping`);
+  });
+});
+
+describe('creator SDK Paddle webhook conversion', () => {
+  it('reads the order id and checkout key from data.custom_data', () => {
+    expect(
+      convertPaddleWebhook({
+        event_type: 'transaction.completed',
+        data: {
+          custom_data: {
+            order_id: 'order-1',
+            checkout_nonce: 'checkout-key-0123456789',
+          },
+        },
+      }),
+    ).toEqual({
+      orderId: 'order-1',
+      checkoutKey: 'checkout-key-0123456789',
+    });
+  });
+
+  it('throws when the order id is missing', () => {
+    expect(() =>
+      convertPaddleWebhook({
+        data: { custom_data: { checkout_nonce: 'checkout-key-0123456789' } },
+      }),
+    ).toThrow('custom_data.order_id is missing');
+  });
+
+  it('throws when the checkout key is missing', () => {
+    expect(() =>
+      convertPaddleWebhook({
+        data: { custom_data: { order_id: 'order-1' } },
+      }),
+    ).toThrow('custom_data.checkout_nonce is missing');
+  });
+});
+
+describe('creator SDK paid notice', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('posts the checkout key with the bearer key and returns the response', async () => {
+    const answer = new Response('{"outcome":"paid"}', { status: 200 });
+    let url: string | undefined;
+    let init: RequestInit | undefined;
+
+    const result = await postPaidNotice({
+      target: 'development',
+      apiKey: 'fm_creator_key',
+      orderId: 'order 1',
+      checkoutKey: 'checkout-key-0123456789',
+      fetch: async (input, requestInit) => {
+        url = String(input);
+        init = requestInit;
+        return answer;
+      },
+    });
+
+    expect(result).toBe(answer);
+    expect(url).toBe(
+      `${platformOrigins.development}/v1/orders/order%201/paid-notice`,
+    );
+    expect(init?.method).toBe('POST');
+    expect(init?.headers).toEqual({
+      'content-type': 'application/json',
+      authorization: 'Bearer fm_creator_key',
+    });
+    expect(init?.body).toBe('{"checkout_key":"checkout-key-0123456789"}');
+  });
+
+  it('uses the local platform when no target is named outside production', async () => {
+    vi.stubEnv('NODE_ENV', 'test');
+    let posted: string | undefined;
+
+    await postPaidNotice({
+      apiKey: 'fm_creator_key',
+      orderId: 'order-1',
+      checkoutKey: 'checkout-key-0123456789',
+      fetch: async (input) => {
+        posted = String(input);
+        return new Response('{}', { status: 200 });
+      },
+    });
+
+    expect(posted).toBe(
+      `${platformOrigins.development}/v1/orders/order-1/paid-notice`,
+    );
+  });
+
+  it('refuses to choose a platform in production without a named target', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const send = vi.fn(async () => new Response('{}', { status: 200 }));
+
+    await expect(
+      postPaidNotice({
+        apiKey: 'fm_creator_key',
+        orderId: 'order-1',
+        checkoutKey: 'checkout-key-0123456789',
+        fetch: send,
+      }),
+    ).rejects.toThrow('explicit platform target');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('posts to the named target', async () => {
+    let posted: string | undefined;
+
+    await postPaidNotice({
+      target: 'staging',
+      apiKey: 'fm_creator_key',
+      orderId: 'order-1',
+      checkoutKey: 'checkout-key-0123456789',
+      fetch: async (input) => {
+        posted = String(input);
+        return new Response('{}', { status: 200 });
+      },
+    });
+
+    expect(posted).toBe(
+      `${platformOrigins.staging}/v1/orders/order-1/paid-notice`,
+    );
   });
 });
 

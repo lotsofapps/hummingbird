@@ -22,6 +22,52 @@ type SetupView =
   | 'server-keys'
   | 'activity';
 
+const paidNoticeCurl = `curl --request POST \\
+  --url "$CREATOR_API_URL/v1/orders/$ORDER_ID/paid-notice" \\
+  --header "Authorization: Bearer $CREATOR_API_KEY" \\
+  --header "content-type: application/json" \\
+  --data "{\\"checkout_key\\":\\"$CHECKOUT_KEY\\",\\"amount_minor\\":$AMOUNT_MINOR,\\"currency\\":\\"$CURRENCY\\"}"`;
+
+const paidNoticeNode = `const { CREATOR_API_URL, CREATOR_API_KEY } = process.env;
+
+export async function notifyPaid(event) {
+  const custom = event.data.custom_data;
+  const response = await fetch(
+    \`\${CREATOR_API_URL}/v1/orders/\${encodeURIComponent(custom.order_id)}/paid-notice\`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: \`Bearer \${CREATOR_API_KEY}\`,
+      },
+      body: JSON.stringify({
+        checkout_key: custom.checkout_nonce,
+        amount_minor: Number(event.data.details.totals.subtotal),
+        currency: event.data.currency_code,
+      }),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(\`paid notice failed: \${response.status}\`);
+  }
+  return response.json();
+}`;
+
+const paidNoticeSdk = `import {
+  convertPaddleWebhook,
+  postPaidNotice,
+} from '@flea-market/creator-sdk';
+
+const { CREATOR_API_KEY } = process.env;
+const { orderId, checkoutKey } = convertPaddleWebhook(event);
+
+await postPaidNotice({
+  target: 'staging',
+  apiKey: CREATOR_API_KEY,
+  orderId,
+  checkoutKey,
+});`;
+
 function hostOf(url: string | null | undefined): string {
   if (!url) return 'No endpoint';
   try {
@@ -720,6 +766,129 @@ function YourServiceSection({
             >
               Copy example request
             </button>
+          </div>
+        </div>
+      </div>
+      <div className="grouplab">SDK</div>
+      <div className="sect">
+        <div className="k">Package</div>
+        <div className="v">
+          No npm package is published yet.{' '}
+          <span className="mut">
+            The package is private and lives at{' '}
+            <code>packages/creator-sdk</code> in this repository. There is no
+            registry install command for an outside service. Call the
+            paid-notice endpoint directly.
+          </span>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Workspace</div>
+        <div className="v">
+          <div className="guide-row">
+            <code>pnpm install --frozen-lockfile</code>
+            <span className="mut">from the repository root</span>
+          </div>
+          <div className="guide-row">
+            <code>pnpm build</code>
+            <span className="mut">builds packages/creator-sdk/dist</span>
+          </div>
+          <div className="note">
+            A package in this workspace imports the SDK by its name. Code
+            outside the workspace cannot.
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Environment</div>
+        <div className="v">
+          <div className="guide-row">
+            <code>CREATOR_API_URL</code>
+            <span className="mut">set this to {base}</span>
+          </div>
+          <div className="guide-row">
+            <code>CREATOR_API_KEY</code>
+            <span className="mut">
+              set this to the server key from Server keys
+            </span>
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Paid notice</div>
+        <div className="v">
+          <ol className="guide-steps">
+            <li>
+              Subscribe your service to the Paddle{' '}
+              <code>transaction.completed</code> webhook.
+            </li>
+            <li>
+              Read <code>order_id</code> and <code>checkout_nonce</code> from{' '}
+              <code>data.custom_data</code>. Read <code>amount_minor</code> from{' '}
+              <code>data.details.totals.subtotal</code> and{' '}
+              <code>currency</code> from <code>data.currency_code</code>.
+            </li>
+            <li>
+              POST to <code>/v1/orders/&lt;order_id&gt;/paid-notice</code> with{' '}
+              <code>Authorization: Bearer $CREATOR_API_KEY</code>.
+            </li>
+            <li>
+              Treat <code>{'{"outcome":"paid"}'}</code> and{' '}
+              <code>{'{"outcome":"duplicate"}'}</code> as success. Retry any
+              other answer; the order stays pending.
+            </li>
+          </ol>
+          <pre className="guide-code">{paidNoticeCurl}</pre>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => {
+                void navigator.clipboard?.writeText(paidNoticeCurl);
+              }}
+            >
+              Copy curl
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Node.js</div>
+        <div className="v">
+          <pre className="guide-code">{paidNoticeNode}</pre>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => {
+                void navigator.clipboard?.writeText(paidNoticeNode);
+              }}
+            >
+              Copy Node snippet
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">SDK use</div>
+        <div className="v">
+          <pre className="guide-code">{paidNoticeSdk}</pre>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => {
+                void navigator.clipboard?.writeText(paidNoticeSdk);
+              }}
+            >
+              Copy SDK snippet
+            </button>
+          </div>
+          <div className="note">
+            The SDK has development and staging targets only. The current
+            paid-notice route also requires <code>amount_minor</code> and{' '}
+            <code>currency</code>; <code>postPaidNotice</code> sends{' '}
+            <code>checkout_key</code> only, so use the direct call above.
           </div>
         </div>
       </div>
