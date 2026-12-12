@@ -1,4 +1,4 @@
-<!-- design:locked:4b54504 2026-12-12 -->
+<!-- design:locked:2cad35b 2026-12-12 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -267,7 +267,7 @@ A new creator sees:
 
 - Locked by the owner on 2026-12-10, re-locked on 2026-12-11 to the approved function map,
   then re-locked on 2026-12-12 to the verified-email creator accounts and the SDK section
-  of the Your service guide (`<!-- design:locked:4b54504 2026-12-12 -->`).
+  of the Your service guide (`<!-- design:locked:2cad35b 2026-12-12 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Payments, Server keys, Activity.
