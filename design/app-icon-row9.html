@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Four anchors, eight marks · Hummingbird app icon, round 9</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="doc.css">
+<link rel="icon" href="data:,">
+<style>
+  .board-wrap { max-width: 1240px; margin: 0 auto; padding: 40px 24px 80px; }
+  .board-head { max-width: 860px; }
+  .board-head .lede { font-size: 16px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 10px; max-width: 76ch; }
+  .board-head .quote { font-family: var(--hb-cond); font-size: 17px; line-height: 1.45; color: var(--hb-cream); border-left: 2px solid var(--hb-char-rule); padding-left: 14px; margin: 16px 0 12px; max-width: 64ch; }
+  .board-head .quote span { display: block; font-family: var(--hb-mono); font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 7px; }
+  .board-head .meta { font-family: var(--hb-mono); font-size: 10px; line-height: 1.7; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin: 0; max-width: 82ch; }
+
+  section.anchors, section.ideas, section.compare, section.sizes, section.picks, section.transparency, section.source { margin-top: 64px; border-top: 1px solid var(--hb-char-rule); padding-top: 30px; }
+  section h2 { margin-top: 0; }
+  .section-lede { font-size: 14px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 18px; max-width: 80ch; }
+  .note { font-family: var(--hb-mono); font-size: 9.5px; line-height: 1.7; letter-spacing: .03em; color: var(--hb-on-char-3); margin: 16px 0 0; max-width: 92ch; }
+
+  .anchor-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .anchor-card { margin: 0; border-top: 1px solid var(--hb-char-rule); padding-top: 12px; }
+  .anchor-card h3 { font-family: var(--hb-display); font-weight: 400; font-size: 26px; letter-spacing: .05em; text-transform: uppercase; color: var(--hb-cream); margin: 0 0 8px; }
+  .anchor-card h3 span { display: block; font-family: var(--hb-mono); font-size: 9px; letter-spacing: .14em; color: var(--hb-on-char-3); margin-bottom: 2px; }
+  .anchor-card p { font-size: 13px; line-height: 1.55; color: var(--hb-on-char-2); margin: 0 0 10px; }
+  .anchor-card .marks { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); margin: 0; }
+
+  .idea-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .idea { margin: 0; }
+  .idea button { appearance: none; display: block; width: 100%; padding: 22px; background: var(--hb-cream); background-image: var(--hb-grain); border: 1px solid transparent; cursor: zoom-in; transition: border-color var(--hb-motion); }
+  .idea button:hover { border-color: var(--hb-cream); }
+  .idea button:focus-visible { outline: 2px solid var(--hb-cream); outline-offset: 3px; }
+  .idea img { display: block; width: 100%; height: auto; }
+  .idea figcaption { padding-top: 10px; }
+  .idea-meta { display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 500; color: var(--hb-cream); }
+  .idea-meta b { font-family: var(--hb-mono); font-size: 10px; font-weight: 600; letter-spacing: .08em; }
+  .idea-meta .anchor { font-family: var(--hb-mono); font-size: 8.5px; letter-spacing: .14em; color: var(--hb-char); background: var(--hb-cream); padding: 2px 5px 3px; }
+  .idea-meta .pick { font-style: normal; font-family: var(--hb-mono); font-size: 8.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--hb-char); background: var(--hb-orange); padding: 2px 6px 3px; }
+  .idea-line { display: block; font-size: 13px; line-height: 1.5; color: var(--hb-on-char-2); margin-top: 4px; max-width: 56ch; }
+
+  .cmp-row { display: flex; flex-wrap: wrap; gap: 10px; padding: 18px 20px; background: var(--hb-cream); background-image: var(--hb-grain); }
+  .cmp { margin: 0; flex: 1 1 100px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .cmp-mark { display: block; width: 96px; height: 96px; }
+  .cmp-mark img { display: block; width: 100%; height: 100%; }
+  .cmp-32 { display: flex; align-items: center; justify-content: center; height: 40px; }
+  .cmp figcaption { font-family: var(--hb-mono); font-size: 8.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-ink-2); text-align: center; }
+  .cmp figcaption b { color: var(--hb-ink); font-weight: 600; }
+
+  .size-set { margin-top: 18px; }
+  .size-set-head { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--hb-char-rule); padding-bottom: 6px; margin-bottom: 12px; }
+  .size-set-head h3 { font-family: var(--hb-display); font-weight: 400; font-size: 22px; letter-spacing: .04em; text-transform: uppercase; color: var(--hb-cream); margin: 0; }
+  .size-set-head span { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-on-char-3); }
+  .size-strip { display: flex; flex-wrap: wrap; gap: 22px; align-items: flex-end; width: fit-content; max-width: 100%; background: var(--hb-cream); background-image: var(--hb-grain); padding: 18px 20px; }
+  .size-strip figure { margin: 0; }
+  .size-strip img { display: block; }
+  .size-strip .px10 img { width: 320px; height: 320px; image-rendering: pixelated; }
+  .size-strip .blur img { filter: blur(6px); }
+  .size-strip figcaption { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; color: var(--hb-muted); margin-top: 6px; }
+
+  .pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .pick-card { margin: 0; }
+  .pick-stage { display: flex; align-items: center; justify-content: center; padding: 30px; background: var(--hb-cream); background-image: var(--hb-grain); }
+  .pick-stage img { display: block; width: 72%; height: auto; }
+  .pick-card figcaption { padding-top: 12px; }
+  .pick-card .idea-line { max-width: 60ch; }
+
+  .transparency-row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .checker-card { margin: 0; flex: 0 1 360px; min-width: 0; }
+  .checker { padding: 14px; background-color: #f1ead8; background-image: linear-gradient(45deg, #d8d0ba 25%, transparent 25%), linear-gradient(-45deg, #d8d0ba 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #d8d0ba 75%), linear-gradient(-45deg, transparent 75%, #d8d0ba 75%); background-size: 24px 24px; background-position: 0 0, 0 12px, 12px -12px, -12px 0; }
+  .checker img { display: block; width: 100%; height: auto; }
+  .checker-card figcaption { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 8px; }
+  .checker-card figcaption b { color: var(--hb-cream); font-weight: 500; }
+  .transparency-copy { flex: 1 1 340px; min-width: 0; }
+  .transparency-copy p { font-size: 14px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 12px; max-width: 70ch; }
+  .transparency-copy code { font-family: var(--hb-mono); font-size: 12px; color: var(--hb-cream); }
+  .files { display: flex; flex-wrap: wrap; gap: 6px 14px; font-family: var(--hb-mono); font-size: 10px; letter-spacing: .04em; border-top: 1px solid var(--hb-char-rule); padding-top: 12px; }
+  .files a { color: var(--hb-cream); text-decoration: none; border-bottom: 1px solid var(--hb-char-rule); }
+  .files a:hover { border-bottom-color: var(--hb-cream); }
+
+  .source-row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .source-icon { margin: 0; flex: 0 0 auto; }
+  .source-icon svg { display: block; width: 150px; height: 150px; box-sizing: border-box; padding: 10px; border: 1px solid var(--hb-char-rule); background: var(--hb-cream); }
+  .source-icon figcaption { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 7px; max-width: 150px; }
+  .source-copy { flex: 1 1 340px; min-width: 0; }
+  .source-copy p { font-size: 14px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 10px; max-width: 76ch; }
+  .source-copy b { color: var(--hb-cream); font-weight: 500; }
+  .source-copy a { color: var(--hb-cream); text-decoration: none; border-bottom: 1px solid var(--hb-char-rule); }
+
+  .foot { margin-top: 50px; font-family: var(--hb-mono); font-size: 10px; line-height: 1.8; letter-spacing: .04em; color: var(--hb-on-char-3); max-width: 94ch; }
+
+  .zoom { width: min(640px, calc(100vw - 32px)); border: 0; border-radius: 0; padding: 18px; background: var(--hb-cream); background-image: var(--hb-grain); color: var(--hb-ink); }
+  .zoom::backdrop { background: rgba(20, 22, 23, .82); }
+  .zoom img { display: block; width: 100%; height: auto; background: transparent; }
+  .zoom p { margin: 12px 0 0; font-family: var(--hb-mono); font-size: 11px; letter-spacing: .04em; color: var(--hb-ink-2); }
+  .zoom form { margin: 0; display: flex; justify-content: flex-end; }
+  .zoom .zoom-close { appearance: none; border: 1px solid var(--hb-ink); background: transparent; color: var(--hb-ink); font-family: var(--hb-cond); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 10px 6px; cursor: pointer; }
+  .zoom .zoom-close:focus-visible { outline: 2px solid var(--hb-ink); outline-offset: 2px; }
+
+  @media (max-width: 980px) { .anchor-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 760px) {
+    .board-wrap { padding: 28px 16px 60px; }
+    .idea button { padding: 14px; }
+    .idea-grid, .pick-grid { grid-template-columns: 1fr; }
+    .size-strip { gap: 16px; padding: 14px; }
+    .size-strip .px10 img { width: 256px; height: 256px; }
+    .source-icon svg { width: 120px; height: 120px; }
+    .anchor-row { gap: 14px 18px; }
+  }
+  @media (max-width: 420px) {
+    .size-strip .px10 img { width: 220px; height: 220px; }
+    .cmp-row { padding: 14px; }
+    .cmp-mark { width: 72px; height: 72px; }
+  }
+</style>
+</head>
+<body>
+<div class="board-wrap">
+  <header class="board-head">
+    <p class="eyebrow">Hummingbird design kit · app icon, round 9</p>
+    <h1>Four anchors, eight marks</h1>
+    <p class="lede">The note says the idea is not good, and asks for more abstract ideas. So each mark now starts from one anchor — the name, a symbol, the function, or the user — and derives a form from it. No bird silhouette, no feather, no beak. One confident shape, one ink, transparent. Two ideas per anchor, eight in all.</p>
+    <p class="quote">“well, this idea is not good, let's try other more abstract ideas, consider the name, symbol, function, user, pick one”<span>Owner note, verbatim</span></p>
+    <p class="meta">Same branch, same pull request. Rounds 1–8 and the current app icon are untouched. One ink, #1b1d1e. Orange appears once, to mark the shortlist. The owner picks; no winner is declared here.</p>
+  </header>
+
+  <section class="anchors" aria-label="The four anchors">
+    <h2>Four ways in</h2>
+    <p class="section-lede">Each idea takes exactly one anchor and follows it. The anchor label stays with every mark, on the board and in the files.</p>
+    <div class="anchor-row">
+      <figure class="anchor-card">
+        <h3><span>Anchor</span>NAME</h3>
+        <p>The name, Hummingbird: a beat, a hover point, an arc, an absence. The bird is implied, never drawn.</p>
+        <p class="marks"><b>A1</b> Wingbeat · <b>A2</b> Hover</p>
+      </figure>
+      <figure class="anchor-card">
+        <h3><span>Anchor</span>SYMBOL</h3>
+        <p>A sign the platform can own: key, gate, seal, ledger stroke, ticket, or the initial H. One symbol per idea.</p>
+        <p class="marks"><b>A3</b> Key · <b>A4</b> Monogram H</p>
+      </figure>
+      <figure class="anchor-card">
+        <h3><span>Anchor</span>FUNCTION</h3>
+        <p>What the product does: a door opens, a lock lifts, a sale settles. The mark states the action.</p>
+        <p class="marks"><b>A5</b> Open · <b>A6</b> Settle</p>
+      </figure>
+      <figure class="anchor-card">
+        <h3><span>Anchor</span>USER</h3>
+        <p>The creator: a head and arm, a hand, a signal sent out to an audience. The maker is the subject.</p>
+        <p class="marks"><b>A7</b> Signal · <b>A8</b> Raise</p>
+      </figure>
+    </div>
+  </section>
+
+  <section class="ideas" aria-label="Eight ideas">
+    <h2>Eight marks</h2>
+    <p class="section-lede">One ink. A smooth curve where the form curves; a straight edge where it must cut. Every mark is shown on cream here; the file itself has no field. Click any mark to open it at 1024.</p>
+    <div class="idea-grid">
+      <figure class="idea">
+        <button type="button" data-zoom="icons/row9/a1-wingbeat.svg" data-name="A1 · Wingbeat" aria-label="Open A1 Wingbeat at 1024 pixels">
+          <img src="icons/row9/a1-wingbeat.svg" width="1024" height="1024" alt="A1, Wingbeat: A wingbeat reduced to one arc with a taper.">
+        </button>
+        <figcaption>
+          <span class="idea-meta"><b>A1</b><span class="anchor">NAME</span>Wingbeat</span>
+          <span class="idea-line">A wing reduced to one arc: thick at the root, a needle at the tip.</span>
+        </figcaption>
+      </figure>
+      <figure class="idea">
+        <button type="button" data-zoom="icons/row9/a2-hover.svg" data-name="A2 · Hover" aria-label="Open A2 Hover at 1024 pixels">
+          <img src="icons/row9/a2-hover.svg" width="1024" height="1024" alt="A2, Hover: Two bars: a hover point above its baseline.">
+        </button>
+        <figcaption>
+          <span class="idea-meta"><b>A2</b><span class="anchor">NAME</span>Hover</span>
+          <span class="idea-line">A bar held in the air above its own baseline: the hover point.</span>
+        </figcaption>
+      </figure>
+      <figure class="idea">
+        <button type="button" data-zoom="icons/row9/a3-key.svg" data-name="A3 · Key" aria-label="Open A3 Key at 1024 pixels">
+          <img src="icons/row9/a3-key.svg" width="1024" height="1024" alt="A3, Key: A key: ring, stem, two teeth.">
+        </button>
+        <figcaption>
+          <span class="idea-meta"><b>A3</b><span class="anchor">SYMBOL</span>Key</span>
+          <span class="idea-line">A ring, a stem and two teeth: access sold by the creator.</span>
+        </figcaption>
+      </figure>
+      <figure class="idea">
+        <button type="button" data-zoom="icons/row9/a4-monogram-h.svg" data-name="A4 · Monogram H" aria-label="Open A4 Monogram H at 1024 pixels">
+          <img src="icons/row9/a4-monogram-h.svg" width="1024" height="1024" alt="A4, Monogram H: The initial H cut into a solid stem letterform.">
+        </button>
+        <figcaption>
+          <span class="idea-meta"><b>A4</b><span class="anchor">SYMBOL</span>Monogram H</span>
+          <span class="idea-line">The initial cut into a solid form: Hummingbird as one sign.</span>
+        </figcaption>
+      </figure>
+      <figure class="idea">
+        <button type="button" data-zoom="icons/row9/a5-open.svg" data-name="A5 · Open" aria-label="Open A5 Open at 1024 pixels">
+          <img src="icons/row9/a5-open.svg" width="1024" height="1024" alt="A5, Open: A lock with the shackle lifted open.">
+        </button>
+        <figcaption>
+          <span class="idea-meta"><b>A5</b><span class="anchor">FUNCTION</span>Open</span>
+          <span class="idea-line">A lock with its shackle lifted open: the offer is open.</span>
+        </figcaption>
+      </figure>
+      <figure class="idea">
+        <button type="button" data-zoom="icons/row9/a6-settle.svg" data-name="A6 · Settle" aria-label="Open A6 Settle at 1024 pixels">
+          <img src="icons/row9/a6-settle.svg" width="1024" height="1024" alt="A6, Settle: A check inside a page frame.">
+        </button>
+        <figcaption>
+          <span class="idea-meta"><b>A6</b><span class="anchor">FUNCTION</span>Settle</span>
+          <span class="idea-line">A check inside a page: the sale is kept and confirmed.</span>
+        </figcaption>
+      </figure>
+      <figure class="idea">
+        <button type="button" data-zoom="icons/row9/a7-signal.svg" data-name="A7 · Signal" aria-label="Open A7 Signal at 1024 pixels">
+          <img src="icons/row9/a7-signal.svg" width="1024" height="1024" alt="A7, Signal: A dot sending two arcs out.">
+        </button>
+        <figcaption>
+          <span class="idea-meta"><b>A7</b><span class="anchor">USER</span>Signal</span>
+          <span class="idea-line">A point sending two waves: the creator reaching an audience.</span>
+        </figcaption>
+      </figure>
+      <figure class="idea">
+        <button type="button" data-zoom="icons/row9/a8-raise.svg" data-name="A8 · Raise" aria-label="Open A8 Raise at 1024 pixels">
+          <img src="icons/row9/a8-raise.svg" width="1024" height="1024" alt="A8, Raise: A head and a raised arm.">
+        </button>
+        <figcaption>
+          <span class="idea-meta"><b>A8</b><span class="anchor">USER</span>Raise</span>
+          <span class="idea-line">A head and a raised arm: the maker at work.</span>
+        </figcaption>
+      </figure>
+    </div>
+    <p class="note">A1 and A3 are the shortlist; the reason for each is at the end. The labels NAME, SYMBOL, FUNCTION and USER name the anchor, not a ranking.</p>
+  </section>
+
+  <section class="compare" aria-label="Comparison strip">
+    <h2>Side by side</h2>
+    <p class="section-lede">All eight at 96 px, each with its 32 px render below. This is the first read at app size.</p>
+    <div class="cmp-row">
+      <figure class="cmp">
+        <span class="cmp-mark"><img src="icons/row9/a1-wingbeat.svg" width="1024" height="1024" alt="A1 Wingbeat"></span>
+        <span class="cmp-32"><img src="icons/row9/a1-wingbeat-32.png" width="32" height="32" alt="A1 at 32 pixels"></span>
+        <figcaption><b>A1</b> Wingbeat</figcaption>
+      </figure>
+      <figure class="cmp">
+        <span class="cmp-mark"><img src="icons/row9/a2-hover.svg" width="1024" height="1024" alt="A2 Hover"></span>
+        <span class="cmp-32"><img src="icons/row9/a2-hover-32.png" width="32" height="32" alt="A2 at 32 pixels"></span>
+        <figcaption><b>A2</b> Hover</figcaption>
+      </figure>
+      <figure class="cmp">
+        <span class="cmp-mark"><img src="icons/row9/a3-key.svg" width="1024" height="1024" alt="A3 Key"></span>
+        <span class="cmp-32"><img src="icons/row9/a3-key-32.png" width="32" height="32" alt="A3 at 32 pixels"></span>
+        <figcaption><b>A3</b> Key</figcaption>
+      </figure>
+      <figure class="cmp">
+        <span class="cmp-mark"><img src="icons/row9/a4-monogram-h.svg" width="1024" height="1024" alt="A4 Monogram H"></span>
+        <span class="cmp-32"><img src="icons/row9/a4-monogram-h-32.png" width="32" height="32" alt="A4 at 32 pixels"></span>
+        <figcaption><b>A4</b> Monogram H</figcaption>
+      </figure>
+      <figure class="cmp">
+        <span class="cmp-mark"><img src="icons/row9/a5-open.svg" width="1024" height="1024" alt="A5 Open"></span>
+        <span class="cmp-32"><img src="icons/row9/a5-open-32.png" width="32" height="32" alt="A5 at 32 pixels"></span>
+        <figcaption><b>A5</b> Open</figcaption>
+      </figure>
+      <figure class="cmp">
+        <span class="cmp-mark"><img src="icons/row9/a6-settle.svg" width="1024" height="1024" alt="A6 Settle"></span>
+        <span class="cmp-32"><img src="icons/row9/a6-settle-32.png" width="32" height="32" alt="A6 at 32 pixels"></span>
+        <figcaption><b>A6</b> Settle</figcaption>
+      </figure>
+      <figure class="cmp">
+        <span class="cmp-mark"><img src="icons/row9/a7-signal.svg" width="1024" height="1024" alt="A7 Signal"></span>
+        <span class="cmp-32"><img src="icons/row9/a7-signal-32.png" width="32" height="32" alt="A7 at 32 pixels"></span>
+        <figcaption><b>A7</b> Signal</figcaption>
+      </figure>
+      <figure class="cmp">
+        <span class="cmp-mark"><img src="icons/row9/a8-raise.svg" width="1024" height="1024" alt="A8 Raise"></span>
+        <span class="cmp-32"><img src="icons/row9/a8-raise-32.png" width="32" height="32" alt="A8 at 32 pixels"></span>
+        <figcaption><b>A8</b> Raise</figcaption>
+      </figure>
+    </div>
+    <p class="note">At 96 px the key, the check page and the signal separate fastest. At 32 px the key and the check page keep their inner space; A2 is the most ambiguous at that size.</p>
+  </section>
+
+  <section class="sizes" aria-label="Sizes">
+    <h2>Sizes</h2>
+    <p class="section-lede">Each delivered PNG at 180 and 32, at true size, then the 32 enlarged ten times and the 180 under a 6 px blur. Ink on cream; the cream files are on the board above.</p>
+    <div class="size-set">
+      <div class="size-set-head"><h3>A1 · Wingbeat</h3><span>NAME · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row9/a1-wingbeat-180.png" width="180" height="180" alt="A1 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row9/a1-wingbeat-32.png" width="32" height="32" alt="A1 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row9/a1-wingbeat-32.png" width="32" height="32" alt="A1 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row9/a1-wingbeat-180.png" width="180" height="180" alt="A1 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+    <div class="size-set">
+      <div class="size-set-head"><h3>A2 · Hover</h3><span>NAME · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row9/a2-hover-180.png" width="180" height="180" alt="A2 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row9/a2-hover-32.png" width="32" height="32" alt="A2 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row9/a2-hover-32.png" width="32" height="32" alt="A2 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row9/a2-hover-180.png" width="180" height="180" alt="A2 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+    <div class="size-set">
+      <div class="size-set-head"><h3>A3 · Key</h3><span>SYMBOL · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row9/a3-key-180.png" width="180" height="180" alt="A3 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row9/a3-key-32.png" width="32" height="32" alt="A3 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row9/a3-key-32.png" width="32" height="32" alt="A3 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row9/a3-key-180.png" width="180" height="180" alt="A3 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+    <div class="size-set">
+      <div class="size-set-head"><h3>A4 · Monogram H</h3><span>SYMBOL · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row9/a4-monogram-h-180.png" width="180" height="180" alt="A4 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row9/a4-monogram-h-32.png" width="32" height="32" alt="A4 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row9/a4-monogram-h-32.png" width="32" height="32" alt="A4 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row9/a4-monogram-h-180.png" width="180" height="180" alt="A4 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+    <div class="size-set">
+      <div class="size-set-head"><h3>A5 · Open</h3><span>FUNCTION · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row9/a5-open-180.png" width="180" height="180" alt="A5 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row9/a5-open-32.png" width="32" height="32" alt="A5 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row9/a5-open-32.png" width="32" height="32" alt="A5 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row9/a5-open-180.png" width="180" height="180" alt="A5 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+    <div class="size-set">
+      <div class="size-set-head"><h3>A6 · Settle</h3><span>FUNCTION · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row9/a6-settle-180.png" width="180" height="180" alt="A6 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row9/a6-settle-32.png" width="32" height="32" alt="A6 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row9/a6-settle-32.png" width="32" height="32" alt="A6 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row9/a6-settle-180.png" width="180" height="180" alt="A6 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+    <div class="size-set">
+      <div class="size-set-head"><h3>A7 · Signal</h3><span>USER · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row9/a7-signal-180.png" width="180" height="180" alt="A7 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row9/a7-signal-32.png" width="32" height="32" alt="A7 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row9/a7-signal-32.png" width="32" height="32" alt="A7 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row9/a7-signal-180.png" width="180" height="180" alt="A7 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+    <div class="size-set">
+      <div class="size-set-head"><h3>A8 · Raise</h3><span>USER · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row9/a8-raise-180.png" width="180" height="180" alt="A8 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row9/a8-raise-32.png" width="32" height="32" alt="A8 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row9/a8-raise-32.png" width="32" height="32" alt="A8 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row9/a8-raise-180.png" width="180" height="180" alt="A8 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+    <p class="note">At 32 px every mark holds as one shape. Under the 6 px blur all eight survive; the tapered arc in A1 thins but does not break, and the open shackle in A5 softens into one form.</p>
+  </section>
+
+  <section class="picks" aria-label="Recommendation">
+    <h2>Two to take forward</h2>
+    <p class="section-lede">A recommendation of two, from different anchors: one name, one symbol. The owner decides; this is not a winner.</p>
+    <div class="pick-grid">
+      <figure class="pick-card">
+        <div class="pick-stage"><img src="icons/row9/a1-wingbeat.svg" width="1024" height="1024" alt="A1, Wingbeat"></div>
+        <figcaption>
+          <span class="idea-meta"><i class="pick">Recommended</i><b>A1</b><span class="anchor">NAME</span>Wingbeat</span>
+          <span class="idea-line">A wing reduced to one arc: thick at the root, a needle at the tip.</span>
+        </figcaption>
+      </figure>
+      <figure class="pick-card">
+        <div class="pick-stage"><img src="icons/row9/a3-key.svg" width="1024" height="1024" alt="A3, Key"></div>
+        <figcaption>
+          <span class="idea-meta"><i class="pick">Recommended</i><b>A3</b><span class="anchor">SYMBOL</span>Key</span>
+          <span class="idea-line">A ring, a stem and two teeth: access sold by the creator.</span>
+        </figcaption>
+      </figure>
+    </div>
+    <p class="note">Why these two: A1 is the most ownable — it comes from the name and draws no bird. A3 is the safest — it reads at 32 px without a caption. A4 is the plainest and most generic; A2 depends on its intent line; A5, A6, A7 and A8 are clear but closer to common pictograms.</p>
+  </section>
+
+  <section class="transparency" aria-label="Transparent background">
+    <h2>Transparent, by default</h2>
+    <p class="section-lede">The delivered SVG has no background, no rounded square and no keyline. The checkerboard shows the whole file: flat fills only.</p>
+    <div class="transparency-row">
+      <figure class="checker-card">
+        <div class="checker"><img src="icons/row9/a3-key.svg" width="1024" height="1024" alt="A3 Key on a checkerboard, confirming the transparent background"></div>
+        <figcaption><b>a3-key.svg</b> · 1024 × 1024 · transparent</figcaption>
+      </figure>
+      <div class="transparency-copy">
+        <p>Each idea ships twice, in ink <code>#1b1d1e</code> and cream <code>#e9e1cd</code>. Each SVG is centred on a 1024 artboard, with a longest side of 748 units at most and a wide safe margin. PNGs at 180 and 32 render from the same file with a transparent background.</p>
+        <p>The ring and the page frame are single even-odd paths, so their counters show the artboard through. There is no stroke, no gradient and no second ink.</p>
+        <div class="files" aria-label="SVG files">
+          <a href="icons/row9/a1-wingbeat.svg">a1 · wingbeat</a>
+          <a href="icons/row9/a2-hover.svg">a2 · hover</a>
+          <a href="icons/row9/a3-key.svg">a3 · key</a>
+          <a href="icons/row9/a4-monogram-h.svg">a4 · monogram h</a>
+          <a href="icons/row9/a5-open.svg">a5 · open</a>
+          <a href="icons/row9/a6-settle.svg">a6 · settle</a>
+          <a href="icons/row9/a7-signal.svg">a7 · signal</a>
+          <a href="icons/row9/a8-raise.svg">a8 · raise</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="source" aria-label="Source">
+    <h2>What this round changes</h2>
+    <div class="source-row">
+      <figure class="source-icon">
+        <svg viewBox="0 0 1024 1024" role="img" aria-label="A3 key geometry: ring, stem and two teeth">
+          <g transform="translate(-149.93 -123.33) scale(3.1297)"><path fill="#1b1d1e" fill-rule="evenodd" d="M 192 200 C 192 227.62 169.62 250 142 250 C 114.39 250 92 227.62 92 200 C 92 172.39 114.39 150 142 150 C 169.62 150 192 172.39 192 200 Z M 169 200 C 169 214.91 156.91 227 142 227 C 127.09 227 115 214.91 115 200 C 115 185.09 127.09 173 142 173 C 156.91 173 169 185.09 169 200 Z"/><path fill="#1b1d1e" d="M 188 213 L 318 213 A 13 13 0 0 0 318 187 L 188 187 A 13 13 0 0 0 188 213 Z"/><path fill="#1b1d1e" d="M 266 200 L 266 246 A 10 10 0 0 0 286 246 L 286 200 A 10 10 0 0 0 266 200 Z"/><path fill="#1b1d1e" d="M 303 200 L 303 238 A 9 9 0 0 0 321 238 L 321 200 A 9 9 0 0 0 303 200 Z"/></g>
+        </svg>
+        <figcaption>A3 geometry · ring, stem, two teeth</figcaption>
+      </figure>
+      <div class="source-copy">
+        <p><b>Kept:</b> one ink, flat fills, clean continuous curves, straight edges where a form must cut, the transparent 1024 artboard, and the 748-unit longest side.</p>
+        <p><b>Changed:</b> the starting point. Rounds 3–8 started from the bird and simplified it. Round 9 starts from an anchor and builds a mark: a name-derived arc, a key, a monogram, an open lock, a check in a page, a signal, a raised arm.</p>
+        <p><b>Not here:</b> the bird silhouette, the feather, the beak and the wing. A1 keeps only a beat; A3 keeps only access. No idea repeats a round 3–8 shape.</p>
+        <p><b>Unchanged:</b> the branch, the pull request, and rounds 1–8 on disk. <a href="app-icon-row8.html">Round 8 board</a> · <a href="app-icon-row7.html">Round 7 board</a></p>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot">Files: <code>design/icons/row9/</code> — eight marks, ink and cream SVG at 1024, PNG at 180 and 32. Board screenshot evidence: <code>docs/evidence/design-kit-app-icon-round9/</code>. Built from one ink and primitives; no photograph, no traced shape. The owner picks; no winner is declared.</p>
+</div>
+
+<dialog class="zoom" id="zoom" aria-label="Large icon view">
+  <form method="dialog"><button class="zoom-close" aria-label="Close">Close</button></form>
+  <img id="zoom-img" src="icons/row9/a3-key.svg" width="600" height="600" alt="">
+  <p id="zoom-caption">A3 · Key · 1024 × 1024 · transparent</p>
+</dialog>
+
+<script>
+  const zoom = document.getElementById('zoom');
+  const zoomImg = document.getElementById('zoom-img');
+  const zoomCap = document.getElementById('zoom-caption');
+  document.querySelectorAll('[data-zoom]').forEach((button) => {
+    button.addEventListener('click', () => {
+      zoomImg.src = button.dataset.zoom;
+      zoomImg.alt = button.dataset.name + ' at 1024 pixels';
+      zoomCap.textContent = button.dataset.name + ' · 1024 × 1024 · transparent';
+      zoom.showModal();
+    });
+  });
+  zoom.addEventListener('click', (event) => { if (event.target === zoom) zoom.close(); });
+</script>
+</body>
+</html>
