@@ -1000,8 +1000,8 @@ Neither half runs a process of ours, so the contract's rule (a target may not ad
 a process the file does not name) is intact.
 
 The API rewrites are what make sign-in work. `onrender.com` is on the public
-suffix list, so `hummingbird-dashboard.onrender.com` and
-`hummingbird-creator-api-sg.onrender.com` are different sites: a cookie the API
+suffix list, so `flea-market-dashboard.onrender.com` and
+`flea-market-creator-api-sg.onrender.com` are different sites: a cookie the API
 sets on its own host is third-party to the dashboard, and a mobile browser
 withholds it, so the redirect back from Google lands on the login page again.
 Five ordered rewrites fix this with no application change. `/v1/usage/*` and
@@ -1017,7 +1017,7 @@ Render does not document whether an external rewrite returns the upstream's
 first deploy of the routes, before calling the site fixed:
 
 ```bash
-curl -si https://hummingbird-dashboard.onrender.com/auth/login/oidc | grep -i set-cookie
+curl -si https://flea-market-dashboard.onrender.com/auth/login/oidc | grep -i set-cookie
 ```
 
 A 302 to Google with `fm_oidc=…` means the header passes through. No
@@ -1060,7 +1060,7 @@ restart. Three properties keep that honest:
   `CREATOR_API_KEY`. The platform never receives a Paddle event. No money moves.
   The face is off unless both values are set. The fake picks the platform:
   `NODE_ENV=production` pins staging
-  (`https://hummingbird-creator-api-sg.onrender.com`), and every other run posts
+  (`https://flea-market-creator-api-sg.onrender.com`), and every other run posts
   to the local platform (`http://127.0.0.1:8080`). Inside a container that
   address is the container itself, so a local run of this face belongs on the
   host. Only the connection id comes from the checkout link; no origin allowlist

@@ -412,28 +412,23 @@ describe('stack contract', () => {
     // engine-strict refuses a Node outside the range every package asks for,
     // so the version is pinned instead of left to the platform default.
     expect(dashboard).toMatch(/- key: NODE_VERSION\n\s+value: '24'/);
-    // The API paths are proxied to the services' own hosts, derived from their
-    // names here, because a rename that left a destination behind would point
-    // the browser at a host that does not exist. Specific prefixes come before
-    // the `/v1/*` catch-all and the SPA fallback last, because Render applies
-    // the first matching rule.
-    const creatorName = /name: (hummingbird-creator-api-sg)/.exec(
-      blueprint,
-    )?.[1];
-    const usageName = /name: (hummingbird-usage-api-sg)/.exec(blueprint)?.[1];
-    expect(creatorName).toBeDefined();
-    expect(usageName).toBeDefined();
+    // The API paths are proxied to the services' live hosts. Those hosts were
+    // fixed when the services were created, so they do not follow the
+    // hummingbird-* service names above; a rename that "fixed" a destination
+    // would point the browser at a host that does not exist. Specific prefixes
+    // come before the `/v1/*` catch-all and the SPA fallback last, because
+    // Render applies the first matching rule.
     expect(dashboard).toContain(
-      `destination: https://${usageName}.onrender.com/v1/usage/*`,
+      'destination: https://flea-market-usage-api-sg.onrender.com/v1/usage/*',
     );
     expect(dashboard).toContain(
-      `destination: https://${usageName}.onrender.com/v1/entitlements/*`,
+      'destination: https://flea-market-usage-api-sg.onrender.com/v1/entitlements/*',
     );
     expect(dashboard).toContain(
-      `destination: https://${creatorName}.onrender.com/v1/*`,
+      'destination: https://flea-market-creator-api-sg.onrender.com/v1/*',
     );
     expect(dashboard).toContain(
-      `destination: https://${creatorName}.onrender.com/auth/*`,
+      'destination: https://flea-market-creator-api-sg.onrender.com/auth/*',
     );
     const routeOrder = [
       'source: /v1/usage/*',
