@@ -217,16 +217,16 @@ services:
       # edge; every other API path is the Creator API.
       - type: rewrite
         source: /v1/usage/*
-        destination: https://hummingbird-usage-api-sg.onrender.com/v1/usage/*
+        destination: https://flea-market-usage-api-sg.onrender.com/v1/usage/*
       - type: rewrite
         source: /v1/entitlements/*
-        destination: https://hummingbird-usage-api-sg.onrender.com/v1/entitlements/*
+        destination: https://flea-market-usage-api-sg.onrender.com/v1/entitlements/*
       - type: rewrite
         source: /v1/*
-        destination: https://hummingbird-creator-api-sg.onrender.com/v1/*
+        destination: https://flea-market-creator-api-sg.onrender.com/v1/*
       - type: rewrite
         source: /auth/*
-        destination: https://hummingbird-creator-api-sg.onrender.com/auth/*
+        destination: https://flea-market-creator-api-sg.onrender.com/auth/*
       # A single-page app reads window.location, so /buy/*, /purchase and
       # /recover all need index.html. One rewrite covers every path.
       - type: rewrite

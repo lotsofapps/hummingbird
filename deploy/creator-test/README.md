@@ -103,7 +103,7 @@ The fake then verifies that notice, converts it with
 platform at `/v1/orders/<order id>/paid-notice` with the creator key. The
 platform never receives a Paddle event. The fake chooses the platform:
 `NODE_ENV=production` pins staging
-(`https://hummingbird-creator-api-sg.onrender.com`), and any other run posts to
+(`https://flea-market-creator-api-sg.onrender.com`), and any other run posts to
 the local platform (`http://127.0.0.1:8080`). Only the connection id comes from
 the handoff link. The buyer returns to `CHECKOUT_RETURN_URL`, default
 `<platform>/purchase`. No money moves.
