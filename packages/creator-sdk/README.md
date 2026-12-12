@@ -1,6 +1,6 @@
 # hummingbird-creator-sdk
 
-Helpers for a creator service on the Flea Market platform. The package converts
+Helpers for a creator service on the Hummingbird platform. The package converts
 a Paddle payment webhook into the order fields and sends the paid notice that
 proves the payment.
 
