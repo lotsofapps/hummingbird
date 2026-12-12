@@ -111,18 +111,13 @@
   .pagehead { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
   .pagehead h4 { font-family: var(--hb-display); font-weight: 400; font-size: 16px; letter-spacing: .03em; }
   .pagehead .tag { margin-left: auto; }
+  .pagehead.flat {
+    background: var(--hb-orange); color: var(--hb-ink);
+    margin: -10px -11px 7px; padding: 7px 11px;
+  }
   .pagecard .tag.page, .card .tag.card { background: transparent; color: var(--hb-ink); border-color: var(--hb-ink); }
   .pagecard .sheetline { color: var(--hb-ink-2); border-color: var(--hb-orange); }
   .pagecard .sheetline .tag.sheet { color: var(--hb-orange); border-color: var(--hb-orange); }
-  .todayline {
-    font-family: var(--hb-cond); font-weight: 600; font-size: 10px;
-    letter-spacing: .04em; color: var(--hb-ink-2); padding-bottom: 6px;
-    border-bottom: 1px solid var(--hb-rule);
-  }
-  .todayline b {
-    font-family: var(--hb-display); font-weight: 400; font-size: 17px;
-    letter-spacing: .01em; color: var(--hb-ink); margin-right: 2px;
-  }
   .band {
     display: flex; align-items: center; gap: 6px; margin: 6px 0 5px;
     border-left: 3px solid var(--hb-orange); background: var(--hb-cream-2);
@@ -250,9 +245,9 @@
   .f30 ol { margin: 0; padding-left: 16px; font-family: var(--hb-ui); font-size: 11px; line-height: 1.65; color: var(--hb-on-char-2); }
   .f30 li b { color: var(--hb-cream); font-weight: 600; }
   .f30 .mini {
-    background: var(--hb-cream); color: var(--hb-ink); padding: 8px 10px;
+    background: var(--hb-orange); color: var(--hb-ink); padding: 8px 10px;
     font-family: var(--hb-cond); font-weight: 600; font-size: 11px;
-    border-bottom: 3px solid var(--hb-orange); margin-bottom: 9px;
+    margin-bottom: 9px;
   }
   .f30 .mini b { font-family: var(--hb-display); font-weight: 400; font-size: 19px; margin-right: 3px; }
   .f30 .minicard {
@@ -384,9 +379,8 @@
         </div>
 
         <div class="node pagecard">
-          <div class="pagehead"><h4>Sales</h4><span class="tag page">page</span></div>
-          <div class="todayline"><b>$140</b> today · 12 paid · 3 waiting</div>
-          <div class="band"><b>1 to resend</b><span>· 2 we are retrying</span><em>Show</em></div>
+          <div class="pagehead flat"><h4>Sales</h4></div>
+          <div class="band"><b>1 needs you</b><span>· 2 we are retrying</span><em>Show</em></div>
           <div class="controls">stage ▾ · find a sale</div>
           <div class="colhead"><span>time</span><span>offer</span><span>buyer</span><span>amt</span><span>stage</span></div>
           <div class="salemini on"><span>14:22</span><span>xA568</span><span>9F2C</span><span>$12</span><span>code issued</span></div>
@@ -424,8 +418,7 @@
         </div>
 
         <div class="node pagecard">
-          <div class="pagehead"><h4>Offers</h4><span class="tag page">page</span></div>
-          <div class="todayline">3 offers · 2 live · 1 draft</div>
+          <div class="pagehead flat"><h4>Offers</h4></div>
           <div class="offerrow on"><b>xA568</b><span>$12 · 500 · 30d</span><i>live</i></div>
           <div class="offerrow"><b>starter</b><span>$3 · 100 · 7d</span><i>live</i></div>
           <div class="offerrow"><b>pro</b><span>$29 · 2k · 30d</span><i>draft</i></div>
@@ -496,10 +489,10 @@
   <h2>Six journeys</h2>
   <div class="journeys">
     <article class="jcard"><div class="jn">01</div><h4>First login</h4><ol><li><b>Name project</b> in the Sales card.</li><li><b>Wire service</b> · endpoint, guide.</li><li><b>Attach provider</b> · Payments.</li><li><b>Plan, offer, publish</b> · Offers.</li><li><b>Copy buy link</b> · share.</li></ol></article>
-    <article class="jcard"><div class="jn">02</div><h4>First sale</h4><ol><li>Buyer pays; notice arrives.</li><li><b>Sales</b> opens; today line moves.</li><li>Row shows <b>confirming</b>.</li><li>Open the pane; platform confirms.</li><li>Claim issued. No creator fulfil action.</li></ol></article>
+    <article class="jcard"><div class="jn">02</div><h4>First sale</h4><ol><li>Buyer pays; notice arrives.</li><li><b>Sales</b> opens; band counts it retrying.</li><li>Row shows <b>confirming</b>.</li><li>Open the pane; platform confirms.</li><li>Claim issued. No creator fulfil action.</li></ol></article>
     <article class="jcard"><div class="jn">03</div><h4>Lost code</h4><ol><li>Find the sale.</li><li>Claim <b>issued</b>: <b>Reveal code</b>.</li><li>Code once, audit row, clears.</li><li>Claim <b>redeemed</b>: no recovery.</li><li>Support. No reissue exists.</li></ol></article>
     <article class="jcard"><div class="jn">04</div><h4>Create offer</h4><ol><li>Price · options or existing plan.</li><li>Service · provider, ref, endpoint.</li><li>Read metadata · display · image.</li><li>Review money line, buyer preview.</li><li>Publish · copy link.</li></ol></article>
-    <article class="jcard"><div class="jn">05</div><h4>Check payments</h4><ol><li>Today line and waiting band.</li><li>Filter stage, find a sale.</li><li>Open pane · payment, txn, fee.</li><li>Pending: <b>Resend paid notice</b>.</li><li>Failed or mismatch: support.</li></ol></article>
+    <article class="jcard"><div class="jn">05</div><h4>Check payments</h4><ol><li>Band counts and the list.</li><li>Filter stage, find a sale.</li><li>Open pane · payment, txn, fee.</li><li>Pending: <b>Resend paid notice</b>.</li><li>Failed or mismatch: support.</li></ol></article>
     <article class="jcard"><div class="jn">06</div><h4>Rotate a key</h4><ol><li><b>Issue key</b>; copy once.</li><li>Deploy to the service.</li><li>Make one authenticated call.</li><li><b>Revoke</b> the old key.</li><li>Activity records both.</li></ol></article>
   </div>
 
@@ -519,8 +512,8 @@
   <div class="first30">
     <div class="f30">
       <h4>Returning creator</h4>
-      <div class="mini"><b>$140</b> today · 12 paid · 3 waiting</div>
-      <ol><li><b>Did anything happen?</b> One line.</li><li><b>Is anything stuck?</b> One band, only what asks for a person.</li><li><b>What was the last sale?</b> One list; a row opens in place.</li></ol>
+      <div class="mini"><b>Sales</b> 1 needs you · 2 we are retrying</div>
+      <ol><li><b>Did anything happen?</b> One glance at the list.</li><li><b>Is anything stuck?</b> One band, only what asks for a person.</li><li><b>What was the last sale?</b> One list; a row opens in place.</li></ol>
     </div>
     <div class="f30">
       <h4>New creator</h4>
