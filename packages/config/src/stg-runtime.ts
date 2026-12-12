@@ -30,7 +30,7 @@ export function deriveStgRuntime(
 }
 
 // Rewrite the two checkout lines in place and leave every other line, comment
-// and value untouched. The result is the runtime FM_ENV_FILE that `up` uses.
+// and value untouched. The result is the runtime HB_ENV_FILE that `up` uses.
 export function applyStgRuntime(envFile: string, runtime: StgRuntime): string {
   const seen = new Set<CheckoutUrlKey>();
   const lines = envFile.split('\n').map((line) => {

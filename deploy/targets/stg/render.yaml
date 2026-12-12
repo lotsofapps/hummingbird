@@ -46,12 +46,12 @@
 
 services:
   - type: web
-    name: flea-market-creator-api-sg
+    name: hummingbird-creator-api-sg
     runtime: image
     plan: free
     region: singapore
     image:
-      url: ghcr.io/lotsofapps/flea-market-creator-api:stg
+      url: ghcr.io/lotsofapps/hummingbird-creator-api:stg
       creds:
         fromRegistryCreds:
           name: ghcr
@@ -157,12 +157,12 @@ services:
         sync: false
 
   - type: web
-    name: flea-market-usage-api-sg
+    name: hummingbird-usage-api-sg
     runtime: image
     plan: free
     region: singapore
     image:
-      url: ghcr.io/lotsofapps/flea-market-usage-api:stg
+      url: ghcr.io/lotsofapps/hummingbird-usage-api:stg
       creds:
         fromRegistryCreds:
           name: ghcr
@@ -185,7 +185,7 @@ services:
   # deliberately absent: the bundle then calls the same-origin paths these
   # rules proxy.
   - type: web
-    name: flea-market-dashboard
+    name: hummingbird-dashboard
     runtime: static
     # Render rebuilds this on every commit to master, so the deploy workflow
     # does not deploy it and there is no hook secret for it. The two image
@@ -217,16 +217,16 @@ services:
       # edge; every other API path is the Creator API.
       - type: rewrite
         source: /v1/usage/*
-        destination: https://flea-market-usage-api-sg.onrender.com/v1/usage/*
+        destination: https://hummingbird-usage-api-sg.onrender.com/v1/usage/*
       - type: rewrite
         source: /v1/entitlements/*
-        destination: https://flea-market-usage-api-sg.onrender.com/v1/entitlements/*
+        destination: https://hummingbird-usage-api-sg.onrender.com/v1/entitlements/*
       - type: rewrite
         source: /v1/*
-        destination: https://flea-market-creator-api-sg.onrender.com/v1/*
+        destination: https://hummingbird-creator-api-sg.onrender.com/v1/*
       - type: rewrite
         source: /auth/*
-        destination: https://flea-market-creator-api-sg.onrender.com/auth/*
+        destination: https://hummingbird-creator-api-sg.onrender.com/auth/*
       # A single-page app reads window.location, so /buy/*, /purchase and
       # /recover all need index.html. One rewrite covers every path.
       - type: rewrite
@@ -241,7 +241,7 @@ services:
   # service and costs instance hours only while awake, so wake it before a test
   # - the creator client's timeout is shorter than a cold start.
   - type: web
-    name: flea-market-fake-creator-sg
+    name: hummingbird-fake-creator-sg
     runtime: node
     plan: free
     region: singapore

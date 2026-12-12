@@ -88,8 +88,8 @@ function envKeys(env: string): string[] {
     .map((line) => line.slice(0, line.indexOf('=')));
 }
 
-function fmVariables(script: string): string[] {
-  return [...new Set(script.match(/\bFM_[A-Z_]+/g) ?? [])].sort();
+function hbVariables(script: string): string[] {
+  return [...new Set(script.match(/\bHB_[A-Z_]+/g) ?? [])].sort();
 }
 
 describe('stack contract', () => {
@@ -137,7 +137,7 @@ describe('stack contract', () => {
       .map(([name]) => name);
     expect(published).toEqual(['edge']);
     expect(
-      blocks.get('edge')!.filter((line) => line.includes('FM_EDGE_PORT')),
+      blocks.get('edge')!.filter((line) => line.includes('HB_EDGE_PORT')),
     ).toHaveLength(1);
 
     // The image tag is an env value too: one stack definition, one tag choice.
@@ -147,7 +147,7 @@ describe('stack contract', () => {
       .filter((line) => line.startsWith('image:'));
     expect(imageLines.length).toBeGreaterThanOrEqual(5);
     expect(
-      imageLines.filter((line) => !line.includes('${FM_IMAGE_TAG')),
+      imageLines.filter((line) => !line.includes('${HB_IMAGE_TAG')),
     ).toEqual([
       // The two third-party bases are pinned images, not platform builds.
       'image: docker.io/library/postgres:17',
@@ -166,9 +166,9 @@ describe('stack contract', () => {
     expect(new Set(local).size).toBe(local.length);
 
     // Both files name the two knobs the compose file reads.
-    expect(local).toContain('FM_PROFILE');
-    expect(local).toContain('FM_IMAGE_PLATFORM');
-    expect(local).toContain('FM_IMAGE_TAG');
+    expect(local).toContain('HB_PROFILE');
+    expect(local).toContain('HB_IMAGE_PLATFORM');
+    expect(local).toContain('HB_IMAGE_TAG');
   });
 
   it('leaves the bundled database to a laptop', () => {
@@ -203,7 +203,7 @@ describe('stack contract', () => {
       .split('\n')
       .map((line) => line.trim())
       .filter(
-        (line) => line.startsWith('image:') && line.includes('flea-market-'),
+        (line) => line.startsWith('image:') && line.includes('hummingbird-'),
       );
 
     // Four services, five image lines: the jobs image runs two commands.
@@ -212,7 +212,7 @@ describe('stack contract', () => {
       // The registry is a value in the env file, empty on a laptop that
       // builds its own images and named on a host that pulls them.
       expect(line).toMatch(
-        /^image: '\$\{FM_IMAGE_REGISTRY:-\}flea-market-[a-z-]+:\$\{FM_IMAGE_TAG/,
+        /^image: '\$\{HB_IMAGE_REGISTRY:-\}hummingbird-[a-z-]+:\$\{HB_IMAGE_TAG/,
       );
     }
   });
@@ -245,7 +245,7 @@ describe('stack contract', () => {
     // The registry is a separate deployable with its own project, service and
     // port - it is never a member of the platform stack.
     const registry = read('deploy/registry/compose.yaml');
-    expect(registry).toMatch(/^name: flea-market-registry$/m);
+    expect(registry).toMatch(/^name: hummingbird-registry$/m);
     expect(serviceKeys(registry)).toEqual(['registry']);
     expect(registry).toMatch(/image: docker\.io\/library\/registry:2/);
     expect(registry).toMatch(/\$\{REGISTRY_PORT:-5000\}:5000/);
@@ -270,12 +270,12 @@ describe('stack contract', () => {
     // platform to build, the registry to pull from, and the edge port the
     // readiness gate probes. Every other value reaches compose through
     // --env-file.
-    expect(fmVariables(script)).toEqual([
-      'FM_EDGE_PORT',
-      'FM_ENV_FILE',
-      'FM_IMAGE_PLATFORM',
-      'FM_IMAGE_REGISTRY',
-      'FM_PROFILE',
+    expect(hbVariables(script)).toEqual([
+      'HB_EDGE_PORT',
+      'HB_ENV_FILE',
+      'HB_IMAGE_PLATFORM',
+      'HB_IMAGE_REGISTRY',
+      'HB_PROFILE',
     ]);
     expect(script).toMatch(/--profile "\$p"/);
     expect(script).toMatch(/nix_system "\$platform"/);
@@ -353,11 +353,11 @@ describe('stack contract', () => {
     // contract names. Nothing is built here.
     for (const [name, role] of Object.entries(contract.roles)) {
       if (role.kind !== 'web') continue;
-      const services = withText(`name: flea-market-${name}`);
+      const services = withText(`name: hummingbird-${name}`);
       expect(services).toHaveLength(1);
       const service = services[0] ?? '';
       expect(service).toContain('runtime: image');
-      expect(service).toContain(`flea-market-${role.image}:`);
+      expect(service).toContain(`hummingbird-${role.image}:`);
       expect(service).toContain(`healthCheckPath: ${role.health}`);
       // The workspace has 750 instance hours a month, so nothing here may ask
       // for a paid instance: a paid plan is not the free tier with more room,
@@ -385,7 +385,7 @@ describe('stack contract', () => {
 
     // The proxy role is optional, and this target does not need it: the platform
     // terminates TLS and routes traffic, so there is no host to put an edge on.
-    expect(withText('name: flea-market-edge')).toEqual([]);
+    expect(withText('name: hummingbird-edge')).toEqual([]);
     expect(blueprint).not.toContain('cloudflared');
 
     // The dashboard is a static site: Render builds it from this repository, so
@@ -399,7 +399,7 @@ describe('stack contract', () => {
     const statics = entries.filter((e) => e.includes('runtime: static'));
     expect(statics).toHaveLength(1);
     const dashboard = statics[0] ?? '';
-    expect(dashboard).toContain('name: flea-market-dashboard');
+    expect(dashboard).toContain('name: hummingbird-dashboard');
     expect(dashboard).toContain('staticPublishPath: apps/dashboard/dist');
     // Nobody deploys this site: Render rebuilds it on each commit to the
     // branch, which is why the deploy workflow holds no hook for it.
@@ -417,10 +417,10 @@ describe('stack contract', () => {
     // the browser at a host that does not exist. Specific prefixes come before
     // the `/v1/*` catch-all and the SPA fallback last, because Render applies
     // the first matching rule.
-    const creatorName = /name: (flea-market-creator-api-sg)/.exec(
+    const creatorName = /name: (hummingbird-creator-api-sg)/.exec(
       blueprint,
     )?.[1];
-    const usageName = /name: (flea-market-usage-api-sg)/.exec(blueprint)?.[1];
+    const usageName = /name: (hummingbird-usage-api-sg)/.exec(blueprint)?.[1];
     expect(creatorName).toBeDefined();
     expect(usageName).toBeDefined();
     expect(dashboard).toContain(
@@ -461,7 +461,7 @@ describe('stack contract', () => {
     const fixtures = entries.filter((e) => e.includes('runtime: node'));
     expect(fixtures).toHaveLength(1);
     const fixture = fixtures[0] ?? '';
-    expect(fixture).toContain('name: flea-market-fake-creator-sg');
+    expect(fixture).toContain('name: hummingbird-fake-creator-sg');
     expect(fixture).toContain('plan: free');
     expect(fixture).toContain('healthCheckPath: /health');
     expect(fixture).toContain(
@@ -499,7 +499,7 @@ describe('stack contract', () => {
     const urls = [...blueprint.matchAll(/url: (\S+)/g)].map((m) => m[1] ?? '');
     expect(urls).toHaveLength(2);
     for (const url of urls) {
-      expect(url).toMatch(/^ghcr\.io\/lotsofapps\/flea-market-[a-z-]+:stg$/);
+      expect(url).toMatch(/^ghcr\.io\/lotsofapps\/hummingbird-[a-z-]+:stg$/);
     }
   });
 
@@ -512,7 +512,7 @@ describe('stack contract', () => {
     expect(workflow).toMatch(/cron: '\*\/10 \* \* \* \*'/);
     expect(workflow).toMatch(/environment: stg/);
     expect(workflow).toMatch(/secrets\.STG_DATABASE_URL/);
-    expect(workflow).toContain('flea-market-jobs:stg');
+    expect(workflow).toContain('hummingbird-jobs:stg');
     expect(workflow).toContain('/bin/expire-holds');
     // It runs a release; it does not build one, and it holds no Render hook.
     expect(workflow).not.toMatch(/nix build|RENDER_HOOK/);
@@ -543,7 +543,7 @@ describe('stack contract', () => {
       .filter((key): key is string => key !== undefined)
       // The bundled database and the compose knobs are the target's own
       // business; a platform supplies both itself.
-      .filter((key) => !key.startsWith('POSTGRES_') && !key.startsWith('FM_'))
+      .filter((key) => !key.startsWith('POSTGRES_') && !key.startsWith('HB_'))
       .filter((key) => key !== 'CLOUDFLARE_TUNNEL_TOKEN');
 
     // Two keys in the inventory belong to a command no role runs - provisioning
@@ -581,10 +581,10 @@ describe('stack contract', () => {
         .filter((key) => key !== 'PORT');
     };
 
-    expect(keysOf(entryNamed('flea-market-creator-api-sg')).sort()).toEqual(
+    expect(keysOf(entryNamed('hummingbird-creator-api-sg')).sort()).toEqual(
       composeEnvKeys('creator-api').sort(),
     );
-    expect(keysOf(entryNamed('flea-market-usage-api-sg')).sort()).toEqual(
+    expect(keysOf(entryNamed('hummingbird-usage-api-sg')).sort()).toEqual(
       composeEnvKeys('usage-api').sort(),
     );
     // The task role is not deployed here at all, so there is no per-role
@@ -596,13 +596,13 @@ describe('stack contract', () => {
     // is not declared: the adapter reads it from the provisioned connection, and
     // env.ts accepts a host Paddle publishes on its own. A live host here would
     // send every staging checkout to the live API.
-    const creatorBlock = entryNamed('flea-market-creator-api-sg');
+    const creatorBlock = entryNamed('hummingbird-creator-api-sg');
     expect(creatorBlock).toMatch(
       /- key: PADDLE_API_BASE\n\s+value: '?https:\/\/sandbox-api\.paddle\.com'?/,
     );
 
-    expect(entryNamed('flea-market-expire-holds')).toBe('');
-    expect(entryNamed('flea-market-purge-run-events')).toBe('');
+    expect(entryNamed('hummingbird-expire-holds')).toBe('');
+    expect(entryNamed('hummingbird-purge-run-events')).toBe('');
   });
 
   it('gives every declared variable a value or a place to type one', () => {
@@ -767,7 +767,7 @@ describe('stack contract', () => {
     }
     for (const name of ['migrate', 'expire-holds']) {
       expect(services).toContain(name);
-      expect(serviceBlock(compose, name)).toContain('flea-market-jobs:');
+      expect(serviceBlock(compose, name)).toContain('hummingbird-jobs:');
     }
 
     // The proxy is optional: a target that terminates TLS and routes traffic
@@ -815,7 +815,7 @@ describe('stack contract', () => {
     expect(workflow).toMatch(/if \[\[ "\$\{ARM64:-\}" == "false" \]\]/);
 
     // One immutable tag per architecture, and the bare tag is the list a host
-    // pulls. `:<tag>-<arch>` is the scheme `FM_IMAGE_TAG=<tag>` relies on.
+    // pulls. `:<tag>-<arch>` is the scheme `HB_IMAGE_TAG=<tag>` relies on.
     expect(workflow).toMatch(/:\$\{TAG\}-\$\{ARCH\}/);
     expect(workflow).toMatch(/docker buildx imagetools create/);
     // Only architectures that were actually pushed go in the list, so an
@@ -952,10 +952,10 @@ describe('stack contract', () => {
     expect(deploy).toMatch(/\$\{READY_URL%\/\}\/version/);
     expect(deploy).toMatch(/never reported commit/);
     const release = read('.github/workflows/release.yml');
-    expect(release).toMatch(/FM_BUILD_COMMIT="\$GITHUB_SHA"/);
+    expect(release).toMatch(/HB_BUILD_COMMIT="\$GITHUB_SHA"/);
     expect(release).toMatch(/--impure/);
     const flake = read('flake.nix');
-    expect(flake).toMatch(/FM_COMMIT=\$\{builtins\.getEnv "FM_BUILD_COMMIT"\}/);
+    expect(flake).toMatch(/HB_COMMIT=\$\{builtins\.getEnv "HB_BUILD_COMMIT"\}/);
   });
 
   it('assembles a matrix the platform reads as a map', () => {
@@ -1017,10 +1017,10 @@ describe('a deployment target', () => {
   // run deploys. The renderer below is the one path, and these tests run it.
 
   const knobs = [
-    'FM_IMAGE_REGISTRY',
-    'FM_IMAGE_PLATFORM',
-    'FM_PROFILE',
-    'FM_EDGE_PORT',
+    'HB_IMAGE_REGISTRY',
+    'HB_IMAGE_PLATFORM',
+    'HB_PROFILE',
+    'HB_EDGE_PORT',
     'NODE_ENV',
     'TRUST_PROXY',
     'OPERATOR_ID',
@@ -1032,7 +1032,7 @@ describe('a deployment target', () => {
     .filter((key): key is string => key !== undefined)
     .filter((key) => !key.startsWith('POSTGRES_'));
   const secrets = inventory.filter(
-    (key) => !knobs.includes(key) && key !== 'FM_IMAGE_TAG',
+    (key) => !knobs.includes(key) && key !== 'HB_IMAGE_TAG',
   );
 
   function render(
@@ -1089,7 +1089,7 @@ describe('a deployment target', () => {
     const dir = mkdtempSync(`${tmpdir()}/fm-render-`);
     try {
       const out = `${dir}/stg.env`;
-      const result = render(['stg', '--out', out], { FM_IMAGE_TAG: 'v9.9.9' });
+      const result = render(['stg', '--out', out], { HB_IMAGE_TAG: 'v9.9.9' });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('is a render target');
       expect(existsSync(out)).toBe(false);
@@ -1104,7 +1104,7 @@ describe('a deployment target', () => {
       const out = `${dir}/prd.env`;
       const result = render(
         ['prd', '--secrets', secretsFile(dir), '--out', out],
-        { FM_IMAGE_TAG: 'v9.9.9' },
+        { HB_IMAGE_TAG: 'v9.9.9' },
       );
       expect(result.stderr).toBe('');
       expect(result.status).toBe(0);
@@ -1121,8 +1121,8 @@ describe('a deployment target', () => {
       expect(written).not.toMatch(/^POSTGRES_/m);
 
       // Each source lands where it belongs.
-      expect(written).toContain('FM_IMAGE_TAG=v9.9.9'); // from the run
-      expect(written).toContain('FM_PROFILE=tunnel'); // from the target
+      expect(written).toContain('HB_IMAGE_TAG=v9.9.9'); // from the run
+      expect(written).toContain('HB_PROFILE=tunnel'); // from the target
       expect(written).toContain('DATABASE_URL=dummy-database_url'); // secret
       expect(written).toContain('TRUST_PROXY=10.231.7.10');
 
@@ -1145,7 +1145,7 @@ describe('a deployment target', () => {
           '--out',
           out,
         ],
-        { FM_IMAGE_TAG: 'v9.9.9' },
+        { HB_IMAGE_TAG: 'v9.9.9' },
       );
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain('DATABASE_URL');
@@ -1168,7 +1168,7 @@ describe('a deployment target', () => {
         `${dir}/prd.env`,
       ]);
       expect(noTag.status).not.toBe(0);
-      expect(noTag.stderr).toContain('FM_IMAGE_TAG');
+      expect(noTag.stderr).toContain('HB_IMAGE_TAG');
 
       const noTarget = render(['nope', '--out', `${dir}/nope.env`]);
       expect(noTarget.status).not.toBe(0);
@@ -1213,7 +1213,7 @@ describe('a stack that says it is up', () => {
     expect(script).toMatch(/http_status "\$port" \/readyz/);
     expect(script).toMatch(/\[\[ "\$code" == 200 \]\]/);
     // The port is the one the edge publishes, defaulted the way compose does.
-    expect(script).toMatch(/port=\$\(env_value FM_EDGE_PORT "\$env_file"\)/);
+    expect(script).toMatch(/port=\$\(env_value HB_EDGE_PORT "\$env_file"\)/);
     expect(script).toMatch(/port=\$\{port:-8080\}/);
     // And `up` ends on the gate rather than on compose returning.
     expect(script).not.toMatch(/echo "stack: up"/);

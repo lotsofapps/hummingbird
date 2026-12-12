@@ -3,10 +3,10 @@
 #
 #   deploy/targets/<target>/target.conf  committed knobs (never a secret)
 #   the secrets the deploy job injects   --secrets FILE, or this process's env
-#   FM_IMAGE_TAG                         the tag this run deploys
+#   HB_IMAGE_TAG                         the tag this run deploys
 #
 #   scripts/render-env.sh prd --secrets /run/secrets/prd.env --out /etc/flea-market/prd.env
-#   FM_IMAGE_TAG=v1.4.0 scripts/render-env.sh prd --secrets <(op inject -i ...)
+#   HB_IMAGE_TAG=v1.4.0 scripts/render-env.sh prd --secrets <(op inject -i ...)
 #
 # Every key `deploy/env/staging.example.env` names is written, minus the
 # POSTGRES_* block a fleet never sets, and a key that resolves nowhere fails the
@@ -22,7 +22,7 @@ usage: render-env.sh <target> [--out FILE] [--secrets FILE]
   --out FILE      where to write (default /etc/flea-market/<target>.env)
   --secrets FILE  KEY=value lines for this environment; without it the keys are
                   read from the environment given to this process
-  FM_IMAGE_TAG    the tag to deploy, from the environment
+  HB_IMAGE_TAG    the tag to deploy, from the environment
 EOF
 }
 
@@ -33,7 +33,7 @@ die() {
 
 # The knobs a committed target file may carry. Nothing else, because anything
 # else is either a secret or a value only the deployment run knows.
-allowed_keys='FM_IMAGE_REGISTRY FM_IMAGE_PLATFORM FM_PROFILE FM_EDGE_PORT TRUST_PROXY NODE_ENV OPERATOR_ID'
+allowed_keys='HB_IMAGE_REGISTRY HB_IMAGE_PLATFORM HB_PROFILE HB_EDGE_PORT TRUST_PROXY NODE_ENV OPERATOR_ID'
 
 # The keys the stack reads, in the order the examples list them. Only lines that
 # start with a key count: the examples are commented, and a comment that happens
@@ -144,8 +144,8 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     *" $key "*) ;;
     *) die "$target_file: $key is not a knob; a secret belongs in the deployment's secret store" ;;
   esac
-  [[ "$key" != FM_IMAGE_TAG ]] ||
-    die "$target_file: FM_IMAGE_TAG is the tag this run deploys, not a target value"
+  [[ "$key" != HB_IMAGE_TAG ]] ||
+    die "$target_file: HB_IMAGE_TAG is the tag this run deploys, not a target value"
 done <"$target_file"
 
 [[ -n "$out" ]] || out="/etc/flea-market/$target.env"
@@ -163,10 +163,10 @@ missing=()
 written=0
 while IFS= read -r key; do
   value=""
-  if [[ "$key" == FM_IMAGE_TAG ]]; then
-    value=${FM_IMAGE_TAG-}
+  if [[ "$key" == HB_IMAGE_TAG ]]; then
+    value=${HB_IMAGE_TAG-}
     if [[ -z "$value" ]]; then
-      missing+=("$key (this run: FM_IMAGE_TAG)")
+      missing+=("$key (this run: HB_IMAGE_TAG)")
       continue
     fi
   elif value=$(file_value "$key" "$target_file"); then

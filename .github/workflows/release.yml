@@ -143,7 +143,7 @@ jobs:
             # --impure so the image can bake the commit it was built from: a
           # rollout has to be able to prove the new code answers, and a path
           # flake carries no revision of its own.
-          archive=$(FM_BUILD_COMMIT="$GITHUB_SHA" nix build --print-out-paths \
+          archive=$(HB_BUILD_COMMIT="$GITHUB_SHA" nix build --print-out-paths \
               --impure \
               --option filter-syscalls false \
               "path:.#packages.${SYSTEM}.${name}-image")
@@ -152,11 +152,11 @@ jobs:
             # read back what loaded rather than repeating a version here.
             docker load -i "$archive"
             local_tag=$(docker image ls --format '{{.Tag}}' \
-              "flea-market-${name}" | head -n 1)
+              "hummingbird-${name}" | head -n 1)
             [[ -n "$local_tag" ]] || { echo "no local tag for $name" >&2; exit 1; }
 
-            reference="${REGISTRY}/${OWNER}/flea-market-${name}:${TAG}-${ARCH}"
-            docker tag "flea-market-${name}:${local_tag}" "$reference"
+            reference="${REGISTRY}/${OWNER}/hummingbird-${name}:${TAG}-${ARCH}"
+            docker tag "hummingbird-${name}:${local_tag}" "$reference"
             docker push "$reference"
             echo "pushed $reference"
           done
@@ -232,7 +232,7 @@ jobs:
           # database: this says the command runs, not that a migration applies to
           # data that exists.
           docker run --rm --network smoke --env DATABASE_URL="${DATABASE_URL}" \
-            "${REGISTRY}/${OWNER}/flea-market-jobs:${stem}-${ARCH}" /bin/db-migrate
+            "${REGISTRY}/${OWNER}/hummingbird-jobs:${stem}-${ARCH}" /bin/db-migrate
           applied=$(docker exec postgres psql --username flea --dbname flea \
             --tuples-only --no-align --command 'select count(*) from schema_migration')
           echo "migrations applied: ${applied}"
@@ -253,12 +253,12 @@ jobs:
             --env PURCHASE_HANDLE_KEY=1111111111111111111111111111111111111111111111111111111111111111 \
             --env CHECKOUT_SUCCESS_URL=http://127.0.0.1:3000/purchase \
             --env CHECKOUT_CANCEL_URL=http://127.0.0.1:3000/purchase \
-            "${REGISTRY}/${OWNER}/flea-market-creator-api:${stem}-${ARCH}"
+            "${REGISTRY}/${OWNER}/hummingbird-creator-api:${stem}-${ARCH}"
 
           docker run --detach --name usage-api --network smoke --publish 3001:3001 \
             --env PORT=3001 \
             --env DATABASE_URL="${DATABASE_URL}" \
-            "${REGISTRY}/${OWNER}/flea-market-usage-api:${stem}-${ARCH}"
+            "${REGISTRY}/${OWNER}/hummingbird-usage-api:${stem}-${ARCH}"
 
           # Readiness, not liveness: /readyz queries the database on every call,
           # so a 200 here means the image, its configuration and its schema all
@@ -316,7 +316,7 @@ jobs:
 
           stem="${PREBUILT:-$TAG}"
           for name in ${ROLES}; do
-            image="${REGISTRY}/${OWNER}/flea-market-${name}"
+            image="${REGISTRY}/${OWNER}/hummingbird-${name}"
             # Registry to registry: the per-arch images are already pushed. Only
             # the architectures that exist go in the list, so a repository that
             # turned arm64 off still releases, with a one-architecture list.
@@ -330,6 +330,6 @@ jobs:
             docker buildx imagetools create --tag "${image}:${TAG}" "${refs[@]}"
             digest=$(docker buildx imagetools inspect \
               "${image}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
-            echo "| \`flea-market-${name}:${TAG}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| \`hummingbird-${name}:${TAG}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
             echo "wrote ${image}:${TAG} ${digest}"
           done

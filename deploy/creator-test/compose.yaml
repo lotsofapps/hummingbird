@@ -15,7 +15,7 @@ name: creator-test
 
 services:
   fake-creator:
-    image: flea-market-fake-creator:0.1.0
+    image: hummingbird-fake-creator:0.1.0
     restart: unless-stopped
     ports:
       - '${PORT:-4100}:${PORT:-4100}'

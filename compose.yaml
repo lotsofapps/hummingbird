@@ -11,7 +11,7 @@
 # Order: postgres, then `migrate` runs to completion, then `expire-holds` and
 # both APIs, then the edge once both /readyz probes pass. The edge is the only
 # published port; everything else is reachable on the compose network only. The
-# tunnel is a profile: staging sets FM_PROFILE=tunnel and cloudflared joins.
+# tunnel is a profile: staging sets HB_PROFILE=tunnel and cloudflared joins.
 #
 # The bundled database is the `local` profile: a laptop runs it, a fleet host
 # points DATABASE_URL at a managed server and the profile stays off. No service
@@ -24,7 +24,7 @@
 # refuses to start a container that requires one which has already exited. So
 # `scripts/stack.sh up` starts `migrate` alone, waits for its exit code, and
 # starts the long-running services after it. Nothing depends on `migrate`.
-name: flea-market
+name: hummingbird
 
 x-logging: &logging
   # One JSON line per event, rotated on disk (docs/logging.md). Five 10 MB files
@@ -60,7 +60,7 @@ services:
   # exit 0. `scripts/stack.sh up` runs it as a one-off container before the
   # long-running services start; see the header for why it is not a dependency.
   migrate:
-    image: '${FM_IMAGE_REGISTRY:-}flea-market-jobs:${FM_IMAGE_TAG:-0.1.0}'
+    image: '${HB_IMAGE_REGISTRY:-}hummingbird-jobs:${HB_IMAGE_TAG:-0.1.0}'
     command: ['/bin/db-migrate']
     restart: 'no'
     environment:
@@ -73,7 +73,7 @@ services:
   # value so the purge keeps one statement and one stated period.
   # `podman compose run --rm expire-holds` runs a single sweep by hand.
   expire-holds:
-    image: '${FM_IMAGE_REGISTRY:-}flea-market-jobs:${FM_IMAGE_TAG:-0.1.0}'
+    image: '${HB_IMAGE_REGISTRY:-}hummingbird-jobs:${HB_IMAGE_TAG:-0.1.0}'
     command:
       - /bin/sh
       - -c
@@ -86,7 +86,7 @@ services:
 
   # Step 3: the two APIs, each on its own port and readiness probe.
   creator-api:
-    image: '${FM_IMAGE_REGISTRY:-}flea-market-creator-api:${FM_IMAGE_TAG:-0.1.0}'
+    image: '${HB_IMAGE_REGISTRY:-}hummingbird-creator-api:${HB_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
     environment:
       PORT: '3000'
@@ -138,7 +138,7 @@ services:
     logging: *logging
 
   usage-api:
-    image: '${FM_IMAGE_REGISTRY:-}flea-market-usage-api:${FM_IMAGE_TAG:-0.1.0}'
+    image: '${HB_IMAGE_REGISTRY:-}hummingbird-usage-api:${HB_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
     environment:
       PORT: '3001'
@@ -157,10 +157,10 @@ services:
   # Step 4: move traffic. Caddy holds the routing rules and the dashboard
   # build; docs/operations.md explains the TLS tunnel in front of it.
   edge:
-    image: '${FM_IMAGE_REGISTRY:-}flea-market-edge:${FM_IMAGE_TAG:-0.1.0}'
+    image: '${HB_IMAGE_REGISTRY:-}hummingbird-edge:${HB_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
     ports:
-      - '${FM_EDGE_PORT:-8080}:8080'
+      - '${HB_EDGE_PORT:-8080}:8080'
     # Pinned so the Creator API can trust exactly this address as its proxy
     # (TRUST_PROXY in the env file) instead of a whole subnet. Caddy itself
     # trusts only the tunnel, at its pinned address below.
@@ -175,7 +175,7 @@ services:
     logging: *logging
 
   # The tunnel is part of the stack, not a step a laptop script performs. It is
-  # off unless the env file sets FM_PROFILE=tunnel (staging does). The token is
+  # off unless the env file sets HB_PROFILE=tunnel (staging does). The token is
   # the only tunnel secret; it never appears in the compose file.
   cloudflared:
     image: docker.io/cloudflare/cloudflared:latest

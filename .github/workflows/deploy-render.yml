@@ -115,7 +115,7 @@ jobs:
           OWNER_LOWER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          probe="${REGISTRY}/${OWNER_LOWER,,}/flea-market-creator-api:${TAG}"
+          probe="${REGISTRY}/${OWNER_LOWER,,}/hummingbird-creator-api:${TAG}"
           if ! docker buildx imagetools inspect "$probe" >/dev/null 2>&1; then
             echo "::error::${TAG} is not a release: ${probe} does not exist"
             exit 1
@@ -163,7 +163,7 @@ jobs:
               code=$(curl --silent --show-error \
                 --output /dev/null --write-out '%{http_code}' \
                 --get \
-                --data-urlencode "imgURL=${REGISTRY}/${owner}/flea-market-${name}@${digest}" \
+                --data-urlencode "imgURL=${REGISTRY}/${owner}/hummingbird-${name}@${digest}" \
                 "$hook" || echo 000)
               ref=$digest
             else
@@ -182,7 +182,7 @@ jobs:
               echo "::error::the ${name} deploy hook answered HTTP ${code}; 404 means Render does not know that service id and key, so re-copy the hook from the service's Settings page"
               exit 1
             fi
-            echo "flea-market-${name} -> ${ref} (hook ${code})"
+            echo "hummingbird-${name} -> ${ref} (hook ${code})"
           }
 
           # creator-api first: it is the API a buyer reaches, so it answers
@@ -214,7 +214,7 @@ jobs:
               echo "::error::the fake-creator deploy hook answered HTTP ${code}; re-copy the hook from that service's Settings page"
               exit 1
             fi
-            echo "flea-market-fake-creator -> master (hook ${code})"
+            echo "hummingbird-fake-creator -> master (hook ${code})"
           fi
 
       - name: Prove the fleet serves
@@ -303,9 +303,9 @@ jobs:
             echo
             echo "| role | service |"
             echo "| --- | --- |"
-            echo "| \`creator-api\` | \`flea-market-creator-api\` |"
-            echo "| \`usage-api\` | \`flea-market-usage-api\` |"
-            echo "| \`dashboard\` | \`flea-market-dashboard\` |"
+            echo "| \`creator-api\` | \`hummingbird-creator-api\` |"
+            echo "| \`usage-api\` | \`hummingbird-usage-api\` |"
+            echo "| \`dashboard\` | \`hummingbird-dashboard\` |"
             echo "| \`jobs\` (migrate) | runs in each service at startup |"
             echo "| \`jobs\` (sweep) | \`.github/workflows/sweep-stg.yml\`, every ten minutes |"
             echo "| \`jobs\` (purge) | not scheduled on this target |"

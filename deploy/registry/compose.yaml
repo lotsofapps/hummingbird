@@ -1,7 +1,7 @@
 # The registry this fleet pulls from, on its own.
 #
 # It is not part of the platform stack: the root compose.yaml names it in
-# FM_IMAGE_REGISTRY and never starts it. One host runs this, every host pulls
+# HB_IMAGE_REGISTRY and never starts it. One host runs this, every host pulls
 # from it, and the port is the only thing exposed.
 #
 #   scripts/stack.sh build --env-file deploy/env/local.example.env
@@ -10,7 +10,7 @@
 #
 # A plain-HTTP registry on a private address: podman refuses it until the host
 # names it insecure in /etc/containers/registries.conf. See README.md.
-name: flea-market-registry
+name: hummingbird-registry
 
 x-logging: &logging
   driver: json-file

@@ -152,8 +152,8 @@ const operatorRequests = createOperatorUseCases({
 
 const app = createServer({
   build: {
-    version: process.env.FM_VERSION ?? null,
-    commit: process.env.FM_COMMIT ?? null,
+    version: process.env.HB_VERSION ?? null,
+    commit: process.env.HB_COMMIT ?? null,
   },
   store,
   offers,

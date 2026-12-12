@@ -23,12 +23,12 @@ usage() {
 usage: stg.sh <check|up|down>
 
   check   offline gate against the real stack; needs no secrets
-  up      start the stack with the tunnel profile; reads FM_ENV_FILE
+  up      start the stack with the tunnel profile; reads HB_ENV_FILE
   down    stop the stack
 
-Environment: FM_ENV_FILE (up/down; default ~/.local/state/flea-market/stg.env),
-FM_STG_STATE (derived runtime env; default ~/.local/state/flea-market/stg),
-FM_EDGE_PORT (check; default 8080), FM_PADDLE_CONNECTION_ID (up; optional).
+Environment: HB_ENV_FILE (up/down; default ~/.local/state/flea-market/stg.env),
+HB_STG_STATE (derived runtime env; default ~/.local/state/flea-market/stg),
+HB_EDGE_PORT (check; default 8080), HB_PADDLE_CONNECTION_ID (up; optional).
 EOF
 }
 
@@ -65,7 +65,7 @@ random_hex() {
 load_env_file() {
   local file=$1 mode line key value lineno=0
   [[ -f "$file" ]] ||
-    die "$file does not exist (set FM_ENV_FILE; the staging default is $HOME/.local/state/flea-market/stg.env)"
+    die "$file does not exist (set HB_ENV_FILE; the staging default is $HOME/.local/state/flea-market/stg.env)"
   # GNU stat (the devShell's coreutils) first, then BSD stat (macOS). Either
   # way the answer must be an octal mode, or the file is refused.
   mode=$(stat -c '%a' "$file" 2>/dev/null || stat -f '%Lp' "$file" 2>/dev/null || true)
@@ -102,7 +102,7 @@ cmd_check() {
   local env_file edge_port status cache_control
   work=$(mktemp -d "${TMPDIR:-/tmp}/fm-stg-check.XXXXXX")
   env_file=$work/check.env
-  edge_port=${FM_EDGE_PORT:-8080}
+  edge_port=${HB_EDGE_PORT:-8080}
 
   cleanup() {
     local code=$?
@@ -124,10 +124,10 @@ POSTGRES_DB=flea
 POSTGRES_USER=flea
 POSTGRES_PASSWORD=stg-check-only
 DATABASE_URL=postgresql://flea:stg-check-only@postgres:5432/flea
-FM_IMAGE_TAG=0.1.0
-FM_IMAGE_PLATFORM=
-FM_PROFILE=
-FM_EDGE_PORT=${edge_port}
+HB_IMAGE_TAG=0.1.0
+HB_IMAGE_PLATFORM=
+HB_PROFILE=
+HB_EDGE_PORT=${edge_port}
 NODE_ENV=development
 COMMERCE_ENCRYPTION_KEY=$(random_hex)
 PURCHASE_HANDLE_KEY_VERSION=1
@@ -195,9 +195,9 @@ EOF
 
 run_up() {
   local state_dir source_env runtime_env connection_id tunnel missing=() name
-  state_dir=${FM_STG_STATE:-$HOME/.local/state/flea-market/stg}
+  state_dir=${HB_STG_STATE:-$HOME/.local/state/flea-market/stg}
   mkdir -p "$state_dir"
-  source_env=${FM_ENV_FILE:-$HOME/.local/state/flea-market/stg.env}
+  source_env=${HB_ENV_FILE:-$HOME/.local/state/flea-market/stg.env}
   load_env_file "$source_env"
 
   for name in DATABASE_URL CREATOR_API_PUBLIC_URL CLOUDFLARE_TUNNEL_TOKEN \
@@ -209,14 +209,14 @@ run_up() {
   if ((${#missing[@]} > 0)); then
     die "missing required variables in $source_env: ${missing[*]}"
   fi
-  [[ "${FM_PROFILE:-}" == tunnel ]] ||
-    die "$source_env must set FM_PROFILE=tunnel for staging"
+  [[ "${HB_PROFILE:-}" == tunnel ]] ||
+    die "$source_env must set HB_PROFILE=tunnel for staging"
   [[ -f packages/config/dist/stg-runtime-cli.js ]] ||
     die "packages/config/dist/stg-runtime-cli.js is missing; run: pnpm -r --if-present build"
 
   tunnel=${CREATOR_API_PUBLIC_URL%/}
 
-  connection_id=${FM_PADDLE_CONNECTION_ID:-}
+  connection_id=${HB_PADDLE_CONNECTION_ID:-}
   if [[ -z "$connection_id" ]]; then
     local ids count
     ids=$(psql "$DATABASE_URL" -X -A -t -c \
@@ -249,7 +249,7 @@ run_up() {
   fi
 
   printf '\nstg: up\n'
-  printf '  edge      http://127.0.0.1:%s\n' "${FM_EDGE_PORT:-8080}"
+  printf '  edge      http://127.0.0.1:%s\n' "${HB_EDGE_PORT:-8080}"
   printf '  tunnel    %s\n' "$tunnel"
   if [[ -n "$connection_id" ]]; then
     printf '  paddle    %s/v1/public/provider-callbacks/paddle/%s\n' "$tunnel" "$connection_id"
@@ -257,7 +257,7 @@ run_up() {
     printf '  paddle    %s/v1/public/provider-callbacks/paddle/<connectionId>\n' "$tunnel"
     printf '            no single Paddle connection in the database; pick the id and set\n'
     # shellcheck disable=SC2016 # the hint is printed literally, not expanded
-    printf '%s\n' '            FM_PADDLE_CONNECTION_ID, or list them with psql against DATABASE_URL:' \
+    printf '%s\n' '            HB_PADDLE_CONNECTION_ID, or list them with psql against DATABASE_URL:' \
       "            SELECT id, creator_id FROM provider_connection WHERE provider = 'paddle';"
   fi
   printf '  runtime   %s\n' "$runtime_env"
@@ -265,14 +265,14 @@ run_up() {
 
 run_down() {
   local state_dir source_env runtime_env
-  state_dir=${FM_STG_STATE:-$HOME/.local/state/flea-market/stg}
+  state_dir=${HB_STG_STATE:-$HOME/.local/state/flea-market/stg}
   runtime_env="$state_dir/runtime.env"
   if [[ -f "$runtime_env" ]]; then
     stack down --env-file "$runtime_env"
     rm -f "$runtime_env"
     return 0
   fi
-  source_env=${FM_ENV_FILE:-$HOME/.local/state/flea-market/stg.env}
+  source_env=${HB_ENV_FILE:-$HOME/.local/state/flea-market/stg.env}
   [[ -f "$source_env" ]] || die "nothing to stop and no env file at $source_env"
   stack down --env-file "$source_env"
 }

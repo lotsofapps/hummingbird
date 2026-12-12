@@ -10,7 +10,7 @@
       # Two Linux systems because a container image is a Linux artifact: an arm
       # laptop runs arm64 and the cloud runs amd64. aarch64-darwin stays for the
       # dev shell and the binary outputs. `scripts/stack.sh build` picks the
-      # system from FM_IMAGE_PLATFORM and builds it in a Linux container.
+      # system from HB_IMAGE_PLATFORM and builds it in a Linux container.
       systems = [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ];
       forAllSystems = lib.genAttrs systems;
       pkgsFor = forAllSystems (system: import nixpkgs { inherit system; });
@@ -158,7 +158,7 @@
               env ? [ ],
             }:
             pkgs.dockerTools.buildLayeredImage {
-              name = "flea-market-${name}";
+              name = "hummingbird-${name}";
               tag = version;
               contents = [ pkgs.cacert ] ++ contents;
               config = {
@@ -183,8 +183,8 @@
           creator-api-image = image {
             name = "creator-api";
             env = [
-              "FM_VERSION=${version}"
-              "FM_COMMIT=${builtins.getEnv "FM_BUILD_COMMIT"}"
+              "HB_VERSION=${version}"
+              "HB_COMMIT=${builtins.getEnv "HB_BUILD_COMMIT"}"
             ];
             contents = [
               creator-api
@@ -196,8 +196,8 @@
           usage-api-image = image {
             name = "usage-api";
             env = [
-              "FM_VERSION=${version}"
-              "FM_COMMIT=${builtins.getEnv "FM_BUILD_COMMIT"}"
+              "HB_VERSION=${version}"
+              "HB_COMMIT=${builtins.getEnv "HB_BUILD_COMMIT"}"
             ];
             contents = [
               usage-api

@@ -15,10 +15,10 @@
 # it was given and never a value from inside it.
 #
 # build builds the four platform images from the flake, for the platform named
-# by FM_IMAGE_PLATFORM (default: the engine's platform), inside a Linux nix
+# by HB_IMAGE_PLATFORM (default: the engine's platform), inside a Linux nix
 # container, then loads the archives into podman. A local arm64 image and a
 # cloud amd64 image are different artifacts, built by this same command with a
-# different FM_IMAGE_PLATFORM value.
+# different HB_IMAGE_PLATFORM value.
 #
 # There is no process supervision here: no record of a process, no
 # per-process log and no free-port probe. podman owns the containers, `podman
@@ -30,22 +30,22 @@ usage() {
   cat >&2 <<'EOF'
 usage: stack.sh <build|push|pull|up|down|logs|status> [--env-file FILE] [options] [service...]
 
-  build   build the four platform images for FM_IMAGE_PLATFORM and load them
-  push    push the images this host built to FM_IMAGE_REGISTRY
-  pull    pull the platform images from FM_IMAGE_REGISTRY (a host that does not build)
+  build   build the four platform images for HB_IMAGE_PLATFORM and load them
+  push    push the images this host built to HB_IMAGE_REGISTRY
+  pull    pull the platform images from HB_IMAGE_REGISTRY (a host that does not build)
   up      create and start the stack, detached
   down    stop the stack and remove its containers (--volumes too)
   logs    print the last 200 lines of each service (--follow to keep reading)
   status  list the stack's containers
 
 Options:
-  --env-file FILE   the environment file to read (default: FM_ENV_FILE, else
+  --env-file FILE   the environment file to read (default: HB_ENV_FILE, else
                     deploy/env/local.example.env)
   -f, --follow      logs only: keep reading
   -v, --volumes     down only: remove the named volumes as well
 
-Environment: FM_ENV_FILE (default env file), FM_PROFILE (tunnel selects the
-cloudflared profile), FM_IMAGE_PLATFORM (linux/arm64 or linux/amd64; default
+Environment: HB_ENV_FILE (default env file), HB_PROFILE (tunnel selects the
+cloudflared profile), HB_IMAGE_PLATFORM (linux/arm64 or linux/amd64; default
 the engine's platform). Everything else lives in the env file.
 EOF
 }
@@ -92,7 +92,7 @@ nix_system() {
     linux/amd64 | linux/x86_64) printf 'x86_64-linux' ;;
     linux/arm64 | linux/arm64/v8 | linux/aarch64) printf 'aarch64-linux' ;;
     *)
-      die "FM_IMAGE_PLATFORM '$1' is not a Linux image platform; use linux/arm64 or linux/amd64"
+      die "HB_IMAGE_PLATFORM '$1' is not a Linux image platform; use linux/arm64 or linux/amd64"
       ;;
   esac
 }
@@ -155,7 +155,7 @@ while (($# > 0)); do
 done
 
 if [[ -z "$env_file" ]]; then
-  env_file=${FM_ENV_FILE:-deploy/env/local.example.env}
+  env_file=${HB_ENV_FILE:-deploy/env/local.example.env}
 fi
 [[ -f "$env_file" ]] ||
   die "$env_file does not exist; pass --env-file with the file for this host"
@@ -172,15 +172,15 @@ require_engine() {
 
 # The profiles and the platform are the only values this script reads from the
 # env file for the run; compose derives everything else from the same file.
-# FM_IMAGE_REGISTRY is read too, and only so `pull` can refuse clearly.
-profile=$(env_value FM_PROFILE "$env_file")
-platform=$(env_value FM_IMAGE_PLATFORM "$env_file")
-registry=$(env_value FM_IMAGE_REGISTRY "$env_file")
+# HB_IMAGE_REGISTRY is read too, and only so `pull` can refuse clearly.
+profile=$(env_value HB_PROFILE "$env_file")
+platform=$(env_value HB_IMAGE_PLATFORM "$env_file")
+registry=$(env_value HB_IMAGE_REGISTRY "$env_file")
 
 # One profile per word, so an env file can ask for the laptop database and the
 # tunnel at once without a second compose file.
 compose() {
-  local -a args=(compose -p flea-market --env-file "$env_file")
+  local -a args=(compose -p hummingbird --env-file "$env_file")
   local p
   for p in $profile; do
     args+=(--profile "$p")
@@ -252,7 +252,7 @@ cmd_build() {
 
   # One builder store per target system: the container is disposable, its nix
   # store is not, so a second build reuses the first build's downloads.
-  local store="flea-market-nix-builder-${system}"
+  local store="hummingbird-nix-builder-${system}"
   podman volume create --ignore "$store" >/dev/null
 
   echo "stack: building the $system images in a Linux container (platform $platform)"
@@ -301,15 +301,15 @@ cmd_build() {
 # one the image already carries, so nothing here invents a version.
 cmd_push() {
   [[ -n "$registry" ]] ||
-    die "push needs FM_IMAGE_REGISTRY in $env_file; build here, then name the registry this fleet pulls from"
+    die "push needs HB_IMAGE_REGISTRY in $env_file; build here, then name the registry this fleet pulls from"
   local -a refs=()
   local ref
   while IFS= read -r ref; do
     refs+=("$ref")
   done < <(podman images --format '{{.Repository}}:{{.Tag}}' |
-    grep -E '(^|/)flea-market-[a-z-]+:[^:]+$' || true)
+    grep -E '(^|/)hummingbird-[a-z-]+:[^:]+$' || true)
   ((${#refs[@]} > 0)) ||
-    die "no flea-market images to push; run scripts/stack.sh build first"
+    die "no hummingbird images to push; run scripts/stack.sh build first"
 
   local name
   for ref in "${refs[@]}"; do
@@ -325,7 +325,7 @@ cmd_push() {
 # images runs `build` instead.
 cmd_pull() {
   [[ -n "$registry" ]] ||
-    die "pull needs FM_IMAGE_REGISTRY in $env_file; run scripts/stack.sh build on a host that makes its own images"
+    die "pull needs HB_IMAGE_REGISTRY in $env_file; run scripts/stack.sh build on a host that makes its own images"
   compose pull
 }
 
@@ -334,7 +334,7 @@ cmd_pull() {
 # or on the order the containers were made.
 container_id() {
   podman ps -aq \
-    --filter 'label=io.podman.compose.project=flea-market' \
+    --filter 'label=io.podman.compose.project=hummingbird' \
     --filter "label=io.podman.compose.service=$1" | head -n 1
 }
 
@@ -397,7 +397,7 @@ cmd_up() {
   # `up` means the stack serves, not that the containers exist. The edge port is
   # the one address every host has, and /readyz behind it proves the database.
   local port
-  port=$(env_value FM_EDGE_PORT "$env_file")
+  port=$(env_value HB_EDGE_PORT "$env_file")
   port=${port:-8080}
   wait_ready "$port" 120 ||
     die "the containers are up but /readyz did not answer 200 on 127.0.0.1:$port within 120s; read: scripts/stack.sh logs --env-file $env_file"

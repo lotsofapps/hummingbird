@@ -101,7 +101,7 @@ signs it (HMAC-SHA256 over `<ts>:<raw body>`) with the fake's own secret. The
 creator SDK then posts it to the chosen platform at
 `/v1/public/provider-callbacks/paddle/<connection id>`. The fake chooses the
 platform: `NODE_ENV=production` pins staging
-(`https://flea-market-creator-api-sg.onrender.com`), and any other run posts to
+(`https://hummingbird-creator-api-sg.onrender.com`), and any other run posts to
 the local platform (`http://127.0.0.1:8080`). Only the connection id comes from
 the handoff link. The buyer returns to `CHECKOUT_RETURN_URL`, default
 `<platform>/purchase`. No money moves.
@@ -177,7 +177,7 @@ PADDLE_API_BASE=http://127.0.0.1:4100/paddle
 
 Register the Paddle connection the platform receives callbacks on. Its callback
 URL is `<platform>/v1/public/provider-callbacks/paddle/<connection-id>`. When
-more than one Paddle connection exists, set `FM_PADDLE_CONNECTION_ID` to the one
+more than one Paddle connection exists, set `HB_PADDLE_CONNECTION_ID` to the one
 this service stands behind, so `scripts/stg.sh` prints that connection's
 destination instead of guessing.
 

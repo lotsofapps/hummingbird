@@ -93,16 +93,16 @@ jobs:
           for name in creator-api usage-api jobs; do
             # --impure so the image bakes the commit it was built from. The
             # release consumes this tag; it does not rebuild.
-            archive=$(FM_BUILD_COMMIT="$GITHUB_SHA" nix build --print-out-paths \
+            archive=$(HB_BUILD_COMMIT="$GITHUB_SHA" nix build --print-out-paths \
                 --impure \
                 --option filter-syscalls false \
                 "path:.#packages.x86_64-linux.${name}-image")
             docker load -i "$archive"
             local_tag=$(docker image ls --format '{{.Tag}}' \
-              "flea-market-${name}" | head -n 1)
+              "hummingbird-${name}" | head -n 1)
             [[ -n "$local_tag" ]] || { echo "no local tag for $name" >&2; exit 1; }
-            reference="${REGISTRY}/${owner}/flea-market-${name}:sha-${GITHUB_SHA}-amd64"
-            docker tag "flea-market-${name}:${local_tag}" "$reference"
+            reference="${REGISTRY}/${owner}/hummingbird-${name}:sha-${GITHUB_SHA}-amd64"
+            docker tag "hummingbird-${name}:${local_tag}" "$reference"
             docker push "$reference"
             echo "pushed $reference"
           done
