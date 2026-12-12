@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hover, refined · Hummingbird app icon, round 3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="doc.css">
+<style>
+  .board-wrap { max-width: 1240px; margin: 0 auto; padding: 40px 24px 80px; }
+  .board-head { max-width: 800px; }
+  .board-head .lede { font-size: 16px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 10px; max-width: 72ch; }
+  .board-head .quote { font-family: var(--hb-cond); font-size: 17px; line-height: 1.45; color: var(--hb-cream); border-left: 2px solid var(--hb-orange); padding-left: 14px; margin: 16px 0 12px; max-width: 62ch; }
+  .board-head .quote span { display: block; font-family: var(--hb-mono); font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 7px; }
+  .board-head .meta { font-family: var(--hb-mono); font-size: 10px; line-height: 1.7; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin: 0; max-width: 78ch; }
+  .board-head .meta a { color: var(--hb-on-char-2); text-decoration-color: var(--hb-orange); text-underline-offset: 2px; }
+
+  .hero-board { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; margin-top: 34px; }
+  .hero { appearance: none; display: block; width: 100%; padding: 14px 14px 12px; background: rgba(233, 225, 205, .035); border: 1px solid var(--hb-char-rule); color: var(--hb-cream); text-align: left; cursor: zoom-in; font-family: var(--hb-ui); transition: border-color var(--hb-motion), background var(--hb-motion); }
+  .hero:hover { border-color: var(--hb-orange); background: rgba(233, 225, 205, .06); }
+  .hero:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 3px; }
+  .hero img { display: block; width: 100%; height: auto; }
+  .hero-cap { display: block; font-family: var(--hb-mono); font-size: 10px; line-height: 1.6; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-on-char-2); margin-top: 10px; }
+  .hero-cap b { color: var(--hb-cream); font-weight: 500; }
+  .hero-cap em { font-style: normal; color: var(--hb-orange-2); }
+
+  .viewer { position: sticky; top: 24px; background: var(--hb-cream); background-image: var(--hb-grain); color: var(--hb-ink); padding: 20px 20px 22px; }
+  .viewer-stage { width: 100%; aspect-ratio: 1; background: var(--hb-char); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .viewer-stage > img { display: none; }
+  .viewer[data-mode="full"] .stage-full { display: block; width: 100%; height: auto; }
+  .viewer[data-mode="friction"] .stage-friction { display: block; width: 100%; height: auto; }
+  .viewer[data-mode="small"] .stage-small { display: block; width: calc(100% - 20px); height: auto; image-rendering: pixelated; }
+  .viewer-modes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+  .viewer-mode { appearance: none; border: 1px solid var(--hb-rule-soft); background: transparent; color: var(--hb-ink-2); font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; padding: 6px 8px 7px; cursor: pointer; }
+  .viewer-mode:hover { border-color: var(--hb-ink-2); }
+  .viewer-mode.is-on { border-color: var(--hb-orange); color: var(--hb-ink); background: rgba(242, 107, 33, .1); }
+  .viewer-mode:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 2px; }
+  .viewer-caption { font-family: var(--hb-mono); font-size: 9.5px; line-height: 1.55; letter-spacing: .03em; color: var(--hb-ink-2); margin: 10px 0 0; }
+  .viewer h2 { font-family: var(--hb-display); font-weight: 400; font-size: 38px; line-height: .92; letter-spacing: .01em; text-transform: uppercase; color: var(--hb-ink); margin: 14px 0 8px; }
+  .viewer .v-desc { font-size: 14px; line-height: 1.55; color: var(--hb-ink-2); margin: 0 0 10px; max-width: 34ch; }
+  .viewer .v-meta { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); margin: 0; }
+  .viewer .v-hint { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); border-top: 1px solid var(--hb-rule-soft); padding-top: 10px; margin: 14px 0 0; }
+
+  section.detail, section.render, section.sizes, section.source { margin-top: 64px; border-top: 1px solid var(--hb-char-rule); padding-top: 30px; }
+  section.detail h2, section.render h2, section.sizes h2, section.source h2 { margin-top: 0; }
+  .section-lede { font-size: 14px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 16px; max-width: 76ch; }
+  .detail-row { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+  .detail-card { margin: 0; flex: 0 1 400px; min-width: 0; }
+  .detail-card img { display: block; width: 100%; height: auto; border: 1px solid var(--hb-char-rule); }
+  .detail-card figcaption { font-family: var(--hb-mono); font-size: 10px; line-height: 1.6; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 7px; }
+  .detail-card figcaption b { color: var(--hb-cream); font-weight: 500; }
+
+  .render-frame { margin: 0; }
+  .render-btn { appearance: none; display: block; width: 100%; max-width: 1024px; padding: 0; border: 1px solid var(--hb-char-rule); background: transparent; cursor: zoom-in; }
+  .render-btn:hover { border-color: var(--hb-orange); }
+  .render-btn:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 3px; }
+  .render-btn img { display: block; width: 100%; height: auto; }
+  .render-frame figcaption { font-family: var(--hb-mono); font-size: 10px; line-height: 1.6; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 8px; }
+
+  .strip-sizes { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end; width: fit-content; max-width: 100%; background: var(--hb-cream); background-image: var(--hb-grain); padding: 20px 22px; margin-top: 4px; }
+  .strip-sizes figure { margin: 0; }
+  .strip-sizes img { display: block; }
+  .strip-sizes .blur img { filter: blur(6px); }
+  .strip-sizes figcaption { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; color: var(--hb-muted); margin-top: 6px; }
+  .strip-note { font-family: var(--hb-mono); font-size: 9.5px; line-height: 1.7; letter-spacing: .03em; color: var(--hb-on-char-3); margin: 10px 0 0; max-width: 90ch; }
+
+  .source-row { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-start; }
+  .source-icon { margin: 0; flex: 0 0 auto; }
+  .source-icon img { display: block; width: 140px; height: 140px; border: 1px solid var(--hb-char-rule); }
+  .source-icon figcaption { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 7px; text-align: center; }
+  .source-copy { flex: 1 1 340px; min-width: 0; }
+  .source-copy p { font-size: 14px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 10px; max-width: 72ch; }
+  .source-copy a { color: var(--hb-cream); text-decoration: none; border-bottom: 1px solid var(--hb-orange); }
+
+  .foot { margin-top: 50px; font-family: var(--hb-mono); font-size: 10px; line-height: 1.8; letter-spacing: .04em; color: var(--hb-on-char-3); max-width: 92ch; }
+  .foot code { font-size: 10px; }
+
+  .zoom { width: min(640px, calc(100vw - 32px)); border: 0; border-radius: 0; padding: 18px; background: var(--hb-cream); background-image: var(--hb-grain); color: var(--hb-ink); }
+  .zoom::backdrop { background: rgba(20, 22, 23, .82); }
+  .zoom img { display: block; width: 100%; height: auto; }
+  .zoom p { margin: 12px 0 0; font-family: var(--hb-mono); font-size: 11px; letter-spacing: .04em; color: var(--hb-ink-2); }
+  .zoom form { margin: 0; display: flex; justify-content: flex-end; }
+  .zoom .zoom-close { appearance: none; border: 1px solid var(--hb-ink); background: transparent; color: var(--hb-ink); font-family: var(--hb-cond); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 10px 6px; cursor: pointer; }
+  .zoom .zoom-close:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 2px; }
+
+  @media (max-width: 1100px) { .hero-board { grid-template-columns: minmax(0, 1fr) 340px; } }
+  @media (max-width: 980px) { .hero-board { grid-template-columns: 1fr; } .viewer { position: static; } }
+  @media (max-width: 700px) { .board-wrap { padding: 28px 16px 60px; } .hero { padding: 10px 10px 9px; } .detail-row { gap: 16px; } .detail-card { flex-basis: 100%; } .strip-sizes { gap: 18px; padding: 16px 14px; } }
+</style>
+</head>
+<body>
+<div class="board-wrap">
+  <header class="board-head">
+    <p class="eyebrow">Hummingbird design kit · app icon, round 3</p>
+    <h1>Hover, refined</h1>
+    <p class="lede">Round 2's Hover, reworked into one app icon: an abstract hummingbird, wings open, body stretched along the line of flight, smooth beziers only, no fine detail. Four short friction marks trail the wing and the tail — quiet at 1024 px, gone at 32 px. The field, the cream mark and the single orange accent stay.</p>
+    <p class="quote">“no 2 gives me some direction, make a hummingbird abstract image, open wings, body stretch out, smooth line, not detail, some small friction decoration, subtle”<span>Owner direction, verbatim</span></p>
+    <p class="meta">Refined from R2 Hover on the <a href="app-icon-row2.html">round 2 board</a>. Same branch and pull request. Round 1, round 2 and the current app icon are untouched. The owner picks; no winner is declared here.</p>
+  </header>
+
+  <main class="hero-board">
+    <button class="hero" type="button" data-zoom="icons/row3/r2-hover.svg" aria-label="Open the 1024 pixel render">
+      <img src="icons/row3/r2-hover.svg" width="1024" height="1024" alt="Hover, refined: an abstract hummingbird with open wings, a stretched body and one orange throat, on a charcoal rounded square">
+      <span class="hero-cap"><b>Hover, refined</b> · 1024 × 1024 · <em>click to open full size</em></span>
+    </button>
+
+    <aside class="viewer" data-mode="full" aria-label="Large viewer">
+      <div class="viewer-stage">
+        <img class="stage-full" src="icons/row3/r2-hover.svg" width="340" height="340" alt="Hover, refined, large view">
+        <img class="stage-friction" src="icons/row3/r2-hover-detail-tail.png" width="340" height="340" alt="The two tail friction marks at two times magnification">
+        <img class="stage-small" src="icons/row3/r2-hover-32.png" width="320" height="320" alt="Hover, refined at 32 pixels, enlarged ten times">
+      </div>
+      <div class="viewer-modes" role="group" aria-label="Viewer mode">
+        <button class="viewer-mode is-on" type="button" data-mode="full" aria-pressed="true">Full</button>
+        <button class="viewer-mode" type="button" data-mode="friction" aria-pressed="false">Friction 2×</button>
+        <button class="viewer-mode" type="button" data-mode="small" aria-pressed="false">32 px 10×</button>
+      </div>
+      <p class="viewer-caption" data-viewer-caption>Full icon · 1024 SVG, shown at panel width.</p>
+      <h2>Hover, refined</h2>
+      <p class="v-desc">Abstract hummingbird, wings open, body stretched along the flight line. One orange throat. No fine detail.</p>
+      <p class="v-meta">Solid silhouette · cream on charcoal · one accent</p>
+      <p class="v-hint">Switch the view above. Click the large icon for 1024 px.</p>
+    </aside>
+  </main>
+
+  <section class="detail" aria-label="Friction detail">
+    <h2>Friction, zoomed</h2>
+    <p class="section-lede">Four marks, each a 6-unit cream stroke at 34% opacity with a round cap. Two sit off the left wing, two off the tail. They stay clear of the silhouette, so they read as air, not as feathers or damage.</p>
+    <div class="detail-row">
+      <figure class="detail-card">
+        <img src="icons/row3/r2-hover-detail-wing.png" width="360" height="360" alt="Two short friction marks beside the left wing, magnified two times">
+        <figcaption><b>Wing · two marks at 2×</b><br>Gap to the wing edge: 32 units and up.</figcaption>
+      </figure>
+      <figure class="detail-card">
+        <img src="icons/row3/r2-hover-detail-tail.png" width="400" height="400" alt="Two short friction marks behind the tail, magnified two times">
+        <figcaption><b>Tail · two marks at 2×</b><br>Gap to the tail edge: 12 units and up.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="render" aria-label="1024 render">
+    <h2>The 1024 render</h2>
+    <p class="section-lede">The delivered SVG on the 1024 grid: rounded square at radius 232, a 6-unit inner keyline at 10% cream, the mark in cream, one orange throat.</p>
+    <figure class="render-frame">
+      <button class="render-btn" type="button" data-zoom="icons/row3/r2-hover.svg" aria-label="Open the 1024 render at full size">
+        <img src="icons/row3/r2-hover.svg" width="1024" height="1024" alt="Hover, refined at 1024 pixels">
+      </button>
+      <figcaption>1024 × 1024 · SVG · click to open</figcaption>
+    </figure>
+  </section>
+
+  <section class="sizes" aria-label="Sizes">
+    <h2>Sizes</h2>
+    <p class="section-lede">The PNG slots: 180 px and 32 px, plus a 180 px check under a 6 px blur. The friction marks resolve into the field at 32 px; the blur never pulls them onto the bird.</p>
+    <div class="strip-sizes">
+      <figure><img src="icons/row3/r2-hover-180.png" width="180" height="180" alt="Hover, refined at 180 pixels"><figcaption>180 px</figcaption></figure>
+      <figure><img src="icons/row3/r2-hover-32.png" width="32" height="32" alt="Hover, refined at 32 pixels"><figcaption>32 px</figcaption></figure>
+      <figure class="blur"><img src="icons/row3/r2-hover-180.png" width="180" height="180" alt="Hover, refined at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+    </div>
+    <p class="strip-note">At 32 px the bird and the open wings still read. The beak thins to a point, the throat stays as a hint of orange, and the four friction marks fall below one pixel and disappear. Under the 6 px blur the silhouette stays clean; no mark smears into the cream.</p>
+  </section>
+
+  <section class="source" aria-label="Source">
+    <h2>Source</h2>
+    <div class="source-row">
+      <figure class="source-icon">
+        <img src="icons/round2/r2-hover.svg" width="140" height="140" alt="R2 Hover, the round 2 source icon">
+        <figcaption>R2 Hover · source</figcaption>
+      </figure>
+      <div class="source-copy">
+        <p>The round-2 direction this refines. The charcoal field, the cream mark, the long beak and the single orange accent carry over. The refinement opens both wings, turns the body down the flight line instead of hanging it under the head, smooths the joins, and moves the orange from the cheek to the throat.</p>
+        <p><a href="app-icon-row2.html">Round 2 board</a> · R2 is the second tile. The other seven round-2 directions and all twenty first-round directions are unchanged.</p>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot">Files: <code>design/icons/row3/r2-hover.svg</code> · <code>r2-hover-180.png</code> · <code>r2-hover-32.png</code> · <code>r2-hover-detail-wing.png</code> · <code>r2-hover-detail-tail.png</code>. Board screenshot evidence: <code>docs/evidence/design-kit-app-icon-round3/</code>. The owner picks; no winner is declared.</p>
+</div>
+
+<dialog class="zoom" id="zoom" aria-label="Large icon view">
+  <form method="dialog"><button class="zoom-close" aria-label="Close">Close</button></form>
+  <img id="zoom-img" src="icons/row3/r2-hover.svg" width="600" height="600" alt="">
+  <p id="zoom-caption">Hover, refined · 1024 × 1024</p>
+</dialog>
+
+<script>
+  const viewer = document.querySelector('.viewer');
+  const modes = document.querySelectorAll('.viewer-mode');
+  const caption = document.querySelector('[data-viewer-caption]');
+  const copies = {
+    full: 'Full icon · 1024 SVG, shown at panel width.',
+    friction: 'Tail friction · 2× crop of the delivered render. Two marks at the tail; two more at the wing.',
+    small: '32 px render at 10× nearest. The bird holds; the friction marks resolve away.'
+  };
+  modes.forEach((mode) => {
+    mode.addEventListener('click', () => {
+      viewer.dataset.mode = mode.dataset.mode;
+      modes.forEach((other) => {
+        const on = other === mode;
+        other.classList.toggle('is-on', on);
+        other.setAttribute('aria-pressed', String(on));
+      });
+      caption.textContent = copies[mode.dataset.mode];
+    });
+  });
+
+  const zoom = document.getElementById('zoom');
+  const zoomImg = document.getElementById('zoom-img');
+  document.querySelectorAll('[data-zoom]').forEach((button) => {
+    button.addEventListener('click', () => {
+      zoomImg.src = button.dataset.zoom;
+      zoomImg.alt = 'Hover, refined at 1024 pixels';
+      zoom.showModal();
+    });
+  });
+  zoom.addEventListener('click', (event) => { if (event.target === zoom) zoom.close(); });
+</script>
+</body>
+</html>

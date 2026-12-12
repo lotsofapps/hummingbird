@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t d">
+  <title id="t">Hover, refined</title>
+  <desc id="d">Abstract hummingbird with open wings and a stretched body, two quiet friction marks behind each wing, and one orange throat patch.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g stroke="#e9e1cd" stroke-opacity=".34" stroke-width="6" stroke-linecap="round" fill="none">
+    <path d="M 296 340 L 334 318"/>
+    <path d="M 320 420 L 358 398"/>
+    <path d="M 250 825 L 288 803"/>
+    <path d="M 225 890 L 263 868"/>
+  </g>
+  <g fill="#e9e1cd">
+    <ellipse cx="560" cy="560" rx="140" ry="250" transform="rotate(50 560 560)"/>
+    <circle cx="770" cy="390" r="90"/>
+    <ellipse cx="720" cy="450" rx="75" ry="85"/>
+    <path d="M 840 370 C 908.75 350.75 946.25 340.25 965 335 C 947 347.75 911 373.25 845 420 Z" fill="#e9e1cd"/>
+    <path d="M 640 480 C 560 390 470 300 390 200 C 372 325 396 440 448 520 C 470 548 505 548 535 536 C 575 520 612 498 640 480 Z"/>
+    <path d="M 682 470 C 732 365 798 275 890 195 C 915 312 884 425 828 500 C 792 542 736 530 704 500 C 690 486 682 478 682 470 Z"/>
+    <path d="M 400 690 C 345 735 300 795 282 852 C 274 884 310 900 340 882 C 390 850 440 800 470 745 C 450 715 425 698 400 690 Z"/>
+  </g>
+  <circle cx="735" cy="520" r="26" fill="#f26b21"/>
+</svg>
