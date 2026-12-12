@@ -1,10 +1,10 @@
-<!-- design:locked:f8272c8 2026-12-12 -->
+<!-- design:locked:5393e7d 2026-12-12 -->
 
 # The creator console: every function, and where it lives
 
 Status: locked 2026-12-12. The owner approved the map on 2026-12-11; it was
 locked on 2026-12-12 to the flat header band. It tests the locked UX
-(`design/ux.md`, lock `70f4f58`) against the code and `docs/spec.md`.
+(`design/ux.md`, lock `ce9ebd4`) against the code and `docs/spec.md`.
 
 Basis: `apps/dashboard/src/App.tsx`, `route.ts`, `api.ts` and every file under
 `apps/dashboard/src/pages/`; `apps/creator-api/src/server.ts`;
@@ -596,4 +596,4 @@ pass needs:
 ---
 
 - Approved by the owner on 2026-12-11; locked on 2026-12-12 to the flat header band
-  (`<!-- design:locked:f8272c8 2026-12-12 -->`).
+  (`<!-- design:locked:5393e7d 2026-12-12 -->`).
