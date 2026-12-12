@@ -16,7 +16,7 @@
 // The platform is chosen here: NODE_ENV=production pins staging, anything else
 // posts to the local platform. The connection id comes from each checkout link.
 
-import type { PlatformTarget } from 'flea-market-creator-sdk';
+import type { PlatformTarget } from 'hummingbird-creator-sdk';
 import { createFakeCreator } from './server.js';
 import type { FakeCheckoutOptions } from './server.js';
 

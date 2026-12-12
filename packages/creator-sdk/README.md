@@ -1,13 +1,13 @@
-# flea-market-creator-sdk
+# hummingbird-creator-sdk
 
-Helpers for a creator service on the Flea Market platform. The package converts
+Helpers for a creator service on the Hummingbird platform. The package converts
 a Paddle payment webhook into the order fields and sends the paid notice that
 proves the payment.
 
 ## Install
 
 ```bash
-npm install flea-market-creator-sdk
+npm install hummingbird-creator-sdk
 ```
 
 Node.js 22 or later. The package is an ES module.
@@ -15,7 +15,7 @@ Node.js 22 or later. The package is an ES module.
 ## Convert a Paddle webhook
 
 ```js
-import { convertPaddleWebhook } from 'flea-market-creator-sdk';
+import { convertPaddleWebhook } from 'hummingbird-creator-sdk';
 
 const { orderId, checkoutKey, amountMinor, currency } =
   convertPaddleWebhook(event);
@@ -35,7 +35,7 @@ tenant and order state when it receives the paid notice.
 ## Send the paid notice
 
 ```js
-import { postPaidNotice } from 'flea-market-creator-sdk';
+import { postPaidNotice } from 'hummingbird-creator-sdk';
 
 const response = await postPaidNotice({
   target: 'staging',

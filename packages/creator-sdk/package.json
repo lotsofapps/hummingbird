@@ -1,7 +1,7 @@
 {
-  "name": "flea-market-creator-sdk",
+  "name": "hummingbird-creator-sdk",
   "version": "0.1.0",
-  "description": "Creator SDK for the Flea Market platform: convert Paddle webhooks and send paid notices.",
+  "description": "Creator SDK for the Hummingbird platform: convert Paddle webhooks and send paid notices.",
   "type": "module",
   "license": "MIT",
   "repository": {

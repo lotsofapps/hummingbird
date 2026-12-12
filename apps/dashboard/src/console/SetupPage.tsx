@@ -56,7 +56,7 @@ export async function notifyPaid(event) {
 const paidNoticeSdk = `import {
   convertPaddleWebhook,
   postPaidNotice,
-} from 'flea-market-creator-sdk';
+} from 'hummingbird-creator-sdk';
 
 const { CREATOR_API_KEY } = process.env;
 const { orderId, checkoutKey, amountMinor, currency } =
@@ -766,7 +766,7 @@ function YourServiceSection({
         <div className="k">Install</div>
         <div className="v">
           <div className="guide-row">
-            <code>npm install flea-market-creator-sdk</code>
+            <code>npm install hummingbird-creator-sdk</code>
             <span className="mut">in your service</span>
           </div>
           <div className="note">
