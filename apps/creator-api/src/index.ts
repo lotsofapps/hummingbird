@@ -1,14 +1,14 @@
 import {
   createAesGcmEncryption,
   createPurchaseHandleSigner,
-} from '@flea-market/application/commerce';
-import { createNotificationUseCases } from '@flea-market/application/notifications';
-import { createOperatorUseCases } from '@flea-market/application/operator';
+} from '@hummingbird/application/commerce';
+import { createNotificationUseCases } from '@hummingbird/application/notifications';
+import { createOperatorUseCases } from '@hummingbird/application/operator';
 import {
   createServiceLog,
   serviceSink,
   type LogWrite,
-} from '@flea-market/observability';
+} from '@hummingbird/observability';
 import {
   createPool,
   hashCreatorKey,
@@ -22,21 +22,21 @@ import {
   PostgresOperatorStore,
   PostgresRunEvents,
   readOperationalCounts,
-} from '@flea-market/db';
-import { applyMigrations } from '@flea-market/db/migrate';
+} from '@hummingbird/db';
+import { applyMigrations } from '@hummingbird/db/migrate';
 import type {
   CreatorService,
   PaymentProviderReader,
-} from '@flea-market/providers';
+} from '@hummingbird/providers';
 import {
   createCreatorService,
   createPaymentProviderReader,
   createSmtpEmailSender,
   parseCreatorEndpointAllowlist,
-} from '@flea-market/providers';
-import { createPaddlePaymentProvider } from '@flea-market/providers/paddle';
-import { createPaypalPaymentProvider } from '@flea-market/providers/paypal';
-import { createStripePaymentProvider } from '@flea-market/providers/stripe';
+} from '@hummingbird/providers';
+import { createPaddlePaymentProvider } from '@hummingbird/providers/paddle';
+import { createPaypalPaymentProvider } from '@hummingbird/providers/paypal';
+import { createStripePaymentProvider } from '@hummingbird/providers/stripe';
 import { createWebhookAlerter } from './alerts.js';
 import { parseTrustProxy } from './deployment.js';
 import { assertEnvironment } from './env.js';

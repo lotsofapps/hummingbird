@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { TrustedCreator } from '@flea-market/application';
+import type { TrustedCreator } from '@hummingbird/application';
 
 export type Entitlement = {
   id: string;

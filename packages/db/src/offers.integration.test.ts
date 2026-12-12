@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createAesGcmEncryption } from '@flea-market/application/commerce';
-import type { OfferAudit } from '@flea-market/application/offers';
-import { createOfferUseCases } from '@flea-market/application/offers';
+import { createAesGcmEncryption } from '@hummingbird/application/commerce';
+import type { OfferAudit } from '@hummingbird/application/offers';
+import { createOfferUseCases } from '@hummingbird/application/offers';
 import { PostgresCreatorKeyReader, hashCreatorKey } from './auth.js';
 import { PostgresConnectionStore } from './connections.js';
 import { PostgresOfferStore } from './offers.js';

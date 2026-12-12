@@ -1,4 +1,4 @@
-export type { ProviderName } from '@flea-market/contracts/commerce';
+export type { ProviderName } from '@hummingbird/contracts/commerce';
 export {
   type CreatorConnectionReader,
   createCreatorService,

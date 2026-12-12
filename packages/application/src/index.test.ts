@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LedgerError } from '@flea-market/domain/errors';
+import { LedgerError } from '@hummingbird/domain/errors';
 import type { Ledger } from './index.js';
 import {
   createBalanceUseCase,

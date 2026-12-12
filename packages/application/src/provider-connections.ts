@@ -1,4 +1,4 @@
-import type { ProviderConnectionView } from '@flea-market/contracts';
+import type { ProviderConnectionView } from '@hummingbird/contracts';
 
 export type OwnedProviderConnectionInput = {
   creatorId: string;

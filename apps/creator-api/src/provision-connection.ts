@@ -1,10 +1,10 @@
-import { createAesGcmEncryption } from '@flea-market/application/commerce';
+import { createAesGcmEncryption } from '@hummingbird/application/commerce';
 import {
   createPool,
   ConnectionExistsError,
   PostgresConnectionStore,
-} from '@flea-market/db';
-import { parseCreatorEndpointAllowlist } from '@flea-market/providers';
+} from '@hummingbird/db';
+import { parseCreatorEndpointAllowlist } from '@hummingbird/providers';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];

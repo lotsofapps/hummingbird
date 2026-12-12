@@ -17,9 +17,9 @@ import type {
   TicketMintClaim,
   TicketRecord,
   TicketSpendResult,
-} from '@flea-market/application/commerce';
-import { CommerceError } from '@flea-market/domain/errors';
-import type { VerifiedPayment } from '@flea-market/providers/commerce';
+} from '@hummingbird/application/commerce';
+import { CommerceError } from '@hummingbird/domain/errors';
+import type { VerifiedPayment } from '@hummingbird/providers/commerce';
 import {
   claimClientAttemptLimit,
   claimCreatorAttemptLimit,
@@ -29,7 +29,7 @@ import {
   ticketExpired,
   type FulfillmentStatus,
   type PaymentStatus,
-} from '@flea-market/domain';
+} from '@hummingbird/domain';
 
 type SupportHandleOutcome =
   'ok' | 'not_found' | 'payment_not_confirmed' | 'claim_not_redeemable';

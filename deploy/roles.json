@@ -1,5 +1,5 @@
 {
-  "platform": "flea-market",
+  "platform": "hummingbird",
   "rule": "A target may change how a role is scheduled and how traffic reaches the platform. It may not add a process this file does not name, and it may not change what a role does.",
   "roles": {
     "creator-api": {

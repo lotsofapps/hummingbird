@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { createServiceLog } from '@flea-market/observability';
+import { createServiceLog } from '@hummingbird/observability';
 import { PostgresLedger } from './ledger.js';
 import { createPool } from './pool.js';
 

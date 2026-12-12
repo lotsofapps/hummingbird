@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import type { CommerceEncryption } from '@flea-market/application/commerce';
+import type { CommerceEncryption } from '@hummingbird/application/commerce';
 import {
   type CreatorConnectionReader,
   type CreatorEndpointAllowlist,
   isAllowedCreatorEndpoint,
   noCreatorEndpoints,
-} from '@flea-market/providers';
+} from '@hummingbird/providers';
 
 export type CreatorConnectionInput = {
   creatorId: string;

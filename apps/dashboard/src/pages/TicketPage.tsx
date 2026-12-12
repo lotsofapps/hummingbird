@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type {
   TicketClaimCodeResponse,
   TicketRedeemResponse,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 import { api, errorMessage } from '../api';
 import { ErrorBanner, Loading } from '../components';
 import { formatDate, formatDuration, formatMoney } from '../format';

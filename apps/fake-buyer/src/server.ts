@@ -1,8 +1,8 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LogEventName } from '@flea-market/observability';
-import { createServiceLog } from '@flea-market/observability';
+import type { LogEventName } from '@hummingbird/observability';
+import { createServiceLog } from '@hummingbird/observability';
 
 // A fake buyer for one run of the money path. It talks to a running Creator
 // API and Usage API over public HTTP only, never SQL, and drives the loopback

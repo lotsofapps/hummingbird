@@ -1,5 +1,5 @@
 {
-  "name": "@flea-market/db",
+  "name": "@hummingbird/db",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -31,11 +31,11 @@
     "purge-run-events": "tsx src/purge-run-events.ts"
   },
   "dependencies": {
-    "@flea-market/application": "workspace:*",
-    "@flea-market/contracts": "workspace:*",
-    "@flea-market/domain": "workspace:*",
-    "@flea-market/observability": "workspace:*",
-    "@flea-market/providers": "workspace:*",
+    "@hummingbird/application": "workspace:*",
+    "@hummingbird/contracts": "workspace:*",
+    "@hummingbird/domain": "workspace:*",
+    "@hummingbird/observability": "workspace:*",
+    "@hummingbird/providers": "workspace:*",
     "pg": "^8.16.3"
   },
   "devDependencies": {

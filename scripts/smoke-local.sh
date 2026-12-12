@@ -28,7 +28,7 @@ esac
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/flea-market-smoke.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/hummingbird-smoke.XXXXXX")
 pgdata="$work/pgdata"
 children=()
 pg_started=0

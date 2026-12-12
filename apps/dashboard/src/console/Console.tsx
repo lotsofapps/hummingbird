@@ -6,7 +6,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import type { ProjectView } from '@flea-market/contracts';
+import type { ProjectView } from '@hummingbird/contracts';
 import { api, errorMessage } from '../api';
 import { Icon, IconSprite } from '../icons';
 import { type Route, type Place } from '../route';

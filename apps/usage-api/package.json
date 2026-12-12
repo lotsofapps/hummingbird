@@ -1,5 +1,5 @@
 {
-  "name": "@flea-market/usage-api",
+  "name": "@hummingbird/usage-api",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -21,11 +21,11 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@flea-market/application": "workspace:*",
-    "@flea-market/contracts": "workspace:*",
-    "@flea-market/db": "workspace:*",
-    "@flea-market/domain": "workspace:*",
-    "@flea-market/observability": "workspace:*",
+    "@hummingbird/application": "workspace:*",
+    "@hummingbird/contracts": "workspace:*",
+    "@hummingbird/db": "workspace:*",
+    "@hummingbird/domain": "workspace:*",
+    "@hummingbird/observability": "workspace:*",
     "fastify": "^5.6.2"
   }
 }

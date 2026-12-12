@@ -394,7 +394,7 @@ source for `process.env`, `requiredEnv` and `import.meta.env` and fails when a
 variable is read but missing from this matrix, so the list cannot drift:
 
 ```bash
-pnpm --filter @flea-market/creator-api test
+pnpm --filter @hummingbird/creator-api test
 ```
 
 <!-- env-matrix:start -->
@@ -616,7 +616,7 @@ systemd, one run per minute:
 ```ini
 # /etc/systemd/system/fm-expire-holds.service
 [Unit]
-Description=Release expired flea-market budget holds
+Description=Release expired Hummingbird budget holds
 
 [Service]
 Type=oneshot

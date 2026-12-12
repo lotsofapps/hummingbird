@@ -1,11 +1,11 @@
 import { useCallback, useState } from 'react';
-import type { OperatorRequestView } from '@flea-market/contracts';
+import type { OperatorRequestView } from '@hummingbird/contracts';
 import { api } from '../api';
 import { Empty, ErrorBanner, Loading, TableWrap } from '../components';
 import { formatDate } from '../format';
 import { useRemote } from '../useRemote';
 
-const TOKEN_KEY = 'flea-market.operator-token';
+const TOKEN_KEY = 'hummingbird.operator-token';
 
 function readToken(): string {
   try {

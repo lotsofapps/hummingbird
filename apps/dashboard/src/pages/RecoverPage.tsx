@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { RecoveryOrder } from '@flea-market/contracts';
+import type { RecoveryOrder } from '@hummingbird/contracts';
 import { api, errorMessage } from '../api';
 import { ErrorBanner, Empty, Loading } from '../components';
 import { formatDate } from '../format';

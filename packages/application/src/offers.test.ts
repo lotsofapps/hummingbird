@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CouponView } from '@flea-market/contracts';
+import type { CouponView } from '@hummingbird/contracts';
 import type {
   CreatorService,
   PaymentProvider,
   PaymentProviderReader,
-} from '@flea-market/providers/commerce';
-import { CommerceError } from '@flea-market/domain/errors';
+} from '@hummingbird/providers/commerce';
+import { CommerceError } from '@hummingbird/domain/errors';
 import type {
   CouponProviderContext,
   ItemRecord,

@@ -1,23 +1,23 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { Ledger } from '@flea-market/application';
+import type { Ledger } from '@hummingbird/application';
 import type {
   FeeModelRecord,
   FeeModelStore,
-} from '@flea-market/application/fees';
+} from '@hummingbird/application/fees';
 import type {
   CheckoutRecord,
   CommerceEncryption,
   CommerceStore,
   PurchaseHandleSigner,
   TicketRecord,
-} from '@flea-market/application/commerce';
+} from '@hummingbird/application/commerce';
 import {
   createAesGcmEncryption,
   createPurchaseHandleSigner,
-} from '@flea-market/application/commerce';
-import type { OfferStore } from '@flea-market/application/offers';
+} from '@hummingbird/application/commerce';
+import type { OfferStore } from '@hummingbird/application/offers';
 import type {
   AlertRecord,
   AuditEntryRecord,
@@ -27,23 +27,23 @@ import type {
   CreatorReadStore,
   EntitlementRecord,
   OrderRecord,
-} from '@flea-market/application/reads';
-import type { IdentityProvider } from '@flea-market/application/session';
+} from '@hummingbird/application/reads';
+import type { IdentityProvider } from '@hummingbird/application/session';
 import {
   createPayloadSigner,
   pendingLoginTtlMs,
-} from '@flea-market/application/session';
+} from '@hummingbird/application/session';
 import type {
   CreatorService,
   PaymentProviderReader,
-} from '@flea-market/providers';
+} from '@hummingbird/providers';
 import {
   createCreatorService,
   noCreatorEndpoints,
-} from '@flea-market/providers';
-import type { ConnectionStore } from '@flea-market/db';
-import { ConnectionExistsError, ConnectionInputError } from '@flea-market/db';
-import { CommerceError, LedgerError } from '@flea-market/domain/errors';
+} from '@hummingbird/providers';
+import type { ConnectionStore } from '@hummingbird/db';
+import { ConnectionExistsError, ConnectionInputError } from '@hummingbird/db';
+import { CommerceError, LedgerError } from '@hummingbird/domain/errors';
 import type { DashboardAuth } from './server.js';
 import { parseTrustProxy } from './deployment.js';
 import { createServer, type CreatorApiDependencies } from './server.js';

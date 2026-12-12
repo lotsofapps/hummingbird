@@ -19,13 +19,13 @@ import type {
   SaveOfferOptionsRequest,
   UpdateCouponRequest,
   UpdateItemRequest,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 import type {
   CreatorService,
   PaymentProviderReader,
-} from '@flea-market/providers/commerce';
-import { CommerceError } from '@flea-market/domain/errors';
-import type { LogWrite } from '@flea-market/observability';
+} from '@hummingbird/providers/commerce';
+import { CommerceError } from '@hummingbird/domain/errors';
+import type { LogWrite } from '@hummingbird/observability';
 import { normalizeVerifiedEmail } from './session.js';
 
 export type OfferAudit = {

@@ -43,7 +43,7 @@ import type {
   TicketRedeemResponse,
   TicketView,
   UpdateItemRequest,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 
 const baseUrl = (
   (import.meta.env.VITE_CREATOR_API_URL as string | undefined) ?? ''

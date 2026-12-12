@@ -114,7 +114,7 @@ done
 }
 
 repo_root=$(find_repo_root) ||
-  die "run from inside the flea-market checkout (no pnpm-workspace.yaml above $PWD)"
+  die "run from inside the Hummingbird checkout (no pnpm-workspace.yaml above $PWD)"
 
 target_dir="$repo_root/deploy/targets/$target"
 [[ -d "$target_dir" ]] ||

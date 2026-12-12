@@ -13,12 +13,12 @@
 import type {
   IdentityProvider,
   PayloadSigner,
-} from '@flea-market/application/session';
-import { createPayloadSigner } from '@flea-market/application/session';
+} from '@hummingbird/application/session';
+import { createPayloadSigner } from '@hummingbird/application/session';
 import {
   createGithubProvider,
   createOidcProvider,
-} from '@flea-market/providers';
+} from '@hummingbird/providers';
 
 export type SignInEnvironment = Readonly<Record<string, string | undefined>>;
 

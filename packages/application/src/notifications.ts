@@ -1,4 +1,4 @@
-import type { NotificationView } from '@flea-market/contracts';
+import type { NotificationView } from '@hummingbird/contracts';
 import type { CommerceEncryption } from './commerce.js';
 
 export type CreatorSettingsStore = {

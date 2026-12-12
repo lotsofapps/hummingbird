@@ -22,14 +22,14 @@ import type {
   TicketClaimCodeResponse,
   TicketRedeemResponse,
   TicketView,
-} from '@flea-market/contracts';
+} from '@hummingbird/contracts';
 import type {
   CreatorService,
   PaymentProviderReader,
   ReservationService,
   VerifiedPayment,
-} from '@flea-market/providers/commerce';
-import { PaymentProviderError } from '@flea-market/providers/commerce';
+} from '@hummingbird/providers/commerce';
+import { PaymentProviderError } from '@hummingbird/providers/commerce';
 import {
   canIssueClaim,
   recoveryCodeTtlMs,
@@ -45,10 +45,10 @@ import {
   validatePurchaseSnapshot,
   type FulfillmentStatus,
   type PaymentStatus,
-} from '@flea-market/domain';
-import { CommerceError } from '@flea-market/domain/errors';
-import type { LogWrite, RunLog } from '@flea-market/observability';
-import { noRunLog } from '@flea-market/observability';
+} from '@hummingbird/domain';
+import { CommerceError } from '@hummingbird/domain/errors';
+import type { LogWrite, RunLog } from '@hummingbird/observability';
+import { noRunLog } from '@hummingbird/observability';
 
 type CheckoutResult = CheckoutResponse & { purchase_handle: string };
 type IssuedPurchaseHandle = { purchase_handle: string };

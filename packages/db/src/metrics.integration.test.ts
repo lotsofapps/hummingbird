@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createAesGcmEncryption } from '@flea-market/application/commerce';
+import { createAesGcmEncryption } from '@hummingbird/application/commerce';
 import { PostgresConnectionStore } from './connections.js';
 import { readOperationalCounts } from './metrics.js';
 import { applyMigrations } from './migrate.js';

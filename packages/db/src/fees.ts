@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type {
   FeeModelRecord,
   FeeModelStore,
-} from '@flea-market/application/fees';
+} from '@hummingbird/application/fees';
 
 export class PostgresFeeModelStore implements FeeModelStore {
   constructor(private readonly pool: Pool) {}

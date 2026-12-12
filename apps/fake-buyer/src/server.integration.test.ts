@@ -13,7 +13,7 @@ import {
 import {
   createAesGcmEncryption,
   createPurchaseHandleSigner,
-} from '@flea-market/application/commerce';
+} from '@hummingbird/application/commerce';
 import {
   createPool,
   hashCreatorKey,
@@ -25,19 +25,19 @@ import {
   PostgresLedger,
   PostgresOfferStore,
   PostgresOperationPolicies,
-} from '@flea-market/db';
-import { applyMigrations } from '@flea-market/db/migrate';
-import type { CreatorEndpointAllowlist } from '@flea-market/providers';
+} from '@hummingbird/db';
+import { applyMigrations } from '@hummingbird/db/migrate';
+import type { CreatorEndpointAllowlist } from '@hummingbird/providers';
 import {
   createCreatorService,
   createPaddlePaymentProvider,
   createPaymentProviderReader,
   parseCreatorEndpointAllowlist,
-} from '@flea-market/providers';
-import type { FakeCreatorServer } from '@flea-market/fake-creator';
-import { createFakeCreator } from '@flea-market/fake-creator';
-import { createServer as createCreatorApi } from '@flea-market/creator-api/server';
-import { createServer as createUsageApi } from '@flea-market/usage-api/server';
+} from '@hummingbird/providers';
+import type { FakeCreatorServer } from '@hummingbird/fake-creator';
+import { createFakeCreator } from '@hummingbird/fake-creator';
+import { createServer as createCreatorApi } from '@hummingbird/creator-api/server';
+import { createServer as createUsageApi } from '@hummingbird/usage-api/server';
 import type { FakeBuyerOptions } from './server.js';
 import { runFakeBuyer } from './server.js';
 

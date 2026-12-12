@@ -4,8 +4,8 @@ import type {
   Ledger,
   OperationCost,
   OperationPolicyReader,
-} from '@flea-market/application';
-import { LedgerError } from '@flea-market/domain/errors';
+} from '@hummingbird/application';
+import { LedgerError } from '@hummingbird/domain/errors';
 import { createServer } from './server.js';
 
 const entitlementId = '3f0e8a7c-1b2d-4c6e-8a90-123456789abc';

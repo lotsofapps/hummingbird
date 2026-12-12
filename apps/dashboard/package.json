@@ -1,5 +1,5 @@
 {
-  "name": "@flea-market/dashboard",
+  "name": "@hummingbird/dashboard",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@flea-market/contracts": "workspace:*",
+    "@hummingbird/contracts": "workspace:*",
     "@vitejs/plugin-react": "^5.0.4",
     "vite": "^7.1.12",
     "react": "^19.2.0",

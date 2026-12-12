@@ -685,7 +685,7 @@ describe('dashboard visual', () => {
   let output = '';
 
   beforeAll(async () => {
-    output = await mkdtemp(join(tmpdir(), 'flea-market-dashboard-'));
+    output = await mkdtemp(join(tmpdir(), 'hummingbird-dashboard-'));
     await build({
       root: dashboardRoot,
       logLevel: 'silent',

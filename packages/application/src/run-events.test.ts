@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LogLineRefused } from '@flea-market/observability';
+import { LogLineRefused } from '@hummingbird/observability';
 import {
   createRunEventLog,
   persistRunEvent,

@@ -10,7 +10,7 @@ describe('SMTP email sender', () => {
     const { transport, sendMail } = fakeTransport();
     const sender = createSmtpEmailSender(
       'smtp://localhost:2525',
-      'flea-market@example.com',
+      'hummingbird@example.com',
       transport,
     );
     await sender.send({
@@ -19,7 +19,7 @@ describe('SMTP email sender', () => {
       text: 'Your claim code is 123456.',
     });
     expect(sendMail).toHaveBeenCalledWith({
-      from: 'flea-market@example.com',
+      from: 'hummingbird@example.com',
       to: 'buyer@example.com',
       subject: 'Your claim code',
       text: 'Your claim code is 123456.',
@@ -34,7 +34,7 @@ describe('SMTP email sender', () => {
     );
     const sender = createSmtpEmailSender(
       'smtp://localhost:2525',
-      'flea-market@example.com',
+      'hummingbird@example.com',
       transport,
     );
     await expect(
