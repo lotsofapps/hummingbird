@@ -989,6 +989,9 @@ describe('dashboard visual', () => {
           expect(await text(two.page.locator('.head .today'))).toContain(
             'oidc or github',
           );
+          expect(await text(two.page.locator('.entry-card'))).toContain(
+            'one creator may link several identities',
+          );
           expect(await text(two.page.locator('.entry-side'))).toContain(
             'what this console is',
           );
@@ -1123,11 +1126,61 @@ describe('dashboard visual', () => {
           expect(await text(refused.page.locator('.entry-side'))).toContain(
             'callback messages',
           );
+          expect(await text(refused.page.locator('.entry-side'))).toContain(
+            'email_unverified',
+          );
+          expect(await text(refused.page.locator('.entry-side'))).toContain(
+            'did not verify an email address',
+          );
           await refused.page.waitForTimeout(250);
           await capture(refused.page, `${width}-callback-error.png`);
           expect(withoutSignedOut401(refused.failures)).toEqual([]);
         } finally {
           await refused.page.context().close();
+        }
+
+        const unverified = await openPage(
+          browser!,
+          width,
+          origin,
+          '/?error=email_unverified',
+          {
+            ...signedOut,
+            overrides: { '/auth/providers': { providers: signInProviders } },
+          },
+        );
+        try {
+          await visible(
+            unverified.page.locator('.entry-alert'),
+            `${width}px email-unverified refusal`,
+          );
+          const card = await text(unverified.page.locator('.entry-card'));
+          expect(card).toContain('sign-in error');
+          expect(card).toContain(
+            'the sign-in provider did not verify an email address.',
+          );
+          expect(card).toContain('email_unverified');
+          expect(
+            await unverified.page
+              .getByRole('link', { name: 'Retry' })
+              .getAttribute('href'),
+          ).toBe('/auth/login/oidc');
+          expect(
+            await unverified.page
+              .getByRole('link', { name: 'Back to sign in' })
+              .getAttribute('href'),
+          ).toBe('/');
+          expect(await text(unverified.page.locator('.entry-side'))).toContain(
+            'callback messages',
+          );
+          await unverified.page.waitForTimeout(250);
+          await capture(
+            unverified.page,
+            `${width}-callback-email-unverified.png`,
+          );
+          expect(withoutSignedOut401(unverified.failures)).toEqual([]);
+        } finally {
+          await unverified.page.context().close();
         }
       }
     },

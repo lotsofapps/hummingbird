@@ -5,13 +5,15 @@ const signInErrors: Record<string, string> = {
   invalid_request:
     'The sign-in response was incomplete. Please start sign-in again.',
   signin_failed: 'Sign-in failed. Please try again.',
+  email_unverified:
+    'The sign-in provider did not verify an email address. Use an account with a verified email, then sign in again.',
   unprovisioned:
     'This account has no creator access. Ask the platform operator to provision it, then sign in again.',
 };
 
 type CallbackError = { code: string; message: string };
 
-/** The three callback refusals the Creator API redirects with (design/ux.md). */
+/** The four callback refusals the Creator API redirects with (design/ux.md). */
 function readCallbackError(): CallbackError | null {
   if (typeof window === 'undefined') return null;
   const code = new URLSearchParams(window.location.search).get('error');
@@ -154,7 +156,7 @@ function CallbackSide() {
   return (
     <Side
       slab="Callback messages"
-      note="An unprovisioned identity is refused with no session. The operator links one identity to one creator tenant."
+      note="An unprovisioned or unverified identity is refused with no session. The operator provisions the creator; identities that present its verified email link to it."
     >
       {Object.entries(signInErrors).map(([code, message], index) => (
         <div className={index === 0 ? 'sect first' : 'sect'} key={code}>
@@ -341,8 +343,9 @@ export function SignInOptions({
   } else {
     fine = (
       <p className="entry-fine">
-        One identity per creator. The platform operator links it to your tenant;
-        signing in does not create an account.
+        One creator may link several identities when each presents the same
+        verified email. The platform operator provisions the creator; signing in
+        does not create an account.
         {providers !== null && providers.length > 1
           ? ' The provider keeps the password, so this console never sees one.'
           : ''}
