@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-r6-gesture d-r6-gesture">
+  <title id="t-r6-gesture">Gesture</title>
+  <desc id="d-r6-gesture">One unbroken line runs from beak tip around the bird, open at the mouth.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M 115 415
+    C 185 410 220 425 245 445
+    C 258 398 298 372 338 374
+    C 382 376 412 400 424 430
+    C 468 444 518 456 555 470
+    C 600 350 668 256 764 196
+    C 784 304 754 418 696 500
+    C 676 528 698 560 714 600
+    C 770 660 834 720 890 780
+    C 850 830 786 858 740 844
+    C 708 800 690 730 690 676
+    C 660 700 620 708 590 708
+    C 520 704 462 660 430 600
+    C 412 565 400 530 392 505
+    C 345 505 295 502 258 495" fill="none" stroke="#e9e1cd" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="330" cy="470" r="24" fill="#f26b21"/>
+</svg>

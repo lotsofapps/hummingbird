@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-r3-perch-line d-r3-perch-line">
+  <title id="t-r3-perch-line">Perch line</title>
+  <desc id="d-r3-perch-line">One even line rings the perched bird: long beak up, folded wing, fan tail.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g stroke="#e9e1cd" stroke-width="110" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="600" cy="570" rx="145" ry="198" fill="#e9e1cd"/>
+    <circle cx="640" cy="360" r="95" fill="#e9e1cd"/>
+    <ellipse cx="635" cy="440" rx="75" ry="82" fill="#e9e1cd"/>
+    <path d="M 715 320 C 849.75 237.5 923.25 192.5 960 170 C 921 200 843 260 700 370 Z" fill="#e9e1cd"/>
+    <path d="M 545 440 C 470 480 445 560 465 640 C 485 710 540 730 575 700 C 565 620 565 530 545 440 Z" fill="#e9e1cd"/>
+    <path d="M 540 725 C 480 780 448 850 450 905 C 515 925 585 885 625 825 C 645 792 642 752 630 725 Z" fill="#e9e1cd"/></g>
+    <ellipse cx="600" cy="570" rx="145" ry="198" fill="#1b1d1e"/>
+    <circle cx="640" cy="360" r="95" fill="#1b1d1e"/>
+    <ellipse cx="635" cy="440" rx="75" ry="82" fill="#1b1d1e"/>
+    <path d="M 715 320 C 849.75 237.5 923.25 192.5 960 170 C 921 200 843 260 700 370 Z" fill="#1b1d1e"/>
+    <path d="M 545 440 C 470 480 445 560 465 640 C 485 710 540 730 575 700 C 565 620 565 530 545 440 Z" fill="#1b1d1e"/>
+    <path d="M 540 725 C 480 780 448 850 450 905 C 515 925 585 885 625 825 C 645 792 642 752 630 725 Z" fill="#1b1d1e"/>
+    <circle cx="640" cy="360" r="26" fill="#f26b21"/>
+</svg>

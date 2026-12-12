@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-r8-crescent d-r8-crescent">
+  <title id="t-r8-crescent">Crescent</title>
+  <desc id="d-r8-crescent">One crescent is back and belly; a long beak and a fan tail finish the bird.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M 740 320
+    C 700 240 590 220 490 280
+    C 390 340 340 460 360 590
+    C 380 700 450 790 540 840
+    C 520 770 525 700 548 640
+    C 585 540 650 460 705 400
+    C 725 380 738 350 740 320 Z" fill="#e9e1cd"/>
+    <path d="M 744 322 C 879.3 293.4 953.1 277.8 990 270 C 953.1 286.8 879.3 320.4 744 382 Z" fill="#e9e1cd"/>
+    <path d="M 540 798 C 490 845 455 892 450 925 C 505 940 570 910 600 865 C 615 840 610 815 595 800 Z" fill="#e9e1cd"/>
+    <circle cx="716" cy="350" r="24" fill="#f26b21"/>
+</svg>

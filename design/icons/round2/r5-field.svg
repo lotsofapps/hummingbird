@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-r5-field d-r5-field">
+  <title id="t-r5-field">Field</title>
+  <desc id="d-r5-field">The hovering bird is cut clean out of a cream field, one orange throat.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <circle cx="512" cy="512" r="380" fill="#e9e1cd"/>
+    <g transform="translate(-151 -47) translate(512 512) scale(.8) translate(-512 -512)"><ellipse cx="590" cy="560" rx="152" ry="202" transform="rotate(30 590 560)" fill="#1b1d1e"/>
+    <circle cx="720" cy="370" r="95" fill="#1b1d1e"/>
+    <ellipse cx="680" cy="445" rx="78" ry="84" fill="#1b1d1e"/>
+    <path d="M 795 350 C 902.25 322.5 960.75 307.5 990 300 C 961.5 315 904.5 345 800 400 Z" fill="#1b1d1e"/>
+    <path d="M 665 480 C 610 390 515 300 435 220 C 425 325 455 425 515 505 C 565 548 630 522 665 480 Z" fill="#1b1d1e"/>
+    <path d="M 640 470 C 690 370 760 290 850 250 C 855 350 815 445 755 510 C 715 545 660 520 640 470 Z" fill="#1b1d1e"/>
+    <path d="M 525 690 C 455 748 405 822 390 888 C 465 915 545 875 590 810 C 615 770 605 720 590 690 Z" fill="#1b1d1e"/></g>
+    <circle cx="535" cy="455" r="24" fill="#f26b21"/>
+</svg>

@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App icon directions, round 2 · Hummingbird design kit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="doc.css">
+<style>
+  .board-wrap { max-width: 1240px; margin: 0 auto; padding: 40px 24px 80px; }
+  .board-head { max-width: 780px; }
+  .board-head .lede { font-size: 16px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 10px; max-width: 70ch; }
+  .board-head .meta { font-family: var(--hb-mono); font-size: 10px; line-height: 1.7; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin: 0; max-width: 78ch; }
+  .board-head .meta a { color: var(--hb-on-char-2); text-decoration-color: var(--hb-orange); text-underline-offset: 2px; }
+  .board { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; margin-top: 34px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .card { appearance: none; background: rgba(233, 225, 205, .035); border: 1px solid var(--hb-char-rule-soft); border-radius: 0; padding: 12px 12px 11px; text-align: left; color: var(--hb-cream); cursor: pointer; font-family: var(--hb-ui); transition: border-color var(--hb-motion), background var(--hb-motion); }
+  .card:hover { border-color: var(--hb-orange); background: rgba(233, 225, 205, .075); }
+  .card:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 3px; }
+  .card img { display: block; width: 100%; height: auto; border-radius: 0; }
+  .card .idx { display: block; font-family: var(--hb-mono); font-size: 10px; letter-spacing: .14em; color: var(--hb-orange-2); margin-top: 10px; }
+  .card .name { display: block; font-family: var(--hb-cond); font-weight: 600; font-size: 15px; letter-spacing: .07em; line-height: 1.1; text-transform: uppercase; margin-top: 2px; }
+  .card .tags { display: block; font-family: var(--hb-mono); font-size: 8.5px; line-height: 1.5; letter-spacing: .05em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 4px; }
+  .card .desc { display: none; }
+  .viewer { position: sticky; top: 24px; background: var(--hb-cream); background-image: var(--hb-grain); color: var(--hb-ink); padding: 20px 20px 22px; }
+  .viewer img { display: block; width: 100%; height: auto; }
+  .viewer .v-idx { font-family: var(--hb-mono); font-size: 11px; letter-spacing: .16em; color: var(--hb-orange); margin: 18px 0 0; }
+  .viewer h2 { font-family: var(--hb-display); font-weight: 400; font-size: 38px; line-height: .92; letter-spacing: .01em; text-transform: uppercase; color: var(--hb-ink); margin: 4px 0 8px; }
+  .viewer .v-desc { font-size: 14px; line-height: 1.55; color: var(--hb-ink-2); margin: 0 0 10px; max-width: 34ch; }
+  .viewer .v-tags { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); margin: 0; }
+  .viewer .v-hint { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); border-top: 1px solid var(--hb-rule-soft); padding-top: 10px; margin: 16px 0 0; }
+  .strips { margin-top: 60px; border-top: 1px solid var(--hb-char-rule); padding-top: 30px; }
+  .strips h2 { margin-top: 0; }
+  .strips h2 + h2, .strip-32 + h2 { margin-top: 34px; }
+  .strip-32 { display: flex; flex-wrap: wrap; gap: 18px 22px; align-items: flex-end; background: var(--hb-cream); background-image: var(--hb-grain); padding: 20px 22px; margin-top: 12px; }
+  .strip-180 { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; padding: 12px 0 10px; margin-top: 8px; }
+  .strip-item { margin: 0; text-align: center; flex: 0 0 auto; }
+  .strip-item img { display: block; border-radius: 0; }
+  .strip-32 .strip-item figcaption { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; color: var(--hb-muted); margin-top: 5px; }
+  .strip-180 .strip-item figcaption { font-family: var(--hb-mono); font-size: 10px; letter-spacing: .08em; color: var(--hb-on-char-3); margin-top: 6px; }
+  .foot { margin-top: 34px; font-family: var(--hb-mono); font-size: 10px; line-height: 1.7; letter-spacing: .04em; color: var(--hb-on-char-3); max-width: 90ch; }
+  .foot code { font-size: 10px; }
+  .reference { margin-top: 64px; border-top: 1px solid var(--hb-char-rule); padding-top: 30px; }
+  .reference h2 { margin-top: 0; }
+  .ref-note { font-size: 13px; line-height: 1.5; color: var(--hb-on-char-3); margin: 6px 0 0; max-width: 70ch; }
+  .ref-grid { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 18px; }
+  .ref-item { margin: 0; width: 56px; flex: 0 0 auto; }
+  .ref-item img { display: block; width: 56px; height: 56px; border-radius: 0; }
+  .ref-item figcaption { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .06em; color: var(--hb-on-char-3); margin-top: 5px; text-align: center; }
+  .ref-links { font-family: var(--hb-mono); font-size: 10px; line-height: 1.8; letter-spacing: .04em; color: var(--hb-on-char-3); margin: 22px 0 0; }
+  .ref-links a { color: var(--hb-on-char-2); text-decoration-color: var(--hb-orange); text-underline-offset: 2px; }
+  .zoom { width: min(640px, calc(100vw - 32px)); border: 0; border-radius: 0; padding: 18px; background: var(--hb-cream); background-image: var(--hb-grain); color: var(--hb-ink); }
+  .zoom::backdrop { background: rgba(20, 22, 23, .82); }
+  .zoom img { display: block; width: 100%; height: auto; }
+  .zoom p { margin: 12px 0 0; font-family: var(--hb-mono); font-size: 11px; letter-spacing: .04em; color: var(--hb-ink-2); }
+  .zoom form { margin: 0; display: flex; justify-content: flex-end; }
+  .zoom .zoom-close { appearance: none; border: 1px solid var(--hb-ink); background: transparent; color: var(--hb-ink); font-family: var(--hb-cond); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 10px 6px; cursor: pointer; }
+  .zoom .zoom-close:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 2px; }
+  @media (max-width: 1100px) { .board { grid-template-columns: minmax(0, 1fr) 340px; } .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 980px) { .board { grid-template-columns: 1fr; } .viewer { display: none; } .card .desc { display: block; font-size: 12px; line-height: 1.45; color: var(--hb-on-char-2); margin-top: 5px; } }
+  @media (max-width: 700px) { .board-wrap { padding: 28px 16px 60px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .strip-180 { flex-wrap: nowrap; overflow-x: auto; } }
+  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .card { padding: 14px 14px 13px; } .card .name { font-size: 18px; } .strip-32 { gap: 8px; padding: 16px 14px; } .ref-grid { gap: 12px; } }
+</style>
+</head>
+<body>
+<div class="board-wrap">
+  <header class="board-head">
+    <p class="eyebrow">Hummingbird design kit · app icon directions, round 2</p>
+    <h1>Eight birds, drawn to read</h1>
+    <p class="lede">The first twenty were too abstract to catch as a bird, and the lines were not smooth enough. Round 2 draws eight hummingbirds a person should read in one second: semi-abstract, not a badge or a sticker. Each is built from smooth bezier masses on the same 1024 tile — rounded square, charcoal field, cream mark, orange at most once — then checked at 32 px and under a 6 px blur. The set covers the formal spread: two solid silhouettes, two single-weight outlines, one negative-space cut, one single continuous gesture, one monogram H merged with the bird, and one wing-and-body crescent. Hover or focus a tile for the large view; click for 1024 px.</p>
+      <p class="meta">Round 2 on the same branch and pull request. The first batch stays at <a href="app-icon-directions.html">app-icon-directions.html</a>; the second at <a href="app-icon-directions-b.html">app-icon-directions-b.html</a>. The current app icon is unchanged. Pick by index. No winner is chosen here.</p>
+  </header>
+  <main class="board">
+    <section class="grid" aria-label="Eight round-2 icon directions">
+      <button class="card" type="button" data-svg="icons/round2/r1-flight.svg" data-index="R1" data-name="Flight" data-desc="A level bird with a long beak, a round head, one raised wing and a fan tail." data-tags="solid silhouette · level bird · fan tail" aria-label="Direction R1, Flight: A level bird with a long beak, a round head, one raised wing and a fan tail.">
+        <img src="icons/round2/r1-flight.svg" width="180" height="180" alt="Flight icon direction">
+        <span class="idx">R1</span>
+        <span class="name">Flight</span>
+        <span class="tags">solid silhouette · level bird · fan tail</span>
+        <span class="desc">A level bird with a long beak, a round head, one raised wing and a fan tail.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/round2/r2-hover.svg" data-index="R2" data-name="Hover" data-desc="A deep-bodied hover with a long beak, two raised wings and a fan tail." data-tags="solid silhouette · two wings · deep body" aria-label="Direction R2, Hover: A deep-bodied hover with a long beak, two raised wings and a fan tail.">
+        <img src="icons/round2/r2-hover.svg" width="180" height="180" alt="Hover icon direction">
+        <span class="idx">R2</span>
+        <span class="name">Hover</span>
+        <span class="tags">solid silhouette · two wings · deep body</span>
+        <span class="desc">A deep-bodied hover with a long beak, two raised wings and a fan tail.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/round2/r3-perch-line.svg" data-index="R3" data-name="Perch line" data-desc="One even line rings the perched bird: long beak up, folded wing, fan tail." data-tags="single-weight outline · perched · fan tail" aria-label="Direction R3, Perch line: One even line rings the perched bird, long beak up, folded wing, fan tail.">
+        <img src="icons/round2/r3-perch-line.svg" width="180" height="180" alt="Perch line icon direction">
+        <span class="idx">R3</span>
+        <span class="name">Perch line</span>
+        <span class="tags">single-weight outline · perched · fan tail</span>
+        <span class="desc">One even line rings the perched bird: long beak up, folded wing, fan tail.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/round2/r4-flight-line.svg" data-index="R4" data-name="Flight line" data-desc="One even line rings the level bird: long beak, raised wing and fan tail." data-tags="single-weight outline · level bird · open field" aria-label="Direction R4, Flight line: One even line rings the level bird, long beak, raised wing and fan tail.">
+        <img src="icons/round2/r4-flight-line.svg" width="180" height="180" alt="Flight line icon direction">
+        <span class="idx">R4</span>
+        <span class="name">Flight line</span>
+        <span class="tags">single-weight outline · level bird · open field</span>
+        <span class="desc">One even line rings the level bird: long beak, raised wing and fan tail.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/round2/r5-field.svg" data-index="R5" data-name="Field" data-desc="The hovering bird is cut clean out of a cream field, one orange throat." data-tags="negative-space cut · cream field · one accent" aria-label="Direction R5, Field: The hovering bird is cut clean out of a cream field, one orange throat.">
+        <img src="icons/round2/r5-field.svg" width="180" height="180" alt="Field icon direction">
+        <span class="idx">R5</span>
+        <span class="name">Field</span>
+        <span class="tags">negative-space cut · cream field · one accent</span>
+        <span class="desc">The hovering bird is cut clean out of a cream field, one orange throat.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/round2/r6-gesture.svg" data-index="R6" data-name="Gesture" data-desc="One unbroken line runs from beak tip around the bird, open at the mouth." data-tags="single continuous gesture · open beak · level bird" aria-label="Direction R6, Gesture: One unbroken line runs from beak tip around the bird, open at the mouth.">
+        <img src="icons/round2/r6-gesture.svg" width="180" height="180" alt="Gesture icon direction">
+        <span class="idx">R6</span>
+        <span class="name">Gesture</span>
+        <span class="tags">single continuous gesture · open beak · level bird</span>
+        <span class="desc">One unbroken line runs from beak tip around the bird, open at the mouth.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/round2/r7-monogram.svg" data-index="R7" data-name="Monogram" data-desc="An H whose right head grows a long beak and whose left foot grows a fan tail." data-tags="monogram H · beak · fan tail" aria-label="Direction R7, Monogram: An H whose right head grows a long beak and whose left foot grows a fan tail.">
+        <img src="icons/round2/r7-monogram.svg" width="180" height="180" alt="Monogram icon direction">
+        <span class="idx">R7</span>
+        <span class="name">Monogram</span>
+        <span class="tags">monogram H · beak · fan tail</span>
+        <span class="desc">An H whose right head grows a long beak and whose left foot grows a fan tail.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/round2/r8-crescent.svg" data-index="R8" data-name="Crescent" data-desc="One crescent is back and belly; a long beak and a fan tail finish the bird." data-tags="wing-and-body crescent · beak · fan tail" aria-label="Direction R8, Crescent: One crescent is back and belly; a long beak and a fan tail finish the bird.">
+        <img src="icons/round2/r8-crescent.svg" width="180" height="180" alt="Crescent icon direction">
+        <span class="idx">R8</span>
+        <span class="name">Crescent</span>
+        <span class="tags">wing-and-body crescent · beak · fan tail</span>
+        <span class="desc">One crescent is back and belly; a long beak and a fan tail finish the bird.</span>
+      </button>
+    </section>
+    <aside class="viewer" aria-live="polite" aria-label="Large view">
+      <img data-viewer-img src="icons/round2/r1-flight.svg" width="340" height="340" alt="Flight icon direction, large view">
+      <p class="v-idx" data-viewer-idx>R1</p>
+      <h2 data-viewer-name>Flight</h2>
+      <p class="v-desc" data-viewer-desc>A level bird with a long beak, a round head, one raised wing and a fan tail.</p>
+      <p class="v-tags" data-viewer-tags>solid silhouette · level bird · fan tail</p>
+      <p class="v-hint">Hover or focus a tile. Click for 1024 px.</p>
+    </aside>
+  </main>
+  <section class="strips" aria-label="Size strips">
+    <h2>All eight at 32 px</h2>
+    <div class="strip-32">
+      <figure class="strip-item"><img src="icons/round2/r1-flight-32.png" width="32" height="32" alt="Flight at 32 pixels"><figcaption>R1</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r2-hover-32.png" width="32" height="32" alt="Hover at 32 pixels"><figcaption>R2</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r3-perch-line-32.png" width="32" height="32" alt="Perch line at 32 pixels"><figcaption>R3</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r4-flight-line-32.png" width="32" height="32" alt="Flight line at 32 pixels"><figcaption>R4</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r5-field-32.png" width="32" height="32" alt="Field at 32 pixels"><figcaption>R5</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r6-gesture-32.png" width="32" height="32" alt="Gesture at 32 pixels"><figcaption>R6</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r7-monogram-32.png" width="32" height="32" alt="Monogram at 32 pixels"><figcaption>R7</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r8-crescent-32.png" width="32" height="32" alt="Crescent at 32 pixels"><figcaption>R8</figcaption></figure>
+    </div>
+    <h2>All eight at 180 px</h2>
+    <div class="strip-180">
+      <figure class="strip-item"><img src="icons/round2/r1-flight-180.png" width="180" height="180" alt="Flight at 180 pixels"><figcaption>R1</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r2-hover-180.png" width="180" height="180" alt="Hover at 180 pixels"><figcaption>R2</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r3-perch-line-180.png" width="180" height="180" alt="Perch line at 180 pixels"><figcaption>R3</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r4-flight-line-180.png" width="180" height="180" alt="Flight line at 180 pixels"><figcaption>R4</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r5-field-180.png" width="180" height="180" alt="Field at 180 pixels"><figcaption>R5</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r6-gesture-180.png" width="180" height="180" alt="Gesture at 180 pixels"><figcaption>R6</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r7-monogram-180.png" width="180" height="180" alt="Monogram at 180 pixels"><figcaption>R7</figcaption></figure>
+      <figure class="strip-item"><img src="icons/round2/r8-crescent-180.png" width="180" height="180" alt="Crescent at 180 pixels"><figcaption>R8</figcaption></figure>
+    </div>
+    <p class="foot">Every direction is one SVG at 1024 px plus PNG renders at 180 and 32, in <code>design/icons/round2/</code>. The index is the label under each tile; the files are <code>R-number-name.svg</code>, <code>-180.png</code> and <code>-32.png</code>.</p>
+  </section>
+  <section class="reference" aria-label="Previous twenty, reference only">
+    <h2>Previous twenty · reference only</h2>
+    <p class="ref-note">The first-round set, kept below for comparison. The eight directions above are the round-2 proposal.</p>
+    <div class="ref-grid">
+      <figure class="ref-item"><img src="icons/directions/01-needle-180.png" width="56" height="56" alt="Direction 01, Needle"><figcaption>01</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/02-hover-180.png" width="56" height="56" alt="Direction 02, Hover"><figcaption>02</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/03-blur-arc-180.png" width="56" height="56" alt="Direction 03, Blur arc"><figcaption>03</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/04-tail-fan-180.png" width="56" height="56" alt="Direction 04, Tail fan"><figcaption>04</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/05-monogram-180.png" width="56" height="56" alt="Direction 05, Monogram"><figcaption>05</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/06-gorget-180.png" width="56" height="56" alt="Direction 06, Gorget"><figcaption>06</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/07-orbit-180.png" width="56" height="56" alt="Direction 07, Orbit"><figcaption>07</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/08-negative-field-180.png" width="56" height="56" alt="Direction 08, Negative field"><figcaption>08</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/09-three-shapes-180.png" width="56" height="56" alt="Direction 09, Three shapes"><figcaption>09</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/10-barb-180.png" width="56" height="56" alt="Direction 10, Barb"><figcaption>10</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/11-split-wing-180.png" width="56" height="56" alt="Direction 11, Split wing"><figcaption>11</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/12-curl-180.png" width="56" height="56" alt="Direction 12, Curl"><figcaption>12</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/13-wing-stack-180.png" width="56" height="56" alt="Direction 13, Wing stack"><figcaption>13</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/14-fold-180.png" width="56" height="56" alt="Direction 14, Fold"><figcaption>14</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/15-fletching-180.png" width="56" height="56" alt="Direction 15, Fletching"><figcaption>15</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/16-boomerang-180.png" width="56" height="56" alt="Direction 16, Boomerang"><figcaption>16</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/17-trajectory-180.png" width="56" height="56" alt="Direction 17, Trajectory"><figcaption>17</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/18-spiral-180.png" width="56" height="56" alt="Direction 18, Spiral"><figcaption>18</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/19-rake-180.png" width="56" height="56" alt="Direction 19, Rake"><figcaption>19</figcaption></figure>
+      <figure class="ref-item"><img src="icons/directions/20-needle-fan-180.png" width="56" height="56" alt="Direction 20, Needle fan"><figcaption>20</figcaption></figure>
+    </div>
+    <p class="ref-links">Full boards: <a href="app-icon-directions.html">first twenty</a> · <a href="app-icon-directions-b.html">second twenty</a>.</p>
+  </section>
+</div>
+<dialog class="zoom" id="zoom" aria-label="Large icon view">
+  <form method="dialog"><button class="zoom-close" aria-label="Close">Close</button></form>
+  <img id="zoom-img" src="icons/round2/r1-flight.svg" width="600" height="600" alt="">
+  <p id="zoom-caption">R1 · Flight</p>
+</dialog>
+<script>
+  const viewerImg = document.querySelector('[data-viewer-img]');
+  const viewerIdx = document.querySelector('[data-viewer-idx]');
+  const viewerName = document.querySelector('[data-viewer-name]');
+  const viewerDesc = document.querySelector('[data-viewer-desc]');
+  const viewerTags = document.querySelector('[data-viewer-tags]');
+  const zoom = document.getElementById('zoom');
+  const zoomImg = document.getElementById('zoom-img');
+  const zoomCaption = document.getElementById('zoom-caption');
+  document.querySelectorAll('.card').forEach((card) => {
+    const show = () => {
+      viewerImg.src = card.dataset.svg;
+      viewerImg.alt = card.dataset.name + ' icon direction, large view';
+      viewerIdx.textContent = card.dataset.index;
+      viewerName.textContent = card.dataset.name;
+      viewerDesc.textContent = card.dataset.desc;
+      viewerTags.textContent = card.dataset.tags;
+    };
+    card.addEventListener('mouseenter', show);
+    card.addEventListener('focus', show);
+    card.addEventListener('click', () => {
+      zoomImg.src = card.dataset.svg;
+      zoomImg.alt = card.dataset.name + ' icon direction at 1024 pixels';
+      zoomCaption.textContent = card.dataset.index + ' · ' + card.dataset.name + ' — ' + card.dataset.desc;
+      zoom.showModal();
+    });
+  });
+  zoom.addEventListener('click', (event) => { if (event.target === zoom) zoom.close(); });
+</script>
+</body>
+</html>

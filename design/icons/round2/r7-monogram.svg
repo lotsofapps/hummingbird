@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-r7-monogram d-r7-monogram">
+  <title id="t-r7-monogram">Monogram</title>
+  <desc id="d-r7-monogram">An H whose right head grows a long beak and whose left foot grows a fan tail.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g fill="none" stroke="#e9e1cd" stroke-width="92" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 350 760 L 350 330"/>
+      <path d="M 690 760 L 690 350"/>
+      <path d="M 350 545 L 690 545"/>
+    </g>
+    <circle cx="690" cy="350" r="64" fill="#e9e1cd"/>
+    <path d="M 722 326 C 852.9 299.6 924.3 285.2 960 278 C 924.3 294.5 852.9 327.5 722 388 Z" fill="#e9e1cd"/>
+    <path d="M 350 712 C 296 750 250 806 230 864 C 292 890 352 852 390 800 L 406 750 Z" fill="#e9e1cd"/>
+    <circle cx="705" cy="338" r="23" fill="#f26b21"/>
+</svg>

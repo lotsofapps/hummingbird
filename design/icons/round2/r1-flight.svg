@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-r1-flight d-r1-flight">
+  <title id="t-r1-flight">Flight</title>
+  <desc id="d-r1-flight">A level bird with a long beak, a round head, one raised wing and a fan tail.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <ellipse cx="570" cy="570" rx="205" ry="140" transform="rotate(-8 570 570)" fill="#e9e1cd"/>
+    <circle cx="330" cy="470" r="95" fill="#e9e1cd"/>
+    <ellipse cx="410" cy="505" rx="72" ry="84" fill="#e9e1cd"/>
+    <path d="M 245 445 C 173.5 428.5 134.5 419.5 115 415 C 136.45 427 179.35 451 258 495 Z" fill="#e9e1cd"/>
+    <path d="M 555 470 C 600 350 670 255 765 195 C 785 305 755 420 695 500 C 640 565 580 540 555 470 Z" fill="#e9e1cd"/>
+    <path d="M 715 600 C 775 660 840 720 895 785 C 855 835 790 860 745 845 C 710 800 690 730 690 675 C 695 645 705 620 715 600 Z" fill="#e9e1cd"/>
+    <circle cx="305" cy="452" r="26" fill="#f26b21"/>
+</svg>
