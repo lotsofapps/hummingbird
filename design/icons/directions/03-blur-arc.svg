@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-blur-arc d-blur-arc">
+  <title id="t-blur-arc">Blur Arc</title>
+  <desc id="d-blur-arc">Three concentric arcs fan from one pivot; the outer one leaves as a beak.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g fill="none" stroke="#e9e1cd" stroke-linecap="round">
+      <path d="M380 760 A380 380 0 0 1 760 380" stroke-width="52"/>
+      <path d="M380 760 A300 300 0 0 1 680 460" stroke-width="42"/>
+      <path d="M380 760 A220 220 0 0 1 600 540" stroke-width="34"/>
+    </g>
+    <path d="M760 380 L920 300 L914 322 L770 402 Z" fill="#e9e1cd"/>
+    <circle cx="380" cy="760" r="26" fill="#f26b21"/>
+</svg>

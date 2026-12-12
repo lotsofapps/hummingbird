@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-hover d-hover">
+  <title id="t-hover">Hover</title>
+  <desc id="d-hover">A curved body trails three short blur strokes; the tail tip is coral.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <defs><clipPath id="h-clip"><path d="M600 300 C700 340 720 440 680 540 C640 640 570 700 520 720 C550 620 560 520 575 430 C585 360 590 320 600 300 Z"/></clipPath></defs>
+    <g fill="none" stroke="#e9e1cd" stroke-linecap="round">
+      <path d="M480 470 C390 480 320 520 270 580" stroke-width="38"/>
+      <path d="M500 550 C410 570 350 610 310 670" stroke-width="34"/>
+      <path d="M520 630 C450 650 400 690 370 740" stroke-width="30"/>
+    </g>
+    <path d="M600 300 C700 340 720 440 680 540 C640 640 570 700 520 720 C550 620 560 520 575 430 C585 360 590 320 600 300 Z" fill="#e9e1cd"/>
+    <path d="M620 330 L890 250 L892 270 L626 354 Z" fill="#e9e1cd"/>
+    <path d="M500 700 C540 690 570 660 585 620 C580 680 550 720 500 750 Z" fill="#f26b21" clip-path="url(#h-clip)"/>
+</svg>

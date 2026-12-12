@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-spiral d-spiral">
+  <title id="t-spiral">Spiral</title>
+  <desc id="d-spiral">One whirl line tightens to a centre and leaves as a needle; orange at the turn.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M900 340 C740 190 500 210 370 356 C240 502 300 704 476 776 C622 836 800 742 812 596 C822 474 716 388 608 418 C522 442 496 526 536 588" fill="none" stroke="#e9e1cd" stroke-width="54" stroke-linecap="round"/>
+    <path d="M980 196 L868 316 L884 332 L962 230 Z" fill="#e9e1cd"/>
+    <circle cx="536" cy="588" r="22" fill="#f26b21"/>
+</svg>

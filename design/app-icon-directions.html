@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App icon directions · Hummingbird design kit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="doc.css">
+<style>
+  .board-wrap { max-width: 1240px; margin: 0 auto; padding: 40px 24px 80px; }
+  .board-head { max-width: 760px; }
+  .board-head .lede { font-size: 16px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 10px; max-width: 70ch; }
+  .board-head .meta { font-family: var(--hb-mono); font-size: 10px; line-height: 1.7; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin: 0; max-width: 78ch; }
+  .board { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; margin-top: 34px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .card { appearance: none; background: rgba(233, 225, 205, .035); border: 1px solid var(--hb-char-rule-soft); border-radius: 0; padding: 12px 12px 11px; text-align: left; color: var(--hb-cream); cursor: pointer; font-family: var(--hb-ui); transition: border-color var(--hb-motion), background var(--hb-motion); }
+  .card:hover { border-color: var(--hb-orange); background: rgba(233, 225, 205, .075); }
+  .card:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 3px; }
+  .card img { display: block; width: 100%; height: auto; border-radius: 0; }
+  .card .idx { display: block; font-family: var(--hb-mono); font-size: 10px; letter-spacing: .14em; color: var(--hb-orange-2); margin-top: 10px; }
+  .card .name { display: block; font-family: var(--hb-cond); font-weight: 600; font-size: 15px; letter-spacing: .07em; line-height: 1.1; text-transform: uppercase; margin-top: 2px; }
+  .card .tags { display: block; font-family: var(--hb-mono); font-size: 8.5px; line-height: 1.5; letter-spacing: .05em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 4px; }
+  .card .desc { display: none; }
+  .viewer { position: sticky; top: 24px; background: var(--hb-cream); background-image: var(--hb-grain); color: var(--hb-ink); padding: 20px 20px 22px; }
+  .viewer img { display: block; width: 100%; height: auto; }
+  .viewer .v-idx { font-family: var(--hb-mono); font-size: 11px; letter-spacing: .16em; color: var(--hb-orange); margin: 18px 0 0; }
+  .viewer h2 { font-family: var(--hb-display); font-weight: 400; font-size: 38px; line-height: .92; letter-spacing: .01em; text-transform: uppercase; color: var(--hb-ink); margin: 4px 0 8px; }
+  .viewer .v-desc { font-size: 14px; line-height: 1.55; color: var(--hb-ink-2); margin: 0 0 10px; max-width: 34ch; }
+  .viewer .v-tags { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); margin: 0; }
+  .viewer .v-hint { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); border-top: 1px solid var(--hb-rule-soft); padding-top: 10px; margin: 16px 0 0; }
+  .strips { margin-top: 60px; border-top: 1px solid var(--hb-char-rule); padding-top: 30px; }
+  .strips h2 { margin-top: 0; }
+  .strips h2 + h2, .strip-32 + h2 { margin-top: 34px; }
+  .strip-32 { display: flex; flex-wrap: wrap; gap: 18px 22px; align-items: flex-end; background: var(--hb-cream); background-image: var(--hb-grain); padding: 20px 22px; margin-top: 12px; }
+  .strip-180 { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; padding: 12px 0 10px; margin-top: 8px; }
+  .strip-item { margin: 0; text-align: center; flex: 0 0 auto; }
+  .strip-item img { display: block; border-radius: 0; }
+  .strip-32 .strip-item figcaption { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; color: var(--hb-muted); margin-top: 5px; }
+  .strip-180 .strip-item figcaption { font-family: var(--hb-mono); font-size: 10px; letter-spacing: .08em; color: var(--hb-on-char-3); margin-top: 6px; }
+  .foot { margin-top: 34px; font-family: var(--hb-mono); font-size: 10px; line-height: 1.7; letter-spacing: .04em; color: var(--hb-on-char-3); max-width: 90ch; }
+  .foot code { font-size: 10px; }
+  .zoom { width: min(640px, calc(100vw - 32px)); border: 0; border-radius: 0; padding: 18px; background: var(--hb-cream); background-image: var(--hb-grain); color: var(--hb-ink); }
+  .zoom::backdrop { background: rgba(20, 22, 23, .82); }
+  .zoom img { display: block; width: 100%; height: auto; }
+  .zoom p { margin: 12px 0 0; font-family: var(--hb-mono); font-size: 11px; letter-spacing: .04em; color: var(--hb-ink-2); }
+  .zoom form { margin: 0; display: flex; justify-content: flex-end; }
+  .zoom .zoom-close { appearance: none; border: 1px solid var(--hb-ink); background: transparent; color: var(--hb-ink); font-family: var(--hb-cond); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 10px 6px; cursor: pointer; }
+  .zoom .zoom-close:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 2px; }
+  @media (max-width: 1100px) { .board { grid-template-columns: minmax(0, 1fr) 340px; } .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 980px) { .board { grid-template-columns: 1fr; } .viewer { display: none; } .card .desc { display: block; font-size: 12px; line-height: 1.45; color: var(--hb-on-char-2); margin-top: 5px; } }
+  @media (max-width: 700px) { .board-wrap { padding: 28px 16px 60px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .strip-180 { flex-wrap: nowrap; overflow-x: auto; } }
+  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .card { padding: 14px 14px 13px; } .card .name { font-size: 18px; } .strip-32 { gap: 14px; } }
+</style>
+</head>
+<body>
+<div class="board-wrap">
+  <header class="board-head">
+    <p class="eyebrow">Hummingbird design kit · app icon directions</p>
+    <h1>Twenty ways to draw the bird</h1>
+    <p class="lede">One tile for all twenty: rounded square, charcoal field, cream mark, orange at most once. Each direction reduces the hummingbird to geometry, negative space, or a single gesture. Hover or focus a tile for the large view; every icon is also shown at 32 px and 180 px below.</p>
+    <p class="meta">Study only. The current app icon is unchanged and the earlier concept files stay in place. Pick by index. No winner is chosen here.</p>
+  </header>
+  <main class="board">
+    <section class="grid" aria-label="Twenty icon directions">
+      <button class="card" type="button" data-svg="icons/directions/01-needle.svg" data-index="01" data-name="Needle" data-desc="One tapered blade from tail to tip, split near the point by a long cut." data-tags="solid · one shape · diagonal" aria-label="Direction 01, Needle: One tapered blade from tail to tip, split near the point by a long cut.">
+        <img src="icons/directions/01-needle.svg" width="180" height="180" alt="Needle icon direction">
+        <span class="idx">01</span>
+        <span class="name">Needle</span>
+        <span class="tags">solid · one shape · diagonal</span>
+        <span class="desc">One tapered blade from tail to tip, split near the point by a long cut.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/02-hover.svg" data-index="02" data-name="Hover" data-desc="A curved body trails three short blur strokes; the tail tip is coral." data-tags="blur · stroke + solid · off-centre" aria-label="Direction 02, Hover: A curved body trails three short blur strokes; the tail tip is coral.">
+        <img src="icons/directions/02-hover.svg" width="180" height="180" alt="Hover icon direction">
+        <span class="idx">02</span>
+        <span class="name">Hover</span>
+        <span class="tags">blur · stroke + solid · off-centre</span>
+        <span class="desc">A curved body trails three short blur strokes; the tail tip is coral.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/03-blur-arc.svg" data-index="03" data-name="Blur Arc" data-desc="Three concentric arcs fan from one pivot; the outer one leaves as a beak." data-tags="stroke · nested arcs · off-centre" aria-label="Direction 03, Blur Arc: Three concentric arcs fan from one pivot; the outer one leaves as a beak.">
+        <img src="icons/directions/03-blur-arc.svg" width="180" height="180" alt="Blur Arc icon direction">
+        <span class="idx">03</span>
+        <span class="name">Blur Arc</span>
+        <span class="tags">stroke · nested arcs · off-centre</span>
+        <span class="desc">Three concentric arcs fan from one pivot; the outer one leaves as a beak.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/04-tail-fan.svg" data-index="04" data-name="Tail Fan" data-desc="Three curved blades open from one pivot; an orange dot marks the body." data-tags="solid · three blades · fan" aria-label="Direction 04, Tail Fan: Three curved blades open from one pivot; an orange dot marks the body.">
+        <img src="icons/directions/04-tail-fan.svg" width="180" height="180" alt="Tail Fan icon direction">
+        <span class="idx">04</span>
+        <span class="name">Tail Fan</span>
+        <span class="tags">solid · three blades · fan</span>
+        <span class="desc">Three curved blades open from one pivot; an orange dot marks the body.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/05-monogram.svg" data-index="05" data-name="Monogram" data-desc="An H whose right stem unfolds into a beak; the crossbar is the one orange cut." data-tags="stroke · monogram · upright" aria-label="Direction 05, Monogram: An H whose right stem unfolds into a beak; the crossbar is the one orange cut.">
+        <img src="icons/directions/05-monogram.svg" width="180" height="180" alt="Monogram icon direction">
+        <span class="idx">05</span>
+        <span class="name">Monogram</span>
+        <span class="tags">stroke · monogram · upright</span>
+        <span class="desc">An H whose right stem unfolds into a beak; the crossbar is the one orange cut.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/06-gorget.svg" data-index="06" data-name="Gorget" data-desc="A solid crescent body carries one coral throat cut and a needle beak." data-tags="solid · crescent · rotated" aria-label="Direction 06, Gorget: A solid crescent body carries one coral throat cut and a needle beak.">
+        <img src="icons/directions/06-gorget.svg" width="180" height="180" alt="Gorget icon direction">
+        <span class="idx">06</span>
+        <span class="name">Gorget</span>
+        <span class="tags">solid · crescent · rotated</span>
+        <span class="desc">A solid crescent body carries one coral throat cut and a needle beak.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/07-orbit.svg" data-index="07" data-name="Orbit" data-desc="An open elliptical trajectory leaves as a needle; one orange satellite rides it." data-tags="line · orbit · centred" aria-label="Direction 07, Orbit: An open elliptical trajectory leaves as a needle; one orange satellite rides it.">
+        <img src="icons/directions/07-orbit.svg" width="180" height="180" alt="Orbit icon direction">
+        <span class="idx">07</span>
+        <span class="name">Orbit</span>
+        <span class="tags">line · orbit · centred</span>
+        <span class="desc">An open elliptical trajectory leaves as a needle; one orange satellite rides it.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/08-negative-field.svg" data-index="08" data-name="Negative Field" data-desc="A cream field holds a bird silhouette cut clean through it." data-tags="negative · one field · contained" aria-label="Direction 08, Negative Field: A cream field holds a bird silhouette cut clean through it.">
+        <img src="icons/directions/08-negative-field.svg" width="180" height="180" alt="Negative Field icon direction">
+        <span class="idx">08</span>
+        <span class="name">Negative Field</span>
+        <span class="tags">negative · one field · contained</span>
+        <span class="desc">A cream field holds a bird silhouette cut clean through it.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/09-three-shapes.svg" data-index="09" data-name="Three Shapes" data-desc="A triangle wing, a crescent body and a needle beak sit apart on one diagonal." data-tags="solid · three shapes · diagonal" aria-label="Direction 09, Three Shapes: A triangle wing, a crescent body and a needle beak sit apart on one diagonal.">
+        <img src="icons/directions/09-three-shapes.svg" width="180" height="180" alt="Three Shapes icon direction">
+        <span class="idx">09</span>
+        <span class="name">Three Shapes</span>
+        <span class="tags">solid · three shapes · diagonal</span>
+        <span class="desc">A triangle wing, a crescent body and a needle beak sit apart on one diagonal.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/10-barb.svg" data-index="10" data-name="Barb" data-desc="A thin shaft carries three barbs, a feather reduced to one gesture." data-tags="line · branching · diagonal" aria-label="Direction 10, Barb: A thin shaft carries three barbs, a feather reduced to one gesture.">
+        <img src="icons/directions/10-barb.svg" width="180" height="180" alt="Barb icon direction">
+        <span class="idx">10</span>
+        <span class="name">Barb</span>
+        <span class="tags">line · branching · diagonal</span>
+        <span class="desc">A thin shaft carries three barbs, a feather reduced to one gesture.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/11-split-wing.svg" data-index="11" data-name="Split Wing" data-desc="Two curved blades split by a diagonal gap, bleeding right and bottom." data-tags="solid · two blades · bleeding" aria-label="Direction 11, Split Wing: Two curved blades split by a diagonal gap, bleeding right and bottom.">
+        <img src="icons/directions/11-split-wing.svg" width="180" height="180" alt="Split Wing icon direction">
+        <span class="idx">11</span>
+        <span class="name">Split Wing</span>
+        <span class="tags">solid · two blades · bleeding</span>
+        <span class="desc">Two curved blades split by a diagonal gap, bleeding right and bottom.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/12-curl.svg" data-index="12" data-name="Curl" data-desc="One line curls into a body and leaves as a long beak." data-tags="line · one gesture · loop" aria-label="Direction 12, Curl: One line curls into a body and leaves as a long beak.">
+        <img src="icons/directions/12-curl.svg" width="180" height="180" alt="Curl icon direction">
+        <span class="idx">12</span>
+        <span class="name">Curl</span>
+        <span class="tags">line · one gesture · loop</span>
+        <span class="desc">One line curls into a body and leaves as a long beak.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/13-wing-stack.svg" data-index="13" data-name="Wing Stack" data-desc="Three solid wing blades stack in parallel, the middle one tipped with orange." data-tags="solid · three blades · stacked" aria-label="Direction 13, Wing Stack: Three solid wing blades stack in parallel, the middle one tipped with orange.">
+        <img src="icons/directions/13-wing-stack.svg" width="180" height="180" alt="Wing Stack icon direction">
+        <span class="idx">13</span>
+        <span class="name">Wing Stack</span>
+        <span class="tags">solid · three blades · stacked</span>
+        <span class="desc">Three solid wing blades stack in parallel, the middle one tipped with orange.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/14-fold.svg" data-index="14" data-name="Fold" data-desc="A two-facet folded form with one orange beak facet." data-tags="solid · faceted · rotated" aria-label="Direction 14, Fold: A two-facet folded form with one orange beak facet.">
+        <img src="icons/directions/14-fold.svg" width="180" height="180" alt="Fold icon direction">
+        <span class="idx">14</span>
+        <span class="name">Fold</span>
+        <span class="tags">solid · faceted · rotated</span>
+        <span class="desc">A two-facet folded form with one orange beak facet.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/15-fletching.svg" data-index="15" data-name="Fletching" data-desc="A needle beak runs into three tail strokes at one orange joint." data-tags="line + solid · fletching · diagonal" aria-label="Direction 15, Fletching: A needle beak runs into three tail strokes at one orange joint.">
+        <img src="icons/directions/15-fletching.svg" width="180" height="180" alt="Fletching icon direction">
+        <span class="idx">15</span>
+        <span class="name">Fletching</span>
+        <span class="tags">line + solid · fletching · diagonal</span>
+        <span class="desc">A needle beak runs into three tail strokes at one orange joint.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/16-boomerang.svg" data-index="16" data-name="Boomerang" data-desc="One long arm and one short arm meet at an orange joint: wing and beak." data-tags="solid · two arms · gesture" aria-label="Direction 16, Boomerang: One long arm and one short arm meet at an orange joint: wing and beak.">
+        <img src="icons/directions/16-boomerang.svg" width="180" height="180" alt="Boomerang icon direction">
+        <span class="idx">16</span>
+        <span class="name">Boomerang</span>
+        <span class="tags">solid · two arms · gesture</span>
+        <span class="desc">One long arm and one short arm meet at an orange joint: wing and beak.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/17-trajectory.svg" data-index="17" data-name="Trajectory" data-desc="A dashed flight path rises to a solid beak-arrow, with one orange body on the way." data-tags="line · dashed · rising" aria-label="Direction 17, Trajectory: A dashed flight path rises to a solid beak-arrow, with one orange body on the way.">
+        <img src="icons/directions/17-trajectory.svg" width="180" height="180" alt="Trajectory icon direction">
+        <span class="idx">17</span>
+        <span class="name">Trajectory</span>
+        <span class="tags">line · dashed · rising</span>
+        <span class="desc">A dashed flight path rises to a solid beak-arrow, with one orange body on the way.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/18-spiral.svg" data-index="18" data-name="Spiral" data-desc="One whirl line tightens to a centre and leaves as a needle; orange at the turn." data-tags="line · spiral · centred" aria-label="Direction 18, Spiral: One whirl line tightens to a centre and leaves as a needle; orange at the turn.">
+        <img src="icons/directions/18-spiral.svg" width="180" height="180" alt="Spiral icon direction">
+        <span class="idx">18</span>
+        <span class="name">Spiral</span>
+        <span class="tags">line · spiral · centred</span>
+        <span class="desc">One whirl line tightens to a centre and leaves as a needle; orange at the turn.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/19-rake.svg" data-index="19" data-name="Rake" data-desc="Three wing strokes are crossed by one needle, with an orange body at the crossing." data-tags="line · crossing · off-centre" aria-label="Direction 19, Rake: Three wing strokes are crossed by one needle, with an orange body at the crossing.">
+        <img src="icons/directions/19-rake.svg" width="180" height="180" alt="Rake icon direction">
+        <span class="idx">19</span>
+        <span class="name">Rake</span>
+        <span class="tags">line · crossing · off-centre</span>
+        <span class="desc">Three wing strokes are crossed by one needle, with an orange body at the crossing.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions/20-needle-fan.svg" data-index="20" data-name="Needle Fan" data-desc="Four thin needles fan from one pivot, the third in orange." data-tags="line · four needles · fan" aria-label="Direction 20, Needle Fan: Four thin needles fan from one pivot, the third in orange.">
+        <img src="icons/directions/20-needle-fan.svg" width="180" height="180" alt="Needle Fan icon direction">
+        <span class="idx">20</span>
+        <span class="name">Needle Fan</span>
+        <span class="tags">line · four needles · fan</span>
+        <span class="desc">Four thin needles fan from one pivot, the third in orange.</span>
+      </button>
+    </section>
+    <aside class="viewer" aria-live="polite" aria-label="Large view">
+      <img data-viewer-img src="icons/directions/01-needle.svg" width="340" height="340" alt="Needle icon direction, large view">
+      <p class="v-idx" data-viewer-idx>01</p>
+      <h2 data-viewer-name>Needle</h2>
+      <p class="v-desc" data-viewer-desc>One tapered blade from tail to tip, split near the point by a long cut.</p>
+      <p class="v-tags" data-viewer-tags>solid · one shape · diagonal</p>
+      <p class="v-hint">Hover or focus a tile. Click for 1024 px.</p>
+    </aside>
+  </main>
+  <section class="strips" aria-label="Size strips">
+    <h2>All twenty at 32 px</h2>
+    <div class="strip-32">
+      <figure class="strip-item"><img src="icons/directions/01-needle-32.png" width="32" height="32" alt="Needle at 32 pixels"><figcaption>01</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/02-hover-32.png" width="32" height="32" alt="Hover at 32 pixels"><figcaption>02</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/03-blur-arc-32.png" width="32" height="32" alt="Blur Arc at 32 pixels"><figcaption>03</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/04-tail-fan-32.png" width="32" height="32" alt="Tail Fan at 32 pixels"><figcaption>04</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/05-monogram-32.png" width="32" height="32" alt="Monogram at 32 pixels"><figcaption>05</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/06-gorget-32.png" width="32" height="32" alt="Gorget at 32 pixels"><figcaption>06</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/07-orbit-32.png" width="32" height="32" alt="Orbit at 32 pixels"><figcaption>07</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/08-negative-field-32.png" width="32" height="32" alt="Negative Field at 32 pixels"><figcaption>08</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/09-three-shapes-32.png" width="32" height="32" alt="Three Shapes at 32 pixels"><figcaption>09</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/10-barb-32.png" width="32" height="32" alt="Barb at 32 pixels"><figcaption>10</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/11-split-wing-32.png" width="32" height="32" alt="Split Wing at 32 pixels"><figcaption>11</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/12-curl-32.png" width="32" height="32" alt="Curl at 32 pixels"><figcaption>12</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/13-wing-stack-32.png" width="32" height="32" alt="Wing Stack at 32 pixels"><figcaption>13</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/14-fold-32.png" width="32" height="32" alt="Fold at 32 pixels"><figcaption>14</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/15-fletching-32.png" width="32" height="32" alt="Fletching at 32 pixels"><figcaption>15</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/16-boomerang-32.png" width="32" height="32" alt="Boomerang at 32 pixels"><figcaption>16</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/17-trajectory-32.png" width="32" height="32" alt="Trajectory at 32 pixels"><figcaption>17</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/18-spiral-32.png" width="32" height="32" alt="Spiral at 32 pixels"><figcaption>18</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/19-rake-32.png" width="32" height="32" alt="Rake at 32 pixels"><figcaption>19</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/20-needle-fan-32.png" width="32" height="32" alt="Needle Fan at 32 pixels"><figcaption>20</figcaption></figure>
+    </div>
+    <h2>All twenty at 180 px</h2>
+    <div class="strip-180">
+      <figure class="strip-item"><img src="icons/directions/01-needle-180.png" width="180" height="180" alt="Needle at 180 pixels"><figcaption>01</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/02-hover-180.png" width="180" height="180" alt="Hover at 180 pixels"><figcaption>02</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/03-blur-arc-180.png" width="180" height="180" alt="Blur Arc at 180 pixels"><figcaption>03</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/04-tail-fan-180.png" width="180" height="180" alt="Tail Fan at 180 pixels"><figcaption>04</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/05-monogram-180.png" width="180" height="180" alt="Monogram at 180 pixels"><figcaption>05</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/06-gorget-180.png" width="180" height="180" alt="Gorget at 180 pixels"><figcaption>06</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/07-orbit-180.png" width="180" height="180" alt="Orbit at 180 pixels"><figcaption>07</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/08-negative-field-180.png" width="180" height="180" alt="Negative Field at 180 pixels"><figcaption>08</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/09-three-shapes-180.png" width="180" height="180" alt="Three Shapes at 180 pixels"><figcaption>09</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/10-barb-180.png" width="180" height="180" alt="Barb at 180 pixels"><figcaption>10</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/11-split-wing-180.png" width="180" height="180" alt="Split Wing at 180 pixels"><figcaption>11</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/12-curl-180.png" width="180" height="180" alt="Curl at 180 pixels"><figcaption>12</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/13-wing-stack-180.png" width="180" height="180" alt="Wing Stack at 180 pixels"><figcaption>13</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/14-fold-180.png" width="180" height="180" alt="Fold at 180 pixels"><figcaption>14</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/15-fletching-180.png" width="180" height="180" alt="Fletching at 180 pixels"><figcaption>15</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/16-boomerang-180.png" width="180" height="180" alt="Boomerang at 180 pixels"><figcaption>16</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/17-trajectory-180.png" width="180" height="180" alt="Trajectory at 180 pixels"><figcaption>17</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/18-spiral-180.png" width="180" height="180" alt="Spiral at 180 pixels"><figcaption>18</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/19-rake-180.png" width="180" height="180" alt="Rake at 180 pixels"><figcaption>19</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions/20-needle-fan-180.png" width="180" height="180" alt="Needle Fan at 180 pixels"><figcaption>20</figcaption></figure>
+    </div>
+    <p class="foot">Every direction is one SVG at 1024 px plus PNG renders at 180 and 32, in <code>design/icons/directions/</code>. The index is the label under each tile; the files are <code>NN-name.svg</code>, <code>NN-name-180.png</code> and <code>NN-name-32.png</code>.</p>
+  </section>
+</div>
+<dialog class="zoom" id="zoom" aria-label="Large icon view">
+  <form method="dialog"><button class="zoom-close" aria-label="Close">Close</button></form>
+  <img id="zoom-img" src="icons/directions/01-needle.svg" width="600" height="600" alt="">
+  <p id="zoom-caption">01 · Needle</p>
+</dialog>
+<script>
+  const viewerImg = document.querySelector('[data-viewer-img]');
+  const viewerIdx = document.querySelector('[data-viewer-idx]');
+  const viewerName = document.querySelector('[data-viewer-name]');
+  const viewerDesc = document.querySelector('[data-viewer-desc]');
+  const viewerTags = document.querySelector('[data-viewer-tags]');
+  const zoom = document.getElementById('zoom');
+  const zoomImg = document.getElementById('zoom-img');
+  const zoomCaption = document.getElementById('zoom-caption');
+  document.querySelectorAll('.card').forEach((card) => {
+    const show = () => {
+      viewerImg.src = card.dataset.svg;
+      viewerImg.alt = card.dataset.name + ' icon direction, large view';
+      viewerIdx.textContent = card.dataset.index;
+      viewerName.textContent = card.dataset.name;
+      viewerDesc.textContent = card.dataset.desc;
+      viewerTags.textContent = card.dataset.tags;
+    };
+    card.addEventListener('mouseenter', show);
+    card.addEventListener('focus', show);
+    card.addEventListener('click', () => {
+      zoomImg.src = card.dataset.svg;
+      zoomImg.alt = card.dataset.name + ' icon direction at 1024 pixels';
+      zoomCaption.textContent = card.dataset.index + ' · ' + card.dataset.name + ' — ' + card.dataset.desc;
+      zoom.showModal();
+    });
+  });
+  zoom.addEventListener('click', (event) => { if (event.target === zoom) zoom.close(); });
+</script>
+</body>
+</html>

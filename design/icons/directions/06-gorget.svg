@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-gorget d-gorget">
+  <title id="t-gorget">Gorget</title>
+  <desc id="d-gorget">A solid crescent body carries one coral throat cut and a needle beak.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <defs><clipPath id="g-clip"><path fill-rule="evenodd" d="M250 540a250 250 0 1 0 500 0a250 250 0 1 0-500 0 M405 520a205 205 0 1 0 410 0a205 205 0 1 0-410 0"/></clipPath></defs>
+    <g transform="rotate(-22 512 512)">
+      <path fill-rule="evenodd" d="M250 540a250 250 0 1 0 500 0a250 250 0 1 0-500 0 M405 520a205 205 0 1 0 410 0a205 205 0 1 0-410 0" fill="#e9e1cd"/>
+      <path d="M560 330 L640 300 L620 392 Z" fill="#f26b21" clip-path="url(#g-clip)"/>
+      <path d="M600 350 L884 266 L878 288 L608 374 Z" fill="#e9e1cd"/>
+    </g>
+</svg>

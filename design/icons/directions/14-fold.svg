@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-fold d-fold">
+  <title id="t-fold">Fold</title>
+  <desc id="d-fold">A two-facet folded form with one orange beak facet.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M200 806 L618 206 L718 806 Z" fill="#e9e1cd"/>
+    <path d="M618 206 L902 438 L718 806 Z" fill="#ded3b8"/>
+    <path d="M618 206 L916 152 L690 274 Z" fill="#f26b21"/>
+    <path d="M618 206 L718 806" stroke="#1b1d1e" stroke-width="18"/>
+</svg>

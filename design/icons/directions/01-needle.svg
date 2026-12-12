@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-needle d-needle">
+  <title id="t-needle">Needle</title>
+  <desc id="d-needle">One tapered blade from tail to tip, split near the point by a long cut.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M200 820 C280 760 320 744 364 752 C452 660 520 606 580 576 C626 544 666 470 688 392 C718 326 770 284 786 256 L844 188 L768 250 C742 304 700 334 632 350 C556 396 498 418 450 452 C376 508 318 566 276 680 C246 732 220 790 200 820 Z" fill="#e9e1cd"/>
+    <path d="M520 650 C600 566 648 500 700 420 L648 402 C606 478 556 546 468 612 Z" fill="#1b1d1e"/>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-barb d-barb">
+  <title id="t-barb">Barb</title>
+  <desc id="d-barb">A thin shaft carries three barbs, a feather reduced to one gesture.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g stroke="#e9e1cd" stroke-linecap="round">
+      <path d="M300 760 L840 260" stroke-width="26"/>
+      <path d="M420 660 L320 560" stroke-width="34"/>
+      <path d="M540 550 L440 450" stroke-width="34"/>
+      <path d="M660 440 L560 340" stroke-width="34"/>
+    </g>
+    <circle cx="300" cy="760" r="26" fill="#f26b21"/>
+</svg>

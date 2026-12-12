@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-curl d-curl">
+  <title id="t-curl">Curl</title>
+  <desc id="d-curl">One line curls into a body and leaves as a long beak.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M160 640 C260 620 320 560 360 470 C400 380 470 330 560 330 C650 330 700 390 700 470 C700 560 620 610 540 610 C470 610 430 570 430 520 C430 470 470 440 520 440 L900 380" fill="none" stroke="#e9e1cd" stroke-width="44" stroke-linecap="round"/>
+</svg>

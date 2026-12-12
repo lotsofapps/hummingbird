@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-wing-stack d-wing-stack">
+  <title id="t-wing-stack">Wing Stack</title>
+  <desc id="d-wing-stack">Three solid wing blades stack in parallel, the middle one tipped with orange.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g fill="#e9e1cd" stroke="#1b1d1e" stroke-width="24">
+      <path d="M260 340 C420 260 600 220 780 220 C620 300 460 360 300 400 Z"/>
+      <path d="M240 500 C420 420 620 380 820 380 C640 460 460 520 280 560 Z"/>
+      <path d="M260 660 C420 600 600 570 780 570 C620 650 460 700 300 740 Z"/>
+    </g>
+    <path d="M780 380 L840 360 L824 414 Z" fill="#f26b21"/>
+</svg>

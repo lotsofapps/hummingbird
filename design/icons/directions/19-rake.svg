@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-rake d-rake">
+  <title id="t-rake">Rake</title>
+  <desc id="d-rake">Three wing strokes are crossed by one needle, with an orange body at the crossing.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g fill="#e9e1cd">
+      <rect x="300" y="420" width="34" height="210" rx="17"/>
+      <rect x="392" y="390" width="36" height="270" rx="18"/>
+      <rect x="486" y="430" width="32" height="190" rx="16"/>
+    </g>
+    <path d="M210 780 L864 266 L880 292 L236 812 Z" fill="#e9e1cd"/>
+    <circle cx="540" cy="520" r="26" fill="#f26b21"/>
+</svg>

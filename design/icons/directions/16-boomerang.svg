@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-boomerang d-boomerang">
+  <title id="t-boomerang">Boomerang</title>
+  <desc id="d-boomerang">One long arm and one short arm meet at an orange joint: wing and beak.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M360 640 C500 540 700 420 894 316 L878 366 C700 470 520 590 410 690 Z" fill="#e9e1cd"/>
+    <path d="M360 640 C430 690 520 740 626 806 L590 846 C500 790 420 730 330 680 Z" fill="#e9e1cd"/>
+    <circle cx="360" cy="640" r="34" fill="#f26b21"/>
+</svg>

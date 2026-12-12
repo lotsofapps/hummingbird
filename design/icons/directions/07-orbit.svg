@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-orbit d-orbit">
+  <title id="t-orbit">Orbit</title>
+  <desc id="d-orbit">An open elliptical trajectory leaves as a needle; one orange satellite rides it.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g transform="rotate(-24 512 512)">
+      <path d="M829 496 A318 188 0 1 0 716 368" fill="none" stroke="#e9e1cd" stroke-width="54"/>
+      <path d="M700 380 L930 300 L924 322 L710 402 Z" fill="#e9e1cd"/>
+      <circle cx="268" cy="633" r="28" fill="#f26b21"/>
+    </g>
+</svg>

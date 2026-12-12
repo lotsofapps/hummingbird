@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-tail-fan d-tail-fan">
+  <title id="t-tail-fan">Tail Fan</title>
+  <desc id="d-tail-fan">Three curved blades open from one pivot; an orange dot marks the body.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g fill="#e9e1cd">
+      <path d="M420 584 C520 466 636 358 792 262 C730 366 620 486 464 626 Z"/>
+      <path d="M420 584 C570 526 700 506 858 506 C722 566 576 620 440 654 Z"/>
+      <path d="M420 584 C536 646 652 714 772 796 C640 786 520 726 402 648 Z"/>
+    </g>
+    <circle cx="420" cy="584" r="34" fill="#f26b21"/>
+</svg>

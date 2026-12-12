@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-needle-fan d-needle-fan">
+  <title id="t-needle-fan">Needle Fan</title>
+  <desc id="d-needle-fan">Four thin needles fan from one pivot, the third in orange.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g stroke-linecap="round">
+      <path d="M300 760 L500 290" stroke="#e9e1cd" stroke-width="30"/>
+      <path d="M300 760 L690 360" stroke="#e9e1cd" stroke-width="30"/>
+      <path d="M300 760 L830 500" stroke="#f26b21" stroke-width="30"/>
+      <path d="M300 760 L890 690" stroke="#e9e1cd" stroke-width="30"/>
+    </g>
+    <circle cx="300" cy="760" r="38" fill="#e9e1cd"/>
+</svg>

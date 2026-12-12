@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-split-wing d-split-wing">
+  <title id="t-split-wing">Split Wing</title>
+  <desc id="d-split-wing">Two curved blades split by a diagonal gap, bleeding right and bottom.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M176 716 C340 416 616 246 952 216 C780 346 578 448 398 588 C328 644 268 700 238 772 Z" fill="#e9e1cd"/>
+    <path d="M206 812 C338 650 518 558 768 518 L800 606 C610 646 450 738 348 872 Z" fill="#e9e1cd"/>
+    <path d="M810 518 L888 462 L870 574 Z" fill="#f26b21"/>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-three-shapes d-three-shapes">
+  <title id="t-three-shapes">Three Shapes</title>
+  <desc id="d-three-shapes">A triangle wing, a crescent body and a needle beak sit apart on one diagonal.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g transform="rotate(-25 512 512)">
+      <path d="M300 380 L620 160 L560 420 Z" fill="#e9e1cd"/>
+      <path d="M390 720 C380 570 470 470 620 450 C590 550 540 630 470 690 C440 716 410 728 390 720 Z" fill="#e9e1cd"/>
+      <path d="M650 500 L920 360 L914 382 L658 522 Z" fill="#e9e1cd"/>
+    </g>
+</svg>

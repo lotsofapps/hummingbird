@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-negative-field d-negative-field">
+  <title id="t-negative-field">Negative Field</title>
+  <desc id="d-negative-field">A cream field holds a bird silhouette cut clean through it.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <circle cx="512" cy="512" r="360" fill="#e9e1cd"/>
+    <path d="M880 360 L660 412 C620 422 600 452 606 482 C612 512 640 528 662 548 C690 574 690 620 668 660 C646 700 600 730 550 742 C576 700 582 660 566 626 C550 592 516 574 490 552 C458 524 454 486 478 460 C502 434 542 428 570 442 C594 454 612 442 620 424 L880 348 Z" fill="#1b1d1e"/>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-fletching d-fletching">
+  <title id="t-fletching">Fletching</title>
+  <desc id="d-fletching">A needle beak runs into three tail strokes at one orange joint.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M900 250 L300 600 L320 640 L916 286 Z" fill="#e9e1cd"/>
+    <g stroke="#e9e1cd" stroke-width="44" stroke-linecap="round">
+      <path d="M300 600 L180 560"/>
+      <path d="M300 600 L220 700"/>
+      <path d="M300 600 L350 740"/>
+    </g>
+    <circle cx="300" cy="600" r="30" fill="#f26b21"/>
+</svg>
