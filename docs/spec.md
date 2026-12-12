@@ -1,4 +1,4 @@
-<!-- specs:locked:62a9826 2026-12-12 type=spec -->
+<!-- specs:locked:9956a7b 2026-12-12 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -958,7 +958,7 @@ The ticket path adds a way to issue the same claimable unit. It is not a second 
 
 ## Verification plan
 
-**Running the map:** `pnpm check` runs every unit, route and dashboard component test, including the browser smoke test in `apps/dashboard/src/dashboard.visual.test.ts`. That test needs a Chromium: a system Chrome, a Playwright-downloaded Chromium, or the executable named in `DASHBOARD_TEST_CHROMIUM`; it fails rather than skips when none is found. The `*.integration.test.ts` files in `packages/db/src/` need `DATABASE_URL` and run with `pnpm --filter @flea-market/db test:integration`.
+**Running the map:** `pnpm check` runs every unit, route and dashboard component test, including the browser smoke test in `apps/dashboard/src/dashboard.visual.test.ts`. That test needs a Chromium: a system Chrome, a Playwright-downloaded Chromium, or the executable named in `DASHBOARD_TEST_CHROMIUM`; it fails rather than skips when none is found. The `*.integration.test.ts` files in `packages/db/src/` need `DATABASE_URL` and run with `pnpm --filter @hummingbird/db test:integration`.
 
 ### Acceptance-criteria test map
 

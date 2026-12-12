@@ -6,12 +6,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lotsofapps/flea-market.git",
+    "url": "git+https://github.com/lotsofapps/hummingbird.git",
     "directory": "packages/creator-sdk"
   },
-  "homepage": "https://github.com/lotsofapps/flea-market/tree/master/packages/creator-sdk",
+  "homepage": "https://github.com/lotsofapps/hummingbird/tree/master/packages/creator-sdk",
   "bugs": {
-    "url": "https://github.com/lotsofapps/flea-market/issues"
+    "url": "https://github.com/lotsofapps/hummingbird/issues"
   },
   "files": [
     "dist",
