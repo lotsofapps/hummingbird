@@ -26,7 +26,6 @@ import {
   Sheet,
   clock,
   dayLabel,
-  isToday,
   stageLabels,
   stageOf,
   type Stage,
@@ -476,17 +475,6 @@ export function SalesPage({
     [orders, claimByOrder, entitlementByOrder],
   );
 
-  const today = orders.filter(
-    (order) => order.payment_status === 'paid' && isToday(order.created_at),
-  );
-  const paidToday = today.reduce((sum, order) => {
-    if (order.currency !== (today[0]?.currency ?? order.currency)) return sum;
-    return sum + order.price_minor;
-  }, 0);
-  const waiting = orders.filter((order) => {
-    const stage = stages.get(order.id);
-    return stage === 'awaiting_payment' || stage === 'confirming';
-  }).length;
   const needsYou = orders.filter(
     (order) => stages.get(order.id) === 'awaiting_payment',
   ).length;
@@ -579,16 +567,6 @@ export function SalesPage({
     <>
       <div className="head band-sales">
         <h2>Sales</h2>
-        <div className="today">
-          {orders.length === 0 ? (
-            'No sales yet.'
-          ) : (
-            <>
-              <b>{formatMoney(paidToday, today[0]?.currency ?? 'USD')}</b> paid
-              today · {waiting} waiting · {needsYou} needs you
-            </>
-          )}
-        </div>
       </div>
 
       {needsYou + retrying > 0 ? (

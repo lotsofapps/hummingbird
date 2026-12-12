@@ -104,7 +104,6 @@ function NoProject({ onNamed }: { onNamed: () => void }) {
     <>
       <div className="head band-sales">
         <h2>Sales</h2>
-        <div className="today">No sales yet.</div>
       </div>
       <div className="firstcard namecard">
         <div className="cardlab">New project</div>
