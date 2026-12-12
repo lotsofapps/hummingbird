@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-chevron-stack d-chevron-stack">
+  <title id="t-chevron-stack">Chevron Stack</title>
+  <desc id="d-chevron-stack">Three chevrons nest in parallel; the smallest is coral.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M250 250 L600 512 L250 774" stroke="#e9e1cd" stroke-width="66"/>
+      <path d="M410 310 L680 512 L410 714" stroke="#e9e1cd" stroke-width="66"/>
+      <path d="M570 370 L760 512 L570 654" stroke="#f26b21" stroke-width="66"/>
+    </g>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-bolt d-bolt">
+  <title id="t-bolt">Bolt</title>
+  <desc id="d-bolt">One zigzag gesture turns twice and ends coral.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M250 780 L470 560 L540 630" fill="none" stroke="#e9e1cd" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M540 630 L810 350" fill="none" stroke="#f26b21" stroke-width="96" stroke-linecap="round"/>
+</svg>

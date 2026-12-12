@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-tangent d-tangent">
+  <title id="t-tangent">Tangent</title>
+  <desc id="d-tangent">A round body and one straight line touch at a single coral point.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <circle cx="420" cy="512" r="250" fill="#e9e1cd"/>
+    <path d="M380 906 L840 446" fill="none" stroke="#e9e1cd" stroke-width="64" stroke-linecap="round"/>
+    <circle cx="597" cy="689" r="40" fill="#f26b21"/>
+</svg>

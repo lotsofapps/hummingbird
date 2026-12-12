@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-taper d-taper">
+  <title id="t-taper">Taper</title>
+  <desc id="d-taper">One blade, round at the tail and pointed at the beak; coral marks the tail.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g transform="rotate(-22 512 512)">
+      <path d="M370 437 L620 437 C700 437 770 480 810 512 C770 544 700 587 620 587 L370 587 C320 587 320 437 370 437 Z" fill="#e9e1cd"/>
+      <circle cx="420" cy="512" r="42" fill="#f26b21"/>
+    </g>
+</svg>

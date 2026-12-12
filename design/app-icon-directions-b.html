@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App icon directions, second batch · Hummingbird design kit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="doc.css">
+<style>
+  .board-wrap { max-width: 1240px; margin: 0 auto; padding: 40px 24px 80px; }
+  .board-head { max-width: 760px; }
+  .board-head .lede { font-size: 16px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 10px; max-width: 70ch; }
+  .board-head .meta { font-family: var(--hb-mono); font-size: 10px; line-height: 1.7; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin: 0; max-width: 78ch; }
+  .board-head .meta a { color: var(--hb-on-char-2); text-decoration-color: var(--hb-orange); text-underline-offset: 2px; }
+  .board { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; margin-top: 34px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .card { appearance: none; background: rgba(233, 225, 205, .035); border: 1px solid var(--hb-char-rule-soft); border-radius: 0; padding: 12px 12px 11px; text-align: left; color: var(--hb-cream); cursor: pointer; font-family: var(--hb-ui); transition: border-color var(--hb-motion), background var(--hb-motion); }
+  .card:hover { border-color: var(--hb-orange); background: rgba(233, 225, 205, .075); }
+  .card:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 3px; }
+  .card img { display: block; width: 100%; height: auto; border-radius: 0; }
+  .card .idx { display: block; font-family: var(--hb-mono); font-size: 10px; letter-spacing: .14em; color: var(--hb-orange-2); margin-top: 10px; }
+  .card .name { display: block; font-family: var(--hb-cond); font-weight: 600; font-size: 15px; letter-spacing: .07em; line-height: 1.1; text-transform: uppercase; margin-top: 2px; }
+  .card .tags { display: block; font-family: var(--hb-mono); font-size: 8.5px; line-height: 1.5; letter-spacing: .05em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 4px; }
+  .card .desc { display: none; }
+  .viewer { position: sticky; top: 24px; background: var(--hb-cream); background-image: var(--hb-grain); color: var(--hb-ink); padding: 20px 20px 22px; }
+  .viewer img { display: block; width: 100%; height: auto; }
+  .viewer .v-idx { font-family: var(--hb-mono); font-size: 11px; letter-spacing: .16em; color: var(--hb-orange); margin: 18px 0 0; }
+  .viewer h2 { font-family: var(--hb-display); font-weight: 400; font-size: 38px; line-height: .92; letter-spacing: .01em; text-transform: uppercase; color: var(--hb-ink); margin: 4px 0 8px; }
+  .viewer .v-desc { font-size: 14px; line-height: 1.55; color: var(--hb-ink-2); margin: 0 0 10px; max-width: 34ch; }
+  .viewer .v-tags { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); margin: 0; }
+  .viewer .v-hint { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); border-top: 1px solid var(--hb-rule-soft); padding-top: 10px; margin: 16px 0 0; }
+  .strips { margin-top: 60px; border-top: 1px solid var(--hb-char-rule); padding-top: 30px; }
+  .strips h2 { margin-top: 0; }
+  .strips h2 + h2, .strip-32 + h2 { margin-top: 34px; }
+  .strip-32 { display: flex; flex-wrap: wrap; gap: 18px 22px; align-items: flex-end; background: var(--hb-cream); background-image: var(--hb-grain); padding: 20px 22px; margin-top: 12px; }
+  .strip-180 { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; padding: 12px 0 10px; margin-top: 8px; }
+  .strip-item { margin: 0; text-align: center; flex: 0 0 auto; }
+  .strip-item img { display: block; border-radius: 0; }
+  .strip-32 .strip-item figcaption { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; color: var(--hb-muted); margin-top: 5px; }
+  .strip-180 .strip-item figcaption { font-family: var(--hb-mono); font-size: 10px; letter-spacing: .08em; color: var(--hb-on-char-3); margin-top: 6px; }
+  .foot { margin-top: 34px; font-family: var(--hb-mono); font-size: 10px; line-height: 1.7; letter-spacing: .04em; color: var(--hb-on-char-3); max-width: 90ch; }
+  .foot code { font-size: 10px; }
+  .zoom { width: min(640px, calc(100vw - 32px)); border: 0; border-radius: 0; padding: 18px; background: var(--hb-cream); background-image: var(--hb-grain); color: var(--hb-ink); }
+  .zoom::backdrop { background: rgba(20, 22, 23, .82); }
+  .zoom img { display: block; width: 100%; height: auto; }
+  .zoom p { margin: 12px 0 0; font-family: var(--hb-mono); font-size: 11px; letter-spacing: .04em; color: var(--hb-ink-2); }
+  .zoom form { margin: 0; display: flex; justify-content: flex-end; }
+  .zoom .zoom-close { appearance: none; border: 1px solid var(--hb-ink); background: transparent; color: var(--hb-ink); font-family: var(--hb-cond); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 10px 6px; cursor: pointer; }
+  .zoom .zoom-close:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 2px; }
+  @media (max-width: 1100px) { .board { grid-template-columns: minmax(0, 1fr) 340px; } .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 980px) { .board { grid-template-columns: 1fr; } .viewer { display: none; } .card .desc { display: block; font-size: 12px; line-height: 1.45; color: var(--hb-on-char-2); margin-top: 5px; } }
+  @media (max-width: 700px) { .board-wrap { padding: 28px 16px 60px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .strip-180 { flex-wrap: nowrap; overflow-x: auto; } }
+  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .card { padding: 14px 14px 13px; } .card .name { font-size: 18px; } .strip-32 { gap: 14px; } }
+</style>
+</head>
+<body>
+<div class="board-wrap">
+  <header class="board-head">
+    <p class="eyebrow">Hummingbird design kit · app icon directions, second batch</p>
+    <h1>Twenty more ways to draw the bird</h1>
+    <p class="lede">The second batch, directions 21 to 40. Same tile and palette as the first twenty: rounded square, charcoal field, cream mark, orange at most once. This set works other formal systems — dot fields, cuts, broken bands, single blades, repeated strokes. Hover or focus a tile for the large view; every icon is also shown at 32 px and 180 px below.</p>
+    <p class="meta">Study only. The first batch stays at <a href="app-icon-directions.html">app-icon-directions.html</a>. The current app icon is unchanged. Pick by index. No winner is chosen here.</p>
+  </header>
+  <main class="board">
+    <section class="grid" aria-label="Twenty more icon directions">
+      <button class="card" type="button" data-svg="icons/directions-b/21-constellation.svg" data-index="21" data-name="Constellation" data-desc="Five discs ride one rising curve, the leading disc coral." data-tags="dots · one trail · rising" aria-label="Direction 21, Constellation: Five discs ride one rising curve, the leading disc coral.">
+        <img src="icons/directions-b/21-constellation.svg" width="180" height="180" alt="Constellation icon direction">
+        <span class="idx">21</span>
+        <span class="name">Constellation</span>
+        <span class="tags">dots · one trail · rising</span>
+        <span class="desc">Five discs ride one rising curve, the leading disc coral.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/22-divided-disc.svg" data-index="22" data-name="Divided Disc" data-desc="One wide cut divides the body; a needle leaves the cut and coral marks its tail." data-tags="solid · cut body · one disc" aria-label="Direction 22, Divided Disc: One wide cut divides the body; a needle leaves the cut and coral marks its tail.">
+        <img src="icons/directions-b/22-divided-disc.svg" width="180" height="180" alt="Divided Disc icon direction">
+        <span class="idx">22</span>
+        <span class="name">Divided Disc</span>
+        <span class="tags">solid · cut body · one disc</span>
+        <span class="desc">One wide cut divides the body; a needle leaves the cut and coral marks its tail.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/23-tangent.svg" data-index="23" data-name="Tangent" data-desc="A round body and one straight line touch at a single coral point." data-tags="solid + line · tangent · off-centre" aria-label="Direction 23, Tangent: A round body and one straight line touch at a single coral point.">
+        <img src="icons/directions-b/23-tangent.svg" width="180" height="180" alt="Tangent icon direction">
+        <span class="idx">23</span>
+        <span class="name">Tangent</span>
+        <span class="tags">solid + line · tangent · off-centre</span>
+        <span class="desc">A round body and one straight line touch at a single coral point.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/24-quarter.svg" data-index="24" data-name="Quarter" data-desc="A solid quarter wedge sends one blade out of its curve; coral sits at the release." data-tags="solid · wedge · blade" aria-label="Direction 24, Quarter: A solid quarter wedge sends one blade out of its curve; coral sits at the release.">
+        <img src="icons/directions-b/24-quarter.svg" width="180" height="180" alt="Quarter icon direction">
+        <span class="idx">24</span>
+        <span class="name">Quarter</span>
+        <span class="tags">solid · wedge · blade</span>
+        <span class="desc">A solid quarter wedge sends one blade out of its curve; coral sits at the release.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/25-bracket.svg" data-index="25" data-name="Bracket" data-desc="A thick corner turns into a blade; coral marks the elbow." data-tags="solid + line · corner · upright" aria-label="Direction 25, Bracket: A thick corner turns into a blade; coral marks the elbow.">
+        <img src="icons/directions-b/25-bracket.svg" width="180" height="180" alt="Bracket icon direction">
+        <span class="idx">25</span>
+        <span class="name">Bracket</span>
+        <span class="tags">solid + line · corner · upright</span>
+        <span class="desc">A thick corner turns into a blade; coral marks the elbow.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/26-steps.svg" data-index="26" data-name="Steps" data-desc="Three bars climb to the right; the top bar ends in coral." data-tags="solid · three bars · rising" aria-label="Direction 26, Steps: Three bars climb to the right; the top bar ends in coral.">
+        <img src="icons/directions-b/26-steps.svg" width="180" height="180" alt="Steps icon direction">
+        <span class="idx">26</span>
+        <span class="name">Steps</span>
+        <span class="tags">solid · three bars · rising</span>
+        <span class="desc">Three bars climb to the right; the top bar ends in coral.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/27-chevron-stack.svg" data-index="27" data-name="Chevron Stack" data-desc="Three chevrons nest in parallel; the smallest is coral." data-tags="stroke · nested · one direction" aria-label="Direction 27, Chevron Stack: Three chevrons nest in parallel; the smallest is coral.">
+        <img src="icons/directions-b/27-chevron-stack.svg" width="180" height="180" alt="Chevron Stack icon direction">
+        <span class="idx">27</span>
+        <span class="name">Chevron Stack</span>
+        <span class="tags">stroke · nested · one direction</span>
+        <span class="desc">Three chevrons nest in parallel; the smallest is coral.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/28-notch.svg" data-index="28" data-name="Notch" data-desc="A square opens a wedge on its right edge; a coral beak enters the notch." data-tags="solid · subtraction · contained" aria-label="Direction 28, Notch: A square opens a wedge on its right edge; a coral beak enters the notch.">
+        <img src="icons/directions-b/28-notch.svg" width="180" height="180" alt="Notch icon direction">
+        <span class="idx">28</span>
+        <span class="name">Notch</span>
+        <span class="tags">solid · subtraction · contained</span>
+        <span class="desc">A square opens a wedge on its right edge; a coral beak enters the notch.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/29-split-ring.svg" data-index="29" data-name="Split Ring" data-desc="A thick ring is cut top and bottom; coral sits in one gap." data-tags="stroke · split ring · centred" aria-label="Direction 29, Split Ring: A thick ring is cut top and bottom; coral sits in one gap.">
+        <img src="icons/directions-b/29-split-ring.svg" width="180" height="180" alt="Split Ring icon direction">
+        <span class="idx">29</span>
+        <span class="name">Split Ring</span>
+        <span class="tags">stroke · split ring · centred</span>
+        <span class="desc">A thick ring is cut top and bottom; coral sits in one gap.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/30-bolt.svg" data-index="30" data-name="Bolt" data-desc="One zigzag gesture turns twice and ends coral." data-tags="stroke · zigzag · gesture" aria-label="Direction 30, Bolt: One zigzag gesture turns twice and ends coral.">
+        <img src="icons/directions-b/30-bolt.svg" width="180" height="180" alt="Bolt icon direction">
+        <span class="idx">30</span>
+        <span class="name">Bolt</span>
+        <span class="tags">stroke · zigzag · gesture</span>
+        <span class="desc">One zigzag gesture turns twice and ends coral.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/31-slash.svg" data-index="31" data-name="Slash" data-desc="One diagonal band breaks in two; coral sits in the break." data-tags="stroke · broken band · diagonal" aria-label="Direction 31, Slash: One diagonal band breaks in two; coral sits in the break.">
+        <img src="icons/directions-b/31-slash.svg" width="180" height="180" alt="Slash icon direction">
+        <span class="idx">31</span>
+        <span class="name">Slash</span>
+        <span class="tags">stroke · broken band · diagonal</span>
+        <span class="desc">One diagonal band breaks in two; coral sits in the break.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/32-swoosh.svg" data-index="32" data-name="Swoosh" data-desc="One curved blade tapers to a point; coral anchors its tail." data-tags="solid · one blade · curved" aria-label="Direction 32, Swoosh: One curved blade tapers to a point; coral anchors its tail.">
+        <img src="icons/directions-b/32-swoosh.svg" width="180" height="180" alt="Swoosh icon direction">
+        <span class="idx">32</span>
+        <span class="name">Swoosh</span>
+        <span class="tags">solid · one blade · curved</span>
+        <span class="desc">One curved blade tapers to a point; coral anchors its tail.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/33-comb.svg" data-index="33" data-name="Comb" data-desc="A half disc carries three comb cuts; coral marks the body." data-tags="solid · comb cuts · half disc" aria-label="Direction 33, Comb: A half disc carries three comb cuts; coral marks the body.">
+        <img src="icons/directions-b/33-comb.svg" width="180" height="180" alt="Comb icon direction">
+        <span class="idx">33</span>
+        <span class="name">Comb</span>
+        <span class="tags">solid · comb cuts · half disc</span>
+        <span class="desc">A half disc carries three comb cuts; coral marks the body.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/34-drop.svg" data-index="34" data-name="Drop" data-desc="A cut teardrop leaves a coral tip beyond the seam." data-tags="solid · cut drop · coral tip" aria-label="Direction 34, Drop: A cut teardrop leaves a coral tip beyond the seam.">
+        <img src="icons/directions-b/34-drop.svg" width="180" height="180" alt="Drop icon direction">
+        <span class="idx">34</span>
+        <span class="name">Drop</span>
+        <span class="tags">solid · cut drop · coral tip</span>
+        <span class="desc">A cut teardrop leaves a coral tip beyond the seam.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/35-bowtie.svg" data-index="35" data-name="Bowtie" data-desc="A large wing and a small wing meet at one coral joint." data-tags="solid · two wings · joint" aria-label="Direction 35, Bowtie: A large wing and a small wing meet at one coral joint.">
+        <img src="icons/directions-b/35-bowtie.svg" width="180" height="180" alt="Bowtie icon direction">
+        <span class="idx">35</span>
+        <span class="name">Bowtie</span>
+        <span class="tags">solid · two wings · joint</span>
+        <span class="desc">A large wing and a small wing meet at one coral joint.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/36-arch.svg" data-index="36" data-name="Arch" data-desc="One low arch carries a blade from its foot; coral anchors the other foot." data-tags="solid + line · arch · blade" aria-label="Direction 36, Arch: One low arch carries a blade from its foot; coral anchors the other foot.">
+        <img src="icons/directions-b/36-arch.svg" width="180" height="180" alt="Arch icon direction">
+        <span class="idx">36</span>
+        <span class="name">Arch</span>
+        <span class="tags">solid + line · arch · blade</span>
+        <span class="desc">One low arch carries a blade from its foot; coral anchors the other foot.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/37-taper.svg" data-index="37" data-name="Taper" data-desc="One blade, round at the tail and pointed at the beak; coral marks the tail." data-tags="solid · one blade · tapered" aria-label="Direction 37, Taper: One blade, round at the tail and pointed at the beak; coral marks the tail.">
+        <img src="icons/directions-b/37-taper.svg" width="180" height="180" alt="Taper icon direction">
+        <span class="idx">37</span>
+        <span class="name">Taper</span>
+        <span class="tags">solid · one blade · tapered</span>
+        <span class="desc">One blade, round at the tail and pointed at the beak; coral marks the tail.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/38-echo.svg" data-index="38" data-name="Echo" data-desc="Two parallel blades repeat one stroke; coral anchors the front." data-tags="solid · two blades · parallel" aria-label="Direction 38, Echo: Two parallel blades repeat one stroke; coral anchors the front.">
+        <img src="icons/directions-b/38-echo.svg" width="180" height="180" alt="Echo icon direction">
+        <span class="idx">38</span>
+        <span class="name">Echo</span>
+        <span class="tags">solid · two blades · parallel</span>
+        <span class="desc">Two parallel blades repeat one stroke; coral anchors the front.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/39-feather.svg" data-index="39" data-name="Feather" data-desc="One almond holds a single rib, with coral at the quill." data-tags="solid · one feather · almond" aria-label="Direction 39, Feather: One almond holds a single rib, with coral at the quill.">
+        <img src="icons/directions-b/39-feather.svg" width="180" height="180" alt="Feather icon direction">
+        <span class="idx">39</span>
+        <span class="name">Feather</span>
+        <span class="tags">solid · one feather · almond</span>
+        <span class="desc">One almond holds a single rib, with coral at the quill.</span>
+      </button>
+      <button class="card" type="button" data-svg="icons/directions-b/40-kite.svg" data-index="40" data-name="Kite" data-desc="A solid rhombus trails one needle; coral marks the tail end." data-tags="solid · rhombus · needle tail" aria-label="Direction 40, Kite: A solid rhombus trails one needle; coral marks the tail end.">
+        <img src="icons/directions-b/40-kite.svg" width="180" height="180" alt="Kite icon direction">
+        <span class="idx">40</span>
+        <span class="name">Kite</span>
+        <span class="tags">solid · rhombus · needle tail</span>
+        <span class="desc">A solid rhombus trails one needle; coral marks the tail end.</span>
+      </button>
+    </section>
+    <aside class="viewer" aria-live="polite" aria-label="Large view">
+      <img data-viewer-img src="icons/directions-b/21-constellation.svg" width="340" height="340" alt="Constellation icon direction, large view">
+      <p class="v-idx" data-viewer-idx>21</p>
+      <h2 data-viewer-name>Constellation</h2>
+      <p class="v-desc" data-viewer-desc>Five discs ride one rising curve, the leading disc coral.</p>
+      <p class="v-tags" data-viewer-tags>dots · one trail · rising</p>
+      <p class="v-hint">Hover or focus a tile. Click for 1024 px.</p>
+    </aside>
+  </main>
+  <section class="strips" aria-label="Size strips">
+    <h2>All twenty at 32 px</h2>
+    <div class="strip-32">
+      <figure class="strip-item"><img src="icons/directions-b/21-constellation-32.png" width="32" height="32" alt="Constellation at 32 pixels"><figcaption>21</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/22-divided-disc-32.png" width="32" height="32" alt="Divided Disc at 32 pixels"><figcaption>22</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/23-tangent-32.png" width="32" height="32" alt="Tangent at 32 pixels"><figcaption>23</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/24-quarter-32.png" width="32" height="32" alt="Quarter at 32 pixels"><figcaption>24</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/25-bracket-32.png" width="32" height="32" alt="Bracket at 32 pixels"><figcaption>25</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/26-steps-32.png" width="32" height="32" alt="Steps at 32 pixels"><figcaption>26</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/27-chevron-stack-32.png" width="32" height="32" alt="Chevron Stack at 32 pixels"><figcaption>27</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/28-notch-32.png" width="32" height="32" alt="Notch at 32 pixels"><figcaption>28</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/29-split-ring-32.png" width="32" height="32" alt="Split Ring at 32 pixels"><figcaption>29</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/30-bolt-32.png" width="32" height="32" alt="Bolt at 32 pixels"><figcaption>30</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/31-slash-32.png" width="32" height="32" alt="Slash at 32 pixels"><figcaption>31</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/32-swoosh-32.png" width="32" height="32" alt="Swoosh at 32 pixels"><figcaption>32</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/33-comb-32.png" width="32" height="32" alt="Comb at 32 pixels"><figcaption>33</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/34-drop-32.png" width="32" height="32" alt="Drop at 32 pixels"><figcaption>34</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/35-bowtie-32.png" width="32" height="32" alt="Bowtie at 32 pixels"><figcaption>35</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/36-arch-32.png" width="32" height="32" alt="Arch at 32 pixels"><figcaption>36</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/37-taper-32.png" width="32" height="32" alt="Taper at 32 pixels"><figcaption>37</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/38-echo-32.png" width="32" height="32" alt="Echo at 32 pixels"><figcaption>38</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/39-feather-32.png" width="32" height="32" alt="Feather at 32 pixels"><figcaption>39</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/40-kite-32.png" width="32" height="32" alt="Kite at 32 pixels"><figcaption>40</figcaption></figure>
+    </div>
+    <h2>All twenty at 180 px</h2>
+    <div class="strip-180">
+      <figure class="strip-item"><img src="icons/directions-b/21-constellation-180.png" width="180" height="180" alt="Constellation at 180 pixels"><figcaption>21</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/22-divided-disc-180.png" width="180" height="180" alt="Divided Disc at 180 pixels"><figcaption>22</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/23-tangent-180.png" width="180" height="180" alt="Tangent at 180 pixels"><figcaption>23</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/24-quarter-180.png" width="180" height="180" alt="Quarter at 180 pixels"><figcaption>24</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/25-bracket-180.png" width="180" height="180" alt="Bracket at 180 pixels"><figcaption>25</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/26-steps-180.png" width="180" height="180" alt="Steps at 180 pixels"><figcaption>26</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/27-chevron-stack-180.png" width="180" height="180" alt="Chevron Stack at 180 pixels"><figcaption>27</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/28-notch-180.png" width="180" height="180" alt="Notch at 180 pixels"><figcaption>28</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/29-split-ring-180.png" width="180" height="180" alt="Split Ring at 180 pixels"><figcaption>29</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/30-bolt-180.png" width="180" height="180" alt="Bolt at 180 pixels"><figcaption>30</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/31-slash-180.png" width="180" height="180" alt="Slash at 180 pixels"><figcaption>31</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/32-swoosh-180.png" width="180" height="180" alt="Swoosh at 180 pixels"><figcaption>32</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/33-comb-180.png" width="180" height="180" alt="Comb at 180 pixels"><figcaption>33</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/34-drop-180.png" width="180" height="180" alt="Drop at 180 pixels"><figcaption>34</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/35-bowtie-180.png" width="180" height="180" alt="Bowtie at 180 pixels"><figcaption>35</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/36-arch-180.png" width="180" height="180" alt="Arch at 180 pixels"><figcaption>36</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/37-taper-180.png" width="180" height="180" alt="Taper at 180 pixels"><figcaption>37</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/38-echo-180.png" width="180" height="180" alt="Echo at 180 pixels"><figcaption>38</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/39-feather-180.png" width="180" height="180" alt="Feather at 180 pixels"><figcaption>39</figcaption></figure>
+      <figure class="strip-item"><img src="icons/directions-b/40-kite-180.png" width="180" height="180" alt="Kite at 180 pixels"><figcaption>40</figcaption></figure>
+    </div>
+    <p class="foot">Every direction is one SVG at 1024 px plus PNG renders at 180 and 32, in <code>design/icons/directions-b/</code>. The index is the label under each tile; the files are <code>NN-name.svg</code>, <code>NN-name-180.png</code> and <code>NN-name-32.png</code>.</p>
+  </section>
+</div>
+<dialog class="zoom" id="zoom" aria-label="Large icon view">
+  <form method="dialog"><button class="zoom-close" aria-label="Close">Close</button></form>
+  <img id="zoom-img" src="icons/directions-b/21-constellation.svg" width="600" height="600" alt="">
+  <p id="zoom-caption">21 · Constellation</p>
+</dialog>
+<script>
+  const viewerImg = document.querySelector('[data-viewer-img]');
+  const viewerIdx = document.querySelector('[data-viewer-idx]');
+  const viewerName = document.querySelector('[data-viewer-name]');
+  const viewerDesc = document.querySelector('[data-viewer-desc]');
+  const viewerTags = document.querySelector('[data-viewer-tags]');
+  const zoom = document.getElementById('zoom');
+  const zoomImg = document.getElementById('zoom-img');
+  const zoomCaption = document.getElementById('zoom-caption');
+  document.querySelectorAll('.card').forEach((card) => {
+    const show = () => {
+      viewerImg.src = card.dataset.svg;
+      viewerImg.alt = card.dataset.name + ' icon direction, large view';
+      viewerIdx.textContent = card.dataset.index;
+      viewerName.textContent = card.dataset.name;
+      viewerDesc.textContent = card.dataset.desc;
+      viewerTags.textContent = card.dataset.tags;
+    };
+    card.addEventListener('mouseenter', show);
+    card.addEventListener('focus', show);
+    card.addEventListener('click', () => {
+      zoomImg.src = card.dataset.svg;
+      zoomImg.alt = card.dataset.name + ' icon direction at 1024 pixels';
+      zoomCaption.textContent = card.dataset.index + ' · ' + card.dataset.name + ' — ' + card.dataset.desc;
+      zoom.showModal();
+    });
+  });
+  zoom.addEventListener('click', (event) => { if (event.target === zoom) zoom.close(); });
+</script>
+</body>
+</html>

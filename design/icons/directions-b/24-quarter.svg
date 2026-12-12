@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-quarter d-quarter">
+  <title id="t-quarter">Quarter</title>
+  <desc id="d-quarter">A solid quarter wedge sends one blade out of its curve; coral sits at the release.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M330 740 L330 450 A290 290 0 0 1 620 740 Z" fill="#e9e1cd"/>
+    <path d="M496 496 L574 574 L800 270 Z" fill="#e9e1cd"/>
+    <circle cx="535" cy="535" r="42" fill="#f26b21"/>
+</svg>

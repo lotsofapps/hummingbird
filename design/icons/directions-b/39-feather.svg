@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-feather d-feather">
+  <title id="t-feather">Feather</title>
+  <desc id="d-feather">One almond holds a single rib, with coral at the quill.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g transform="rotate(-38 512 512)">
+      <path d="M300 760 C420 420 640 230 820 300 C740 470 540 670 300 760 Z" fill="#e9e1cd"/>
+      <path d="M310 750 C480 590 650 430 810 312" fill="none" stroke="#1b1d1e" stroke-width="22" stroke-linecap="round"/>
+      <circle cx="300" cy="760" r="34" fill="#f26b21"/>
+    </g>
+</svg>

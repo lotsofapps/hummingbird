@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-notch d-notch">
+  <title id="t-notch">Notch</title>
+  <desc id="d-notch">A square opens a wedge on its right edge; a coral beak enters the notch.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <rect x="270" y="270" width="484" height="484" rx="54" fill="#e9e1cd"/>
+    <path d="M754 410 L754 614 L590 512 Z" fill="#1b1d1e"/>
+    <path d="M900 464 L900 560 L640 512 Z" fill="#f26b21"/>
+</svg>

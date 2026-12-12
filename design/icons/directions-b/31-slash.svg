@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-slash d-slash">
+  <title id="t-slash">Slash</title>
+  <desc id="d-slash">One diagonal band breaks in two; coral sits in the break.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M220 810 L490 540" fill="none" stroke="#e9e1cd" stroke-width="120" stroke-linecap="round"/>
+    <path d="M600 430 L840 190" fill="none" stroke="#e9e1cd" stroke-width="120" stroke-linecap="round"/>
+    <circle cx="545" cy="485" r="44" fill="#f26b21"/>
+</svg>

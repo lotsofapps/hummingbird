@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-swoosh d-swoosh">
+  <title id="t-swoosh">Swoosh</title>
+  <desc id="d-swoosh">One curved blade tapers to a point; coral anchors its tail.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M230 800 C380 600 640 430 880 300 C600 620 380 760 270 820 Z" fill="#e9e1cd"/>
+    <circle cx="250" cy="810" r="46" fill="#f26b21"/>
+</svg>

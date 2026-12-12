@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-steps d-steps">
+  <title id="t-steps">Steps</title>
+  <desc id="d-steps">Three bars climb to the right; the top bar ends in coral.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g transform="rotate(-18 512 512)">
+      <rect x="230" y="650" width="220" height="94" rx="30" fill="#e9e1cd"/>
+      <rect x="370" y="520" width="250" height="94" rx="30" fill="#e9e1cd"/>
+      <rect x="510" y="390" width="280" height="94" rx="30" fill="#e9e1cd"/>
+      <circle cx="790" cy="437" r="40" fill="#f26b21"/>
+    </g>
+</svg>

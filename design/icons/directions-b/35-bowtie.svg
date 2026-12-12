@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-bowtie d-bowtie">
+  <title id="t-bowtie">Bowtie</title>
+  <desc id="d-bowtie">A large wing and a small wing meet at one coral joint.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g transform="rotate(-18 512 512)">
+      <path d="M240 760 L505 512 L240 264 Z" fill="#e9e1cd"/>
+      <path d="M784 660 L519 512 L784 364 Z" fill="#e9e1cd"/>
+      <circle cx="512" cy="512" r="34" fill="#f26b21"/>
+    </g>
+</svg>

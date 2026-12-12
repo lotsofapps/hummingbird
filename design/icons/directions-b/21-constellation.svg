@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-constellation d-constellation">
+  <title id="t-constellation">Constellation</title>
+  <desc id="d-constellation">Five discs ride one rising curve, the leading disc coral.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <circle cx="288" cy="736" r="46" fill="#e9e1cd"/>
+    <circle cx="396" cy="636" r="48" fill="#e9e1cd"/>
+    <circle cx="508" cy="552" r="50" fill="#e9e1cd"/>
+    <circle cx="628" cy="492" r="54" fill="#e9e1cd"/>
+    <circle cx="768" cy="438" r="64" fill="#f26b21"/>
+</svg>

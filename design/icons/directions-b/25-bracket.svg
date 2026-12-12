@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-bracket d-bracket">
+  <title id="t-bracket">Bracket</title>
+  <desc id="d-bracket">A thick corner turns into a blade; coral marks the elbow.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M320 790 L320 350 L660 350" fill="none" stroke="#e9e1cd" stroke-width="100" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M649 312 L671 388 L890 286 Z" fill="#e9e1cd"/>
+    <circle cx="320" cy="350" r="40" fill="#f26b21"/>
+</svg>

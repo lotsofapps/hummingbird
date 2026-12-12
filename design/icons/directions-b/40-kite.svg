@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-kite d-kite">
+  <title id="t-kite">Kite</title>
+  <desc id="d-kite">A solid rhombus trails one needle; coral marks the tail end.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M560 220 L780 440 L560 660 L340 440 Z" fill="#e9e1cd"/>
+    <path d="M536 684 L584 684 L320 860 Z" fill="#e9e1cd"/>
+    <circle cx="320" cy="860" r="30" fill="#f26b21"/>
+</svg>

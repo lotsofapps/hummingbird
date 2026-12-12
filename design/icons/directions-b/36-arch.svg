@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-arch d-arch">
+  <title id="t-arch">Arch</title>
+  <desc id="d-arch">One low arch carries a blade from its foot; coral anchors the other foot.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M270 760 A242 310 0 0 1 754 760" fill="none" stroke="#e9e1cd" stroke-width="96" stroke-linecap="round"/>
+    <path d="M720 729 L788 791 L889 612 Z" fill="#e9e1cd"/>
+    <circle cx="270" cy="760" r="50" fill="#f26b21"/>
+</svg>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-split-ring d-split-ring">
+  <title id="t-split-ring">Split Ring</title>
+  <desc id="d-split-ring">A thick ring is cut top and bottom; coral sits in one gap.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <circle cx="512" cy="512" r="260" fill="none" stroke="#e9e1cd" stroke-width="76"/>
+    <rect x="430" y="196" width="164" height="120" fill="#1b1d1e"/>
+    <rect x="430" y="708" width="164" height="120" fill="#1b1d1e"/>
+    <circle cx="512" cy="246" r="38" fill="#f26b21"/>
+</svg>

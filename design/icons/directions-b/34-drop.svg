@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-drop d-drop">
+  <title id="t-drop">Drop</title>
+  <desc id="d-drop">A cut teardrop leaves a coral tip beyond the seam.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <defs>
+      <path id="drop-shape" d="M512 200 C640 370 740 490 740 606 A228 228 0 1 1 284 606 C284 490 384 370 512 200 Z"/>
+      <clipPath id="drop-tip-clip"><rect x="0" y="0" width="1024" height="352"/></clipPath>
+    </defs>
+    <g transform="rotate(-35 512 512)">
+      <use href="#drop-shape" fill="#e9e1cd"/>
+      <use href="#drop-shape" fill="#f26b21" clip-path="url(#drop-tip-clip)"/>
+      <rect x="240" y="352" width="560" height="44" fill="#1b1d1e"/>
+    </g>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-comb d-comb">
+  <title id="t-comb">Comb</title>
+  <desc id="d-comb">A half disc carries three comb cuts; coral marks the body.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g transform="rotate(-15 512 512)">
+      <path d="M320 280 A280 280 0 0 1 320 840 Z" fill="#e9e1cd"/>
+      <g stroke="#1b1d1e" stroke-width="30" stroke-linecap="round">
+        <path d="M470 560 L620 560"/>
+        <path d="M450 485 L580 410"/>
+        <path d="M450 635 L580 710"/>
+      </g>
+      <circle cx="420" cy="560" r="40" fill="#f26b21"/>
+    </g>
+</svg>

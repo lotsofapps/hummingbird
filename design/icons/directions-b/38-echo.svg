@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-echo d-echo">
+  <title id="t-echo">Echo</title>
+  <desc id="d-echo">Two parallel blades repeat one stroke; coral anchors the front.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <path d="M386 760 L454 834 L888 361 Z" fill="#ded3b8"/>
+    <path d="M296 663 L364 737 L798 264 Z" fill="#e9e1cd"/>
+    <circle cx="330" cy="700" r="36" fill="#f26b21"/>
+</svg>

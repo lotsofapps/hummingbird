@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="t-divided-disc d-divided-disc">
+  <title id="t-divided-disc">Divided Disc</title>
+  <desc id="d-divided-disc">One wide cut divides the body; a needle leaves the cut and coral marks its tail.</desc>
+  <rect width="1024" height="1024" rx="232" fill="#1b1d1e"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#e9e1cd" stroke-opacity=".1" stroke-width="6"/>
+  <g transform="rotate(-32 512 512)">
+      <circle cx="512" cy="512" r="252" fill="#e9e1cd"/>
+      <rect x="202" y="458" width="660" height="100" fill="#1b1d1e"/>
+      <path d="M762 458 L762 558 L960 508 Z" fill="#e9e1cd"/>
+      <circle cx="262" cy="508" r="36" fill="#f26b21"/>
+    </g>
+</svg>
