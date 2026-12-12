@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { platformOrigins } from 'flea-market-creator-sdk';
+import { platformOrigins } from 'hummingbird-creator-sdk';
 import type { FakeCreatorOptions, FakeCreatorServer } from './server.js';
 import { createFakeCreator } from './server.js';
 
