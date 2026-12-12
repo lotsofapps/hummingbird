@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Head, chest, wing, tail · Hummingbird app icon, round 8</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="doc.css">
+<style>
+  .board-wrap { max-width: 1240px; margin: 0 auto; padding: 40px 24px 80px; }
+  .board-head { max-width: 820px; }
+  .board-head .lede { font-size: 16px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 10px; max-width: 74ch; }
+  .board-head .quote { font-family: var(--hb-cond); font-size: 17px; line-height: 1.45; color: var(--hb-cream); border-left: 2px solid var(--hb-orange); padding-left: 14px; margin: 16px 0 12px; max-width: 64ch; }
+  .board-head .quote span { display: block; font-family: var(--hb-mono); font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 7px; }
+  .board-head .meta { font-family: var(--hb-mono); font-size: 10px; line-height: 1.7; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin: 0; max-width: 80ch; }
+  .board-head .meta a { color: var(--hb-on-char-2); text-decoration-color: var(--hb-orange); text-underline-offset: 2px; }
+
+  .hero-board { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; margin-top: 34px; }
+  .hero { appearance: none; display: block; width: 100%; padding: 26px 26px 18px; background: var(--hb-cream); background-image: var(--hb-grain); border: 0; color: var(--hb-ink); text-align: left; cursor: zoom-in; font-family: var(--hb-ui); transition: background-color var(--hb-motion); }
+  .hero img { display: block; width: 100%; height: auto; }
+  .hero:hover { background-color: var(--hb-paper); }
+  .hero:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 3px; }
+  .hero-cap { display: block; font-family: var(--hb-mono); font-size: 10px; line-height: 1.6; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-ink-2); margin-top: 12px; }
+  .hero-cap b { color: var(--hb-ink); font-weight: 500; }
+  .hero-cap em { font-style: normal; color: var(--hb-orange-2); }
+
+  .spec { border-top: 1px solid var(--hb-char-rule); padding-top: 16px; }
+  .spec .kicker { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .16em; text-transform: uppercase; color: var(--hb-orange-2); margin: 0 0 8px; }
+  .spec h2 { font-family: var(--hb-display); font-weight: 400; font-size: 54px; line-height: .92; letter-spacing: .01em; text-transform: uppercase; color: var(--hb-cream); margin: 0 0 10px; }
+  .spec .desc { font-size: 14px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 12px; }
+  .spec .meta { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-on-char-3); margin: 0 0 14px; }
+  .spec ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hb-char-rule); }
+  .spec li { font-size: 13px; line-height: 1.5; color: var(--hb-on-char-2); padding: 9px 0; border-bottom: 1px solid var(--hb-char-rule); }
+  .spec li b { display: block; font-family: var(--hb-mono); font-size: 9px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--hb-cream); margin-bottom: 2px; }
+  .spec .hint { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted); margin: 14px 0 0; }
+
+  section.gap, section.fields, section.variants, section.transparency, section.sizes, section.source { margin-top: 64px; border-top: 1px solid var(--hb-char-rule); padding-top: 30px; }
+  section.gap h2, section.fields h2, section.variants h2, section.transparency h2, section.sizes h2, section.source h2 { margin-top: 0; }
+  .section-lede { font-size: 14px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 18px; max-width: 78ch; }
+
+  .gap-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .step { margin: 0; }
+  .step-stage { display: flex; align-items: center; justify-content: center; padding: 14px; background: var(--hb-cream); background-image: var(--hb-grain); }
+  .step-stage svg, .step-stage img { display: block; width: 100%; height: auto; }
+  .step figcaption { font-family: var(--hb-mono); font-size: 9px; line-height: 1.65; letter-spacing: .05em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 8px; }
+  .step figcaption b { display: block; color: var(--hb-cream); font-weight: 500; margin-bottom: 2px; }
+  .step figcaption em { font-style: normal; color: var(--hb-orange-2); }
+  .gap .note { font-family: var(--hb-mono); font-size: 9.5px; line-height: 1.7; letter-spacing: .03em; color: var(--hb-on-char-3); margin: 16px 0 0; max-width: 92ch; }
+
+  .field-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .field { margin: 0; }
+  .field-stage { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 12px; }
+  .field-stage img { display: block; width: 100%; height: auto; }
+  .field-white { background: #ffffff; }
+  .field-grey { background: #d8d6d0; }
+  .field-char { background: var(--hb-char); border: 1px solid var(--hb-char-rule); }
+  .field figcaption { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 8px; }
+  .field figcaption b { color: var(--hb-cream); font-weight: 500; }
+
+  .variant-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .variant { margin: 0; }
+  .variant button { appearance: none; display: block; width: 100%; padding: 18px; background: var(--hb-cream); background-image: var(--hb-grain); border: 1px solid transparent; cursor: zoom-in; transition: border-color var(--hb-motion); }
+  .variant button:hover { border-color: var(--hb-orange); }
+  .variant button:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 3px; }
+  .variant img { display: block; width: 100%; height: auto; }
+  .variant figcaption { font-size: 13px; line-height: 1.5; color: var(--hb-on-char-2); margin-top: 10px; }
+  .variant figcaption b { display: inline-block; font-family: var(--hb-display); font-weight: 400; font-size: 19px; letter-spacing: .04em; text-transform: uppercase; color: var(--hb-cream); margin: 3px 0 3px; }
+  .vtag { display: inline-block; font-family: var(--hb-mono); font-size: 9px; font-weight: 500; letter-spacing: .12em; color: var(--hb-char); background: var(--hb-orange); padding: 3px 6px 4px; }
+  .variants .note { font-family: var(--hb-mono); font-size: 9.5px; line-height: 1.7; letter-spacing: .03em; color: var(--hb-on-char-3); margin: 16px 0 0; max-width: 92ch; }
+
+  .transparency-row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .checker-card { margin: 0; flex: 0 1 360px; min-width: 0; }
+  .checker { padding: 14px; background-color: #f1ead8; background-image: linear-gradient(45deg, #d8d0ba 25%, transparent 25%), linear-gradient(-45deg, #d8d0ba 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #d8d0ba 75%), linear-gradient(-45deg, transparent 75%, #d8d0ba 75%); background-size: 24px 24px; background-position: 0 0, 0 12px, 12px -12px, -12px 0; }
+  .checker img { display: block; width: 100%; height: auto; }
+  .checker-card figcaption { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 8px; }
+  .checker-card figcaption b { color: var(--hb-cream); font-weight: 500; }
+  .transparency-copy { flex: 1 1 340px; min-width: 0; }
+  .transparency-copy p { font-size: 14px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 12px; max-width: 68ch; }
+  .transparency-copy code { font-family: var(--hb-mono); font-size: 12px; color: var(--hb-cream); }
+  .files { display: flex; flex-wrap: wrap; gap: 6px 14px; font-family: var(--hb-mono); font-size: 10px; letter-spacing: .04em; border-top: 1px solid var(--hb-char-rule); padding-top: 12px; }
+  .files a { color: var(--hb-cream); text-decoration: none; border-bottom: 1px solid var(--hb-orange); }
+  .files a:hover { color: var(--hb-orange-2); }
+
+  .size-set { margin-top: 18px; }
+  .size-set-head { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--hb-char-rule); padding-bottom: 6px; margin-bottom: 12px; }
+  .size-set-head h3 { font-family: var(--hb-display); font-weight: 400; font-size: 22px; letter-spacing: .04em; text-transform: uppercase; color: var(--hb-cream); margin: 0; }
+  .size-set-head span { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--hb-on-char-3); }
+  .size-strip { display: flex; flex-wrap: wrap; gap: 22px; align-items: flex-end; width: fit-content; max-width: 100%; background: var(--hb-cream); background-image: var(--hb-grain); padding: 18px 20px; }
+  .size-strip figure { margin: 0; }
+  .size-strip img { display: block; }
+  .size-strip .px10 img { width: 320px; height: 320px; image-rendering: pixelated; }
+  .size-strip .blur img { filter: blur(6px); }
+  .size-strip figcaption { font-family: var(--hb-mono); font-size: 9px; letter-spacing: .08em; color: var(--hb-muted); margin-top: 6px; }
+  .sizes .note { font-family: var(--hb-mono); font-size: 9.5px; line-height: 1.7; letter-spacing: .03em; color: var(--hb-on-char-3); margin: 14px 0 0; max-width: 92ch; }
+
+  .source-row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .source-icon { margin: 0; flex: 0 0 auto; }
+  .source-icon svg { display: block; width: 150px; height: 150px; box-sizing: border-box; padding: 10px; border: 1px solid var(--hb-char-rule); background: var(--hb-cream); }
+  .source-icon figcaption { font-family: var(--hb-mono); font-size: 9px; line-height: 1.6; letter-spacing: .06em; text-transform: uppercase; color: var(--hb-on-char-3); margin-top: 7px; max-width: 150px; }
+  .source-copy { flex: 1 1 340px; min-width: 0; }
+  .source-copy p { font-size: 14px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 10px; max-width: 74ch; }
+  .source-copy b { color: var(--hb-cream); font-weight: 500; }
+  .source-copy a { color: var(--hb-cream); text-decoration: none; border-bottom: 1px solid var(--hb-orange); }
+
+  .foot { margin-top: 50px; font-family: var(--hb-mono); font-size: 10px; line-height: 1.8; letter-spacing: .04em; color: var(--hb-on-char-3); max-width: 94ch; }
+  .foot code { font-size: 10px; }
+
+  .zoom { width: min(640px, calc(100vw - 32px)); border: 0; border-radius: 0; padding: 18px; background: var(--hb-cream); background-image: var(--hb-grain); color: var(--hb-ink); }
+  .zoom::backdrop { background: rgba(20, 22, 23, .82); }
+  .zoom img { display: block; width: 100%; height: auto; background: transparent; }
+  .zoom p { margin: 12px 0 0; font-family: var(--hb-mono); font-size: 11px; letter-spacing: .04em; color: var(--hb-ink-2); }
+  .zoom form { margin: 0; display: flex; justify-content: flex-end; }
+  .zoom .zoom-close { appearance: none; border: 1px solid var(--hb-ink); background: transparent; color: var(--hb-ink); font-family: var(--hb-cond); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 10px 6px; cursor: pointer; }
+  .zoom .zoom-close:focus-visible { outline: 2px solid var(--hb-orange); outline-offset: 2px; }
+
+  @media (max-width: 980px) { .hero-board { grid-template-columns: 1fr; } .spec { max-width: 640px; } }
+  @media (max-width: 760px) {
+    .board-wrap { padding: 28px 16px 60px; }
+    .hero { padding: 16px 16px 12px; }
+    .gap-row, .field-row, .variant-row { grid-template-columns: 1fr; }
+    .field-stage { padding: 10px; }
+    .size-strip { gap: 16px; padding: 14px; }
+    .size-strip .px10 img { width: 256px; height: 256px; }
+    .source-icon svg { width: 120px; height: 120px; }
+  }
+  @media (max-width: 420px) {
+    .size-strip .px10 img { width: 220px; height: 220px; }
+  }
+</style>
+</head>
+<body>
+<div class="board-wrap">
+  <header class="board-head">
+    <p class="eyebrow">Hummingbird design kit · app icon, round 8</p>
+    <h1>Head, chest, wing, tail</h1>
+    <p class="lede">The note says the shape is not natural. Round 7 drew a gesture: a long blade for a wing, a reduced head and chest, a body bent like a bow. Round 8 draws the bird instead. The head is a round volume. The beak is a long fine needle from the front of the face. The chest is full and tapers to a compact body. Both wings attach at the shoulder and beat in a readable pose. The tail is short and blunt, in proportion. Still one ink, still a flat mark, still no tile.</p>
+    <p class="quote">“The shape is not natural”<span>Owner note, verbatim</span></p>
+    <p class="meta">Built from the bird's proportions, not traced from a photograph. Same branch and pull request. Rounds 1–7 and the current app icon are untouched. The mark ships as a transparent SVG; the fields below are test surfaces, not part of the file. The owner picks; no winner is declared here.</p>
+  </header>
+
+  <main class="hero-board">
+    <button class="hero" type="button" data-zoom="icons/row8/n2-side.svg" aria-label="Open N2 at 1024 pixels">
+      <img src="icons/row8/n2-side.svg" width="1024" height="1024" alt="N2: a hummingbird hovering in side view — round head, long needle beak, full breast, near wing lifted, far wing raised, short blunt tail">
+      <span class="hero-cap"><b>N2 · hover, side</b> · 1024 × 1024 · <em>click for full size</em></span>
+    </button>
+
+    <aside class="spec" aria-label="Mark specification">
+      <p class="kicker">The mark, in one line</p>
+      <h2>Hover, side</h2>
+      <p class="desc">A hummingbird in a real hover: round head, full breast, both wings at the shoulder, short tail. One ink from beak to tail.</p>
+      <p class="meta">One ink · transparent · four flat fills, one silhouette</p>
+      <ul>
+        <li><b>Head</b>Round, on a short neck. The crown is one curve.</li>
+        <li><b>Beak</b>A long, fine, straight needle from the front of the face.</li>
+        <li><b>Chest</b>Full breast, tapering into a compact body.</li>
+        <li><b>Near wing</b>Attached at the shoulder, lifted in a beat.</li>
+        <li><b>Far wing</b>On the far side, raised and still readable as a wing.</li>
+        <li><b>Tail</b>Short and blunt, in proportion to the body.</li>
+      </ul>
+      <p class="hint">Recommendation: N2 — the clearest read at 32 px. The owner picks.</p>
+    </aside>
+  </main>
+
+  <section class="gap" aria-label="What the note changed">
+    <h2>Gesture, replaced by anatomy</h2>
+    <p class="section-lede">Round 7's wing was a long blade growing out of the back, with the head and chest reduced to a bend. Round 8 keeps the clean curve language but rebuilds the bird: every part now has its own volume, and the wing has a shoulder.</p>
+    <div class="gap-row">
+      <figure class="step">
+        <div class="step-stage"><img src="icons/row7/w1-lift.svg" width="1024" height="1024" alt="Round 7 W1: a gesture — blade wing, reduced head and chest"></div>
+        <figcaption><b>Round 7 · gesture</b>A blade from the back, the head and chest reduced. The note says it is not natural.</figcaption>
+      </figure>
+      <figure class="step">
+        <div class="step-stage"><img src="icons/row8/n2-side.svg" width="1024" height="1024" alt="Round 8 N2: the same bird with a round head, full breast, shoulder wing and short tail"></div>
+        <figcaption><b>Round 8 · anatomy</b>Round head, full breast, shoulder wing, far wing, short blunt tail. Same ink, same clean line.</figcaption>
+      </figure>
+      <figure class="step">
+        <div class="step-stage"><img src="icons/row8/n2-side-32.png" width="32" height="32" alt="N2 at 32 pixels, enlarged ten times" style="width:100%;max-width:256px;image-rendering:pixelated"></div>
+        <figcaption><b>Round 8 · at 32</b><em>The bird holds.</em> Head, beak, two wings and tail stay apart.</figcaption>
+      </figure>
+    </div>
+    <p class="note">The far wing is now real, not a slit or a blade: it is a second wing on the far side, raised in the same beat. The two wings and the tail frame the body instead of cutting into it. No stroke, no gradient, no second tone, no cut-out.</p>
+  </section>
+
+  <section class="fields" aria-label="Fields">
+    <h2>No field of its own</h2>
+    <p class="section-lede">The same N2 file on three surfaces. Ink on white and light grey; cream on charcoal. None of these fields is in the SVG.</p>
+    <div class="field-row">
+      <figure class="field">
+        <div class="field-stage field-white"><img src="icons/row8/n2-side.svg" width="1024" height="1024" alt="N2, ink on white"></div>
+        <figcaption><b>White</b> · ink #1b1d1e</figcaption>
+      </figure>
+      <figure class="field">
+        <div class="field-stage field-grey"><img src="icons/row8/n2-side.svg" width="1024" height="1024" alt="N2, ink on light grey"></div>
+        <figcaption><b>Light grey</b> · ink #1b1d1e</figcaption>
+      </figure>
+      <figure class="field">
+        <div class="field-stage field-char"><img src="icons/row8/n2-side-cream.svg" width="1024" height="1024" alt="N2, cream on charcoal"></div>
+        <figcaption><b>Charcoal</b> · cream #e9e1cd</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="variants" aria-label="Variants">
+    <h2>Three postures</h2>
+    <p class="section-lede">One ink and one drawing language in all three. The difference is the pose: front-on hover, side hover, rising flight.</p>
+    <div class="variant-row">
+      <figure class="variant">
+        <button type="button" data-zoom="icons/row8/n1-front.svg" aria-label="Open N1 at 1024 pixels">
+          <img src="icons/row8/n1-front.svg" width="1024" height="1024" alt="N1: both wings out and level, chest square to the viewer, beak to the right">
+        </button>
+        <figcaption><span class="vtag">N1</span><br><b>Hover, front</b><br>Both wings out, the chest square to the viewer. The calmest, most symmetric read.</figcaption>
+      </figure>
+      <figure class="variant">
+        <button type="button" data-zoom="icons/row8/n2-side.svg" aria-label="Open N2 at 1024 pixels">
+          <img src="icons/row8/n2-side.svg" width="1024" height="1024" alt="N2: side hover — round head, full breast, near wing lifted, far wing raised, short tail">
+        </button>
+        <figcaption><span class="vtag">N2</span><br><b>Hover, side</b><br>The classic hovering profile: round head, full breast, both wings raised, short tail. <em>Recommended.</em></figcaption>
+      </figure>
+      <figure class="variant">
+        <button type="button" data-zoom="icons/row8/n3-rise.svg" aria-label="Open N3 at 1024 pixels">
+          <img src="icons/row8/n3-rise.svg" width="1024" height="1024" alt="N3: rising flight — body leaned forward, beak tipped up, near wing high, far wing out to the side">
+        </button>
+        <figcaption><span class="vtag">N3</span><br><b>Rising flight</b><br>Body leaned forward, beak tipped up, one wing high and one out. The most upward posture.</figcaption>
+      </figure>
+    </div>
+    <p class="note">Ink #1b1d1e · cream #e9e1cd. Flat fills only: no second colour, no stroke, no gradient. Body, beak and two wings are separate fills of the same ink, so the silhouette is one mark.</p>
+  </section>
+
+  <section class="transparency" aria-label="Transparent background">
+    <h2>Transparent, by default</h2>
+    <p class="section-lede">The delivered SVG has no background, no rounded square and no keyline. The checkerboard shows the whole file: flat fills only.</p>
+    <div class="transparency-row">
+      <figure class="checker-card">
+        <div class="checker"><img src="icons/row8/n2-side.svg" width="1024" height="1024" alt="N2 on a checkerboard, confirming the transparent background"></div>
+        <figcaption><b>n2-side.svg</b> · 1024 × 1024 · transparent</figcaption>
+      </figure>
+      <div class="transparency-copy">
+        <p>Two tones ship for each posture: ink <code>#1b1d1e</code> and cream <code>#e9e1cd</code>. Each SVG is centred on a 1024 artboard, with a longest side of 748 units at most and a wide safe margin.</p>
+        <p>The body, beak and wings are separate paths in the same ink, so their overlaps merge into one silhouette. There is no internal edge, no slit and no cut-out. The gaps between the beak, the wings and the body are the artboard showing through.</p>
+        <div class="files" aria-label="SVG files">
+          <a href="icons/row8/n1-front.svg">n1 · front · ink</a>
+          <a href="icons/row8/n1-front-cream.svg">n1 · front · cream</a>
+          <a href="icons/row8/n2-side.svg">n2 · side · ink</a>
+          <a href="icons/row8/n2-side-cream.svg">n2 · side · cream</a>
+          <a href="icons/row8/n3-rise.svg">n3 · rise · ink</a>
+          <a href="icons/row8/n3-rise-cream.svg">n3 · rise · cream</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sizes" aria-label="Sizes">
+    <h2>Sizes</h2>
+    <p class="section-lede">The delivered PNGs at 180 and 32, each shown at true size and at 10×, plus a 180 px render under a 6 px blur. Ink on cream; the cream files are on the board above.</p>
+
+    <div class="size-set">
+      <div class="size-set-head"><h3>N1</h3><span>Hover, front · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row8/n1-front-180.png" width="180" height="180" alt="N1 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row8/n1-front-32.png" width="32" height="32" alt="N1 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row8/n1-front-32.png" width="32" height="32" alt="N1 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row8/n1-front-180.png" width="180" height="180" alt="N1 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="size-set">
+      <div class="size-set-head"><h3>N2</h3><span>Hover, side · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row8/n2-side-180.png" width="180" height="180" alt="N2 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row8/n2-side-32.png" width="32" height="32" alt="N2 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row8/n2-side-32.png" width="32" height="32" alt="N2 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row8/n2-side-180.png" width="180" height="180" alt="N2 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="size-set">
+      <div class="size-set-head"><h3>N3</h3><span>Rising flight · 180 and 32</span></div>
+      <div class="size-strip">
+        <figure><img src="icons/row8/n3-rise-180.png" width="180" height="180" alt="N3 at 180 pixels"><figcaption>180 px</figcaption></figure>
+        <figure><img src="icons/row8/n3-rise-32.png" width="32" height="32" alt="N3 at 32 pixels"><figcaption>32 px</figcaption></figure>
+        <figure class="px10"><img src="icons/row8/n3-rise-32.png" width="32" height="32" alt="N3 at 32 pixels, enlarged ten times"><figcaption>32 px · 10×</figcaption></figure>
+        <figure class="blur"><img src="icons/row8/n3-rise-180.png" width="180" height="180" alt="N3 at 180 pixels under a 6 pixel blur"><figcaption>180 px · 6 px blur</figcaption></figure>
+      </div>
+    </div>
+
+    <p class="note">At 32 px the head, beak, two wings and tail stay separate. Under the 6 px blur each mark holds as one soft bird shape; the long beak thins but does not break away.</p>
+  </section>
+
+  <section class="source" aria-label="Source">
+    <h2>What changed</h2>
+    <div class="source-row">
+      <figure class="source-icon">
+        <svg viewBox="128 194 768 636" role="img" aria-label="N2 geometry: body, beak and two wings as separate fills of one ink">
+          <path fill="#1b1d1e" d="M 573.19 266.17 C 552.16 258.85 514.71 274.4 496.42 288.11 C 478.13 301.81 471.74 326.49 463.52 348.42 C 455.29 370.36 452.55 396.87 447.07 419.71 C 441.59 442.55 437.01 463.58 430.62 485.51 C 424.23 507.45 416 529.38 408.68 551.32 C 401.36 573.25 394.98 596.09 386.75 617.12 C 378.52 638.15 369.39 660.99 359.33 677.44 C 349.27 693.89 338.3 702.11 326.43 715.82 C 314.56 729.53 297.18 746.89 288.05 759.69 C 278.92 772.5 269.76 782.53 271.6 792.59 C 273.43 802.65 287.14 821.85 299.01 820.01 C 310.88 818.17 329.17 797.17 342.88 781.63 C 356.59 766.08 368.46 742.34 381.27 726.79 C 394.07 711.24 405.04 699.37 419.65 688.41 C 434.26 677.44 452.55 671.05 469 660.99 C 485.45 650.92 503.74 639.96 518.36 628.09 C 532.97 616.21 545.77 603.41 556.74 589.7 C 567.71 575.99 575.93 560.45 584.16 545.83 C 592.38 531.22 599.7 515.67 606.09 501.96 C 612.48 488.26 617.06 474.55 622.54 463.58 C 628.03 452.61 633.51 444.39 638.99 436.16 C 644.48 427.94 653.61 423.36 655.44 414.23 C 657.28 405.1 655.44 395.03 649.96 381.33 C 644.48 367.62 635.35 351.17 622.54 331.97 C 609.74 312.78 594.22 273.49 573.19 266.17 Z"/>
+          <path fill="#1b1d1e" d="M 633.48 406.3 C 748.23 384.1 860.5 349.08 886 344.15 L 885.51 341.73 C 860.01 346.67 742.8 356.07 628.05 378.28 Z"/>
+          <path fill="#1b1d1e" d="M 534.2 481.02 C 532.78 476.71 529.29 462.59 525.68 455.16 C 522.08 447.73 517.18 442.36 512.57 436.49 C 507.96 430.65 503.03 425.3 498.04 420.09 C 493.02 414.89 487.81 409.98 482.52 405.21 C 477.23 400.44 471.77 395.91 466.23 391.5 C 460.7 387.08 455.02 382.86 449.29 378.72 C 443.53 374.61 437.69 370.63 431.77 366.74 C 425.85 362.85 419.84 359.09 413.76 355.39 C 407.67 351.69 401.5 348.07 395.3 344.53 C 389.08 340.99 382.8 337.51 376.47 334.09 C 370.13 330.66 363.75 327.29 357.3 323.94 C 350.89 320.6 344.42 317.31 337.89 314.02 C 331.39 310.73 324.84 307.49 318.29 304.23 C 311.71 300.96 305.1 297.73 298.49 294.47 C 291.88 291.23 285.25 287.97 278.59 284.71 C 271.95 281.44 265.29 278.18 258.65 274.86 C 251.99 271.57 245.33 268.23 238.67 264.88 C 232.03 261.51 225.37 258.14 218.73 254.71 C 212.1 251.28 205.46 247.8 198.86 244.29 C 192.25 240.78 185.67 237.22 179.09 233.63 C 172.53 230.01 165.98 226.36 159.46 222.63 C 152.93 218.93 143.23 213.23 139.99 211.34 C 136.75 209.44 137.99 208.16 139.99 211.34 C 141.99 214.52 148 224.03 152.03 230.42 C 156.06 236.78 160.09 243.14 164.12 249.53 C 168.18 255.89 172.23 262.28 176.32 268.67 C 180.4 275.03 184.49 281.42 188.63 287.78 C 192.77 294.17 196.91 300.53 201.1 306.86 C 205.3 313.19 209.52 319.53 213.77 325.83 C 218.05 332.14 222.35 338.44 226.71 344.67 C 231.04 350.92 235.46 357.14 239.9 363.31 C 244.37 369.48 248.87 375.62 253.44 381.71 C 258.02 387.77 262.66 393.8 267.37 399.75 C 272.09 405.67 276.89 411.57 281.74 417.38 C 286.62 423.17 291.56 428.9 296.6 434.52 C 301.65 440.14 306.77 445.65 312.04 451.08 C 317.27 456.48 322.59 461.77 328.05 466.92 C 333.48 472.08 339.04 477.12 344.72 482 C 350.39 486.88 356.18 491.6 362.13 496.15 C 368.05 500.7 374.11 505.09 380.33 509.26 C 386.56 513.42 392.89 517.4 399.42 521.13 C 405.97 524.83 412.63 528.37 419.51 531.55 C 426.42 534.73 433.44 537.72 440.82 540.16 C 448.19 542.62 455.29 545.45 463.77 546.24 C 472.21 547.01 486.91 545.09 491.54 544.85 Z"/>
+          <path fill="#1b1d1e" d="M 566.99 558.44 C 570.78 557.54 583.03 555.62 589.67 552.99 C 596.3 550.33 601.43 546.33 606.86 542.57 C 612.29 538.81 617.31 534.73 622.21 530.51 C 627.12 526.28 631.76 521.84 636.28 517.29 C 640.78 512.74 645.08 508 649.25 503.14 C 653.42 498.32 657.42 493.33 661.28 488.23 C 665.15 483.16 668.88 477.97 672.5 472.68 C 676.12 467.39 679.6 462.02 682.97 456.56 C 686.34 451.1 689.61 445.57 692.76 439.97 C 695.94 434.35 699.01 428.68 701.97 422.95 C 704.96 417.22 707.84 411.43 710.66 405.62 C 713.49 399.78 716.2 393.88 718.89 387.99 C 721.55 382.07 724.15 376.12 726.7 370.14 C 729.25 364.14 731.72 358.13 734.16 352.1 C 736.6 346.07 738.99 340.01 741.34 333.95 C 743.7 327.86 746 321.77 748.28 315.69 C 750.56 309.6 752.78 303.49 755 297.37 C 757.22 291.26 759.41 285.14 761.58 279.03 C 763.74 272.92 765.88 266.8 768.02 260.69 C 770.19 254.57 772.3 248.46 774.41 242.37 C 776.52 236.26 778.63 230.17 780.74 224.09 C 782.85 218 786.01 208.9 787.05 205.85 C 788.09 202.81 789.35 203.63 787.05 205.85 C 784.75 208.07 777.86 214.82 773.2 219.23 C 768.57 223.67 763.88 228.06 759.17 232.42 C 754.45 236.78 749.73 241.11 744.96 245.39 C 740.22 249.69 735.42 253.94 730.62 258.19 C 725.83 262.42 721 266.64 716.17 270.83 C 711.35 275 706.52 279.17 701.67 283.31 C 696.84 287.48 691.99 291.59 687.14 295.7 C 682.31 299.81 677.46 303.93 672.66 308.01 C 667.84 312.12 663.01 316.21 658.24 320.32 C 653.44 324.41 648.67 328.49 643.93 332.6 C 639.21 336.72 634.5 340.83 629.84 344.97 C 625.17 349.11 620.54 353.28 615.96 357.47 C 611.41 361.67 606.89 365.86 602.42 370.11 C 597.98 374.39 593.56 378.67 589.26 383.03 C 584.93 387.39 580.68 391.77 576.54 396.24 C 572.37 400.71 568.28 405.23 564.33 409.87 C 560.36 414.47 556.49 419.16 552.74 423.96 C 549.01 428.76 545.36 433.64 541.88 438.68 C 538.4 443.7 535 448.83 531.84 454.15 C 528.69 459.47 525.65 464.87 522.93 470.6 C 520.25 476.33 517.2 481.78 515.64 488.56 C 514.08 495.33 513.91 507.48 513.58 511.29 Z"/>
+        </svg>
+        <figcaption>N2 geometry · one ink, four fills</figcaption>
+      </figure>
+      <div class="source-copy">
+        <p><b>Kept:</b> the one-ink silhouette, the clean continuous curves, the soft tips, the flat fill, the transparent 1024 artboard.</p>
+        <p><b>Rebuilt:</b> the head is a round volume with a short neck. The beak is a long straight needle from the face. The chest is full and tapers to a compact body. The near wing attaches at the shoulder and lifts. A real far wing sits on the other side. The tail is short and blunt.</p>
+        <p><b>Removed:</b> the blade wing, the reduced head, the bow-shaped body and the long knife tail. No notch, no slit, no cut-out.</p>
+        <p><b>Unchanged:</b> one ink, flat fill, no stroke, 1024 × 1024, transparent, a longest side of 748 units at most. The photograph is the owner's reference and is not reproduced here.</p>
+        <p><a href="app-icon-row7.html">Round 7 board</a> · <a href="icons/row7/w1-lift.svg">round 7, W1</a> · <a href="icons/row8/n2-side.svg">round 8, N2</a></p>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot">Files: <code>design/icons/row8/n1-front.svg</code> · <code>n2-side.svg</code> · <code>n3-rise.svg</code> · cream versions · PNGs at 180 and 32. Board screenshot evidence: <code>docs/evidence/design-kit-app-icon-round8/</code>. The owner picks; no winner is declared.</p>
+</div>
+
+<dialog class="zoom" id="zoom" aria-label="Large icon view">
+  <form method="dialog"><button class="zoom-close" aria-label="Close">Close</button></form>
+  <img id="zoom-img" src="icons/row8/n2-side.svg" width="600" height="600" alt="">
+  <p id="zoom-caption">Hover, side · 1024 × 1024 · transparent</p>
+</dialog>
+
+<script>
+  const zoom = document.getElementById('zoom');
+  const zoomImg = document.getElementById('zoom-img');
+  document.querySelectorAll('[data-zoom]').forEach((button) => {
+    button.addEventListener('click', () => {
+      zoomImg.src = button.dataset.zoom;
+      zoomImg.alt = 'Hummingbird mark at 1024 pixels';
+      zoom.showModal();
+    });
+  });
+  zoom.addEventListener('click', (event) => { if (event.target === zoom) zoom.close(); });
+</script>
+</body>
+</html>
