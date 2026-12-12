@@ -651,6 +651,16 @@ async function visible(
   }
 }
 
+/** Wait until the entry has replaced its fallback link with the provider set. */
+async function firstProviderHref(page: Page, href: string): Promise<void> {
+  await page.waitForFunction(
+    (expected) =>
+      document.querySelector('.entry-acts a')?.getAttribute('href') ===
+      expected,
+    href,
+  );
+}
+
 /** The rendered text, lowercased so the kit's uppercase styling does not matter. */
 async function text(locator: ReturnType<Page['locator']>): Promise<string> {
   return (await locator.innerText()).toLowerCase();
@@ -969,6 +979,7 @@ describe('dashboard visual', () => {
           overrides: { '/auth/providers': { providers: signInProviders } },
         });
         try {
+          await firstProviderHref(two.page, '/auth/login/oidc');
           await visible(
             two.page.getByRole('heading', { level: 2, name: 'Sign in' }),
             `${width}px sign-in heading`,
@@ -1051,6 +1062,7 @@ describe('dashboard visual', () => {
           },
         });
         try {
+          await firstProviderHref(one.page, '/auth/login/oidc');
           await visible(
             one.page.locator('.entry-acts a').first(),
             `${width}px one-provider action`,
@@ -1108,6 +1120,7 @@ describe('dashboard visual', () => {
           },
         );
         try {
+          await firstProviderHref(refused.page, '/auth/login/oidc');
           await visible(
             refused.page.locator('.entry-alert'),
             `${width}px callback refusal`,
@@ -1150,6 +1163,7 @@ describe('dashboard visual', () => {
           },
         );
         try {
+          await firstProviderHref(unverified.page, '/auth/login/oidc');
           await visible(
             unverified.page.locator('.entry-alert'),
             `${width}px email-unverified refusal`,
