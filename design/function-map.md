@@ -25,7 +25,7 @@ HEADER   [ project ▾ ]                                  [ account ▾ ]
          switch sheet: projects, New project            sheet: Notifications, Sign out
 
 SALES  (opens)
-├─ head: today's line
+├─ head: the page title
 ├─ band: what is waiting, with Show
 ├─ controls: stage filter, find a sale
 ├─ list: one row per sale
@@ -80,7 +80,7 @@ current code or kit surface, so a reader can find it.
 
 | ID | Function | The job the creator does | How often | Today | Right unit |
 |---|---|---|---|---|---|
-| S1 | Check the day | See today's money and counts | Several times a day | `TodayPage` stat row | Part of the Sales head |
+| S1 | Check the day | See what needs attention and what sold | Several times a day | `SalesPage` needs strip and list | The Sales page |
 | S2 | Triage what is waiting | See what is stuck and open it | Daily | `TodayPage` pending warning; locked `.needs` | Band above the list |
 | S3 | Read the sale list | Scan what happened, newest first | Daily | `SalesPage` ledger; `TodayPage` recent table | Page list |
 | S4 | Narrow the list | Filter by stage, find one sale | Several times a week | None; `SalesPage` is unsearched | Two list controls |
@@ -246,8 +246,9 @@ two Setup pages.
 
 1. The buyer pays on the creator's hosted checkout page. The creator's service
    calls the paid notice, or a signed provider event arrives.
-2. **Sales** is already open. The today line (S1) changes, and the sale appears
-   in the list (S3) as `confirming` while the platform confirms the reservation.
+2. **Sales** is already open. The sale appears at the top of the list (S3) as
+   `confirming` while the platform confirms the reservation; the strip counts it
+   as `we are retrying` (S2).
 3. Open the row (S5). The pane shows payment verified, fulfilment
    `pending_confirmation`, and the delivery attempt.
 4. **There is no creator fulfil action.** The platform confirms and retries.
@@ -313,8 +314,8 @@ prerequisite. That is a real first-run failure, not a cosmetic one.
 
 ### 4.5 Checking payments
 
-1. **Sales** opens. Read the today line (S1): paid today, waiting, and the
-   count that needs a person. Read the band (S2).
+1. **Sales** opens. Read the strip (S2): the count that needs you and the count
+   we are retrying. Then scan the list (S1) for the newest sale and its stage.
 2. Narrow by stage (S4): awaiting payment, failed, confirming, code issued,
    in use. Search by order id or buyer reference when the buyer writes in.
 3. Open a sale (S5). Payment facts: provider, status, transaction id, amount,
@@ -431,7 +432,7 @@ change.
 
 A returning creator's first 30 seconds:
 
-1. The today line answers "did anything happen?" in one glance.
+1. The list opens first, so "did anything happen?" takes one glance.
 2. The band answers "is anything stuck?" and only counts what the creator can
    act on. "We are retrying" is a separate count, because it asks for nothing.
 3. The list answers "what was the last sale?" One row opens in place.
@@ -454,7 +455,7 @@ page: it would be a fourth place that exists only once, and the first sale
 would not appear where the creator was told to look.
 
 The one rule the lock already has right: no dashboard, no KPI cards, no empty
-chart. The today line is a sentence, not a card.
+chart. A count is a word in the strip, not a card.
 
 ---
 
