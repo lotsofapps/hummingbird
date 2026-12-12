@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales · sea trial · Hummingbird</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+  /* Sales states. Two-count band, stage filter, find, first-run cards and
+     the account sheet. Every colour and size follows the kit. */
+  .cap {
+    font-family: var(--hb-mono); font-size: 11px;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--hb-on-char-2);
+  }
+  .cap b { color: var(--hb-orange-2); font-weight: 500; margin-right: 8px; }
+  .cap span {
+    display: block; margin-top: 5px; max-width: 66ch;
+    font-family: var(--hb-ui); font-size: 13px; line-height: 1.45;
+    letter-spacing: .01em; text-transform: none; color: var(--hb-on-char-3);
+  }
+  .statewrap { display: flex; flex-direction: column; gap: 26px; width: 100%; max-width: var(--hb-frame-max); }
+  .needs .lnk { margin-left: 0; font-size: .9cqw; }
+  .needs .vsep { flex: none; width: 1px; height: 1.5cqw; background: var(--hb-char-rule); }
+  .needs .mut { color: var(--hb-on-char-3); }
+  .needs b.mut { color: var(--hb-on-char-3); font-weight: 500; }
+  .controls {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 1cqw;
+    padding: 1.1cqw 0; border-bottom: 1px solid var(--hb-rule-soft);
+  }
+  .filters { display: flex; flex-wrap: wrap; gap: .35cqw; }
+  .filters a {
+    font-family: var(--hb-mono); font-size: .78cqw;
+    letter-spacing: .1em; text-transform: uppercase; color: var(--hb-muted);
+    text-decoration: none; padding: .35cqw .55cqw;
+  }
+  .filters a:hover { color: var(--hb-ink); }
+  .filters a.on { background: var(--hb-ink); color: var(--hb-cream); }
+  .find { margin-left: auto; }
+  .find input {
+    width: 19cqw; font-family: var(--hb-mono); font-size: .8cqw; color: var(--hb-ink);
+    background: transparent; border: 0; border-bottom: 1px solid var(--hb-rule);
+    padding: .4cqw 0 .3cqw;
+  }
+  .find input::placeholder { color: var(--hb-muted); font-size: .74cqw; letter-spacing: .06em; text-transform: uppercase; }
+  .find input:focus { outline: none; border-bottom-color: var(--hb-orange); }
+  .pane .facts.six { grid-template-columns: repeat(3, 1fr); }
+  .pane .facts.six .fa:nth-child(3n + 1) { border-left: 0; padding-left: 0; }
+  .pane .facts.six .fa:nth-child(n + 4) { border-top: 1px solid var(--hb-char-rule); }
+  .pane .pacts a:first-child {
+    background: transparent; color: var(--hb-on-char);
+    border-bottom: 1px solid var(--hb-orange); padding: .45cqw 0;
+    font-family: var(--hb-mono); font-weight: 400;
+    font-size: .84cqw; letter-spacing: .12em;
+  }
+  .pane .pacts .q { flex-basis: 100%; margin-left: 0; max-width: none; text-align: left; font-size: .8cqw; letter-spacing: .08em; }
+  .firstcard {
+    margin-top: 1.5cqw; background: var(--hb-paper); border: 1px solid var(--hb-rule);
+    box-shadow: inset 3px 0 0 var(--hb-orange); padding: 1.3cqw 1.5cqw;
+  }
+  .firstcard h3 {
+    margin: 0; font-family: var(--hb-display); font-weight: 400;
+    font-size: 3.2cqw; line-height: .92; letter-spacing: .01em; text-transform: uppercase;
+  }
+  .firstcard p { margin: .5cqw 0 0; font-size: 1.15cqw; line-height: 1.5; color: var(--hb-muted); }
+  .cardlab {
+    margin-bottom: .35cqw; font-family: var(--hb-mono); font-size: .78cqw;
+    letter-spacing: .18em; text-transform: uppercase; color: var(--hb-muted);
+  }
+  .namecard .row { display: flex; align-items: center; gap: 1.2cqw; margin-top: 1cqw; }
+  .namecard input {
+    flex: 1; max-width: 26cqw; font-family: var(--hb-cond); font-weight: 600;
+    font-size: 1.6cqw; letter-spacing: .03em; color: var(--hb-ink);
+    background: transparent; border: 0; border-bottom: 1px solid var(--hb-ink); padding: .35cqw 0;
+  }
+  .firstrun .step { font-family: var(--hb-mono); font-size: .8cqw; letter-spacing: .14em; text-transform: uppercase; color: var(--hb-muted); }
+  .firstrun .step b { color: var(--hb-ink); font-weight: 500; }
+  .firstrun .lnk { display: inline-block; margin-top: .9cqw; }
+  .f-chip.mut { color: var(--hb-muted); border-color: var(--hb-rule); }
+  .empty {
+    padding: 1.2cqw 0 1.2cqw .6cqw; border-bottom: 1px solid var(--hb-rule-soft);
+    font-family: var(--hb-mono); font-size: .82cqw; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--hb-muted);
+  }
+  .listacts { display: flex; flex-wrap: wrap; gap: 1.6cqw; margin-top: 1.6cqw; }
+  @media (max-width: 620px) {
+    .statewrap { gap: 22px; }
+    .cap { padding: 0 16px; font-size: 9px; }
+    .cap b { margin-right: 6px; }
+    .cap span { font-size: 11.5px; margin-top: 4px; }
+    .needs { flex-wrap: wrap; }
+    .needs .lnk { font-size: 8.5px; }
+    .needs .vsep { height: 10px; }
+    .controls { gap: 8px; padding: 9px 0; }
+    .filters { gap: 4px; }
+    .filters a { font-size: 8px; padding: 4px 6px; }
+    .find { margin-left: 0; width: 100%; }
+    .find input { width: 100%; font-size: 9px; padding: 6px 0 5px; }
+    .find input::placeholder { font-size: 8.5px; }
+    .pane .facts.six { grid-template-columns: 1fr; }
+    .pane .pacts a:first-child { font-size: 8.5px; padding: 8px 0; }
+    .pane .pacts .q { display: block; flex-basis: 100%; margin: 0; max-width: none; text-align: left; font-size: 7.5px; }
+    .firstcard { margin-top: 12px; padding: 12px 13px; }
+    .firstcard h3 { font-size: 20px; }
+    .firstcard p { font-size: 10px; margin-top: 5px; }
+    .cardlab { font-size: 8px; }
+    .namecard .row { gap: 10px; margin-top: 9px; }
+    .namecard input { max-width: none; font-size: 15px; padding: 5px 0; }
+    .firstrun .step { font-size: 8px; }
+    .firstrun .lnk { margin-top: 8px; font-size: 8.5px; }
+    .empty { padding: 10px 0 10px 6px; font-size: 8.5px; }
+    .listacts { gap: 14px; margin-top: 12px; }
+  }
+
+  /* ==========================================================================
+     TRIAL — sea palette (2026-12-12). Scoped to .sea; the kit is unchanged.
+     Moodboard: deep underwater poster. The kit's charcoal becomes sea navy,
+     cream becomes deep teal, orange becomes coral, and ink becomes cream.
+     One coral area: the open sale's pane. Evidence and notes:
+     docs/evidence/design-kit-sea-trial/.
+     ========================================================================== */
+  .sea {
+    --hb-ground: #030c15;
+    --hb-char: #041522;
+    --hb-char-2: #0a2739;
+    --hb-cream: #0a2838;
+    --hb-paper: #12465a;
+    --hb-cream-2: #155066;
+    --hb-ink: #eee7d7;
+    --hb-ink-2: #c9d8d6;
+    --hb-muted: rgba(238, 231, 215, .68);
+    --hb-rule: rgba(238, 231, 215, .24);
+    --hb-rule-soft: rgba(238, 231, 215, .12);
+    --hb-orange: #d9543a;
+    --hb-orange-2: #ff8f63;
+    --hb-on-char: #eee7d7;
+    --hb-on-char-2: rgba(238, 231, 215, .7);
+    --hb-on-char-3: rgba(238, 231, 215, .62);
+    --hb-char-rule: rgba(238, 231, 215, .22);
+    --hb-char-rule-soft: rgba(238, 231, 215, .12);
+    --hb-icon-idle: rgba(238, 231, 215, .6);
+    --hb-icon-char: rgba(238, 231, 215, .72);
+    --hb-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.09'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* The sea: near-black navy at the top, brighter blue-teal at the bottom. */
+  body.sea {
+    background-color: var(--hb-ground);
+    background-image: var(--hb-grain),
+      linear-gradient(180deg, #030c15 0%, #072434 50%, #0d4a5c 100%);
+    background-size: 140px 140px, 100% 100%;
+  }
+  /* The frame is a dark sheet on that sea; the gradient shows through. */
+  .sea .frame {
+    background-color: rgba(10, 34, 48, .82);
+    background-image: var(--hb-grain);
+  }
+
+  /* The band keeps its motif and mark, redrawn in cream on deep teal. */
+  .sea .head {
+    background: #0d4155;
+    color: var(--hb-ink);
+  }
+  .sea .band-sales {
+    --band-motif: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 560 120'%3E%3Cg fill='none' stroke='%23ece4d2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M250 12v96M280 20v80M310 12v96M340 20v80M370 12v96M400 20v80M430 12v96M460 20v80M490 12v96M520 20v80' stroke-width='1.2' stroke-opacity='.13'/%3E%3Cpath d='M250 12v96M370 12v96M490 12v96' stroke-width='1.5' stroke-opacity='.24'/%3E%3Ccircle cx='190' cy='44' r='22' stroke-width='1.6' stroke-opacity='.3'/%3E%3Cpath d='M190 44V30M190 44l12 7' stroke-width='1.8' stroke-opacity='.4'/%3E%3Cpath d='M188 10v6M191 10v6M194 10v6' stroke-width='1.2' stroke-opacity='.2'/%3E%3C/g%3E%3Cg fill='%23ece4d2' fill-opacity='.18'%3E%3Crect x='166' y='82' width='48' height='7'/%3E%3Crect x='486' y='96' width='18' height='12'/%3E%3C/g%3E%3C/svg%3E");
+    --band-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 42'%3E%3Cg fill='%23ece4d2'%3E%3Crect x='2' y='14' width='4' height='22'/%3E%3Crect x='10' y='20' width='3' height='16' fill-opacity='.45'/%3E%3Crect x='17' y='14' width='4' height='22'/%3E%3Ccircle cx='48' cy='20' r='13'/%3E%3C/g%3E%3Cpath d='M48 20v-7M48 20l6 4' fill='none' stroke='%23ff8f63' stroke-width='2' stroke-linecap='round'/%3E%3Crect x='35' y='33' width='42' height='5' fill='%23ece4d2' fill-opacity='.35'/%3E%3C/svg%3E");
+  }
+
+  /* One coral area: the open sale's pane. Navy ink on coral, 4.8:1. */
+  .sea .pane {
+    --hb-on-char: #050f18;
+    --hb-on-char-2: #071520;
+    --hb-on-char-3: rgba(5, 15, 24, .55);
+    --hb-char-rule: rgba(5, 15, 24, .28);
+    --hb-char-rule-soft: rgba(5, 15, 24, .16);
+    background-color: var(--hb-orange);
+    color: var(--hb-on-char);
+    border-top-color: #050f18;
+  }
+  .sea .pane::after {
+    background: repeating-linear-gradient(90deg, #050f18 0 .18cqw, transparent .18cqw .38cqw, #050f18 .38cqw .54cqw, transparent .54cqw .8cqw);
+  }
+  .sea .pane .pacts a:hover,
+  .sea .pane .pacts a:first-child { border-bottom-color: #050f18; }
+
+  /* Coral fills carry navy text, as orange fills carried ink. */
+  .sea .btn,
+  .sea .f-rail a.on,
+  .sea .sale .st.warn,
+  .sea .sale.open .it::after,
+  .sea .orow .s.mut,
+  .sea .steps b { color: #050f18; }
+  .sea .f-rail a.on { border-left-color: #050f18; }
+  .sea .f-rail a.on .ic { color: #050f18; }
+  /* --hb-cream is the frame surface here, so the initials take the ink. */
+  .sea .f-who { color: var(--hb-ink); }
+  .sea .sheet .confirm .clab,
+  .sea .sheet .confirm .cline,
+  .sea .sheet .confirm .csub,
+  .sea .sheet .confirm .acts a { color: #050f18; }
+
+  .sea .sheetlayer { background: rgba(3, 12, 21, .68); }
+
+  @media (max-width: 620px) {
+    .sea .f-rail a.on { color: var(--hb-on-char); border-left-color: transparent; }
+    .sea .f-rail a.on .ic { color: var(--hb-orange-2); }
+  }
+</style>
+</head>
+<body class="sea">
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <!-- Hummingbird design kit — icons (v3, locked 2026-12-10)
+       24 grid, 1.5 stroke, round caps, no fill, currentColor.
+       Use: <svg class="ic ic-16"><use href="icons.svg#i-sales"/></svg>
+       One term, one icon. The map is in ux.md.
+       Redrawn 2026-12-11 as old objects in the kit's hand; the term map is unchanged. -->
+
+  <symbol id="i-sales" viewBox="0 0 24 24">
+    <path d="M6.3 3.5h11.4v16.7l-1.6-1-1.6 1-1.6-1-1.6 1-1.6-1-1.6 1-1.8-1.1z"/>
+    <path d="M9 6.4h6M9 9.4h6M9 12.4h3.6"/>
+    <path d="M9 15.5h6" stroke-dasharray="1.2 1.8"/>
+  </symbol>
+
+  <symbol id="i-offers" viewBox="0 0 24 24">
+    <path d="M20.4 5.3v5.4a1.8 1.8 0 0 1-.5 1.3l-8 8a1.8 1.8 0 0 1-2.5 0l-4.7-4.7a1.8 1.8 0 0 1 0-2.5l8-8a1.8 1.8 0 0 1 1.3-.5h5.4a1 1 0 0 1 1 1z"/>
+    <circle cx="17.6" cy="7.6" r="1.25"/>
+  </symbol>
+
+  <symbol id="i-setup" viewBox="0 0 24 24">
+    <rect x="3.6" y="4.4" width="16.8" height="15.2" rx="1.4"/>
+    <path d="M6.2 8.3h11.6M6.2 12.1h11.6M6.2 15.9h11.6"/>
+    <circle cx="10.2" cy="8.3" r="1.4"/>
+    <circle cx="14.6" cy="12.1" r="1.4"/>
+    <circle cx="8.6" cy="15.9" r="1.4"/>
+  </symbol>
+
+  <symbol id="i-project" viewBox="0 0 24 24">
+    <path d="M3.5 8.2V6.3a1.5 1.5 0 0 1 1.5-1.5h3.6l1.8 1.9h7.6a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/>
+    <path d="M3.5 9.5h17"/>
+    <circle cx="16.6" cy="12.6" r="1.1"/>
+    <path d="M8 12.6h5.8"/>
+  </symbol>
+
+  <symbol id="i-service" viewBox="0 0 24 24">
+    <rect x="3.9" y="4" width="16.2" height="6.8" rx="1.2"/>
+    <rect x="3.9" y="13.2" width="16.2" height="6.8" rx="1.2"/>
+    <path d="M7.2 7.4h2M12.2 7.4h2"/>
+    <path d="M7.2 16.6h6.6"/>
+    <circle cx="17" cy="16.6" r=".9"/>
+  </symbol>
+
+  <symbol id="i-payments" viewBox="0 0 24 24">
+    <rect x="3.2" y="5.8" width="17.6" height="12.4" rx="1.6"/>
+    <path d="M3.2 9.2h17.6"/>
+    <path d="M6.4 12.4h3M6.4 15h2.2M12.4 12.4h2M12.4 15h3.4"/>
+    <circle cx="17.6" cy="15" r="1"/>
+  </symbol>
+
+  <symbol id="i-keys" viewBox="0 0 24 24">
+    <ellipse cx="12" cy="5.9" rx="3.1" ry="3.3"/>
+    <ellipse cx="12" cy="5.9" rx="1.1" ry="1.2"/>
+    <path d="M12 9.2v11.4"/>
+    <path d="M12 13.8h3.4v2.3H12"/>
+    <path d="M12 18.3h2.2v1.9H12"/>
+    <path d="M10.7 9.2h2.6"/>
+  </symbol>
+
+  <symbol id="i-activity" viewBox="0 0 24 24">
+    <path d="M3.2 4.9c5.9-.5 11.8-.5 17.6 0M3.2 19.1c5.9.5 11.8.5 17.6 0"/>
+    <path d="M3.2 12h3.2l2-4.4 3 8.8 2.4-5.8 1.6 3.4h5.4"/>
+  </symbol>
+
+  <symbol id="i-claim" viewBox="0 0 24 24">
+    <path d="M3.4 8.4a2 2 0 0 1 2-2h13.2a2 2 0 0 1 2 2v1.4a1.6 1.6 0 0 0 0 3.2v1.4a2 2 0 0 1-2 2H5.4a2 2 0 0 1-2-2v-1.4a1.6 1.6 0 0 0 0-3.2z"/>
+    <path d="M13.9 6.6v10.8" stroke-dasharray="1.4 2"/>
+    <path d="M6.1 10.3h4.8M6.1 13.3h3.6"/>
+  </symbol>
+
+  <symbol id="i-access" viewBox="0 0 24 24">
+    <circle cx="12" cy="10.6" r="7.2"/>
+    <path d="M12 3.4v1.6M18.6 10.6h-1.6M5.4 10.6h1.6M16.7 5.9l-1.1 1.1M7.3 5.9l1.1 1.1"/>
+    <path d="M12 10.6 15.4 7.3"/>
+    <circle cx="12" cy="10.6" r=".9"/>
+    <path d="M9.8 17.8h4.4l1 2.6H8.8z"/>
+  </symbol>
+
+  <symbol id="i-delivery" viewBox="0 0 24 24">
+    <path d="M20.8 3.8 3.4 10.9l6.5 2.5 2.5 6.5z"/>
+    <path d="M20.8 3.8 9.9 13.4"/>
+    <path d="M2.8 20.4c1.8.2 3.3-.3 4.5-1.5" stroke-dasharray="1.2 1.8"/>
+  </symbol>
+
+  <symbol id="i-buy" viewBox="0 0 24 24">
+    <path d="M9.4 14.6 14.7 9.3"/>
+    <path d="M12.3 7.6 14.2 5.7a3.5 3.5 0 0 1 4.9 4.9l-1.9 1.9"/>
+    <path d="M11.7 16.4l-1.9 1.9a3.5 3.5 0 0 1-4.9-4.9l1.9-1.9"/>
+  </symbol>
+
+  <symbol id="i-copy" viewBox="0 0 24 24">
+    <rect x="9" y="3.4" width="11" height="13" rx="1.4"/>
+    <path d="M5.3 6.9h8.5l3.5 3.5v9.2a1.5 1.5 0 0 1-1.5 1.5H6.8a1.5 1.5 0 0 1-1.5-1.5z"/>
+    <path d="M13.8 6.9v3.5h3.5"/>
+    <path d="M8 14.1h6M8 16.5h4.2"/>
+  </symbol>
+
+  <symbol id="i-reveal" viewBox="0 0 24 24">
+    <path d="M2.8 12s3.5-5.6 9.2-5.6S21.2 12 21.2 12s-3.5 5.6-9.2 5.6S2.8 12 2.8 12z"/>
+    <circle cx="12" cy="12" r="2.7"/>
+    <circle cx="12" cy="12" r=".8"/>
+    <path d="M5.7 7.7 4.8 6.3M9.5 6.2 9 4.7M14.5 6.2l.5-1.5M18.3 7.7l.9-1.4"/>
+  </symbol>
+
+  <symbol id="i-replace" viewBox="0 0 24 24">
+    <path d="M4.1 8.4c4.3-.6 8.7-.5 13.2.2"/>
+    <path d="M14.4 5.4l3.1 3.1-3.1 3.1"/>
+    <path d="M19.9 15.6c-4.3.6-8.7.5-13.2-.2"/>
+    <path d="M9.6 18.6l-3.1-3.1 3.1-3.1"/>
+  </symbol>
+
+  <symbol id="i-remove" viewBox="0 0 24 24">
+    <path d="M12 3.5c2.2 0 4.2.8 5.7 2.3 1.5 1.5 2.3 3.5 2.3 5.7 0 2.2-.8 4.2-2.3 5.7-1.5 1.5-3.5 2.3-5.7 2.3s-4.2-.8-5.7-2.3C4.8 15.7 4 13.7 4 11.5c0-2.2.8-4.2 2.3-5.7C7.8 4.3 9.8 3.5 12 3.5z"/>
+    <path d="M8.6 11.5h6.8"/>
+    <path d="M9.6 16.4 8.2 21l3.8-1.3 3.8 1.3-1.4-4.6"/>
+  </symbol>
+
+  <symbol id="i-revoke" viewBox="0 0 24 24">
+    <path d="M12 3.5c2.2 0 4.2.8 5.7 2.3 1.5 1.5 2.3 3.5 2.3 5.7 0 2.2-.8 4.2-2.3 5.7-1.5 1.5-3.5 2.3-5.7 2.3s-4.2-.8-5.7-2.3C4.8 15.7 4 13.7 4 11.5c0-2.2.8-4.2 2.3-5.7C7.8 4.3 9.8 3.5 12 3.5z"/>
+    <path d="M6 17.5 17.8 5.7"/>
+    <path d="M9.6 16.4 8.2 21l3.8-1.3 3.8 1.3-1.4-4.6"/>
+  </symbol>
+
+  <symbol id="i-history" viewBox="0 0 24 24">
+    <circle cx="12" cy="13" r="7"/>
+    <path d="M10 6h4v1.7h-4z"/>
+    <path d="M10.7 6V4.4a1.3 1.3 0 0 1 2.6 0V6"/>
+    <path d="M12 9.1v3.8l2.5 1.5"/>
+  </symbol>
+
+  <symbol id="i-create" viewBox="0 0 24 24">
+    <path d="M12 4.3v15.4M4.3 12h15.4"/>
+    <path d="M10.7 4.3h2.6M10.7 19.7h2.6M4.3 10.7v2.6M19.7 10.7v2.6"/>
+  </symbol>
+
+  <symbol id="i-filter" viewBox="0 0 24 24">
+    <path d="M3.6 4.9h16.8l-6.6 7.7v6.6l-3.6 1.3v-7.9z"/>
+    <path d="M4.7 6.1c4.9 1.1 9.7 1.1 14.6 0"/>
+    <path d="M10 17.2h4"/>
+  </symbol>
+</svg>
+
+<div class="hb-page">
+<div class="statewrap">
+
+  <div class="cap"><b>1</b>Returning creator<span>Sales opens with today's line, two counts, the stage filter and find, and one sale open in place. The claim is issued, so the pane offers Reveal code. No reissue, no revoke.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main">
+        <div class="head band-sales"><h2>Sales</h2><div class="today"><b>$66</b> paid today · 3 waiting · 1 needs you</div></div>
+        <div class="needs"><b>1 needs you</b><span>paid notice to resend</span><a class="lnk" href="#">Show</a><span class="vsep"></span><b class="mut">2 we are retrying</b><span class="mut">payment confirmation</span><a class="lnk" href="#">Show</a></div>
+        <div class="controls">
+          <div class="filters"><a class="on" href="#">All</a><a href="#">Awaiting payment</a><a href="#">Confirming</a><a href="#">Code issued</a><a href="#">In use</a><a href="#">Failed</a><a href="#">Needs support</a></div>
+          <label class="find"><input type="search" placeholder="Order id or buyer reference" aria-label="Order id or buyer reference"></label>
+        </div>
+        <div class="cols"><span>Time</span><span>Offer</span><span class="c-buyer">Buyer reference</span><span class="r">Amount</span><span>Stage</span></div>
+        <div class="sale"><span class="tm">14:22</span><span class="it">xA568</span><span class="by">b_9f2c4a</span><span class="am">$12.00</span><span class="st">in use</span></div>
+        <div class="sale open"><span class="tm">14:18</span><span class="it">starter</span><span class="by">b_71af03</span><span class="am">$3.00</span><span class="st">code issued</span></div>
+        <div class="pane">
+          <div class="plabel">Claim</div><div class="pkey">HB-7C4A-••••</div>
+          <div class="pnote">Shown once. Reveal returns the code in this response, records the reveal in history, and clears it when you close the sale.</div>
+          <div class="facts six">
+            <div class="fa"><div class="k">Payment</div><div class="v">Paddle · paid<i>txn_01j9k2m7…4f</i><i>quoted fee $0.42</i></div></div>
+            <div class="fa"><div class="k">Fulfilment</div><div class="v">confirmed<i>reservation consumed · 1 attempt</i></div></div>
+            <div class="fa"><div class="k">Claim</div><div class="v">issued<i>not revealed yet</i></div></div>
+            <div class="fa"><div class="k">Access</div><div class="v">active · 500 left<i>expires in 30 days</i></div></div>
+            <div class="fa"><div class="k">Delivery</div><div class="v">delivered<i>buyer page · 38 ms</i></div></div>
+            <div class="fa"><div class="k">Source</div><div class="v">hosted checkout<i>offer buy link · provider event</i></div></div>
+          </div>
+          <div class="pacts"><a href="#">Reveal code</a><a href="#">History</a><a href="#">Contact support</a><span class="q">Resend paid notice shows only on a sale awaiting your notice</span></div>
+        </div>
+        <div class="sale"><span class="tm">13:47</span><span class="it">xA568</span><span class="by">b_2d90e8</span><span class="am">$12.00</span><span class="st">confirming</span></div>
+        <div class="sale"><span class="tm">12:41</span><span class="it">lookup-pro</span><span class="by">b_0e7a11</span><span class="am">$24.00</span><span class="st">confirming</span></div>
+        <div class="sale"><span class="tm">12:05</span><span class="it">lookup-pro</span><span class="by">b_88e1c2</span><span class="am">$24.00</span><span class="st">awaiting payment</span></div>
+        <div class="sale"><span class="tm">11:05</span><span class="it">xA568</span><span class="by">b_5c14d7</span><span class="am">$12.00</span><span class="st warn">failed</span></div>
+        <div class="sale"><span class="tm">09:12</span><span class="it">starter</span><span class="by">b_4ab2f9</span><span class="am">$3.00</span><span class="st">in use</span></div>
+        <div class="listacts"><a class="lnk" href="#">Record an off-platform sale</a></div>
+      </main>
+    </div>
+  </div>
+
+  <div class="cap"><b>2</b>Waiting on your notice<span>Resend paid notice appears only while payment waits on the creator's authenticated notice. It records a payment; it never resends a code.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main">
+        <div class="head band-sales"><h2>Sales</h2><div class="today"><b>$66</b> paid today · 3 waiting · 1 needs you</div></div>
+        <div class="needs"><b>1 needs you</b><span>paid notice to resend</span><a class="lnk" href="#">Show</a><span class="vsep"></span><b class="mut">2 we are retrying</b><span class="mut">payment confirmation</span><a class="lnk" href="#">Show</a></div>
+        <div class="controls">
+          <div class="filters"><a href="#">All</a><a class="on" href="#">Awaiting payment</a><a href="#">Confirming</a><a href="#">Code issued</a><a href="#">In use</a><a href="#">Failed</a><a href="#">Needs support</a></div>
+          <label class="find"><input type="search" placeholder="Order id or buyer reference" aria-label="Order id or buyer reference"></label>
+        </div>
+        <div class="cols"><span>Time</span><span>Offer</span><span class="c-buyer">Buyer reference</span><span class="r">Amount</span><span>Stage</span></div>
+        <div class="sale open"><span class="tm">12:05</span><span class="it">lookup-pro</span><span class="by">b_88e1c2</span><span class="am">$24.00</span><span class="st">awaiting payment</span></div>
+        <div class="pane">
+          <div class="plabel">Payment</div><div class="pkey">Waiting on your notice</div>
+          <div class="pnote">Resend records your authenticated paid notice for this order. It does not resend a claim code.</div>
+          <div class="facts">
+            <div class="fa"><div class="k">Payment</div><div class="v">awaiting your notice<i>provider txn not seen yet</i></div></div>
+            <div class="fa"><div class="k">Fulfilment</div><div class="v">awaiting payment<i>no reservation consumed</i></div></div>
+            <div class="fa"><div class="k">Source</div><div class="v">hosted checkout<i>offer buy link</i></div></div>
+          </div>
+          <div class="pacts"><a href="#">Resend paid notice</a><a href="#">History</a><a href="#">Contact support</a><span class="q">One confirmed action; no claim is issued until the payment is verified</span></div>
+        </div>
+        <div class="sale"><span class="tm">11:05</span><span class="it">xA568</span><span class="by">b_5c14d7</span><span class="am">$12.00</span><span class="st warn">failed</span></div>
+      </main>
+    </div>
+  </div>
+
+  <div class="cap"><b>3</b>New creator<span>Sales still opens with no project: name it in one field, read one next step, and let the list stay quiet.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip mut">No project <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main">
+        <div class="head band-sales"><h2>Sales</h2><div class="today">No sales yet.</div></div>
+        <div class="firstcard namecard">
+          <div class="cardlab">New project</div>
+          <h3>Name your project</h3>
+          <p>This is the name only you see. Naming it fills the chip; you can change it later.</p>
+          <div class="row"><input type="text" placeholder="Northline" aria-label="Project name"><a class="btn" href="#">Save</a></div>
+        </div>
+        <div class="firstcard firstrun">
+          <div class="step"><b>Step 2 of 4</b> · Add your service endpoint</div>
+          <p>Paste the URL your service listens on. You will use it to fetch entitlements for every sale.</p>
+          <a class="lnk" href="your-service.html">Open Your service</a>
+        </div>
+        <div class="cols"><span>Time</span><span>Offer</span><span class="c-buyer">Buyer reference</span><span class="r">Amount</span><span>Stage</span></div>
+        <div class="empty">No sales yet. Your first sale will appear here.</div>
+      </main>
+    </div>
+  </div>
+
+  <div class="cap"><b>4</b>Account sheet<span>The account chip opens one sheet: the notification email for the whole account, and Sign out. It is not a project page.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body" aria-hidden="true">
+      <nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main" style="min-height:420px">
+        <div class="head band-sales"><h2>Sales</h2><div class="today"><b>$66</b> paid today · 3 waiting · 1 needs you</div></div>
+      </main>
+    </div>
+    <div class="sheetlayer">
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="accountname">
+        <div class="stop">
+          <div><div class="slab">Account</div><h3 class="sname" id="accountname">Notifications</h3><div class="smeta">one address for this account</div></div>
+          <a class="lnk close" href="#">Close</a>
+        </div>
+        <div class="sect first"><div class="k">Notification email</div><div class="v">you@northline.dev <span class="mut">platform alerts go here, never to buyers</span></div></div>
+        <div class="sect"><div class="k">Identity</div><div class="v">ian@northline.dev <span class="mut">linked by the operator</span></div></div>
+        <div class="sect"><div class="k"></div><div class="v"><div class="acts"><a href="#">Change email</a><a href="#">Sign out</a></div></div></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</div>
+</body>
+</html>
+
