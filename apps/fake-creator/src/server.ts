@@ -11,15 +11,14 @@ import { createServiceLog } from '@hummingbird/observability';
 import { signedPaddlePaidNotice } from './paddle.js';
 
 // A stand-in for the two outbound dependencies the buyer path calls. One
-// process carries four faces:
+// process carries three faces:
 //
 //   creator   POST /creator/v1/metadata
 //             POST /creator/v1/reservations
 //             POST /creator/v1/reservations/confirm
 //             The contract the real client expects, with the bearer token,
 //             idempotent reservations, CAPACITY and RESERVATION_TTL_SECONDS.
-//   provider  POST /paddle/transactions
-//   checkout  GET  /checkout       the fake Paddle page a seller-owned
+//   checkout  GET  /checkout       the fake Paddle page a creator-owned
 //             POST /checkout/pay   connection hands the buyer to. Pay acts as
 //                                  the creator: it receives the provider's
 //                                  signed notice, verifies it with the
@@ -43,8 +42,8 @@ import { signedPaddlePaidNotice } from './paddle.js';
 // The fault face is opt-in. Unless the server is created with faults enabled,
 // every /fake route answers 404 exactly like an unknown route, so a fake
 // reachable through a public tunnel exposes no way to arm a fault or read what
-// it saw. The checkout face is opt-in the same way. The creator face, the
-// Paddle face and /health stay unconditional.
+// it saw. The checkout face is opt-in the same way. The creator face and
+// /health stay unconditional.
 
 export const faultModes = [
   'slow',
@@ -63,7 +62,7 @@ export type FakeCreatorItem = {
 };
 
 /**
- * The checkout face: the fake Paddle page a seller-owned connection hands the
+ * The checkout face: the fake Paddle page a creator-owned connection hands the
  * buyer to. Pay receives the provider's signed transaction.completed notice,
  * verifies it, converts it with the SDK, tells the platform the order is paid
  * with the creator API key, and sends the buyer back to the purchase page.
@@ -113,11 +112,6 @@ export type FakeCreatorReport = {
     path: string;
     received_at: string;
   } | null;
-  last_transaction: {
-    id: string;
-    custom_data: unknown;
-    checkout_url: string;
-  } | null;
   reservations: {
     granted: number;
     capacity: number;
@@ -146,7 +140,6 @@ const maxBodyBytes = 64 * 1024;
 const metadataRoute = 'POST /creator/v1/metadata';
 const reservationsRoute = 'POST /creator/v1/reservations';
 const confirmRoute = 'POST /creator/v1/reservations/confirm';
-const transactionRoute = 'POST /paddle/transactions';
 
 const defaultItem: FakeCreatorItem = {
   name: 'Local fake item',
@@ -397,7 +390,6 @@ export function createFakeCreator(
   const counters = new Map<string, number>();
   let granted = 0;
   let lastRequest: FakeCreatorReport['last_request'] = null;
-  let lastTransaction: FakeCreatorReport['last_transaction'] = null;
   let fault: { mode: FaultMode; remaining: number } | null = null;
 
   function record(method: string, path: string): void {
@@ -485,21 +477,6 @@ export function createFakeCreator(
         description: item.description,
         image_url: item.image_url,
       },
-    };
-  }
-
-  function transaction(body: Body | null): Result {
-    const number = counters.get(transactionRoute) ?? 1;
-    const id = `txn_fake_${number}`;
-    const checkoutUrl = `https://sandbox-checkout.invalid/${id}`;
-    lastTransaction = {
-      id,
-      custom_data: body?.custom_data ?? null,
-      checkout_url: checkoutUrl,
-    };
-    return {
-      status: 200,
-      body: { data: { id, checkout: { url: checkoutUrl } } },
     };
   }
 
@@ -634,7 +611,6 @@ export function createFakeCreator(
     return {
       calls: Object.fromEntries(counters),
       last_request: lastRequest,
-      last_transaction: lastTransaction,
       reservations: {
         granted,
         capacity,
@@ -727,8 +703,7 @@ export function createFakeCreator(
     const known =
       route === metadataRoute ||
       route === reservationsRoute ||
-      route === confirmRoute ||
-      route === transactionRoute;
+      route === confirmRoute;
     if (!known) {
       // Drain any body so a disabled or unknown route keeps the connection
       // reusable and answers exactly like any other missing route.
@@ -769,8 +744,7 @@ export function createFakeCreator(
       result = metadata(body, mode === 'bad-metadata');
     else if (route === reservationsRoute)
       result = reserve(body, mode === 'dup-reservation');
-    else if (route === confirmRoute) result = confirm(body);
-    else result = transaction(body);
+    else result = confirm(body);
     if (creatorCall) writeAnswer(request, route, result);
     send(response, result.status, result.body);
   }

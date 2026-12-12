@@ -1138,11 +1138,11 @@ function PaymentsSection({
         })}
       </div>
       <div className="callout">
-        <div className="clab">Secrets</div>
+        <div className="clab">Handoff</div>
         <p>
-          Keys are write-only. You paste a secret once; the console never shows
-          it again. To rotate, paste a new one and retire the old after the
-          provider verifies one event.
+          The platform stores no provider key. Buyers are sent to the checkout
+          URL you enter here. Your own service verifies the provider notice and
+          posts the paid notice to the platform.
         </p>
       </div>
       {active[0] ? (

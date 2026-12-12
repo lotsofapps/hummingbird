@@ -1,17 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CouponView } from '@hummingbird/contracts';
-import type {
-  CreatorService,
-  PaymentProvider,
-  PaymentProviderReader,
-} from '@hummingbird/providers/commerce';
+import type { CreatorService } from '@hummingbird/providers/commerce';
 import { CommerceError } from '@hummingbird/domain/errors';
-import type {
-  CouponProviderContext,
-  ItemRecord,
-  OfferStore,
-  PlanRecord,
-} from './offers.js';
+import type { ItemRecord, OfferStore, PlanRecord } from './offers.js';
 import { createOfferUseCases } from './offers.js';
 
 const plan: PlanRecord = {
@@ -66,19 +57,11 @@ const coupon: CouponView = {
   provider_discount_ref: 'provider-coupon-1',
 };
 
-const couponContext: CouponProviderContext = {
-  itemId: 'item-1',
-  provider: 'stripe',
-  connectionId: 'provider-connection-1',
-  sellerOwned: false,
-  currency: 'USD',
-};
-
 function fixture(
   log?: {
     warn: (context: Record<string, unknown>, message: string) => void;
   },
-  options: { sellerOwned?: boolean; coupon?: CouponView } = {},
+  options: { coupon?: CouponView } = {},
 ) {
   const fetchMetadata = vi.fn<CreatorService['fetchMetadata']>(async () => ({
     product_ref: 'product-1',
@@ -175,34 +158,19 @@ function fixture(
     deactivateCoupon: vi.fn<NonNullable<OfferStore['deactivateCoupon']>>(
       async () => options.coupon ?? coupon,
     ),
-    couponProviderContext: vi.fn<
-      NonNullable<OfferStore['couponProviderContext']>
-    >(async () => ({
-      ...couponContext,
-      sellerOwned: options.sellerOwned ?? false,
-    })),
     findCoupon: vi.fn<NonNullable<OfferStore['findCoupon']>>(
       async () => options.coupon ?? coupon,
     ),
   };
-  const createDiscount = vi.fn<NonNullable<PaymentProvider['createDiscount']>>(
-    async () => ({ id: 'discount-1' }),
-  );
-  const providers = {
-    forProvider: vi.fn(
-      () => ({ createDiscount }) as unknown as PaymentProvider,
-    ),
-  } satisfies PaymentProviderReader;
   const useCases = createOfferUseCases({
     store,
     creator,
-    providers,
     hashKey: (raw) => `hashed:${raw}`,
     now: () => new Date('2026-01-01T00:00:00Z'),
     newKey: () => 'raw-key',
     ...(log ? { log } : {}),
   });
-  return { useCases, store, fetchMetadata, createDiscount };
+  return { useCases, store, fetchMetadata };
 }
 
 const planRequest = {
@@ -557,24 +525,15 @@ describe('offer use cases', () => {
     );
   });
 
-  it('creates a provider discount when a platform-managed coupon has no reference', async () => {
-    const { useCases, store, createDiscount } = fixture();
+  it("stores a coupon with the creator's provider reference", async () => {
+    const { useCases, store } = fixture();
     await useCases.createCoupon('creator-1', {
       sellable_item_id: 'item-1',
       code: 'SAVE10',
       discount_type: 'percent',
       percent: 10,
+      provider_discount_ref: 'discount-1',
     });
-    expect(createDiscount).toHaveBeenCalledWith(
-      expect.objectContaining({
-        connectionId: 'provider-connection-1',
-        code: 'SAVE10',
-        discountType: 'percent',
-        percent: 10,
-        currency: 'USD',
-        idempotencyKey: expect.stringMatching(/^coupon-[a-f0-9]{64}$/),
-      }),
-    );
     expect(store.createCoupon).toHaveBeenCalledWith(
       expect.objectContaining({
         request: expect.objectContaining({
@@ -584,38 +543,13 @@ describe('offer use cases', () => {
     );
   });
 
-  it('refuses a seller-owned coupon without a provider reference', async () => {
-    const { useCases, store, createDiscount } = fixture(undefined, {
-      sellerOwned: true,
-    });
-    await expect(
-      useCases.createCoupon('creator-1', {
-        sellable_item_id: 'item-1',
-        code: 'SAVE10',
-        discount_type: 'percent',
-        percent: 10,
-      }),
-    ).rejects.toMatchObject({ code: 'invalid_request' });
-    expect(createDiscount).not.toHaveBeenCalled();
-    expect(store.createCoupon).not.toHaveBeenCalled();
-  });
-
-  it('refreshes the provider discount when a platform-managed coupon changes', async () => {
-    const { useCases, store, createDiscount } = fixture();
+  it('updates a coupon without a provider call', async () => {
+    const { useCases, store } = fixture();
     await useCases.updateCoupon('creator-1', 'coupon-1', { code: 'SAVE20' });
-    expect(createDiscount).toHaveBeenCalledWith(
-      expect.objectContaining({
-        code: 'SAVE20',
-        discountType: 'percent',
-        percent: 10,
-      }),
-    );
     expect(store.updateCoupon).toHaveBeenCalledWith(
       expect.objectContaining({
         couponId: 'coupon-1',
-        request: expect.objectContaining({
-          provider_discount_ref: 'discount-1',
-        }),
+        request: expect.objectContaining({ code: 'SAVE20' }),
       }),
     );
   });

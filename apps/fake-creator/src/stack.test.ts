@@ -523,8 +523,8 @@ describe('stack contract', () => {
 
   it('carries the whole env inventory, and gives each role what compose gives it', () => {
     // Parity across targets means the same inventory, not a subset of it. v0.0.4
-    // shipped a blueprint without PADDLE_API_KEY or the checkout URLs, which a
-    // deploy would have found as a crash loop; this test finds it first.
+    // shipped a blueprint without the checkout URLs, which a deploy would have
+    // found as a crash loop; this test finds it first.
     const blueprint = read('deploy/targets/stg/render.yaml');
     const entries = blueprint.split(/^ {2}- /m).slice(1);
     const entryNamed = (name: string) =>
@@ -541,25 +541,20 @@ describe('stack contract', () => {
       .filter((key) => !key.startsWith('POSTGRES_') && !key.startsWith('HB_'))
       .filter((key) => key !== 'CLOUDFLARE_TUNNEL_TOKEN');
 
-    // Two keys in the inventory belong to a command no role runs - provisioning
-    // a creator connection - and one belongs to the tunnel, so no target gives
-    // them to a service. Everything else must reach a service somewhere, or a
-    // host would render a file with a value nothing can read.
-    const commandOnly = ['PADDLE_API_KEY'];
+    // The inventory must reach a service somewhere, or a host would render a
+    // file with a value nothing can read.
     const declared = new Set(entries.flatMap(keysOf));
-    const dropped = fleet.filter(
-      (key) => !commandOnly.includes(key) && !declared.has(key),
-    );
+    const dropped = fleet.filter((key) => !declared.has(key));
     expect(dropped).toEqual([]);
 
     // And the other direction, which nothing checked until a staging service
     // turned out to lack three keys the blueprint declared: the inventory is
     // what a compose host renders its env file from, so a key the blueprint
     // gives a *process* must be named here or that host runs the role without
-    // it. The static site's two are build-time only - no process reads them -
-    // so the inventory has no business carrying them. `VITE_CREATOR_API_URL`
+    // it. The static site's build-time key is read by no process, so the
+    // inventory has no business carrying it. `VITE_CREATOR_API_URL`
     // is not one: the site sets no API base and calls same-origin paths.
-    const buildOnly = ['NODE_VERSION', 'VITE_PADDLE_CLIENT_TOKEN'];
+    const buildOnly = ['NODE_VERSION'];
     const uncovered = [...declared].filter(
       (key) => !fleet.includes(key) && !buildOnly.includes(key),
     );
@@ -587,14 +582,6 @@ describe('stack contract', () => {
     // workflow rather than in a container. What the fleet must still do is
     // declare every key the inventory names, which the union check above
     // proves; a key that reached no service at all would have been dropped.
-    // Staging sells sandbox checkouts, so the base is the sandbox host. The key
-    // is not declared: the adapter reads it from the provisioned connection, and
-    // env.ts accepts a host Paddle publishes on its own. A live host here would
-    // send every staging checkout to the live API.
-    const creatorBlock = entryNamed('hummingbird-creator-api-sg');
-    expect(creatorBlock).toMatch(
-      /- key: PADDLE_API_BASE\n\s+value: '?https:\/\/sandbox-api\.paddle\.com'?/,
-    );
 
     expect(entryNamed('hummingbird-expire-holds')).toBe('');
     expect(entryNamed('hummingbird-purge-run-events')).toBe('');
@@ -622,12 +609,9 @@ describe('stack contract', () => {
     // Blank is a decision and not an omission: each of these means "this
     // feature is off here", and the code reads blank as unset. A new blank has
     // to be argued for, because a placeholder would be worse than nothing - a
-    // stated allowlist refuses at boot, and a made-up tax category is rejected
-    // by Paddle after the buyer has already paid.
+    // stated allowlist refuses at boot.
     expect(blank).toEqual([
       'PURCHASE_HANDLE_PREVIOUS_KEYS',
-      'PADDLE_TAX_CATEGORY',
-      'PAYPAL_API_BASE',
       'CREATOR_ENDPOINT_ALLOWLIST',
       'ALERT_WEBHOOK_URL',
       'SMTP_FROM',
@@ -878,22 +862,16 @@ describe('stack contract', () => {
     expect(smoke).toContain('postgresql://flea:smoke@postgres:5432/flea');
 
     // And it must satisfy every variable the server refuses to start without.
-    // v0.0.3 failed here: the smoke ran without the checkout URLs, so the image
-    // exited before it could answer. Reading the list from the source means a
-    // new required variable fails this test before it fails a release.
-    const legacy: Record<string, string> = {
-      STRIPE_SUCCESS_URL: 'CHECKOUT_SUCCESS_URL',
-      STRIPE_CANCEL_URL: 'CHECKOUT_CANCEL_URL',
-    };
+    // Reading the list from the source means a new required variable fails this
+    // test before it fails a release.
     const required = [
       ...read('apps/creator-api/src/index.ts').matchAll(
         /requiredEnv\('([A-Z0-9_]+)'\)/g,
       ),
     ].map((match) => match[1] ?? '');
-    expect(required.length).toBeGreaterThan(3);
+    expect(required).toContain('COMMERCE_ENCRYPTION_KEY');
     for (const name of required) {
-      const key = legacy[name] ?? name;
-      expect(smoke).toContain(`--env ${key}=`);
+      expect(smoke).toContain(`--env ${name}=`);
     }
   });
 

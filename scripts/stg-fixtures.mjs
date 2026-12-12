@@ -2,27 +2,21 @@
 // Money-path fixture for a running staging stack.
 //
 //   DATABASE_URL=<url> OPERATOR_TOKEN=<token> \
-//   PADDLE_API_KEY=<sandbox key> \
 //   CREATOR_ENDPOINT=https://creator.example/api CREATOR_BEARER_TOKEN=<token> \
+//   FAKE_CHECKOUT_URL=https://<fake-creator>/checkout \
 //   [BASE_URL=https://<tunnel>] [PADDLE_BUSINESS_ID=biz_...] [PRODUCT_REF=...] \
-//   [FAKE_CHECKOUT_URL=https://<fake-creator>/checkout] \
 //   node scripts/stg-fixtures.mjs [--verify] [--creator <creator-id>]
 //
-// FAKE_CHECKOUT_URL switches the connection to the fake creator: a
-// seller-owned Paddle connection whose checkout page is the fake. Point the
-// fake's env at the same creator so it can send the paid notice:
+// The connection is creator-owned: it stores the checkout page above and no
+// provider credential. Point the fake's env at the same creator so it can send
+// the paid notice:
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
 //   CREATOR_API_KEY=<a key for the creator this fixture drives>
 //
 // The fake picks the staging platform when it runs with NODE_ENV=production;
 // only the connection id reaches it in the checkout link. The fake ignores
-// platform_base_url.
-//
-// Without FAKE_CHECKOUT_URL the connection uses Paddle's API and the fixture
-// plays the creator's service for the paid notice: it reads the transaction's
-// checkout key from Paddle with PADDLE_API_KEY, then posts the notice with the
-// creator key it holds in memory. The platform never receives a Paddle event.
+// platform_base_url. The platform never receives a Paddle event.
 //
 // Everything goes through the public HTTP routes; the script never runs SQL.
 // DATABASE_URL is required so a run names the database it prepares, but the
@@ -34,10 +28,9 @@
 // against the same creator is refused by the connection route, which names the
 // connection that already exists.
 //
-// --verify drives one buyer: it starts a checkout, then either clicks Pay on
-// the fake creator's page (FAKE_CHECKOUT_URL set) or posts the paid notice the
-// creator's service would send. It waits for the order to become paid and
-// fulfilled, redeems the claim and asserts the order produced one entitlement.
+// --verify drives one buyer: it starts a checkout and clicks Pay on the fake
+// creator's page. It waits for the order to become paid and fulfilled, redeems
+// the claim and asserts the order produced one entitlement.
 //
 // It prints the creator id, the project id, the connection id, the item slug
 // and, under --verify, the order id, the claim id and the entitlement id. It
@@ -53,10 +46,9 @@ const required = [
   'OPERATOR_TOKEN',
   'CREATOR_ENDPOINT',
   'CREATOR_BEARER_TOKEN',
+  'FAKE_CHECKOUT_URL',
 ];
 const missing = required.filter((name) => !process.env[name]);
-if (!fakeCheckoutUrl && !process.env.PADDLE_API_KEY)
-  missing.push('PADDLE_API_KEY (or FAKE_CHECKOUT_URL)');
 if (missing.length > 0) {
   console.error(`stg-fixtures: missing ${missing.join(', ')}`);
   process.exit(1);
@@ -67,10 +59,6 @@ const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
   '',
 );
 const operatorToken = process.env.OPERATOR_TOKEN;
-const paddleApiKey = process.env.PADDLE_API_KEY;
-const paddleApiBase = (
-  process.env.PADDLE_API_BASE ?? 'https://sandbox-api.paddle.com'
-).replace(/\/$/, '');
 const creatorEndpoint = process.env.CREATOR_ENDPOINT;
 const creatorBearerToken = process.env.CREATOR_BEARER_TOKEN;
 // The fixture names the Paddle seller on the connection. A real connection
@@ -92,9 +80,8 @@ const usage = `usage: node scripts/stg-fixtures.mjs [--verify] [--creator <id>]
   --creator <id>   reuse a creator; a key is issued through the operator route
 
 Environment: DATABASE_URL, OPERATOR_TOKEN, CREATOR_ENDPOINT,
-CREATOR_BEARER_TOKEN, BASE_URL (default http://127.0.0.1:3000),
-PADDLE_BUSINESS_ID, PRODUCT_REF, FAKE_CHECKOUT_URL.
-PADDLE_API_KEY is required unless FAKE_CHECKOUT_URL names the fake creator.`;
+CREATOR_BEARER_TOKEN, FAKE_CHECKOUT_URL, BASE_URL (default
+http://127.0.0.1:3000), PADDLE_BUSINESS_ID, PRODUCT_REF.`;
 
 let verify = false;
 let reuseCreator = null;
@@ -211,37 +198,6 @@ async function creatorIdentity() {
   return { creatorId: reuseCreator, creatorKey: issued.api_key };
 }
 
-function transactionIdFrom(checkoutUrl) {
-  const url = new URL(checkoutUrl);
-  const ptxn = url.searchParams.get('_ptxn');
-  if (ptxn) return ptxn;
-  const segment = url.pathname
-    .split('/')
-    .filter(Boolean)
-    .find((part) => part.startsWith('txn_'));
-  return segment ?? null;
-}
-
-// The platform never receives a Paddle event, so the fixture reads the
-// checkout key the platform stored on the transaction. Paddle returns it in
-// custom_data for the seller's own API key.
-async function checkoutKeyFromPaddle(transactionId) {
-  const response = await fetch(
-    `${paddleApiBase}/transactions/${encodeURIComponent(transactionId)}`,
-    {
-      headers: { authorization: `Bearer ${paddleApiKey}` },
-      signal: AbortSignal.timeout(30_000),
-    },
-  );
-  const body = await response.json().catch(() => null);
-  if (!response.ok)
-    throw new Error(`the Paddle transaction read returned ${response.status}`);
-  const key = body?.data?.custom_data?.checkout_nonce;
-  if (typeof key !== 'string')
-    throw new Error('the Paddle transaction carries no checkout key');
-  return key;
-}
-
 // The fake creator's page is the seller's checkout. Posting its form is the
 // same request the Pay button makes: the fake verifies the provider notice and
 // sends the paid notice to the platform with the creator key from its env.
@@ -285,36 +241,7 @@ async function driveBuyer({ creatorAuth, slug, projectId }) {
   const purchaseHandle = purchaseHandleFrom(checkoutResponse.headers);
   if (!purchaseHandle) throw new Error('checkout returned no purchase handle');
 
-  if (fakeCheckoutUrl) {
-    await payOnFake(checkout.checkout_url);
-  } else {
-    const transactionId = transactionIdFrom(checkout.checkout_url);
-    if (!transactionId)
-      throw new Error(
-        'could not read the Paddle transaction id from the checkout URL',
-      );
-    const checkoutKey = await checkoutKeyFromPaddle(transactionId);
-    const notice = await send(
-      'POST',
-      `/v1/orders/${checkout.order_id}/paid-notice`,
-      {
-        body: {
-          checkout_key: checkoutKey,
-          amount_minor: publicItem.price_minor,
-          currency: publicItem.currency,
-        },
-        headers: creatorAuth,
-      },
-    );
-    if (notice.status !== 200)
-      throw new Error(
-        `the paid notice returned ${notice.status}: ${JSON.stringify(
-          notice.payload,
-        ).slice(0, 200)}`,
-      );
-    if (notice.payload?.outcome !== 'paid')
-      throw new Error('the paid notice was not accepted');
-  }
+  await payOnFake(checkout.checkout_url);
 
   const readPurchase = async () =>
     (
@@ -390,24 +317,14 @@ try {
     )
   ).payload;
 
-  const connection = await send(
-    'POST',
-    `/v1/operator/creators/${creatorId}/connections`,
-    {
-      body: fakeCheckoutUrl
-        ? {
-            provider: 'paddle',
-            provider_account_id: businessId,
-            checkout_url: fakeCheckoutUrl,
-          }
-        : {
-            provider: 'paddle',
-            provider_account_id: businessId,
-            api_key: paddleApiKey,
-          },
-      headers: operatorAuth,
+  const connection = await send('POST', '/v1/provider-connections', {
+    body: {
+      provider: 'paddle',
+      provider_account_id: businessId,
+      checkout_url: fakeCheckoutUrl,
     },
-  );
+    headers: creatorAuth,
+  });
   if (
     connection.status === 409 &&
     typeof connection.payload?.connection_id === 'string'
@@ -514,10 +431,8 @@ try {
   console.log(`project    ${project.id}`);
   console.log(`connection ${connectionId}`);
   console.log(`item       ${item.slug}`);
-  if (fakeCheckoutUrl) {
-    console.log(`checkout   ${fakeCheckoutUrl}`);
-    console.log('fake env   PADDLE_NOTIFICATION_SECRET, CREATOR_API_KEY');
-  }
+  console.log(`checkout   ${fakeCheckoutUrl}`);
+  console.log('fake env   PADDLE_NOTIFICATION_SECRET, CREATOR_API_KEY');
 
   if (verify) {
     const driven = await driveBuyer({

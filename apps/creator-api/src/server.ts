@@ -65,7 +65,6 @@ import {
   saveCreatorEndpointRequest,
   saveOfferOptionsRequest,
   saveProfileRequest,
-  attachProviderConnectionRequest,
   checkoutRequest,
   claimRedemption,
   couponQuoteRequest,
@@ -88,7 +87,6 @@ import {
   renameProjectRequest,
   rollbackPlanRequest,
   setCreatorVerifiedEmailRequest,
-  providerSecretRequest,
   supportHandleRequest,
   updateCouponRequest,
   updateItemRequest,
@@ -100,12 +98,10 @@ import { ConnectionExistsError, ConnectionInputError } from '@hummingbird/db';
 import type {
   CreatorEndpointAllowlist,
   CreatorService,
-  PaymentProviderReader,
 } from '@hummingbird/providers';
 import {
   isAllowedCreatorEndpoint,
   noCreatorEndpoints,
-  PaymentProviderError,
 } from '@hummingbird/providers';
 import { CommerceError, LedgerError } from '@hummingbird/domain/errors';
 import { clearCookie, readCookie, serializeCookie } from './cookies.js';
@@ -130,7 +126,6 @@ export type CreatorApiDependencies = {
   notifications: NotificationUseCases;
   creator: CreatorService;
   connections: ConnectionStore;
-  providers: PaymentProviderReader;
   handles: PurchaseHandleSigner;
   encryption: CommerceEncryption;
   hashKey: (rawKey: string) => string;
@@ -206,7 +201,6 @@ export function createServer({
   notifications,
   creator,
   connections,
-  providers,
   handles,
   encryption,
   hashKey,
@@ -432,7 +426,6 @@ export function createServer({
   const commerce = createCommerceUseCases({
     store,
     creator,
-    providers,
     handles,
     encryption,
     email: email ?? {
@@ -452,7 +445,6 @@ export function createServer({
   const offersUseCases = createOfferUseCases({
     store: offers,
     creator,
-    providers,
     hashKey,
     log: {
       warn: (context, message) =>
@@ -1948,100 +1940,6 @@ export function createServer({
         );
 
         operator.post<{ Params: { creatorId: string } }>(
-          '/creators/:creatorId/connections',
-          async (request, reply) => {
-            if (!uuidPattern.test(request.params.creatorId))
-              return notFound(reply, 'creator');
-            const parsed = attachProviderConnectionRequest.safeParse(
-              request.body,
-            );
-            if (!parsed.success) return invalid(reply);
-            const { creatorId } = request.params;
-            const body = parsed.data;
-            try {
-              const connectionId =
-                body.provider === 'stripe'
-                  ? await connections.provisionStripe({
-                      creatorId,
-                      providerAccountId: body.provider_account_id,
-                      apiKey: body.api_key,
-                      actorId: operatorId,
-                    })
-                  : body.provider === 'paddle'
-                    ? await connections.provisionPaddle({
-                        creatorId,
-                        providerAccountId: body.provider_account_id,
-                        apiKey: body.api_key,
-                        checkoutUrl: body.checkout_url,
-                        actorId: operatorId,
-                      })
-                    : await connections.provisionPaypal({
-                        creatorId,
-                        providerAccountId: body.provider_account_id,
-                        clientId: body.client_id,
-                        clientSecret: body.client_secret,
-                        actorId: operatorId,
-                      });
-              return reply.code(201).send({ connection_id: connectionId });
-            } catch (error) {
-              return sendError(reply, error);
-            }
-          },
-        );
-        operator.put<{
-          Params: { id: string; purpose: string };
-        }>(
-          '/provider-connections/:id/secrets/:purpose',
-          async (request, reply) => {
-            if (!uuidPattern.test(request.params.id)) return invalid(reply);
-            const purpose = request.params.purpose;
-            if (purpose !== 'catalog_read') return invalid(reply);
-            const parsed = providerSecretRequest.safeParse(request.body);
-            if (!parsed.success) return invalid(reply);
-            if (!connections.saveProviderSecret)
-              return reply.code(501).send({ error: 'not_implemented' });
-            try {
-              await connections.saveProviderSecret({
-                connectionId: request.params.id,
-                purpose,
-                value: parsed.data.value,
-                actorId: operatorId,
-              });
-              return reply.code(200).send({
-                purpose,
-                key_version: 'commerce-v1',
-                updated_at: new Date().toISOString(),
-              });
-            } catch (error) {
-              return sendError(reply, error);
-            }
-          },
-        );
-
-        operator.delete<{
-          Params: { id: string; purpose: string };
-        }>(
-          '/provider-connections/:id/secrets/:purpose',
-          async (request, reply) => {
-            if (!uuidPattern.test(request.params.id)) return invalid(reply);
-            const purpose = request.params.purpose;
-            if (purpose !== 'catalog_read') return invalid(reply);
-            if (!connections.deleteProviderSecret)
-              return reply.code(501).send({ error: 'not_implemented' });
-            try {
-              await connections.deleteProviderSecret({
-                connectionId: request.params.id,
-                purpose,
-                actorId: operatorId,
-              });
-              return reply.code(204).send();
-            } catch (error) {
-              return sendError(reply, error);
-            }
-          },
-        );
-
-        operator.post<{ Params: { creatorId: string } }>(
           '/creators/:creatorId/endpoint',
           async (request, reply) => {
             if (!uuidPattern.test(request.params.creatorId))
@@ -2067,6 +1965,35 @@ export function createServer({
                 actorId: operatorId,
               });
               return reply.code(201).send({ connection_id: connectionId });
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
+
+        operator.post<{ Params: { creatorId: string } }>(
+          '/creators/:creatorId/connections',
+          async (request, reply) => {
+            if (!uuidPattern.test(request.params.creatorId))
+              return notFound(reply, 'creator');
+            const parsed = attachOwnedProviderConnectionRequest.safeParse(
+              request.body,
+            );
+            if (!parsed.success) return invalid(reply);
+            if (
+              connections.creatorExists &&
+              !(await connections.creatorExists(request.params.creatorId))
+            )
+              return notFound(reply, 'creator');
+            try {
+              const attached = await providerConnectionUseCases.attach({
+                creatorId: request.params.creatorId,
+                provider: parsed.data.provider,
+                providerAccountId: parsed.data.provider_account_id,
+                checkoutUrl: parsed.data.checkout_url,
+                actorId: operatorId,
+              });
+              return reply.code(201).send({ connection_id: attached.id });
             } catch (error) {
               return sendError(reply, error);
             }
@@ -2592,19 +2519,6 @@ function sendError(
       message: error.message,
       item_slugs: [...error.itemSlugs],
     });
-  if (error instanceof PaymentProviderError) {
-    const status = {
-      connection_not_found: 404,
-      provider_not_configured: 503,
-      checkout_unavailable: 503,
-      invalid_signature: 400,
-      invalid_payload: 400,
-      account_mismatch: 400,
-    }[error.code];
-    return reply
-      .code(status)
-      .send({ code: error.code, message: error.message });
-  }
   if (error instanceof LedgerError) {
     const status = {
       not_found: 404,

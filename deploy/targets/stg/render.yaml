@@ -91,18 +91,6 @@ services:
         sync: false
       - key: OPERATOR_ID
         value: operator
-      # The sandbox host: staging sells sandbox checkouts. The key is not here,
-      # because the adapter reads it from the provisioned connection, so this
-      # host is the whole Paddle statement a role makes - and env.ts accepts it
-      # on its own as long as it names a host Paddle publishes.
-      - key: PADDLE_API_BASE
-        value: https://sandbox-api.paddle.com
-      # Blank is the documented default, `standard`; the code reads blank as unset.
-      - key: PADDLE_TAX_CATEGORY
-        value: ''
-      # Blank leaves PayPal unconfigured; it is not a provider this staging sells with.
-      - key: PAYPAL_API_BASE
-        value: ''
       # Must stay blank here: outside development a stated allowlist refuses at boot.
       - key: CREATOR_ENDPOINT_ALLOWLIST
         value: ''
@@ -137,17 +125,10 @@ services:
         sync: false
       - key: GITHUB_CLIENT_SECRET
         sync: false
-      # These five name this deployment, and the hostname does not exist until
+      # These three name this deployment, and the hostname does not exist until
       # the service does, so they are filled in once the first deploy is up:
-      # this service's own host, then the dashboard's host and its purchase
-      # page.
+      # this service's own host, then the dashboard's host.
       - key: CREATOR_API_PUBLIC_URL
-        sync: false
-      # Where: the dashboard purchase page.
-      - key: CHECKOUT_SUCCESS_URL
-        sync: false
-      # Where: the same purchase page.
-      - key: CHECKOUT_CANCEL_URL
         sync: false
       # Where: the dashboard host. The API allows this origin by name.
       - key: DASHBOARD_ORIGIN
@@ -204,11 +185,6 @@ services:
       # shipping a bundle built on a version nothing else here uses.
       - key: NODE_VERSION
         value: '24'
-      # Public, but account-specific: Paddle's checkout link lands on this site
-      # as /purchase?_ptxn=…, and Paddle.js needs this token to open the
-      # payment overlay. Not the creator's API key.
-      - key: VITE_PADDLE_CLIENT_TOKEN
-        sync: false
     routes:
       # Rules run top to bottom and a real file wins first, so the two API
       # prefixes come before the single-page app's fallback. The destination

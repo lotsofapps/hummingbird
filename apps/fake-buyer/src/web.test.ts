@@ -12,7 +12,6 @@ const options: FakeBuyerOptions = {
   operatorToken: 'test-operator-token',
   creatorEndpoint: 'http://127.0.0.1:4100/creator',
   creatorBearerToken: 'test-creator-token',
-  paddleApiKey: 'test-paddle-key',
 };
 
 const passed: FakeBuyerResult = {

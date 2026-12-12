@@ -24,19 +24,12 @@ import {
   readOperationalCounts,
 } from '@hummingbird/db';
 import { applyMigrations } from '@hummingbird/db/migrate';
-import type {
-  CreatorService,
-  PaymentProviderReader,
-} from '@hummingbird/providers';
+import type { CreatorService } from '@hummingbird/providers';
 import {
   createCreatorService,
-  createPaymentProviderReader,
   createSmtpEmailSender,
   parseCreatorEndpointAllowlist,
 } from '@hummingbird/providers';
-import { createPaddlePaymentProvider } from '@hummingbird/providers/paddle';
-import { createPaypalPaymentProvider } from '@hummingbird/providers/paypal';
-import { createStripePaymentProvider } from '@hummingbird/providers/stripe';
 import { createWebhookAlerter } from './alerts.js';
 import { parseTrustProxy } from './deployment.js';
 import { assertEnvironment } from './env.js';
@@ -106,36 +99,6 @@ const creator: CreatorService = createCreatorService(connections, {
   allowlist: creatorEndpoints,
   log: (line) => logCreatorAnswer(line),
 });
-const successUrl =
-  process.env.CHECKOUT_SUCCESS_URL ?? requiredEnv('STRIPE_SUCCESS_URL');
-const cancelUrl =
-  process.env.CHECKOUT_CANCEL_URL ?? requiredEnv('STRIPE_CANCEL_URL');
-const providers: PaymentProviderReader = createPaymentProviderReader([
-  createStripePaymentProvider({
-    connections,
-    successUrl,
-    cancelUrl,
-  }),
-  createPaddlePaymentProvider({
-    connections,
-    successUrl,
-    ...(process.env.PADDLE_API_BASE
-      ? { apiBase: process.env.PADDLE_API_BASE }
-      : {}),
-    ...(process.env.PADDLE_TAX_CATEGORY
-      ? { taxCategory: process.env.PADDLE_TAX_CATEGORY }
-      : {}),
-  }),
-  createPaypalPaymentProvider({
-    connections,
-    successUrl,
-    cancelUrl,
-    ...(process.env.PAYPAL_API_BASE
-      ? { apiBase: process.env.PAYPAL_API_BASE }
-      : {}),
-  }),
-]);
-
 const alertUrl = process.env.ALERT_WEBHOOK_URL;
 const alert = alertUrl ? createWebhookAlerter(alertUrl) : undefined;
 const smtpUrl = process.env.SMTP_URL;
@@ -163,7 +126,6 @@ const app = createServer({
   notifications,
   creator,
   connections,
-  providers,
   handles,
   encryption,
   hashKey: hashCreatorKey,

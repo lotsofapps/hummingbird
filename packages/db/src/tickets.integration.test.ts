@@ -8,11 +8,7 @@ import {
 } from '@hummingbird/application/commerce';
 import { createReadUseCases } from '@hummingbird/application/reads';
 import { ticketLifetimeMs } from '@hummingbird/domain';
-import type {
-  ConfirmInput,
-  CreatorService,
-  PaymentProviderReader,
-} from '@hummingbird/providers';
+import type { ConfirmInput, CreatorService } from '@hummingbird/providers';
 import { PostgresCommerceStore } from './commerce.js';
 import { applyMigrations } from './migrate.js';
 import { PostgresCreatorReadStore } from './reads.js';
@@ -216,7 +212,6 @@ function useCases(
   return createCommerceUseCases({
     store,
     creator,
-    providers: {} as PaymentProviderReader,
     handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
     encryption,
     email: { send: async () => undefined },

@@ -251,8 +251,6 @@ jobs:
             --env COMMERCE_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 \
             --env PURCHASE_HANDLE_KEY_VERSION=1 \
             --env PURCHASE_HANDLE_KEY=1111111111111111111111111111111111111111111111111111111111111111 \
-            --env CHECKOUT_SUCCESS_URL=http://127.0.0.1:3000/purchase \
-            --env CHECKOUT_CANCEL_URL=http://127.0.0.1:3000/purchase \
             "${REGISTRY}/${OWNER}/hummingbird-creator-api:${stem}-${ARCH}"
 
           docker run --detach --name usage-api --network smoke --publish 3001:3001 \

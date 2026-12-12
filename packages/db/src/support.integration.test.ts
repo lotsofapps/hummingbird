@@ -103,11 +103,12 @@ suite('support handle recovery', () => {
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
     });
-    const providerConnectionId = await connections.provisionPaddle({
+    const providerConnectionId = await connections.attachOwnedConnection({
       creatorId,
+      provider: 'paddle',
       providerAccountId: 'seller-1',
-      apiKey: 'pdl_test_key',
-      actorId: 'operator-test',
+      checkoutUrl: 'https://creator.example/checkout',
+      actorId: creatorId,
     });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version

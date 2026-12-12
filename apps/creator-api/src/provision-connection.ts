@@ -19,16 +19,10 @@ async function readSecret(name: string): Promise<string> {
   return Buffer.concat(chunks).toString('utf8').trim();
 }
 
-function requiredSecret(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is required`);
-  return value;
-}
-
 const [kind, creatorId, actorId, ...publicArgs] = process.argv.slice(2);
 if (!kind || !creatorId || !actorId)
   throw new Error(
-    'usage: provision-connection <creator|stripe|paddle|paypal> <creator-id> <actor-id> <project-id|account-id> [endpoint-url]',
+    'usage: provision-connection creator <creator-id> <actor-id> <project-id> <endpoint-url>',
   );
 
 const encryption = createAesGcmEncryption(
@@ -57,43 +51,8 @@ try {
       actorId,
     });
     process.stdout.write(`${id}\n`);
-  } else if (kind === 'stripe') {
-    const [providerAccountId] = publicArgs;
-    if (!providerAccountId) throw new Error('Stripe account ID is required');
-    const apiKey = await readSecret('STRIPE_API_KEY');
-    if (!apiKey) throw new Error('Stripe credentials are required');
-    const id = await connections.provisionStripe({
-      creatorId,
-      providerAccountId,
-      apiKey,
-      actorId,
-    });
-    process.stdout.write(`${id}\n`);
-  } else if (kind === 'paddle') {
-    const [providerAccountId] = publicArgs;
-    if (!providerAccountId) throw new Error('Paddle seller ID is required');
-    const id = await connections.provisionPaddle({
-      creatorId,
-      providerAccountId,
-      apiKey: requiredSecret('PADDLE_API_KEY'),
-      actorId,
-    });
-    process.stdout.write(`${id}\n`);
-  } else if (kind === 'paypal') {
-    const [providerAccountId] = publicArgs;
-    if (!providerAccountId) throw new Error('PayPal merchant ID is required');
-    const id = await connections.provisionPaypal({
-      creatorId,
-      providerAccountId,
-      clientId: requiredSecret('PAYPAL_CLIENT_ID'),
-      clientSecret: requiredSecret('PAYPAL_CLIENT_SECRET'),
-      actorId,
-    });
-    process.stdout.write(`${id}\n`);
   } else {
-    throw new Error(
-      'connection kind must be creator, stripe, paddle or paypal',
-    );
+    throw new Error('connection kind must be creator');
   }
 } catch (error) {
   if (!(error instanceof ConnectionExistsError)) throw error;

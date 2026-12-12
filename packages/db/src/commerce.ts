@@ -517,7 +517,6 @@ export class PostgresCommerceStore implements CommerceStore {
       cached_image_url: string | null;
       metadata_expires_at: Date | null;
       verification_state: 'pending' | 'verified' | 'invalid';
-      seller_owned: boolean;
       checkout_url: string | null;
       provider_price_id: string | null;
       seller_name: string | null;
@@ -540,8 +539,6 @@ export class PostgresCommerceStore implements CommerceStore {
               project.name AS project_name,
               provider.verification_state,
               provider.checkout_url,
-              (provider.credentials_ciphertext IS NULL
-                AND provider.api_key_ciphertext IS NULL) AS seller_owned,
               price_link.provider_price_id
        FROM sellable_item AS item
        JOIN project
@@ -594,7 +591,7 @@ export class PostgresCommerceStore implements CommerceStore {
         quotaUnit: row.quota_unit,
         validitySeconds: Number(row.validity_seconds),
         metadata,
-        checkoutUrl: row.seller_owned ? row.checkout_url : null,
+        checkoutUrl: row.checkout_url,
       },
       metadataExpiresAt: row.metadata_expires_at,
       sellerName: row.seller_name ?? row.project_name,
@@ -602,10 +599,6 @@ export class PostgresCommerceStore implements CommerceStore {
     };
     published.providerPriceId = row.provider_price_id;
     published.providerVerificationState = row.verification_state;
-    if (row.seller_owned) {
-      published.sellerOwned = true;
-      published.checkoutUrl = row.checkout_url;
-    }
     return published;
   }
 
@@ -989,7 +982,6 @@ export class PostgresCommerceStore implements CommerceStore {
       confirmation_key: string | null;
       provider_session_id: string | null;
       checkout_nonce_hash: string | null;
-      seller_owned: boolean;
       created_at: Date;
     }>(
       `SELECT order_row.creator_id, order_row.project_id, order_row.snapshot,
@@ -997,15 +989,10 @@ export class PostgresCommerceStore implements CommerceStore {
               order_row.payment_status, order_row.fulfillment_status, order_row.reservation_id,
               order_row.creator_connection_id, order_row.provider_connection_id,
               order_row.confirmation_key, session.provider_session_id,
-              session.checkout_nonce_hash, order_row.created_at,
-              (provider.credentials_ciphertext IS NULL
-                AND provider.api_key_ciphertext IS NULL) AS seller_owned
+              session.checkout_nonce_hash, order_row.created_at
        FROM commerce_order AS order_row
        JOIN checkout_session AS session
          ON session.creator_id = order_row.creator_id AND session.order_id = order_row.id
-       JOIN provider_connection AS provider
-         ON provider.creator_id = order_row.creator_id
-        AND provider.id = order_row.provider_connection_id
        WHERE order_row.id = $1`,
       [orderId],
     );
@@ -1028,7 +1015,6 @@ export class PostgresCommerceStore implements CommerceStore {
       productRef: row.product_ref,
       createdAt: row.created_at,
       checkoutNonceHash: row.checkout_nonce_hash,
-      sellerOwned: row.seller_owned,
     };
   }
 

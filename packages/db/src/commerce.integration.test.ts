@@ -359,16 +359,6 @@ suite('Postgres offer store', () => {
         }),
         probeEndpoint: async () => {},
       },
-      providers: {
-        forProvider: () => ({
-          name: 'stripe',
-          createCheckout: async () => ({
-            sessionId: 'session-1',
-            checkoutUrl: 'https://pay.example/session-1',
-            expiresAt: new Date(at.getTime() + 60_000),
-          }),
-        }),
-      },
       handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
       encryption: createAesGcmEncryption('11'.repeat(32)),
       email: { send: async () => undefined },
@@ -442,10 +432,10 @@ suite('Postgres commerce store', () => {
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
     });
-    const providerConnectionId = await connections.provisionStripe({
+    const providerConnectionId = await connections.attachOwnedConnection({
       creatorId,
+      provider: 'stripe',
       providerAccountId: 'acct_test',
-      apiKey: 'sk_test_fixture',
       actorId: 'operator-test',
     });
     const plan = await pool.query<{ id: string }>(
@@ -518,7 +508,7 @@ suite('Postgres commerce store', () => {
     expect(await store.findPublishedItem('missing')).toBeNull();
   });
 
-  it('treats an empty creator-owned connection as seller owned', async () => {
+  it('treats an empty creator-owned connection as having no checkout page', async () => {
     const paddle = await pool.query<{ id: string }>(
       `INSERT INTO provider_connection (creator_id, provider)
        VALUES ($1, 'paddle') RETURNING id`,
@@ -537,8 +527,6 @@ suite('Postgres commerce store', () => {
     );
 
     expect(await store.findPublishedItem('item-one')).toMatchObject({
-      sellerOwned: true,
-      checkoutUrl: null,
       snapshot: { provider: 'paddle', checkoutUrl: null },
     });
   });
@@ -797,21 +785,14 @@ suite('Postgres commerce store', () => {
        WHERE handle.order_id = $1`,
       [order.orderId],
     );
-    const secrets = await pool.query<{
-      creator_secret: string;
-      stripe_api_secret: string;
-    }>(
-      `SELECT creator.bearer_token_ciphertext AS creator_secret,
-              stripe.api_key_ciphertext AS stripe_api_secret
-       FROM creator_connection AS creator
-       JOIN provider_connection AS stripe ON stripe.creator_id = creator.creator_id
-       WHERE creator.creator_id = $1`,
+    const secrets = await pool.query<{ creator_secret: string }>(
+      `SELECT bearer_token_ciphertext AS creator_secret
+       FROM creator_connection WHERE creator_id = $1`,
       [creatorId],
     );
     expect(JSON.stringify(secrets.rows[0])).not.toContain(
       'creator-secret-fixture',
     );
-    expect(JSON.stringify(secrets.rows[0])).not.toContain('sk_test_fixture');
     expect(row.rows[0]?.handle_hash).toBe(order.purchaseHandleHash);
     expect(row.rows[0]?.nonce_ciphertext).toBe(
       order.purchaseHandleNonceCiphertext,

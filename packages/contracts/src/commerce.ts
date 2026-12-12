@@ -27,7 +27,7 @@ export const createCouponRequest = z.object({
   starts_at: z.coerce.date().optional(),
   ends_at: z.coerce.date().optional(),
   max_redemptions: z.number().int().positive().safe().optional(),
-  provider_discount_ref: z.string().min(1).max(255).optional(),
+  provider_discount_ref: z.string().min(1).max(255),
 });
 
 export const updateCouponRequest = createCouponRequest
@@ -37,10 +37,6 @@ export const updateCouponRequest = createCouponRequest
 export const acknowledgeProviderPriceRequest = z.object({
   plan_version_id: z.string().uuid(),
   provider_price_id: z.string().min(1).max(255),
-});
-
-export const providerSecretRequest = z.object({
-  value: z.string().min(1).max(2000),
 });
 
 /**
@@ -136,7 +132,6 @@ export type UpdateCouponRequest = z.infer<typeof updateCouponRequest>;
 export type AcknowledgeProviderPriceRequest = z.infer<
   typeof acknowledgeProviderPriceRequest
 >;
-export type ProviderSecretRequest = z.infer<typeof providerSecretRequest>;
 
 export type ClaimRedemptionResponse = {
   entitlement_id: string;

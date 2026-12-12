@@ -23,8 +23,6 @@ import type {
 } from '@hummingbird/providers';
 import {
   createCreatorService,
-  createPaddlePaymentProvider,
-  createPaymentProviderReader,
   parseCreatorEndpointAllowlist,
 } from '@hummingbird/providers';
 import {
@@ -153,7 +151,7 @@ async function primeCacheWithLastGoodMetadata(): Promise<void> {
 const moneyEvents = new Set([
   'checkout.started',
   'reservation.created',
-  'provider.checkout.created',
+  'checkout.handed_off',
   'claim.issued',
   'claim.redeemed',
   'entitlement.created',
@@ -216,15 +214,10 @@ async function completePurchase(
   if (!purchaseHandle)
     throw new Error('checkout did not set a purchase handle');
 
-  const transaction = fake!.report().last_transaction;
-  if (!transaction) throw new Error('paddle checkout was not created');
-  const customData = (transaction.custom_data ?? {}) as Record<string, unknown>;
-  const checkoutNonce =
-    typeof customData.checkout_nonce === 'string'
-      ? customData.checkout_nonce
-      : undefined;
+  const checkoutUrl = checkout.json<{ checkout_url: string }>().checkout_url;
+  const checkoutNonce = new URL(checkoutUrl).searchParams.get('checkout_key');
   if (!checkoutNonce)
-    throw new Error('paddle checkout did not carry a checkout key');
+    throw new Error('creator checkout did not carry a checkout key');
 
   // The creator verified the provider webhook itself and now tells the
   // platform about the payment with its own credentials.
@@ -310,11 +303,12 @@ async function startHarness(): Promise<void> {
     bearerToken: 'fake-token',
     actorId: 'operator-test',
   });
-  providerConnectionId = await connections.provisionPaddle({
+  providerConnectionId = await connections.attachOwnedConnection({
     creatorId,
+    provider: 'paddle',
     providerAccountId: 'seller_test',
-    apiKey: 'pdl_test_fixture',
-    actorId: 'operator-test',
+    checkoutUrl: 'https://creator.example/checkout',
+    actorId: creatorId,
   });
 
   const plan = await offers.createPlan({
@@ -368,15 +362,9 @@ async function startHarness(): Promise<void> {
     log: (line) => lines.push(JSON.stringify(line)),
   });
   lines = [];
-  const paddle = createPaddlePaymentProvider({
-    connections,
-    successUrl: 'https://dashboard.example/checkout',
-    apiBase: `${url}/paddle`,
-  });
   sweep = createCommerceUseCases({
     store: new PostgresCommerceStore(pool),
     creator,
-    providers: createPaymentProviderReader([paddle]),
     handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
     encryption,
     email: { send: async () => undefined },
@@ -396,7 +384,6 @@ async function startHarness(): Promise<void> {
     notifications: { set: async () => ({ email: null }) },
     creator,
     connections,
-    providers: createPaymentProviderReader([paddle]),
     handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
     encryption,
     hashKey: hashCreatorKey,
@@ -627,7 +614,7 @@ suite('creator-api publish integration', () => {
     expect(eventLines(runId).map((line) => line.event)).toEqual([
       'checkout.started',
       'reservation.created',
-      'provider.checkout.created',
+      'checkout.handed_off',
       'claim.issued',
       'claim.redeemed',
       'entitlement.created',
@@ -655,7 +642,7 @@ suite('creator-api publish integration', () => {
     expect(eventLines(runId).map((line) => line.event)).toEqual([
       'checkout.started',
       'reservation.created',
-      'provider.checkout.created',
+      'checkout.handed_off',
       'claim.issued',
       'claim.redeemed',
       'entitlement.created',
@@ -670,7 +657,7 @@ suite('creator-api publish integration', () => {
     expect(audit.rows.map((row) => row.action)).toEqual([
       'checkout_started',
       'reservation_created',
-      'provider_checkout_created',
+      'creator_checkout_handoff',
       'reservation_consumed',
       'claim_issued',
       'claim_redeemed',
@@ -687,7 +674,6 @@ suite('creator-api publish integration', () => {
       purchase.accessSecret,
       purchase.purchaseHandle,
       rawKey,
-      'pdl_test_fixture',
       purchase.notice.payload.checkout_key,
       'fake-token',
       email,

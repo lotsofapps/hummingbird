@@ -105,29 +105,6 @@ export const setCreatorVerifiedEmailRequest = z.object({
 const providerAccountId = z.string().min(1).max(255);
 const providerSecret = z.string().min(1).max(2000);
 
-export const attachProviderConnectionRequest = z.discriminatedUnion(
-  'provider',
-  [
-    z.object({
-      provider: z.literal('stripe'),
-      provider_account_id: providerAccountId,
-      api_key: providerSecret,
-    }),
-    z.object({
-      provider: z.literal('paddle'),
-      provider_account_id: providerAccountId,
-      api_key: providerSecret.optional(),
-      checkout_url: z.string().url().max(2000).optional(),
-    }),
-    z.object({
-      provider: z.literal('paypal'),
-      provider_account_id: providerAccountId,
-      client_id: providerSecret,
-      client_secret: providerSecret,
-    }),
-  ],
-);
-
 export const attachCreatorEndpointRequest = z.object({
   project_id: projectId,
   url: z.string().url().max(2000),
@@ -204,9 +181,6 @@ export type UpdateItemRequest = z.infer<typeof updateItemRequest>;
 export type ProvisionCreatorRequest = z.infer<typeof provisionCreatorRequest>;
 export type SetCreatorVerifiedEmailRequest = z.infer<
   typeof setCreatorVerifiedEmailRequest
->;
-export type AttachProviderConnectionRequest = z.infer<
-  typeof attachProviderConnectionRequest
 >;
 export type AttachCreatorEndpointRequest = z.infer<
   typeof attachCreatorEndpointRequest
@@ -306,7 +280,6 @@ export type ProviderCatalogItem = {
   currency: string;
   quota: number;
   provider: 'stripe' | 'paddle' | 'paypal';
-  seller_owned: boolean;
   provider_price_id: string | null;
 };
 
