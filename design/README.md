@@ -17,7 +17,7 @@ sheet of components.
 - `ux.md` — the console UX: three places, the login landing, Sales, Offers, Plans, Setup, the header sheets, navigation, terms and icons.
 - `function-map.md` and `function-map.html` — the approved map: every creator function, the unit it belongs to, its grain test, the journeys, and what changed. It is the source the locked UX now follows.
 - `tokens.css` — every colour, type family, layout value and the motion value. No value outside `design-system.md` belongs here.
-- `components.css` — the frame, header, rail, trail, orange band with a per-place motif and mark, alert strip, table, live pane, offer head, sign-in entry, index and section rows, actions, steps, sheets, icons, and the 620 breakpoint.
+- `components.css` — the frame, header, rail, trail, flat orange band, alert strip, table, live pane, offer head, sign-in entry, index and section rows, actions, steps, sheets, icons, and the 620 breakpoint.
 - `icons.svg` — the sprite. 20 symbols, one per term in the map in `ux.md`.
 - `app-icon.svg` — the app mark: a cream hummingbird on an orange period badge, on a charcoal grid tile, with a ring, four ticks and engraved depth. `app-icon-maskable.svg` is the same emblem full bleed for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
 - `hummingbird-shape.svg` — the raw bird shape, separate from the locked app icon: no background, `currentColor`, cropped to the bird. `hummingbird-shape-4096.png` is the same shape at 3704×4096, transparent, ink `#191a1b`.
@@ -60,7 +60,8 @@ Open `index.html` in a browser to see the pack.
 - Rendered at 1280 and 390 on 2026-12-11, every changed page. Screenshots are in
   `docs/evidence/design-kit-hummingbird-map/`.
 - The sign-in entry and its states were added on 2026-12-11 and rendered at 1280 and 390:
-  `docs/evidence/design-kit-login/`. They use the `.band-login` start gate and checkered flag.
+  `docs/evidence/design-kit-login/`. Re-locked on 2026-12-12 to the flat band, with
+  before/after evidence at `docs/evidence/header-band/`.
 - The term map and icon sizes were kept; no icon changed in this pass.
 - The app icon now uses the approved designer silhouette from `design/hummingbird-shape.svg`;
   its exports and the before-and-after sheet are in

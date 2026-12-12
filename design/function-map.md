@@ -503,7 +503,7 @@ uses, and which parts still need drawing.
 |---|---|---|
 | Header | `.f-top`, `.f-chip`, `.f-who` | The chip opens the project sheet. |
 | Rail | `.f-rail`, `.ic` | 2px ink bar on desktop; bottom bar at 620 and below. |
-| Page head | `.head`, `h2`, `.today` | The today line is `.today`: one Anton number, one condensed sentence. |
+| Page head | `.head`, `h2` | One flat orange band, page title only. |
 | Waiting band | `.needs` | `b` in orange for the actionable count; `.lnk` for Show. |
 | Sale list | `.cols`, `.sale`, `.st` | Time, offer, buyer reference, amount, one stage word. No provider or fulfilment columns; those are pane facts. |
 | Open sale | `.sale.open`, `.pane`, `.plabel`, `.pkey`, `.pnote`, `.facts`, `.fa`, `.pacts` | One pane inside the row. The facts grid holds payment, fulfilment, claim, access, delivery, source. |
@@ -511,7 +511,7 @@ uses, and which parts still need drawing.
 | Pane actions | `.pacts a` | Text actions, not buttons. Reveal is first only when the claim is issued. No reissue, no revoke. |
 | Sale history | A sheet of `.slist` / `.srow` | Time, actor, action, one line. No page. |
 | First-run card | Paper surface, new part | One next step, one progress count, one action. Not a KPI card and not a four-panel checklist. |
-| Offers index | `.head`, `.today`, `.olist`, `.orow` | Each row: name, price · quota · validity, state, one counts link. |
+| Offers index | `.head`, `.olist`, `.orow` | Each row: name, price · quota · validity, state, one counts link. |
 | Offer page | `.o-top`, `.o-name`, `.o-state`, `.price`, `.kv`, `.sect` | The offer's facts, one section per kind: price, provider, display, coupons. |
 | Buy link | `.buy` with `.url` and `.row` | The one live pane on the offer page. Chain icon, Copy, Preview. |
 | Buyer preview | `.pv` in a sheet | Cream paper, the buyer's view, the access-key note. Never a standing pane. |
