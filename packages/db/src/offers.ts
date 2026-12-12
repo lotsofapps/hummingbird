@@ -1343,7 +1343,7 @@ export class PostgresOfferStore implements OfferStore {
   }
 
   async provisionCreator(input: Parameters<OfferStore['provisionCreator']>[0]) {
-    const { issuer, subject, keyHash, actorId, now } = input;
+    const { issuer, subject, emailKey, keyHash, actorId, now } = input;
     try {
       return await transaction(this.pool, async (client) => {
         const user = await client.query<{ id: string }>(
@@ -1353,7 +1353,9 @@ export class PostgresOfferStore implements OfferStore {
         );
         const userId = user.rows[0]!.id;
         const creator = await client.query<{ id: string }>(
-          `INSERT INTO creator DEFAULT VALUES RETURNING id`,
+          `INSERT INTO creator (email_key, email_verified_at)
+           VALUES ($1, $2) RETURNING id`,
+          [emailKey ?? null, emailKey ? now : null],
         );
         const creatorId = creator.rows[0]!.id;
         await client.query(
@@ -1375,7 +1377,49 @@ export class PostgresOfferStore implements OfferStore {
       });
     } catch (error) {
       if ((error as { code?: string }).code === '23505')
-        throw new CommerceError('conflict', 'creator is already provisioned');
+        throw new CommerceError(
+          'conflict',
+          'creator is already provisioned or the verified email is in use',
+        );
+      throw error;
+    }
+  }
+
+  async setCreatorVerifiedEmail(
+    input: Parameters<OfferStore['setCreatorVerifiedEmail']>[0],
+  ) {
+    const { creatorId, emailKey, actorId, now } = input;
+    try {
+      await transaction(this.pool, async (client) => {
+        const creator = await client.query<{ email_key: string | null }>(
+          'SELECT email_key FROM creator WHERE id = $1 FOR UPDATE',
+          [creatorId],
+        );
+        const row = creator.rows[0];
+        if (!row) throw new CommerceError('not_found', 'creator not found');
+        if (row.email_key === emailKey) return;
+        await client.query(
+          `UPDATE creator SET email_key = $2, email_verified_at = $3
+           WHERE id = $1`,
+          [creatorId, emailKey, now],
+        );
+        await appendAudit(client, creatorId, {
+          actorType: 'operator',
+          actorId,
+          entityType: 'creator',
+          entityId: creatorId,
+          action:
+            row.email_key === null
+              ? 'creator_verified_email_set'
+              : 'creator_verified_email_changed',
+          before: { email_key: row.email_key },
+          after: { email_key: emailKey },
+          occurredAt: now,
+        });
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505')
+        throw new CommerceError('conflict', 'verified email is already in use');
       throw error;
     }
   }

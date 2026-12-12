@@ -26,11 +26,13 @@ import type {
 } from '@flea-market/providers/commerce';
 import { CommerceError } from '@flea-market/domain/errors';
 import type { LogWrite } from '@flea-market/observability';
+import { normalizeVerifiedEmail } from './session.js';
 
 export type OfferAudit = {
   actorType: 'operator' | 'creator_service';
   actorId: string;
   entityType:
+    | 'creator'
     | 'creator_key'
     | 'plan_version'
     | 'sellable_item'
@@ -310,10 +312,17 @@ export type OfferStore = {
   provisionCreator(input: {
     issuer: string;
     subject: string;
+    emailKey?: string | undefined;
     keyHash: string;
     actorId: string;
     now: Date;
   }): Promise<{ creatorId: string; userId: string; keyId: string }>;
+  setCreatorVerifiedEmail(input: {
+    creatorId: string;
+    emailKey: string;
+    actorId: string;
+    now: Date;
+  }): Promise<void>;
   issueCreatorKey(input: {
     creatorId: string;
     keyHash: string;
@@ -1235,12 +1244,14 @@ export function createOfferUseCases({
       issuer: string,
       subject: string,
       actorId: string,
+      email?: string,
     ): Promise<{ creatorId: string; userId: string; apiKey: string }> {
       const at = now();
       const apiKey = newKey();
       const created = await store.provisionCreator({
         issuer,
         subject,
+        emailKey: email ? normalizeVerifiedEmail(email) : undefined,
         keyHash: hashKey(apiKey),
         actorId,
         now: at,
@@ -1250,6 +1261,19 @@ export function createOfferUseCases({
         userId: created.userId,
         apiKey,
       };
+    },
+
+    async setCreatorVerifiedEmail(
+      creatorId: string,
+      email: string,
+      actorId: string,
+    ): Promise<void> {
+      await store.setCreatorVerifiedEmail({
+        creatorId,
+        emailKey: normalizeVerifiedEmail(email),
+        actorId,
+        now: now(),
+      });
     },
 
     async issueCreatorKey(

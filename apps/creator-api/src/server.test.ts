@@ -43,7 +43,7 @@ import {
 } from '@flea-market/providers';
 import type { ConnectionStore } from '@flea-market/db';
 import { ConnectionExistsError, ConnectionInputError } from '@flea-market/db';
-import { LedgerError } from '@flea-market/domain/errors';
+import { CommerceError, LedgerError } from '@flea-market/domain/errors';
 import type { DashboardAuth } from './server.js';
 import { parseTrustProxy } from './deployment.js';
 import { createServer, type CreatorApiDependencies } from './server.js';
@@ -127,6 +127,9 @@ function offers(): OfferStore {
       userId: 'user-2',
       keyId: 'key-2',
     })),
+    setCreatorVerifiedEmail: vi.fn<OfferStore['setCreatorVerifiedEmail']>(
+      async () => undefined,
+    ),
     issueCreatorKey: vi.fn<OfferStore['issueCreatorKey']>(async () => ({
       keyId: 'key-3',
     })),
@@ -735,7 +738,11 @@ describe('creator API routes', () => {
       method: 'POST',
       url: '/v1/operator/creators',
       headers: { authorization: 'Bearer operator-secret' },
-      payload: { issuer: 'https://issuer.example', subject: 'subject-1' },
+      payload: {
+        issuer: 'https://issuer.example',
+        subject: 'subject-1',
+        email: ' Owner@Example.com ',
+      },
     });
     expect(response.statusCode).toBe(201);
     expect(response.json()).toMatchObject({
@@ -747,10 +754,69 @@ describe('creator API routes', () => {
       expect.objectContaining({
         issuer: 'https://issuer.example',
         subject: 'subject-1',
+        emailKey: 'owner@example.com',
         keyHash: expect.stringMatching(/^hashed:/),
         actorId: 'operator',
       }),
     );
+  });
+
+  it('sets and changes a creator verified email only for the operator', async () => {
+    const store = offers();
+    server = app(store, 'operator-secret');
+    const creatorId = '11111111-1111-1111-1111-111111111111';
+
+    const unauthorized = await server.inject({
+      method: 'PUT',
+      url: `/v1/operator/creators/${creatorId}/verified-email`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { email: 'owner@example.com' },
+    });
+    expect(unauthorized.statusCode).toBe(401);
+
+    const invalid = await server.inject({
+      method: 'PUT',
+      url: `/v1/operator/creators/${creatorId}/verified-email`,
+      headers: { authorization: 'Bearer operator-secret' },
+      payload: { email: 'not-an-email' },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const set = await server.inject({
+      method: 'PUT',
+      url: `/v1/operator/creators/${creatorId}/verified-email`,
+      headers: { authorization: 'Bearer operator-secret' },
+      payload: { email: ' New@Example.com ' },
+    });
+    expect(set.statusCode).toBe(204);
+    expect(store.setCreatorVerifiedEmail).toHaveBeenCalledWith({
+      creatorId,
+      emailKey: 'new@example.com',
+      actorId: 'operator',
+      now: expect.any(Date),
+    });
+
+    vi.mocked(store.setCreatorVerifiedEmail).mockRejectedValueOnce(
+      new CommerceError('not_found', 'creator not found'),
+    );
+    const missing = await server.inject({
+      method: 'PUT',
+      url: `/v1/operator/creators/${creatorId}/verified-email`,
+      headers: { authorization: 'Bearer operator-secret' },
+      payload: { email: 'owner@example.com' },
+    });
+    expect(missing.statusCode).toBe(404);
+
+    vi.mocked(store.setCreatorVerifiedEmail).mockRejectedValueOnce(
+      new CommerceError('conflict', 'verified email is already in use'),
+    );
+    const conflict = await server.inject({
+      method: 'PUT',
+      url: `/v1/operator/creators/${creatorId}/verified-email`,
+      headers: { authorization: 'Bearer operator-secret' },
+      payload: { email: 'owner@example.com' },
+    });
+    expect(conflict.statusCode).toBe(409);
   });
 
   it('issues and revokes keys only for the operator', async () => {

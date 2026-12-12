@@ -149,6 +149,9 @@ function fixture(
       userId: 'user-1',
       keyId: 'key-1',
     })),
+    setCreatorVerifiedEmail: vi.fn<OfferStore['setCreatorVerifiedEmail']>(
+      async () => undefined,
+    ),
     issueCreatorKey: vi.fn<OfferStore['issueCreatorKey']>(async () => ({
       keyId: 'key-2',
     })),
@@ -455,6 +458,7 @@ describe('offer use cases', () => {
       'https://issuer.example',
       'subject-1',
       'operator-1',
+      ' Owner@Example.com ',
     );
     expect(created).toEqual({
       creatorId: 'creator-1',
@@ -464,7 +468,23 @@ describe('offer use cases', () => {
     expect(store.provisionCreator).toHaveBeenCalledWith({
       issuer: 'https://issuer.example',
       subject: 'subject-1',
+      emailKey: 'owner@example.com',
       keyHash: 'hashed:raw-key',
+      actorId: 'operator-1',
+      now: new Date('2026-01-01T00:00:00Z'),
+    });
+  });
+
+  it('sets a creator verified email with the normalized key', async () => {
+    const { useCases, store } = fixture();
+    await useCases.setCreatorVerifiedEmail(
+      'creator-1',
+      ' New@Example.com ',
+      'operator-1',
+    );
+    expect(store.setCreatorVerifiedEmail).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      emailKey: 'new@example.com',
       actorId: 'operator-1',
       now: new Date('2026-01-01T00:00:00Z'),
     });

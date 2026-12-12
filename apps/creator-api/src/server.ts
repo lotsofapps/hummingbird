@@ -87,6 +87,7 @@ import {
   recoveryVerify,
   renameProjectRequest,
   rollbackPlanRequest,
+  setCreatorVerifiedEmailRequest,
   providerSecretRequest,
   supportHandleRequest,
   updateCouponRequest,
@@ -1931,6 +1932,7 @@ export function createServer({
               parsed.data.issuer,
               parsed.data.subject,
               operatorId,
+              parsed.data.email,
             );
             return reply.code(201).send({
               creator_id: created.creatorId,
@@ -1941,6 +1943,26 @@ export function createServer({
             return sendError(reply, error);
           }
         });
+
+        operator.put<{ Params: { creatorId: string } }>(
+          '/creators/:creatorId/verified-email',
+          async (request, reply) => {
+            const parsed = setCreatorVerifiedEmailRequest.safeParse(
+              request.body,
+            );
+            if (!parsed.success) return invalid(reply);
+            try {
+              await offersUseCases.setCreatorVerifiedEmail(
+                request.params.creatorId,
+                parsed.data.email,
+                operatorId,
+              );
+              return reply.code(204).send();
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
 
         operator.post<{ Params: { creatorId: string } }>(
           '/creators/:creatorId/keys',
