@@ -568,9 +568,11 @@ row is `operator_provisioning_audit`. Omit `email` only when it is not known yet
 the next verified sign-in with that identity binds the key, and any provider that
 reports the same verified email then reaches the same tenant. To set or change
 the key later, call `PUT /creators/<creator-id>/verified-email` with
-`{ "email": ... }`. It answers 204 and appends one `audit_log` row,
+`{ "email": ... }`. It answers 204, records nothing when the email is already
+the key, and otherwise appends one `audit_log` row,
 `creator_verified_email_set` when the key was empty and
-`creator_verified_email_changed` otherwise. Both routes refuse with 409 when
+`creator_verified_email_changed` otherwise; an unknown creator answers 404.
+Both routes refuse with 409 when
 another creator already holds the email. A Google `sub` is opaque, so take the
 values from this log line rather than looking them up in advance.
 
