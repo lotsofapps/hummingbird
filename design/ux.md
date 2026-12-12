@@ -1,10 +1,11 @@
-<!-- design:locked:2cad35b 2026-12-12 -->
+<!-- design:locked:ce9ebd4 2026-12-12 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
 (`design/function-map.md`, approved 2026-12-11), then re-locked 2026-12-12 to the
-verified-email creator accounts (owner decision 2026-12-10) and the SDK section of the
-Your service guide (owner decision 2026-12-12). The owner approved the three
+verified-email creator accounts (owner decision 2026-12-10), the SDK section of the
+Your service guide (owner decision 2026-12-12) and the flat header band (owner decision
+2026-12-12). The owner approved the three
 places, the login landing, the sale pane and its actions, Plans under Offers, and self-service
 Payments.
 Every console page here is drawn in this folder (open `index.html`). The earlier one-page
@@ -74,12 +75,11 @@ The three words, always in this order: **Sales**, **Offers**, **Setup**.
 
 Both landings come after the entry above. A returning creator sees:
 
-1. A today line: today's money and the counts that matter, as one sentence, not a card.
-2. A two-count band: **N needs you** (paid notice to resend, a connection to fix) and
+1. A two-count band: **N needs you** (paid notice to resend, a connection to fix) and
    **M we are retrying** (payment confirmation, a replacement that is not available). Each
    count has its own `Show`. Retrying asks for nothing, so it is a separate count.
-3. A stage filter and a search field above the list.
-4. The sale list, newest first. One row opens in place.
+2. A stage filter and a search field above the list.
+3. The sale list, newest first. One row opens in place.
 
 A new creator sees:
 
@@ -91,7 +91,6 @@ A new creator sees:
 
 ## Sales
 
-- Head: today's money and counts in one line (`$66 paid today · 3 waiting · 1 needs you`).
 - Band: two counts, each with `Show`. The actionable count is orange; the retrying count is
   muted.
 - Controls: a stage filter and a search by order id or buyer reference. Filtering never moves
@@ -266,8 +265,8 @@ A new creator sees:
 ## Open
 
 - Locked by the owner on 2026-12-10, re-locked on 2026-12-11 to the approved function map,
-  then re-locked on 2026-12-12 to the verified-email creator accounts and the SDK section
-  of the Your service guide (`<!-- design:locked:2cad35b 2026-12-12 -->`).
+  then re-locked on 2026-12-12 to the verified-email creator accounts, the SDK section of the
+  Your service guide and the flat header band (`<!-- design:locked:ce9ebd4 2026-12-12 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Payments, Server keys, Activity.
