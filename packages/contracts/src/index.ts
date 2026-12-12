@@ -101,6 +101,7 @@ export {
   provisionCreatorRequest,
   renameProjectRequest,
   rollbackPlanRequest,
+  setCreatorVerifiedEmailRequest,
   updateItemRequest,
 } from './offers.js';
 export type {
@@ -131,6 +132,7 @@ export type {
   ProvisionCreatorRequest,
   RenameProjectRequest,
   RollbackPlanRequest,
+  SetCreatorVerifiedEmailRequest,
   UpdateItemRequest,
   CouponView,
   CouponsView,

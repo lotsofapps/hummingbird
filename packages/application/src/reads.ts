@@ -11,6 +11,7 @@ import type {
   ProviderConnectionsView,
 } from '@flea-market/contracts';
 import type { CommerceEncryption } from './commerce.js';
+import type { SessionStore } from './session.js';
 
 export type OrderRecord = {
   id: string;
@@ -115,7 +116,7 @@ export type ClaimCodeRecord = {
   ciphertext: string;
 };
 
-export type CreatorReadStore = {
+export type CreatorReadStore = SessionStore & {
   findCreatorForSubject(
     issuer: string,
     subject: string,

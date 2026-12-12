@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type {
   AlertRecord,
   AuditEntryRecord,
@@ -12,6 +12,28 @@ import type {
   ProviderConnectionRecord,
 } from '@flea-market/application/reads';
 import type { OrderView } from '@flea-market/contracts';
+
+async function transaction<T>(
+  pool: Pool,
+  run: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await run(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Preserve the original transaction error.
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
 type OrderRow = {
   id: string;
@@ -76,6 +98,118 @@ const orderColumns = `commerce_order.id, commerce_order.project_id,
 
 export class PostgresCreatorReadStore implements CreatorReadStore {
   constructor(private readonly pool: Pool) {}
+
+  async resolveCreatorForVerifiedIdentity({
+    issuer,
+    subject,
+    email,
+  }: {
+    issuer: string;
+    subject: string;
+    email: string;
+  }): Promise<string | null> {
+    const emailKey = email.trim().toLowerCase();
+    try {
+      return await transaction(this.pool, async (client) => {
+        const existing = await client.query<{ id: string }>(
+          `SELECT id FROM platform_user
+           WHERE issuer = $1 AND subject = $2
+           FOR UPDATE`,
+          [issuer, subject],
+        );
+        let userId = existing.rows[0]?.id;
+        if (userId) {
+          const mapping = await client.query<{ creator_id: string }>(
+            'SELECT creator_id FROM creator_user WHERE user_id = $1',
+            [userId],
+          );
+          const linked = mapping.rows[0]?.creator_id;
+          if (linked) {
+            const creator = await client.query<{ email_key: string | null }>(
+              'SELECT email_key FROM creator WHERE id = $1 FOR UPDATE',
+              [linked],
+            );
+            if (!creator.rows[0]) return null;
+            const current = creator.rows[0].email_key;
+            if (current !== null && current !== emailKey) return null;
+            if (current === null)
+              await client.query(
+                `UPDATE creator
+                 SET email_key = $2, email_verified_at = now()
+                 WHERE id = $1`,
+                [linked, emailKey],
+              );
+            await client.query(
+              `UPDATE platform_user
+               SET email_key = $2, email_verified_at = now()
+               WHERE id = $1`,
+              [userId, emailKey],
+            );
+            return linked;
+          }
+        } else {
+          // No identity is recorded yet. Only a creator already keyed by this
+          // email can take one; otherwise sign-in stays unprovisioned and the
+          // operator can still provision this (issuer, subject) pair.
+          const matched = await client.query<{ id: string }>(
+            'SELECT id FROM creator WHERE email_key = $1',
+            [emailKey],
+          );
+          if (!matched.rows[0]) return null;
+          const inserted = await client.query<{ id: string }>(
+            `INSERT INTO platform_user
+               (issuer, subject, email_key, email_verified_at, created_at)
+             VALUES ($1, $2, $3, now(), now())
+             ON CONFLICT (issuer, subject) DO NOTHING
+             RETURNING id`,
+            [issuer, subject, emailKey],
+          );
+          userId = inserted.rows[0]?.id;
+          if (!userId) {
+            // A concurrent sign-in won the insert; take its row.
+            const raced = await client.query<{ id: string }>(
+              `SELECT id FROM platform_user
+               WHERE issuer = $1 AND subject = $2
+               FOR UPDATE`,
+              [issuer, subject],
+            );
+            userId = raced.rows[0]?.id;
+            if (!userId) return null;
+          }
+        }
+
+        await client.query(
+          `UPDATE platform_user
+           SET email_key = $2, email_verified_at = now()
+           WHERE id = $1`,
+          [userId, emailKey],
+        );
+
+        const matched = await client.query<{ id: string }>(
+          'SELECT id FROM creator WHERE email_key = $1',
+          [emailKey],
+        );
+        const creatorId = matched.rows[0]?.id;
+        if (!creatorId) return null;
+        const linked = await client.query<{ creator_id: string }>(
+          `INSERT INTO creator_user (creator_id, user_id, created_at)
+           VALUES ($1, $2, now())
+           ON CONFLICT (user_id) DO NOTHING
+           RETURNING creator_id`,
+          [creatorId, userId],
+        );
+        if (linked.rows[0]?.creator_id) return creatorId;
+        const current = await client.query<{ creator_id: string }>(
+          'SELECT creator_id FROM creator_user WHERE user_id = $1',
+          [userId],
+        );
+        return current.rows[0]?.creator_id === creatorId ? creatorId : null;
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') return null;
+      throw error;
+    }
+  }
 
   async findCreatorForSubject(
     issuer: string,

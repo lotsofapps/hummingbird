@@ -82,6 +82,9 @@ function fixture() {
     findCreatorForSubject: vi.fn<CreatorReadStore['findCreatorForSubject']>(
       async () => 'creator-1',
     ),
+    resolveCreatorForVerifiedIdentity: vi.fn<
+      CreatorReadStore['resolveCreatorForVerifiedIdentity']
+    >(async () => 'creator-1'),
     listOrders: vi.fn<CreatorReadStore['listOrders']>(async () => [order]),
     findOrder: vi.fn<CreatorReadStore['findOrder']>(async () => order),
     listEntitlements: vi.fn<CreatorReadStore['listEntitlements']>(async () => [

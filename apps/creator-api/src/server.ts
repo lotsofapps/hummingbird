@@ -87,6 +87,7 @@ import {
   recoveryVerify,
   renameProjectRequest,
   rollbackPlanRequest,
+  setCreatorVerifiedEmailRequest,
   providerSecretRequest,
   supportHandleRequest,
   updateCouponRequest,
@@ -563,6 +564,21 @@ export function createServer({
               reply.header('set-cookie', cookies);
               return reply.redirect(
                 dashboardErrorUrl(dashboard.dashboardUrl, 'signin_failed'),
+                302,
+              );
+            }
+            if (result.status === 'email_unverified') {
+              serviceLogFor(request.log).write({
+                event: 'signin.refused',
+                level: 'warn',
+                issuer: result.issuer,
+                subject: result.subject,
+                provider: provider.id,
+                msg: 'dashboard sign-in refused: the provider did not verify an email address',
+              });
+              reply.header('set-cookie', cookies);
+              return reply.redirect(
+                dashboardErrorUrl(dashboard.dashboardUrl, 'email_unverified'),
                 302,
               );
             }
@@ -1916,6 +1932,7 @@ export function createServer({
               parsed.data.issuer,
               parsed.data.subject,
               operatorId,
+              parsed.data.email,
             );
             return reply.code(201).send({
               creator_id: created.creatorId,
@@ -1926,6 +1943,26 @@ export function createServer({
             return sendError(reply, error);
           }
         });
+
+        operator.put<{ Params: { creatorId: string } }>(
+          '/creators/:creatorId/verified-email',
+          async (request, reply) => {
+            const parsed = setCreatorVerifiedEmailRequest.safeParse(
+              request.body,
+            );
+            if (!parsed.success) return invalid(reply);
+            try {
+              await offersUseCases.setCreatorVerifiedEmail(
+                request.params.creatorId,
+                parsed.data.email,
+                operatorId,
+              );
+              return reply.code(204).send();
+            } catch (error) {
+              return sendError(reply, error);
+            }
+          },
+        );
 
         operator.post<{ Params: { creatorId: string } }>(
           '/creators/:creatorId/keys',

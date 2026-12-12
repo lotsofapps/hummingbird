@@ -192,6 +192,120 @@ suite('Postgres offer store', () => {
     expect(users.rowCount).toBe(1);
   });
 
+  it('provisions a creator with its verified email in one transaction', async () => {
+    const provisioned = await store.provisionCreator({
+      issuer: 'https://issuer.example',
+      subject: 'subject-with-email',
+      emailKey: 'owner@example.com',
+      keyHash: hashCreatorKey('email-key'),
+      actorId: 'operator-1',
+      now,
+    });
+    const creator = await pool.query<{
+      email_key: string;
+      email_verified_at: Date;
+    }>('SELECT email_key, email_verified_at FROM creator WHERE id = $1', [
+      provisioned.creatorId,
+    ]);
+    expect(creator.rows[0]!.email_key).toBe('owner@example.com');
+    expect(creator.rows[0]!.email_verified_at).toEqual(now);
+
+    await expect(
+      store.provisionCreator({
+        issuer: 'https://issuer.example',
+        subject: 'subject-with-email-create',
+        emailKey: 'owner@example.com',
+        keyHash: hashCreatorKey('email-key-create'),
+        actorId: 'operator-1',
+        now,
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+  });
+
+  it('sets and changes a creator verified email with audit', async () => {
+    await store.setCreatorVerifiedEmail({
+      creatorId,
+      emailKey: 'first@example.com',
+      actorId: 'operator-1',
+      now,
+    });
+    await store.setCreatorVerifiedEmail({
+      creatorId,
+      emailKey: 'first@example.com',
+      actorId: 'operator-1',
+      now,
+    });
+    await store.setCreatorVerifiedEmail({
+      creatorId,
+      emailKey: 'second@example.com',
+      actorId: 'operator-2',
+      now: new Date(now.getTime() + 1000),
+    });
+
+    const creator = await pool.query<{ email_key: string }>(
+      'SELECT email_key FROM creator WHERE id = $1',
+      [creatorId],
+    );
+    expect(creator.rows[0]!.email_key).toBe('second@example.com');
+
+    const audits = await pool.query<{
+      actor_id: string;
+      action: string;
+      before_state: { email_key: string | null };
+      after_state: { email_key: string };
+    }>(
+      `SELECT actor_id, action, before_state, after_state FROM audit_log
+       WHERE creator_id = $1 AND entity_type = 'creator'
+       ORDER BY occurred_at, action`,
+      [creatorId],
+    );
+    expect(audits.rows).toEqual([
+      {
+        actor_id: 'operator-1',
+        action: 'creator_verified_email_set',
+        before_state: { email_key: null },
+        after_state: { email_key: 'first@example.com' },
+      },
+      {
+        actor_id: 'operator-2',
+        action: 'creator_verified_email_changed',
+        before_state: { email_key: 'first@example.com' },
+        after_state: { email_key: 'second@example.com' },
+      },
+    ]);
+  });
+
+  it('refuses a verified email another creator holds and an unknown creator', async () => {
+    const other = await pool.query<{ id: string }>(
+      'INSERT INTO creator (email_key, email_verified_at) VALUES ($1, $2) RETURNING id',
+      ['taken@example.com', now],
+    );
+    await expect(
+      store.setCreatorVerifiedEmail({
+        creatorId,
+        emailKey: 'taken@example.com',
+        actorId: 'operator-1',
+        now,
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      store.setCreatorVerifiedEmail({
+        creatorId: other.rows[0]!.id,
+        emailKey: 'free@example.com',
+        actorId: 'operator-1',
+        now,
+      }),
+    ).resolves.toBeUndefined();
+    await expect(
+      store.setCreatorVerifiedEmail({
+        creatorId: '00000000-0000-0000-0000-000000000000',
+        emailKey: 'free@example.com',
+        actorId: 'operator-1',
+        now,
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
   it('issues and revokes creator keys', async () => {
     const issued = await store.issueCreatorKey({
       creatorId,

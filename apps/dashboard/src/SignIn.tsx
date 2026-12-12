@@ -6,6 +6,8 @@ const signInErrors: Record<string, string> = {
   invalid_request:
     'The sign-in response was incomplete. Please start sign-in again.',
   signin_failed: 'Sign-in failed. Please try again.',
+  email_unverified:
+    'The sign-in provider did not verify an email address. Use an account with a verified email, then sign in again.',
   unprovisioned:
     'This account has no creator access. Ask the platform operator to provision it, then sign in again.',
 };

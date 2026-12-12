@@ -95,6 +95,11 @@ export const updateItemRequest = z.object({
 export const provisionCreatorRequest = z.object({
   issuer: z.string().url().max(2000),
   subject: z.string().min(1).max(255),
+  email: z.string().trim().email().max(320).optional(),
+});
+
+export const setCreatorVerifiedEmailRequest = z.object({
+  email: z.string().trim().email().max(320),
 });
 
 const providerAccountId = z.string().min(1).max(255);
@@ -203,6 +208,9 @@ export type ItemMetadataPreview = {
 };
 export type UpdateItemRequest = z.infer<typeof updateItemRequest>;
 export type ProvisionCreatorRequest = z.infer<typeof provisionCreatorRequest>;
+export type SetCreatorVerifiedEmailRequest = z.infer<
+  typeof setCreatorVerifiedEmailRequest
+>;
 export type AttachProviderConnectionRequest = z.infer<
   typeof attachProviderConnectionRequest
 >;

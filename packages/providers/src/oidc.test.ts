@@ -21,8 +21,19 @@ beforeAll(async () => {
   };
 });
 
-async function idToken(nonce: string, overrides: { audience?: string } = {}) {
-  return new SignJWT({ nonce })
+async function idToken(
+  nonce: string,
+  overrides: {
+    audience?: string;
+    email?: string | null;
+    email_verified?: boolean;
+  } = {},
+) {
+  return new SignJWT({
+    nonce,
+    email: overrides.email === undefined ? 'user@example.com' : overrides.email,
+    email_verified: overrides.email_verified ?? true,
+  })
     .setProtectedHeader({ alg: 'RS256', kid: 'key-1' })
     .setIssuer(issuer)
     .setAudience(overrides.audience ?? clientId)
@@ -88,7 +99,7 @@ describe('OIDC provider', () => {
       response_type: 'code',
       client_id: clientId,
       redirect_uri: 'https://api.example/auth/callback',
-      scope: 'openid',
+      scope: 'openid email',
       state: 'state-1',
       nonce: 'nonce-1',
       code_challenge: 'challenge-1',
@@ -111,7 +122,42 @@ describe('OIDC provider', () => {
         nonce: 'nonce-1',
         redirectUri: 'https://api.example/auth/callback',
       }),
-    ).toEqual({ issuer, subject: 'subject-1' });
+    ).toEqual({
+      issuer,
+      subject: 'subject-1',
+      email: 'user@example.com',
+      emailVerified: true,
+    });
+  });
+
+  it('reports a missing or unverified email without refusing the exchange', async () => {
+    for (const claims of [
+      { email: null, email_verified: false },
+      { email: 'user@example.com', email_verified: false },
+    ]) {
+      const provider = createOidcProvider({
+        issuer,
+        clientId,
+        clientSecret: 'secret-1',
+        fetcher: makeFetcher({
+          idToken: () => idToken('nonce-1', claims),
+        }),
+      });
+      expect(
+        await provider.exchange({
+          code: 'code-1',
+          codeVerifier: 'verifier-1',
+          nonce: 'nonce-1',
+          redirectUri: 'https://api.example/auth/callback',
+        }),
+        JSON.stringify(claims),
+      ).toEqual({
+        issuer,
+        subject: 'subject-1',
+        email: claims.email,
+        emailVerified: false,
+      });
+    }
   });
 
   it('rejects a mismatched nonce or audience', async () => {

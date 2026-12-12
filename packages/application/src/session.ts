@@ -8,7 +8,12 @@ import {
 export const sessionTtlMs = 8 * 60 * 60_000;
 export const pendingLoginTtlMs = 10 * 60_000;
 
-export type OidcIdentity = { issuer: string; subject: string };
+export type OidcIdentity = {
+  issuer: string;
+  subject: string;
+  email: string | null;
+  emailVerified: boolean;
+};
 
 export type IdentityProvider = {
   authorizationUrl(input: {
@@ -26,6 +31,11 @@ export type IdentityProvider = {
 };
 
 export type SessionStore = {
+  resolveCreatorForVerifiedIdentity(identity: {
+    issuer: string;
+    subject: string;
+    email: string;
+  }): Promise<string | null>;
   findCreatorForSubject(
     issuer: string,
     subject: string,
@@ -40,7 +50,13 @@ export type PayloadSigner = {
 export type LoginResult =
   | { status: 'signed_in'; token: string; creatorId: string }
   | { status: 'unprovisioned'; issuer: string; subject: string }
+  | { status: 'email_unverified'; issuer: string; subject: string }
   | null;
+
+/** One account key for every provider: trimmed, lower-case email. */
+export function normalizeVerifiedEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
 
 function hmac(key: string, body: string): string {
   return createHmac('sha256', key).update(body).digest('base64url');
@@ -158,10 +174,20 @@ export function createSessionUseCases({
         return null;
       }
       if (!verified) return null;
-      const creatorId = await store.findCreatorForSubject(
-        verified.issuer,
-        verified.subject,
-      );
+      const email = verified.email
+        ? normalizeVerifiedEmail(verified.email)
+        : '';
+      if (!email || !verified.emailVerified)
+        return {
+          status: 'email_unverified',
+          issuer: verified.issuer,
+          subject: verified.subject,
+        };
+      const creatorId = await store.resolveCreatorForVerifiedIdentity({
+        issuer: verified.issuer,
+        subject: verified.subject,
+        email,
+      });
       if (!creatorId)
         return {
           status: 'unprovisioned',
