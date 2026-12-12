@@ -7,22 +7,21 @@
 //
 // The script provisions a fresh creator and its creator and Paddle connections,
 // creates and publishes an item, reads it as a buyer, drives checkout until the
-// Paddle transaction is created, then sends a signed Paddle
-// transaction.completed callback and repeats it. It redeems the claim code for
-// an entitlement, repeats the redemption to prove the refusal, and drives the
-// Usage API through authorize, settle and release. The Creator API must run
-// with CREATOR_ENDPOINT_ALLOWLIST naming the fake origin and PADDLE_API_BASE
-// pointing at the fake; the Usage API must run against the same database. See
-// docs/operations.md. scripts/smoke-local.sh brings both up in one command.
-// Exits non-zero on any failure.
+// Paddle transaction is created, then sends the paid notice the creator's
+// service would send after verifying Paddle's webhook, and repeats it. It
+// redeems the claim code for an entitlement, repeats the redemption to prove
+// the refusal, and drives the Usage API through authorize, settle and release.
+// The Creator API must run with CREATOR_ENDPOINT_ALLOWLIST naming the fake
+// origin and PADDLE_API_BASE pointing at the fake; the Usage API must run
+// against the same database. See docs/operations.md. scripts/smoke-local.sh
+// brings both up in one command. Exits non-zero on any failure.
 //
 // Environment: BASE_URL (http://127.0.0.1:3000), USAGE_BASE_URL
 // (http://127.0.0.1:3001), OPERATOR_TOKEN (required), FAKE_PORT (4100),
-// PADDLE_WEBHOOK_SECRET (pdl_ntfset_local_smoke), DATABASE_URL and
-// COMMERCE_ENCRYPTION_KEY (required by the provisioning CLI).
+// DATABASE_URL and COMMERCE_ENCRYPTION_KEY (required by the provisioning CLI).
 
 import { execFileSync, spawn } from 'node:child_process';
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
@@ -37,8 +36,6 @@ const fakePort = Number(process.env.FAKE_PORT ?? 4100);
 const fakeToken = 'dev-creator-token';
 const paddleAccountId = 'seller_local_smoke';
 const paddleApiKey = 'pdl_local_smoke';
-const paddleWebhookSecret =
-  process.env.PADDLE_WEBHOOK_SECRET ?? 'pdl_ntfset_local_smoke';
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const quota = 100;
 
@@ -197,44 +194,6 @@ function provision(args, env) {
   ).trim();
 }
 
-// Paddle signs `<timestamp>:<raw body>` with HMAC-SHA256 and sends both parts in
-// the paddle-signature header. apps/creator-api/src/server.ts passes the raw
-// body through untouched and packages/providers/src/paddle.ts verifies it with
-// a five-second clock tolerance, so the timestamp must be the current one.
-function paddleSignature(rawBody) {
-  const timestamp = Math.floor(Date.now() / 1000);
-  const digest = createHmac('sha256', paddleWebhookSecret)
-    .update(`${timestamp}:${rawBody}`)
-    .digest('hex');
-  return `ts=${timestamp};h1=${digest}`;
-}
-
-function completedEvent(input) {
-  return JSON.stringify({
-    event_id: input.eventId,
-    event_type: 'transaction.completed',
-    data: {
-      id: input.transactionId,
-      business_id: paddleAccountId,
-      custom_data: { order_id: input.orderId },
-      details: { totals: { subtotal: String(input.amountMinor) } },
-      currency_code: input.currency,
-    },
-  });
-}
-
-async function sendCallback(connectionId, rawBody) {
-  return send(
-    baseUrl,
-    'POST',
-    `/v1/public/provider-callbacks/paddle/${connectionId}`,
-    {
-      rawBody,
-      headers: { 'paddle-signature': paddleSignature(rawBody) },
-    },
-  );
-}
-
 function purchaseHandleFrom(headers) {
   const cookie = headers.getSetCookie?.() ?? [headers.get('set-cookie') ?? ''];
   for (const entry of cookie) {
@@ -277,10 +236,7 @@ try {
 
   const providerConnectionId = provision(
     ['paddle', creator.creator_id, 'smoke', paddleAccountId],
-    {
-      PADDLE_API_KEY: paddleApiKey,
-      PADDLE_WEBHOOK_SECRET: paddleWebhookSecret,
-    },
+    { PADDLE_API_KEY: paddleApiKey },
   );
   pass('paddle connection', providerConnectionId);
 
@@ -381,9 +337,9 @@ try {
     );
   pass('provider boundary', 'one reservation, one Paddle transaction');
 
-  // Phase: signed provider callback. The fake reports the transaction the way
-  // a provider dashboard does, so the event names the same transaction the
-  // buyer was sent to.
+  // Phase: the creator's paid notice. The fake reports the transaction the
+  // way a provider dashboard does; in production the creator service verifies
+  // Paddle's webhook, converts it, and sends this notice with its own key.
   const transaction = after.last_transaction;
   if (!transaction?.id)
     throw new Error('the fake reported no Paddle transaction');
@@ -395,25 +351,23 @@ try {
   if (checkoutTransactionId !== transaction.id)
     throw new Error('the checkout URL does not name the Paddle transaction');
 
-  const eventId = `evt_${randomUUID()}`;
-  const event = completedEvent({
-    eventId,
-    transactionId: transaction.id,
-    orderId: checkout.order_id,
-    amountMinor: publicItem.price_minor,
+  const checkoutKey = transaction.custom_data?.checkout_nonce;
+  if (typeof checkoutKey !== 'string')
+    throw new Error('the Paddle transaction carries no checkout key');
+  const notice = {
+    checkout_key: checkoutKey,
+    amount_minor: publicItem.price_minor,
     currency: publicItem.currency,
-  });
-
-  const callback = await sendCallback(providerConnectionId, event);
-  if (callback.status !== 200)
-    throw new Error(
-      `the signed callback returned ${callback.status}: ${JSON.stringify(
-        callback.payload,
-      ).slice(0, 200)}`,
-    );
-  if (callback.payload?.duplicate !== false)
-    throw new Error('the first callback was treated as a duplicate');
-  pass('payment callback', `accepted the signed event ${eventId}`);
+  };
+  const noticeResponse = await call(
+    'POST',
+    `/v1/orders/${checkout.order_id}/paid-notice`,
+    notice,
+    creatorAuth,
+  );
+  if (noticeResponse.payload?.outcome !== 'paid')
+    throw new Error('the first paid notice was not accepted');
+  pass('paid notice', `order ${checkout.order_id} marked paid`);
 
   const readPurchase = async () =>
     (
@@ -421,10 +375,13 @@ try {
         authorization: `Bearer ${purchaseHandle}`,
       })
     ).payload;
+  // The Creator API confirms reservations on a 30-second sweep, so this wait
+  // spans more than one sweep.
   const paid = await waitFor(
     'the purchase status',
     readPurchase,
     (status) => status?.payment_status === 'paid' && Boolean(status.claim_code),
+    45_000,
   );
   if (paid.fulfillment_status !== 'fulfilled')
     throw new Error(
@@ -448,24 +405,29 @@ try {
     throw new Error('an entitlement exists before the claim was redeemed');
   pass('fulfillment', 'no entitlement exists until the claim is redeemed');
 
-  // Phase: the same callback again changes nothing.
+  // Phase: the same paid notice again changes nothing.
   const beforeRepeat = await fakeReport();
-  const repeat = await sendCallback(providerConnectionId, event);
+  const repeat = await send(
+    baseUrl,
+    'POST',
+    `/v1/orders/${checkout.order_id}/paid-notice`,
+    { body: notice, headers: creatorAuth },
+  );
   if (repeat.status !== 200)
     throw new Error(
-      `the repeated callback returned ${repeat.status}: ${JSON.stringify(
+      `the repeated paid notice returned ${repeat.status}: ${JSON.stringify(
         repeat.payload,
       ).slice(0, 200)}`,
     );
-  if (repeat.payload?.duplicate !== true)
-    throw new Error('the repeated callback was not reported as a duplicate');
+  if (repeat.payload?.outcome !== 'duplicate')
+    throw new Error('the repeated paid notice was not reported as a duplicate');
   const repeated = await readPurchase();
   if (
     repeated.claim_code !== claimCode ||
     repeated.payment_status !== paid.payment_status ||
     repeated.fulfillment_status !== paid.fulfillment_status
   )
-    throw new Error('the repeated callback changed the purchase status');
+    throw new Error('the repeated paid notice changed the purchase status');
   const afterRepeat = await fakeReport();
   for (const route of [
     'POST /creator/v1/reservations',
@@ -474,9 +436,9 @@ try {
     if (
       (afterRepeat.calls?.[route] ?? 0) !== (beforeRepeat.calls?.[route] ?? 0)
     )
-      throw new Error(`the repeated callback sent another ${route}`);
+      throw new Error(`the repeated paid notice sent another ${route}`);
   }
-  pass('idempotent callback', 'same status, no second confirmation');
+  pass('idempotent notice', 'same status, no second confirmation');
 
   // Phase: claim redemption.
   const redemption = (

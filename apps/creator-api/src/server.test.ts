@@ -321,18 +321,15 @@ function inMemoryConnections(
     provisionStripe: async (input) =>
       provisionProvider(input.creatorId, 'stripe', input.providerAccountId, {
         apiKey: input.apiKey,
-        webhookSecret: input.webhookSecret,
       }),
     provisionPaddle: async (input) =>
       provisionProvider(input.creatorId, 'paddle', input.providerAccountId, {
         apiKey: input.apiKey ?? '',
-        webhookSecret: input.webhookSecret ?? '',
       }),
     provisionPaypal: async (input) =>
       provisionProvider(input.creatorId, 'paypal', input.providerAccountId, {
         clientId: input.clientId,
         clientSecret: input.clientSecret,
-        webhookId: input.webhookId,
       }),
     async attachOwnedConnection(input) {
       const existing = ownedRows.find(
@@ -414,7 +411,6 @@ function inMemoryConnections(
             creatorId: row.creatorId,
             providerAccountId: row.providerAccountId,
             apiKey: row.credentials.apiKey!,
-            webhookSecret: row.credentials.webhookSecret!,
           }
         : null;
     },
@@ -426,13 +422,10 @@ function inMemoryConnections(
             providerAccountId: row.providerAccountId,
             sellerOwned: false,
             apiKey: row.credentials.apiKey ?? null,
-            webhookSecret: row.credentials.webhookSecret ?? null,
             checkoutUrl: null,
-            verificationState: 'invalid' as const,
           }
         : null;
     },
-    async markNotificationVerified() {},
     async forPaypalConnection(id) {
       const row = providerRow(id, 'paypal');
       return row
@@ -441,7 +434,6 @@ function inMemoryConnections(
             providerAccountId: row.providerAccountId,
             clientId: row.credentials.clientId!,
             clientSecret: row.credentials.clientSecret!,
-            webhookId: row.credentials.webhookId!,
           }
         : null;
     },
@@ -1607,7 +1599,6 @@ describe('creator-api server', () => {
         provider: 'paddle',
         provider_account_id: 'seller-1',
         api_key: 'pdl_live_key',
-        webhook_secret: 'pdl_ntfset_secret',
       },
     });
     expect(attempt.statusCode).toBe(400);
@@ -3051,12 +3042,10 @@ describe('creator-api server', () => {
         provider: 'stripe',
         provider_account_id: 'acct-1',
         api_key: 'sk_live_fixture_key',
-        webhook_secret: 'whsec_fixture_secret',
       },
     });
     expect(stripe.statusCode).toBe(201);
     expect(stripe.body).not.toContain('sk_live_fixture_key');
-    expect(stripe.body).not.toContain('whsec_fixture_secret');
     const providerConnectionId = stripe.json().connection_id as string;
 
     const endpoint = await server.inject({
@@ -3083,7 +3072,6 @@ describe('creator-api server', () => {
         provider: 'stripe',
         provider_account_id: 'acct-2',
         api_key: 'sk_live_second_key',
-        webhook_secret: 'whsec_second_secret',
       },
     });
     expect(otherAccount.statusCode).toBe(201);
@@ -3095,7 +3083,6 @@ describe('creator-api server', () => {
         creatorId: operatorCreatorId,
         providerAccountId: 'acct-1',
         apiKey: 'sk_live_fixture_key',
-        webhookSecret: 'whsec_fixture_secret',
       },
     );
     const reservation = await creator.reserve({
@@ -3137,7 +3124,6 @@ describe('creator-api server', () => {
         provider: 'paddle',
         provider_account_id: 'seller-1',
         api_key: 'pdl_live_fixture',
-        webhook_secret: 'pdl_webhook_fixture',
       },
     });
     expect(unauthenticated.statusCode).toBe(401);
@@ -3175,7 +3161,6 @@ describe('creator-api server', () => {
         provider: 'paddle',
         provider_account_id: 'seller-1',
         api_key: 'pdl_live_fixture',
-        webhook_secret: 'pdl_webhook_fixture',
       },
     });
     expect(first.statusCode).toBe(201);
@@ -3189,7 +3174,6 @@ describe('creator-api server', () => {
         provider: 'paddle',
         provider_account_id: 'seller-1',
         api_key: 'pdl_live_fixture',
-        webhook_secret: 'pdl_webhook_fixture',
       },
     });
     expect(duplicate.statusCode).toBe(409);
@@ -3439,8 +3423,6 @@ describe('creator-api server', () => {
         provider: 'paddle',
         providerAccountId: undefined,
         checkoutUrl: undefined,
-        notificationSecret: undefined,
-        transactionReadKey: undefined,
         actorId: 'creator-1',
       },
     ]);
@@ -3449,7 +3431,7 @@ describe('creator-api server', () => {
       method: 'POST',
       url: `/v1/provider-connections/${attached.json().connection_id}/rotate`,
       headers: { authorization: 'Bearer creator-key' },
-      payload: { notification_secret: 'notify-1' },
+      payload: {},
     });
     expect(rotated.statusCode).toBe(201);
   });
@@ -3473,17 +3455,16 @@ describe('creator-api server', () => {
           provider: 'paddle',
           provider_account_id: 'seller-1',
           api_key: 'pdl_live_key',
-          webhook_secret: 'pdl_ntfset_secret',
         },
       },
       {
         method: 'PUT' as const,
-        url: `/v1/operator/provider-connections/${connectionId}/secrets/notification`,
-        payload: { value: 'pdl_ntfset_secret' },
+        url: `/v1/operator/provider-connections/${connectionId}/secrets/catalog_read`,
+        payload: { value: 'catalog_read_secret' },
       },
       {
         method: 'DELETE' as const,
-        url: `/v1/operator/provider-connections/${connectionId}/secrets/notification`,
+        url: `/v1/operator/provider-connections/${connectionId}/secrets/catalog_read`,
       },
     ];
     for (const write of writes) {
@@ -3651,7 +3632,6 @@ describe('creator-api server', () => {
       headers: { authorization: 'Bearer creator-key' },
       payload: {
         checkout_url: 'https://mine.example/two',
-        notification_secret: 'notify-2',
       },
     });
     expect(rotated.statusCode).toBe(201);
@@ -3659,21 +3639,18 @@ describe('creator-api server', () => {
     expect(Object.keys(body)).toEqual(['connection_id']);
     expect(body.connection_id).toEqual(expect.any(String));
     expect(body.connection_id).not.toBe(connectionId);
-    expect(rotated.body).not.toContain('notify-2');
     expect(calls).toEqual([
       {
         creatorId: 'creator-1',
         connectionId,
         providerAccountId: undefined,
         checkoutUrl: 'https://mine.example/two',
-        notificationSecret: 'notify-2',
-        transactionReadKey: undefined,
         actorId: 'creator-1',
       },
     ]);
   });
 
-  it("refuses a secret write on another creator's provider connection", async () => {
+  it('exposes no creator route that writes a provider secret', async () => {
     const connections = inMemoryConnections();
     const save = connections.saveProviderSecret as NonNullable<
       ConnectionStore['saveProviderSecret']
@@ -3685,11 +3662,7 @@ describe('creator-api server', () => {
     };
     const keyed = offers();
     keyed.findActiveCreatorKey = vi.fn(async (hash) =>
-      hash === 'hashed:creator-key'
-        ? 'creator-1'
-        : hash === 'hashed:other-key'
-          ? 'creator-2'
-          : null,
+      hash === 'hashed:creator-key' ? 'creator-1' : null,
     );
     server = creatorServer(connections, {}, { offers: keyed });
 
@@ -3706,44 +3679,16 @@ describe('creator-api server', () => {
     expect(attached.statusCode).toBe(201);
     const connectionId = attached.json().connection_id as string;
 
-    const foreign = await server.inject({
-      method: 'PUT',
-      url: `/v1/provider-connections/${connectionId}/secrets/notification`,
-      headers: { authorization: 'Bearer other-key' },
-      payload: { value: 'notify-foreign' },
-    });
-    expect(foreign.statusCode).toBe(404);
-    expect(foreign.json()).toMatchObject({
-      code: 'not_found',
-      message: 'provider connection not found',
-    });
-
-    const owned = await server.inject({
-      method: 'PUT',
-      url: `/v1/provider-connections/${connectionId}/secrets/notification`,
-      headers: { authorization: 'Bearer creator-key' },
-      payload: { value: 'notify-mine' },
-    });
-    expect(owned.statusCode).toBe(200);
-
-    // The route hands the session creator to the store; the store refuses a
-    // row owned by another creator, so the foreign write changes nothing.
-    expect(calls).toEqual([
-      {
-        connectionId,
-        creatorId: 'creator-2',
-        purpose: 'notification',
-        value: 'notify-foreign',
-        actorId: 'creator-2',
-      },
-      {
-        connectionId,
-        creatorId: 'creator-1',
-        purpose: 'notification',
-        value: 'notify-mine',
-        actorId: 'creator-1',
-      },
-    ]);
+    for (const method of ['PUT', 'DELETE'] as const) {
+      const response = await server.inject({
+        method,
+        url: `/v1/provider-connections/${connectionId}/secrets/catalog_read`,
+        headers: { authorization: 'Bearer creator-key' },
+        ...(method === 'PUT' ? { payload: { value: 'secret' } } : {}),
+      });
+      expect(response.statusCode).toBe(404);
+    }
+    expect(calls).toEqual([]);
   });
 
   it('refuses new checkout for an invalid provider connection', async () => {

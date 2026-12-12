@@ -7,9 +7,10 @@
 #
 # This wrapper adds nothing to how the stack runs: `up` and `down` call
 # scripts/stack.sh, the one command on every host. What is left here is the
-# staging-only work: read the env file, derive the checkout URLs and the Paddle
-# destination from the public hostname, and print them. There is no process to
-# spawn and no PID to record: the containers are podman's.
+# staging-only work: read the env file, derive the checkout URLs from the public
+# hostname, and print them. There is no process to spawn and no PID to record:
+# the containers are podman's. The platform takes no provider webhook, so there
+# is no provider destination to print or re-point.
 #
 # `check` needs no secret. It builds the images, starts the stack with a
 # throwaway env file and its own postgres volume, and proves the edge contract:
@@ -28,7 +29,7 @@ usage: stg.sh <check|up|down>
 
 Environment: HB_ENV_FILE (up/down; default ~/.local/state/flea-market/stg.env),
 HB_STG_STATE (derived runtime env; default ~/.local/state/flea-market/stg),
-HB_EDGE_PORT (check; default 8080), HB_PADDLE_CONNECTION_ID (up; optional).
+HB_EDGE_PORT (check; default 8080).
 EOF
 }
 
@@ -194,14 +195,14 @@ EOF
 }
 
 run_up() {
-  local state_dir source_env runtime_env connection_id tunnel missing=() name
+  local state_dir source_env runtime_env tunnel missing=() name
   state_dir=${HB_STG_STATE:-$HOME/.local/state/flea-market/stg}
   mkdir -p "$state_dir"
   source_env=${HB_ENV_FILE:-$HOME/.local/state/flea-market/stg.env}
   load_env_file "$source_env"
 
   for name in DATABASE_URL CREATOR_API_PUBLIC_URL CLOUDFLARE_TUNNEL_TOKEN \
-    PADDLE_API_KEY PADDLE_WEBHOOK_SECRET COMMERCE_ENCRYPTION_KEY \
+    PADDLE_API_KEY COMMERCE_ENCRYPTION_KEY \
     PURCHASE_HANDLE_KEY PURCHASE_HANDLE_KEY_VERSION SESSION_KEY \
     OPERATOR_TOKEN TRUST_PROXY CHECKOUT_SUCCESS_URL CHECKOUT_CANCEL_URL; do
     [[ -n "${!name:-}" ]] || missing+=("$name")
@@ -216,50 +217,19 @@ run_up() {
 
   tunnel=${CREATOR_API_PUBLIC_URL%/}
 
-  connection_id=${HB_PADDLE_CONNECTION_ID:-}
-  if [[ -z "$connection_id" ]]; then
-    local ids count
-    ids=$(psql "$DATABASE_URL" -X -A -t -c \
-      "SELECT id FROM provider_connection WHERE provider = 'paddle' ORDER BY created_at" \
-      2>/dev/null || true)
-    count=$(printf '%s' "$ids" | grep -c . || true)
-    if [[ "$count" == 1 ]]; then
-      connection_id=$ids
-    fi
-  fi
-
   # The source file stays untouched; the runtime copy carries only the two
   # checkout lines rewritten to the public host. Never echo either file.
   echo "stg: deriving the runtime environment from $tunnel"
   runtime_env="$state_dir/runtime.env"
   (umask 077 && node packages/config/dist/stg-runtime-cli.js \
-    "$source_env" "$tunnel" "$connection_id" >"$runtime_env")
+    "$source_env" "$tunnel" >"$runtime_env")
   chmod 600 "$runtime_env"
 
   stack up --env-file "$runtime_env"
 
-  echo "stg: re-pointing the Paddle notification destination"
-  if [[ -n "$connection_id" ]]; then
-    # Best effort: the script prints the status and provider error code on any
-    # refusal and always exits 0, so staging stays up.
-    node scripts/stg-paddle.mjs \
-      "$tunnel/v1/public/provider-callbacks/paddle/$connection_id"
-  else
-    echo "stg: paddle destination not updated: no Paddle connection id"
-  fi
-
   printf '\nstg: up\n'
   printf '  edge      http://127.0.0.1:%s\n' "${HB_EDGE_PORT:-8080}"
   printf '  tunnel    %s\n' "$tunnel"
-  if [[ -n "$connection_id" ]]; then
-    printf '  paddle    %s/v1/public/provider-callbacks/paddle/%s\n' "$tunnel" "$connection_id"
-  else
-    printf '  paddle    %s/v1/public/provider-callbacks/paddle/<connectionId>\n' "$tunnel"
-    printf '            no single Paddle connection in the database; pick the id and set\n'
-    # shellcheck disable=SC2016 # the hint is printed literally, not expanded
-    printf '%s\n' '            HB_PADDLE_CONNECTION_ID, or list them with psql against DATABASE_URL:' \
-      "            SELECT id, creator_id FROM provider_connection WHERE provider = 'paddle';"
-  fi
   printf '  runtime   %s\n' "$runtime_env"
 }
 

@@ -78,7 +78,6 @@ suite('Postgres creator read store', () => {
       creatorId,
       providerAccountId: 'acct_test',
       apiKey: 'sk_test_fixture',
-      webhookSecret: 'whsec_fixture',
       actorId: 'operator-test',
     });
     const plan = await pool.query<{ id: string }>(

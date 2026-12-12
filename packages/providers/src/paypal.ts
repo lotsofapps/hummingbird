@@ -1,12 +1,9 @@
-import { createHash } from 'node:crypto';
 import type {
   CreateCheckoutInput,
   PaymentProvider,
   PaypalConnectionCredentials,
   PaypalConnectionReader,
   ProviderCheckout,
-  VerifiedPayment,
-  VerifyPaymentInput,
 } from './commerce.js';
 import { PaymentProviderError } from './commerce.js';
 
@@ -63,14 +60,6 @@ export function decimalToMinor(value: string, currency: string): number {
   if (!Number.isSafeInteger(minor) || minor <= 0)
     throw invalid('PayPal amount is invalid');
   return minor;
-}
-
-function headerValue(
-  input: VerifyPaymentInput,
-  name: string,
-): string | undefined {
-  const value = input.headers?.[name];
-  return typeof value === 'string' && value ? value : undefined;
 }
 
 export function createPaypalPaymentProvider(
@@ -210,163 +199,6 @@ export function createPaypalPaymentProvider(
         sessionId: orderId,
         checkoutUrl: approval.href,
         expiresAt: new Date(now().getTime() + checkoutExpiresInSeconds * 1000),
-      };
-    },
-
-    async verifyPayment(
-      input: VerifyPaymentInput,
-    ): Promise<VerifiedPayment | null> {
-      const connection = await resolveConnection(input.connectionId);
-      const transmissionId = headerValue(input, 'paypal-transmission-id');
-      const transmissionTime = headerValue(input, 'paypal-transmission-time');
-      const transmissionSig = headerValue(input, 'paypal-transmission-sig');
-      const certUrl = headerValue(input, 'paypal-cert-url');
-      const authAlgo = headerValue(input, 'paypal-auth-algo');
-      if (
-        !transmissionId ||
-        !transmissionTime ||
-        !transmissionSig ||
-        !certUrl ||
-        !authAlgo
-      )
-        throw new PaymentProviderError(
-          'invalid_signature',
-          'PayPal webhook headers are missing',
-        );
-
-      const token = await accessToken(connection);
-      // The webhook event must be sent back byte for byte, so embed the raw
-      // body instead of re-serializing a parsed object.
-      const verificationBody =
-        `{"transmission_id":${JSON.stringify(transmissionId)},` +
-        `"transmission_time":${JSON.stringify(transmissionTime)},` +
-        `"cert_url":${JSON.stringify(certUrl)},` +
-        `"auth_algo":${JSON.stringify(authAlgo)},` +
-        `"transmission_sig":${JSON.stringify(transmissionSig)},` +
-        `"webhook_id":${JSON.stringify(connection.webhookId)},` +
-        `"webhook_event":${input.rawBody.toString('utf8')}}`;
-      const response = await fetchImpl(
-        `${apiBase}/v1/notifications/verify-webhook-signature`,
-        {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${token}`,
-            'content-type': 'application/json',
-          },
-          body: verificationBody,
-        },
-      );
-      if (!response.ok)
-        throw new PaymentProviderError(
-          'checkout_unavailable',
-          'PayPal webhook verification is unavailable',
-        );
-      const verification: unknown = await response.json().catch(() => null);
-      if (
-        !isRecord(verification) ||
-        verification.verification_status !== 'SUCCESS'
-      )
-        throw new PaymentProviderError(
-          'invalid_signature',
-          'PayPal webhook signature verification failed',
-        );
-
-      let event: unknown;
-      try {
-        event = JSON.parse(input.rawBody.toString('utf8'));
-      } catch {
-        throw invalid('PayPal webhook body is not JSON');
-      }
-      if (!isRecord(event)) throw invalid('PayPal webhook event is invalid');
-      const eventId = event.id;
-      if (typeof eventId !== 'string' || !eventId)
-        throw invalid('PayPal event id is missing');
-      if (event.event_type === 'CHECKOUT.ORDER.APPROVED') {
-        // The redirect checkout returns after approval; capture completes the
-        // payment. The capture event then arrives as PAYMENT.CAPTURE.COMPLETED.
-        const resource = event.resource;
-        if (!isRecord(resource) || typeof resource.id !== 'string')
-          throw invalid('PayPal approved order id is missing');
-        const capture = await fetchImpl(
-          `${apiBase}/v2/checkout/orders/${encodeURIComponent(resource.id)}/capture`,
-          {
-            method: 'POST',
-            headers: {
-              authorization: `Bearer ${token}`,
-              'content-type': 'application/json',
-              'paypal-request-id': `capture-${resource.id}`,
-            },
-            body: '{}',
-          },
-        );
-        if (!capture.ok) {
-          const failure: unknown = await capture.json().catch(() => null);
-          const issue =
-            isRecord(failure) &&
-            Array.isArray(failure.details) &&
-            isRecord(failure.details[0])
-              ? failure.details[0].issue
-              : undefined;
-          if (issue === 'ORDER_ALREADY_CAPTURED') return null;
-          throw new PaymentProviderError(
-            'checkout_unavailable',
-            'PayPal capture failed',
-          );
-        }
-        return null;
-      }
-      if (event.event_type !== 'PAYMENT.CAPTURE.COMPLETED') return null;
-      if (!isRecord(event.resource))
-        throw invalid('PayPal capture resource is missing');
-      const resource = event.resource;
-      if (resource.status !== 'COMPLETED') return null;
-      if (typeof resource.id !== 'string' || !resource.id)
-        throw invalid('PayPal capture id is missing');
-      if (typeof resource.custom_id !== 'string' || !resource.custom_id)
-        throw invalid('PayPal custom_id is missing');
-      if (!isRecord(resource.amount))
-        throw invalid('PayPal capture amount is missing');
-      const currency = resource.amount.currency_code;
-      const value = resource.amount.value;
-      if (
-        typeof currency !== 'string' ||
-        !/^[A-Z]{3}$/.test(currency) ||
-        typeof value !== 'string'
-      )
-        throw invalid('PayPal capture amount is invalid');
-      if (
-        !isRecord(resource.payee) ||
-        typeof resource.payee.merchant_id !== 'string'
-      )
-        throw new PaymentProviderError(
-          'account_mismatch',
-          'PayPal capture has no merchant to verify',
-        );
-      if (resource.payee.merchant_id !== connection.providerAccountId)
-        throw new PaymentProviderError(
-          'account_mismatch',
-          'PayPal capture merchant does not match the provisioned account',
-        );
-      const related =
-        isRecord(resource.supplementary_data) &&
-        isRecord(resource.supplementary_data.related_ids)
-          ? resource.supplementary_data.related_ids.order_id
-          : undefined;
-
-      const [orderId, checkoutNonce] = resource.custom_id.split('|', 2);
-      return {
-        provider: 'paypal',
-        connectionId: input.connectionId,
-        eventId,
-        orderId: orderId!,
-        providerSessionId:
-          typeof related === 'string' && related ? related : resource.id,
-        providerTransactionId: resource.id,
-        amountMinor: decimalToMinor(value, currency),
-        currency,
-        payloadHash: createHash('sha256').update(input.rawBody).digest('hex'),
-        ...(checkoutNonce ? { checkoutNonce } : {}),
-        verified: true,
       };
     },
   };

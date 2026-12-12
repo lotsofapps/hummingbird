@@ -1602,8 +1602,6 @@ export function createServer({
         provider: parsed.data.provider,
         providerAccountId: parsed.data.provider_account_id,
         checkoutUrl: parsed.data.checkout_url,
-        notificationSecret: parsed.data.notification_secret,
-        transactionReadKey: parsed.data.transaction_read_key,
         actorId: creatorId,
       });
       return reply.code(201).send({ connection_id: attached.id });
@@ -1630,8 +1628,6 @@ export function createServer({
           connectionId: request.params.id,
           providerAccountId: parsed.data.provider_account_id,
           checkoutUrl: parsed.data.checkout_url,
-          notificationSecret: parsed.data.notification_secret,
-          transactionReadKey: parsed.data.transaction_read_key,
           actorId: creatorId,
         });
         return reply.code(201).send({ connection_id: rotated.id });
@@ -1658,39 +1654,6 @@ export function createServer({
           actorId: creatorId,
         });
       } catch (error) {
-        return sendError(reply, error);
-      }
-    },
-  );
-
-  app.put<{ Params: { id: string; purpose: string } }>(
-    '/v1/provider-connections/:id/secrets/:purpose',
-    async (request, reply) => {
-      const creatorId = await creatorIdFrom(
-        request.headers.authorization,
-        request.headers.cookie,
-      );
-      if (!creatorId) return unauthorized(reply, 'creator key');
-      if (!uuidPattern.test(request.params.id)) return invalid(reply);
-      const purpose = request.params.purpose;
-      if (purpose !== 'notification' && purpose !== 'transaction_read')
-        return invalid(reply);
-      const parsed = providerSecretRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
-      if (!connections.saveProviderSecret)
-        return reply.code(501).send({ error: 'not_implemented' });
-      try {
-        await connections.saveProviderSecret({
-          connectionId: request.params.id,
-          creatorId,
-          purpose,
-          value: parsed.data.value,
-          actorId: creatorId,
-        });
-        return reply.code(200).send({ purpose });
-      } catch (error) {
-        if (error instanceof ConnectionInputError)
-          return notFound(reply, 'provider connection');
         return sendError(reply, error);
       }
     },
@@ -2002,7 +1965,6 @@ export function createServer({
                       creatorId,
                       providerAccountId: body.provider_account_id,
                       apiKey: body.api_key,
-                      webhookSecret: body.webhook_secret,
                       actorId: operatorId,
                     })
                   : body.provider === 'paddle'
@@ -2011,7 +1973,6 @@ export function createServer({
                         providerAccountId: body.provider_account_id,
                         apiKey: body.api_key,
                         checkoutUrl: body.checkout_url,
-                        webhookSecret: body.webhook_secret,
                         actorId: operatorId,
                       })
                     : await connections.provisionPaypal({
@@ -2019,7 +1980,6 @@ export function createServer({
                         providerAccountId: body.provider_account_id,
                         clientId: body.client_id,
                         clientSecret: body.client_secret,
-                        webhookId: body.webhook_id,
                         actorId: operatorId,
                       });
               return reply.code(201).send({ connection_id: connectionId });
@@ -2035,12 +1995,7 @@ export function createServer({
           async (request, reply) => {
             if (!uuidPattern.test(request.params.id)) return invalid(reply);
             const purpose = request.params.purpose;
-            if (
-              purpose !== 'notification' &&
-              purpose !== 'transaction_read' &&
-              purpose !== 'catalog_read'
-            )
-              return invalid(reply);
+            if (purpose !== 'catalog_read') return invalid(reply);
             const parsed = providerSecretRequest.safeParse(request.body);
             if (!parsed.success) return invalid(reply);
             if (!connections.saveProviderSecret)
@@ -2070,12 +2025,7 @@ export function createServer({
           async (request, reply) => {
             if (!uuidPattern.test(request.params.id)) return invalid(reply);
             const purpose = request.params.purpose;
-            if (
-              purpose !== 'notification' &&
-              purpose !== 'transaction_read' &&
-              purpose !== 'catalog_read'
-            )
-              return invalid(reply);
+            if (purpose !== 'catalog_read') return invalid(reply);
             if (!connections.deleteProviderSecret)
               return reply.code(501).send({ error: 'not_implemented' });
             try {
@@ -2247,31 +2197,6 @@ export function createServer({
     }
   });
 
-  app.post('/v1/public/payments/fetch', async (request, reply) => {
-    const body = request.body;
-    if (
-      typeof body !== 'object' ||
-      body === null ||
-      !('provider' in body) ||
-      !('connection_id' in body) ||
-      !('provider_session_id' in body) ||
-      typeof body.provider !== 'string' ||
-      typeof body.connection_id !== 'string' ||
-      typeof body.provider_session_id !== 'string'
-    )
-      return invalid(reply);
-    try {
-      return await commerce.paymentFetchVerified(
-        body.provider,
-        body.connection_id,
-        body.provider_session_id,
-        runLogFor(request),
-      );
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
   app.get<{ Params: { token: string } }>(
     '/v1/public/tickets/:token',
     async (request, reply) => {
@@ -2403,70 +2328,6 @@ export function createServer({
       return sendError(reply, error);
     }
   });
-
-  app.register(
-    async (webhooks) => {
-      webhooks.addContentTypeParser(
-        'application/json',
-        { parseAs: 'buffer' },
-        (_request, body, done) => done(null, body),
-      );
-      webhooks.post<{ Params: { provider: string; connectionId: string } }>(
-        '/:provider/:connectionId',
-        async (request, reply) => {
-          try {
-            const body = request.body;
-            if (!Buffer.isBuffer(body))
-              return reply.code(400).send({
-                code: 'invalid_request',
-                message: 'Invalid webhook body',
-              });
-            const result = await commerce.paymentNotification(
-              request.params.provider,
-              {
-                connectionId: request.params.connectionId,
-                rawBody: body,
-                signature: headerValue(request.headers, 'stripe-signature'),
-                headers: {
-                  'paddle-signature': headerValue(
-                    request.headers,
-                    'paddle-signature',
-                  ),
-                  'paypal-transmission-id': headerValue(
-                    request.headers,
-                    'paypal-transmission-id',
-                  ),
-                  'paypal-transmission-time': headerValue(
-                    request.headers,
-                    'paypal-transmission-time',
-                  ),
-                  'paypal-transmission-sig': headerValue(
-                    request.headers,
-                    'paypal-transmission-sig',
-                  ),
-                  'paypal-cert-url': headerValue(
-                    request.headers,
-                    'paypal-cert-url',
-                  ),
-                  'paypal-auth-algo': headerValue(
-                    request.headers,
-                    'paypal-auth-algo',
-                  ),
-                },
-              },
-              suppliedRunId(request.headers['x-run-id'])
-                ? runLogFor(request)
-                : undefined,
-            );
-            return reply.code(200).send(result);
-          } catch (error) {
-            return sendError(reply, error);
-          }
-        },
-      );
-    },
-    { prefix: '/v1/public/provider-callbacks' },
-  );
 
   app.get('/v1/public/purchase', async (request, reply) => {
     const cookieHandle = readCookie(request.headers.cookie, 'fm_purchase');

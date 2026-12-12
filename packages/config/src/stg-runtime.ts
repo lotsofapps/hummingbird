@@ -5,7 +5,6 @@
 export interface StgRuntime {
   checkoutSuccessUrl: string;
   checkoutCancelUrl: string;
-  paddleDestination: string | null;
 }
 
 const CHECKOUT_URL_KEYS = {
@@ -15,17 +14,11 @@ const CHECKOUT_URL_KEYS = {
 
 type CheckoutUrlKey = keyof typeof CHECKOUT_URL_KEYS;
 
-export function deriveStgRuntime(
-  tunnelOrigin: string,
-  connectionId?: string | null,
-): StgRuntime {
+export function deriveStgRuntime(tunnelOrigin: string): StgRuntime {
   const origin = tunnelOrigin.replace(/\/+$/, '');
   return {
     checkoutSuccessUrl: `${origin}/purchase`,
     checkoutCancelUrl: `${origin}/purchase`,
-    paddleDestination: connectionId
-      ? `${origin}/v1/public/provider-callbacks/paddle/${connectionId}`
-      : null,
   };
 }
 

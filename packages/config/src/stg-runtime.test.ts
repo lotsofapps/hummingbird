@@ -2,24 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { applyStgRuntime, deriveStgRuntime } from './stg-runtime.js';
 
 describe('stg runtime', () => {
-  it('derives the checkout URLs and the paddle destination from the tunnel host', () => {
-    const runtime = deriveStgRuntime(
-      'https://fresh-name.trycloudflare.com',
-      '2f4a6c1e-0000-4000-8000-000000000001',
-    );
+  it('derives the checkout URLs from the tunnel host', () => {
+    const runtime = deriveStgRuntime('https://fresh-name.trycloudflare.com');
 
     expect(runtime).toEqual({
       checkoutSuccessUrl: 'https://fresh-name.trycloudflare.com/purchase',
       checkoutCancelUrl: 'https://fresh-name.trycloudflare.com/purchase',
-      paddleDestination:
-        'https://fresh-name.trycloudflare.com/v1/public/provider-callbacks/paddle/2f4a6c1e-0000-4000-8000-000000000001',
     });
-  });
-
-  it('leaves the Paddle destination underived when no connection id is known', () => {
-    const runtime = deriveStgRuntime('https://fresh-name.trycloudflare.com');
-
-    expect(runtime.paddleDestination).toBeNull();
   });
 
   it('rewrites only the checkout lines and keeps every other value', () => {
@@ -31,10 +20,7 @@ describe('stg runtime', () => {
       'CHECKOUT_CANCEL_URL="https://dead-tunnel.trycloudflare.com/cancel"',
       '',
     ].join('\n');
-    const runtime = deriveStgRuntime(
-      'https://fresh-name.trycloudflare.com',
-      'connection-1',
-    );
+    const runtime = deriveStgRuntime('https://fresh-name.trycloudflare.com');
 
     expect(applyStgRuntime(source, runtime)).toBe(
       [

@@ -5,8 +5,6 @@ export type OwnedProviderConnectionInput = {
   provider: ProviderConnectionView['provider'];
   providerAccountId?: string | undefined;
   checkoutUrl?: string | undefined;
-  notificationSecret?: string | undefined;
-  transactionReadKey?: string | undefined;
   actorId: string;
 };
 
@@ -26,8 +24,6 @@ export type ProviderConnectionStore = {
     connectionId: string;
     providerAccountId?: string | undefined;
     checkoutUrl?: string | undefined;
-    notificationSecret?: string | undefined;
-    transactionReadKey?: string | undefined;
     actorId: string;
   }): Promise<{ outcome: 'rotated'; id: string } | { outcome: 'not_found' }>;
 };
@@ -113,8 +109,6 @@ export function createProviderConnectionUseCases({
       connectionId: string;
       providerAccountId?: string | undefined;
       checkoutUrl?: string | undefined;
-      notificationSecret?: string | undefined;
-      transactionReadKey?: string | undefined;
       actorId: string;
     }): Promise<{ id: string }> {
       const result = await store.rotateOwnedConnection({

@@ -5,7 +5,7 @@
 //
 //   SMOKE_TOKEN=... BASE_URL=... USAGE_BASE_URL=... OPERATOR_TOKEN=... \
 //   CREATOR_ENDPOINT=... CREATOR_BEARER_TOKEN=... PADDLE_API_KEY=... \
-//   PADDLE_WEBHOOK_SECRET=... node apps/fake-buyer/dist/web.js
+//   node apps/fake-buyer/dist/web.js
 //
 // Environment: PORT (3002), HOST (0.0.0.0), SMOKE_TOKEN (required, 16+ chars),
 // DASHBOARD_URL (optional buyer page link), SMOKE_REQUEST_TIMEOUT_MS (75000),
@@ -186,7 +186,6 @@ const requiredNames = [
   'CREATOR_ENDPOINT',
   'CREATOR_BEARER_TOKEN',
   'PADDLE_API_KEY',
-  'PADDLE_WEBHOOK_SECRET',
 ] as const;
 
 function start(): void {
@@ -218,7 +217,6 @@ function start(): void {
     creatorEndpoint: process.env.CREATOR_ENDPOINT ?? '',
     creatorBearerToken: process.env.CREATOR_BEARER_TOKEN ?? '',
     paddleApiKey: process.env.PADDLE_API_KEY ?? '',
-    paddleWebhookSecret: process.env.PADDLE_WEBHOOK_SECRET ?? '',
     ...(process.env.PADDLE_BUSINESS_ID
       ? { paddleBusinessId: process.env.PADDLE_BUSINESS_ID }
       : {}),

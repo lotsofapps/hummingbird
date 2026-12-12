@@ -50,7 +50,6 @@ const databaseUrl = process.env.DATABASE_URL;
 const suite = databaseUrl ? describe : describe.skip;
 const pool = createPool();
 const encryption = createAesGcmEncryption('11'.repeat(32));
-const paddleWebhookSecret = 'pdl_ntfset_fixture';
 const operatorToken = 'fake-buyer-operator';
 const creatorToken = 'fake-token';
 
@@ -64,9 +63,9 @@ const expectedEvents = [
   'item.published',
   'buyer.item.read',
   'buyer.checkout.started',
-  'provider.callback.paid',
+  'creator.paid_notice.sent',
   'buyer.purchase.paid',
-  'provider.callback.duplicate',
+  'creator.paid_notice.duplicate',
   'claim.redeemed',
   'claim.redeem.refused',
   'usage.authorized',
@@ -79,7 +78,6 @@ const moneyEvents = new Set([
   'checkout.started',
   'reservation.created',
   'provider.checkout.created',
-  'provider.callback.received',
   'order.paid',
   'claim.issued',
   'claim.redeemed',
@@ -150,7 +148,6 @@ function buyerOptions(
     creatorEndpoint: `${fakeUrl}/creator`,
     creatorBearerToken: creatorToken,
     paddleApiKey: 'pdl_local_fixture',
-    paddleWebhookSecret,
     paddleBusinessId: 'seller_fake_buyer',
     journalDir,
     ...overrides,
@@ -277,11 +274,11 @@ suite('fake-buyer server', () => {
 
     const byEvent = (name: string) =>
       lines.filter((line) => line.event === name);
-    expect(byEvent('provider.callback.paid')[0]).toMatchObject({
+    expect(byEvent('creator.paid_notice.sent')[0]).toMatchObject({
       outcome: 'paid',
       order_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
-    expect(byEvent('provider.callback.duplicate')[0]).toMatchObject({
+    expect(byEvent('creator.paid_notice.duplicate')[0]).toMatchObject({
       outcome: 'duplicate',
     });
     expect(byEvent('claim.redeem.refused')[0]).toMatchObject({
@@ -311,10 +308,7 @@ suite('fake-buyer server', () => {
       'checkout.started',
       'reservation.created',
       'provider.checkout.created',
-      'provider.callback.received',
-      'order.paid',
       'claim.issued',
-      'provider.callback.received',
       'claim.redeemed',
       'entitlement.created',
       // The second redemption of the same claim: the step, refused.

@@ -59,13 +59,13 @@ alone can leave the old build running.
 
 ## The faces
 
-| face | routes | when |
-| --- | --- | --- |
-| creator | `POST /creator/v1/metadata`, `POST /creator/v1/reservations`, `POST /creator/v1/reservations/confirm` | always; bearer `CREATOR_TOKEN` required |
-| paddle | `POST /paddle/transactions` | always; no bearer token |
-| checkout | `GET /checkout`, `POST /checkout/pay` | only when `PADDLE_WEBHOOK_SECRET` is set |
-| fault | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report` | only when `FAKE_FAULTS=1` |
-| health | `GET /health` | always; no counters, no auth |
+| face     | routes                                                                                                | when                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| creator  | `POST /creator/v1/metadata`, `POST /creator/v1/reservations`, `POST /creator/v1/reservations/confirm` | always; bearer `CREATOR_TOKEN` required                              |
+| paddle   | `POST /paddle/transactions`                                                                           | always; no bearer token                                              |
+| checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and `CREATOR_API_KEY` are set |
+| fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | only when `FAKE_FAULTS=1`                                            |
+| health   | `GET /health`                                                                                         | always; no counters, no auth                                         |
 
 The fault face is off by default. With it off, every `/fake` route answers 404
 exactly like an unknown route, so a released service exposes no way to arm a
@@ -97,33 +97,35 @@ carrying the run id the platform sent and the answer it gave.
 A seller-owned Paddle connection hands the buyer to the creator's own checkout
 page. The fake serves one. `GET /checkout` renders the order from the handoff
 link; `POST /checkout/pay` builds a Paddle `transaction.completed` notice and
-signs it (HMAC-SHA256 over `<ts>:<raw body>`) with the fake's own secret. The
-creator SDK then posts it to the chosen platform at
-`/v1/public/provider-callbacks/paddle/<connection id>`. The fake chooses the
-platform: `NODE_ENV=production` pins staging
+signs it (HMAC-SHA256 over `<ts>:<raw body>`) with Paddle's notification secret.
+The fake then verifies that notice, converts it with
+`convertPaddleWebhook`, and posts the resulting paid notice to the chosen
+platform at `/v1/orders/<order id>/paid-notice` with the creator key. The
+platform never receives a Paddle event. The fake chooses the platform:
+`NODE_ENV=production` pins staging
 (`https://hummingbird-creator-api-sg.onrender.com`), and any other run posts to
 the local platform (`http://127.0.0.1:8080`). Only the connection id comes from
 the handoff link. The buyer returns to `CHECKOUT_RETURN_URL`, default
 `<platform>/purchase`. No money moves.
 
 Inside this compose container, `127.0.0.1` is the container itself. A local run
-cannot take the notice, so Pay answers 502, "The platform could not be reached".
-Run the fake on the host (`node apps/fake-creator/dist/index.js`) when the
-platform runs on the host, or run it as production for staging. The SDK has no
-production default: a production caller that names no platform throws instead of
-posting to staging.
+cannot take the paid notice, so Pay answers 502, "The platform could not be
+reached". Run the fake on the host (`node apps/fake-creator/dist/index.js`) when
+the platform runs on the host, or run it as production for staging. The SDK has
+no production default: a production caller that names no platform throws instead
+of posting to staging.
 
-Set the secret to serve the face, or leave it unset:
+Set both values to serve the face, or leave either unset:
 
 ```
-PADDLE_WEBHOOK_SECRET=<that connection's notification secret>
-PADDLE_BUSINESS_ID=<optional; must match the connection when set>
+PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
+CREATOR_API_KEY=<a key for the creator this fake serves>
 CHECKOUT_RETURN_URL=<optional>
 ```
 
-With the secret unset, both routes answer 404 like any unknown route. The page
-carries no script and no external asset, never shows the secret, and no log line
-carries the secret or the checkout key.
+With either value unset, both routes answer 404 like any unknown route. The page
+carries no script and no external asset, never shows either secret, and no log
+line carries a secret or the checkout key.
 
 The connection's checkout URL must be HTTPS, so use this face through a tunnel
 or on staging, not on a plain loopback address. To create the seller-owned
@@ -175,11 +177,10 @@ belongs to, so this is a development-only setting:
 PADDLE_API_BASE=http://127.0.0.1:4100/paddle
 ```
 
-Register the Paddle connection the platform receives callbacks on. Its callback
-URL is `<platform>/v1/public/provider-callbacks/paddle/<connection-id>`. When
-more than one Paddle connection exists, set `HB_PADDLE_CONNECTION_ID` to the one
-this service stands behind, so `scripts/stg.sh` prints that connection's
-destination instead of guessing.
+Register the seller-owned Paddle connection whose checkout URL is this fake's
+`/checkout`. The platform sends the buyer there and never receives a Paddle
+webhook; the fake verifies the notice and posts the paid notice itself. The
+connection's provider account id must be the seller id Paddle signs for.
 
 ## Read the log
 
@@ -198,5 +199,13 @@ One creator call looks like this, with the identifiers of the run you started
 (the service writes no `req_id`, and no line carries a request body):
 
 ```json
-{"ts":"2026-11-20T05:56:00.000Z","level":"info","service":"fake-creator","event":"creator.request","run_id":"<run-id>","route":"POST /creator/v1/metadata","outcome":"ok"}
+{
+  "ts": "2026-11-20T05:56:00.000Z",
+  "level": "info",
+  "service": "fake-creator",
+  "event": "creator.request",
+  "run_id": "<run-id>",
+  "route": "POST /creator/v1/metadata",
+  "outcome": "ok"
+}
 ```

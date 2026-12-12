@@ -112,13 +112,11 @@ export const attachProviderConnectionRequest = z.discriminatedUnion(
       provider: z.literal('stripe'),
       provider_account_id: providerAccountId,
       api_key: providerSecret,
-      webhook_secret: providerSecret,
     }),
     z.object({
       provider: z.literal('paddle'),
       provider_account_id: providerAccountId,
       api_key: providerSecret.optional(),
-      webhook_secret: providerSecret.optional(),
       checkout_url: z.string().url().max(2000).optional(),
     }),
     z.object({
@@ -126,7 +124,6 @@ export const attachProviderConnectionRequest = z.discriminatedUnion(
       provider_account_id: providerAccountId,
       client_id: providerSecret,
       client_secret: providerSecret,
-      webhook_id: providerSecret,
     }),
   ],
 );
@@ -138,10 +135,11 @@ export const attachCreatorEndpointRequest = z.object({
 });
 
 /**
- * A creator-owned connection carries no write credential. The checkout page is
- * the handoff, the notification secret proves a signed callback, and the
- * transaction read key is stored write-only for a later read that V1 lacks.
- * Strict: a body naming a write key is refused rather than ignored.
+ * A creator-owned connection carries no write credential and no provider
+ * webhook secret. The checkout page is the handoff; the creator verifies its
+ * own provider notice and sends the platform a paid notice with creator
+ * credentials. Strict: a body naming a write key or webhook secret is refused
+ * rather than ignored.
  */
 const httpsCheckoutUrl = z
   .string()
@@ -154,8 +152,6 @@ export const attachOwnedProviderConnectionRequest = z
     provider: z.enum(['stripe', 'paddle', 'paypal']),
     provider_account_id: providerAccountId.optional(),
     checkout_url: httpsCheckoutUrl.optional(),
-    notification_secret: providerSecret.optional(),
-    transaction_read_key: providerSecret.optional(),
   })
   .strict();
 
@@ -163,8 +159,6 @@ export const rotateProviderConnectionRequest = z
   .object({
     provider_account_id: providerAccountId.optional(),
     checkout_url: httpsCheckoutUrl.optional(),
-    notification_secret: providerSecret.optional(),
-    transaction_read_key: providerSecret.optional(),
   })
   .strict();
 

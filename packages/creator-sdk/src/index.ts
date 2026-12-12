@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
 export const platformOrigins = {
   development: 'http://127.0.0.1:8080',
   staging: 'https://hummingbird-creator-api-sg.onrender.com',
@@ -56,6 +58,55 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/**
+ * Checks the `Paddle-Signature` header the creator received with the webhook.
+ * Paddle signs `<ts>:<raw body>` with HMAC-SHA256 and sends `ts=...;h1=...`.
+ * The raw body bytes are required, so parse the body after this check, never
+ * before. A stale timestamp is refused, so a captured call cannot be replayed.
+ */
+export function verifyPaddleWebhook({
+  rawBody,
+  signature,
+  secret,
+  now = new Date(),
+  toleranceSeconds = 5,
+}: {
+  rawBody: string | Uint8Array;
+  signature: string | undefined;
+  secret: string;
+  now?: Date;
+  toleranceSeconds?: number;
+}): boolean {
+  if (!signature || !secret) return false;
+  let timestamp: number | undefined;
+  const digests: string[] = [];
+  for (const part of signature.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0) continue;
+    const name = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    if (name === 'ts') timestamp = Number(value);
+    else if (name === 'h1') digests.push(value);
+  }
+  if (
+    timestamp === undefined ||
+    !Number.isFinite(timestamp) ||
+    digests.length === 0
+  )
+    return false;
+  if (Math.abs(now.getTime() / 1000 - timestamp) > toleranceSeconds)
+    return false;
+  const body = typeof rawBody === 'string' ? Buffer.from(rawBody) : rawBody;
+  const expected = createHmac('sha256', secret)
+    .update(`${timestamp}:`)
+    .update(body)
+    .digest();
+  return digests.some((digest) => {
+    const given = Buffer.from(digest, 'hex');
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
+}
+
 /** The order, checkout key and expected amount carried in a Paddle webhook. */
 export type PaddleWebhookOrder = {
   orderId: string;
@@ -66,8 +117,9 @@ export type PaddleWebhookOrder = {
 
 /**
  * Reads the order id, checkout key, amount and currency Paddle carries in a
- * completed transaction. No signature is checked: the platform is the
- * authority that matches them to the order.
+ * completed transaction. The creator must verify the signature first with
+ * `verifyPaddleWebhook`; the platform trusts this notice because the creator's
+ * API key proves the tenant.
  */
 export function convertPaddleWebhook(payload: unknown): PaddleWebhookOrder {
   const data = record(record(payload)?.data);

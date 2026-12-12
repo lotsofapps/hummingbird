@@ -11,10 +11,11 @@
 // 404; 1: serve the fault and report face), FAKE_ITEM_NAME,
 // FAKE_ITEM_DESCRIPTION, FAKE_ITEM_IMAGE_URL.
 //
-// Checkout face: set PADDLE_WEBHOOK_SECRET to serve /checkout; optional
-// PADDLE_BUSINESS_ID and CHECKOUT_RETURN_URL. Unset, the routes answer 404.
-// The platform is chosen here: NODE_ENV=production pins staging, anything else
-// posts to the local platform. The connection id comes from each checkout link.
+// Checkout face: set PADDLE_NOTIFICATION_SECRET and CREATOR_API_KEY to serve
+// /checkout; optional CHECKOUT_RETURN_URL. Unset, the routes answer 404. The
+// fake verifies the provider notice with the notification secret and sends the
+// paid notice with the creator API key. The platform is chosen here:
+// NODE_ENV=production pins staging, anything else posts to the local platform.
 
 import type { PlatformTarget } from 'hummingbird-creator-sdk';
 import { createFakeCreator } from './server.js';
@@ -42,22 +43,23 @@ const host = process.env.HOST ?? '127.0.0.1';
 
 const faults = process.env.FAKE_FAULTS === '1';
 
-const webhookSecret = text('PADDLE_WEBHOOK_SECRET');
-const businessId = text('PADDLE_BUSINESS_ID');
+const notificationSecret = text('PADDLE_NOTIFICATION_SECRET');
+const creatorApiKey = text('CREATOR_API_KEY');
 const returnUrl = text('CHECKOUT_RETURN_URL');
 // The render blueprint runs this service as production, and that service
 // serves staging, so production pins the staging platform. Every other run is
 // a local one. The SDK has no production default on purpose.
 const platform: PlatformTarget =
   process.env.NODE_ENV === 'production' ? 'staging' : 'development';
-const checkout: FakeCheckoutOptions | undefined = webhookSecret
-  ? {
-      webhookSecret,
-      platform,
-      ...(businessId ? { sellerId: businessId } : {}),
-      ...(returnUrl ? { returnUrl } : {}),
-    }
-  : undefined;
+const checkout: FakeCheckoutOptions | undefined =
+  notificationSecret && creatorApiKey
+    ? {
+        notificationSecret,
+        creatorApiKey,
+        platform,
+        ...(returnUrl ? { returnUrl } : {}),
+      }
+    : undefined;
 
 const fake = createFakeCreator({
   creatorToken: process.env.CREATOR_TOKEN ?? 'dev-creator-token',
@@ -81,7 +83,7 @@ try {
   const { url } = await fake.listen(port, host);
   const checkoutLine = !checkout
     ? 'checkout disabled, /checkout answers 404'
-    : `checkout served at /checkout; Pay posts to the ${platform} platform`;
+    : `checkout served at /checkout; Pay verifies the provider notice and posts to the ${platform} platform`;
   process.stdout.write(
     `fake-creator listening on ${url} (${
       faults

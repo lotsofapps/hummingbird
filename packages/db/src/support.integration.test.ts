@@ -107,7 +107,6 @@ suite('support handle recovery', () => {
       creatorId,
       providerAccountId: 'seller-1',
       apiKey: 'pdl_test_key',
-      webhookSecret: 'pdl_ntfset_secret',
       actorId: 'operator-test',
     });
     const plan = await pool.query<{ id: string }>(

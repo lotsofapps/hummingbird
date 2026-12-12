@@ -1,9 +1,11 @@
+import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   convertPaddleWebhook,
   platformOrigins,
   postPaidNotice,
   postToPlatform,
+  verifyPaddleWebhook,
 } from './index.js';
 
 describe('creator SDK platform target', () => {
@@ -64,6 +66,96 @@ describe('creator SDK platform target', () => {
     });
 
     expect(posted).toBe(`${platformOrigins.staging}/v1/ping`);
+  });
+});
+
+describe('creator SDK Paddle webhook verification', () => {
+  const secret = 'pdl_ntfset_test_secret';
+  const rawBody = '{"event_type":"transaction.completed"}';
+  const now = new Date('2026-12-12T12:00:00Z');
+  const timestamp = Math.floor(now.getTime() / 1000);
+
+  function signed(at = timestamp) {
+    const digest = createHmac('sha256', secret)
+      .update(`${at}:${rawBody}`)
+      .digest('hex');
+    return `ts=${at};h1=${digest}`;
+  }
+
+  it('accepts a current signature over the raw body', () => {
+    expect(
+      verifyPaddleWebhook({ rawBody, signature: signed(), secret, now }),
+    ).toBe(true);
+  });
+
+  it('accepts the raw body as bytes', () => {
+    expect(
+      verifyPaddleWebhook({
+        rawBody: Buffer.from(rawBody),
+        signature: signed(),
+        secret,
+        now,
+      }),
+    ).toBe(true);
+  });
+
+  it('refuses a body that changed after signing', () => {
+    expect(
+      verifyPaddleWebhook({
+        rawBody: '{"event_type":"transaction.created"}',
+        signature: signed(),
+        secret,
+        now,
+      }),
+    ).toBe(false);
+  });
+
+  it('refuses a signature signed with a different secret', () => {
+    const digest = createHmac('sha256', 'other-secret')
+      .update(`${timestamp}:${rawBody}`)
+      .digest('hex');
+    expect(
+      verifyPaddleWebhook({
+        rawBody,
+        signature: `ts=${timestamp};h1=${digest}`,
+        secret,
+        now,
+      }),
+    ).toBe(false);
+  });
+
+  it('refuses a stale signature', () => {
+    expect(
+      verifyPaddleWebhook({
+        rawBody,
+        signature: signed(timestamp - 10),
+        secret,
+        now,
+      }),
+    ).toBe(false);
+  });
+
+  it('refuses a missing or malformed signature header', () => {
+    expect(verifyPaddleWebhook({ rawBody, signature: undefined, secret })).toBe(
+      false,
+    );
+    expect(
+      verifyPaddleWebhook({ rawBody, signature: 'h1=abc', secret, now }),
+    ).toBe(false);
+    expect(
+      verifyPaddleWebhook({ rawBody, signature: 'ts=abc;h1=def', secret, now }),
+    ).toBe(false);
+  });
+
+  it('accepts any matching h1 when Paddle sends more than one', () => {
+    expect(
+      verifyPaddleWebhook({
+        rawBody,
+        signature: `ts=${timestamp};h1=deadbeef;${signed()}`,
+        secret,
+        now,
+      }),
+    ).toBe(true);
   });
 });
 

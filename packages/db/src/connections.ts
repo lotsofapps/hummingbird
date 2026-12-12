@@ -40,7 +40,6 @@ export type StripeConnectionInput = {
   creatorId: string;
   providerAccountId: string;
   apiKey: string;
-  webhookSecret: string;
   actorId: string;
 };
 
@@ -48,13 +47,11 @@ export type PaddleConnectionInput = {
   creatorId: string;
   providerAccountId: string;
   apiKey?: string | undefined;
-  webhookSecret?: string | undefined;
   checkoutUrl?: string | undefined;
   actorId: string;
 };
 
-export type ProviderSecretPurpose =
-  'notification' | 'transaction_read' | 'catalog_read';
+export type ProviderSecretPurpose = 'catalog_read';
 
 export type ProviderSecretSaveInput = {
   connectionId: string;
@@ -70,7 +67,6 @@ export type PaypalConnectionInput = {
   providerAccountId: string;
   clientId: string;
   clientSecret: string;
-  webhookId: string;
   actorId: string;
 };
 
@@ -83,18 +79,14 @@ export type ConnectionStore = CreatorConnectionReader & {
     creatorId: string;
     providerAccountId: string;
     apiKey: string;
-    webhookSecret: string;
   } | null>;
   forPaddleConnection(id: string): Promise<{
     creatorId: string;
     providerAccountId: string | null;
     sellerOwned: boolean;
     apiKey: string | null;
-    webhookSecret: string | null;
     checkoutUrl: string | null;
-    verificationState: 'pending' | 'verified' | 'invalid';
   } | null>;
-  markNotificationVerified(connectionId: string, at: Date): Promise<void>;
   saveProviderSecret?(input: ProviderSecretSaveInput): Promise<void>;
   deleteProviderSecret?(input: {
     connectionId: string;
@@ -122,8 +114,6 @@ export type ConnectionStore = CreatorConnectionReader & {
     provider: 'stripe' | 'paddle' | 'paypal';
     providerAccountId?: string | undefined;
     checkoutUrl?: string | undefined;
-    notificationSecret?: string | undefined;
-    transactionReadKey?: string | undefined;
     actorId: string;
   }): Promise<string>;
   retireOwnedConnection?(input: {
@@ -140,8 +130,6 @@ export type ConnectionStore = CreatorConnectionReader & {
     connectionId: string;
     providerAccountId?: string | undefined;
     checkoutUrl?: string | undefined;
-    notificationSecret?: string | undefined;
-    transactionReadKey?: string | undefined;
     actorId: string;
   }): Promise<{ outcome: 'rotated'; id: string } | { outcome: 'not_found' }>;
   forPaypalConnection(id: string): Promise<{
@@ -149,7 +137,6 @@ export type ConnectionStore = CreatorConnectionReader & {
     providerAccountId: string;
     clientId: string;
     clientSecret: string;
-    webhookId: string;
   } | null>;
 };
 
@@ -366,23 +353,19 @@ export class PostgresConnectionStore implements ConnectionStore {
   }
 
   async provisionStripe(input: StripeConnectionInput): Promise<string> {
-    if (
-      !input.apiKey.startsWith('sk_') ||
-      !input.webhookSecret.startsWith('whsec_')
-    )
+    if (!input.apiKey.startsWith('sk_'))
       throw new ConnectionInputError('invalid Stripe credential');
     return transaction(this.pool, async (client) => {
       const result = await client.query<{ id: string }>(
         `INSERT INTO provider_connection
-          (creator_id, provider, provider_account_id, api_key_ciphertext, webhook_secret_ciphertext)
-         VALUES ($1, 'stripe', $2, $3, $4)
+          (creator_id, provider, provider_account_id, api_key_ciphertext)
+         VALUES ($1, 'stripe', $2, $3)
          ON CONFLICT (creator_id, provider) WHERE retired_at IS NULL DO NOTHING
          RETURNING id`,
         [
           input.creatorId,
           input.providerAccountId,
           this.encryption.encrypt(input.apiKey),
-          this.encryption.encrypt(input.webhookSecret),
         ],
       );
       if (!result.rows[0])
@@ -424,30 +407,21 @@ export class PostgresConnectionStore implements ConnectionStore {
         });
         return connectionId;
       });
-      if (input.webhookSecret)
-        await this.saveProviderSecret({
-          connectionId: id,
-          purpose: 'notification',
-          value: input.webhookSecret,
-          actorId: input.actorId,
-        });
       return id;
     }
-    if (!input.apiKey || !input.webhookSecret)
+    if (!input.apiKey)
       throw new ConnectionInputError('invalid Paddle credential');
     return this.provisionProvider(input, 'paddle', {
       apiKey: input.apiKey,
-      webhookSecret: input.webhookSecret,
     });
   }
 
   async provisionPaypal(input: PaypalConnectionInput): Promise<string> {
-    if (!input.clientId || !input.clientSecret || !input.webhookId)
+    if (!input.clientId || !input.clientSecret)
       throw new ConnectionInputError('invalid PayPal credential');
     return this.provisionProvider(input, 'paypal', {
       clientId: input.clientId,
       clientSecret: input.clientSecret,
-      webhookId: input.webhookId,
     });
   }
 
@@ -570,9 +544,8 @@ export class PostgresConnectionStore implements ConnectionStore {
       creator_id: string;
       provider_account_id: string;
       api_key_ciphertext: string;
-      webhook_secret_ciphertext: string;
     }>(
-      `SELECT creator_id, provider_account_id, api_key_ciphertext, webhook_secret_ciphertext
+      `SELECT creator_id, provider_account_id, api_key_ciphertext
        FROM provider_connection AS connection WHERE id = $1 AND provider = 'stripe'
          AND EXISTS (
            SELECT 1 FROM sellable_item AS item
@@ -587,7 +560,6 @@ export class PostgresConnectionStore implements ConnectionStore {
       creatorId: row.creator_id,
       providerAccountId: row.provider_account_id,
       apiKey: this.encryption.decrypt(row.api_key_ciphertext),
-      webhookSecret: this.encryption.decrypt(row.webhook_secret_ciphertext),
     };
   }
 
@@ -597,24 +569,12 @@ export class PostgresConnectionStore implements ConnectionStore {
       provider_account_id: string | null;
       credentials_ciphertext: string | null;
       checkout_url: string | null;
-      verification_state: 'pending' | 'verified' | 'invalid';
-      notification_ciphertext: string | null;
-      transaction_read_ciphertext: string | null;
       catalog_read_ciphertext: string | null;
     }>(
       `SELECT connection.creator_id, connection.provider_account_id,
               connection.credentials_ciphertext, connection.checkout_url,
-              connection.verification_state,
-              notification.ciphertext AS notification_ciphertext,
-              transaction_read.ciphertext AS transaction_read_ciphertext,
               catalog_read.ciphertext AS catalog_read_ciphertext
        FROM provider_connection AS connection
-       LEFT JOIN provider_secret AS notification
-         ON notification.provider_connection_id = connection.id
-        AND notification.purpose = 'notification'
-       LEFT JOIN provider_secret AS transaction_read
-         ON transaction_read.provider_connection_id = connection.id
-        AND transaction_read.purpose = 'transaction_read'
        LEFT JOIN provider_secret AS catalog_read
          ON catalog_read.provider_connection_id = connection.id
         AND catalog_read.purpose = 'catalog_read'
@@ -640,26 +600,9 @@ export class PostgresConnectionStore implements ConnectionStore {
       providerAccountId: row.provider_account_id,
       sellerOwned: row.credentials_ciphertext === null,
       apiKey:
-        decrypt(row.transaction_read_ciphertext) ??
-        decrypt(row.catalog_read_ciphertext) ??
-        credentials.apiKey ??
-        null,
-      webhookSecret:
-        decrypt(row.notification_ciphertext) ??
-        credentials.webhookSecret ??
-        null,
+        decrypt(row.catalog_read_ciphertext) ?? credentials.apiKey ?? null,
       checkoutUrl: row.checkout_url,
-      verificationState: row.verification_state,
     };
-  }
-
-  async markNotificationVerified(connectionId: string, at: Date) {
-    await this.pool.query(
-      `UPDATE provider_connection
-       SET verification_state = 'verified', verified_at = $2
-       WHERE id = $1 AND provider = 'paddle'`,
-      [connectionId, at],
-    );
   }
   async saveProviderSecret(input: ProviderSecretSaveInput): Promise<void> {
     await transaction(this.pool, async (client) => {
@@ -692,13 +635,6 @@ export class PostgresConnectionStore implements ConnectionStore {
           `${creatorId}:${input.purpose}`,
         ],
       );
-      if (input.purpose === 'notification')
-        await client.query(
-          `UPDATE provider_connection
-           SET verification_state = 'pending', verified_at = NULL
-           WHERE id = $1`,
-          [input.connectionId],
-        );
       await this.auditSecret(client, { ...input, creatorId }, 'set');
     });
   }
@@ -718,13 +654,6 @@ export class PostgresConnectionStore implements ConnectionStore {
          WHERE provider_connection_id = $1 AND purpose = $2`,
         [input.connectionId, input.purpose],
       );
-      if (input.purpose === 'notification')
-        await client.query(
-          `UPDATE provider_connection
-           SET verification_state = 'invalid', verified_at = NULL
-           WHERE id = $1`,
-          [input.connectionId],
-        );
       if (deleted.rowCount)
         await this.auditSecret(client, { ...input, creatorId }, 'delete');
     });
@@ -802,7 +731,8 @@ export class PostgresConnectionStore implements ConnectionStore {
   /**
    * Attach a creator-owned connection. The row starts pending and carries the
    * creator's checkout page when one is supplied; it never stores a provider
-   * write key. Every identity field is optional, so an empty row is valid.
+   * write key or a provider webhook secret. Every identity field is optional,
+   * so an empty row is valid.
    */
   async attachOwnedConnection(
     input: Parameters<NonNullable<ConnectionStore['attachOwnedConnection']>>[0],
@@ -842,20 +772,6 @@ export class PostgresConnectionStore implements ConnectionStore {
         );
       throw error;
     }
-    if (input.notificationSecret)
-      await this.saveProviderSecret({
-        connectionId: id,
-        purpose: 'notification',
-        value: input.notificationSecret,
-        actorId: input.actorId,
-      });
-    if (input.transactionReadKey)
-      await this.saveProviderSecret({
-        connectionId: id,
-        purpose: 'transaction_read',
-        value: input.transactionReadKey,
-        actorId: input.actorId,
-      });
     return id;
   }
 
@@ -902,8 +818,7 @@ export class PostgresConnectionStore implements ConnectionStore {
    * Rotate a creator-owned connection. Identity fields are immutable, so a
    * rotation retires the old row, inserts the replacement and repoints every
    * item that named the old row — one transaction, so no item ever names a
-   * retired row. A secret in the request is written to the replacement; the
-   * old row keeps its own secrets for history.
+   * retired row.
    */
   async rotateOwnedConnection(
     input: Parameters<NonNullable<ConnectionStore['rotateOwnedConnection']>>[0],
@@ -957,22 +872,6 @@ export class PostgresConnectionStore implements ConnectionStore {
          WHERE creator_id = $1 AND provider_connection_id = $3`,
         [input.creatorId, id, input.connectionId],
       );
-      if (input.notificationSecret)
-        await this.upsertSecret(
-          client,
-          id,
-          input.creatorId,
-          'notification',
-          input.notificationSecret,
-        );
-      if (input.transactionReadKey)
-        await this.upsertSecret(
-          client,
-          id,
-          input.creatorId,
-          'transaction_read',
-          input.transactionReadKey,
-        );
       await auditConnection(client, input.creatorId, old.provider, id, {
         id: input.actorId,
         kind: 'creator',
@@ -981,47 +880,17 @@ export class PostgresConnectionStore implements ConnectionStore {
     });
   }
 
-  private async upsertSecret(
-    client: PoolClient,
-    connectionId: string,
-    creatorId: string,
-    purpose: ProviderSecretPurpose,
-    value: string,
-  ) {
-    await client.query(
-      `INSERT INTO provider_secret
-        (creator_id, provider_connection_id, purpose, ciphertext, wrapped_dek,
-         key_version, aad)
-       VALUES ($1, $2, $3, $4, $5, 'commerce-v1', $6)
-       ON CONFLICT (provider_connection_id, purpose) DO UPDATE
-       SET ciphertext = EXCLUDED.ciphertext,
-           wrapped_dek = EXCLUDED.wrapped_dek,
-           key_version = EXCLUDED.key_version,
-           aad = EXCLUDED.aad,
-           rotated_at = now()`,
-      [
-        creatorId,
-        connectionId,
-        purpose,
-        this.encryption.encrypt(value),
-        this.encryption.encrypt(`local:${creatorId}:${purpose}`),
-        `${creatorId}:${purpose}`,
-      ],
-    );
-  }
-
   async forPaypalConnection(id: string) {
     const row = await this.forProviderConnection(id, 'paypal');
     if (!row) return null;
-    const { clientId, clientSecret, webhookId } = row.credentials;
-    if (!clientId || !clientSecret || !webhookId)
+    const { clientId, clientSecret } = row.credentials;
+    if (!clientId || !clientSecret)
       throw new Error('PayPal credentials are incomplete');
     return {
       creatorId: row.creatorId,
       providerAccountId: row.providerAccountId,
       clientId,
       clientSecret,
-      webhookId,
     };
   }
 }

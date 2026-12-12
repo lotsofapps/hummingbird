@@ -382,23 +382,20 @@ describe('fake-creator server', () => {
   });
 });
 
-type Notice = { url: string; signature: string; body: string };
-
-const handoffQuery =
-  'platform_base_url=https%3A%2F%2Fattacker.test%2F&provider_connection_id=connection-1';
+type Notice = { url: string; authorization: string; body: string };
 
 function checkoutSetup() {
   const notices: Notice[] = [];
   const checkout = {
-    webhookSecret: 'whsec_test',
-    sellerId: 'biz_test',
+    notificationSecret: 'whsec_test',
+    creatorApiKey: 'fm_creator_key',
     fetch: async (
       input: string | URL | Request,
       init?: RequestInit,
     ): Promise<Response> => {
       notices.push({
         url: String(input),
-        signature: new Headers(init?.headers).get('paddle-signature') ?? '',
+        authorization: new Headers(init?.headers).get('authorization') ?? '',
         body: String(init?.body ?? ''),
       });
       return new Response('{}', { status: 200 });
@@ -413,7 +410,7 @@ const form = {
 
 async function getCheckout(url: string): Promise<Response> {
   return fetch(
-    `${url}/checkout?order_id=order-1&checkout_key=checkout-key-1&amount_minor=500&currency=usd&${handoffQuery}`,
+    `${url}/checkout?order_id=order-1&checkout_key=checkout-key-1&amount_minor=500&currency=usd&platform_base_url=https%3A%2F%2Fattacker.test%2F`,
   );
 }
 
@@ -424,7 +421,6 @@ async function pay(
     checkout_key: 'checkout-key-1',
     amount_minor: '500',
     currency: 'USD',
-    provider_connection_id: 'connection-1',
   },
 ): Promise<Response> {
   return fetch(`${url}/checkout/pay`, {
@@ -464,9 +460,7 @@ describe('fake-creator checkout face', () => {
     expect(html).toContain('name="amount_minor" value="500"');
     expect(html).toContain('name="currency" value="USD"');
     expect(html).not.toContain('name="platform_base_url"');
-    expect(html).toContain(
-      'name="provider_connection_id" value="connection-1"',
-    );
+    expect(html).not.toContain('name="provider_connection_id"');
     expect(html).toContain('USD 5.00');
     expect(html).toContain('>Pay</button>');
     expect(html).not.toContain('whsec_test');
@@ -477,7 +471,7 @@ describe('fake-creator checkout face', () => {
     const url = await start({ checkout });
 
     const response = await fetch(
-      `${url}/checkout?order_id=order-1&checkout_key=k&amount_minor=500&currency=USD&provider_connection_id=connection-1`,
+      `${url}/checkout?order_id=order-1&checkout_key=k&amount_minor=500&currency=USD`,
     );
     expect(response.status).toBe(200);
   });
@@ -498,14 +492,13 @@ describe('fake-creator checkout face', () => {
       amount_minor: '900',
       currency: 'USD',
       platform_base_url: 'https://attacker.test/',
-      provider_connection_id: 'conn 2',
     });
     expect(response.status).toBe(303);
     expect(response.headers.get('location')).toBe(
       `${platformOrigins.development}/purchase`,
     );
     expect(notices[0]?.url).toBe(
-      `${platformOrigins.development}/v1/public/provider-callbacks/paddle/conn%202`,
+      `${platformOrigins.development}/v1/orders/order-2/paid-notice`,
     );
   });
 
@@ -532,11 +525,11 @@ describe('fake-creator checkout face', () => {
       `${platformOrigins.staging}/purchase`,
     );
     expect(notices[0]?.url).toBe(
-      `${platformOrigins.staging}/v1/public/provider-callbacks/paddle/connection-1`,
+      `${platformOrigins.staging}/v1/orders/order-1/paid-notice`,
     );
   });
 
-  it('signs the paid notice on Pay and sends the buyer back', async () => {
+  it('verifies the provider notice and sends the paid notice with the creator key', async () => {
     const { checkout, notices } = checkoutSetup();
     const url = await start({ checkout });
 
@@ -550,30 +543,14 @@ describe('fake-creator checkout face', () => {
     const notice = notices[0];
     if (!notice) throw new Error('the pay form sent no notice');
     expect(notice.url).toBe(
-      `${platformOrigins.development}/v1/public/provider-callbacks/paddle/connection-1`,
+      `${platformOrigins.development}/v1/orders/order-1/paid-notice`,
     );
-    expect(notice.signature).toMatch(/^ts=\d+;h1=[0-9a-f]{64}$/);
-    const event = JSON.parse(notice.body) as {
-      event_id: string;
-      event_type: string;
-      data: {
-        id: string;
-        business_id: string;
-        custom_data: { order_id: string; checkout_nonce: string };
-        details: { totals: { subtotal: string } };
-        currency_code: string;
-      };
-    };
-    expect(event.event_id).toMatch(/^evt_/);
-    expect(event.event_type).toBe('transaction.completed');
-    expect(event.data.id).toMatch(/^txn_fake_/);
-    expect(event.data.business_id).toBe('biz_test');
-    expect(event.data.custom_data).toEqual({
-      order_id: 'order-1',
-      checkout_nonce: 'checkout-key-1',
+    expect(notice.authorization).toBe('Bearer fm_creator_key');
+    expect(JSON.parse(notice.body)).toEqual({
+      checkout_key: 'checkout-key-1',
+      amount_minor: 500,
+      currency: 'USD',
     });
-    expect(event.data.details.totals.subtotal).toBe('500');
-    expect(event.data.currency_code).toBe('USD');
   });
 
   it('refuses an incomplete form without sending a notice', async () => {
@@ -594,7 +571,8 @@ describe('fake-creator checkout face', () => {
         fetch: async (input: string | URL | Request, init?: RequestInit) => {
           notices.push({
             url: String(input),
-            signature: new Headers(init?.headers).get('paddle-signature') ?? '',
+            authorization:
+              new Headers(init?.headers).get('authorization') ?? '',
             body: String(init?.body ?? ''),
           });
           return new Response('{}', { status: 400 });

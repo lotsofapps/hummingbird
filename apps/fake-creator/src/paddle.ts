@@ -6,26 +6,18 @@ export type PaddlePaidNotice = {
   checkoutKey: string;
   amountMinor: string;
   currency: string;
-  sellerId?: string;
   now: () => number;
 };
 
-// The platform path that takes a Paddle connection's callbacks.
-export function paddleCallbackPath(connectionId: string): string {
-  return `/v1/public/provider-callbacks/paddle/${encodeURIComponent(
-    connectionId,
-  )}`;
-}
-
 // A Paddle `transaction.completed` body, signed the way Paddle signs it:
 // HMAC-SHA256 over `<timestamp>:<raw body>`, sent as `paddle-signature`.
+// The fake creator treats this as the provider webhook it received.
 export function signedPaddlePaidNotice({
   notificationSecret,
   orderId,
   checkoutKey,
   amountMinor,
   currency,
-  sellerId,
   now,
 }: PaddlePaidNotice): { body: string; signature: string } {
   const body = JSON.stringify({
@@ -33,7 +25,6 @@ export function signedPaddlePaidNotice({
     event_type: 'transaction.completed',
     data: {
       id: `txn_fake_${randomUUID()}`,
-      ...(sellerId ? { business_id: sellerId } : {}),
       custom_data: {
         order_id: orderId,
         checkout_nonce: checkoutKey,

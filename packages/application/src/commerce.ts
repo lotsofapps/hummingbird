@@ -27,7 +27,6 @@ import type {
   CreatorService,
   PaymentProviderReader,
   ReservationService,
-  VerifiedPayment,
 } from '@hummingbird/providers/commerce';
 import { PaymentProviderError } from '@hummingbird/providers/commerce';
 import {
@@ -143,6 +142,8 @@ export type ConfirmationWork = {
   reservationId: string | null;
   confirmationKey: string | null;
   replacement: ReplacementReservation | null;
+  /** The run id that opened the order, so the sweep joins the buyer's run. */
+  runId?: string | null;
 };
 
 export type PublishedItem = {
@@ -334,20 +335,9 @@ export type CommerceStore = {
     audit: CommerceAudit;
   }): Promise<void>;
   getOrderForPayment(orderId: string): Promise<PaymentOrder | null>;
-  recordPayment(input: {
-    event: VerifiedPayment;
-    order: PaymentOrder;
-    source?: 'webhook' | 'fetch';
-    now: Date;
-    audit: CommerceAudit;
-  }): Promise<{
-    duplicate: boolean;
-    confirmationKey: string;
-    outcome?: 'paid' | 'amount_mismatch';
-  }>;
   /**
    * The creator's own paid notice. The store checks the key hash, amount and
-   * currency, and writes the same paid transition a signed callback writes.
+   * currency, and writes the paid transition.
    */
   recordPaidNotice?(input: {
     /** The tenant taken from the caller's credential, never the payload. */
@@ -367,15 +357,6 @@ export type CommerceStore = {
         reason: 'key' | 'amount' | 'late' | 'state' | 'tenant';
       }
   >;
-  recordUnknownPayment?(input: {
-    event: VerifiedPayment;
-    source?: 'webhook' | 'fetch';
-    now: Date;
-    audit: CommerceAudit;
-  }): Promise<{ duplicate: boolean }>;
-  findOrderByCheckoutNonceHash?(
-    checkoutNonceHash: string,
-  ): Promise<PaymentOrder | null>;
   quoteCoupon?(input: {
     creatorId: string;
     sellableItemId: string;
@@ -429,10 +410,6 @@ export type CommerceStore = {
     now: Date;
     audit: CommerceAudit;
   }): Promise<{ claimId: string }>;
-  /** The run id that opened this order, recovered from its audit rows. */
-  findOrderRunId(orderId: string): Promise<string | null>;
-  /** An explicit signature or identity failure marks the connection invalid. */
-  markProviderConnectionInvalid?(connectionId: string): Promise<void>;
   claimDueConfirmations(now: Date, limit: number): Promise<ConfirmationWork[]>;
   recordConfirmationFailure(input: {
     creatorId: string;
@@ -1093,185 +1070,6 @@ export function createCommerceUseCases({
     return true;
   }
 
-  function paymentOutcome(
-    event: VerifiedPayment,
-    order: PaymentOrder,
-  ): 'paid' | 'amount_mismatch' {
-    return event.orderId === order.orderId &&
-      event.provider === order.provider &&
-      event.amountMinor === order.amountMinor &&
-      event.currency === order.currency &&
-      (order.checkoutNonceHash === null ||
-        order.checkoutNonceHash === undefined ||
-        (event.checkoutNonce !== undefined &&
-          sha256(event.checkoutNonce) === order.checkoutNonceHash))
-      ? 'paid'
-      : 'amount_mismatch';
-  }
-
-  async function recordVerifiedPayment(
-    event: VerifiedPayment,
-    run: RunLog = noRunLog,
-    source: 'webhook' | 'fetch' = 'webhook',
-  ): Promise<{ duplicate: boolean }> {
-    const byNonce =
-      event.checkoutNonce && store.findOrderByCheckoutNonceHash
-        ? await store.findOrderByCheckoutNonceHash(sha256(event.checkoutNonce))
-        : null;
-    const order =
-      byNonce ??
-      (event.checkoutNonce
-        ? null
-        : await store.getOrderForPayment(event.orderId));
-    if (!order) {
-      if (store.recordUnknownPayment)
-        await store.recordUnknownPayment({
-          event,
-          source,
-          now: now(),
-          audit: withRun(
-            audit(
-              'provider',
-              event.provider,
-              'payment_proof',
-              event.eventId,
-              'payment_unknown_order',
-              {},
-              { outcome: 'unknown_order' },
-              event.payloadHash,
-              sha256(event.eventId),
-              now(),
-            ),
-            run,
-          ),
-        });
-      run.event('provider.callback.received', { outcome: 'unknown_order' });
-      return { duplicate: false };
-    }
-    if (
-      event.provider !== order.provider ||
-      event.connectionId !== order.providerConnectionId ||
-      (!order.sellerOwned &&
-        event.providerSessionId !== order.providerSessionId)
-    ) {
-      run.event('provider.callback.received', {
-        outcome: 'invalid_signature',
-        order_id: event.orderId,
-      });
-      run.event('run.failed', {
-        cause: 'payment verification failed',
-        order_id: event.orderId,
-      });
-      throw new CommerceError('forbidden', 'payment verification failed');
-    }
-    const at = now();
-    const recorded = await store.recordPayment({
-      event,
-      order,
-      source,
-      now: at,
-      audit: withRun(
-        {
-          ...audit(
-            'provider',
-            event.provider,
-            'provider_event',
-            event.eventId,
-            'payment_recorded',
-            { paymentStatus: order.paymentStatus },
-            {
-              paymentStatus:
-                paymentOutcome(event, order) === 'paid' ? 'paid' : 'pending',
-            },
-            event.payloadHash,
-            sha256(event.eventId),
-            at,
-          ),
-          projectId: order.projectId,
-        },
-        run,
-      ),
-    });
-    if (recorded.outcome === 'amount_mismatch') {
-      run.event('provider.callback.received', {
-        outcome: 'amount_mismatch',
-        order_id: event.orderId,
-      });
-      return { duplicate: recorded.duplicate };
-    }
-    const duplicate = recorded.duplicate || order.paymentStatus === 'paid';
-    run.event('provider.callback.received', {
-      outcome: duplicate ? 'duplicate' : 'paid',
-      order_id: event.orderId,
-    });
-    if (!duplicate)
-      run.event('order.paid', {
-        order_id: event.orderId,
-        connection_id: order.providerConnectionId,
-      });
-    if (
-      order.fulfillmentStatus === 'fulfilled' ||
-      order.fulfillmentStatus === 'resolution_required'
-    )
-      return { duplicate: recorded.duplicate };
-    try {
-      await tryConfirm(
-        {
-          creatorId: order.creatorId,
-          orderId: event.orderId,
-          creatorConnectionId: order.creatorConnectionId,
-          productRef: order.productRef,
-          reservationId: order.reservationId,
-          confirmationKey: recorded.confirmationKey,
-          replacement: null,
-        },
-        event.payloadHash,
-        sha256(event.eventId),
-        run,
-      );
-    } catch (error) {
-      run.event('run.failed', {
-        cause:
-          error instanceof Error
-            ? error.message
-            : 'fulfillment confirmation failed',
-        order_id: event.orderId,
-      });
-      throw error;
-    }
-    return { duplicate: recorded.duplicate };
-  }
-
-  async function paymentFetchVerified(
-    providerName: string,
-    connectionId: string,
-    providerSessionId: string,
-    run: RunLog = noRunLog,
-  ): Promise<{ duplicate: boolean }> {
-    if (!['stripe', 'paddle', 'paypal'].includes(providerName))
-      throw new CommerceError('not_found', 'provider not found');
-    const provider = providers.forProvider(
-      providerName as VerifiedPayment['provider'],
-    );
-    if (!provider.fetchPayment)
-      throw new CommerceError('unavailable', 'payment fetch is unavailable');
-    let event: VerifiedPayment | null;
-    try {
-      event = await provider.fetchPayment({ connectionId, providerSessionId });
-    } catch (error) {
-      run.event('provider.callback.received', { outcome: 'fetch_failed' });
-      throw new CommerceError(
-        'unavailable',
-        error instanceof Error ? error.message : 'payment fetch failed',
-      );
-    }
-    if (!event) {
-      run.event('provider.callback.received', { outcome: 'not_found' });
-      throw new CommerceError('not_found', 'payment not found');
-    }
-    return recordVerifiedPayment(event, run, 'fetch');
-  }
-
   async function quoteCoupon(
     request: { sellable_item_slug: string; code: string },
     run: RunLog = noRunLog,
@@ -1307,7 +1105,7 @@ export function createCommerceUseCases({
           item,
           sha256(item.orderId),
           sha256(`confirm:${item.orderId}`),
-          runFor(`sweep-${item.orderId}-${now().getTime()}`),
+          runFor(item.runId ?? `sweep-${item.orderId}-${now().getTime()}`),
         )
       )
         completed += 1;
@@ -2095,95 +1893,6 @@ export function createCommerceUseCases({
       };
     },
 
-    async paymentNotification(
-      providerName: string,
-      rawEvent: unknown,
-      run?: RunLog,
-    ): Promise<{ duplicate: boolean }> {
-      if (!['stripe', 'paddle', 'paypal'].includes(providerName))
-        throw new CommerceError('not_found', 'provider not found');
-      if (
-        typeof rawEvent !== 'object' ||
-        rawEvent === null ||
-        !('connectionId' in rawEvent) ||
-        !('rawBody' in rawEvent) ||
-        !('signature' in rawEvent) ||
-        typeof rawEvent.connectionId !== 'string' ||
-        !Buffer.isBuffer(rawEvent.rawBody) ||
-        typeof rawEvent.signature !== 'string'
-      )
-        throw new CommerceError('invalid_request', 'invalid provider callback');
-      const provider = providers.forProvider(
-        providerName as VerifiedPayment['provider'],
-      );
-      const headers: Record<string, string | undefined> = {};
-      if ('headers' in rawEvent && rawEvent.headers !== undefined) {
-        const supplied = rawEvent.headers;
-        if (
-          typeof supplied !== 'object' ||
-          supplied === null ||
-          Array.isArray(supplied)
-        )
-          throw new CommerceError(
-            'invalid_request',
-            'invalid provider callback',
-          );
-        for (const [key, value] of Object.entries(supplied)) {
-          if (typeof value === 'string') headers[key] = value;
-        }
-      }
-      let event: VerifiedPayment | null;
-      try {
-        event = await provider.verifyPayment({
-          connectionId: rawEvent.connectionId,
-          rawBody: rawEvent.rawBody,
-          signature: rawEvent.signature,
-          headers,
-        });
-      } catch (error) {
-        if (
-          error instanceof PaymentProviderError &&
-          (error.code === 'invalid_signature' ||
-            error.code === 'account_mismatch')
-        )
-          await store.markProviderConnectionInvalid?.(rawEvent.connectionId);
-        const active = run ?? runFor('callback-unverified');
-        active.event('provider.callback.received', {
-          outcome: 'invalid_signature',
-        });
-        active.event('run.failed', {
-          cause: error instanceof Error ? error.message : 'callback refused',
-        });
-        throw error;
-      }
-      if (!event) {
-        const active = run ?? runFor('callback-duplicate');
-        active.event('provider.callback.received', { outcome: 'duplicate' });
-        return { duplicate: true };
-      }
-      if (!event.verified || event.provider !== providerName) {
-        await store.markProviderConnectionInvalid?.(rawEvent.connectionId);
-        const active = run ?? runFor('callback-unverified');
-        active.event('provider.callback.received', {
-          outcome: 'invalid_signature',
-        });
-        active.event('run.failed', {
-          cause: 'payment verification failed',
-        });
-        throw new CommerceError('forbidden', 'payment verification failed');
-      }
-      // A provider callback carries no run id of its own. The order's first
-      // audit row does, so the callback joins the buyer's run.
-      let active = run;
-      if (!active) {
-        const stored = await store.findOrderRunId(event.orderId);
-        active = runFor(stored ?? `callback-${event.orderId}`);
-      }
-      return recordVerifiedPayment(event, active);
-    },
-
-    recordVerifiedPayment,
-
     /**
      * A creator-authenticated notice that checkout finished. The order must be
      * theirs and pending, the notice must be inside the seven-day key window,
@@ -2247,7 +1956,6 @@ export function createCommerceUseCases({
       return { outcome: recorded.outcome };
     },
 
-    paymentFetchVerified,
     quoteCoupon,
     releaseExpiredCoupons: async (limit = 50) => {
       let released = 0;

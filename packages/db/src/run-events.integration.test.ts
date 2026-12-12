@@ -1,18 +1,16 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createAesGcmEncryption,
   createCommerceUseCases,
   createPurchaseHandleSigner,
-  type PurchaseSnapshot,
 } from '@hummingbird/application/commerce';
 import { createRunEventLog } from '@hummingbird/application/run-events';
 import type {
   CreatorService,
   PaymentProvider,
   PaymentProviderReader,
-  VerifiedPayment,
 } from '@hummingbird/providers/commerce';
 import { PostgresCommerceStore } from './commerce.js';
 import { PostgresConnectionStore } from './connections.js';
@@ -25,13 +23,8 @@ const suite = databaseUrl ? describe : describe.skip;
 const pool = new Pool({ connectionString: databaseUrl });
 const store = new PostgresCommerceStore(pool);
 
-function hash(value: string) {
-  return createHash('sha256').update(value).digest('hex');
-}
-
 suite('db run events integration', () => {
   let creatorId = '';
-  let snapshot: PurchaseSnapshot;
 
   beforeAll(async () => {
     await applyMigrations(pool);
@@ -65,7 +58,6 @@ suite('db run events integration', () => {
       creatorId,
       providerAccountId: 'acct_test',
       apiKey: 'sk_test_fixture',
-      webhookSecret: 'whsec_fixture',
       actorId: 'operator-test',
     });
     const plan = await pool.query<{ id: string }>(
@@ -100,31 +92,13 @@ suite('db run events integration', () => {
        VALUES ($1, $2, $3, 'stripe', 'price_test', now(), 'creator-test')`,
       [creatorId, item.rows[0]!.id, plan.rows[0]!.id],
     );
-    snapshot = {
-      sellableItemId: item.rows[0]!.id,
-      creatorId,
-      projectId,
-      slug: 'item-one',
-      productRef: 'product-1',
-      planVersionId: plan.rows[0]!.id,
-      provider: 'stripe',
-      creatorConnectionId,
-      providerConnectionId,
-      endpointUrl: 'https://creator.example/api',
-      priceMinor: 500,
-      currency: 'USD',
-      quota: 100,
-      quotaUnit: 'credits',
-      validitySeconds: 86400,
-      metadata: { name: 'Starter' },
-    };
   });
 
   afterAll(async () => {
     await pool.end();
   });
 
-  it('keeps one durable row per money-path step under the run id', async () => {
+  it('keeps one durable row per checkout step under the run id', async () => {
     const at = new Date();
     const creator: CreatorService = {
       reserve: async () => ({
@@ -152,7 +126,6 @@ suite('db run events integration', () => {
           expiresAt: new Date(at.getTime() + 1_800_000),
         };
       },
-      verifyPayment: async () => null,
     };
     const providers: PaymentProviderReader = { forProvider: () => provider };
     const useCases = createCommerceUseCases({
@@ -179,19 +152,16 @@ suite('db run events integration', () => {
       { sellable_item_slug: 'item-one', idempotency_key: 'run-event-key' },
       run,
     );
-    const payment: VerifiedPayment = {
-      provider: 'stripe',
-      connectionId: snapshot.providerConnectionId,
-      eventId: 'evt-run-event',
+    const noticed = await useCases.markPaidNotice({
+      creatorId,
       orderId: checkout.order_id,
-      providerSessionId: 'session-1',
+      actorId: creatorId,
+      source: 'service',
+      checkoutKey: checkoutNonce,
       amountMinor: 500,
       currency: 'USD',
-      payloadHash: hash('payment'),
-      ...(checkoutNonce ? { checkoutNonce } : {}),
-      verified: true,
-    };
-    await useCases.recordVerifiedPayment(payment, run);
+    });
+    expect(noticed.outcome).toBe('paid');
     await runEvents.flush();
 
     const rows = await pool.query<{
@@ -200,15 +170,12 @@ suite('db run events integration', () => {
       event: string;
     }>('SELECT run_id, service, event FROM run_event ORDER BY id');
 
-    // One row per money-path step, all under the same run, in the order the
-    // run met them.
+    // One row per checkout step, all under the same run, in the order the run
+    // met them. The paid notice carries no run id and writes no run row.
     expect(rows.rows.map((row) => row.event)).toEqual([
       'checkout.started',
       'reservation.created',
       'provider.checkout.created',
-      'provider.callback.received',
-      'order.paid',
-      'claim.issued',
     ]);
     expect(new Set(rows.rows.map((row) => row.run_id))).toEqual(
       new Set([runId]),

@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { paddleCallbackPath, signedPaddlePaidNotice } from './paddle.js';
+import { signedPaddlePaidNotice } from './paddle.js';
 
 const notice = {
   notificationSecret: 'whsec_test',
@@ -8,7 +8,6 @@ const notice = {
   checkoutKey: 'checkout-key-1',
   amountMinor: '500',
   currency: 'USD',
-  sellerId: 'biz_test',
   now: () => 1_700_000_000_000,
 };
 
@@ -21,7 +20,6 @@ describe('fake Paddle notice', () => {
       event_type: 'transaction.completed',
       data: {
         id: expect.stringMatching(/^txn_fake_/),
-        business_id: 'biz_test',
         custom_data: {
           order_id: 'order-1',
           checkout_nonce: 'checkout-key-1',
@@ -30,12 +28,6 @@ describe('fake Paddle notice', () => {
         currency_code: 'USD',
       },
     });
-  });
-
-  it('omits business_id when no seller is set', () => {
-    const { body } = signedPaddlePaidNotice({ ...notice, sellerId: '' });
-
-    expect(JSON.parse(body).data).not.toHaveProperty('business_id');
   });
 
   it('signs timestamp and body with the notification secret', () => {
@@ -47,14 +39,6 @@ describe('fake Paddle notice', () => {
       createHmac('sha256', 'whsec_test')
         .update(`1700000000:${body}`)
         .digest('hex'),
-    );
-  });
-});
-
-describe('paddleCallbackPath', () => {
-  it('names the platform callback for a connection, encoded', () => {
-    expect(paddleCallbackPath('connection 1')).toBe(
-      '/v1/public/provider-callbacks/paddle/connection%201',
     );
   });
 });

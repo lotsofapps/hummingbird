@@ -76,6 +76,8 @@ async function createCheckoutRecord(
     purchaseHandleKeyVersion: 'v1',
     providerIdempotencyKey: 'provider-key-1',
     reservationAttemptKey: 'reservation-key-1',
+    checkoutNonceHash: hash(key),
+    checkoutNonceCiphertext: `cipher:${key}`,
     recoveryEmail,
     couponCode,
     now: new Date(),
@@ -117,22 +119,16 @@ async function createPaidOrder(
     ),
   });
   const paymentOrder = await store.getOrderForPayment(order.orderId);
-  const payment = await store.recordPayment({
-    event: {
-      provider: 'stripe',
-      connectionId: snapshot.providerConnectionId,
-      eventId,
+  const payment = await paidNotice(
+    {
       orderId: order.orderId,
-      providerSessionId,
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: hash(`payment:${eventId}`),
-      verified: true,
+      checkoutKey: eventId,
+      now,
     },
-    order: paymentOrder!,
-    now,
-    audit: audit('payment_recorded', 'provider_event', eventId),
-  });
+    paymentOrder!,
+  );
+  if (payment.outcome === 'refused')
+    throw new Error(`paid notice refused: ${payment.reason}`);
   return { order, now, payment };
 }
 
@@ -371,7 +367,6 @@ suite('Postgres offer store', () => {
             checkoutUrl: 'https://pay.example/session-1',
             expiresAt: new Date(at.getTime() + 60_000),
           }),
-          verifyPayment: async () => null,
         }),
       },
       handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
@@ -451,7 +446,6 @@ suite('Postgres commerce store', () => {
       creatorId,
       providerAccountId: 'acct_test',
       apiKey: 'sk_test_fixture',
-      webhookSecret: 'whsec_fixture',
       actorId: 'operator-test',
     });
     const plan = await pool.query<{ id: string }>(
@@ -644,6 +638,7 @@ suite('Postgres commerce store', () => {
       providerDiscountRef: null,
       couponId: null,
       couponCode: null,
+      checkoutNonceHash: hash('checkout-key'),
     });
   });
 
@@ -670,6 +665,7 @@ suite('Postgres commerce store', () => {
         reservationId: 'reservation-original',
         confirmationKey: paid.payment.confirmationKey,
         replacement: null,
+        runId: null,
       },
     ]);
   });
@@ -804,11 +800,9 @@ suite('Postgres commerce store', () => {
     const secrets = await pool.query<{
       creator_secret: string;
       stripe_api_secret: string;
-      stripe_webhook_secret: string;
     }>(
       `SELECT creator.bearer_token_ciphertext AS creator_secret,
-              stripe.api_key_ciphertext AS stripe_api_secret,
-              stripe.webhook_secret_ciphertext AS stripe_webhook_secret
+              stripe.api_key_ciphertext AS stripe_api_secret
        FROM creator_connection AS creator
        JOIN provider_connection AS stripe ON stripe.creator_id = creator.creator_id
        WHERE creator.creator_id = $1`,
@@ -818,7 +812,6 @@ suite('Postgres commerce store', () => {
       'creator-secret-fixture',
     );
     expect(JSON.stringify(secrets.rows[0])).not.toContain('sk_test_fixture');
-    expect(JSON.stringify(secrets.rows[0])).not.toContain('whsec_fixture');
     expect(row.rows[0]?.handle_hash).toBe(order.purchaseHandleHash);
     expect(row.rows[0]?.nonce_ciphertext).toBe(
       order.purchaseHandleNonceCiphertext,
@@ -1148,123 +1141,64 @@ suite('Postgres commerce store', () => {
     ]);
   });
 
-  it('records verified payment, consumed fulfillment, and one claim atomically', async () => {
-    const order = await createCheckoutRecord();
+  it('records one paid notice, consumed fulfillment, and one claim atomically', async () => {
+    const keyed = await createKeyedOrder('paid-concurrent', 'paid-key');
     const now = new Date();
-    await store.saveReservation({
-      record: order,
-      result: {
-        status: 'reserved',
-        reservationId: 'reservation-payment',
-        expiresAt: new Date(now.getTime() + 60_000),
-      },
-      now,
-      audit: audit('reservation_created', 'reservation_attempt', order.orderId),
-    });
-    const providerSessionId = 'stripe-session-1';
-    await store.saveProviderCheckout({
-      record: order,
-      providerSessionId,
-      checkoutUrlCiphertext: 'ciphertext',
-      expiresAt: new Date(now.getTime() + 30_000),
-      now,
-      audit: audit(
-        'provider_checkout_created',
-        'checkout_session',
-        order.checkoutSessionId,
-      ),
-    });
-    const paymentOrder = await store.getOrderForPayment(order.orderId);
-    expect(paymentOrder).not.toBeNull();
-    const event = {
-      provider: 'stripe' as const,
-      connectionId: snapshot.providerConnectionId,
-      eventId: 'event-1',
-      orderId: order.orderId,
-      providerSessionId,
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: hash('payment-payload'),
-      verified: true as const,
-    };
-    const paymentAudit = audit('payment_recorded', 'provider_event', 'event-1');
-    const payments = await Promise.all(
+    const notices = await Promise.all(
       Array.from({ length: 10 }, () =>
-        store.recordPayment({
-          event,
-          order: paymentOrder!,
-          now,
-          audit: paymentAudit,
-        }),
+        paidNotice(
+          { orderId: keyed.order.orderId, checkoutKey: 'paid-key', now },
+          keyed.paymentOrder,
+        ),
       ),
     );
-    const first = payments.find((result) => !result.duplicate);
+    const first = notices.find((result) => result.outcome === 'paid');
     expect(first).toBeDefined();
     expect(first).toMatchObject({
-      duplicate: false,
-      confirmationKey: `confirm:${order.orderId}`,
+      outcome: 'paid',
+      confirmationKey: `confirm:${keyed.order.orderId}`,
     });
-    expect(payments.filter((result) => result.duplicate)).toHaveLength(9);
-    const wrongAmount = await store.recordPayment({
-      event: {
-        ...event,
-        eventId: 'event-wrong-amount',
-        providerTransactionId: 'txn-wrong-amount',
+    expect(
+      notices.filter((result) => result.outcome === 'duplicate'),
+    ).toHaveLength(9);
+    const wrongAmount = await paidNotice(
+      {
+        orderId: keyed.order.orderId,
+        checkoutKey: 'paid-key',
         amountMinor: 501,
+        now,
       },
-      order: paymentOrder!,
-      now,
-      audit: audit('payment_recorded', 'provider_event', 'event-wrong-amount'),
-    });
-    expect(wrongAmount).toMatchObject({
-      duplicate: false,
-      outcome: 'amount_mismatch',
-    });
-    const wrongCurrency = await store.recordPayment({
-      event: {
-        ...event,
-        eventId: 'event-wrong-currency',
-        providerTransactionId: 'txn-wrong-currency',
+      keyed.paymentOrder,
+    );
+    expect(wrongAmount).toMatchObject({ outcome: 'refused', reason: 'amount' });
+    const wrongCurrency = await paidNotice(
+      {
+        orderId: keyed.order.orderId,
+        checkoutKey: 'paid-key',
         currency: 'EUR',
+        now,
       },
-      order: paymentOrder!,
-      now,
-      audit: audit(
-        'payment_recorded',
-        'provider_event',
-        'event-wrong-currency',
-      ),
-    });
+      keyed.paymentOrder,
+    );
     expect(wrongCurrency).toMatchObject({
-      duplicate: false,
-      outcome: 'amount_mismatch',
+      outcome: 'refused',
+      reason: 'amount',
     });
-    const mismatchAlerts = await pool.query<{ type: string }>(
-      `SELECT type FROM commerce_alert
-       WHERE creator_id = $1 AND order_id = $2`,
-      [creatorId, order.orderId],
-    );
-    expect(mismatchAlerts.rows).toEqual([{ type: 'payment_amount_mismatch' }]);
-    const stillPending = await pool.query<{ payment_status: string }>(
+    const stillPaid = await pool.query<{ payment_status: string }>(
       'SELECT payment_status FROM commerce_order WHERE id = $1',
-      [order.orderId],
+      [keyed.order.orderId],
     );
-    expect(stillPending.rows[0]?.payment_status).toBe('paid');
+    expect(stillPaid.rows[0]?.payment_status).toBe('paid');
     const code = 'claim-code';
-    const fulfillmentAudit = audit(
-      'reservation_consumed',
-      'order',
-      order.orderId,
-    );
     const fulfillmentInput = {
       creatorId,
-      orderId: order.orderId,
-      reservationId: 'reservation-payment',
+      orderId: keyed.order.orderId,
+      reservationId: keyed.reservationId,
       confirmationKey: first!.confirmationKey,
       codeHash: hash(code),
       codeCiphertext: `encrypted:${code}`,
       now,
-      audit: fulfillmentAudit,
+      audit: audit('reservation_consumed', 'order', keyed.order.orderId),
     };
     await store.completeFulfillment(fulfillmentInput);
     await store.completeFulfillment({
@@ -1279,7 +1213,7 @@ suite('Postgres commerce store', () => {
       `SELECT payment_status, fulfillment_status,
               (SELECT count(*)::int FROM claim_code WHERE order_id = commerce_order.id) AS claim_count
        FROM commerce_order WHERE id = $1`,
-      [order.orderId],
+      [keyed.order.orderId],
     );
     expect(rows.rows).toEqual([
       {
@@ -1290,73 +1224,35 @@ suite('Postgres commerce store', () => {
     ]);
   });
 
-  it('issues one claim when the same payment callback arrives three times', async () => {
-    const order = await createCheckoutRecord('checkout-key-three-callbacks');
+  it('issues one claim when the same paid notice arrives three times', async () => {
+    const keyed = await createKeyedOrder('three-notices', 'three-key');
     const now = new Date();
-    await store.saveReservation({
-      record: order,
-      result: {
-        status: 'reserved',
-        reservationId: 'reservation-three-callbacks',
-        expiresAt: new Date(now.getTime() + 60_000),
-      },
-      now,
-      audit: audit('reservation_created', 'reservation_attempt', order.orderId),
-    });
-    await store.saveProviderCheckout({
-      record: order,
-      providerSessionId: 'stripe-session-three',
-      checkoutUrlCiphertext: 'ciphertext',
-      expiresAt: new Date(now.getTime() + 30_000),
-      now,
-      audit: audit(
-        'provider_checkout_created',
-        'checkout_session',
-        order.checkoutSessionId,
-      ),
-    });
-    const paymentOrder = await store.getOrderForPayment(order.orderId);
-    expect(paymentOrder).not.toBeNull();
-    const event = {
-      provider: 'stripe' as const,
-      connectionId: snapshot.providerConnectionId,
-      eventId: 'event-three-deliveries',
-      orderId: order.orderId,
-      providerSessionId: 'stripe-session-three',
-      amountMinor: 500,
-      currency: 'USD',
-      payloadHash: hash('payment-payload-three'),
-      verified: true as const,
-    };
-    const paymentAudit = audit(
-      'payment_recorded',
-      'provider_event',
-      event.eventId,
-    );
-    const deliveries: { duplicate: boolean; confirmationKey: string }[] = [];
+    const deliveries: { outcome: string; confirmationKey?: string }[] = [];
     for (let delivery = 0; delivery < 3; delivery += 1)
       deliveries.push(
-        await store.recordPayment({
-          event,
-          order: paymentOrder!,
-          now,
-          audit: paymentAudit,
-        }),
+        await paidNotice(
+          {
+            orderId: keyed.order.orderId,
+            checkoutKey: 'three-key',
+            now,
+          },
+          keyed.paymentOrder,
+        ),
       );
-    expect(deliveries.map((result) => result.duplicate)).toEqual([
-      false,
-      true,
-      true,
+    expect(deliveries.map((result) => result.outcome)).toEqual([
+      'paid',
+      'duplicate',
+      'duplicate',
     ]);
     await store.completeFulfillment({
       creatorId,
-      orderId: order.orderId,
-      reservationId: 'reservation-three-callbacks',
-      confirmationKey: deliveries[0]!.confirmationKey,
+      orderId: keyed.order.orderId,
+      reservationId: keyed.reservationId,
+      confirmationKey: deliveries[0]!.confirmationKey!,
       codeHash: hash('claim-code-three'),
       codeCiphertext: 'encrypted:claim-code-three',
       now,
-      audit: audit('reservation_consumed', 'order', order.orderId),
+      audit: audit('reservation_consumed', 'order', keyed.order.orderId),
     });
     const rows = await pool.query<{
       orders: number;
@@ -1371,7 +1267,7 @@ suite('Postgres commerce store', () => {
                  WHERE order_id = $2 AND reservation_id = $3) AS reservations,
               (SELECT payment_status FROM commerce_order WHERE id = $2) AS payment_status,
               (SELECT fulfillment_status FROM commerce_order WHERE id = $2) AS fulfillment_status`,
-      [creatorId, order.orderId, 'reservation-three-callbacks'],
+      [creatorId, keyed.order.orderId, keyed.reservationId],
     );
     expect(rows.rows).toEqual([
       {
@@ -2031,78 +1927,33 @@ suite('Postgres commerce store', () => {
     expect(orders.rows[0]?.count).toBe(0);
   });
 
-  it('keeps a wrong-amount payment pending with one alert and no claim', async () => {
-    const order = await createCheckoutRecord();
+  it('refuses a wrong-amount paid notice and keeps the order pending', async () => {
+    const keyed = await createKeyedOrder('wrong-amount', 'wrong-amount-key');
     const now = new Date();
-    await store.saveReservation({
-      record: order,
-      result: {
-        status: 'reserved',
-        reservationId: 'reservation-mismatch',
-        expiresAt: new Date(now.getTime() + 60_000),
-      },
-      now,
-      audit: audit('reservation_created', 'reservation_attempt', order.orderId),
-    });
-    const providerSessionId = 'stripe-session-mismatch';
-    await store.saveProviderCheckout({
-      record: order,
-      providerSessionId,
-      checkoutUrlCiphertext: 'ciphertext',
-      expiresAt: new Date(now.getTime() + 30_000),
-      now,
-      audit: audit(
-        'provider_checkout_created',
-        'checkout_session',
-        order.checkoutSessionId,
-      ),
-    });
-    const paymentOrder = await store.getOrderForPayment(order.orderId);
-
-    const result = await store.recordPayment({
-      event: {
-        provider: 'stripe',
-        connectionId: snapshot.providerConnectionId,
-        eventId: 'event-wrong-amount-pending',
-        orderId: order.orderId,
-        providerSessionId,
+    const result = await paidNotice(
+      {
+        orderId: keyed.order.orderId,
+        checkoutKey: 'wrong-amount-key',
         amountMinor: 499,
-        currency: 'USD',
-        payloadHash: hash('wrong-amount'),
-        verified: true,
+        now,
       },
-      order: paymentOrder!,
-      now,
-      audit: audit(
-        'payment_recorded',
-        'provider_event',
-        'event-wrong-amount-pending',
-      ),
-    });
-    expect(result).toMatchObject({
-      duplicate: false,
-      outcome: 'amount_mismatch',
-    });
+      keyed.paymentOrder,
+    );
+    expect(result).toMatchObject({ outcome: 'refused', reason: 'amount' });
     const stored = await pool.query<{
       payment_status: string;
       fulfillment_status: string;
     }>(
       'SELECT payment_status, fulfillment_status FROM commerce_order WHERE id = $1',
-      [order.orderId],
+      [keyed.order.orderId],
     );
     expect(stored.rows[0]).toEqual({
       payment_status: 'pending',
       fulfillment_status: 'awaiting_payment',
     });
-    const alerts = await pool.query<{ type: string }>(
-      `SELECT type FROM commerce_alert
-       WHERE creator_id = $1 AND order_id = $2`,
-      [creatorId, order.orderId],
-    );
-    expect(alerts.rows).toEqual([{ type: 'payment_amount_mismatch' }]);
     const claims = await pool.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM claim_code WHERE order_id = $1',
-      [order.orderId],
+      [keyed.order.orderId],
     );
     expect(claims.rows[0]?.count).toBe(0);
   });
@@ -2341,22 +2192,6 @@ suite('Postgres commerce store', () => {
     );
     expect(after.rows[0]?.verification_state).toBe('verified');
     expect(after.rows[0]?.verified_at).not.toBeNull();
-  });
-
-  it('marks a provider connection invalid when verification fails', async () => {
-    await store.markProviderConnectionInvalid(snapshot.providerConnectionId);
-    const row = await pool.query<{
-      verification_state: string;
-      verified_at: Date | null;
-    }>(
-      `SELECT verification_state, verified_at FROM provider_connection
-       WHERE id = $1`,
-      [snapshot.providerConnectionId],
-    );
-    expect(row.rows[0]).toMatchObject({
-      verification_state: 'invalid',
-      verified_at: null,
-    });
   });
 
   it('refuses a forged, mismatched, other-tenant or expired paid notice and keeps one claim', async () => {

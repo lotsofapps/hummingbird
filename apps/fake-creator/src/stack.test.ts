@@ -550,7 +550,7 @@ describe('stack contract', () => {
     // a creator connection - and one belongs to the tunnel, so no target gives
     // them to a service. Everything else must reach a service somewhere, or a
     // host would render a file with a value nothing can read.
-    const commandOnly = ['PADDLE_API_KEY', 'PADDLE_WEBHOOK_SECRET'];
+    const commandOnly = ['PADDLE_API_KEY'];
     const declared = new Set(entries.flatMap(keysOf));
     const dropped = fleet.filter(
       (key) => !commandOnly.includes(key) && !declared.has(key),

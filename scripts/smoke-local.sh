@@ -102,7 +102,6 @@ usage_port=$(free_port)
 fake_port=$(free_port)
 database_url="postgresql://postgres@127.0.0.1:${pg_port}/flea"
 operator_token="smoke-operator"
-paddle_webhook_secret="pdl_ntfset_local_smoke"
 encryption_key=$(random_hex)
 handle_key=$(random_hex)
 # The provisioning CLI and the Creator API both read the allowlist; the smoke
@@ -164,7 +163,6 @@ if [[ "$mode" == demo ]]; then
     CREATOR_ENDPOINT="http://127.0.0.1:${fake_port}/creator" \
     CREATOR_BEARER_TOKEN=dev-creator-token \
     PADDLE_API_KEY=pdl_local_smoke \
-    PADDLE_WEBHOOK_SECRET="$paddle_webhook_secret" \
     PADDLE_BUSINESS_ID=seller_local_demo \
     JOURNAL_DIR="$repo_root/var/runs" \
     node apps/fake-buyer/dist/index.js || demo_status=$?
@@ -194,7 +192,6 @@ BASE_URL="http://127.0.0.1:${creator_port}" \
   OPERATOR_TOKEN="$operator_token" \
   DATABASE_URL="$database_url" \
   COMMERCE_ENCRYPTION_KEY="$encryption_key" \
-  PADDLE_WEBHOOK_SECRET="$paddle_webhook_secret" \
   node scripts/buyer-smoke.mjs
 
 echo "smoke: passed"
