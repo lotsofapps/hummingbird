@@ -2,13 +2,13 @@
 
 `deploy/registry/compose.yaml` runs the Docker Registry server that the platform
 hosts pull from. It is a separate deployable, like `deploy/creator-test`: its own
-compose file, its own project name (`flea-market-registry`), its own port and its
+compose file, its own project name (`hummingbird-registry`), its own port and its
 own volume. The platform's `compose.yaml` never starts it and never depends on it
 being on the same machine.
 
 This exists so a fleet can be brought up without a hosted registry account. Each
 push is one architecture, which is enough while the fleet is one architecture.
-Swap `FM_IMAGE_REGISTRY` for `ghcr.io/<owner>/` later and nothing else changes:
+Swap `HB_IMAGE_REGISTRY` for `ghcr.io/<owner>/` later and nothing else changes:
 the image references and the `pull` verb are the same.
 
 ## Start it
@@ -20,7 +20,7 @@ podman compose -f deploy/registry/compose.yaml up -d
 curl -fsS http://127.0.0.1:5000/v2/          # {} once it is up
 ```
 
-Storage is one named volume, `flea-market-registry_registry-data`. Back it up or
+Storage is one named volume, `hummingbird-registry_registry-data`. Back it up or
 do not: every layer in it is rebuildable from the flake and the tag.
 
 ## Mark it insecure on every host that uses it
@@ -55,8 +55,8 @@ scripts/stack.sh pull  --env-file /etc/flea-market/prd.env
 scripts/stack.sh up    --env-file /etc/flea-market/prd.env
 ```
 
-`push` tags every image this checkout built, from `localhost/flea-market-<name>`
-to `<FM_IMAGE_REGISTRY>flea-market-<name>`, and pushes it. It pushes a tag; it
+`push` tags every image this checkout built, from `localhost/hummingbird-<name>`
+to `<HB_IMAGE_REGISTRY>hummingbird-<name>`, and pushes it. It pushes a tag; it
 never overwrites a digest, so a rollback is the previous tag.
 
 ## What it does not do
@@ -70,10 +70,10 @@ never overwrites a digest, so a rollback is the previous tag.
 
   ```bash
   # the tags of one image
-  curl -fsS http://10.231.7.20:5000/v2/flea-market-jobs/tags/list
+  curl -fsS http://10.231.7.20:5000/v2/hummingbird-jobs/tags/list
   # one tag: resolve its digest, then delete that digest
   curl -fsS -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
-    -I http://10.231.7.20:5000/v2/flea-market-jobs/manifests/0.1.0
+    -I http://10.231.7.20:5000/v2/hummingbird-jobs/manifests/0.1.0
   curl -fsS -X DELETE \
-    http://10.231.7.20:5000/v2/flea-market-jobs/manifests/<digest>
+    http://10.231.7.20:5000/v2/hummingbird-jobs/manifests/<digest>
   ```

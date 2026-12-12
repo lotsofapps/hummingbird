@@ -10,7 +10,7 @@ name: Sweep (staging)
 # is the timer the blueprint's TODO owed.
 #
 # The run is the promoted jobs image, not a build: promote.yml moves
-# `flea-market-jobs:stg` with the two web services, so the sweep is the same
+# `hummingbird-jobs:stg` with the two web services, so the sweep is the same
 # release staging serves. The credential is one secret in the `stg` environment,
 # STG_DATABASE_URL: the Neon URL the API services already use. It is not in the
 # deploy workflow - the sweep is the only thing that reaches the database
@@ -72,7 +72,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          image="${REGISTRY}/${OWNER,,}/flea-market-jobs:stg"
+          image="${REGISTRY}/${OWNER,,}/hummingbird-jobs:stg"
           # --env passes the value without putting it in the command line. The
           # binary prints the released total on stdout and one JSON log line on
           # stderr; a database error exits 1 and fails this step.

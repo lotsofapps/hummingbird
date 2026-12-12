@@ -1,6 +1,6 @@
 export const platformOrigins = {
   development: 'http://127.0.0.1:8080',
-  staging: 'https://flea-market-creator-api-sg.onrender.com',
+  staging: 'https://hummingbird-creator-api-sg.onrender.com',
 } as const;
 
 export type PlatformTarget = keyof typeof platformOrigins;

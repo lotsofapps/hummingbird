@@ -14,7 +14,7 @@ describe('creator SDK platform target', () => {
   it('uses the configured environment origins', () => {
     expect(platformOrigins.development).toBe('http://127.0.0.1:8080');
     expect(platformOrigins.staging).toBe(
-      'https://flea-market-creator-api-sg.onrender.com',
+      'https://hummingbird-creator-api-sg.onrender.com',
     );
   });
 

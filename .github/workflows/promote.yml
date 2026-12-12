@@ -104,7 +104,7 @@ jobs:
           owner="${OWNER_LOWER,,}"
           # creator-api is in every role set, so it is the anchor that proves
           # this tag was released; jobs and edge are not on a staging fleet.
-          probe="${REGISTRY}/${owner}/flea-market-creator-api:${TAG}"
+          probe="${REGISTRY}/${owner}/hummingbird-creator-api:${TAG}"
           if ! docker buildx imagetools inspect "$probe" >/dev/null 2>&1; then
             echo "::error::${TAG} is not a release: ${probe} does not exist"
             exit 1
@@ -127,7 +127,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
           for name in ${ROLES}; do
-            image="${REGISTRY}/${owner}/flea-market-${name}"
+            image="${REGISTRY}/${owner}/hummingbird-${name}"
             # Registry to registry: the per-arch images and the release manifest
             # already exist, and nothing is rebuilt or re-uploaded.
             docker buildx imagetools create \
@@ -135,7 +135,7 @@ jobs:
               "${image}:${TAG}"
             digest=$(docker buildx imagetools inspect \
               "${image}:${ENVIRONMENT}" --format '{{json .Manifest.Digest}}' | tr -d '"')
-            echo "| \`flea-market-${name}\` | \`${ENVIRONMENT}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| \`hummingbird-${name}\` | \`${ENVIRONMENT}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
             echo "${image}:${ENVIRONMENT} -> ${TAG} ${digest}"
             # Only the two web roles are handed to the deploy. The jobs image
             # is moved so the staging sweep runs this release's binary, but no
@@ -157,7 +157,7 @@ jobs:
             echo "This target runs on a host. Take the tag there:"
             echo
             echo '```sh'
-            echo "FM_IMAGE_TAG=${TAG} scripts/render-env.sh ${ENVIRONMENT} --secrets /run/secrets/${ENVIRONMENT}.env"
+            echo "HB_IMAGE_TAG=${TAG} scripts/render-env.sh ${ENVIRONMENT} --secrets /run/secrets/${ENVIRONMENT}.env"
             echo "scripts/stack.sh pull --env-file /etc/flea-market/${ENVIRONMENT}.env"
             echo "scripts/stack.sh up --env-file /etc/flea-market/${ENVIRONMENT}.env"
             echo '```'

@@ -29,11 +29,11 @@ scripts/stack.sh build --env-file deploy/env/local.example.env
 ```
 
 That runs the flake build inside a Linux nix container for the platform named by
-`FM_IMAGE_PLATFORM`, then loads the archives into podman. CI builds the same
+`HB_IMAGE_PLATFORM`, then loads the archives into podman. CI builds the same
 outputs on `x86_64-linux`.
 
 A host that does not build pulls instead. It names the registry prefix in
-`FM_IMAGE_REGISTRY` and asks for a tag:
+`HB_IMAGE_REGISTRY` and asks for a tag:
 
 ```bash
 scripts/stack.sh pull --env-file /etc/flea-market/prd.env
@@ -43,13 +43,13 @@ Nothing else differs between a host that builds and a host that pulls: the
 compose file, the deploy order and the env file keys are the same.
 
 The container is disposable; its nix store is not. The build keeps one volume
-per target system (`flea-market-nix-builder-<system>`), so a second build reuses
+per target system (`hummingbird-nix-builder-<system>`), so a second build reuses
 the toolchain instead of downloading it again. `podman volume rm
-flea-market-nix-builder-aarch64-linux` reclaims the space.
+hummingbird-nix-builder-aarch64-linux` reclaims the space.
 
 **Image platform.** A container image is built for one architecture. A local
 arm64 image and a cloud amd64 image are different artifacts: the same command
-produces them with a different `FM_IMAGE_PLATFORM` value (`linux/arm64` or
+produces them with a different `HB_IMAGE_PLATFORM` value (`linux/arm64` or
 `linux/amd64`), and the env file on each host carries the right one. Never let
 the build inherit whatever builder happens to exist.
 
@@ -64,13 +64,13 @@ git tag v1.4.0 && git push origin v1.4.0
 ```
 
 ```text
-ghcr.io/<owner>/flea-market-creator-api:v1.4.0-amd64   built on x86_64-linux
-ghcr.io/<owner>/flea-market-creator-api:v1.4.0-arm64   built on aarch64-linux
-ghcr.io/<owner>/flea-market-creator-api:v1.4.0         manifest list
+ghcr.io/<owner>/hummingbird-creator-api:v1.4.0-amd64   built on x86_64-linux
+ghcr.io/<owner>/hummingbird-creator-api:v1.4.0-arm64   built on aarch64-linux
+ghcr.io/<owner>/hummingbird-creator-api:v1.4.0         manifest list
 ```
 
 A host asks for the tag alone and the manifest resolves its own architecture:
-`FM_IMAGE_TAG=v1.4.0` in the env file, then `scripts/stack.sh pull`. Nothing is
+`HB_IMAGE_TAG=v1.4.0` in the env file, then `scripts/stack.sh pull`. Nothing is
 built under emulation in a release, and an image tag is never overwritten, so a
 rollback is the previous tag.
 
@@ -137,8 +137,8 @@ stores, a target pulls. So the last check is by hand, from the published tag and
 nothing else, on a host of the release's own architecture:
 
 ```bash
-podman pull --platform linux/arm64 ghcr.io/ianluo/flea-market-jobs:v0.0.2
-FM_IMAGE_REGISTRY=ghcr.io/ianluo/ FM_IMAGE_TAG=v0.0.2 \
+podman pull --platform linux/arm64 ghcr.io/ianluo/hummingbird-jobs:v0.0.2
+HB_IMAGE_REGISTRY=ghcr.io/ianluo/ HB_IMAGE_TAG=v0.0.2 \
   scripts/stack.sh up --env-file fm-test.env
 ```
 
@@ -205,7 +205,7 @@ scripts/stack.sh push  --env-file deploy/env/local.example.env   # push what thi
 scripts/stack.sh pull  --env-file /etc/flea-market/prd.env       # on a host that does not build
 ```
 
-`FM_IMAGE_REGISTRY` becomes that host, for example `10.231.7.20:5000/`. A
+`HB_IMAGE_REGISTRY` becomes that host, for example `10.231.7.20:5000/`. A
 plain-HTTP registry must be named `insecure = true` in
 `/etc/containers/registries.conf` on every host that uses it; podman refuses it
 otherwise.
@@ -245,7 +245,7 @@ never listens on a public address.
 - **Cloudflare Tunnel.** The tunnel is a service in the stack, not a step a
   laptop script performs: `cloudflared` sits in `compose.yaml` under the
   `tunnel` profile and forwards every request to the edge over the compose
-  network. The env file selects it with `FM_PROFILE=tunnel` and supplies
+  network. The env file selects it with `HB_PROFILE=tunnel` and supplies
   `CLOUDFLARE_TUNNEL_TOKEN`.
 - **TLS mode.** Set the zone's SSL/TLS mode to **Full (strict)**. Cloudflare
   verifies the connection to the origin; the origin never terminates TLS itself.
@@ -386,7 +386,7 @@ The two committed examples are
 [`deploy/env/local.example.env`](../deploy/env/local.example.env) and
 [`deploy/env/staging.example.env`](../deploy/env/staging.example.env); they name
 the same variables. A real file is a copy of one of them with the values for
-that host, named by `--env-file` or `FM_ENV_FILE`. Copying the staging file and
+that host, named by `--env-file` or `HB_ENV_FILE`. Copying the staging file and
 filling in its values is the whole promotion.
 
 The matrix is the complete list of variables the code reads. A test reads the
@@ -465,20 +465,20 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
 | `POSTGRES_DB`             | not used, staging uses Neon                               | not used, production uses a managed server                            | Only the `local` profile reads it. With the profile off, compose runs no database.                                                                                                |
 | `POSTGRES_USER`           | not used, staging uses Neon                               | not used, production uses a managed server                            | Only the `local` profile reads it.                                                                                                                                                |
 | `POSTGRES_PASSWORD`       | not used, staging uses Neon                               | not used, production uses a managed server                            | Only the `local` profile reads it; the healthcheck fails without it.                                                                                                              |
-| `FM_IMAGE_TAG`            | `0.1.0`                                                   | `0.1.0`                                                               | The stack asks for an image tag that was not built or pulled.                                                                                                                     |
-| `FM_IMAGE_REGISTRY`       | unset, the host builds its own images                     | The registry prefix with a trailing slash, for example `ghcr.io/org/` | Empty: `pull` refuses, because compose would look for the image under `docker.io/library/`.                                                                                       |
-| `FM_IMAGE_PLATFORM`       | `linux/amd64`                                             | `linux/amd64`                                                         | `build` produces an artifact for the wrong architecture; it fails to start or runs emulated.                                                                                      |
-| `FM_PROFILE`              | `tunnel`                                                  | `tunnel`                                                              | Empty, the tunnel service never starts and the public hostname answers nothing. It is a space-separated list: `local` selects the bundled database, `tunnel` selects cloudflared. |
+| `HB_IMAGE_TAG`            | `0.1.0`                                                   | `0.1.0`                                                               | The stack asks for an image tag that was not built or pulled.                                                                                                                     |
+| `HB_IMAGE_REGISTRY`       | unset, the host builds its own images                     | The registry prefix with a trailing slash, for example `ghcr.io/org/` | Empty: `pull` refuses, because compose would look for the image under `docker.io/library/`.                                                                                       |
+| `HB_IMAGE_PLATFORM`       | `linux/amd64`                                             | `linux/amd64`                                                         | `build` produces an artifact for the wrong architecture; it fails to start or runs emulated.                                                                                      |
+| `HB_PROFILE`              | `tunnel`                                                  | `tunnel`                                                              | Empty, the tunnel service never starts and the public hostname answers nothing. It is a space-separated list: `local` selects the bundled database, `tunnel` selects cloudflared. |
 | `CLOUDFLARE_TUNNEL_TOKEN` | The named tunnel's token                                  | The production tunnel's token                                         | Empty: cloudflared exits and the stack is unreachable from outside the host.                                                                                                      |
-| `FM_EDGE_PORT`            | `8080`                                                    | `8080`                                                                | The edge publishes a port the tunnel or firewall does not expect.                                                                                                                 |
+| `HB_EDGE_PORT`            | `8080`                                                    | `8080`                                                                | The edge publishes a port the tunnel or firewall does not expect.                                                                                                                 |
 | `CREATOR_API_UPSTREAM`    | unset, the edge uses the compose service name             | unset, same                                                           | A wrong upstream makes the edge proxy to nothing and `/readyz` fails.                                                                                                             |
 | `USAGE_API_UPSTREAM`      | unset, the edge uses the compose service name             | unset, same                                                           | Usage and entitlement routes return 502.                                                                                                                                          |
 | `DASHBOARD_ROOT`          | unset, the edge image serves `/srv/dashboard`             | unset, same                                                           | The edge serves 404s instead of the dashboard.                                                                                                                                    |
-| `FM_ENV_FILE`             | `~/.local/state/flea-market/stg.env`                      | `/etc/flea-market/prd.env`                                            | `up` reads the wrong source file. `stack.sh` falls back to `deploy/env/local.example.env` when neither the flag nor this variable is set.                                         |
-| `FM_STG_STATE`            | `~/.local/state/flea-market/stg`                          | not used                                                              | `down` cannot find the derived runtime environment file, so it is left behind.                                                                                                    |
-| `FM_PADDLE_CONNECTION_ID` | unset, chosen when one Paddle connection exists           | not used                                                              | The printed callback URL names no connection or the wrong one.                                                                                                                    |
-| `FM_VERSION`              | Baked into the image by the release; unset in development | Baked into the image by the release                                   | `GET /version` answers `null`, and the deploy job's commit check fails: a rollout cannot be proved, so it is refused.                                                             |
-| `FM_COMMIT`               | Baked into the image by the release; unset in development | Baked into the image by the release                                   | Same: the rollout poll cannot tell the new container from the old one, which is exactly how `v0.0.12` shipped while the fleet kept serving `v0.0.11`.                             |
+| `HB_ENV_FILE`             | `~/.local/state/flea-market/stg.env`                      | `/etc/flea-market/prd.env`                                            | `up` reads the wrong source file. `stack.sh` falls back to `deploy/env/local.example.env` when neither the flag nor this variable is set.                                         |
+| `HB_STG_STATE`            | `~/.local/state/flea-market/stg`                          | not used                                                              | `down` cannot find the derived runtime environment file, so it is left behind.                                                                                                    |
+| `HB_PADDLE_CONNECTION_ID` | unset, chosen when one Paddle connection exists           | not used                                                              | The printed callback URL names no connection or the wrong one.                                                                                                                    |
+| `HB_VERSION`              | Baked into the image by the release; unset in development | Baked into the image by the release                                   | `GET /version` answers `null`, and the deploy job's commit check fails: a rollout cannot be proved, so it is refused.                                                             |
+| `HB_COMMIT`               | Baked into the image by the release; unset in development | Baked into the image by the release                                   | Same: the rollout poll cannot tell the new container from the old one, which is exactly how `v0.0.12` shipped while the fleet kept serving `v0.0.11`.                             |
 | `VITE_CREATOR_API_URL`    | unset, same origin                                        | unset, same origin                                                    | The dashboard calls the wrong API origin or breaks same-origin routing.                                                                                                           |
 | `VITE_PADDLE_CLIENT_TOKEN` | Paddle sandbox client-side token                         | Paddle live client-side token                                         | Baked into the bundle at build; unset, Paddle.js never loads and checkout links open no payment form.                                                                              |
 | `VITE_SUPPORT_URL`        | unset, the warning has no `Contact support` link          | unset, the warning has no `Contact support` link                      | Baked into the bundle at build. Unset omits the link; a wrong URL sends a blocked seller nowhere.                                                                                   |
@@ -894,7 +894,7 @@ scripts/stack.sh down   --env-file deploy/env/local.example.env
 ```
 
 - `build` builds the four platform images from the flake for
-  `FM_IMAGE_PLATFORM` (default: the engine's platform) inside a Linux nix
+  `HB_IMAGE_PLATFORM` (default: the engine's platform) inside a Linux nix
   container, then loads them into podman. See _Build_ for the platform rule.
 - `up` starts postgres and waits for it to report healthy, runs the one-shot
   `migrate` job in its own container, starts the long-running services through
@@ -916,7 +916,7 @@ scripts/stack.sh down   --env-file deploy/env/local.example.env
 - `status` lists the containers. `down` stops and removes them; `down
 --volumes` also removes the postgres volume.
 - Every verb prints the env file path it read and never a value from inside it.
-- Without `--env-file` the script reads `FM_ENV_FILE`, then
+- Without `--env-file` the script reads `HB_ENV_FILE`, then
   `deploy/env/local.example.env`.
 - It refuses with one line when podman, the podman machine or the compose
   provider is missing, and names what to install.
@@ -959,7 +959,7 @@ names one.
 scripts/render-env.sh  ← only for a compose target; a render target keeps its
                         environment in the provider
 .github/workflows/deploy-render.yml
-  for each web role: GET <deploy hook>?imgURL=ghcr.io/lotsofapps/flea-market-<role>%40<digest>
+  for each web role: GET <deploy hook>?imgURL=ghcr.io/lotsofapps/hummingbird-<role>%40<digest>
   for the dashboard: POST <deploy hook>, which builds master (no image digest)
   Render pulls that manifest with the workspace credential and swaps the container
 ```
@@ -1003,8 +1003,8 @@ Neither half runs a process of ours, so the contract's rule (a target may not ad
 a process the file does not name) is intact.
 
 The API rewrites are what make sign-in work. `onrender.com` is on the public
-suffix list, so `flea-market-dashboard.onrender.com` and
-`flea-market-creator-api-sg.onrender.com` are different sites: a cookie the API
+suffix list, so `hummingbird-dashboard.onrender.com` and
+`hummingbird-creator-api-sg.onrender.com` are different sites: a cookie the API
 sets on its own host is third-party to the dashboard, and a mobile browser
 withholds it, so the redirect back from Google lands on the login page again.
 Five ordered rewrites fix this with no application change. `/v1/usage/*` and
@@ -1020,7 +1020,7 @@ Render does not document whether an external rewrite returns the upstream's
 first deploy of the routes, before calling the site fixed:
 
 ```bash
-curl -si https://flea-market-dashboard.onrender.com/auth/login/oidc | grep -i set-cookie
+curl -si https://hummingbird-dashboard.onrender.com/auth/login/oidc | grep -i set-cookie
 ```
 
 A 302 to Google with `fm_oidc=…` means the header passes through. No
@@ -1061,7 +1061,7 @@ restart. Three properties keep that honest:
   notice and posts it to the platform callback. No money moves. The face is off
   unless `PADDLE_WEBHOOK_SECRET` is set. The fake picks the platform:
   `NODE_ENV=production` pins staging
-  (`https://flea-market-creator-api-sg.onrender.com`), and every other run posts
+  (`https://hummingbird-creator-api-sg.onrender.com`), and every other run posts
   to the local platform (`http://127.0.0.1:8080`). Inside a container that
   address is the container itself, so a local run of this face belongs on the
   host. Only the connection id comes from the checkout link; no origin allowlist
@@ -1101,7 +1101,7 @@ target to decide:
 **The sweep is scheduled off the target.**
 [`.github/workflows/sweep-stg.yml`](../.github/workflows/sweep-stg.yml) runs one
 `/bin/expire-holds` every ten minutes. The run pulls the promoted
-`flea-market-jobs:stg` image, which `promote.yml` moves with the two web
+`hummingbird-jobs:stg` image, which `promote.yml` moves with the two web
 services, so the sweep is the same release staging serves; it reaches Neon with
 `DATABASE_URL` from the `stg` environment secret `STG_DATABASE_URL`. That is the
 one copy of the database URL outside the services — `deploy-render.yml` still
@@ -1293,10 +1293,10 @@ the host by `scripts/render-env.sh <target>`, from three sources and no fourth.
 | ------------------------------------- | --------------------------------------------------------------------------------------- |
 | `deploy/targets/<target>/target.conf` | knobs: registry, platform, profile, edge port, `NODE_ENV`, `TRUST_PROXY`, `OPERATOR_ID` |
 | the deployment's secret store         | every secret the inventory names, read from `--secrets FILE` or the process environment |
-| the run's `FM_IMAGE_TAG`              | the tag this deploy puts live                                                           |
+| the run's `HB_IMAGE_TAG`              | the tag this deploy puts live                                                           |
 
 ```bash
-FM_IMAGE_TAG=v1.4.0 scripts/render-env.sh prd --secrets /run/secrets/prd.env
+HB_IMAGE_TAG=v1.4.0 scripts/render-env.sh prd --secrets /run/secrets/prd.env
 # renders /etc/flea-market/prd.env, mode 0600)
 ```
 
@@ -1321,17 +1321,17 @@ same variables. Only values differ:
 | `DATABASE_URL`                 | the compose `postgres` service           | the external database (Neon)           |
 | `POSTGRES_PASSWORD`            | the local postgres password              | unused; the local postgres starts idle |
 | `NODE_ENV`                     | `development`                            | `production`                           |
-| `FM_PROFILE`                   | empty                                    | `tunnel`                               |
-| `FM_IMAGE_PLATFORM`            | the laptop's architecture, `linux/arm64` | the cloud host's, `linux/amd64`        |
+| `HB_PROFILE`                   | empty                                    | `tunnel`                               |
+| `HB_IMAGE_PLATFORM`            | the laptop's architecture, `linux/arm64` | the cloud host's, `linux/amd64`        |
 | Public hostname, checkout URLs | `127.0.0.1`                              | the tunnel hostname                    |
 | Secrets                        | clearly fake placeholders                | real values from the secret store      |
 | `CLOUDFLARE_TUNNEL_TOKEN`      | empty; the profile is off                | the named tunnel's token               |
 
-A real file is `deploy/env/local.env` or the file `FM_ENV_FILE` names; both are
+A real file is `deploy/env/local.env` or the file `HB_ENV_FILE` names; both are
 git-ignored. A promotion is a file swap: same compose file, same command, same
 images, a different env file.
 
-Some values are identical in both files: `FM_IMAGE_TAG`, `FM_EDGE_PORT`,
+Some values are identical in both files: `HB_IMAGE_TAG`, `HB_EDGE_PORT`,
 `TRUST_PROXY`, `POSTGRES_DB` and `POSTGRES_USER`. They are in the env file
 because the compose file carries no host-specific default for them, not because
 a host must change them.
@@ -1381,9 +1381,9 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
    The default path is not under `/tmp`: the OS empties that directory, and a
    missing environment file is a stack that cannot start after a reboot.
 
-   `up` reads `FM_ENV_FILE` (default `~/.local/state/flea-market/stg.env`). It
+   `up` reads `HB_ENV_FILE` (default `~/.local/state/flea-market/stg.env`). It
    refuses a file that is readable by group or others, a line that is not
-   `KEY=VALUE`, a file that does not set `FM_PROFILE=tunnel`, and it names
+   `KEY=VALUE`, a file that does not set `HB_PROFILE=tunnel`, and it names
    every missing variable. It never prints a value.
 
 2. Create the named tunnel in the Cloudflare dashboard, point its public
@@ -1393,7 +1393,7 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
    it. Set `CREATOR_API_PUBLIC_URL` to that public hostname.
 
 3. Build and start. `up` derives a runtime environment file under
-   `FM_STG_STATE` (mode 600): the source file with `CHECKOUT_SUCCESS_URL` and
+   `HB_STG_STATE` (mode 600): the source file with `CHECKOUT_SUCCESS_URL` and
    `CHECKOUT_CANCEL_URL` rewritten to `<public>/purchase`, then starts the stack
    with that file. The source file is not modified, and no value from either
    file is printed:
@@ -1404,7 +1404,7 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
 
    It prints the public hostname and the Paddle destination URL,
    `<public>/v1/public/provider-callbacks/paddle/<connectionId>`. The connection
-   ID is `FM_PADDLE_CONNECTION_ID` when you set it, else the only Paddle
+   ID is `HB_PADDLE_CONNECTION_ID` when you set it, else the only Paddle
    connection in `provider_connection`, else none.
 
 4. `up` re-points the Paddle notification destination at that URL. It calls
