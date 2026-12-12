@@ -541,7 +541,6 @@ export function PlansPage({
   const data = remote.data;
   const plans = data?.plans ?? [];
   const current = currentPlans(plans);
-  const usedBy = current.reduce((sum, plan) => sum + plan.items, 0);
 
   function open(name: string) {
     navigate(`/offers/plans?plan=${encodeURIComponent(name)}`);
@@ -564,10 +563,6 @@ export function PlansPage({
       </div>
       <div className="head band-plans">
         <h2>Plans</h2>
-        <div className="today">
-          {current.length} {pluralize(current.length, 'plan')} · shared by{' '}
-          {usedBy} {pluralize(usedBy, 'offer')}
-        </div>
       </div>
       <div className="olist">
         {current.map((plan) => (

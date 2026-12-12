@@ -54,18 +54,12 @@ export function OffersPage({
   const items = data?.items ?? [];
   const plans = data?.plans ?? [];
   const planById = new Map(plans.map((plan) => [plan.id, plan]));
-  const liveCount = items.filter((item) => item.published_at !== null).length;
-  const drafts = items.length - liveCount;
   const planCount = new Set(plans.map((plan) => plan.name)).size;
 
   return (
     <>
       <div className="head band-offers">
         <h2>Offers</h2>
-        <div className="today">
-          {items.length} {pluralize(items.length, 'offer')} · {liveCount} live ·{' '}
-          {drafts} draft
-        </div>
       </div>
 
       <div className="olist">

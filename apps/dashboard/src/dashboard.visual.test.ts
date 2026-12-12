@@ -997,9 +997,6 @@ describe('dashboard visual', () => {
           expect(await acts.nth(1).getAttribute('href')).toBe(
             '/auth/login/github',
           );
-          expect(await text(two.page.locator('.head .today'))).toContain(
-            'oidc or github',
-          );
           expect(await text(two.page.locator('.entry-card'))).toContain(
             'one creator may link several identities',
           );
@@ -1043,9 +1040,6 @@ describe('dashboard visual', () => {
           expect(
             (await two.page.locator('.entry-stamp').innerText()).toLowerCase(),
           ).toBe('waiting for the provider');
-          expect(await text(two.page.locator('.head .today'))).toContain(
-            'redirecting',
-          );
           expect(await text(two.page.locator('.entry-side'))).toContain(
             'what happens next',
           );

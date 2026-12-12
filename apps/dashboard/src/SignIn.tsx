@@ -30,12 +30,6 @@ const knownProviders = [
   { id: 'github', label: 'GitHub', note: 'client id and secret' },
 ] as const;
 
-function labelList(providers: readonly SignInProvider[]): string {
-  const labels = providers.map((provider) => provider.label);
-  if (labels.length <= 1) return labels[0] ?? '';
-  return `${labels.slice(0, -1).join(', ')} or ${labels[labels.length - 1]}`;
-}
-
 function Side({
   slab,
   note,
@@ -361,18 +355,6 @@ export function SignInOptions({
     side = <ProviderSetSide providers={providers} />;
   else side = <EntrySide />;
 
-  const meta = refused
-    ? 'entry · callback refused'
-    : notConfigured
-      ? 'entry · no provider'
-      : handoff
-        ? 'entry · redirecting'
-        : providers === null
-          ? 'entry · sign in'
-          : providers.length === 1
-            ? 'entry · one provider'
-            : `entry · ${labelList(providers)}`;
-
   const showIntro = !refused && !notConfigured;
 
   return (
@@ -389,10 +371,6 @@ export function SignInOptions({
           <main className="f-main entry-main">
             <div className="head band-login">
               <h2>Sign in</h2>
-              <div className="today">
-                <b>{notConfigured ? '00' : '01'}</b>
-                {meta}
-              </div>
             </div>
             <div className="entry-grid">
               <div className="entry-card">

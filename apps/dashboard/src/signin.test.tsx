@@ -32,7 +32,6 @@ describe('dashboard sign-in options', () => {
     const one = renderToStaticMarkup(<SignInOptions providers={[oidc]} />);
     expect(one).toContain('href="/auth/login/oidc"');
     expect(one.match(/class="btn/g)).toHaveLength(1);
-    expect(one).toContain('entry · one provider');
     expect(one).toContain('Provider set');
     expect(one).toContain('absent');
   });

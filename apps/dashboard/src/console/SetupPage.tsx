@@ -120,9 +120,6 @@ function SetupIndex({
     <>
       <div className="head band-setup">
         <h2>Setup</h2>
-        <div className="today">
-          {project.name} · {endpoint ? 'one service' : 'no service yet'}
-        </div>
       </div>
       <div className="slist">
         <a
@@ -272,10 +269,6 @@ function ProjectSection({
       </div>
       <div className="head band-project">
         <h2>Project</h2>
-        <div className="today">
-          {project.name} · {options.currencies.length} currencies ·{' '}
-          {options.quota_units.length} units
-        </div>
       </div>
       <div className="sect first">
         <div className="k">Name</div>
@@ -657,10 +650,6 @@ function YourServiceSection({
       </div>
       <div className="head band-service">
         <h2>Your service</h2>
-        <div className="today">
-          {connection ? hostOf(connection.endpoint_url) : 'No endpoint'} ·{' '}
-          {connection ? 'in use' : 'not set'}
-        </div>
       </div>
       <div className="sect first">
         <div className="k">Host</div>
@@ -1056,9 +1045,6 @@ function PaymentsSection({
   const connections = remote.data!.providers.connections;
   const items = remote.data!.items;
   const active = connections.filter((entry) => !entry.retired_at);
-  const verified = active.filter(
-    (entry) => entry.verification_state === 'verified',
-  );
   const providers: ('stripe' | 'paddle' | 'paypal')[] = [
     'paddle',
     'stripe',
@@ -1097,9 +1083,6 @@ function PaymentsSection({
       </div>
       <div className="head band-payments">
         <h2>Payments</h2>
-        <div className="today">
-          {active.length} providers · {verified.length} verified
-        </div>
       </div>
       <p className="lead">
         Connect the provider account that takes the money. Buyers see the
@@ -1376,7 +1359,6 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
   if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
 
   const keys = remote.data!.keys;
-  const active = keys.filter((key) => key.revoked_at === null).length;
 
   async function revokeKey() {
     if (!revoke) return;
@@ -1410,9 +1392,6 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
       </div>
       <div className="head band-keys">
         <h2>Server keys</h2>
-        <div className="today">
-          {keys.length} keys · {active} active
-        </div>
       </div>
       <div className="olist">
         {keys.map((key) => (
@@ -1631,10 +1610,6 @@ function ActivitySection({
   if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
 
   const all = remote.data ?? [];
-  const today = all.filter(
-    (entry) =>
-      new Date(entry.occurred_at).toDateString() === new Date().toDateString(),
-  ).length;
   const cutoff = Date.now() - 7 * 86_400_000;
   const entries = sevenDays
     ? all.filter((entry) => new Date(entry.occurred_at).getTime() >= cutoff)
@@ -1666,9 +1641,6 @@ function ActivitySection({
       </div>
       <div className="head band-activity">
         <h2>Activity</h2>
-        <div className="today">
-          {today} {today === 1 ? 'event' : 'events'} today
-        </div>
       </div>
       <div className="olist">
         {entries.map((entry) => (
