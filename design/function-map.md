@@ -1,8 +1,10 @@
+<!-- design:locked:f8272c8 2026-12-12 -->
+
 # The creator console: every function, and where it lives
 
-Status: analysis for review, 2026-12-11. Not locked. It tests the locked UX
-(`design/ux.md`, lock `da7ba99`) against the code and `docs/spec.md`, and
-proposes the map the next design pass should lock.
+Status: locked 2026-12-12. The owner approved the map on 2026-12-11; it was
+locked on 2026-12-12 to the flat header band. It tests the locked UX
+(`design/ux.md`, lock `70f4f58`) against the code and `docs/spec.md`.
 
 Basis: `apps/dashboard/src/App.tsx`, `route.ts`, `api.ts` and every file under
 `apps/dashboard/src/pages/`; `apps/creator-api/src/server.ts`;
@@ -590,3 +592,8 @@ pass needs:
   page; the integration guide's home moves to Your service.
 - Tests: the default route, the Claims and Entitlements pages, and the Today
   page are asserted today. Those assertions change with the map.
+
+---
+
+- Approved by the owner on 2026-12-11; locked on 2026-12-12 to the flat header band
+  (`<!-- design:locked:f8272c8 2026-12-12 -->`).
