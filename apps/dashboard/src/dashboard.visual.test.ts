@@ -337,7 +337,7 @@ const cases: Case[] = [
   },
   {
     name: 'offer',
-    path: '/offers/demo-item',
+    path: '/offers/item_1',
     heading: 'demo-item',
     level: 2,
     content: '.pane.buy',
@@ -624,13 +624,18 @@ async function openPage(
       return;
     }
     const overridden = options.overrides;
+    // A key may carry the query, so a project-scoped read can answer per
+    // project; a plain path key still matches every request to that path.
+    const qualified = `${pathname}${url.search}`;
     const body =
-      overridden && pathname in overridden
-        ? overridden[pathname]
-        : (stubs[pathname] ??
-          (/^\/v1\/projects\/[^/]+\/offer-options$/.test(pathname)
-            ? stubs[`/v1/projects/${project.id}/offer-options`]
-            : undefined));
+      overridden && qualified in overridden
+        ? overridden[qualified]
+        : overridden && pathname in overridden
+          ? overridden[pathname]
+          : (stubs[pathname] ??
+            (/^\/v1\/projects\/[^/]+\/offer-options$/.test(pathname)
+              ? stubs[`/v1/projects/${project.id}/offer-options`]
+              : undefined));
     if (body === undefined) {
       await route.fulfill({
         status: 404,
@@ -1454,10 +1459,91 @@ describe('dashboard visual', () => {
           });
         await expect
           .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
-          .toBe('/offers/demo-service');
+          .toBe('/offers/item_new');
         expect(written.some((entry) => entry.path === '/v1/offers')).toBe(
           false,
         );
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'opens an offer from the list by its item id',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers',
+      );
+      try {
+        await page.locator('.orow', { hasText: 'demo-item' }).first().click();
+        await expect
+          .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+          .toBe('/offers/item_1');
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'demo-item' }),
+          'offer heading',
+        );
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'resolves an old slug link inside the selected project only',
+    { timeout: 120_000 },
+    async () => {
+      const secondProject = {
+        ...project,
+        id: 'project_2',
+        name: 'Second',
+      };
+      const secondItem = {
+        ...item,
+        id: 'item_2',
+        project_id: secondProject.id,
+        link_id: 'secondLink12',
+        display_metadata: {
+          ...item.display_metadata,
+          name: 'Second item',
+        },
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/demo-item',
+        {
+          overrides: {
+            '/v1/projects': [project, secondProject],
+            '/v1/items?project_id=project_1': [item],
+            '/v1/items?project_id=project_2': [secondItem],
+          },
+        },
+      );
+      try {
+        const buyLink = page.locator('.pane.buy .url');
+        await visible(buyLink, 'first project buy link');
+        expect(await buyLink.innerText()).toContain(item.link_id);
+
+        await page.locator('.f-chip').click();
+        await visible(page.locator('.sheet'), 'project sheet');
+        await page
+          .locator('.sheet .orow', { hasText: 'Second' })
+          .first()
+          .click();
+
+        await expect
+          .poll(() => buyLink.innerText(), { timeout: 15_000 })
+          .toContain(secondItem.link_id);
+        expect(new URL(page.url()).pathname).toBe('/offers/demo-item');
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -1933,7 +2019,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/offers/demo-item',
+        '/offers/item_1',
         {
           written,
           replies: {
@@ -2188,7 +2274,7 @@ describe('dashboard visual', () => {
           browser!,
           width,
           origin,
-          '/offers/demo-item',
+          '/offers/item_1',
           { overrides: { '/v1/items': [draft] } },
         );
         try {

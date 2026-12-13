@@ -82,6 +82,24 @@ function constraintError(error: unknown): CommerceError | null {
   return null;
 }
 
+/**
+ * A duplicate item name is scoped to the item's project. The constraint names
+ * the scope, so the message says where the name is taken rather than repeating
+ * a database identifier.
+ */
+function itemSlugError(error: unknown): CommerceError | null {
+  const pgError = error as { code?: string; constraint?: string };
+  if (
+    pgError.code === '23505' &&
+    pgError.constraint === 'sellable_item_project_slug_key'
+  )
+    return new CommerceError(
+      'conflict',
+      'an item with this name already exists in this project',
+    );
+  return null;
+}
+
 type PlanRow = {
   id: string;
   project_id: string;
@@ -620,7 +638,7 @@ export class PostgresOfferStore implements OfferStore {
         return { plan: planRecord, item: itemRecord };
       });
     } catch (error) {
-      throw constraintError(error) ?? error;
+      throw itemSlugError(error) ?? constraintError(error) ?? error;
     }
   }
 
@@ -882,7 +900,7 @@ export class PostgresOfferStore implements OfferStore {
         return record;
       });
     } catch (error) {
-      throw constraintError(error) ?? error;
+      throw itemSlugError(error) ?? constraintError(error) ?? error;
     }
   }
 
@@ -1002,7 +1020,7 @@ export class PostgresOfferStore implements OfferStore {
         return itemRecord(updated.rows[0]!);
       });
     } catch (error) {
-      throw constraintError(error) ?? error;
+      throw itemSlugError(error) ?? constraintError(error) ?? error;
     }
   }
 

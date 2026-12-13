@@ -605,6 +605,82 @@ suite('Postgres offer store', () => {
     expect(second.linkId).toMatch(/^[A-Za-z0-9_-]{12}$/);
   });
 
+  it('lets one creator use the same item name in two projects', async () => {
+    const firstPlan = await createPlan();
+    const first = await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: item(firstPlan.id),
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+
+    const secondProject = await store.createProject({
+      creatorId,
+      name: 'Second',
+      now,
+      audit: audit('project_created', 'project', creatorId),
+    });
+    const secondConnection = await pool.query<{ id: string }>(
+      `INSERT INTO creator_connection
+         (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+       VALUES ($1, $2, 'https://creator.example/api', 'ciphertext')
+       RETURNING id`,
+      [creatorId, secondProject.id],
+    );
+    const secondPlan = await store.createPlan({
+      creatorId,
+      projectId: secondProject.id,
+      name: 'starter',
+      plan: plan(),
+      now,
+      audit: audit('plan_created', 'plan_version', 'starter'),
+    });
+    const second = await store.createItem({
+      creatorId,
+      projectId: secondProject.id,
+      linkId: linkId(),
+      item: {
+        ...item(secondPlan.id),
+        project_id: secondProject.id,
+        creator_connection_id: secondConnection.rows[0]!.id,
+      },
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+
+    expect(second.slug).toBe(first.slug);
+    expect(second.projectId).toBe(secondProject.id);
+    expect(second.linkId).not.toBe(first.linkId);
+  });
+
+  it('refuses a second item with the same name in one project', async () => {
+    const planVersion = await createPlan();
+    await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: item(planVersion.id),
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+
+    await expect(
+      store.createItem({
+        creatorId,
+        projectId,
+        linkId: linkId(),
+        item: item(planVersion.id),
+        now,
+        audit: audit('item_created', 'sellable_item', 'item-one'),
+      }),
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      message: 'an item with this name already exists in this project',
+    });
+  });
+
   it('requires the item endpoint to match its creator connection', async () => {
     const planVersion = await createPlan();
     await expect(

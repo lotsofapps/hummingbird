@@ -563,8 +563,12 @@ export function OfferPage({
       api.listConnections(project.id),
       api.listProviderConnections(),
     ]);
+    // Offer pages link by item id. An old slug link still opens, but only
+    // within the selected project, so a name shared with another project never
+    // opens the wrong item.
     const item =
-      items.find((entry) => entry.id === offerId || entry.slug === offerId) ??
+      items.find((entry) => entry.id === offerId) ??
+      items.find((entry) => entry.slug === offerId) ??
       null;
     const plan = item
       ? plans.find((entry) => entry.id === item.plan_version_id)
@@ -673,7 +677,7 @@ export function OfferPage({
           name: `${item.display_metadata.name} copy`.slice(0, 200),
         },
       });
-      navigate(`/offers/${encodeURIComponent(created.slug)}`);
+      navigate(`/offers/${encodeURIComponent(created.id)}`);
     } catch (failure) {
       setError(failure);
     } finally {
