@@ -130,7 +130,7 @@ current code or kit surface, so a reader can find it.
 | P8 | Read the integration guide | Learn the three calls and copy values | Once | `ProjectSettingsPage` | Page section on Your service |
 | P9 | Read provider connections | See which provider accounts are attached | Setup | `ConnectionsPage` | Page section |
 | P10 | Attach a provider | Connect a Stripe, Paddle or PayPal account | Once per provider | `ConnectionsPage` | Sheet |
-| P11 | Rotate a provider connection | Replace an account or secret safely | Rare | `ConnectionsPage` change details | Sheet with the four steps |
+| P11 | Rotate a provider connection | Replace a connection without breaking sales | Rare | `ConnectionsPage` change details | Sheet with the four steps |
 | P12 | Retire a provider connection | Stop using an old connection | Rare | `ConnectionsPage` Retire | Row action, refused while items use it |
 | P13 | Read server keys | See the keys the service calls with | Setup | `ProjectSettingsPage` creator API keys | Page section |
 | P14 | Issue a key | Give the service a new key | Rare | Issue key | Sheet, key shown once |
@@ -226,9 +226,10 @@ Without that, sign-in already answers "no creator access".
    name the project (H2), not a project gate.
 3. The project chip fills (H1). The first-run card (S11) shows the first
    incomplete step, not four forms at once.
-4. **Your service**: add the endpoint and bearer token (P6). Read the
+4. **Your service**: add the endpoint (P6); the server key is its bearer. Read the
    integration guide (P8) and make the first call.
-5. **Payments**: attach a provider account (P10). Secrets are write-only.
+5. **Payments**: attach a provider connection (P10) with its checkout URL. No
+   account reference or provider secret is stored.
 6. **Offers > Plans**: set offer options if the defaults do not fit (O16), then
    create a plan (O13), or let the offer wizard create one.
 7. **Offers**: create the first offer (O3), read metadata (O9), publish (O5),
