@@ -151,19 +151,17 @@ A new creator sees:
   units, operation names), `Rename`, and `Archive project` at the bottom as a two-step act
   that names what buyers lose.
 - Your service: the creator endpoint. Host, which offers use it, when it last changed,
-  `Replace`, `Remove`. Saving asks the service for metadata first; reachability is not
-  probed; a refused removal names the offer that still holds it. The integration guide lives
-  here: the three creator-facing calls (the endpoint contract, the catalog read, the provider
-  price ack) with diagrams and copyable values, and an SDK section for the paid notice with
-  install and use steps. No stored secret is shown.
-- Payments: self-service. Attach a provider account, rotate a connection, retire one. The
-  rotation is written once, in four steps (add connection, repoint offers, verify one event,
-  retire the old row), because a connection's identity fields are immutable. A secret is
-  write-only: the creator pastes it once and the console never shows it again. Retiring is
-  refused while an offer still uses the connection. No operator route in the copy and no
-  read-only page.
-- Server keys: key id, created time and state, with `Issue key` and `Revoke`. A new key is
-  shown once, in a sheet with `Copy`, and closing the sheet ends the only view. There is no
+  `Test`, `Replace`, `Remove`. Saving asks the service for metadata first and writes nothing
+  when it does not answer; `Test` asks again; a refused removal names the offer that still
+  holds it. The integration guide lives here: the routes the service answers, the
+  creator-facing calls (the catalog read, the provider price ack) and an SDK section for the
+  paid notice with install and use steps. No stored secret is shown.
+- Payments: self-service. Attach a provider, retire one. A connection carries no provider
+  secret and the platform stores none. Retiring is refused while an offer still uses the
+  connection. No operator route in the copy and no read-only page.
+- Server keys: key id, created time and state, with `Issue key` and `Revoke`, and a plain
+  statement that the key goes in the service's `HUMMINGBIRD_SERVER_KEY`. A new key is shown
+  once, in a sheet with `Copy`, and closing the sheet ends the only view. There is no
   last-use column and no rotate button; two keys coexist on purpose.
 - Activity: the audit log for the project, with a limit control and one sheet per entry.
 - No pane anywhere in Setup: these are settings, not live objects.

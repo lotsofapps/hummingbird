@@ -255,6 +255,12 @@ export const api = {
       'DELETE',
       `/v1/connections/${encodeURIComponent(id)}?project_id=${projectId}`,
     ),
+  /** Ask the platform to probe the stored endpoint with its stored bearer. */
+  testCreatorEndpoint: (projectId: string, id: string) =>
+    request<{ reachable: true }>(
+      'POST',
+      `/v1/connections/${encodeURIComponent(id)}/test?project_id=${encodeURIComponent(projectId)}`,
+    ),
 
   /** Provider accounts are creator-wide, so this read names no project. */
   listProviderConnections: () =>

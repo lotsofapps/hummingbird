@@ -1550,7 +1550,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'replaces the endpoint without retyping its write-only token',
+    'replaces the endpoint without asking for the bearer again',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -1577,6 +1577,7 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Replace' }).click();
         const sheet = page.locator('.sheet');
         await visible(sheet, 'endpoint sheet');
+        expect(await sheet.getByLabel('Bearer token').count()).toBe(0);
         const url = sheet.getByLabel('URL');
         expect(await url.inputValue()).toBe('https://creator.example/metadata');
         await url.fill('https://moved.example/api');
@@ -1592,6 +1593,142 @@ describe('dashboard visual', () => {
           path: '/v1/connections/connection_1',
           method: 'PUT',
         });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'tests the stored endpoint and shows the answer or the failure',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const answered = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service',
+        {
+          written,
+          replies: {
+            '/v1/connections/connection_1/test': {
+              status: 200,
+              body: { reachable: true },
+            },
+          },
+        },
+      );
+      try {
+        await visible(
+          answered.page
+            .getByText('creator.example/metadata', { exact: false })
+            .first(),
+          'the endpoint',
+        );
+        await answered.page
+          .getByRole('button', { name: 'Test', exact: true })
+          .click();
+        await visible(
+          answered.page.getByText('Answered · 200', { exact: true }),
+          'the test answer',
+        );
+        expect(written).toEqual([
+          {
+            path: '/v1/connections/connection_1/test',
+            method: 'POST',
+            body: null,
+          },
+        ]);
+        expect(answered.failures).toEqual([]);
+      } finally {
+        await answered.page.context().close();
+      }
+
+      const failed = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service',
+        {
+          replies: {
+            '/v1/connections/connection_1/test': {
+              status: 422,
+              body: {
+                code: 'endpoint_unreachable',
+                message: 'creator endpoint did not answer',
+              },
+            },
+          },
+        },
+      );
+      try {
+        await visible(
+          failed.page
+            .getByText('creator.example/metadata', { exact: false })
+            .first(),
+          'the endpoint',
+        );
+        await failed.page
+          .getByRole('button', { name: 'Test', exact: true })
+          .click();
+        await visible(
+          failed.page.getByText(
+            'Failed · 422 · creator endpoint did not answer',
+            { exact: true },
+          ),
+          'the test failure',
+        );
+        expect(
+          failed.failures.filter((failure) => !failure.includes('422')),
+        ).toEqual([]);
+      } finally {
+        await failed.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'points at Server keys when a new endpoint has no stored bearer',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service',
+        {
+          overrides: {
+            '/v1/connections': {
+              display_name: 'Acme Studio',
+              creator_connections: [],
+              provider_connections: [],
+            },
+          },
+        },
+      );
+      try {
+        await visible(
+          page.getByText('No endpoint yet', { exact: false }),
+          'the empty host',
+        );
+        await page.getByRole('button', { name: 'Add endpoint' }).click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'endpoint sheet');
+        expect(await sheet.getByLabel('Bearer token').count()).toBe(0);
+        expect(await sheet.innerText()).toContain(
+          'The bearer is your server key. Issue one under Server keys first.',
+        );
+        expect(
+          await sheet
+            .getByRole('button', { name: 'Save endpoint' })
+            .isDisabled(),
+        ).toBe(true);
+        await visible(
+          sheet.getByRole('button', { name: 'Go to Server keys' }),
+          'the Server keys link',
+        );
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();

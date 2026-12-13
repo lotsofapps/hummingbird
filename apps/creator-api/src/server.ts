@@ -1746,6 +1746,32 @@ export function createServer({
     },
   );
 
+  app.post<{ Params: { id: string }; Querystring: { project_id?: string } }>(
+    '/v1/connections/:id/test',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'creator endpoint');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return await creatorEndpointUseCases.probe({
+          creatorId,
+          projectId: parsed.data.project_id,
+          connectionId: request.params.id,
+        });
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
   app.put('/v1/profile', async (request, reply) => {
     const creatorId = await creatorIdFrom(
       request.headers.authorization,
