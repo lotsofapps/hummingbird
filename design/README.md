@@ -1,4 +1,4 @@
-<!-- design:locked:c4cb0c4 2026-12-13 -->
+<!-- design:locked:169c16f 2026-12-13 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
