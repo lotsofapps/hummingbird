@@ -1,0 +1,21 @@
+Built dashboard — icon asset check
+2026-12-13
+
+Build: pnpm --filter @hummingbird/dashboard build
+       dist/assets/app-icon-CbJSIczN.svg  1773 bytes
+       dist/assets/index-Bi09L0Nv.css     119.40 kB
+       dist/assets/index-D79hzbD1.js      353.65 kB
+
+dist/index.html
+  <link rel="icon" href="/assets/app-icon-CbJSIczN.svg" type="image/svg+xml" />
+
+dist/assets/index-Bi09L0Nv.css
+  url(/assets/app-icon-CbJSIczN.svg)
+
+Static server check (python3 -m http.server --directory dist)
+  GET /assets/app-icon-CbJSIczN.svg  -> 200, Content-type: image/svg+xml, 1773 bytes
+  body sha256 1453a7acb5f398a47e524d7f6897a7a120943df3d0a5ed14b9790aa90c169d22
+  src sha256  1453a7acb5f398a47e524d7f6897a7a120943df3d0a5ed14b9790aa90c169d22
+  (apps/dashboard/src/app-icon.svg and design/app-icon.svg are byte-identical)
+
+Both referenced paths return the hashed SVG itself, not index.html.
