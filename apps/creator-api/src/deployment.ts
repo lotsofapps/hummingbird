@@ -14,7 +14,8 @@
 export type TrustProxy = boolean | string[];
 
 /** Counter for a forwarded header that arrived with no trusted proxy. */
-export const forwardedForIgnoredMetric = 'fm_forwarded_for_ignored_total';
+export const forwardedForIgnoredMetric =
+  'hummingbird_forwarded_for_ignored_total';
 
 export function parseTrustProxy(
   value: string | undefined,

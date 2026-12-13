@@ -806,6 +806,7 @@ describe('dashboard visual', () => {
             document: document.documentElement.scrollHeight,
             frame: rect('.frame'),
             main: rect('.f-main'),
+            notice: rect('.signin-notice'),
           };
         });
 
@@ -820,8 +821,8 @@ describe('dashboard visual', () => {
           const box = await measure(short.page);
           expect(
             box.document,
-            `${width}px short: no page below the viewport`,
-          ).toBeLessThanOrEqual(height + 1);
+            `${width}px short: no page below the viewport but the notice`,
+          ).toBeLessThanOrEqual(height + 1 + (box.notice?.height ?? 0));
           expect(
             box.frame!.height,
             `${width}px short: the frame fills the viewport`,
@@ -873,8 +874,8 @@ describe('dashboard visual', () => {
           const box = await measure(loading.page);
           expect(
             box.document,
-            `${width}px loading: no page below the viewport`,
-          ).toBeLessThanOrEqual(height + 1);
+            `${width}px loading: no page below the viewport but the notice`,
+          ).toBeLessThanOrEqual(height + 1 + (box.notice?.height ?? 0));
           expect(
             box.frame!.height,
             `${width}px loading: the frame keeps its place`,
@@ -965,6 +966,39 @@ describe('dashboard visual', () => {
         expect(mobile.failures).toEqual([]);
       } finally {
         await mobile.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'tells a signed-in creator that the next update asks for a sign-in',
+    { timeout: 120_000 },
+    async () => {
+      const signedIn = await openPage(browser!, 1280, origin, '/sales');
+      try {
+        const notice = signedIn.page.locator('[data-signin-notice]');
+        await visible(notice, 'sign-in notice');
+        expect(await text(notice)).toContain(
+          'if you signed in before this update, the next update will ask you to sign in once more',
+        );
+        expect(signedIn.failures).toEqual([]);
+      } finally {
+        await signedIn.page.context().close();
+      }
+
+      const signedOutPage = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/',
+        signedOut,
+      );
+      try {
+        expect(
+          await signedOutPage.page.locator('[data-signin-notice]').count(),
+        ).toBe(0);
+      } finally {
+        await signedOutPage.page.context().close();
       }
     },
   );

@@ -149,22 +149,22 @@ const app = createServer({
     const counts = await readOperationalCounts(pool);
     return [
       {
-        name: 'fm_claims_issued',
+        name: 'hummingbird_claims_issued',
         help: 'Claim codes issued.',
         value: counts.claimsIssued,
       },
       {
-        name: 'fm_claims_redeemed',
+        name: 'hummingbird_claims_redeemed',
         help: 'Claim codes redeemed.',
         value: counts.claimsRedeemed,
       },
       {
-        name: 'fm_orders_pending_confirmation',
+        name: 'hummingbird_orders_pending_confirmation',
         help: 'Paid orders waiting for reservation confirmation.',
         value: counts.ordersPendingConfirmation,
       },
       {
-        name: 'fm_orders_resolution_required',
+        name: 'hummingbird_orders_resolution_required',
         help: 'Orders that need creator resolution.',
         value: counts.ordersResolutionRequired,
       },

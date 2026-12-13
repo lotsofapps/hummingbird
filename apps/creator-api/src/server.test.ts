@@ -1804,13 +1804,13 @@ describe('creator key routes', () => {
         redirectUri: 'https://api.example/auth/callback',
         defaultLoginPath: '/auth/login',
         defaultCallbackPath: '/auth/callback',
-        pendingCookie: 'fm_oidc',
+        pendingCookie: 'hb_oidc',
       },
     ],
     signer,
     dashboardUrl: 'https://dash.example/',
   };
-  const cookie = `fm_session=${encodeURIComponent(
+  const cookie = `hb_session=${encodeURIComponent(
     signer.sign({
       issuer: 'https://issuer.example',
       subject: 'subject-1',
@@ -1950,7 +1950,7 @@ describe('dashboard sign-in routes', () => {
         redirectUri: 'https://api.example/auth/callback',
         defaultLoginPath: '/auth/login',
         defaultCallbackPath: '/auth/callback',
-        pendingCookie: 'fm_oidc',
+        pendingCookie: 'hb_oidc',
       },
     ],
     signer,
@@ -1988,11 +1988,11 @@ describe('dashboard sign-in routes', () => {
     headers: Record<string, unknown>;
   }): string {
     const cookie = cookies(response).find((value) =>
-      value.startsWith('fm_session='),
+      value.startsWith('hb_session='),
     );
     if (!cookie) throw new Error('session cookie missing');
     return decodeURIComponent(
-      cookie.split(';')[0]!.slice('fm_session='.length),
+      cookie.split(';')[0]!.slice('hb_session='.length),
     );
   }
 
@@ -2004,7 +2004,7 @@ describe('dashboard sign-in routes', () => {
       'https://issuer.example/authorize?state=generated',
     );
     const pending = cookies(response).find((value) =>
-      value.startsWith('fm_oidc='),
+      value.startsWith('hb_oidc='),
     );
     expect(pending).toBeDefined();
     expect(pending).toContain('Path=/auth');
@@ -2019,7 +2019,7 @@ describe('dashboard sign-in routes', () => {
     const response = await server.inject({
       method: 'GET',
       url: '/auth/callback?code=code-1&state=state-1',
-      headers: { cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}` },
+      headers: { cookie: `hb_oidc=${encodeURIComponent(pendingLogin())}` },
     });
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe('https://dash.example/');
@@ -2030,19 +2030,19 @@ describe('dashboard sign-in routes', () => {
       redirectUri: 'https://api.example/auth/callback',
     });
     const cookie = cookies(response).find((value) =>
-      value.startsWith('fm_session='),
+      value.startsWith('hb_session='),
     );
     expect(cookie).toContain('Path=/');
     expect(cookie).toContain('Max-Age=28800');
     expect(
-      cookies(response).some((value) => value.startsWith('fm_oidc=;')),
+      cookies(response).some((value) => value.startsWith('hb_oidc=;')),
     ).toBe(true);
 
     const token = sessionToken(response);
     const orders = await server.inject({
       method: 'GET',
       url: `/v1/orders?project_id=${projectId}`,
-      headers: { cookie: `fm_session=${encodeURIComponent(token)}` },
+      headers: { cookie: `hb_session=${encodeURIComponent(token)}` },
     });
     expect(orders.statusCode).toBe(200);
   });
@@ -2064,11 +2064,11 @@ describe('dashboard sign-in routes', () => {
       url: '/auth/callback?code=code-1&state=state-1',
       headers: {
         host: 'api.example',
-        cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}`,
+        cookie: `hb_oidc=${encodeURIComponent(pendingLogin())}`,
       },
     });
     const cookie = cookies(response).find((value) =>
-      value.startsWith('fm_session='),
+      value.startsWith('hb_session='),
     );
     expect(cookie).toContain('SameSite=Lax');
   });
@@ -2092,11 +2092,11 @@ describe('dashboard sign-in routes', () => {
       url: '/auth/callback?code=code-1&state=state-1',
       headers: {
         host: 'api.example',
-        cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}`,
+        cookie: `hb_oidc=${encodeURIComponent(pendingLogin())}`,
       },
     });
     const cookie = cookies(response).find((value) =>
-      value.startsWith('fm_session='),
+      value.startsWith('hb_session='),
     );
     expect(cookie).toContain('SameSite=None');
     expect(cookie).toContain('Secure');
@@ -2105,7 +2105,7 @@ describe('dashboard sign-in routes', () => {
     const out = await server.inject({ method: 'POST', url: '/auth/logout' });
     expect(out.statusCode).toBe(204);
     const cleared = cookies(out).find((value) =>
-      value.startsWith('fm_session=;'),
+      value.startsWith('hb_session=;'),
     );
     expect(cleared).toContain('SameSite=None');
   });
@@ -2139,7 +2139,7 @@ describe('dashboard sign-in routes', () => {
       method: 'GET',
       url: '/auth/callback?code=secret-code-1&state=other-state',
       headers: {
-        cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}`,
+        cookie: `hb_oidc=${encodeURIComponent(pendingLogin())}`,
       },
     });
     expect(response.statusCode).toBe(302);
@@ -2182,17 +2182,17 @@ describe('dashboard sign-in routes', () => {
     const response = await server.inject({
       method: 'GET',
       url: '/auth/callback?code=code-1&state=other-state',
-      headers: { cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}` },
+      headers: { cookie: `hb_oidc=${encodeURIComponent(pendingLogin())}` },
     });
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe(
       'https://dash.example/?error=signin_failed',
     );
     expect(
-      cookies(response).some((value) => value.startsWith('fm_session=')),
+      cookies(response).some((value) => value.startsWith('hb_session=')),
     ).toBe(false);
     expect(
-      cookies(response).some((value) => value.startsWith('fm_oidc=;')),
+      cookies(response).some((value) => value.startsWith('hb_oidc=;')),
     ).toBe(true);
   });
 
@@ -2201,14 +2201,14 @@ describe('dashboard sign-in routes', () => {
     const response = await server.inject({
       method: 'GET',
       url: '/auth/callback?code=code-1&state=state-1',
-      headers: { cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}` },
+      headers: { cookie: `hb_oidc=${encodeURIComponent(pendingLogin())}` },
     });
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe(
       'https://dash.example/?error=unprovisioned',
     );
     expect(
-      cookies(response).some((value) => value.startsWith('fm_session=')),
+      cookies(response).some((value) => value.startsWith('hb_session=')),
     ).toBe(false);
   });
 
@@ -2226,6 +2226,39 @@ describe('dashboard sign-in routes', () => {
     expect(identity.exchange).toHaveBeenCalledTimes(before);
   });
 
+  it('keeps a session created before the cookie rename signed in', async () => {
+    server = app(offers(), undefined, readStore(), auth);
+    const token = signer.sign({
+      issuer: 'https://issuer.example',
+      subject: 'subject-1',
+      exp: Date.now() + 60_000,
+    });
+    const me = await server.inject({
+      method: 'GET',
+      url: '/auth/me',
+      headers: { cookie: `fm_session=${encodeURIComponent(token)}` },
+    });
+    expect(me.statusCode).toBe(200);
+    expect(me.json()).toEqual({ creator_id: 'creator-1' });
+  });
+
+  it('finishes sign-in that started before the rename with the legacy pending cookie', async () => {
+    server = app(offers(), undefined, readStore(), auth);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/auth/callback?code=code-1&state=state-1',
+      headers: { cookie: `fm_oidc=${encodeURIComponent(pendingLogin())}` },
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe('https://dash.example/');
+    expect(
+      cookies(response).some((value) => value.startsWith('hb_session=')),
+    ).toBe(true);
+    expect(
+      cookies(response).some((value) => value.startsWith('fm_oidc=;')),
+    ).toBe(true);
+  });
+
   it('reports the signed-in creator and clears the session on logout', async () => {
     server = app(offers(), undefined, readStore(), auth);
     const token = signer.sign({
@@ -2233,7 +2266,7 @@ describe('dashboard sign-in routes', () => {
       subject: 'subject-1',
       exp: Date.now() + 60_000,
     });
-    const cookie = `fm_session=${encodeURIComponent(token)}`;
+    const cookie = `hb_session=${encodeURIComponent(token)}`;
     const me = await server.inject({
       method: 'GET',
       url: '/auth/me',
@@ -2254,6 +2287,9 @@ describe('dashboard sign-in routes', () => {
     });
     expect(logout.statusCode).toBe(204);
     expect(
+      cookies(logout).some((value) => value.startsWith('hb_session=;')),
+    ).toBe(true);
+    expect(
       cookies(logout).some((value) => value.startsWith('fm_session=;')),
     ).toBe(true);
   });
@@ -2265,7 +2301,7 @@ describe('dashboard sign-in routes', () => {
       subject: 'subject-1',
       exp: Date.now() + 60_000,
     });
-    const cookie = `fm_session=${encodeURIComponent(token)}`;
+    const cookie = `hb_session=${encodeURIComponent(token)}`;
 
     const crossSite = await server.inject({
       method: 'POST',
@@ -2321,7 +2357,7 @@ describe('creator-api server', () => {
     callbackPath: '/auth/oidc/callback',
     redirectUri: 'https://api.example/auth/callback',
     defaultCallbackPath: '/auth/callback',
-    pendingCookie: 'fm_oidc',
+    pendingCookie: 'hb_oidc',
   };
   const githubProvider = {
     id: 'github',
@@ -2330,7 +2366,7 @@ describe('creator-api server', () => {
     loginPath: '/auth/login/github',
     callbackPath: '/auth/github/callback',
     redirectUri: 'https://api.example/auth/github/callback',
-    pendingCookie: 'fm_github',
+    pendingCookie: 'hb_github',
   };
   const auth: DashboardAuth = {
     providers: [oidcProvider, githubProvider],
@@ -2467,13 +2503,13 @@ describe('creator-api server', () => {
     expect(login.headers.location).toBe(
       'https://github.com/login/oauth/authorize?state=generated',
     );
-    const pending = cookieValue(login, 'fm_github');
+    const pending = cookieValue(login, 'hb_github');
     expect(pending).toBeDefined();
 
     const callback = await server.inject({
       method: 'GET',
       url: `/auth/github/callback?code=github-code&state=${encodeURIComponent(pendingState(pending!))}`,
-      headers: { cookie: `fm_github=${encodeURIComponent(pending!)}` },
+      headers: { cookie: `hb_github=${encodeURIComponent(pending!)}` },
     });
     expect(callback.statusCode).toBe(302);
     expect(callback.headers.location).toBe('https://dash.example/');
@@ -2490,12 +2526,12 @@ describe('creator-api server', () => {
       email: 'owner@example.com',
     });
 
-    const token = cookieValue(callback, 'fm_session');
+    const token = cookieValue(callback, 'hb_session');
     expect(token).toBeDefined();
     const orders = await server.inject({
       method: 'GET',
       url: `/v1/orders?project_id=${projectId}`,
-      headers: { cookie: `fm_session=${encodeURIComponent(token!)}` },
+      headers: { cookie: `hb_session=${encodeURIComponent(token!)}` },
     });
     expect(orders.statusCode).toBe(200);
     expect(reads.listOrders).toHaveBeenCalledWith(
@@ -2507,7 +2543,7 @@ describe('creator-api server', () => {
     const me = await server.inject({
       method: 'GET',
       url: '/auth/me',
-      headers: { cookie: `fm_session=${encodeURIComponent(token!)}` },
+      headers: { cookie: `hb_session=${encodeURIComponent(token!)}` },
     });
     expect(me.json()).toEqual({ creator_id: 'creator-github' });
   });
@@ -2534,7 +2570,7 @@ describe('creator-api server', () => {
     const sameEmail = await server.inject({
       method: 'GET',
       url: '/auth/github/callback?code=github-code&state=state-1',
-      headers: { cookie: `fm_github=${encodeURIComponent(pending)}` },
+      headers: { cookie: `hb_github=${encodeURIComponent(pending)}` },
     });
     expect(sameEmail.statusCode).toBe(302);
     expect(sameEmail.headers.location).toBe('https://dash.example/');
@@ -2543,12 +2579,12 @@ describe('creator-api server', () => {
       subject: '1234567',
       email: 'owner@example.com',
     });
-    const token = cookieValue(sameEmail, 'fm_session');
+    const token = cookieValue(sameEmail, 'hb_session');
     expect(token).toBeDefined();
     const me = await server.inject({
       method: 'GET',
       url: '/auth/me',
-      headers: { cookie: `fm_session=${encodeURIComponent(token!)}` },
+      headers: { cookie: `hb_session=${encodeURIComponent(token!)}` },
     });
     expect(me.json()).toEqual({ creator_id: 'creator-oidc' });
 
@@ -2562,14 +2598,14 @@ describe('creator-api server', () => {
     const unprovisioned = await server.inject({
       method: 'GET',
       url: '/auth/github/callback?code=github-code&state=state-1',
-      headers: { cookie: `fm_github=${encodeURIComponent(pending)}` },
+      headers: { cookie: `hb_github=${encodeURIComponent(pending)}` },
     });
     expect(unprovisioned.statusCode).toBe(302);
     expect(unprovisioned.headers.location).toBe(
       'https://dash.example/?error=unprovisioned',
     );
     expect(
-      cookies(unprovisioned).some((value) => value.startsWith('fm_session=')),
+      cookies(unprovisioned).some((value) => value.startsWith('hb_session=')),
     ).toBe(false);
   });
 
@@ -2610,14 +2646,14 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: '/auth/callback?code=code-1&state=state-1',
-      headers: { cookie: `fm_oidc=${encodeURIComponent(pending)}` },
+      headers: { cookie: `hb_oidc=${encodeURIComponent(pending)}` },
     });
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe(
       'https://dash.example/?error=email_unverified',
     );
     expect(
-      cookies(response).some((value) => value.startsWith('fm_session=')),
+      cookies(response).some((value) => value.startsWith('hb_session=')),
     ).toBe(false);
 
     const records = lines
@@ -2665,14 +2701,14 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: '/auth/callback?code=code-1&state=state-1',
-      headers: { cookie: `fm_oidc=${encodeURIComponent(pending)}` },
+      headers: { cookie: `hb_oidc=${encodeURIComponent(pending)}` },
     });
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe(
       'https://dash.example/?error=unprovisioned',
     );
     expect(
-      cookies(response).some((value) => value.startsWith('fm_session=')),
+      cookies(response).some((value) => value.startsWith('hb_session=')),
     ).toBe(false);
 
     const records = lines
@@ -2759,15 +2795,15 @@ describe('creator-api server', () => {
       url: '/auth/login/oidc',
     });
     expect(login.statusCode).toBe(302);
-    const pending = cookieValue(login, 'fm_oidc');
+    const pending = cookieValue(login, 'hb_oidc');
     expect(pending).toBeDefined();
     const signedIn = await server.inject({
       method: 'GET',
       url: `/auth/oidc/callback?code=code-1&state=${encodeURIComponent(pendingState(pending!))}`,
-      headers: { cookie: `fm_oidc=${encodeURIComponent(pending!)}` },
+      headers: { cookie: `hb_oidc=${encodeURIComponent(pending!)}` },
     });
     expect(signedIn.headers.location).toBe('https://dash.example/');
-    expect(cookieValue(signedIn, 'fm_session')).toBeDefined();
+    expect(cookieValue(signedIn, 'hb_session')).toBeDefined();
 
     // The incomplete provider is absent and both of its routes answer 404.
     for (const url of ['/auth/login/github', '/auth/github/callback']) {
@@ -2869,13 +2905,13 @@ describe('creator-api server', () => {
         email,
       });
       expect(callback.headers.location).toBe('https://dash.example/');
-      const token = cookieValue(callback, 'fm_session');
+      const token = cookieValue(callback, 'hb_session');
       expect(token).toBeDefined();
       const me = await server.inject({
         method: 'GET',
         url: '/auth/me',
         headers: {
-          cookie: `fm_session=${encodeURIComponent(token!)}`,
+          cookie: `hb_session=${encodeURIComponent(token!)}`,
         },
       });
       expect(me.json()).toEqual({ creator_id: 'creator-oidc' });
@@ -3937,7 +3973,11 @@ describe('creator API operational routes', () => {
       undefined,
       {
         gauges: async () => [
-          { name: 'fm_claims_issued', help: 'Claim codes issued.', value: 3 },
+          {
+            name: 'hummingbird_claims_issued',
+            help: 'Claim codes issued.',
+            value: 3,
+          },
         ],
       },
     );
@@ -3947,7 +3987,7 @@ describe('creator API operational routes', () => {
     expect(response.headers['content-type']).toContain('text/plain');
     expect(response.body).toContain('http_requests_total');
     expect(response.body).toContain('route="/v1/plans",status="401"} 1');
-    expect(response.body).toContain('fm_claims_issued 3');
+    expect(response.body).toContain('hummingbird_claims_issued 3');
   });
 
   it('still serves metrics when gauge collection fails', async () => {
@@ -3967,7 +4007,7 @@ describe('creator API operational routes', () => {
     );
     const response = await server.inject({ method: 'GET', url: '/metrics' });
     expect(response.statusCode).toBe(200);
-    expect(response.body).not.toContain('fm_claims_issued');
+    expect(response.body).not.toContain('hummingbird_claims_issued');
   });
 });
 
@@ -4595,7 +4635,9 @@ describe('deployment contract', () => {
       lines.filter((line) => line.includes('X-Forwarded-For')),
     ).toHaveLength(1);
     const rendered = await server.inject({ method: 'GET', url: '/metrics' });
-    expect(rendered.body).toMatch(/^fm_forwarded_for_ignored_total 2$/m);
+    expect(rendered.body).toMatch(
+      /^hummingbird_forwarded_for_ignored_total 2$/m,
+    );
   });
 
   it('uses the socket address when no proxy is trusted, not the forwarded one', async () => {
@@ -4711,7 +4753,7 @@ describe('deployment contract', () => {
           callbackPath: '/auth/oidc/callback',
           redirectUri: 'https://api.example/auth/callback',
           defaultCallbackPath: '/auth/callback',
-          pendingCookie: 'fm_oidc',
+          pendingCookie: 'hb_oidc',
         },
       ],
       signer: createPayloadSigner('k'.repeat(32)),
@@ -4720,7 +4762,7 @@ describe('deployment contract', () => {
     const me = await server.inject({
       method: 'GET',
       url: '/auth/me',
-      headers: { cookie: `fm_session=${encodeURIComponent(token)}` },
+      headers: { cookie: `hb_session=${encodeURIComponent(token)}` },
     });
     expect(me.statusCode).toBe(401);
     expect(me.headers['cache-control']).toBe('no-store');

@@ -333,29 +333,33 @@ Both APIs expose:
 
 Metrics:
 
-| Name                              | Type      | Meaning                                                                                                                    |
-| --------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `http_requests_total`             | counter   | Requests by method, route pattern and status.                                                                              |
-| `http_request_duration_seconds`   | histogram | Request latency by the same labels.                                                                                        |
-| `usage_authorize_decisions_total` | counter   | Usage authorize decisions by outcome.                                                                                      |
-| `fm_forwarded_for_ignored_total`  | counter   | Creator API requests that carried `X-Forwarded-For` while no proxy was trusted. Only registered when `TRUST_PROXY` is off. |
-| `fm_claims_issued`                | gauge     | Claim codes issued.                                                                                                        |
-| `fm_claims_redeemed`              | gauge     | Claim codes redeemed.                                                                                                      |
-| `fm_orders_pending_confirmation`  | gauge     | Paid orders waiting for confirmation.                                                                                      |
-| `fm_orders_resolution_required`   | gauge     | Orders that need creator resolution.                                                                                       |
+| Name                                      | Type      | Meaning                                                                                                                    |
+| ----------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `http_requests_total`                     | counter   | Requests by method, route pattern and status.                                                                              |
+| `http_request_duration_seconds`           | histogram | Request latency by the same labels.                                                                                        |
+| `usage_authorize_decisions_total`         | counter   | Usage authorize decisions by outcome.                                                                                      |
+| `hummingbird_forwarded_for_ignored_total` | counter   | Creator API requests that carried `X-Forwarded-For` while no proxy was trusted. Only registered when `TRUST_PROXY` is off. |
+| `hummingbird_claims_issued`               | gauge     | Claim codes issued.                                                                                                        |
+| `hummingbird_claims_redeemed`             | gauge     | Claim codes redeemed.                                                                                                      |
+| `hummingbird_orders_pending_confirmation` | gauge     | Paid orders waiting for confirmation.                                                                                      |
+| `hummingbird_orders_resolution_required`  | gauge     | Orders that need creator resolution.                                                                                       |
 
 Alert suggestions:
 
-- `fm_orders_pending_confirmation > 0` for more than 15 minutes: the platform
+- `hummingbird_orders_pending_confirmation > 0` for more than 15 minutes: the platform
   already sends one `confirmation_pending` webhook; this gauge is the backstop.
-- `fm_orders_resolution_required > 0`: a creator must resolve or refund.
+- `hummingbird_orders_resolution_required > 0`: a creator must resolve or refund.
 - `increase(http_request_duration_seconds_count{route="/v1/usage/authorize"}[5m])`
   and the matching `_bucket` series measure the authorize p99 KPI.
-- `increase(fm_forwarded_for_ignored_total[5m]) > 0`: traffic arrived through a
+- `increase(hummingbird_forwarded_for_ignored_total[5m]) > 0`: traffic arrived through a
   proxy that `TRUST_PROXY` does not name. Request addresses, the per-address
   rate limit and the purchase cookie's `Secure` flag are wrong until it does.
 
 Health, readiness and metrics requests are not counted in `http_requests_total`.
+
+The `hummingbird_*` names replaced the former `fm_*` series in this release. Any
+Grafana panel or alert rule outside this repository must be pointed at the new
+names; none is declared here.
 
 ## Load check
 
@@ -598,7 +602,7 @@ repeated run releases nothing. On the Render target the timer is
 systemd, one run per minute:
 
 ```ini
-# /etc/systemd/system/fm-expire-holds.service
+# /etc/systemd/system/hummingbird-expire-holds.service
 [Unit]
 Description=Release expired Hummingbird budget holds
 
@@ -609,7 +613,7 @@ ExecStart=/nix/store/...-expire-holds/bin/expire-holds
 ```
 
 ```ini
-# /etc/systemd/system/fm-expire-holds.timer
+# /etc/systemd/system/hummingbird-expire-holds.timer
 [Unit]
 Description=Run the expired-hold sweep every minute
 
@@ -623,13 +627,13 @@ WantedBy=timers.target
 
 ```bash
 systemctl daemon-reload
-systemctl enable --now fm-expire-holds.timer
+systemctl enable --now hummingbird-expire-holds.timer
 ```
 
 Equivalent cron line:
 
 ```cron
-* * * * * DATABASE_URL=postgresql://user:password@host/flea /nix/store/...-expire-holds/bin/expire-holds >>/var/log/fm-expire-holds.log 2>&1
+* * * * * DATABASE_URL=postgresql://user:password@host/flea /nix/store/...-expire-holds/bin/expire-holds >>/var/log/hummingbird-expire-holds.log 2>&1
 ```
 
 One run reads `DATABASE_URL`, then calls `expireDue` in batches of 100, one
@@ -704,6 +708,20 @@ next request. The signed session cookie stays valid until its 8-hour expiry,
 but it grants nothing without a mapping. V1 has no route that removes a mapping;
 removal is a direct database change. Creator API keys are revoked with the
 operator key route.
+
+## Sign-in cookie rename
+
+The dashboard cookies are `hb_session`, `hb_oidc` and `hb_github`. They were
+`fm_session`, `fm_oidc` and `fm_github`; sign-in now sets only the new names.
+
+For one release the Creator API still reads the old name when the new one is
+absent and clears both names on logout (`legacyCookieNames` in
+`apps/creator-api/src/cookies.ts`), so a session or a sign-in started before
+the rename keeps working. During that release the dashboard shows the
+`SignInNotice` banner to a signed-in creator. The next release removes the
+fallback and asks every creator to sign in once; deploy that removal only
+after the banner has run for a release, because the banner is the notice that
+makes the one-time sign-out acceptable.
 
 ## Key and entitlement revocation
 
@@ -978,7 +996,7 @@ Five ordered rewrites fix this with no application change. `/v1/usage/*` and
 API, and `/*` falls back to `index.html`. Each destination repeats its source
 prefix, because `*` carries only the part after the prefix. The bundle names no
 API base (`VITE_CREATOR_API_URL` is unset), so it calls those same-origin paths.
-The `fm_oidc`, `fm_session` and `fm_purchase` cookies are then first-party to
+The `hb_oidc`, `hb_session` and `fm_purchase` cookies are then first-party to
 the browser, which stores them.
 
 Render does not document whether an external rewrite returns the upstream's
@@ -989,7 +1007,7 @@ first deploy of the routes, before calling the site fixed:
 curl -si https://flea-market-dashboard.onrender.com/auth/login/oidc | grep -i set-cookie
 ```
 
-A 302 to Google with `fm_oidc=…` means the header passes through. No
+A 302 to Google with `hb_oidc=…` means the header passes through. No
 `Set-Cookie` means it does not, and the routes must be reverted: the session
 would still never reach the browser.
 
