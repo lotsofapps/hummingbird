@@ -1042,6 +1042,7 @@ function PaymentsSection({
   const [attach, setAttach] = useState<'stripe' | 'paddle' | 'paypal' | null>(
     null,
   );
+  const [rotate, setRotate] = useState<ProviderConnectionView | null>(null);
   const [retire, setRetire] = useState<ProviderConnectionView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -1116,13 +1117,22 @@ function PaymentsSection({
               </div>
               <div className="cacts">
                 {connection ? (
-                  <button
-                    type="button"
-                    className="lnk"
-                    onClick={() => setRetire(connection)}
-                  >
-                    Retire
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="lnk"
+                      onClick={() => setRotate(connection)}
+                    >
+                      Change details
+                    </button>
+                    <button
+                      type="button"
+                      className="lnk"
+                      onClick={() => setRetire(connection)}
+                    >
+                      Retire
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="button"
@@ -1140,8 +1150,9 @@ function PaymentsSection({
       <div className="callout">
         <div className="clab">Handoff</div>
         <p>
-          The platform stores no provider key. Your service verifies the
-          provider notice and posts the paid notice to the platform.
+          The platform stores no provider key. Buyers are sent to the checkout
+          URL you enter here. Your own service verifies the provider notice and
+          posts the paid notice to the platform.
         </p>
       </div>
       {active[0] ? (
@@ -1179,7 +1190,16 @@ function PaymentsSection({
       {attach ? (
         <ProviderSheet
           provider={attach}
+          connection={null}
           onClose={() => setAttach(null)}
+          onSaved={remote.reload}
+        />
+      ) : null}
+      {rotate ? (
+        <ProviderSheet
+          provider={rotate.provider}
+          connection={rotate}
+          onClose={() => setRotate(null)}
           onSaved={remote.reload}
         />
       ) : null}
@@ -1226,13 +1246,16 @@ function PaymentsSection({
 
 function ProviderSheet({
   provider,
+  connection,
   onClose,
   onSaved,
 }: {
   provider: 'stripe' | 'paddle' | 'paypal';
+  connection: ProviderConnectionView | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [checkout, setCheckout] = useState(connection?.checkout_url ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -1241,7 +1264,14 @@ function ProviderSheet({
     setBusy(true);
     setError(null);
     try {
-      await api.attachProviderConnection({ provider });
+      const input = {
+        ...(checkout.trim() ? { checkoutUrl: checkout.trim() } : {}),
+      };
+      if (connection) {
+        await api.rotateProviderConnection(connection.id, input);
+      } else {
+        await api.attachProviderConnection({ provider, ...input });
+      }
       onSaved();
       onClose();
     } catch (failure) {
@@ -1254,20 +1284,38 @@ function ProviderSheet({
   return (
     <Sheet
       label="Payments"
-      name={`Attach ${providerName(provider)}`}
-      meta="no account details needed"
+      name={connection ? 'Change details' : `Attach ${providerName(provider)}`}
+      meta={
+        connection
+          ? maskAccount(connection.provider_account_id)
+          : 'no account details needed'
+      }
       onClose={onClose}
     >
       <form className="sect first" onSubmit={save}>
         <div className="k">Connection</div>
         <div className="v">
-          <div className="note">
-            The platform stores no provider key. Your service verifies the
-            provider notice and posts the paid notice.
-          </div>
+          <Field label="Checkout URL" hint="optional; where buyers pay">
+            <input
+              type="url"
+              value={checkout}
+              onChange={(event) => setCheckout(event.target.value)}
+              placeholder="https://…"
+            />
+          </Field>
+          {connection ? null : (
+            <div className="note">
+              The platform stores no provider key. Your service verifies the
+              provider notice and posts the paid notice.
+            </div>
+          )}
           <div className="acts">
             <button type="submit" className="btn" disabled={busy}>
-              {busy ? 'Attaching…' : `Attach ${providerName(provider)}`}
+              {busy
+                ? 'Saving…'
+                : connection
+                  ? 'Save details'
+                  : `Attach ${providerName(provider)}`}
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel

@@ -1793,6 +1793,53 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'saves the checkout URL from the change-details sheet',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/payments',
+        {
+          written,
+          replies: {
+            '/v1/provider-connections/provider_connection_1/rotate': {
+              status: 200,
+              body: { connection_id: 'provider_connection_2' },
+            },
+          },
+        },
+      );
+      try {
+        const card = page.locator('.conn', { hasText: 'Stripe' }).first();
+        await visible(card, 'Stripe card');
+        await card.getByRole('button', { name: 'Change details' }).click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'change details sheet');
+        expect(await sheet.getByLabel('Account reference').count()).toBe(0);
+        const checkout = sheet.getByLabel('Checkout URL');
+        expect(await checkout.inputValue()).toBe(
+          'https://creator.example/checkout',
+        );
+        await checkout.fill('https://creator.example/pay');
+        await sheet.getByRole('button', { name: 'Save details' }).click();
+        await expect
+          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+          .toEqual({ checkout_url: 'https://creator.example/pay' });
+        expect(written.at(-1)).toMatchObject({
+          path: '/v1/provider-connections/provider_connection_1/rotate',
+          method: 'POST',
+        });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'deactivates a coupon only after the second confirm step',
     { timeout: 120_000 },
     async () => {

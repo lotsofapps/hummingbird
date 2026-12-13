@@ -156,9 +156,12 @@ A new creator sees:
   holds it. The integration guide lives here: the routes the service answers, the
   creator-facing calls (the catalog read, the provider price ack) and an SDK section for the
   paid notice with install and use steps. No stored secret is shown.
-- Payments: self-service. Attach a provider, retire one. A connection carries no provider
-  secret and the platform stores none. Retiring is refused while an offer still uses the
-  connection. No operator route in the copy and no read-only page.
+- Payments: self-service. Attach a provider, change its checkout URL, retire one. A
+  checkout URL change is a rotation, written once, in four steps (add connection, repoint
+  offers, verify one event, retire the old row), because a connection's identity fields are
+  immutable. A connection carries no provider secret and the platform stores none.
+  Retiring is refused while an offer still uses the connection. No operator route in the
+  copy and no read-only page.
 - Server keys: key id, created time and state, with `Issue key` and `Revoke`, and a plain
   statement that the key goes in the service's `HUMMINGBIRD_SERVER_KEY`. A new key is shown
   once, in a sheet with `Copy`, and closing the sheet ends the only view. There is no
