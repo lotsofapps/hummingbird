@@ -136,6 +136,9 @@ A new creator sees:
   and the count of offers that use it.
   - A plan has one active version. An offer reads that live version; there is no per-offer
     version pin.
+  - A plan version may name its own HTTPS checkout page. When it does, buyers of every
+    offer using the plan pay there; when it does not, the provider connection's page is
+    used, and when neither names one, the platform purchase page.
   - Adding a version or rolling back moves every offer using the plan.
   - Before it applies, a loud confirm names every affected offer and the new price. A plan
     opens as a sheet over Plans, so the trail stays `Offers / Plans`.
@@ -156,7 +159,8 @@ A new creator sees:
   holds it. The integration guide lives here: the routes the service answers, the
   creator-facing calls (the catalog read, the provider price ack) and an SDK section for the
   paid notice with install and use steps. No stored secret is shown.
-- Payments: self-service. Attach a provider, change its checkout URL, retire one. A
+- Payments: self-service. Attach a provider, change its checkout URL, retire one. A plan's
+  own checkout page, when set, wins over the connection's. A
   checkout URL change is a rotation, written once, in four steps (add connection, repoint
   offers, verify one event, retire the old row), because a connection's identity fields are
   immutable. A connection carries no provider secret and the platform stores none.

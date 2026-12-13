@@ -56,6 +56,7 @@ const plan = {
   quota_unit: 'requests',
   validity_seconds: 2_592_000,
   operations: { generate: 1 },
+  checkout_url: null,
   created_at: fixtureTime,
   current: true,
   items: 1,
@@ -1483,6 +1484,53 @@ describe('dashboard visual', () => {
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toEqual({ project_id: project.id, version: 0 });
         expect(written.at(-1)?.path).toBe('/v1/plans/Starter/rollback');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'takes a checkout URL on a plan version',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/plans',
+        {
+          written,
+          overrides: { '/v1/plans': [plan] },
+          replies: {
+            '/v1/plans/Starter/versions': {
+              status: 201,
+              body: { ...plan, id: 'plan_version_2', version: 2 },
+            },
+          },
+        },
+      );
+      try {
+        await page.locator('.olist .orow').first().click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Starter' }),
+          'plan sheet',
+        );
+        await page.getByRole('button', { name: 'Add version' }).click();
+        await page
+          .getByLabel('Checkout URL')
+          .fill('https://creator.example/plan-pay');
+        await page.getByRole('button', { name: 'Review change' }).click();
+        await page.getByRole('button', { name: 'Confirm v2' }).click();
+        await expect
+          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+          .toMatchObject({
+            project_id: project.id,
+            checkout_url: 'https://creator.example/plan-pay',
+          });
+        expect(written.at(-1)?.path).toBe('/v1/plans/Starter/versions');
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();

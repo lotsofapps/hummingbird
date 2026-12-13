@@ -16,6 +16,7 @@ const plan: PlanRecord = {
   quotaUnit: 'credits',
   validitySeconds: 86_400,
   operations: { call: 3 },
+  checkoutUrl: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   current: true,
   items: 0,
@@ -231,6 +232,7 @@ describe('offer use cases', () => {
         quotaUnit: 'credits',
         validitySeconds: 86_400,
         operations: { call: 3 },
+        checkoutUrl: null,
       },
       now: new Date('2026-01-01T00:00:00Z'),
       audit: expect.objectContaining({
@@ -239,6 +241,46 @@ describe('offer use cases', () => {
         entityType: 'plan_version',
         action: 'plan_created',
       }),
+    });
+  });
+
+  it('takes an HTTPS checkout page on a plan and refuses any other', async () => {
+    const { useCases, store } = fixture();
+    await useCases.createPlan('creator-1', 'project-1', {
+      ...planRequest,
+      checkout_url: 'https://creator.example/plan-pay',
+    });
+    expect(store.createPlan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: expect.objectContaining({
+          checkoutUrl: 'https://creator.example/plan-pay',
+        }),
+      }),
+    );
+
+    for (const checkoutUrl of [
+      'http://creator.example/pay',
+      'https://user:secret@creator.example/pay',
+    ]) {
+      await expect(
+        useCases.createPlan('creator-1', 'project-1', {
+          ...planRequest,
+          checkout_url: checkoutUrl,
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid_request',
+        message: 'checkout page must be HTTPS without credentials',
+      });
+    }
+
+    await expect(
+      useCases.createPlan('creator-1', 'project-1', {
+        ...planRequest,
+        checkout_url: 'not a url',
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'checkout page must be a URL',
     });
   });
 

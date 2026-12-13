@@ -538,7 +538,7 @@ export class PostgresCommerceStore implements CommerceStore {
               creator.display_name AS seller_name,
               project.name AS project_name,
               provider.verification_state,
-              provider.checkout_url,
+              COALESCE(plan.checkout_url, provider.checkout_url) AS checkout_url,
               price_link.provider_price_id
        FROM sellable_item AS item
        JOIN project

@@ -69,6 +69,7 @@ const plan = {
   quotaUnit: 'credits',
   validitySeconds: 86_400,
   operations: {},
+  checkoutUrl: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   current: true,
   items: 0,
@@ -471,6 +472,54 @@ describe('creator API routes', () => {
         name: 'starter',
       }),
     );
+  });
+
+  it('takes an HTTPS checkout page on a plan and refuses any other', async () => {
+    const store = offers();
+    server = app(store);
+    const accepted = await server.inject({
+      method: 'POST',
+      url: '/v1/plans',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        name: 'starter',
+        price_minor: 500,
+        currency: 'USD',
+        quota: 100,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: {},
+        checkout_url: 'https://creator.example/plan-pay',
+      },
+    });
+    expect(accepted.statusCode).toBe(201);
+    expect(store.createPlan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: expect.objectContaining({
+          checkoutUrl: 'https://creator.example/plan-pay',
+        }),
+      }),
+    );
+
+    const refused = await server.inject({
+      method: 'POST',
+      url: '/v1/plans',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        name: 'starter',
+        price_minor: 500,
+        currency: 'USD',
+        quota: 100,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: {},
+        checkout_url: 'http://creator.example/plan-pay',
+      },
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ code: 'invalid_request' });
   });
 
   it('creates the plan version and the item in one offer request', async () => {
