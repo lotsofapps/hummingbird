@@ -8,9 +8,17 @@
 //   node scripts/stg-fixtures.mjs [--verify] [--creator <creator-id>]
 //
 // The connection is creator-owned: it stores the checkout page above and no
-// provider credential. The connection's bearer is the creator server key this
-// run issued, so the fake is not handed a separate token. Point the fake's env
-// at the same creator so it can send the paid notice:
+// provider credential. The connection's bearer is the creator's existing
+// server key, created in the dashboard and passed in the environment:
+//
+//   HUMMINGBIRD_SERVER_KEY=<the creator's server key> \
+//   node scripts/stg-fixtures.mjs --creator <creator-id> [--verify]
+//
+// With HUMMINGBIRD_SERVER_KEY set, the run issues no key and never prints it.
+// Without it, the run provisions or reuses a creator, issues a fresh key, and
+// prints a note that the fake's HUMMINGBIRD_SERVER_KEY must be set to that key
+// or its endpoint check answers 401. Point the fake's env at the same creator
+// so it can send the paid notice:
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
 //   HUMMINGBIRD_SERVER_KEY=<the creator's server key>
@@ -60,6 +68,9 @@ const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
 );
 const operatorToken = process.env.OPERATOR_TOKEN;
 const creatorEndpoint = process.env.CREATOR_ENDPOINT;
+// The creator's existing server key, created in the dashboard. When set, it is
+// the connection bearer and the run issues no key.
+const providedServerKey = process.env.HUMMINGBIRD_SERVER_KEY?.trim() || null;
 // A real connection needs the real business id. The staging fixture names a
 // placeholder, so the value is the same on every run and nothing has to be
 // supplied.
@@ -76,10 +87,12 @@ const uuidPattern =
 const usage = `usage: node scripts/stg-fixtures.mjs [--verify] [--creator <id>]
 
   --verify         drive one buyer through checkout and the paid notice
-  --creator <id>   reuse a creator; a key is issued through the operator route
+  --creator <id>   reuse a creator; required with HUMMINGBIRD_SERVER_KEY
 
 Environment: DATABASE_URL, OPERATOR_TOKEN, CREATOR_ENDPOINT,
-FAKE_CHECKOUT_URL, BASE_URL (default http://127.0.0.1:3000), PRODUCT_REF.`;
+FAKE_CHECKOUT_URL, BASE_URL (default http://127.0.0.1:3000), PRODUCT_REF,
+HUMMINGBIRD_SERVER_KEY (the creator's server key, created in the dashboard;
+never printed).`;
 
 let verify = false;
 let reuseCreator = null;
@@ -100,6 +113,14 @@ for (let index = 0; index < args.length; index += 1) {
     console.error(usage);
     process.exit(1);
   }
+}
+
+if (providedServerKey && !reuseCreator) {
+  console.error(
+    'stg-fixtures: HUMMINGBIRD_SERVER_KEY needs --creator <id>; the key belongs to an existing creator',
+  );
+  console.error(usage);
+  process.exit(1);
 }
 
 const operatorAuth = { authorization: `Bearer ${operatorToken}` };
@@ -167,8 +188,17 @@ function purchaseHandleFrom(headers) {
   return null;
 }
 
-// The creator key is held in memory for the run and never printed.
+// The creator key is held in memory for the run and never printed. A supplied
+// HUMMINGBIRD_SERVER_KEY is the creator's existing server key, so no key is
+// issued.
 async function creatorIdentity() {
+  if (providedServerKey) {
+    return {
+      creatorId: reuseCreator,
+      creatorKey: providedServerKey,
+      issued: false,
+    };
+  }
   if (!reuseCreator) {
     const created = (
       await call(
@@ -181,7 +211,11 @@ async function creatorIdentity() {
         operatorAuth,
       )
     ).payload;
-    return { creatorId: created.creator_id, creatorKey: created.api_key };
+    return {
+      creatorId: created.creator_id,
+      creatorKey: created.api_key,
+      issued: true,
+    };
   }
   // A reused creator keeps no key from the earlier run, so the operator route
   // issues a fresh one. It is held in memory like the provisioned one.
@@ -193,7 +227,11 @@ async function creatorIdentity() {
       operatorAuth,
     )
   ).payload;
-  return { creatorId: reuseCreator, creatorKey: issued.api_key };
+  return {
+    creatorId: reuseCreator,
+    creatorKey: issued.api_key,
+    issued: true,
+  };
 }
 
 // The fake creator's page is the seller's checkout. Posting its form is the
@@ -303,7 +341,7 @@ async function driveBuyer({ creatorAuth, slug, projectId }) {
 
 let exitCode = 0;
 try {
-  const { creatorId, creatorKey } = await creatorIdentity();
+  const { creatorId, creatorKey, issued } = await creatorIdentity();
   const creatorAuth = { authorization: `Bearer ${creatorKey}` };
 
   const project = (
@@ -431,6 +469,14 @@ try {
   console.log(`item       ${item.slug}`);
   console.log(`checkout   ${fakeCheckoutUrl}`);
   console.log('fake env   PADDLE_NOTIFICATION_SECRET, HUMMINGBIRD_SERVER_KEY');
+  if (issued) {
+    console.log(
+      "note       set the fake's HUMMINGBIRD_SERVER_KEY to the key this run issued;",
+    );
+    console.log(
+      '           the endpoint check answers 401 without it (the key is not printed)',
+    );
+  }
 
   if (verify) {
     const driven = await driveBuyer({

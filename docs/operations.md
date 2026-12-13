@@ -1581,17 +1581,22 @@ connection and, with `--verify`, drives that notice:
 DATABASE_URL=<Neon URL> OPERATOR_TOKEN=<token> \
 CREATOR_ENDPOINT=https://creator.example/api \
 FAKE_CHECKOUT_URL=https://<fake-creator>/checkout \
-BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --verify
+HUMMINGBIRD_SERVER_KEY=<the creator's server key> \
+BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs \
+  --creator <creator-id> --verify
 ```
 
 The script uses only the public HTTP routes and no SQL. It provisions a
-creator, a project, a creator endpoint, a plan, a second plan version and a
-sellable item, then attaches a Paddle connection through
-`POST /v1/provider-connections` with the fake page as its hosted checkout URL
-and the constant `biz_stgplaceholder` as its provider account id. The creator
-connection's bearer is the server key the run just issued. It acknowledges the
-provider price and publishes the item. The connection carries no provider
-credential.
+project, a creator endpoint, a plan, a second plan version and a sellable item,
+then attaches a Paddle connection through `POST /v1/provider-connections` with
+the fake page as its hosted checkout URL and the constant
+`biz_stgplaceholder` as its provider account id. The creator connection's
+bearer is the creator's existing server key, passed as
+`HUMMINGBIRD_SERVER_KEY`; the run issues no key and never prints it. Without
+that variable it provisions or reuses a creator, issues a fresh key, and prints
+a note that the fake's `HUMMINGBIRD_SERVER_KEY` must be set to that key or the
+endpoint check answers 401. It acknowledges the provider price and publishes
+the item. The connection carries no provider credential.
 
 The fake creator verifies the signed Paddle notice and sends the paid notice
 itself, so its env needs the signing secret and the same creator's server key:
@@ -1623,8 +1628,9 @@ BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs \
   --creator <creator-id>
 ```
 
-The second run issues a fresh creator key through the operator route and stops
-at the connection route, which names the Paddle connection that already exists.
+A second run stops at the connection route, which names the Paddle connection
+that already exists. It issues a key only when `HUMMINGBIRD_SERVER_KEY` is
+unset, and it never prints the key.
 
 This fixture is for staging only. `scripts/smoke-local.sh` already covers the
 same money path locally, against a temporary PostgreSQL cluster and
