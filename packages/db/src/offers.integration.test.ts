@@ -968,6 +968,7 @@ suite('Postgres offer store', () => {
     const created = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: item(planVersion.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -1004,6 +1005,7 @@ suite('Postgres offer store', () => {
     const created = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: item(planVersion.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),

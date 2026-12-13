@@ -77,9 +77,11 @@ function BuyerGallery({ urls }: { urls: string[] }) {
  */
 export function BuyerOffer({
   item,
+  linkId,
   preview = false,
 }: {
   item: PublicItem;
+  linkId?: string;
   preview?: boolean;
 }) {
   const presentation = presentationView(item.presentation);
@@ -102,14 +104,14 @@ export function BuyerOffer({
   );
 
   async function applyCoupon() {
-    if (preview) return;
+    if (preview || !linkId) return;
     const code = coupon.trim();
     if (!code) return;
     setCheckingCoupon(true);
     setCouponError(null);
     try {
       const quote = await api.quoteCoupon({
-        sellable_item_slug: item.slug,
+        sellable_item_link_id: linkId,
         code,
       });
       if (!quote.valid || quote.discount_minor === undefined) {
@@ -128,12 +130,12 @@ export function BuyerOffer({
   }
 
   async function start() {
-    if (preview) return;
+    if (preview || !linkId) return;
     setStarting(true);
     setError(null);
     try {
       const checkout = await api.beginCheckout({
-        sellable_item_slug: item.slug,
+        sellable_item_link_id: linkId,
         idempotency_key: idempotencyKey,
         recovery_email: email.trim() || undefined,
         coupon_code: appliedCoupon ?? undefined,

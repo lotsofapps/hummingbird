@@ -3990,6 +3990,7 @@ describe('creator-api server', () => {
         id: ownItemId,
         projectId,
         slug: 'item-one',
+        linkId: 'link-one',
         planVersionId: plan.id,
         provider: 'stripe',
         productRef: 'product-1',

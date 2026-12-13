@@ -7,6 +7,7 @@ const draft: ItemView = {
   id: 'item-1',
   project_id: 'project-1',
   slug: 'item-one',
+  link_id: 'link-one',
   plan_version_id: 'plan-1',
   provider: 'stripe',
   product_ref: 'product-1',

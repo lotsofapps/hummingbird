@@ -23,7 +23,7 @@ export function BuyPage({ linkId }: { linkId: string }) {
     <BuyerShell provider={data?.provider}>
       {item.loading ? <Loading /> : null}
       {item.error ? <ErrorBanner message={item.error} /> : null}
-      {data ? <BuyerOffer item={data} /> : null}
+      {data ? <BuyerOffer item={data} linkId={linkId} /> : null}
     </BuyerShell>
   );
 }
