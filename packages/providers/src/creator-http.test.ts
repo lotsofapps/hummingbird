@@ -241,6 +241,55 @@ describe('providers creator http', () => {
     expect(request).toHaveBeenCalledOnce();
   });
 
+  it('joins every request path to an endpoint saved with a trailing slash', async () => {
+    const paths: string[] = [];
+    const request = vi.fn(async (url: URL): Promise<unknown> => {
+      paths.push(url.pathname);
+      if (url.pathname === '/api/v1/metadata')
+        return {
+          product_ref: 'product-1',
+          name: 'Starter',
+          description: 'A starter plan',
+          image_url: 'https://img.example/starter.png',
+        };
+      if (url.pathname === '/api/v1/reservations')
+        return { status: 'unavailable' };
+      return { status: 'consumed' };
+    });
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'https://creator.example/api/',
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+      },
+    );
+
+    await service.fetchMetadata({
+      connectionId: 'connection-1',
+      productRef: 'product-1',
+    });
+    await service.reserve({
+      connectionId: 'connection-1',
+      productRef: 'product-1',
+      attemptKey: 'attempt-1',
+    });
+    await service.confirm({
+      connectionId: 'connection-1',
+      reservationId: 'reservation-1',
+      confirmationKey: 'confirmation-1',
+    });
+    expect(paths).toEqual([
+      '/api/v1/metadata',
+      '/api/v1/reservations',
+      '/api/v1/reservations/confirm',
+    ]);
+  });
+
   it('rejects metadata for a different product reference', async () => {
     const request = vi.fn(async () => ({
       product_ref: 'product-2',

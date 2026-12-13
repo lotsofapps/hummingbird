@@ -571,7 +571,7 @@ suite('Postgres offer store', () => {
       now,
       audit: audit('item_created', 'sellable_item', 'origin-slash'),
     });
-    expect(withSlash.endpointUrl).toBe('https://host.example/');
+    expect(withSlash.endpointUrl).toBe('https://host.example');
     const withoutSlash = await store.createItem({
       creatorId,
       projectId,

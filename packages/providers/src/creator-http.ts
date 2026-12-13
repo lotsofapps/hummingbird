@@ -328,11 +328,12 @@ export function createCreatorService(
     return base;
   }
 
+  function creatorUrl(endpoint: string, path: string): URL {
+    return new URL(path, `${endpoint.replace(/\/+$/, '')}/`);
+  }
+
   function metadataUrl(base: URL): URL {
-    return new URL(
-      'v1/metadata',
-      base.href.endsWith('/') ? base.href : `${base.href}/`,
-    );
+    return creatorUrl(base.href, 'v1/metadata');
   }
 
   async function connection(id: string): Promise<Connection> {
@@ -349,12 +350,7 @@ export function createCreatorService(
     runId: string | undefined,
   ) {
     const found = await connection(id);
-    const url = new URL(
-      path,
-      found.endpointUrl.endsWith('/')
-        ? found.endpointUrl
-        : `${found.endpointUrl}/`,
-    );
+    const url = creatorUrl(found.endpointUrl, path);
     return resolveAndRequest(
       url,
       found.bearerToken,
