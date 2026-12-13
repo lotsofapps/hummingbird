@@ -46,7 +46,7 @@
 - `tree-pnpm` Root `package.json`, `pnpm-workspace.yaml` and `pnpm-lock.yaml` — app scripts, workspace boundaries and exact application dependency versions.
 
 ```text
-flea-market/
+hummingbird/
 ├── flake.nix
 ├── flake.lock
 ├── apps/
