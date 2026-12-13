@@ -1,4 +1,4 @@
-<!-- design:locked:ce9ebd4 2026-12-12 -->
+<!-- design:locked:c4cb0c4 2026-12-13 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. This file replaces the v3 paper-and-glass direction. The structure
@@ -134,8 +134,9 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
   live action underlined in orange. Focus is a 2 px ink ring at 3 px offset.
 - **Icons**: 24 grid, 1.5 stroke, round caps, no fill, `currentColor`. One term, one icon; the
   map is in `ux.md`. Sizes: 16 rail, 14 row/action, 12 inline. Idle is 62% ink on cream.
-- **App icon**: an orange period badge on a charcoal grid tile, with a cream ring, four ticks and
-  a cream hummingbird with an engraved shadow; `app-icon.svg` and the full-bleed maskable variant.
+- **App icon**: the approved designer hummingbird silhouette alone, one flat ink `#191a1b` on a
+  transparent background; no tile, disc, ring, ticks, grid or gradient. `app-icon.svg` and the
+  maskable variant.
 
 ## States
 
@@ -175,7 +176,8 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 - Every sign-in state was rendered at 1280 and 390 on 2026-12-11 and checked for overflow,
   overlap and contrast: [`docs/evidence/design-kit-login/`](../docs/evidence/design-kit-login/).
 - The app icon was rendered at 16, 32, 64, 180, 192 and 512, and compared before and after:
-  [`app-icon-before-after.png`](../docs/evidence/design-kit-rally/app-icon-before-after.png).
+  [`1280-before-after.png`](../docs/evidence/design-kit-app-icon-designer/1280-before-after.png)
+  and [`1280-on-cream-and-charcoal.png`](../docs/evidence/design-kit-app-icon-designer/1280-on-cream-and-charcoal.png).
 - The term-to-icon map was checked against `ux.md`; `Reveal code` uses the eye icon and
   `Reissue` is not a term.
 
@@ -192,4 +194,6 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 
 - Locked by the owner on 2026-12-11, then re-locked on 2026-12-12 to the verified-email sign-in
   copy and the flat header band (`<!-- design:locked:ce9ebd4 2026-12-12 -->`).
+- Re-locked again on 2026-12-13 to the shape-only ink app icon and the header bird-and-word
+  lockup (`<!-- design:locked:c4cb0c4 2026-12-13 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
