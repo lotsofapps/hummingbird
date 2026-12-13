@@ -1,4 +1,4 @@
-<!-- specs:locked:6d2bfd8 2026-12-11 type=architecture -->
+<!-- specs:locked:d5d4b29 2026-12-13 type=architecture -->
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md, docs/system-design.md
@@ -46,7 +46,7 @@
 - `tree-pnpm` Root `package.json`, `pnpm-workspace.yaml` and `pnpm-lock.yaml` — app scripts, workspace boundaries and exact application dependency versions.
 
 ```text
-flea-market/
+hummingbird/
 ├── flake.nix
 ├── flake.lock
 ├── apps/
