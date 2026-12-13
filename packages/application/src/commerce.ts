@@ -12,6 +12,7 @@ import type {
   ClaimRedemptionRequest,
   ClaimRedemptionResponse,
   IssueClaimCodeRequest,
+  ItemPresentation,
   MintedTicket,
   MintTicketRequest,
   PublicItem,
@@ -24,6 +25,7 @@ import type {
   TicketRedeemResponse,
   TicketView,
 } from '@hummingbird/contracts';
+import { presentationView } from '@hummingbird/contracts';
 import type {
   CreatorService,
   ReservationService,
@@ -155,6 +157,8 @@ export type PublishedItem = {
   sellerName?: string;
   /** Operation names the plan meters, for the sample request block. */
   operations?: Record<string, number>;
+  /** The creator's buyer-page layout and image slots. */
+  presentation?: ItemPresentation;
 };
 
 export type ClaimRedemptionResult =
@@ -1234,6 +1238,7 @@ export function createCommerceUseCases({
       name: metadata.name,
       description: metadata.description,
       image_url: metadata.image_url,
+      presentation: published.presentation ?? presentationView({}),
       price_minor: snapshot.priceMinor,
       currency: snapshot.currency,
       quota: snapshot.quota,

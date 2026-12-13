@@ -18,6 +18,7 @@ import type {
   TicketSpendResult,
 } from '@hummingbird/application/commerce';
 import { CommerceError } from '@hummingbird/domain/errors';
+import { presentationView } from '@hummingbird/contracts';
 import {
   claimClientAttemptLimit,
   claimCreatorAttemptLimit,
@@ -512,6 +513,7 @@ export class PostgresCommerceStore implements CommerceStore {
       quota_unit: string;
       validity_seconds: string;
       display_metadata: object;
+      presentation: unknown;
       cached_name: string | null;
       cached_description: string | null;
       cached_image_url: string | null;
@@ -528,6 +530,7 @@ export class PostgresCommerceStore implements CommerceStore {
               item.product_ref, item.plan_version_id, item.provider,
               item.creator_connection_id, item.provider_connection_id,
               connection.endpoint_url, item.display_metadata,
+              item.presentation,
               cache.name AS cached_name,
               cache.description AS cached_description,
               cache.image_url AS cached_image_url,
@@ -596,6 +599,7 @@ export class PostgresCommerceStore implements CommerceStore {
       metadataExpiresAt: row.metadata_expires_at,
       sellerName: row.seller_name ?? row.project_name,
       operations: row.operations,
+      presentation: presentationView(row.presentation),
     };
     published.providerPriceId = row.provider_price_id;
     published.providerVerificationState = row.verification_state;

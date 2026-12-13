@@ -113,6 +113,12 @@ function offers(): OfferStore {
           description: 'A starter item',
           image_url: 'https://creator.example/image.png',
         },
+        presentation: {
+          layout: 'classic',
+          icon_url: null,
+          hero_url: null,
+          gallery_urls: [],
+        },
         publishedAt: null,
         createdAt: new Date('2026-01-01T00:00:00Z'),
       },
@@ -3802,6 +3808,12 @@ describe('creator-api server', () => {
                 description: 'A starter item',
                 image_url: 'https://creator.example/image.png',
               },
+              presentation: {
+                layout: 'classic',
+                icon_url: null,
+                hero_url: null,
+                gallery_urls: [],
+              },
               publishedAt: null,
               createdAt: new Date('2026-01-01T00:00:00Z'),
             }
@@ -3821,6 +3833,12 @@ describe('creator-api server', () => {
       name: 'Starter',
       description: 'A starter item',
       image_url: 'https://creator.example/image.png',
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
       price_minor: 500,
       currency: 'USD',
       quota: 100,
@@ -3871,6 +3889,12 @@ describe('creator-api server', () => {
         description: 'A starter item',
         image_url: 'https://creator.example/image.png',
       },
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
     });
@@ -3913,6 +3937,99 @@ describe('creator-api server', () => {
       url: `/v1/items/${itemId}?project_id=${projectId}`,
     });
     expect(anonymous.statusCode).toBe(401);
+  });
+
+  it('a gallery over five or a non-https URL is refused', async () => {
+    const store = offers();
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+    const itemId = '22222222-2222-4222-8222-222222222222';
+
+    const tooMany = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: {
+        project_id: projectId,
+        presentation: {
+          layout: 'classic',
+          gallery_urls: Array.from(
+            { length: 6 },
+            (_value, index) => `https://img.example/${index}.png`,
+          ),
+        },
+      },
+    });
+    expect(tooMany.statusCode).toBe(400);
+
+    const insecure = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: {
+        project_id: projectId,
+        presentation: {
+          layout: 'classic',
+          hero_url: 'http://img.example/hero.png',
+        },
+      },
+    });
+    expect(insecure.statusCode).toBe(400);
+    expect(store.updateItem).not.toHaveBeenCalled();
+  });
+
+  it("another creator's item cannot be edited", async () => {
+    const store = offers();
+    const ownItemId = '22222222-2222-4222-8222-222222222222';
+    const foreignItemId = '33333333-3333-4333-8333-333333333333';
+    vi.mocked(store.updateItem).mockImplementation(async (input) => {
+      if (input.creatorId !== 'creator-1' || input.itemId !== ownItemId) {
+        throw new CommerceError('not_found', 'item not found');
+      }
+      return {
+        id: ownItemId,
+        projectId,
+        slug: 'item-one',
+        planVersionId: plan.id,
+        provider: 'stripe',
+        productRef: 'product-1',
+        endpointUrl: 'https://creator.example/api',
+        creatorConnectionId: null,
+        providerConnectionId: null,
+        displayMetadata: {
+          name: 'Starter',
+          description: 'A starter item',
+          image_url: 'https://creator.example/image.png',
+        },
+        presentation: input.changes.presentation ?? {
+          layout: 'classic',
+          icon_url: null,
+          hero_url: null,
+          gallery_urls: [],
+        },
+        publishedAt: null,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+      };
+    });
+    server = app(store);
+
+    const response = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${foreignItemId}`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        presentation: { layout: 'split' },
+      },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(store.updateItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId,
+        itemId: foreignItemId,
+      }),
+    );
   });
 
   it('marks an order paid from a creator notice with the matching key', async () => {

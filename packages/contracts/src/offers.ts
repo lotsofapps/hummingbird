@@ -48,6 +48,55 @@ const displayMetadata = z.object({
   image_url: z.string().url().max(2000),
 });
 
+const presentationImage = z
+  .string()
+  .url()
+  .max(2000)
+  .refine((value) => value.startsWith('https://'), 'https only');
+
+export const presentationLayouts = ['classic', 'split', 'poster'] as const;
+
+export type PresentationLayout = (typeof presentationLayouts)[number];
+
+/**
+ * The creator's buyer-page choice. The stored value may be the empty object a
+ * new item starts with; `presentationView` fills the defaults a reader sees.
+ */
+export const itemPresentation = z.object({
+  layout: z.enum(presentationLayouts).default('classic'),
+  icon_url: presentationImage.nullable().default(null),
+  hero_url: presentationImage.nullable().default(null),
+  gallery_urls: z.array(presentationImage).max(5).default([]),
+});
+
+export type ItemPresentationRequest = z.infer<typeof itemPresentation>;
+
+export type ItemPresentation = {
+  layout: PresentationLayout;
+  icon_url: string | null;
+  hero_url: string | null;
+  gallery_urls: string[];
+};
+
+const emptyPresentation: ItemPresentation = {
+  layout: 'classic',
+  icon_url: null,
+  hero_url: null,
+  gallery_urls: [],
+};
+
+/** Read a stored presentation as the view always serves it. */
+export function presentationView(value: unknown): ItemPresentation {
+  const parsed = itemPresentation.safeParse(value ?? {});
+  if (!parsed.success) return { ...emptyPresentation, gallery_urls: [] };
+  return {
+    layout: parsed.data.layout,
+    icon_url: parsed.data.icon_url,
+    hero_url: parsed.data.hero_url,
+    gallery_urls: parsed.data.gallery_urls,
+  };
+}
+
 export const createItemRequest = z.object({
   project_id: projectId,
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,127}$/),
@@ -97,6 +146,7 @@ export const updateItemRequest = z.object({
   creator_connection_id: z.string().uuid().optional(),
   provider_connection_id: z.string().uuid().optional(),
   display_metadata: displayMetadata.optional(),
+  presentation: itemPresentation.optional(),
 });
 
 export const provisionCreatorRequest = z.object({
@@ -252,6 +302,7 @@ export type ItemView = {
     description: string;
     image_url: string;
   };
+  presentation: ItemPresentation;
   published_at: string | null;
   created_at: string;
 };

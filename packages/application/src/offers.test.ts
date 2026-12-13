@@ -38,6 +38,12 @@ const item: ItemRecord = {
     description: 'A starter item',
     image_url: 'https://creator.example/image.png',
   },
+  presentation: {
+    layout: 'classic',
+    icon_url: null,
+    hero_url: null,
+    gallery_urls: [],
+  },
   publishedAt: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
 };

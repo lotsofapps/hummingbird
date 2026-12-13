@@ -10,7 +10,7 @@ import type {
   ProjectView,
   ProviderConnectionView,
   ProviderFeesView,
-  PublicItem,
+  PresentationLayout,
 } from '@hummingbird/contracts';
 import { api } from '../api';
 import {
@@ -22,6 +22,7 @@ import {
 } from '../format';
 import { useRemote } from '../useRemote';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
+import { OfferPreview } from './OfferPreview';
 import { EmptyNote, ErrorNote, Field, LoadingNote, Sheet } from './ui';
 
 type OfferData = {
@@ -54,6 +55,28 @@ function couponDiscount(coupon: CouponView): string {
   return 'discount';
 }
 
+const layoutChoices: {
+  value: PresentationLayout;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    value: 'classic',
+    label: 'Classic',
+    hint: 'One column, with the image above the details.',
+  },
+  {
+    value: 'split',
+    label: 'Split',
+    hint: 'Image and gallery beside the details.',
+  },
+  {
+    value: 'poster',
+    label: 'Poster',
+    hint: 'Full-width image with the title over it.',
+  },
+];
+
 function OfferEditSheet({
   project,
   item,
@@ -70,6 +93,12 @@ function OfferEditSheet({
     item.display_metadata.description,
   );
   const [imageUrl, setImageUrl] = useState(item.display_metadata.image_url);
+  const [layout, setLayout] = useState<PresentationLayout>(
+    item.presentation.layout,
+  );
+  const [iconUrl, setIconUrl] = useState(item.presentation.icon_url ?? '');
+  const [heroUrl, setHeroUrl] = useState(item.presentation.hero_url ?? '');
+  const [gallery, setGallery] = useState(item.presentation.gallery_urls);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -84,6 +113,12 @@ function OfferEditSheet({
           name: displayName.trim(),
           description: description.trim(),
           image_url: imageUrl,
+        },
+        presentation: {
+          layout,
+          icon_url: iconUrl.trim() || null,
+          hero_url: heroUrl.trim() || null,
+          gallery_urls: gallery.map((url) => url.trim()).filter(Boolean),
         },
       });
       onSaved();
@@ -134,6 +169,89 @@ function OfferEditSheet({
               ))}
             </select>
           </Field>
+          <div className="layout-block">
+            <div className="label">Layout</div>
+            <div
+              className="layout-choices"
+              role="radiogroup"
+              aria-label="Buyer page layout"
+            >
+              {layoutChoices.map((choice) => (
+                <label
+                  key={choice.value}
+                  className={
+                    layout === choice.value
+                      ? 'layout-choice on'
+                      : 'layout-choice'
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="buyer-layout"
+                    value={choice.value}
+                    checked={layout === choice.value}
+                    onChange={() => setLayout(choice.value)}
+                  />
+                  <b>{choice.label}</b>
+                  <span>{choice.hint}</span>
+                </label>
+              ))}
+            </div>
+            <Field label="Icon URL" hint="square, shown beside the name">
+              <input
+                value={iconUrl}
+                onChange={(event) => setIconUrl(event.target.value)}
+                maxLength={2000}
+                placeholder="https://…"
+              />
+            </Field>
+            <Field label="Hero URL" hint="wide; the item image when blank">
+              <input
+                value={heroUrl}
+                onChange={(event) => setHeroUrl(event.target.value)}
+                maxLength={2000}
+                placeholder="https://…"
+              />
+            </Field>
+            <Field label="Gallery" hint="up to 5 images">
+              <div className="gallery-rows">
+                {gallery.map((url, index) => (
+                  <div className="gallery-row" key={index}>
+                    <input
+                      value={url}
+                      onChange={(event) =>
+                        setGallery(
+                          gallery.map((entry, at) =>
+                            at === index ? event.target.value : entry,
+                          ),
+                        )
+                      }
+                      maxLength={2000}
+                      placeholder="https://…"
+                    />
+                    <button
+                      type="button"
+                      className="lnk"
+                      onClick={() =>
+                        setGallery(gallery.filter((_entry, at) => at !== index))
+                      }
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+                {gallery.length < 5 ? (
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => setGallery([...gallery, ''])}
+                  >
+                    Add image
+                  </button>
+                ) : null}
+              </div>
+            </Field>
+          </div>
           <div className="acts">
             <button type="submit" className="btn" disabled={busy}>
               {busy ? 'Saving…' : 'Save'}
@@ -150,18 +268,16 @@ function OfferEditSheet({
 }
 
 function PreviewSheet({
+  project,
   item,
   plan,
   onClose,
 }: {
+  project: ProjectView;
   item: ItemView;
   plan: PlanView | undefined;
   onClose: () => void;
 }) {
-  const load = useCallback(() => api.publicItem(item.link_id), [item.link_id]);
-  const remote = useRemote(load);
-  const pub: PublicItem | null = remote.data;
-
   return (
     <Sheet
       label="Preview"
@@ -184,18 +300,7 @@ function PreviewSheet({
           </div>
         </div>
       </div>
-      {remote.loading ? <LoadingNote what="the buyer page" /> : null}
-      <ErrorNote error={remote.error} />
       <div className="sect first">
-        <div className="k">Display</div>
-        <div className="v">
-          <div>{pub?.name ?? item.display_metadata.name}</div>
-          <div className="mut">
-            {pub?.description ?? item.display_metadata.description}
-          </div>
-        </div>
-      </div>
-      <div className="sect">
         <div className="k">Buy link</div>
         <div className="v">
           {shortUrl(buyLink(item.link_id, window.location.origin))}{' '}
@@ -212,6 +317,12 @@ function PreviewSheet({
           </div>
         </div>
       ) : null}
+      <div className="sect">
+        <div className="k">Page</div>
+        <div className="v">
+          <OfferPreview item={item} plan={plan} sellerName={project.name} />
+        </div>
+      </div>
     </Sheet>
   );
 }
@@ -806,6 +917,7 @@ export function OfferPage({
       ) : null}
       {preview ? (
         <PreviewSheet
+          project={project}
           item={item}
           plan={plan}
           onClose={() => setPreview(false)}

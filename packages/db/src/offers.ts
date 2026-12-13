@@ -15,6 +15,7 @@ import type {
   ProviderCatalogItem,
   ProviderPriceLinkView,
 } from '@hummingbird/contracts';
+import { presentationView } from '@hummingbird/contracts';
 import { CommerceError } from '@hummingbird/domain/errors';
 import { parseCreatorEndpoint } from './endpoint-url.js';
 
@@ -182,6 +183,7 @@ type ItemRow = {
   creator_connection_id: string | null;
   provider_connection_id: string | null;
   display_metadata: ItemView['display_metadata'];
+  presentation: unknown;
   published_at: Date | null;
   created_at: Date;
 };
@@ -199,6 +201,7 @@ function itemRecord(row: ItemRow): ItemRecord {
     creatorConnectionId: row.creator_connection_id,
     providerConnectionId: row.provider_connection_id,
     displayMetadata: row.display_metadata,
+    presentation: presentationView(row.presentation),
     publishedAt: row.published_at,
     createdAt: row.created_at,
   };
@@ -257,12 +260,12 @@ function couponError(error: unknown): never {
 
 const itemColumns = `id, project_id, slug, link_id, plan_version_id, provider, product_ref,
   endpoint_url, creator_connection_id, provider_connection_id,
-  display_metadata, published_at, created_at`;
+  display_metadata, presentation, published_at, created_at`;
 
 function itemColumnValue(
   row: ItemRow,
   requestKey: string,
-): string | null | ItemView['display_metadata'] {
+): string | null | ItemView['display_metadata'] | ItemView['presentation'] {
   switch (requestKey) {
     case 'plan_version_id':
       return row.plan_version_id;
@@ -278,6 +281,8 @@ function itemColumnValue(
       return row.provider_connection_id;
     case 'display_metadata':
       return row.display_metadata;
+    case 'presentation':
+      return presentationView(row.presentation);
     default:
       return null;
   }
@@ -969,6 +974,7 @@ export class PostgresOfferStore implements OfferStore {
           ['creator_connection_id', 'creator_connection_id'],
           ['provider_connection_id', 'provider_connection_id'],
           ['display_metadata', 'display_metadata'],
+          ['presentation', 'presentation'],
         ];
         const values: unknown[] = [creatorId, projectId, itemId];
         const assignments: string[] = [];

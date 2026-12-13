@@ -8,6 +8,7 @@ import type {
   CreatePlanVersionRequest,
   CouponView,
   ItemDetailView,
+  ItemPresentation,
   ItemView,
   OfferOptionsView,
   PlanDetailView,
@@ -86,6 +87,7 @@ export type ItemRecord = {
   creatorConnectionId: string | null;
   providerConnectionId: string | null;
   displayMetadata: ItemView['display_metadata'];
+  presentation: ItemPresentation;
   publishedAt: Date | null;
   createdAt: Date;
 };
@@ -386,6 +388,7 @@ function itemView(item: ItemRecord): ItemView {
     creator_connection_id: item.creatorConnectionId,
     provider_connection_id: item.providerConnectionId,
     display_metadata: item.displayMetadata,
+    presentation: item.presentation,
     published_at: item.publishedAt?.toISOString() ?? null,
     created_at: item.createdAt.toISOString(),
   };
@@ -980,6 +983,7 @@ export function createOfferUseCases({
         name: item.displayMetadata.name,
         description: item.displayMetadata.description,
         image_url: item.displayMetadata.image_url,
+        presentation: item.presentation,
         price_minor: version.priceMinor,
         currency: version.currency,
         quota: version.quota,

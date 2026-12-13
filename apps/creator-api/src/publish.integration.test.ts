@@ -492,6 +492,12 @@ suite('publish against the fake creator', () => {
     expect(response.json()).toEqual({
       slug: 'item-one',
       ...lastGood,
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
       price_minor: 500,
       currency: 'USD',
       quota: 100,

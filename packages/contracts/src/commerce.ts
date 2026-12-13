@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ItemPresentation } from './offers.js';
 
 const identifier = z.string().min(1).max(255);
 
@@ -217,6 +218,7 @@ export type PublicItem = {
   name: string;
   description: string;
   image_url: string;
+  presentation: ItemPresentation;
   price_minor: number;
   currency: string;
   quota: number;
