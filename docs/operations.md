@@ -1630,10 +1630,10 @@ To prove a rerun resumes, run again with the same `HUMMINGBIRD_SERVER_KEY`:
 BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs
 ```
 
-A second run reuses the creator's existing Paddle connection and endpoint. It
-stops with both URLs named if the stored checkout is not `FAKE_CHECKOUT_URL`.
-It issues a key only when `HUMMINGBIRD_SERVER_KEY` is unset, and it never
-prints the key.
+A second run reuses the creator's existing Paddle connection and endpoint. An
+unset checkout URL is reused too; the run stops with both URLs named only when
+the stored checkout is set and differs from `FAKE_CHECKOUT_URL`. It issues a
+key only when `HUMMINGBIRD_SERVER_KEY` is unset, and it never prints the key.
 
 This fixture is for staging only. `scripts/smoke-local.sh` already covers the
 same money path locally, against a temporary PostgreSQL cluster and

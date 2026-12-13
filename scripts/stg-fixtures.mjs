@@ -41,7 +41,8 @@
 // creator endpoint, a plan, a second plan version and a sellable item,
 // acknowledges the provider price and publishes the item. A second run
 // against the same creator reuses the existing Paddle connection and creator
-// endpoint, and stops if the stored checkout is not FAKE_CHECKOUT_URL.
+// endpoint, and stops only when the stored checkout is set and differs from
+// FAKE_CHECKOUT_URL.
 //
 // --verify drives one buyer: it starts a checkout and clicks Pay on the fake
 // creator's page. It waits for the order to become paid and fulfilled, redeems
@@ -384,11 +385,12 @@ try {
       throw new Error(
         `the platform named paddle connection ${connectionId} as existing but did not list it`,
       );
-    if (found.checkout_url !== fakeCheckoutUrl)
+    // An unset checkout is normal on a connection made before the checkout
+    // moved to the creator endpoint, so only a set, different URL stops it.
+    const storedCheckout = found.checkout_url;
+    if (storedCheckout && storedCheckout !== fakeCheckoutUrl)
       throw new Error(
-        `the existing paddle connection ${connectionId} has checkout ${
-          found.checkout_url ?? '(none)'
-        }, not FAKE_CHECKOUT_URL ${fakeCheckoutUrl}`,
+        `the existing paddle connection ${connectionId} has checkout ${storedCheckout}, not FAKE_CHECKOUT_URL ${fakeCheckoutUrl}`,
       );
   } else {
     throw new Error(
