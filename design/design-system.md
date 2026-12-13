@@ -194,4 +194,6 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 
 - Locked by the owner on 2026-12-11, then re-locked on 2026-12-12 to the verified-email sign-in
   copy and the flat header band (`<!-- design:locked:ce9ebd4 2026-12-12 -->`).
+- Re-locked again on 2026-12-13 to the shape-only ink app icon and the header bird-and-word
+  lockup (`<!-- design:locked:c4cb0c4 2026-12-13 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
