@@ -557,6 +557,15 @@ suite('Postgres offer store', () => {
     );
     const secondCreatorId = secondCreator.rows[0]!.id;
     const secondProjectId = await createDefaultProject(secondCreatorId);
+    const secondProviderConnectionId = await new PostgresConnectionStore(
+      pool,
+      createAesGcmEncryption('11'.repeat(32)),
+    ).attachOwnedConnection({
+      creatorId: secondCreatorId,
+      provider: 'stripe',
+      providerAccountId: 'acct_second',
+      actorId: secondCreatorId,
+    });
     const secondConnection = await pool.query<{ id: string }>(
       `INSERT INTO creator_connection
          (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
@@ -582,6 +591,7 @@ suite('Postgres offer store', () => {
         ...item(secondVersion.rows[0]!.id),
         project_id: secondProjectId,
         creator_connection_id: secondConnection.rows[0]!.id,
+        provider_connection_id: secondProviderConnectionId,
       },
       now,
       audit: {
