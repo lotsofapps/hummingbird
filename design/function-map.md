@@ -191,7 +191,7 @@ One line per entry: why it is that unit and not smaller or larger.
 | P7 | One row action; refused while an item still names it. |
 | P8 | A read-only guide; a page section, because the creator copies from it. |
 | P9 | A list of provider connections; a page section. |
-| P10 | One connection attach; a sheet with no account fields. |
+| P10 | One connection write; a sheet, because the checkout URL is part of the row. |
 | P11 | A new row plus a repoint; a sheet with the four steps, never a rotate button. |
 | P12 | One row action; refused while an item still names it. |
 | P13 | A list of keys; a page section. |
