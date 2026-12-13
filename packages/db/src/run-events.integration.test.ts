@@ -7,11 +7,7 @@ import {
   createPurchaseHandleSigner,
 } from '@hummingbird/application/commerce';
 import { createRunEventLog } from '@hummingbird/application/run-events';
-import type {
-  CreatorService,
-  PaymentProvider,
-  PaymentProviderReader,
-} from '@hummingbird/providers/commerce';
+import type { CreatorService } from '@hummingbird/providers/commerce';
 import { PostgresCommerceStore } from './commerce.js';
 import { PostgresConnectionStore } from './connections.js';
 import { applyMigrations } from './migrate.js';
@@ -54,11 +50,12 @@ suite('db run events integration', () => {
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
     });
-    const providerConnectionId = await connections.provisionStripe({
+    const providerConnectionId = await connections.attachOwnedConnection({
       creatorId,
+      provider: 'stripe',
       providerAccountId: 'acct_test',
-      apiKey: 'sk_test_fixture',
-      actorId: 'operator-test',
+      checkoutUrl: 'https://creator.example/checkout',
+      actorId: creatorId,
     });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
@@ -115,23 +112,9 @@ suite('db run events integration', () => {
       }),
       probeEndpoint: async () => {},
     };
-    let checkoutNonce: string | undefined;
-    const provider: PaymentProvider = {
-      name: 'stripe',
-      createCheckout: async (input) => {
-        checkoutNonce = input.checkoutNonce;
-        return {
-          sessionId: 'session-1',
-          checkoutUrl: 'https://pay.example/session-1',
-          expiresAt: new Date(at.getTime() + 1_800_000),
-        };
-      },
-    };
-    const providers: PaymentProviderReader = { forProvider: () => provider };
     const useCases = createCommerceUseCases({
       store,
       creator,
-      providers,
       handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
       encryption: createAesGcmEncryption('11'.repeat(32)),
       email: { send: async () => undefined },
@@ -152,12 +135,15 @@ suite('db run events integration', () => {
       { sellable_item_slug: 'item-one', idempotency_key: 'run-event-key' },
       run,
     );
+    const checkoutNonce = new URL(checkout.checkout_url).searchParams.get(
+      'checkout_key',
+    );
     const noticed = await useCases.markPaidNotice({
       creatorId,
       orderId: checkout.order_id,
       actorId: creatorId,
       source: 'service',
-      checkoutKey: checkoutNonce,
+      checkoutKey: checkoutNonce ?? undefined,
       amountMinor: 500,
       currency: 'USD',
     });
@@ -175,7 +161,7 @@ suite('db run events integration', () => {
     expect(rows.rows.map((row) => row.event)).toEqual([
       'checkout.started',
       'reservation.created',
-      'provider.checkout.created',
+      'checkout.handed_off',
     ]);
     expect(new Set(rows.rows.map((row) => row.run_id))).toEqual(
       new Set([runId]),

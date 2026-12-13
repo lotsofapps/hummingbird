@@ -7,10 +7,10 @@
 #
 # This wrapper adds nothing to how the stack runs: `up` and `down` call
 # scripts/stack.sh, the one command on every host. What is left here is the
-# staging-only work: read the env file, derive the checkout URLs from the public
-# hostname, and print them. There is no process to spawn and no PID to record:
-# the containers are podman's. The platform takes no provider webhook, so there
-# is no provider destination to print or re-point.
+# staging-only work: read the env file and print the public edge. There is no
+# process to spawn and no PID to record: the containers are podman's. The
+# platform stores no provider credential and takes no provider webhook, so
+# there is no provider destination to print or re-point.
 #
 # `check` needs no secret. It builds the images, starts the stack with a
 # throwaway env file and its own postgres volume, and proves the edge contract:
@@ -28,7 +28,7 @@ usage: stg.sh <check|up|down>
   down    stop the stack
 
 Environment: HB_ENV_FILE (up/down; default ~/.local/state/flea-market/stg.env),
-HB_STG_STATE (derived runtime env; default ~/.local/state/flea-market/stg),
+HB_STG_STATE (stale runtime env cleanup; default ~/.local/state/flea-market/stg),
 HB_EDGE_PORT (check; default 8080).
 EOF
 }
@@ -135,8 +135,6 @@ PURCHASE_HANDLE_KEY_VERSION=1
 PURCHASE_HANDLE_KEY=$(random_hex)
 PURCHASE_HANDLE_PREVIOUS_KEYS=
 TRUST_PROXY=10.231.7.10
-CHECKOUT_SUCCESS_URL=http://127.0.0.1:${edge_port}/purchase
-CHECKOUT_CANCEL_URL=http://127.0.0.1:${edge_port}/purchase
 DASHBOARD_ORIGIN=http://127.0.0.1:${edge_port}
 DASHBOARD_URL=http://127.0.0.1:${edge_port}
 CREATOR_API_PUBLIC_URL=http://127.0.0.1:${edge_port}
@@ -149,9 +147,6 @@ OIDC_ISSUER=
 OIDC_CLIENT_ID=
 OIDC_CLIENT_SECRET=
 SESSION_KEY=
-PADDLE_API_BASE=
-PADDLE_TAX_CATEGORY=
-PAYPAL_API_BASE=
 CREATOR_ENDPOINT_ALLOWLIST=
 CLOUDFLARE_TUNNEL_TOKEN=
 EOF
@@ -195,16 +190,14 @@ EOF
 }
 
 run_up() {
-  local state_dir source_env runtime_env tunnel missing=() name
-  state_dir=${HB_STG_STATE:-$HOME/.local/state/flea-market/stg}
-  mkdir -p "$state_dir"
+  local source_env tunnel missing=() name
   source_env=${HB_ENV_FILE:-$HOME/.local/state/flea-market/stg.env}
   load_env_file "$source_env"
 
   for name in DATABASE_URL CREATOR_API_PUBLIC_URL CLOUDFLARE_TUNNEL_TOKEN \
-    PADDLE_API_KEY COMMERCE_ENCRYPTION_KEY \
+    COMMERCE_ENCRYPTION_KEY \
     PURCHASE_HANDLE_KEY PURCHASE_HANDLE_KEY_VERSION SESSION_KEY \
-    OPERATOR_TOKEN TRUST_PROXY CHECKOUT_SUCCESS_URL CHECKOUT_CANCEL_URL; do
+    OPERATOR_TOKEN TRUST_PROXY; do
     [[ -n "${!name:-}" ]] || missing+=("$name")
   done
   if ((${#missing[@]} > 0)); then
@@ -212,25 +205,15 @@ run_up() {
   fi
   [[ "${HB_PROFILE:-}" == tunnel ]] ||
     die "$source_env must set HB_PROFILE=tunnel for staging"
-  [[ -f packages/config/dist/stg-runtime-cli.js ]] ||
-    die "packages/config/dist/stg-runtime-cli.js is missing; run: pnpm -r --if-present build"
 
   tunnel=${CREATOR_API_PUBLIC_URL%/}
 
-  # The source file stays untouched; the runtime copy carries only the two
-  # checkout lines rewritten to the public host. Never echo either file.
-  echo "stg: deriving the runtime environment from $tunnel"
-  runtime_env="$state_dir/runtime.env"
-  (umask 077 && node packages/config/dist/stg-runtime-cli.js \
-    "$source_env" "$tunnel" >"$runtime_env")
-  chmod 600 "$runtime_env"
-
-  stack up --env-file "$runtime_env"
+  stack up --env-file "$source_env"
 
   printf '\nstg: up\n'
   printf '  edge      http://127.0.0.1:%s\n' "${HB_EDGE_PORT:-8080}"
   printf '  tunnel    %s\n' "$tunnel"
-  printf '  runtime   %s\n' "$runtime_env"
+  printf '  env       %s\n' "$source_env"
 }
 
 run_down() {

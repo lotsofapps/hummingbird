@@ -62,7 +62,6 @@ alone can leave the old build running.
 | face     | routes                                                                                                | when                                                                 |
 | -------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | creator  | `POST /creator/v1/metadata`, `POST /creator/v1/reservations`, `POST /creator/v1/reservations/confirm` | always; bearer `CREATOR_TOKEN` required                              |
-| paddle   | `POST /paddle/transactions`                                                                           | always; no bearer token                                              |
 | checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and `CREATOR_API_KEY` are set |
 | fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | only when `FAKE_FAULTS=1`                                            |
 | health   | `GET /health`                                                                                         | always; no counters, no auth                                         |
@@ -94,7 +93,7 @@ carrying the run id the platform sent and the answer it gave.
 
 ## The checkout face
 
-A seller-owned Paddle connection hands the buyer to the creator's own checkout
+A creator-owned Paddle connection hands the buyer to the creator's own checkout
 page. The fake serves one. `GET /checkout` renders the order from the handoff
 link; `POST /checkout/pay` builds a Paddle `transaction.completed` notice and
 signs it (HMAC-SHA256 over `<ts>:<raw body>`) with Paddle's notification secret.
@@ -128,7 +127,7 @@ carries no script and no external asset, never shows either secret, and no log
 line carries a secret or the checkout key.
 
 The connection's checkout URL must be HTTPS, so use this face through a tunnel
-or on staging, not on a plain loopback address. To create the seller-owned
+or on staging, not on a plain loopback address. To attach the creator-owned
 connection on staging, run `scripts/stg-fixtures.mjs` with
 `FAKE_CHECKOUT_URL=https://<fake>/checkout`; it prints the connection id.
 
@@ -169,18 +168,19 @@ The command prints the connection id. The endpoint contract is
 name that resolves to a loopback or private address is refused at checkout even
 with the allowlist entry.
 
-To make the platform's checkouts use the fake's Paddle face, point the base at
-it. Outside `development` and `test` a custom base must name the host its key
-belongs to, so this is a development-only setting:
+Register the creator-owned Paddle connection whose hosted checkout URL is this
+fake's `/checkout`. Attach it with the creator's key:
 
 ```bash
-PADDLE_API_BASE=http://127.0.0.1:4100/paddle
+curl -fsS -X POST http://127.0.0.1:3000/v1/provider-connections \
+  -H "authorization: Bearer <creator key>" \
+  -H 'content-type: application/json' \
+  -d '{"provider":"paddle","provider_account_id":"<seller id>","checkout_url":"https://<fake>/checkout"}'
 ```
 
-Register the seller-owned Paddle connection whose checkout URL is this fake's
-`/checkout`. The platform sends the buyer there and never receives a Paddle
-webhook; the fake verifies the notice and posts the paid notice itself. The
-connection's provider account id must be the seller id Paddle signs for.
+The platform sends the buyer there and stores no provider credential. It never
+receives a Paddle webhook; the fake verifies the notice and posts the paid
+notice itself. The provider account id is the seller id Paddle signs for.
 
 ## Read the log
 

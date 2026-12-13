@@ -242,6 +242,9 @@ function CouponSheet({
   const [max, setMax] = useState(
     coupon?.max_redemptions ? String(coupon.max_redemptions) : '',
   );
+  const [discountRef, setDiscountRef] = useState(
+    coupon?.provider_discount_ref ?? '',
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
@@ -260,6 +263,7 @@ function CouponSheet({
               amount_minor: majorToMinor(Number(amount), currency),
             }),
         ...(max.trim() ? { max_redemptions: Number(max) } : {}),
+        provider_discount_ref: discountRef.trim(),
       };
       if (coupon) {
         await api.updateCoupon(coupon.id, base);
@@ -341,6 +345,16 @@ function CouponSheet({
               />
             </Field>
           )}
+          <Field
+            label="Provider discount reference"
+            hint="the coupon id in your provider account"
+          >
+            <input
+              value={discountRef}
+              onChange={(event) => setDiscountRef(event.target.value)}
+              placeholder="discount_…"
+            />
+          </Field>
           <Field label="Max redemptions" hint="leave blank for no limit">
             <input
               inputMode="numeric"
@@ -352,7 +366,9 @@ function CouponSheet({
             <button
               type="submit"
               className="btn"
-              disabled={busy || !code.trim()}
+              disabled={
+                busy || !code.trim() || (!coupon && !discountRef.trim())
+              }
             >
               {busy ? 'Saving…' : coupon ? 'Save coupon' : 'Create coupon'}
             </button>

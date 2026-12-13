@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Pool, PoolClient } from 'pg';
 import type {
-  CouponProviderContext,
   ItemRecord,
   OfferAudit,
   OfferOptionRecord,
@@ -1009,21 +1008,14 @@ export class PostgresOfferStore implements OfferStore {
       currency: string;
       quota: string;
       provider: ProviderCatalogItem['provider'];
-      seller_owned: boolean;
       provider_price_id: string | null;
     }>(
       `SELECT item.id, item.slug, item.plan_version_id, plan.price_minor,
               plan.currency, plan.quota, item.provider,
-              (provider.credentials_ciphertext IS NULL
-                AND provider.api_key_ciphertext IS NULL
-                AND provider.checkout_url IS NOT NULL) AS seller_owned,
               link.provider_price_id
        FROM sellable_item AS item
        JOIN plan_version AS plan
          ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
-       JOIN provider_connection AS provider
-         ON provider.creator_id = item.creator_id
-        AND provider.id = item.provider_connection_id
        LEFT JOIN provider_price_link AS link
          ON link.creator_id = item.creator_id
         AND link.sellable_item_id = item.id
@@ -1041,7 +1033,6 @@ export class PostgresOfferStore implements OfferStore {
       currency: row.currency,
       quota: Number(row.quota),
       provider: row.provider,
-      seller_owned: row.seller_owned,
       provider_price_id: row.provider_price_id,
     }));
   }
@@ -1109,72 +1100,6 @@ export class PostgresOfferStore implements OfferStore {
     });
   }
 
-  async couponProviderContext(input: {
-    creatorId: string;
-    itemId?: string | undefined;
-    couponId?: string | undefined;
-  }): Promise<CouponProviderContext | null> {
-    const result = input.couponId
-      ? await this.pool.query<{
-          item_id: string;
-          provider: ItemView['provider'];
-          provider_connection_id: string | null;
-          seller_owned: boolean;
-          currency: string;
-        }>(
-          `SELECT item.id AS item_id, item.provider,
-                  item.provider_connection_id,
-                  (provider.credentials_ciphertext IS NULL
-                    AND provider.api_key_ciphertext IS NULL
-                    AND provider.checkout_url IS NOT NULL) AS seller_owned,
-                  plan.currency
-           FROM coupon
-           JOIN sellable_item AS item
-             ON item.creator_id = coupon.creator_id
-            AND item.id = coupon.sellable_item_id
-           JOIN plan_version AS plan
-             ON plan.creator_id = item.creator_id
-            AND plan.id = item.plan_version_id
-           JOIN provider_connection AS provider
-             ON provider.creator_id = item.creator_id
-            AND provider.id = item.provider_connection_id
-           WHERE coupon.creator_id = $1 AND coupon.id = $2`,
-          [input.creatorId, input.couponId],
-        )
-      : await this.pool.query<{
-          item_id: string;
-          provider: ItemView['provider'];
-          provider_connection_id: string | null;
-          seller_owned: boolean;
-          currency: string;
-        }>(
-          `SELECT item.id AS item_id, item.provider,
-                  item.provider_connection_id,
-                  (provider.credentials_ciphertext IS NULL
-                    AND provider.api_key_ciphertext IS NULL
-                    AND provider.checkout_url IS NOT NULL) AS seller_owned,
-                  plan.currency
-           FROM sellable_item AS item
-           JOIN plan_version AS plan
-             ON plan.creator_id = item.creator_id
-            AND plan.id = item.plan_version_id
-           JOIN provider_connection AS provider
-             ON provider.creator_id = item.creator_id
-            AND provider.id = item.provider_connection_id
-           WHERE item.creator_id = $1 AND item.id = $2`,
-          [input.creatorId, input.itemId],
-        );
-    const context = result.rows[0];
-    if (!context?.provider_connection_id) return null;
-    return {
-      itemId: context.item_id,
-      provider: context.provider,
-      connectionId: context.provider_connection_id,
-      sellerOwned: context.seller_owned,
-      currency: context.currency,
-    };
-  }
-
   async findCoupon(
     creatorId: string,
     couponId: string,
@@ -1204,29 +1129,17 @@ export class PostgresOfferStore implements OfferStore {
       return await transaction(this.pool, async (client) => {
         const item = await client.query<{
           currency: string;
-          seller_owned: boolean;
         }>(
-          `SELECT plan.currency,
-                  (provider.credentials_ciphertext IS NULL
-                    AND provider.api_key_ciphertext IS NULL
-                    AND provider.checkout_url IS NOT NULL) AS seller_owned
+          `SELECT plan.currency
            FROM sellable_item AS item
            JOIN plan_version AS plan
              ON plan.creator_id = item.creator_id
             AND plan.id = item.plan_version_id
-           JOIN provider_connection AS provider
-             ON provider.creator_id = item.creator_id
-            AND provider.id = item.provider_connection_id
            WHERE item.creator_id = $1 AND item.id = $2 FOR SHARE OF item`,
           [input.creatorId, input.request.sellable_item_id],
         );
         const plan = item.rows[0];
         if (!plan) throw new CommerceError('not_found', 'item not found');
-        if (plan.seller_owned && !input.request.provider_discount_ref)
-          throw new CommerceError(
-            'invalid_request',
-            'provider_discount_ref is required for a seller-owned provider',
-          );
         const normalized = input.request.code.trim().toUpperCase();
         const result = await client.query<CouponRow>(
           `INSERT INTO coupon

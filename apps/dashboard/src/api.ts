@@ -294,12 +294,6 @@ export const api = {
           : {}),
       },
     ),
-  setProviderSecret: (id: string, purpose: 'catalog_read', value: string) =>
-    request<{ purpose: string }>(
-      'PUT',
-      `/v1/provider-connections/${encodeURIComponent(id)}/secrets/${purpose}`,
-      { value },
-    ),
   paidNotice: (
     orderId: string,
     input: { checkout_key?: string; amount_minor: number; currency: string },

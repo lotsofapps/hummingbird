@@ -48,7 +48,6 @@ async function report(url: string) {
     .body as {
     calls: Record<string, number>;
     last_request: { method: string; path: string } | null;
-    last_transaction: { id: string } | null;
     reservations: { granted: number; capacity: number; open: number };
     fault: { mode: string; remaining: number } | null;
   };
@@ -179,31 +178,6 @@ describe('fake-creator server', () => {
     expect(unknown.body).toEqual({ status: 'unknown' });
   });
 
-  it('serves the Paddle transaction face and reports what it saw', async () => {
-    const url = await start();
-    const transaction = await post(url, '/paddle/transactions', {
-      custom_data: { order_id: 'order-1' },
-    });
-    expect(transaction.status).toBe(200);
-    expect(transaction.body).toEqual({
-      data: {
-        id: 'txn_fake_1',
-        checkout: { url: 'https://sandbox-checkout.invalid/txn_fake_1' },
-      },
-    });
-
-    const seen = await report(url);
-    expect(seen.calls).toEqual({ 'POST /paddle/transactions': 1 });
-    expect(seen.last_request).toMatchObject({
-      method: 'POST',
-      path: '/paddle/transactions',
-    });
-    expect(seen.last_transaction).toMatchObject({
-      id: 'txn_fake_1',
-      custom_data: { order_id: 'order-1' },
-    });
-  });
-
   it('applies a 500 fault to exactly the next creator calls', async () => {
     const url = await start();
     const armed = await post(url, '/fake/fault', { mode: '500', count: 2 });
@@ -227,7 +201,10 @@ describe('fake-creator server', () => {
     const url = await start();
     await post(url, '/fake/fault', { mode: 'bad-metadata', count: 1 });
 
-    await post(url, '/paddle/transactions', {});
+    await post(url, '/creator/v1/reservations', {
+      product_ref: 'product-1',
+      attempt_key: 'attempt-1',
+    });
     const metadata = await post(url, '/creator/v1/metadata', {
       product_ref: 'product-1',
     });
@@ -354,10 +331,6 @@ describe('fake-creator server', () => {
     });
     expect(metadata.status).toBe(200);
     expect((metadata.body as { name: string }).name).toBe('Local fake item');
-    const transaction = await post(url, '/paddle/transactions', {
-      custom_data: { order_id: 'order-1' },
-    });
-    expect(transaction.status).toBe(200);
   });
 
   it('keeps the fault face off and /health on by default', async () => {

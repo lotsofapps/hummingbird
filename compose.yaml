@@ -103,8 +103,6 @@ services:
       # cannot set X-Forwarded-*. NODE_ENV=production refuses an empty value;
       # docs/operations.md states the contract.
       TRUST_PROXY: '${TRUST_PROXY:-none}'
-      CHECKOUT_SUCCESS_URL: '${CHECKOUT_SUCCESS_URL:-http://localhost:8080/purchase}'
-      CHECKOUT_CANCEL_URL: '${CHECKOUT_CANCEL_URL:-http://localhost:8080/purchase}'
       OPERATOR_TOKEN: '${OPERATOR_TOKEN:-}'
       OPERATOR_ID: '${OPERATOR_ID:-operator}'
       DASHBOARD_ORIGIN: '${DASHBOARD_ORIGIN:-}'
@@ -122,9 +120,6 @@ services:
       SESSION_KEY: '${SESSION_KEY:-}'
       CREATOR_API_PUBLIC_URL: '${CREATOR_API_PUBLIC_URL:-}'
       DASHBOARD_URL: '${DASHBOARD_URL:-}'
-      PADDLE_API_BASE: '${PADDLE_API_BASE:-}'
-      PADDLE_TAX_CATEGORY: '${PADDLE_TAX_CATEGORY:-}'
-      PAYPAL_API_BASE: '${PAYPAL_API_BASE:-}'
       CREATOR_ENDPOINT_ALLOWLIST: '${CREATOR_ENDPOINT_ALLOWLIST:-}'
     healthcheck:
       test:

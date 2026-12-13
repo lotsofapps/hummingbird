@@ -30,8 +30,6 @@ import { applyMigrations } from '@hummingbird/db/migrate';
 import type { CreatorEndpointAllowlist } from '@hummingbird/providers';
 import {
   createCreatorService,
-  createPaddlePaymentProvider,
-  createPaymentProviderReader,
   parseCreatorEndpointAllowlist,
 } from '@hummingbird/providers';
 import type { FakeCreatorServer } from '@hummingbird/fake-creator';
@@ -77,7 +75,7 @@ const expectedEvents = [
 const moneyEvents = new Set([
   'checkout.started',
   'reservation.created',
-  'provider.checkout.created',
+  'checkout.handed_off',
   'order.paid',
   'claim.issued',
   'claim.redeemed',
@@ -147,7 +145,6 @@ function buyerOptions(
     operatorToken,
     creatorEndpoint: `${fakeUrl}/creator`,
     creatorBearerToken: creatorToken,
-    paddleApiKey: 'pdl_local_fixture',
     paddleBusinessId: 'seller_fake_buyer',
     journalDir,
     ...overrides,
@@ -186,12 +183,6 @@ suite('fake-buyer server', () => {
       allowlist,
       log: (line) => serviceLines.push(JSON.stringify(line)),
     });
-    const paddle = createPaddlePaymentProvider({
-      connections,
-      successUrl: 'https://dashboard.example/purchase',
-      apiBase: `${fakeUrl}/paddle`,
-    });
-
     creatorApi = createCreatorApi({
       store: new PostgresCommerceStore(pool),
       offers: new PostgresOfferStore(pool),
@@ -201,7 +192,6 @@ suite('fake-buyer server', () => {
       notifications: { set: async () => ({ email: null }) },
       creator,
       connections,
-      providers: createPaymentProviderReader([paddle]),
       handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
       encryption,
       hashKey: hashCreatorKey,
@@ -307,7 +297,7 @@ suite('fake-buyer server', () => {
     expect(eventsFor(serviceLines, result.runId, moneyEvents)).toEqual([
       'checkout.started',
       'reservation.created',
-      'provider.checkout.created',
+      'checkout.handed_off',
       'claim.issued',
       'claim.redeemed',
       'entitlement.created',

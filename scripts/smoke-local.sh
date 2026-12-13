@@ -135,11 +135,8 @@ DATABASE_URL="$database_url" \
   COMMERCE_ENCRYPTION_KEY="$encryption_key" \
   PURCHASE_HANDLE_KEY_VERSION=1 \
   PURCHASE_HANDLE_KEY="$handle_key" \
-  CHECKOUT_SUCCESS_URL=https://dashboard.local/purchase \
-  CHECKOUT_CANCEL_URL=https://dashboard.local/purchase \
   OPERATOR_TOKEN="$operator_token" \
   CREATOR_ENDPOINT_ALLOWLIST="$creator_endpoint_allowlist" \
-  PADDLE_API_BASE="http://127.0.0.1:$fake_port/paddle" \
   PORT="$creator_port" \
   node apps/creator-api/dist/index.js >"$work/creator-api.log" 2>&1 &
 children+=($!)
@@ -162,7 +159,6 @@ if [[ "$mode" == demo ]]; then
     OPERATOR_TOKEN="$operator_token" \
     CREATOR_ENDPOINT="http://127.0.0.1:${fake_port}/creator" \
     CREATOR_BEARER_TOKEN=dev-creator-token \
-    PADDLE_API_KEY=pdl_local_smoke \
     PADDLE_BUSINESS_ID=seller_local_demo \
     JOURNAL_DIR="$repo_root/var/runs" \
     node apps/fake-buyer/dist/index.js || demo_status=$?

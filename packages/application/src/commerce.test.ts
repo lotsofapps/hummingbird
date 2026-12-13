@@ -11,11 +11,7 @@ import {
   createCommerceUseCases,
   createPurchaseHandleSigner,
 } from './commerce.js';
-import type {
-  CreatorService,
-  PaymentProvider,
-} from '@hummingbird/providers/commerce';
-import { PaymentProviderError } from '@hummingbird/providers/commerce';
+import type { CreatorService } from '@hummingbird/providers/commerce';
 
 const snapshot: PurchaseSnapshot = {
   sellableItemId: 'item-1',
@@ -70,6 +66,7 @@ function fixture(
         purchaseHandleHash: input.purchaseHandleHash,
         purchaseHandleNonceCiphertext: input.purchaseHandleNonceCiphertext,
         purchaseHandleKeyVersion: input.purchaseHandleKeyVersion,
+        checkoutNonceCiphertext: input.checkoutNonceCiphertext ?? null,
         providerIdempotencyKey: input.providerIdempotencyKey,
         reservationAttemptKey: input.reservationAttemptKey,
         reservationId: null,
@@ -215,17 +212,7 @@ function fixture(
     fetchMetadata,
     probeEndpoint,
   };
-  const createCheckout = vi.fn<PaymentProvider['createCheckout']>(async () => ({
-    sessionId: 'session-1',
-    checkoutUrl: 'https://pay.example/session-1',
-    expiresAt: new Date('2026-10-29T12:05:00Z'),
-  }));
-  const paymentProvider: PaymentProvider = {
-    name: 'stripe',
-    createCheckout,
-  };
   const creator = reservationCalls satisfies CreatorService;
-  const providers = { forProvider: vi.fn(() => paymentProvider) };
   const encryption = createAesGcmEncryption('11'.repeat(32));
   const handles = createPurchaseHandleSigner('v1', '22'.repeat(32));
   const alert = vi.fn(async () => undefined);
@@ -234,7 +221,6 @@ function fixture(
   const useCases = createCommerceUseCases({
     store,
     creator,
-    providers,
     handles,
     encryption,
     email,
@@ -250,12 +236,9 @@ function fixture(
   return {
     store,
     creator,
-    paymentProvider,
-    createCheckout,
     reserve,
     confirm,
     fetchMetadata,
-    providers,
     encryption,
     handles,
     alert,
@@ -266,8 +249,8 @@ function fixture(
 }
 
 describe('commerce use cases', () => {
-  it('reserves before creating hosted checkout and reuses persisted results on retry', async () => {
-    const f = fixture();
+  it('reserves before handing the buyer to the creator checkout and reuses persisted results on retry', async () => {
+    const f = fixture({ checkoutUrl: 'https://creator.example/checkout' });
     const request = {
       sellable_item_slug: 'starter',
       idempotency_key: 'checkout-key',
@@ -275,26 +258,16 @@ describe('commerce use cases', () => {
     const first = await f.useCases.checkout(request);
     const retry = await f.useCases.checkout(request);
     expect(first.order_id).toBe('order-1');
-    expect(first.checkout_url).toBe('https://pay.example/session-1');
+    expect(first.checkout_url).toContain('https://creator.example/checkout');
     expect(retry.order_id).toBe(first.order_id);
     expect(retry.checkout_url).toBe(first.checkout_url);
     expect(retry.purchase_handle).toBe(first.purchase_handle);
     expect(f.creator.reserve).toHaveBeenCalledTimes(1);
-    expect(f.createCheckout).toHaveBeenCalledTimes(1);
-    expect(f.reserve.mock.invocationCallOrder[0]).toBeLessThan(
-      f.createCheckout.mock.invocationCallOrder[0]!,
-    );
+    expect(f.store.saveProviderCheckout).toHaveBeenCalledTimes(1);
   });
 
-  it('hands a seller-owned order with no checkout page to the platform purchase page', async () => {
+  it('hands an order with no checkout page to the platform purchase page', async () => {
     const f = fixture();
-    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
-      snapshot: { ...snapshot, metadata: cachedMetadata },
-      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
-      providerPriceId: 'price-1',
-      providerVerificationState: 'verified',
-      sellerOwned: true,
-    });
     const request = {
       sellable_item_slug: 'starter',
       idempotency_key: 'checkout-key',
@@ -303,7 +276,6 @@ describe('commerce use cases', () => {
     const retry = await f.useCases.checkout(request);
     expect(first.checkout_url).toBe('/purchase');
     expect(retry.checkout_url).toBe('/purchase');
-    expect(f.createCheckout).not.toHaveBeenCalled();
     expect(f.store.saveProviderCheckout).toHaveBeenCalledTimes(1);
   });
 
@@ -327,7 +299,6 @@ describe('commerce use cases', () => {
     expect(handoff.searchParams.get('provider_connection_id')).toBe(
       'provider-connection-1',
     );
-    expect(f.createCheckout).not.toHaveBeenCalled();
   });
 
   it('omits the platform origin from the handoff when none is configured', async () => {
@@ -341,34 +312,6 @@ describe('commerce use cases', () => {
     expect(handoff.searchParams.get('provider_connection_id')).toBe(
       'provider-connection-1',
     );
-  });
-
-  it('names the provider refusal in the run when checkout cannot start', async () => {
-    const f = fixture();
-    f.createCheckout.mockRejectedValueOnce(
-      new PaymentProviderError(
-        'checkout_unavailable',
-        'Paddle answered 400 transaction_default_checkout_url_not_set',
-      ),
-    );
-    const events: { name: string; fields: Record<string, unknown> }[] = [];
-    const run = {
-      runId: 'run-checkout',
-      event: (name: string, fields?: Record<string, unknown>) =>
-        events.push({ name, fields: fields ?? {} }),
-    };
-    await expect(
-      f.useCases.checkout(
-        { sellable_item_slug: 'starter', idempotency_key: 'checkout-key' },
-        run,
-      ),
-    ).rejects.toMatchObject({ code: 'unavailable' });
-    const failed = events.find(
-      (line) =>
-        line.name === 'run.failed' &&
-        line.fields.cause === 'provider checkout unavailable',
-    );
-    expect(failed?.fields.outcome).toBe('checkout_unavailable');
   });
 
   it('reuses the stored snapshot on retry while metadata is unavailable', async () => {
@@ -393,32 +336,10 @@ describe('commerce use cases', () => {
     expect(retry.order_id).toBe(first.order_id);
     expect(retry.checkout_url).toBe(first.checkout_url);
     expect(f.fetchMetadata).not.toHaveBeenCalled();
-    expect(f.createCheckout).toHaveBeenCalledTimes(1);
+    expect(f.store.beginCheckout).toHaveBeenCalledTimes(1);
   });
 
-  it('creates the provider checkout with the stored price on retry', async () => {
-    const f = fixture();
-    const request = {
-      sellable_item_slug: 'starter',
-      idempotency_key: 'checkout-key',
-    };
-    f.createCheckout.mockRejectedValueOnce(new Error('provider down'));
-    await expect(f.useCases.checkout(request)).rejects.toMatchObject({
-      code: 'unavailable',
-    });
-    vi.mocked(f.store.findPublishedItem).mockResolvedValueOnce({
-      snapshot: { ...snapshot, priceMinor: 900, metadata: cachedMetadata },
-      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
-      providerPriceId: 'price-1',
-      providerVerificationState: 'verified',
-    });
-    await f.useCases.checkout(request);
-    expect(f.createCheckout).toHaveBeenLastCalledWith(
-      expect.objectContaining({ amountMinor: 500, currency: 'USD' }),
-    );
-  });
-
-  it('does not call the payment provider when reservation is unavailable', async () => {
+  it('does not hand the buyer off when reservation is unavailable', async () => {
     const f = fixture();
     f.reserve.mockResolvedValueOnce({ status: 'unavailable' });
     await expect(
@@ -427,14 +348,14 @@ describe('commerce use cases', () => {
         idempotency_key: 'key',
       }),
     ).rejects.toMatchObject({ code: 'unavailable' });
-    expect(f.createCheckout).not.toHaveBeenCalled();
+    expect(f.store.saveProviderCheckout).not.toHaveBeenCalled();
   });
 
   it.each([
     ['times out', 'creator timed out'],
     ['gets a malformed response', 'invalid creator reservation response'],
   ])(
-    'does not call the payment provider when reservation %s',
+    'does not hand the buyer off when reservation %s',
     async (_case, message) => {
       const f = fixture();
       f.reserve.mockRejectedValueOnce(new Error(message));
@@ -444,7 +365,7 @@ describe('commerce use cases', () => {
           idempotency_key: 'key',
         }),
       ).rejects.toMatchObject({ code: 'unavailable' });
-      expect(f.createCheckout).not.toHaveBeenCalled();
+      expect(f.store.saveProviderCheckout).not.toHaveBeenCalled();
     },
   );
 
@@ -485,7 +406,7 @@ describe('commerce use cases', () => {
     expectAudit(session);
     expect(session).toMatchObject({
       actorType: 'system',
-      action: 'provider_checkout_created',
+      action: 'platform_checkout_handoff',
     });
 
     vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
@@ -878,7 +799,6 @@ describe('commerce use cases', () => {
       message: 'provider price link is missing',
     });
     expect(f.store.beginCheckout).not.toHaveBeenCalled();
-    expect(f.createCheckout).not.toHaveBeenCalled();
   });
 
   it('refreshes expired item metadata and caches it', async () => {

@@ -5,15 +5,15 @@
 //   OPERATOR_TOKEN=<token> DATABASE_URL=<url> COMMERCE_ENCRYPTION_KEY=<hex> \
 //   node scripts/buyer-smoke.mjs
 //
-// The script provisions a fresh creator and its creator and Paddle connections,
-// creates and publishes an item, reads it as a buyer, drives checkout until the
-// Paddle transaction is created, then sends the paid notice the creator's
-// service would send after verifying Paddle's webhook, and repeats it. It
-// redeems the claim code for an entitlement, repeats the redemption to prove
-// the refusal, and drives the Usage API through authorize, settle and release.
-// The Creator API must run with CREATOR_ENDPOINT_ALLOWLIST naming the fake
-// origin and PADDLE_API_BASE pointing at the fake; the Usage API must run
-// against the same database. See docs/operations.md. scripts/smoke-local.sh
+// The script provisions a fresh creator and its creator connection, attaches a
+// creator-owned Paddle connection with a hosted checkout page, creates and
+// publishes an item, reads it as a buyer, and drives checkout to the creator's
+// page handoff. It then sends the paid notice the creator's service would send
+// after verifying Paddle's webhook, and repeats it. It redeems the claim code
+// for an entitlement, repeats the redemption to prove the refusal, and drives
+// the Usage API through authorize, settle and release. The Creator API must run
+// with CREATOR_ENDPOINT_ALLOWLIST naming the fake origin; the Usage API must
+// run against the same database. See docs/operations.md. scripts/smoke-local.sh
 // brings both up in one command. Exits non-zero on any failure.
 //
 // Environment: BASE_URL (http://127.0.0.1:3000), USAGE_BASE_URL
@@ -35,7 +35,7 @@ const operatorToken = process.env.OPERATOR_TOKEN;
 const fakePort = Number(process.env.FAKE_PORT ?? 4100);
 const fakeToken = 'dev-creator-token';
 const paddleAccountId = 'seller_local_smoke';
-const paddleApiKey = 'pdl_local_smoke';
+const fakeCheckoutUrl = `https://127.0.0.1:${fakePort}/checkout`;
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const quota = 100;
 
@@ -234,10 +234,19 @@ try {
   );
   pass('creator connection', creatorConnectionId);
 
-  const providerConnectionId = provision(
-    ['paddle', creator.creator_id, 'smoke', paddleAccountId],
-    { PADDLE_API_KEY: paddleApiKey },
-  );
+  const providerConnection = (
+    await call(
+      'POST',
+      '/v1/provider-connections',
+      {
+        provider: 'paddle',
+        provider_account_id: paddleAccountId,
+        checkout_url: fakeCheckoutUrl,
+      },
+      creatorAuth,
+    )
+  ).payload;
+  const providerConnectionId = providerConnection.connection_id;
   pass('paddle connection', providerConnectionId);
 
   const plan = (
@@ -331,29 +340,17 @@ try {
     (after.reservations?.granted ?? 0) - (before.reservations?.granted ?? 0);
   if (grantedSince !== 1)
     throw new Error(`the fake creator granted ${grantedSince} reservations`);
-  if (since('POST /paddle/transactions') !== 1)
-    throw new Error(
-      `the fake Paddle boundary received ${since('POST /paddle/transactions')} transactions`,
-    );
-  pass('provider boundary', 'one reservation, one Paddle transaction');
+  pass('provider boundary', 'one reservation, one checkout handoff');
 
-  // Phase: the creator's paid notice. The fake reports the transaction the
-  // way a provider dashboard does; in production the creator service verifies
-  // Paddle's webhook, converts it, and sends this notice with its own key.
-  const transaction = after.last_transaction;
-  if (!transaction?.id)
-    throw new Error('the fake reported no Paddle transaction');
-  if (transaction.custom_data?.order_id !== checkout.order_id)
-    throw new Error(
-      'the Paddle transaction does not carry this order in custom_data',
-    );
-  const checkoutTransactionId = checkoutUrl.pathname.replace(/^\//, '');
-  if (checkoutTransactionId !== transaction.id)
-    throw new Error('the checkout URL does not name the Paddle transaction');
-
-  const checkoutKey = transaction.custom_data?.checkout_nonce;
-  if (typeof checkoutKey !== 'string')
-    throw new Error('the Paddle transaction carries no checkout key');
+  // Phase: the creator's paid notice. The checkout URL carries the key the
+  // creator page returns in its notice; in production the creator service
+  // verifies Paddle's webhook, converts it, and sends this notice with its own
+  // key.
+  const checkoutKey = checkoutUrl.searchParams.get('checkout_key');
+  if (typeof checkoutKey !== 'string' || !checkoutKey)
+    throw new Error('the checkout URL carries no checkout key');
+  if (checkoutUrl.searchParams.get('order_id') !== checkout.order_id)
+    throw new Error('the checkout URL carries another order');
   const notice = {
     checkout_key: checkoutKey,
     amount_minor: publicItem.price_minor,

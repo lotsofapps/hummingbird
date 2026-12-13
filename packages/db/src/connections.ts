@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { CommerceEncryption } from '@hummingbird/application/commerce';
 import {
@@ -36,63 +35,8 @@ export type CreatorEndpointRemoval =
   | { outcome: 'not_found' }
   | { outcome: 'referenced'; itemSlugs: string[] };
 
-export type StripeConnectionInput = {
-  creatorId: string;
-  providerAccountId: string;
-  apiKey: string;
-  actorId: string;
-};
-
-export type PaddleConnectionInput = {
-  creatorId: string;
-  providerAccountId: string;
-  apiKey?: string | undefined;
-  checkoutUrl?: string | undefined;
-  actorId: string;
-};
-
-export type ProviderSecretPurpose = 'catalog_read';
-
-export type ProviderSecretSaveInput = {
-  connectionId: string;
-  purpose: ProviderSecretPurpose;
-  value: string;
-  actorId: string;
-  /** Set when a creator writes; the row must belong to this creator. */
-  creatorId?: string | undefined;
-};
-
-export type PaypalConnectionInput = {
-  creatorId: string;
-  providerAccountId: string;
-  clientId: string;
-  clientSecret: string;
-  actorId: string;
-};
-
 export type ConnectionStore = CreatorConnectionReader & {
   provisionCreator(input: CreatorConnectionInput): Promise<string>;
-  provisionStripe(input: StripeConnectionInput): Promise<string>;
-  provisionPaddle(input: PaddleConnectionInput): Promise<string>;
-  provisionPaypal(input: PaypalConnectionInput): Promise<string>;
-  forStripeConnection(id: string): Promise<{
-    creatorId: string;
-    providerAccountId: string;
-    apiKey: string;
-  } | null>;
-  forPaddleConnection(id: string): Promise<{
-    creatorId: string;
-    providerAccountId: string | null;
-    sellerOwned: boolean;
-    apiKey: string | null;
-    checkoutUrl: string | null;
-  } | null>;
-  saveProviderSecret?(input: ProviderSecretSaveInput): Promise<void>;
-  deleteProviderSecret?(input: {
-    connectionId: string;
-    purpose: ProviderSecretPurpose;
-    actorId: string;
-  }): Promise<void>;
   forCreatorEndpoint(
     creatorId: string,
     projectId: string,
@@ -116,6 +60,7 @@ export type ConnectionStore = CreatorConnectionReader & {
     checkoutUrl?: string | undefined;
     actorId: string;
   }): Promise<string>;
+  creatorExists?(creatorId: string): Promise<boolean>;
   retireOwnedConnection?(input: {
     creatorId: string;
     connectionId: string;
@@ -132,12 +77,6 @@ export type ConnectionStore = CreatorConnectionReader & {
     checkoutUrl?: string | undefined;
     actorId: string;
   }): Promise<{ outcome: 'rotated'; id: string } | { outcome: 'not_found' }>;
-  forPaypalConnection(id: string): Promise<{
-    creatorId: string;
-    providerAccountId: string;
-    clientId: string;
-    clientSecret: string;
-  } | null>;
 };
 
 export class ConnectionExistsError extends Error {
@@ -352,150 +291,6 @@ export class PostgresConnectionStore implements ConnectionStore {
     );
   }
 
-  async provisionStripe(input: StripeConnectionInput): Promise<string> {
-    if (!input.apiKey.startsWith('sk_'))
-      throw new ConnectionInputError('invalid Stripe credential');
-    return transaction(this.pool, async (client) => {
-      const result = await client.query<{ id: string }>(
-        `INSERT INTO provider_connection
-          (creator_id, provider, provider_account_id, api_key_ciphertext)
-         VALUES ($1, 'stripe', $2, $3)
-         ON CONFLICT (creator_id, provider) WHERE retired_at IS NULL DO NOTHING
-         RETURNING id`,
-        [
-          input.creatorId,
-          input.providerAccountId,
-          this.encryption.encrypt(input.apiKey),
-        ],
-      );
-      if (!result.rows[0])
-        throw await duplicateProviderConnection(client, input, 'stripe');
-      const id = result.rows[0].id;
-      await auditConnection(client, input.creatorId, 'stripe', id, {
-        id: input.actorId,
-        kind: 'operator',
-      });
-      return id;
-    });
-  }
-
-  async provisionPaddle(input: PaddleConnectionInput): Promise<string> {
-    if (input.checkoutUrl) {
-      if (!/^https:\/\//.test(input.checkoutUrl))
-        throw new ConnectionInputError('invalid Paddle checkout URL');
-      const id = await transaction(this.pool, async (client) => {
-        const result = await client.query<{ id: string }>(
-          `INSERT INTO provider_connection
-            (creator_id, provider, provider_account_id, checkout_url,
-             verification_state)
-           VALUES ($1, 'paddle', $2, $3, $4)
-           ON CONFLICT (creator_id, provider) WHERE retired_at IS NULL DO NOTHING
-           RETURNING id`,
-          [
-            input.creatorId,
-            input.providerAccountId,
-            input.checkoutUrl,
-            'pending',
-          ],
-        );
-        if (!result.rows[0])
-          throw await duplicateProviderConnection(client, input, 'paddle');
-        const connectionId = result.rows[0].id;
-        await auditConnection(client, input.creatorId, 'paddle', connectionId, {
-          id: input.actorId,
-          kind: 'operator',
-        });
-        return connectionId;
-      });
-      return id;
-    }
-    if (!input.apiKey)
-      throw new ConnectionInputError('invalid Paddle credential');
-    return this.provisionProvider(input, 'paddle', {
-      apiKey: input.apiKey,
-    });
-  }
-
-  async provisionPaypal(input: PaypalConnectionInput): Promise<string> {
-    if (!input.clientId || !input.clientSecret)
-      throw new ConnectionInputError('invalid PayPal credential');
-    return this.provisionProvider(input, 'paypal', {
-      clientId: input.clientId,
-      clientSecret: input.clientSecret,
-    });
-  }
-
-  private async provisionProvider(
-    input: {
-      creatorId: string;
-      providerAccountId: string;
-      actorId: string;
-    },
-    provider: 'paddle' | 'paypal',
-    credentials: Record<string, string>,
-  ): Promise<string> {
-    return transaction(this.pool, async (client) => {
-      const result = await client.query<{ id: string }>(
-        `INSERT INTO provider_connection
-          (creator_id, provider, provider_account_id, credentials_ciphertext)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (creator_id, provider) WHERE retired_at IS NULL DO NOTHING
-         RETURNING id`,
-        [
-          input.creatorId,
-          provider,
-          input.providerAccountId,
-          this.encryption.encrypt(JSON.stringify(credentials)),
-        ],
-      );
-      if (!result.rows[0])
-        throw await duplicateProviderConnection(client, input, provider);
-      const id = result.rows[0].id;
-      await auditConnection(client, input.creatorId, provider, id, {
-        id: input.actorId,
-        kind: 'operator',
-      });
-      return id;
-    });
-  }
-
-  private async forProviderConnection(
-    id: string,
-    provider: 'paddle' | 'paypal',
-  ): Promise<{
-    creatorId: string;
-    providerAccountId: string;
-    credentials: Record<string, string>;
-  } | null> {
-    const result = await this.pool.query<{
-      creator_id: string;
-      provider_account_id: string;
-      credentials_ciphertext: string | null;
-    }>(
-      `SELECT creator_id, provider_account_id, credentials_ciphertext
-       FROM provider_connection AS connection
-       WHERE id = $1 AND provider = $2
-         AND EXISTS (
-           SELECT 1 FROM sellable_item AS item
-           WHERE item.creator_id = connection.creator_id
-             AND item.provider_connection_id = connection.id
-         )`,
-      [id, provider],
-    );
-    const row = result.rows[0];
-    if (!row || !row.credentials_ciphertext) return null;
-    const parsed: unknown = JSON.parse(
-      this.encryption.decrypt(row.credentials_ciphertext),
-    );
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-      throw new Error('provider credentials are invalid');
-    return {
-      creatorId: row.creator_id,
-      providerAccountId: row.provider_account_id,
-      credentials: parsed as Record<string, string>,
-    };
-  }
-
   /** The tenant's own row, for a save that may keep the stored token. */
   async forCreatorEndpoint(
     creatorId: string,
@@ -539,195 +334,6 @@ export class PostgresConnectionStore implements ConnectionStore {
     };
   }
 
-  async forStripeConnection(id: string) {
-    const result = await this.pool.query<{
-      creator_id: string;
-      provider_account_id: string;
-      api_key_ciphertext: string;
-    }>(
-      `SELECT creator_id, provider_account_id, api_key_ciphertext
-       FROM provider_connection AS connection WHERE id = $1 AND provider = 'stripe'
-         AND EXISTS (
-           SELECT 1 FROM sellable_item AS item
-           WHERE item.creator_id = connection.creator_id
-             AND item.provider_connection_id = connection.id
-         )`,
-      [id],
-    );
-    const row = result.rows[0];
-    if (!row) return null;
-    return {
-      creatorId: row.creator_id,
-      providerAccountId: row.provider_account_id,
-      apiKey: this.encryption.decrypt(row.api_key_ciphertext),
-    };
-  }
-
-  async forPaddleConnection(id: string) {
-    const result = await this.pool.query<{
-      creator_id: string;
-      provider_account_id: string | null;
-      credentials_ciphertext: string | null;
-      checkout_url: string | null;
-      catalog_read_ciphertext: string | null;
-    }>(
-      `SELECT connection.creator_id, connection.provider_account_id,
-              connection.credentials_ciphertext, connection.checkout_url,
-              catalog_read.ciphertext AS catalog_read_ciphertext
-       FROM provider_connection AS connection
-       LEFT JOIN provider_secret AS catalog_read
-         ON catalog_read.provider_connection_id = connection.id
-        AND catalog_read.purpose = 'catalog_read'
-       WHERE connection.id = $1 AND connection.provider = 'paddle'
-         AND EXISTS (
-           SELECT 1 FROM sellable_item AS item
-           WHERE item.creator_id = connection.creator_id
-             AND item.provider_connection_id = connection.id
-         )`,
-      [id],
-    );
-    const row = result.rows[0];
-    if (!row) return null;
-    const credentials = row.credentials_ciphertext
-      ? (JSON.parse(
-          this.encryption.decrypt(row.credentials_ciphertext),
-        ) as Record<string, string>)
-      : {};
-    const decrypt = (value: string | null) =>
-      value ? this.encryption.decrypt(value) : null;
-    return {
-      creatorId: row.creator_id,
-      providerAccountId: row.provider_account_id,
-      sellerOwned: row.credentials_ciphertext === null,
-      apiKey:
-        decrypt(row.catalog_read_ciphertext) ?? credentials.apiKey ?? null,
-      checkoutUrl: row.checkout_url,
-    };
-  }
-  async saveProviderSecret(input: ProviderSecretSaveInput): Promise<void> {
-    await transaction(this.pool, async (client) => {
-      const creatorId = await this.lockSellerOwnedConnection(
-        client,
-        input.connectionId,
-        input.creatorId,
-      );
-      const wrappedDek = this.encryption.encrypt(
-        `local:${creatorId}:${input.purpose}`,
-      );
-      const ciphertext = this.encryption.encrypt(input.value);
-      await client.query(
-        `INSERT INTO provider_secret
-          (creator_id, provider_connection_id, purpose, ciphertext,
-           wrapped_dek, key_version, aad)
-         VALUES ($1, $2, $3, $4, $5, 'commerce-v1', $6)
-         ON CONFLICT (provider_connection_id, purpose) DO UPDATE
-         SET ciphertext = EXCLUDED.ciphertext,
-             wrapped_dek = EXCLUDED.wrapped_dek,
-             key_version = EXCLUDED.key_version,
-             aad = EXCLUDED.aad,
-             rotated_at = now()`,
-        [
-          creatorId,
-          input.connectionId,
-          input.purpose,
-          ciphertext,
-          wrappedDek,
-          `${creatorId}:${input.purpose}`,
-        ],
-      );
-      await this.auditSecret(client, { ...input, creatorId }, 'set');
-    });
-  }
-
-  async deleteProviderSecret(input: {
-    connectionId: string;
-    purpose: ProviderSecretPurpose;
-    actorId: string;
-  }): Promise<void> {
-    await transaction(this.pool, async (client) => {
-      const creatorId = await this.lockSellerOwnedConnection(
-        client,
-        input.connectionId,
-      );
-      const deleted = await client.query(
-        `DELETE FROM provider_secret
-         WHERE provider_connection_id = $1 AND purpose = $2`,
-        [input.connectionId, input.purpose],
-      );
-      if (deleted.rowCount)
-        await this.auditSecret(client, { ...input, creatorId }, 'delete');
-    });
-  }
-
-  private async lockSellerOwnedConnection(
-    client: PoolClient,
-    connectionId: string,
-    creatorId?: string,
-  ): Promise<string> {
-    const found = await client.query<{ creator_id: string }>(
-      `SELECT creator_id FROM provider_connection
-       WHERE id = $1
-         AND ($2::uuid IS NULL OR creator_id = $2::uuid)
-         AND credentials_ciphertext IS NULL
-         AND api_key_ciphertext IS NULL
-         AND checkout_url IS NOT NULL
-         AND retired_at IS NULL
-       FOR UPDATE`,
-      [connectionId, creatorId ?? null],
-    );
-    const row = found.rows[0];
-    if (!row)
-      throw new ConnectionInputError(
-        'creator-owned provider connection not found',
-      );
-    return row.creator_id;
-  }
-  private async auditSecret(
-    client: PoolClient,
-    input: {
-      creatorId: string;
-      connectionId: string;
-      purpose: ProviderSecretPurpose;
-      actorId: string;
-    },
-    action: 'set' | 'delete',
-  ) {
-    const at = new Date();
-    await auditConnection(
-      client,
-      input.creatorId,
-      'paddle',
-      input.connectionId,
-      {
-        id: input.actorId,
-        kind: 'operator',
-      },
-    );
-    const after = { purpose: input.purpose, action };
-    await client.query(
-      `INSERT INTO audit_log
-        (creator_id, entitlement_id, actor_type, actor_id, entity_type,
-         entity_id, action, before_state, after_state, payload_hash,
-         idempotency_key_hash, occurred_at)
-       VALUES ($1, NULL, 'operator', $2, 'provider_secret', $3, $4, '{}', $5,
-               $6, $7, $8)`,
-      [
-        input.creatorId,
-        input.actorId,
-        input.connectionId,
-        `provider_secret.${action}`,
-        after,
-        createHash('sha256').update(JSON.stringify(after)).digest('hex'),
-        createHash('sha256')
-          .update(
-            `${input.connectionId}:${input.purpose}:${action}:${at.toISOString()}`,
-          )
-          .digest('hex'),
-        at,
-      ],
-    );
-  }
-
   /**
    * Attach a creator-owned connection. The row starts pending and carries the
    * creator's checkout page when one is supplied; it never stores a provider
@@ -766,13 +372,34 @@ export class PostgresConnectionStore implements ConnectionStore {
         return connectionId;
       });
     } catch (error) {
-      if ((error as { code?: string }).code === '23505')
-        throw new ConnectionInputError(
-          'an active connection for this provider already exists',
+      if ((error as { code?: string }).code === '23505') {
+        const existing = await this.pool.query<{ id: string }>(
+          `SELECT id FROM provider_connection
+           WHERE creator_id = $1 AND provider = $2 AND retired_at IS NULL
+           ORDER BY created_at DESC LIMIT 1`,
+          [input.creatorId, input.provider],
         );
+        const connectionId = existing.rows[0]?.id;
+        if (!connectionId)
+          throw new ConnectionInputError(
+            'an active connection for this provider already exists',
+          );
+        throw new ConnectionExistsError(
+          `an active connection for this provider already exists: ${connectionId}`,
+          connectionId,
+        );
+      }
       throw error;
     }
     return id;
+  }
+
+  async creatorExists(creatorId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      'SELECT 1 FROM creator WHERE id = $1',
+      [creatorId],
+    );
+    return (result.rowCount ?? 0) > 0;
   }
 
   /** Retire, never delete: an item that still names the row refuses first. */
@@ -830,11 +457,8 @@ export class PostgresConnectionStore implements ConnectionStore {
         provider: 'stripe' | 'paddle' | 'paypal';
         provider_account_id: string | null;
         checkout_url: string | null;
-        credentials_ciphertext: string | null;
-        api_key_ciphertext: string | null;
       }>(
-        `SELECT provider, provider_account_id, checkout_url,
-                credentials_ciphertext, api_key_ciphertext
+        `SELECT provider, provider_account_id, checkout_url
          FROM provider_connection
          WHERE creator_id = $1 AND id = $2 AND retired_at IS NULL
          FOR UPDATE`,
@@ -842,13 +466,6 @@ export class PostgresConnectionStore implements ConnectionStore {
       );
       const old = found.rows[0];
       if (!old) return { outcome: 'not_found' };
-      if (
-        old.credentials_ciphertext !== null ||
-        old.api_key_ciphertext !== null
-      )
-        throw new ConnectionInputError(
-          'only a creator-owned connection can be rotated',
-        );
       await client.query(
         `UPDATE provider_connection SET retired_at = now() WHERE id = $1`,
         [input.connectionId],
@@ -879,43 +496,6 @@ export class PostgresConnectionStore implements ConnectionStore {
       return { outcome: 'rotated', id };
     });
   }
-
-  async forPaypalConnection(id: string) {
-    const row = await this.forProviderConnection(id, 'paypal');
-    if (!row) return null;
-    const { clientId, clientSecret } = row.credentials;
-    if (!clientId || !clientSecret)
-      throw new Error('PayPal credentials are incomplete');
-    return {
-      creatorId: row.creatorId,
-      providerAccountId: row.providerAccountId,
-      clientId,
-      clientSecret,
-    };
-  }
-}
-
-async function duplicateProviderConnection(
-  client: PoolClient,
-  input: { creatorId: string },
-  provider: 'stripe' | 'paddle' | 'paypal',
-): Promise<ConnectionExistsError> {
-  // The live-row rule is one active connection per provider, so the conflict
-  // names that row whatever account it carries.
-  const existing = await client.query<{ id: string }>(
-    `SELECT id FROM provider_connection
-     WHERE creator_id = $1 AND provider = $2 AND retired_at IS NULL`,
-    [input.creatorId, provider],
-  );
-  const row = existing.rows[0];
-  if (!row)
-    throw new ConnectionInputError(
-      'an active connection for this provider already exists',
-    );
-  return new ConnectionExistsError(
-    `${provider} connection ${row.id} already exists for creator ${input.creatorId}`,
-    row.id,
-  );
 }
 
 type ConnectionActor = {

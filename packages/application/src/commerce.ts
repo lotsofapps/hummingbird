@@ -25,10 +25,8 @@ import type {
 } from '@hummingbird/contracts';
 import type {
   CreatorService,
-  PaymentProviderReader,
   ReservationService,
 } from '@hummingbird/providers/commerce';
-import { PaymentProviderError } from '@hummingbird/providers/commerce';
 import {
   canIssueClaim,
   recoveryCodeTtlMs,
@@ -149,7 +147,6 @@ export type ConfirmationWork = {
 export type PublishedItem = {
   snapshot: PurchaseSnapshot;
   metadataExpiresAt: Date | null;
-  sellerOwned?: boolean;
   providerPriceId?: string | null;
   checkoutUrl?: string | null;
   providerVerificationState?: 'pending' | 'verified' | 'invalid';
@@ -212,7 +209,6 @@ export type PaymentOrder = {
   productRef: string;
   createdAt: Date;
   checkoutNonceHash?: string | null;
-  sellerOwned?: boolean;
 };
 
 /** The item facts a ticket mint resolves inside the creator's project. */
@@ -746,7 +742,6 @@ export type CommerceLog = {
 export type CommerceDependencies = {
   store: CommerceStore;
   creator: CreatorService;
-  providers: PaymentProviderReader;
   handles: PurchaseHandleSigner;
   encryption: CommerceEncryption;
   email: EmailSender;
@@ -765,7 +760,6 @@ export type CommerceDependencies = {
 export function createCommerceUseCases({
   store,
   creator,
-  providers,
   handles,
   encryption,
   email,
@@ -1564,7 +1558,6 @@ export function createCommerceUseCases({
           'conflict',
           'idempotency key reused with different input',
         );
-      const provider = providers.forProvider(created.snapshot.provider);
       const checkoutNonce = created.checkoutNonceCiphertext
         ? encryption.decrypt(created.checkoutNonceCiphertext)
         : random();
@@ -1748,9 +1741,12 @@ export function createCommerceUseCases({
               run,
             ),
           });
+        run.event('checkout.handed_off', {
+          order_id: created.orderId,
+        });
       } else if (created.providerCheckoutUrlCiphertext) {
         checkoutUrl = encryption.decrypt(created.providerCheckoutUrlCiphertext);
-      } else if (published.sellerOwned === true) {
+      } else {
         // The creator supplied no checkout page, so there is nowhere of theirs
         // to send the buyer. The platform purchase page shows the order and
         // waits; it takes no payment. The creator's paid notice is the only
@@ -1783,102 +1779,6 @@ export function createCommerceUseCases({
         });
         run.event('checkout.handed_off', {
           order_id: created.orderId,
-        });
-      } else {
-        let checkout: Awaited<ReturnType<typeof provider.createCheckout>>;
-        try {
-          checkout = await provider.createCheckout({
-            connectionId: created.snapshot.providerConnectionId,
-            orderId: created.orderId,
-            amountMinor: created.snapshot.priceMinor,
-            currency: created.snapshot.currency,
-            idempotencyKey: created.providerIdempotencyKey,
-            ...(typeof created.snapshot.metadata === 'object' &&
-            created.snapshot.metadata !== null &&
-            'name' in created.snapshot.metadata
-              ? { itemName: String(created.snapshot.metadata.name) }
-              : {}),
-            ...(typeof created.snapshot.metadata === 'object' &&
-            created.snapshot.metadata !== null &&
-            'description' in created.snapshot.metadata
-              ? {
-                  itemDescription: String(
-                    created.snapshot.metadata.description,
-                  ),
-                }
-              : {}),
-            providerPriceId: created.snapshot.providerPriceId ?? null,
-            providerDiscountRef: created.snapshot.providerDiscountRef ?? null,
-            creatorId: created.snapshot.creatorId,
-            checkoutNonce,
-          });
-        } catch (error) {
-          await store.releaseCoupon?.(created.orderId, now());
-          // The provider's own refusal is the only thing that says why: a
-          // missing payment link, an unapproved domain, a key that belongs to
-          // the other environment. Without the code the log reads the same for
-          // all of them, and the buyer's message names none.
-          run.event('run.failed', {
-            cause: 'provider checkout unavailable',
-            outcome:
-              error instanceof PaymentProviderError ? error.code : 'unexpected',
-            order_id: created.orderId,
-          });
-          throw new CommerceError(
-            'unavailable',
-            'provider checkout unavailable',
-          );
-        }
-        const parsedUrl = new URL(checkout.checkoutUrl);
-        if (parsedUrl.protocol !== 'https:') {
-          await store.releaseCoupon?.(created.orderId, now());
-          run.event('run.failed', {
-            cause: 'provider returned an unsafe checkout URL',
-            order_id: created.orderId,
-          });
-          throw new CommerceError(
-            'unavailable',
-            'provider returned an unsafe checkout URL',
-          );
-        }
-        if (checkout.expiresAt >= reservationExpiresAt!) {
-          await store.releaseCoupon?.(created.orderId, now());
-          run.event('run.failed', {
-            cause: 'provider checkout exceeds reservation lifetime',
-            order_id: created.orderId,
-          });
-          throw new CommerceError(
-            'unavailable',
-            'provider checkout exceeds reservation lifetime',
-          );
-        }
-        checkoutUrl = parsedUrl.toString();
-        await store.saveProviderCheckout({
-          record: created,
-          providerSessionId: checkout.sessionId,
-          checkoutUrlCiphertext: encryption.encrypt(checkoutUrl),
-          expiresAt: checkout.expiresAt,
-          now: now(),
-          audit: withRun(
-            audit(
-              'system',
-              'provider-checkout',
-              'checkout_session',
-              created.checkoutSessionId,
-              'provider_checkout_created',
-              {},
-              { providerSessionId: checkout.sessionId },
-              payloadHash,
-              idempotencyKeyHash,
-              now(),
-            ),
-            run,
-          ),
-        });
-        run.event('provider.checkout.created', {
-          order_id: created.orderId,
-          connection_id: created.snapshot.providerConnectionId,
-          provider_session_id: checkout.sessionId,
         });
       }
 

@@ -23,10 +23,7 @@ import {
   PostgresOfferStore,
 } from '@hummingbird/db';
 import { applyMigrations } from '@hummingbird/db/migrate';
-import {
-  createCreatorService,
-  createPaymentProviderReader,
-} from '@hummingbird/providers';
+import { createCreatorService } from '@hummingbird/providers';
 import { createServer } from './server.js';
 
 // Drives the combined POST /v1/offers wizard over real HTTP against the real
@@ -136,11 +133,11 @@ async function startHarness(): Promise<void> {
     bearerToken: 'creator-secret-fixture',
     actorId: 'operator-test',
   });
-  providerConnectionId = await connections.provisionStripe({
+  providerConnectionId = await connections.attachOwnedConnection({
     creatorId,
+    provider: 'stripe',
     providerAccountId: 'acct_test',
-    apiKey: 'sk_test_fixture',
-    actorId: 'operator-test',
+    actorId: creatorId,
   });
 
   server = createServer({
@@ -152,7 +149,6 @@ async function startHarness(): Promise<void> {
     notifications: { set: async () => ({ email: null }) },
     creator: createCreatorService(connections, {}),
     connections,
-    providers: createPaymentProviderReader([]),
     handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
     encryption: createAesGcmEncryption('11'.repeat(32)),
     hashKey: hashCreatorKey,

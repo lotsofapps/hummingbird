@@ -17,30 +17,6 @@ let projectId = '';
 let planVersionId = '';
 let creatorConnectionId = '';
 
-async function linkItem(
-  providerConnectionId: string,
-  provider: 'paddle' | 'paypal' | 'stripe',
-  slug: string,
-) {
-  await pool.query(
-    `INSERT INTO sellable_item
-       (creator_id, project_id, slug, plan_version_id, provider, product_ref,
-        endpoint_url, creator_connection_id, provider_connection_id,
-        display_metadata)
-     VALUES ($1, $2, $3, $4, $5, 'product-1', 'https://creator.example/api',
-       $6, $7, '{"name":"Item"}')`,
-    [
-      creatorId,
-      projectId,
-      slug,
-      planVersionId,
-      provider,
-      creatorConnectionId,
-      providerConnectionId,
-    ],
-  );
-}
-
 suite('Postgres provider connections', () => {
   beforeAll(async () => {
     await applyMigrations(pool);
@@ -80,29 +56,25 @@ suite('Postgres provider connections', () => {
     await pool.end();
   });
 
-  it('provisions Paddle credentials encrypted and reads them for linked items', async () => {
-    const connectionId = await store.provisionPaddle({
+  it("stores only the creator's identity fields and audits the attach", async () => {
+    const connectionId = await store.attachOwnedConnection({
       creatorId,
+      provider: 'paddle',
       providerAccountId: 'seller-1',
-      apiKey: 'pdl_live_api_key',
+      checkoutUrl: 'https://checkout.example/one',
       actorId: 'operator-1',
     });
-    const raw = await pool.query<{ credentials_ciphertext: string }>(
-      'SELECT credentials_ciphertext FROM provider_connection WHERE id = $1',
+    const raw = await pool.query(
+      `SELECT provider, provider_account_id, checkout_url, verification_state
+       FROM provider_connection WHERE id = $1`,
       [connectionId],
     );
-    expect(raw.rows[0]!.credentials_ciphertext).not.toContain('pdl_live');
-
-    expect(await store.forPaddleConnection(connectionId)).toBeNull();
-    await linkItem(connectionId, 'paddle', 'item-paddle');
-    expect(await store.forPaddleConnection(connectionId)).toEqual({
-      creatorId,
-      providerAccountId: 'seller-1',
-      sellerOwned: false,
-      apiKey: 'pdl_live_api_key',
-      checkoutUrl: null,
+    expect(raw.rows[0]).toEqual({
+      provider: 'paddle',
+      provider_account_id: 'seller-1',
+      checkout_url: 'https://checkout.example/one',
+      verification_state: 'pending',
     });
-    expect(await store.forPaypalConnection(connectionId)).toBeNull();
 
     const audit = await pool.query(
       `SELECT 1 FROM operator_connection_audit
@@ -112,9 +84,10 @@ suite('Postgres provider connections', () => {
     expect(audit.rowCount).toBe(1);
   });
 
-  it('starts an operator-provisioned Paddle checkout connection pending', async () => {
-    const connectionId = await store.provisionPaddle({
+  it('starts a creator-owned connection pending with no credential columns', async () => {
+    const connectionId = await store.attachOwnedConnection({
       creatorId,
+      provider: 'paddle',
       providerAccountId: 'seller-1',
       checkoutUrl: 'https://checkout.example/one',
       actorId: 'operator-1',
@@ -123,10 +96,8 @@ suite('Postgres provider connections', () => {
       checkout_url: string;
       verification_state: string;
       verified_at: Date | null;
-      credentials_ciphertext: string | null;
     }>(
-      `SELECT checkout_url, verification_state, verified_at,
-              credentials_ciphertext
+      `SELECT checkout_url, verification_state, verified_at
        FROM provider_connection WHERE id = $1`,
       [connectionId],
     );
@@ -134,75 +105,80 @@ suite('Postgres provider connections', () => {
       checkout_url: 'https://checkout.example/one',
       verification_state: 'pending',
       verified_at: null,
-      credentials_ciphertext: null,
     });
+
+    const columns = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_name = 'provider_connection'
+         AND column_name IN ('api_key_ciphertext', 'credentials_ciphertext')`,
+    );
+    expect(columns.rows).toEqual([]);
   });
 
-  it('provisions PayPal credentials and keeps the Stripe columns separate', async () => {
-    const paypalId = await store.provisionPaypal({
+  it('keeps PayPal and Stripe connections separate', async () => {
+    const paypalId = await store.attachOwnedConnection({
       creatorId,
+      provider: 'paypal',
       providerAccountId: 'merchant-1',
-      clientId: 'client-1',
-      clientSecret: 'client-secret',
+      checkoutUrl: 'https://creator.example/paypal',
       actorId: 'operator-1',
     });
-    await linkItem(paypalId, 'paypal', 'item-paypal');
-    expect(await store.forPaypalConnection(paypalId)).toEqual({
+    const stripeId = await store.attachOwnedConnection({
       creatorId,
-      providerAccountId: 'merchant-1',
-      clientId: 'client-1',
-      clientSecret: 'client-secret',
-    });
-
-    const stripeId = await store.provisionStripe({
-      creatorId,
+      provider: 'stripe',
       providerAccountId: 'acct-1',
-      apiKey: 'sk_test_fixture',
+      checkoutUrl: 'https://creator.example/stripe',
       actorId: 'operator-1',
     });
-    await linkItem(stripeId, 'stripe', 'item-stripe');
-    expect(await store.forStripeConnection(stripeId)).toEqual({
-      creatorId,
-      providerAccountId: 'acct-1',
-      apiKey: 'sk_test_fixture',
-    });
-    expect(await store.forPaddleConnection(stripeId)).toBeNull();
+    const rows = await pool.query(
+      `SELECT provider, provider_account_id, checkout_url
+       FROM provider_connection WHERE id = ANY($1) ORDER BY provider`,
+      [[paypalId, stripeId]],
+    );
+    expect(rows.rows).toEqual([
+      {
+        provider: 'paypal',
+        provider_account_id: 'merchant-1',
+        checkout_url: 'https://creator.example/paypal',
+      },
+      {
+        provider: 'stripe',
+        provider_account_id: 'acct-1',
+        checkout_url: 'https://creator.example/stripe',
+      },
+    ]);
   });
 
-  it('refuses a duplicate provider connection and names the existing one', async () => {
-    const stripeId = await store.provisionStripe({
+  it('refuses a duplicate provider connection', async () => {
+    await store.attachOwnedConnection({
       creatorId,
+      provider: 'stripe',
       providerAccountId: 'acct-1',
-      apiKey: 'sk_test_fixture',
       actorId: 'operator-1',
     });
     await expect(
-      store.provisionStripe({
+      store.attachOwnedConnection({
         creatorId,
+        provider: 'stripe',
         providerAccountId: 'acct-1',
-        apiKey: 'sk_test_fixture',
         actorId: 'operator-2',
       }),
-    ).rejects.toThrow(
-      `stripe connection ${stripeId} already exists for creator ${creatorId}`,
-    );
+    ).rejects.toThrow('an active connection for this provider already exists');
 
-    const paddleId = await store.provisionPaddle({
+    await store.attachOwnedConnection({
       creatorId,
+      provider: 'paddle',
       providerAccountId: 'seller-1',
-      apiKey: 'pdl_live_api_key',
       actorId: 'operator-1',
     });
     await expect(
-      store.provisionPaddle({
+      store.attachOwnedConnection({
         creatorId,
+        provider: 'paddle',
         providerAccountId: 'seller-1',
-        apiKey: 'pdl_live_api_key',
         actorId: 'operator-2',
       }),
-    ).rejects.toThrow(
-      `paddle connection ${paddleId} already exists for creator ${creatorId}`,
-    );
+    ).rejects.toThrow('an active connection for this provider already exists');
 
     const connections = await pool.query(
       `SELECT provider, count(*)::int AS total FROM provider_connection
@@ -403,10 +379,10 @@ suite('db connection store', () => {
   });
 
   it('refuses to remove an endpoint an item still names', async () => {
-    const providerConnection = await ownStore.provisionStripe({
+    const providerConnection = await ownStore.attachOwnedConnection({
       creatorId,
+      provider: 'stripe',
       providerAccountId: 'acct_1',
-      apiKey: 'sk_test_1',
       actorId: 'operator-test',
     });
     const plan = await ownPool.query<{ id: string }>(
@@ -517,12 +493,6 @@ suite('db connection store', () => {
       ],
     );
 
-    expect(await ownStore.forPaddleConnection(connectionId)).toMatchObject({
-      providerAccountId: null,
-      sellerOwned: true,
-      checkoutUrl: null,
-    });
-
     const rotated = await typedStore.rotateOwnedConnection({
       creatorId,
       connectionId,
@@ -609,13 +579,6 @@ suite('db connection store', () => {
       ['rotated-item'],
     );
     expect(item.rows[0]?.provider_connection_id).toBe(rotated.id);
-    const secrets = await ownPool.query<{ purpose: string }>(
-      `SELECT purpose FROM provider_secret
-       WHERE provider_connection_id = $1 ORDER BY purpose`,
-      [rotated.id],
-    );
-    // The replacement carries no provider secret; the platform stores none.
-    expect(secrets.rows).toEqual([]);
     const auditRow = await ownPool.query<{
       actor_id: string;
       actor_kind: string;
@@ -633,73 +596,21 @@ suite('db connection store', () => {
     });
   });
 
-  it('never stores a provider write key or a webhook secret', async () => {
-    const connectionId = await ownStore.attachOwnedConnection!({
-      creatorId,
-      provider: 'paddle',
-      providerAccountId: 'seller-1',
-      checkoutUrl: 'https://checkout.example/one',
-      actorId: creatorId,
-    });
-    const row = await ownPool.query<{
-      credentials_ciphertext: string | null;
-      api_key_ciphertext: string | null;
-    }>(
-      `SELECT credentials_ciphertext, api_key_ciphertext
-       FROM provider_connection WHERE id = $1`,
-      [connectionId],
+  it('keeps no table or column for a provider credential', async () => {
+    const table = await ownPool.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.tables
+       WHERE table_schema = 'public' AND table_name = 'provider_secret'`,
     );
-    expect(row.rows[0]).toEqual({
-      credentials_ciphertext: null,
-      api_key_ciphertext: null,
-    });
-    const secrets = await ownPool.query<{ purpose: string }>(
-      `SELECT purpose FROM provider_secret
-       WHERE provider_connection_id = $1 ORDER BY purpose`,
-      [connectionId],
-    );
-    expect(secrets.rows).toEqual([]);
-  });
+    expect(table.rows).toEqual([]);
 
-  it("refuses a secret write on another creator's connection", async () => {
-    const connectionId = await ownStore.attachOwnedConnection!({
-      creatorId,
-      provider: 'paddle',
-      providerAccountId: 'seller-1',
-      checkoutUrl: 'https://checkout.example/one',
-      actorId: creatorId,
-    });
-    const other = await ownPool.query<{ id: string }>(
-      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    const columns = await ownPool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'provider_connection'
+       ORDER BY column_name`,
     );
-    const otherCreatorId = other.rows[0]!.id;
-
-    await expect(
-      ownStore.saveProviderSecret({
-        connectionId,
-        creatorId: otherCreatorId,
-        purpose: 'catalog_read',
-        value: 'notify-foreign',
-        actorId: otherCreatorId,
-      }),
-    ).rejects.toThrow('creator-owned provider connection not found');
-    const untouched = await ownPool.query(
-      'SELECT 1 FROM provider_secret WHERE provider_connection_id = $1',
-      [connectionId],
-    );
-    expect(untouched.rowCount).toBe(0);
-
-    await ownStore.saveProviderSecret({
-      connectionId,
-      creatorId,
-      purpose: 'catalog_read',
-      value: 'notify-mine',
-      actorId: creatorId,
-    });
-    const written = await ownPool.query<{ purpose: string }>(
-      'SELECT purpose FROM provider_secret WHERE provider_connection_id = $1',
-      [connectionId],
-    );
-    expect(written.rows).toEqual([{ purpose: 'catalog_read' }]);
+    const names = columns.rows.map((row) => row.column_name);
+    expect(names).toContain('checkout_url');
+    expect(names).not.toContain('credentials_ciphertext');
+    expect(names).not.toContain('api_key_ciphertext');
   });
 });

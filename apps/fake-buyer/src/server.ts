@@ -53,9 +53,7 @@ export type FakeBuyerOptions = {
   creatorEndpoint: string;
   /** Bearer token the creator service expects. */
   creatorBearerToken: string;
-  /** Paddle sandbox key stored on the provider connection. */
-  paddleApiKey: string;
-  /** Paddle seller id the connection names. Defaults to a fixture value. */
+  /** Provider account id the connection names. Defaults to a fixture value. */
   paddleBusinessId?: string;
   /** Where the run journal is written. Defaults to var/runs. */
   journalDir?: string;
@@ -178,17 +176,16 @@ function expect(condition: boolean, cause: string): void {
   if (!condition) throw new Error(cause);
 }
 
-// The fake Paddle transaction carries the platform's checkout key in its
-// custom_data. The fake creator reports the last transaction, so the buyer can
-// prove it paid with the same key the handoff carried.
-function checkoutKeyFromReport(payload: unknown, orderId: string): string {
-  const last = objectField(payload).last_transaction;
-  if (!last || typeof last !== 'object' || Array.isArray(last))
-    throw new Error('the fake creator reported no Paddle transaction');
-  const custom = objectField((last as Json).custom_data);
-  if (custom.order_id !== orderId)
-    throw new Error('the fake creator reported another order');
-  return stringField(custom, 'checkout_nonce');
+// The platform hands the buyer to the creator's checkout page and carries the
+// checkout key in that URL. The fake buyer reads it back from the handoff,
+// proving the paid notice uses the same key.
+function checkoutKeyFromUrl(checkoutUrl: string, orderId: string): string {
+  const url = new URL(checkoutUrl);
+  if (url.searchParams.get('order_id') !== orderId)
+    throw new Error('the checkout page carried another order');
+  const key = url.searchParams.get('checkout_key');
+  if (!key) throw new Error('the checkout page carried no checkout key');
+  return key;
 }
 
 function failureDetail(result: HttpResult): string {
@@ -367,6 +364,8 @@ export async function runFakeBuyer(
       (value) => ({ creator_id: value.creatorId }),
     );
     const creatorAuth = { authorization: `Bearer ${creator.key}` };
+    const fakeCheckoutUrl = new URL('/checkout', options.creatorEndpoint);
+    fakeCheckoutUrl.protocol = 'https:';
 
     const providerConnectionId = await step(
       'provider.connection.created',
@@ -375,18 +374,18 @@ export async function runFakeBuyer(
           await request(
             options.creatorApiUrl,
             'POST',
-            `/v1/operator/creators/${creator.creatorId}/connections`,
+            '/v1/provider-connections',
             {
               body: {
                 provider: 'paddle',
                 provider_account_id: businessId,
-                api_key: options.paddleApiKey,
+                checkout_url: fakeCheckoutUrl.toString(),
               },
-              headers: operatorAuth,
+              headers: creatorAuth,
             },
           ),
           'POST',
-          `/v1/operator/creators/${creator.creatorId}/connections`,
+          '/v1/provider-connections',
         );
         return stringField(result.payload, 'connection_id');
       },
@@ -579,16 +578,10 @@ export async function runFakeBuyer(
         if (!purchaseHandle)
           throw new Error('checkout returned no purchase handle');
         const orderId = stringField(result.payload, 'order_id');
-        const report = accepted(
-          await request(
-            new URL(options.creatorEndpoint).origin,
-            'GET',
-            '/fake/report',
-          ),
-          'GET',
-          '/fake/report',
+        const checkoutKey = checkoutKeyFromUrl(
+          stringField(result.payload, 'checkout_url'),
+          orderId,
         );
-        const checkoutKey = checkoutKeyFromReport(report.payload, orderId);
         return {
           orderId,
           purchaseHandle,

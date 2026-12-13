@@ -1,4 +1,4 @@
-<!-- specs:locked:d5d4b29 2026-12-13 type=architecture -->
+<!-- specs:locked:6103265 2026-12-13 type=architecture -->
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md, docs/system-design.md
@@ -29,7 +29,7 @@
 - `layer-entrypoints` **Entrypoints:** `apps/creator-api`, `apps/usage-api`, `apps/dashboard`. Creator API hosts identity-provider-authenticated creator routes and allowlisted public purchase API routes with separate middleware. Dashboard is a static React + Vite UI for creators and buyers; buyer item/status/ticket pages call only the public purchase routes. Creator dashboard access requires a platform operator to provision a creator tenant keyed by the user's provider-verified email. Entrypoints parse, authenticate, validate, call use cases, and format responses. They contain no business rules. A browser return is never payment proof.
 - `layer-application` **Application:** use cases and ports. Coordinates transactions and invokes domain policies through ports.
 - `layer-domain` **Domain:** pure TypeScript rules for entitlement policy, budget rules, state transitions and provider choice. No network or storage.
-- `layer-adapters` **Adapters:** PostgreSQL repositories and transaction boundary, payment-provider adapters, Creator Integration HTTP adapter, and email delivery. They implement application ports. Creator Integration owns metadata fetch, reservation and confirmation calls, plus the PostgreSQL metadata-cache repository.
+- `layer-adapters` **Adapters:** PostgreSQL repositories and transaction boundary, Creator Integration HTTP adapter, and email delivery. They implement application ports. Creator Integration owns metadata fetch, reservation and confirmation calls, plus the PostgreSQL metadata-cache repository.
 - `layer-contracts` **Contracts:** request/response schemas and generated OpenAPI. Both APIs implement them; the dashboard consumes the generated client. Contracts contain no business behavior.
 - `layer-deployables` **Separate deployables:** Creator API and Usage API are separate processes as required by system design. They share packages and the same PostgreSQL transaction boundary. Neither calls the other's HTTP server internally.
 - `layer-dependency-rule` Apps may import packages. Domain may not import apps, Fastify, database drivers, or provider SDKs. No app imports another app's implementation. No circular dependencies.
@@ -84,7 +84,7 @@ hummingbird/
 - `cross-ci` **Dependency boundaries:** CI checks import direction and cycles. Every new package follows the layer rule above.
 - `cross-toolchain` **Toolchain:** enter the Nix dev shell before install, test or build. Nix supplies Node 24 LTS, pnpm and native tools. pnpm installs app libraries with a frozen lockfile. Production receives compiled app output and production dependencies only.
 - `cross-platforms` **Nix systems:** development shell supports macOS Apple Silicon and Linux x86_64 (CI). Keep the flake package set small. Do not assume Linux builds execute locally on Darwin; use evaluation where cross-build is unavailable.
-- `cross-runtime-update` **Runtime updates:** use LTS only. Move the Node major only after its LTS start and green CI for database drivers and provider adapters.
+- `cross-runtime-update` **Runtime updates:** use LTS only. Move the Node major only after its LTS start and green CI for database drivers.
 - `cross-cache` **Metadata cache:** PostgreSQL table with a five-minute expiry. It stores validated display fields only. No in-process cache, Redis, stale-if-error response, or cached availability. Refresh expired metadata on item view; failed refresh makes the item unavailable.
 - `cross-scale` **Capacity:** do not claim the assumed 100 billable operations/second until the concurrent authorize/settle workload passes on the selected database and host. Scale API processes horizontally; keep one authoritative database writer. Buyer-status polling is bounded to two minutes; manual checks remain available.
 

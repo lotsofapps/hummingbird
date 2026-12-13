@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type {
   CreateCouponRequest,
   CreateItemRequest,
@@ -20,10 +20,7 @@ import type {
   UpdateCouponRequest,
   UpdateItemRequest,
 } from '@hummingbird/contracts';
-import type {
-  CreatorService,
-  PaymentProviderReader,
-} from '@hummingbird/providers/commerce';
+import type { CreatorService } from '@hummingbird/providers/commerce';
 import { CommerceError } from '@hummingbird/domain/errors';
 import type { LogWrite } from '@hummingbird/observability';
 import { normalizeVerifiedEmail } from './session.js';
@@ -151,14 +148,6 @@ function offerOptionsView(record: OfferOptionRecord | null): OfferOptionsView {
 
 export type ItemChanges = Omit<UpdateItemRequest, 'project_id'>;
 
-export type CouponProviderContext = {
-  itemId: string;
-  provider: ItemView['provider'];
-  connectionId: string;
-  sellerOwned: boolean;
-  currency: string;
-};
-
 /** One creator key, without the hash the row stores. */
 export type CreatorKeyRecord = {
   id: string;
@@ -284,11 +273,6 @@ export type OfferStore = {
     audit: OfferAudit;
   }): Promise<ProviderPriceLinkView>;
   listCoupons?(creatorId: string): Promise<CouponView[]>;
-  couponProviderContext?(input: {
-    creatorId: string;
-    itemId?: string | undefined;
-    couponId?: string | undefined;
-  }): Promise<CouponProviderContext | null>;
   findCoupon?(creatorId: string, couponId: string): Promise<CouponView | null>;
   createCoupon?(input: {
     creatorId: string;
@@ -346,7 +330,6 @@ export type OfferDependencies = {
   store: OfferStore;
   creator: CreatorService;
   hashKey: (rawKey: string) => string;
-  providers?: PaymentProviderReader | undefined;
   now?: (() => Date) | undefined;
   newKey?: (() => string) | undefined;
   log?: OfferLog | undefined;
@@ -440,7 +423,6 @@ export function createOfferUseCases({
   store,
   creator,
   hashKey,
-  providers,
   now = () => new Date(),
   newKey = () => randomBytes(32).toString('base64url'),
   log = { warn: () => undefined },
@@ -465,83 +447,6 @@ export function createOfferUseCases({
       after,
       occurredAt: at,
     };
-  }
-
-  /** Create the provider's discount object for a platform-managed item. */
-  async function platformDiscount(input: {
-    context: CouponProviderContext;
-    creatorId: string;
-    couponId?: string | undefined;
-    request: {
-      code: string;
-      discount_type: 'percent' | 'fixed';
-      percent?: number | undefined;
-      amount_minor?: number | undefined;
-      starts_at?: Date | undefined;
-      ends_at?: Date | undefined;
-      max_redemptions?: number | undefined;
-    };
-  }): Promise<string> {
-    if (input.context.sellerOwned)
-      throw new CommerceError(
-        'invalid_request',
-        'provider discount reference is required for a seller-owned provider',
-      );
-    if (!providers)
-      throw new CommerceError(
-        'invalid_request',
-        'no payment provider is configured for coupons',
-      );
-    const provider = providers.forProvider(input.context.provider);
-    if (!provider.createDiscount)
-      throw new CommerceError(
-        'invalid_request',
-        `${input.context.provider} cannot carry a coupon`,
-      );
-    if (
-      input.request.discount_type === 'percent' &&
-      (input.request.percent === undefined ||
-        !Number.isInteger(input.request.percent) ||
-        input.request.percent < 1 ||
-        input.request.percent > 99)
-    )
-      throw new CommerceError('invalid_request', 'coupon percent is invalid');
-    if (
-      input.request.discount_type === 'fixed' &&
-      (input.request.amount_minor === undefined ||
-        !Number.isSafeInteger(input.request.amount_minor) ||
-        input.request.amount_minor <= 0)
-    )
-      throw new CommerceError('invalid_request', 'coupon amount is invalid');
-    const fingerprint = createHash('sha256')
-      .update(
-        JSON.stringify([
-          input.creatorId,
-          input.context.itemId,
-          input.couponId ?? null,
-          input.request.code.trim().toUpperCase(),
-          input.request.discount_type,
-          input.request.percent ?? null,
-          input.request.amount_minor ?? null,
-          input.request.starts_at?.toISOString() ?? null,
-          input.request.ends_at?.toISOString() ?? null,
-          input.request.max_redemptions ?? null,
-        ]),
-      )
-      .digest('hex');
-    const discount = await provider.createDiscount({
-      connectionId: input.context.connectionId,
-      code: input.request.code.trim(),
-      discountType: input.request.discount_type,
-      percent: input.request.percent,
-      amountMinor: input.request.amount_minor,
-      currency: input.context.currency,
-      startsAt: input.request.starts_at,
-      endsAt: input.request.ends_at,
-      maxRedemptions: input.request.max_redemptions,
-      idempotencyKey: `coupon-${fingerprint}`,
-    });
-    return discount.id;
   }
 
   return {
@@ -1100,39 +1005,19 @@ export function createOfferUseCases({
       request: CreateCouponRequest,
     ): Promise<CouponView> {
       validateCoupon(request);
-      let resolved = request;
-      if (!resolved.provider_discount_ref) {
-        const context = await store.couponProviderContext?.({
-          creatorId,
-          itemId: request.sellable_item_id,
-        });
-        if (!context)
-          throw new CommerceError(
-            'invalid_request',
-            'the item has no provider connection for coupons',
-          );
-        resolved = {
-          ...resolved,
-          provider_discount_ref: await platformDiscount({
-            context,
-            creatorId,
-            request,
-          }),
-        };
-      }
       const at = now();
       return store.createCoupon!({
         creatorId,
-        request: resolved,
+        request,
         now: at,
         audit: audit(
           'creator_service',
           creatorId,
           'coupon',
-          resolved.code,
+          request.code,
           'coupon_created',
           {},
-          { code: resolved.code, itemId: resolved.sellable_item_id },
+          { code: request.code, itemId: request.sellable_item_id },
           at,
         ),
       });
@@ -1154,51 +1039,7 @@ export function createOfferUseCases({
         request.ends_at <= request.starts_at
       )
         throw new CommerceError('invalid_request', 'coupon dates are invalid');
-      let resolved = request;
-      const context = await store.couponProviderContext?.({
-        creatorId,
-        couponId,
-      });
-      if (context && !context.sellerOwned) {
-        const current = await store.findCoupon?.(creatorId, couponId);
-        if (!current) throw new CommerceError('not_found', 'coupon not found');
-        const discountType = request.discount_type ?? current.discount_type;
-        const percent =
-          request.percent ??
-          (discountType === current.discount_type
-            ? (current.percent ?? undefined)
-            : undefined);
-        const amountMinor =
-          request.amount_minor ??
-          (discountType === current.discount_type
-            ? (current.amount_minor ?? undefined)
-            : undefined);
-        const startsAt =
-          request.starts_at ??
-          (current.starts_at ? new Date(current.starts_at) : undefined);
-        const endsAt =
-          request.ends_at ??
-          (current.ends_at ? new Date(current.ends_at) : undefined);
-        const maxRedemptions =
-          request.max_redemptions ?? current.max_redemptions ?? undefined;
-        resolved = {
-          ...resolved,
-          provider_discount_ref: await platformDiscount({
-            context,
-            creatorId,
-            couponId,
-            request: {
-              code: request.code ?? current.code,
-              discount_type: discountType,
-              percent,
-              amount_minor: amountMinor,
-              starts_at: startsAt,
-              ends_at: endsAt,
-              max_redemptions: maxRedemptions,
-            },
-          }),
-        };
-      }
+      const resolved = request;
       const at = now();
       return store.updateCoupon!({
         creatorId,

@@ -110,11 +110,12 @@ beforeEach(async () => {
     bearerToken: 'creator-secret-fixture',
     actorId: 'operator-test',
   });
-  providerConnectionId = await connections.provisionStripe({
+  providerConnectionId = await connections.attachOwnedConnection({
     creatorId,
+    provider: 'stripe',
     providerAccountId: 'acct_test',
-    apiKey: 'sk_test_fixture',
-    actorId: 'operator-test',
+    checkoutUrl: 'https://creator.example/checkout',
+    actorId: creatorId,
   });
 });
 

@@ -63,7 +63,7 @@ request the platform makes.
 
 ```
 order.paid            claim.redeemed        usage.authorized
-provider.checkout.created                    checkout.started
+checkout.handed_off                         checkout.started
 entitlement.created   reservation.created   run.failed
 ```
 

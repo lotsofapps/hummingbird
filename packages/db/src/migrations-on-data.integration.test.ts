@@ -29,6 +29,7 @@ async function seed(
   suffix = '',
   scoped = false,
   legacySecretColumn = false,
+  currentCredentials = false,
 ): Promise<{
   creatorId: string;
   connectionId: string;
@@ -60,16 +61,21 @@ async function seed(
   );
   const connectionId = connection.rows[0]!.id;
   const provider = await pool.query<{ id: string }>(
-    legacySecretColumn
+    currentCredentials
       ? `INSERT INTO provider_connection
-           (creator_id, provider, provider_account_id,
-            api_key_ciphertext, webhook_secret_ciphertext)
-         VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext', 'seed-ciphertext')
+           (creator_id, provider, provider_account_id, checkout_url)
+         VALUES ($1, 'stripe', 'acct_seed', 'https://creator.example/checkout')
          RETURNING id`
-      : `INSERT INTO provider_connection
-           (creator_id, provider, provider_account_id, api_key_ciphertext)
-         VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext')
-         RETURNING id`,
+      : legacySecretColumn
+        ? `INSERT INTO provider_connection
+             (creator_id, provider, provider_account_id,
+              api_key_ciphertext, webhook_secret_ciphertext)
+           VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext', 'seed-ciphertext')
+           RETURNING id`
+        : `INSERT INTO provider_connection
+             (creator_id, provider, provider_account_id, api_key_ciphertext)
+           VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext')
+           RETURNING id`,
     [creatorId],
   );
   const providerConnectionId = provider.rows[0]!.id;
@@ -149,8 +155,8 @@ suite('migrations against rows', () => {
     expect(counts.rows[0]?.orders).toBe(1);
   });
 
-  it('holds coupons and provider secrets to tenant and value constraints', async () => {
-    const seeded = await seed('-constraints', true);
+  it('holds provider connections and coupons to tenant and value constraints', async () => {
+    const seeded = await seed('-constraints', true, false, true);
     const verification = await pool.query<{
       verification_state: string;
       verified_at: Date | null;
@@ -187,39 +193,6 @@ suite('migrations against rows', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     const otherCreatorId = other.rows[0]!.id;
-    const otherConnection = await pool.query<{ id: string }>(
-      `INSERT INTO provider_connection
-         (creator_id, provider, provider_account_id, api_key_ciphertext)
-       VALUES ($1, 'stripe', 'acct_other', 'ciphertext')
-       RETURNING id`,
-      [otherCreatorId],
-    );
-
-    await pool.query(
-      `INSERT INTO provider_secret
-         (creator_id, provider_connection_id, purpose, ciphertext,
-          wrapped_dek, key_version, aad)
-       VALUES ($1, $2, 'catalog_read', 'ciphertext', 'wrapped', 'v1', 'aad')`,
-      [seeded.creatorId, seeded.providerConnectionId],
-    );
-    await expect(
-      pool.query(
-        `INSERT INTO provider_secret
-           (creator_id, provider_connection_id, purpose, ciphertext,
-            wrapped_dek, key_version, aad)
-         VALUES ($1, $2, 'catalog_read', 'other', 'wrapped', 'v1', 'aad')`,
-        [seeded.creatorId, seeded.providerConnectionId],
-      ),
-    ).rejects.toThrow();
-    await expect(
-      pool.query(
-        `INSERT INTO provider_secret
-           (creator_id, provider_connection_id, purpose, ciphertext,
-            wrapped_dek, key_version, aad)
-         VALUES ($1, $2, 'catalog_read', 'ciphertext', 'wrapped', 'v1', 'aad')`,
-        [seeded.creatorId, otherConnection.rows[0]!.id],
-      ),
-    ).rejects.toThrow();
 
     const coupon = await pool.query<{ id: string }>(
       `INSERT INTO coupon
