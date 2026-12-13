@@ -1,4 +1,4 @@
-<!-- design:locked:3af4db5 2026-12-13 -->
+<!-- design:locked:5fa1bab 2026-12-13 -->
 
 # The creator console: every function, and where it lives
 
