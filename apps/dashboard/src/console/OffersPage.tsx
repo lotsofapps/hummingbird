@@ -70,7 +70,7 @@ export function OffersPage({
             <a
               className="orow"
               key={item.id}
-              href={`/offers/${encodeURIComponent(item.slug)}`}
+              href={`/offers/${encodeURIComponent(item.id)}`}
               onClick={(event) => {
                 if (
                   event.metaKey ||
@@ -81,7 +81,7 @@ export function OffersPage({
                 )
                   return;
                 event.preventDefault();
-                navigate(`/offers/${encodeURIComponent(item.slug)}`);
+                navigate(`/offers/${encodeURIComponent(item.id)}`);
               }}
             >
               <span className="n">{item.slug}</span>
@@ -138,9 +138,9 @@ export function OffersPage({
           options={data.options}
           navigate={navigate}
           onClose={() => setWizard(false)}
-          onCreated={(slug) => {
+          onCreated={(itemId) => {
             setWizard(false);
-            navigate(`/offers/${encodeURIComponent(slug)}`);
+            navigate(`/offers/${encodeURIComponent(itemId)}`);
           }}
         />
       ) : null}

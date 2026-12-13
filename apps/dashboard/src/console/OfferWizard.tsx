@@ -26,7 +26,7 @@ type Props = {
   options: OfferOptionsView;
   navigate: (next: string) => void;
   onClose: () => void;
-  onCreated: (slug: string) => void;
+  onCreated: (itemId: string) => void;
 };
 
 function currentPlans(plans: PlanView[]): PlanView[] {
@@ -170,7 +170,7 @@ export function OfferWizard({
         item = created.item;
       }
       const published = await api.publishItem(project.id, item.id);
-      onCreated(published.slug);
+      onCreated(published.id);
     } catch (failure) {
       setError(failure);
     } finally {

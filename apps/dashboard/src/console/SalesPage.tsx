@@ -523,7 +523,7 @@ export function SalesPage({
       step: 4,
       title: 'Share your first buy link',
       body: 'Your offer is ready. Send the buy link to a buyer; the first sale will appear here.',
-      link: `/offers/${encodeURIComponent(data.items[0]!.slug)}`,
+      link: `/offers/${encodeURIComponent(data.items[0]!.id)}`,
       label: 'Open the offer',
     };
   })();
