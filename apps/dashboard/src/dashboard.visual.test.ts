@@ -78,6 +78,12 @@ const item = {
     description: 'A sellable item served from the stub Creator API.',
     image_url: onePixelGif,
   },
+  presentation: {
+    layout: 'classic',
+    icon_url: null,
+    hero_url: null,
+    gallery_urls: [],
+  },
   published_at: fixtureTime,
   created_at: fixtureTime,
 };
@@ -272,6 +278,7 @@ const stubs: Record<string, unknown> = {
   [`/v1/public/items/${item.link_id}`]: {
     slug: item.slug,
     ...item.display_metadata,
+    presentation: item.presentation,
     price_minor: order.price_minor,
     currency: order.currency,
     quota: order.quota,
@@ -536,6 +543,26 @@ async function openPage(
       await route.fulfill({ status: 404 });
       return;
     }
+    if (url.hostname === 'img.example') {
+      const name = url.pathname.replace(/^\/+/, '');
+      const file = join(dashboardRoot, 'public/defaults', name);
+      if (
+        name.endsWith('.svg') &&
+        existsSync(file) &&
+        normalize(file).startsWith(
+          normalize(join(dashboardRoot, 'public/defaults')) + sep,
+        )
+      ) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'image/svg+xml',
+          body: readFileSync(file),
+        });
+      } else {
+        await route.fulfill({ status: 404 });
+      }
+      return;
+    }
     const pathname = url.pathname;
     if (!pathname.startsWith('/v1/') && !pathname.startsWith('/auth/')) {
       await route.continue();
@@ -677,6 +704,15 @@ async function capture(page: Page, name: string): Promise<void> {
       path: join(evidenceDir, name),
       fullPage: true,
     });
+  }
+}
+
+/** Keep a viewport-sized screenshot at the width and height under test. */
+async function captureViewport(page: Page, name: string): Promise<void> {
+  await page.screenshot({ path: join(screenshotDir, name) });
+  if (evidenceDir) {
+    mkdirSync(evidenceDir, { recursive: true });
+    await page.screenshot({ path: join(evidenceDir, name) });
   }
 }
 
@@ -2082,6 +2118,102 @@ describe('dashboard visual', () => {
         expect(purchase.failures).toEqual([]);
       } finally {
         await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'renders the three buyer layouts and the draft preview at both widths',
+    { timeout: 240_000 },
+    async () => {
+      const image = {
+        icon_url: 'https://img.example/ember.svg',
+        hero_url: 'https://img.example/aurora.svg',
+        gallery_urls: [
+          'https://img.example/tide.svg',
+          'https://img.example/grove.svg',
+        ],
+      };
+      const publicItem = (layout: 'classic' | 'split' | 'poster') => ({
+        slug: item.slug,
+        ...item.display_metadata,
+        presentation: { layout, ...image },
+        price_minor: order.price_minor,
+        currency: order.currency,
+        quota: order.quota,
+        quota_unit: order.quota_unit,
+        validity_seconds: order.validity_seconds,
+        provider: item.provider,
+        endpoint_url: item.endpoint_url,
+        seller_name: 'Willow Labs',
+        operations: { classify: 1 },
+        purchasable: true,
+      });
+
+      for (const width of [1440, 390]) {
+        for (const layout of ['classic', 'split', 'poster'] as const) {
+          const path = `/v1/public/items/${item.slug}`;
+          const { page, failures } = await openPage(
+            browser!,
+            width,
+            origin,
+            `/buy/${item.slug}`,
+            { overrides: { [path]: publicItem(layout) } },
+          );
+          try {
+            await visible(
+              page.locator(`[data-presentation-layout="${layout}"]`),
+              `${layout} buyer page`,
+            );
+            await page.waitForFunction(() =>
+              Array.from(document.images).every((entry) => entry.complete),
+            );
+            expect(failures).toEqual([]);
+            await captureViewport(page, `buyer-${layout}-${width}.png`);
+          } finally {
+            await page.context().close();
+          }
+        }
+
+        const draft = {
+          ...item,
+          display_metadata: {
+            ...item.display_metadata,
+            name: 'Demo item draft',
+          },
+          presentation: { layout: 'poster', ...image },
+          published_at: null,
+        };
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers/demo-item',
+          { overrides: { '/v1/items': [draft] } },
+        );
+        try {
+          await page
+            .locator('.pane.buy')
+            .getByRole('button', { name: 'Preview' })
+            .click();
+          const sheet = page.locator('.sheet');
+          await visible(sheet, 'buyer page sheet');
+          await visible(
+            page.locator('[data-offer-preview] [data-presentation-layout]'),
+            'draft preview',
+          );
+          await visible(
+            sheet.getByText('This offer is a draft', { exact: false }),
+            'draft notice',
+          );
+          await page.waitForFunction(() =>
+            Array.from(document.images).every((entry) => entry.complete),
+          );
+          expect(failures).toEqual([]);
+          await captureViewport(page, `buyer-preview-${width}.png`);
+        } finally {
+          await page.context().close();
+        }
       }
     },
   );

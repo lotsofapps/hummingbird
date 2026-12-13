@@ -963,6 +963,85 @@ suite('Postgres offer store', () => {
     });
   });
 
+  it('stores the presentation choice and returns the classic default', async () => {
+    const planVersion = await createPlan();
+    const created = await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: item(planVersion.id),
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+    expect(created.presentation).toEqual({
+      layout: 'classic',
+      icon_url: null,
+      hero_url: null,
+      gallery_urls: [],
+    });
+
+    const presentation = {
+      layout: 'poster' as const,
+      icon_url: 'https://img.example/icon.png',
+      hero_url: null,
+      gallery_urls: ['https://img.example/one.png'],
+    };
+    const updated = await store.updateItem({
+      creatorId,
+      projectId,
+      itemId: created.id,
+      changes: { presentation },
+      now,
+      audit: audit('item_updated', 'sellable_item', created.id),
+    });
+    expect(updated.presentation).toEqual(presentation);
+    expect(
+      (await store.findItem(creatorId, projectId, created.id))?.presentation,
+    ).toEqual(presentation);
+  });
+
+  it("another creator's item cannot be edited", async () => {
+    const planVersion = await createPlan();
+    const created = await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: item(planVersion.id),
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+    const otherCreator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const otherProjectId = await createDefaultProject(otherCreator.rows[0]!.id);
+
+    await expect(
+      store.updateItem({
+        creatorId: otherCreator.rows[0]!.id,
+        projectId: otherProjectId,
+        itemId: created.id,
+        changes: {
+          presentation: {
+            layout: 'split',
+            icon_url: null,
+            hero_url: null,
+            gallery_urls: [],
+          },
+        },
+        now,
+        audit: audit('item_updated', 'sellable_item', created.id),
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(
+      (await store.findItem(creatorId, projectId, created.id))?.presentation,
+    ).toEqual({
+      layout: 'classic',
+      icon_url: null,
+      hero_url: null,
+      gallery_urls: [],
+    });
+  });
+
   it('appends audit rows for plan, item and key writes', async () => {
     const planVersion = await createPlan();
     const created = await store.createItem({
