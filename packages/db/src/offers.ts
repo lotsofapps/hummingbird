@@ -277,6 +277,14 @@ function itemColumnValue(
   }
 }
 
+function canonicalEndpoint(value: string): string | null {
+  try {
+    return new URL(value).toString();
+  } catch {
+    return null;
+  }
+}
+
 async function requireConnectionEndpoint(
   client: PoolClient,
   creatorId: string,
@@ -295,7 +303,9 @@ async function requireConnectionEndpoint(
       'invalid_request',
       'creator connection does not belong to the project',
     );
-  if (endpoint !== endpointUrl)
+  const stored = canonicalEndpoint(endpoint);
+  const requested = canonicalEndpoint(endpointUrl);
+  if (stored === null || requested === null || stored !== requested)
     throw new CommerceError(
       'invalid_request',
       'item endpoint must match the creator connection endpoint',
