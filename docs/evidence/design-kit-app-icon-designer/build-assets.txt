@@ -1,0 +1,22 @@
+Built dashboard — icon asset check
+2026-12-13
+
+Build: pnpm --filter @hummingbird/dashboard build
+       dist/assets/app-icon-BFXVYT7R.svg  1773 bytes
+       dist/assets/index-BwY92dDK.css     119.40 kB
+       dist/assets/index-BNr1i0l_.js      353.65 kB
+
+dist/index.html
+  <link rel="icon" href="/assets/app-icon-BFXVYT7R.svg" type="image/svg+xml" />
+
+dist/assets/index-BwY92dDK.css
+  url(/assets/app-icon-BFXVYT7R.svg)
+
+Static server check (python3 -m http.server --directory dist)
+  GET /assets/app-icon-BFXVYT7R.svg  -> 200, Content-type: image/svg+xml, 1773 bytes
+  body sha256 d0a41f45dc0dc0ce17618757a33dfb7568905998695e4f949714cdcd01a5065b
+  src sha256  d0a41f45dc0dc0ce17618757a33dfb7568905998695e4f949714cdcd01a5065b
+  (apps/dashboard/src/app-icon.svg and design/app-icon.svg are byte-identical)
+
+Both referenced paths return the hashed SVG itself, not index.html.
+Fill: #191a1b (ink, the HUMMINGBIRD title colour).
