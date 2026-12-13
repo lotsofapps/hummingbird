@@ -8,11 +8,18 @@ import type {
   ProjectView,
   ProviderConnectionView,
 } from '@hummingbird/contracts';
-import { api, creatorApiBase } from '../api';
+import { api, ApiError, creatorApiBase } from '../api';
 import { formatDate, maskAccount, providerName, shortId } from '../format';
 import { Icon } from '../icons';
 import { useRemote } from '../useRemote';
 import { clock, dayLabel, ErrorNote, Field, LoadingNote, Sheet } from './ui';
+
+/**
+ * The server key issued in this tab, held in memory only. It is the bearer the
+ * platform sends to the service, so an endpoint attach reuses it instead of
+ * asking for a second token. A reload forgets it; the key is shown once.
+ */
+let issuedServerKey: { keyId: string; value: string } | null = null;
 
 type SetupView =
   | 'index'
@@ -551,6 +558,8 @@ function YourServiceSection({
   const [remove, setRemove] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [testing, setTesting] = useState(false);
+  const [testNote, setTestNote] = useState<string | null>(null);
 
   if (remote.loading && !remote.data)
     return <LoadingNote what="your service" />;
@@ -566,6 +575,24 @@ function YourServiceSection({
           item.endpoint_url === connection.endpoint_url,
       )
     : [];
+
+  async function testEndpoint() {
+    if (!connection) return;
+    setTesting(true);
+    setTestNote(null);
+    try {
+      await api.testCreatorEndpoint(project.id, connection.id);
+      setTestNote('Answered · 200');
+    } catch (failure) {
+      setTestNote(
+        failure instanceof ApiError
+          ? `Failed · ${failure.status} · ${failure.message}`
+          : 'Failed · the platform did not answer',
+      );
+    } finally {
+      setTesting(false);
+    }
+  }
 
   async function removeEndpoint() {
     if (!connection) return;
@@ -629,7 +656,24 @@ export async function notifyPaid(event) {
       <div className="sect first">
         <div className="k">Host</div>
         <div className="v">
-          {connection ? hostOf(connection.endpoint_url) : 'No endpoint yet'}
+          {connection ? (
+            <>
+              {hostOf(connection.endpoint_url)}
+              <div className="acts">
+                <button
+                  type="button"
+                  className="lnk"
+                  onClick={() => void testEndpoint()}
+                  disabled={testing}
+                >
+                  {testing ? 'Testing…' : 'Test'}
+                </button>
+              </div>
+              {testNote ? <div className="note">{testNote}</div> : null}
+            </>
+          ) : (
+            'No endpoint yet'
+          )}
         </div>
       </div>
       <div className="sect">
@@ -736,6 +780,30 @@ export async function notifyPaid(event) {
           </div>
         </div>
       </div>
+      <div className="grouplab">Creator calls</div>
+      <div className="sect">
+        <div className="k">Your service answers</div>
+        <div className="v">
+          <div className="steps">
+            <span>
+              <b>01</b> POST /v1/metadata
+            </span>
+            <span>
+              <b>02</b> POST /v1/reservations
+            </span>
+            <span>
+              <b>03</b> POST /v1/reservations/confirm
+            </span>
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Your service calls</div>
+        <div className="v">
+          POST <code>/v1/orders/:id/paid-notice</code>{' '}
+          <span className="mut">on the platform base URL</span>
+        </div>
+      </div>
       <div className="grouplab">Paid notice</div>
       <div className="sect">
         <div className="k">No package yet</div>
@@ -801,9 +869,10 @@ export async function notifyPaid(event) {
         <div className="k" />
         <div className="v">
           <div className="note">
-            Saving asks your service for metadata first. Reachability is not
-            probed. Remove is refused while an offer still names this host, and
-            the page says which offer.
+            Saving asks your service for metadata first and writes nothing when
+            it does not answer. Test asks the same question again. Remove is
+            refused while an offer still names this host, and the page says
+            which offer.
           </div>
         </div>
       </div>
@@ -812,6 +881,7 @@ export async function notifyPaid(event) {
         <EndpointSheet
           projectId={project.id}
           connection={connection}
+          navigate={navigate}
           onClose={() => setReplace(false)}
           onSaved={remote.reload}
         />
@@ -860,18 +930,21 @@ export async function notifyPaid(event) {
 function EndpointSheet({
   projectId,
   connection,
+  navigate,
   onClose,
   onSaved,
 }: {
   projectId: string;
   connection: CreatorConnectionView | undefined;
+  navigate: (next: string) => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [url, setUrl] = useState(connection?.endpoint_url ?? '');
-  const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const sessionKey = issuedServerKey;
+  const canSave = Boolean(connection || sessionKey);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -882,7 +955,7 @@ function EndpointSheet({
         ...(connection ? { id: connection.id } : {}),
         projectId,
         url: url.trim(),
-        ...(token.trim() ? { bearerToken: token.trim() } : {}),
+        ...(!connection && sessionKey ? { bearerToken: sessionKey.value } : {}),
       });
       onSaved();
       onClose();
@@ -911,26 +984,32 @@ function EndpointSheet({
               placeholder="https://northline.dev/meta"
             />
           </Field>
-          <Field
-            label="Bearer token"
-            hint={
-              connection
-                ? 'leave blank to keep the stored token; the bearer is your server key'
-                : 'your server key; stored write-only, shown once when saved'
-            }
-          >
-            <input
-              type="password"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              placeholder={connection ? 'keep the stored token' : 'server key'}
-            />
-          </Field>
+          <div className="note">
+            {connection
+              ? 'The stored server key stays as the bearer; enter only the new URL.'
+              : sessionKey
+                ? 'The server key issued in this session is the bearer.'
+                : 'The bearer is your server key. Issue one under Server keys first.'}
+          </div>
+          {connection || sessionKey ? null : (
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => {
+                  onClose();
+                  navigate('/setup/server-keys');
+                }}
+              >
+                Go to Server keys
+              </button>
+            </div>
+          )}
           <div className="acts">
             <button
               type="submit"
               className="btn"
-              disabled={busy || !url.trim()}
+              disabled={busy || !url.trim() || !canSave}
             >
               {busy ? 'Saving…' : 'Save endpoint'}
             </button>
@@ -963,7 +1042,6 @@ function PaymentsSection({
   const [attach, setAttach] = useState<'stripe' | 'paddle' | 'paypal' | null>(
     null,
   );
-  const [rotate, setRotate] = useState<ProviderConnectionView | null>(null);
   const [retire, setRetire] = useState<ProviderConnectionView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -1029,29 +1107,22 @@ function PaymentsSection({
               </div>
               <div className="cmeta">
                 {connection
-                  ? `${maskAccount(connection.provider_account_id)} · used by ${used} ${
-                      used === 1 ? 'offer' : 'offers'
-                    }`
-                  : 'No account connected. Attach one to take card payments.'}
+                  ? `${
+                      connection.provider_account_id
+                        ? `${maskAccount(connection.provider_account_id)} · `
+                        : ''
+                    }used by ${used} ${used === 1 ? 'offer' : 'offers'}`
+                  : 'Not attached. Attach one to take payments.'}
               </div>
               <div className="cacts">
                 {connection ? (
-                  <>
-                    <button
-                      type="button"
-                      className="lnk"
-                      onClick={() => setRotate(connection)}
-                    >
-                      Change details
-                    </button>
-                    <button
-                      type="button"
-                      className="lnk"
-                      onClick={() => setRetire(connection)}
-                    >
-                      Retire
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => setRetire(connection)}
+                  >
+                    Retire
+                  </button>
                 ) : (
                   <button
                     type="button"
@@ -1069,9 +1140,8 @@ function PaymentsSection({
       <div className="callout">
         <div className="clab">Handoff</div>
         <p>
-          The platform stores no provider key. Buyers are sent to the checkout
-          URL you enter here. Your own service verifies the provider notice and
-          posts the paid notice to the platform.
+          The platform stores no provider key. Your service verifies the
+          provider notice and posts the paid notice to the platform.
         </p>
       </div>
       {active[0] ? (
@@ -1109,16 +1179,7 @@ function PaymentsSection({
       {attach ? (
         <ProviderSheet
           provider={attach}
-          connection={null}
           onClose={() => setAttach(null)}
-          onSaved={remote.reload}
-        />
-      ) : null}
-      {rotate ? (
-        <ProviderSheet
-          provider={rotate.provider}
-          connection={rotate}
-          onClose={() => setRotate(null)}
           onSaved={remote.reload}
         />
       ) : null}
@@ -1126,7 +1187,7 @@ function PaymentsSection({
         <Sheet
           label="Payments"
           name={`Retire ${providerName(retire.provider)}`}
-          meta={maskAccount(retire.provider_account_id)}
+          meta={providerName(retire.provider)}
           onClose={() => setRetire(null)}
         >
           <div className="confirm">
@@ -1165,17 +1226,13 @@ function PaymentsSection({
 
 function ProviderSheet({
   provider,
-  connection,
   onClose,
   onSaved,
 }: {
   provider: 'stripe' | 'paddle' | 'paypal';
-  connection: ProviderConnectionView | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [account, setAccount] = useState(connection?.provider_account_id ?? '');
-  const [checkout, setCheckout] = useState(connection?.checkout_url ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -1184,15 +1241,7 @@ function ProviderSheet({
     setBusy(true);
     setError(null);
     try {
-      const input = {
-        ...(account.trim() ? { providerAccountId: account.trim() } : {}),
-        ...(checkout.trim() ? { checkoutUrl: checkout.trim() } : {}),
-      };
-      if (connection) {
-        await api.rotateProviderConnection(connection.id, input);
-      } else {
-        await api.attachProviderConnection({ provider, ...input });
-      }
+      await api.attachProviderConnection({ provider });
       onSaved();
       onClose();
     } catch (failure) {
@@ -1205,39 +1254,20 @@ function ProviderSheet({
   return (
     <Sheet
       label="Payments"
-      name={connection ? 'Change details' : `Attach ${providerName(provider)}`}
-      meta={
-        connection
-          ? maskAccount(connection.provider_account_id)
-          : 'provider account details'
-      }
+      name={`Attach ${providerName(provider)}`}
+      meta="no account details needed"
       onClose={onClose}
     >
       <form className="sect first" onSubmit={save}>
         <div className="k">Connection</div>
         <div className="v">
-          <Field label="Account reference">
-            <input
-              value={account}
-              onChange={(event) => setAccount(event.target.value)}
-              placeholder="acct_…"
-            />
-          </Field>
-          <Field label="Checkout URL" hint="optional; where buyers pay">
-            <input
-              type="url"
-              value={checkout}
-              onChange={(event) => setCheckout(event.target.value)}
-              placeholder="https://…"
-            />
-          </Field>
+          <div className="note">
+            The platform stores no provider key. Your service verifies the
+            provider notice and posts the paid notice.
+          </div>
           <div className="acts">
             <button type="submit" className="btn" disabled={busy}>
-              {busy
-                ? 'Saving…'
-                : connection
-                  ? 'Save details'
-                  : `Attach ${providerName(provider)}`}
+              {busy ? 'Attaching…' : `Attach ${providerName(provider)}`}
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -1269,6 +1299,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
     setError(null);
     try {
       await api.revokeCreatorKey(revoke.id);
+      if (issuedServerKey?.keyId === revoke.id) issuedServerKey = null;
       remote.reload();
       setRevoke(null);
     } catch (failure) {
@@ -1331,6 +1362,29 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
         >
           Issue key
         </button>
+      </div>
+      <div className="sect">
+        <div className="k">Where it goes</div>
+        <div className="v">
+          <div className="guide-row">
+            <code>HUMMINGBIRD_SERVER_KEY</code>
+            <span className="mut">
+              set it in your service; the same key is the bearer the platform
+              sends
+            </span>
+          </div>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => {
+                void navigator.clipboard?.writeText('HUMMINGBIRD_SERVER_KEY=');
+              }}
+            >
+              Copy env line
+            </button>
+          </div>
+        </div>
       </div>
       <div className="sect">
         <div className="k" />
@@ -1404,6 +1458,7 @@ function IssueKeySheet({
     setError(null);
     try {
       const issued = await api.issueCreatorKey();
+      issuedServerKey = { keyId: issued.key_id, value: issued.api_key };
       setSecret(issued.api_key);
       onIssued();
     } catch (failure) {
@@ -1431,6 +1486,10 @@ function IssueKeySheet({
                 <div className="pnote">
                   This is the only time the console shows it. Copy it now.
                 </div>
+                <div className="pnote">
+                  Set it as <code>HUMMINGBIRD_SERVER_KEY</code> in your service.
+                  The platform also sends it as the bearer.
+                </div>
                 <div className="pacts">
                   <button
                     type="button"
@@ -1440,6 +1499,17 @@ function IssueKeySheet({
                     }}
                   >
                     Copy
+                  </button>
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(
+                        `HUMMINGBIRD_SERVER_KEY=${secret}`,
+                      );
+                    }}
+                  >
+                    Copy env line
                   </button>
                 </div>
               </div>

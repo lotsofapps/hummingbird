@@ -52,6 +52,67 @@ describe('creator endpoint guard', () => {
     expect(endpointStore.removeCreatorEndpoint).not.toHaveBeenCalled();
   });
 
+  it('probes the stored endpoint with its stored token and writes nothing', async () => {
+    const endpointStore = store();
+    const probeEndpoint = vi.fn(async () => {});
+    const useCases = createCreatorEndpointUseCases({
+      store: endpointStore,
+      creator: { probeEndpoint, fetchMetadata: vi.fn() },
+    });
+
+    await expect(
+      useCases.probe({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        connectionId: 'connection-1',
+      }),
+    ).resolves.toEqual({ reachable: true });
+    expect(probeEndpoint).toHaveBeenCalledWith({
+      endpointUrl: 'https://old.example/api',
+      bearerToken: 'old-token',
+      runId: undefined,
+    });
+    expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();
+    expect(endpointStore.removeCreatorEndpoint).not.toHaveBeenCalled();
+  });
+
+  it('answers unreachable when the stored endpoint does not answer', async () => {
+    const useCases = createCreatorEndpointUseCases({
+      store: store(),
+      creator: {
+        probeEndpoint: vi.fn(async () => {
+          throw new Error('creator request timed out');
+        }),
+        fetchMetadata: vi.fn(),
+      },
+    });
+
+    await expect(
+      useCases.probe({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        connectionId: 'connection-1',
+      }),
+    ).rejects.toBeInstanceOf(CreatorEndpointUnreachableError);
+  });
+
+  it('answers not found when the probe names another tenant endpoint', async () => {
+    const probeEndpoint = vi.fn();
+    const useCases = createCreatorEndpointUseCases({
+      store: store({ forCreatorEndpoint: vi.fn(async () => null) }),
+      creator: { probeEndpoint, fetchMetadata: vi.fn() },
+    });
+
+    await expect(
+      useCases.probe({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        connectionId: 'connection-of-creator-2',
+      }),
+    ).rejects.toBeInstanceOf(CreatorEndpointNotFoundError);
+    expect(probeEndpoint).not.toHaveBeenCalled();
+  });
+
   it('stores a blank display name as no name', async () => {
     const endpointStore = store();
     const useCases = createCreatorEndpointUseCases({

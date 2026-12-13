@@ -132,6 +132,37 @@ export function createCreatorEndpointUseCases({
     },
 
     /**
+     * Ask the stored endpoint the same reachability question a save asks,
+     * with the stored bearer. Any HTTP status is an answer; only no answer at
+     * all is a failure. Nothing is written.
+     */
+    async probe(input: {
+      creatorId: string;
+      projectId: string;
+      connectionId: string;
+      runId?: string | undefined;
+    }): Promise<{ reachable: true }> {
+      const stored = await store.forCreatorEndpoint(
+        input.creatorId,
+        input.projectId,
+        input.connectionId,
+      );
+      if (!stored) throw new CreatorEndpointNotFoundError();
+      try {
+        await creator.probeEndpoint({
+          endpointUrl: stored.endpointUrl,
+          bearerToken: stored.bearerToken,
+          runId: input.runId,
+        });
+      } catch {
+        throw new CreatorEndpointUnreachableError(
+          'creator endpoint did not answer',
+        );
+      }
+      return { reachable: true };
+    },
+
+    /**
      * Read the display metadata the creator endpoint serves for one product
      * reference. The item form pre-fills from it; nothing is written, and the
      * creator still saves the form to change the item.

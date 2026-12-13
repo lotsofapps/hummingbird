@@ -1283,6 +1283,58 @@ describe('creator-api server', () => {
     expect(JSON.stringify(listed.json())).not.toContain('token-1');
   });
 
+  it('probes a stored creator endpoint with its stored token and writes nothing', async () => {
+    const connections = inMemoryConnections();
+    const connectionId = await connections.provisionCreator({
+      creatorId: 'creator-1',
+      projectId,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'token-1',
+      actorId: 'operator-1',
+    });
+    const probeEndpoint = vi.fn(async () => {});
+    server = creatorServer(connections, { probeEndpoint });
+
+    const reachable = await server.inject({
+      method: 'POST',
+      url: `/v1/connections/${connectionId}/test?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(reachable.statusCode).toBe(200);
+    expect(reachable.json()).toEqual({ reachable: true });
+    expect(probeEndpoint).toHaveBeenCalledWith({
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'token-1',
+      runId: undefined,
+    });
+    expect(
+      await connections.forCreatorEndpoint(
+        'creator-1',
+        projectId,
+        connectionId,
+      ),
+    ).toEqual({
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'token-1',
+    });
+
+    server = creatorServer(connections, {
+      probeEndpoint: vi.fn(async () => {
+        throw new Error('creator request timed out');
+      }),
+    });
+    const unreachable = await server.inject({
+      method: 'POST',
+      url: `/v1/connections/${connectionId}/test?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(unreachable.statusCode).toBe(422);
+    expect(unreachable.json()).toMatchObject({
+      code: 'endpoint_unreachable',
+      message: 'creator endpoint did not answer',
+    });
+  });
+
   it('reads item display metadata from the stored creator endpoint', async () => {
     const connections = inMemoryConnections();
     const connectionId = await connections.provisionCreator({

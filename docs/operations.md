@@ -789,6 +789,18 @@ The route writes the same `operator_connection_audit` row the provisioning CLI
 writes. On staging, with an operator token and the API reachable, provisioning a
 creator connection no longer needs SQL or a database shell.
 
+The dashboard's `Test` action asks the platform to probe the stored endpoint:
+
+```
+POST /v1/connections/<connection-id>/test?project_id=<project-id>
+Authorization: Bearer <creator API key or session cookie>
+```
+
+The platform sends `{"product_ref":"probe"}` to `POST <endpoint>/v1/metadata`
+with the stored bearer. It answers `200 {"reachable": true}` when the endpoint
+answers, whatever its HTTP status, and `422 endpoint_unreachable` when it does
+not. The probe writes nothing.
+
 ### Creator-owned provider connections
 
 The creator attaches a provider connection from the dashboard or the API:

@@ -187,11 +187,11 @@ One line per entry: why it is that unit and not smaller or larger.
 | P3 | One field on one project; a page action. |
 | P4 | A destructive one-time act; a page action at the bottom, two-step. |
 | P5 | One endpoint per project; a page section. |
-| P6 | One endpoint write with a token; a sheet, because the token is shown once. |
+| P6 | One endpoint write; a sheet, because the bearer is the server key. |
 | P7 | One row action; refused while an item still names it. |
 | P8 | A read-only guide; a page section, because the creator copies from it. |
 | P9 | A list of provider connections; a page section. |
-| P10 | One connection write; a sheet, because secrets are write-only. |
+| P10 | One connection attach; a sheet with no account fields. |
 | P11 | A new row plus a repoint; a sheet with the four steps, never a rotate button. |
 | P12 | One row action; refused while an item still names it. |
 | P13 | A list of keys; a page section. |
