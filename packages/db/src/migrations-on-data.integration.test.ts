@@ -361,4 +361,54 @@ suite('migrations against rows', () => {
     expect(names).toContain('token_nonce');
     expect(names).not.toContain('token_ciphertext');
   });
+
+  it('adds the checkout URL check to plans that already hold a URL', async () => {
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+    await applyMigrations(pool, { until: '0033_plan_checkout_url.sql' });
+
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name, state)
+       VALUES ($1, 'Default', 'live') RETURNING id`,
+      [creatorId],
+    );
+    const projectId = project.rows[0]!.id;
+    const seeded = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs, checkout_url)
+       VALUES ($1, $2, 1, 'seeded', 500, 'USD', 100, 'credits', 86400, '{}',
+         'https://creator.example/plan-pay')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+
+    // 0034 runs over a table that already holds a Plan with a checkout URL.
+    await applyMigrations(pool);
+
+    const kept = await pool.query<{ checkout_url: string }>(
+      'SELECT checkout_url FROM plan_version WHERE id = $1',
+      [seeded.rows[0]!.id],
+    );
+    expect(kept.rows[0]?.checkout_url).toBe('https://creator.example/plan-pay');
+
+    const insertPlan = (name: string, checkoutUrl: string) =>
+      pool.query(
+        `INSERT INTO plan_version
+           (creator_id, project_id, version, name, price_minor, currency,
+            quota, quota_unit, validity_seconds, operation_costs, checkout_url)
+         VALUES ($1, $2, 1, $3, 500, 'USD', 100, 'credits', 86400, '{}', $4)`,
+        [creatorId, projectId, name, checkoutUrl],
+      );
+
+    await expect(
+      insertPlan('credentialed', 'https://user:pass@creator.example/plan-pay'),
+    ).rejects.toThrow('plan_version_checkout_url_check');
+
+    await insertPlan('clean', 'https://creator.example/other-plan-pay');
+  });
 });

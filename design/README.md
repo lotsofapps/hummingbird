@@ -15,7 +15,7 @@ sheet of components.
 
 - `design-system.md` — the frozen direction: charcoal, cream and orange; Anton and Barlow; the grid, route and blueprint textures; the band, panes, sheets and stamps.
 - `ux.md` — the console UX: three places, the login landing, Sales, Offers, Plans, Setup, the header sheets, navigation, terms and icons.
-- `function-map.md` and `function-map.html` — the approved map: every creator function, the unit it belongs to, its grain test, the journeys, and what changed. It is the source the locked UX now follows.
+- `function-map.html` — the approved map: every creator function, the unit it belongs to, its grain test, the journeys, and what changed. It is the source the locked UX now follows.
 - `tokens.css` — every colour, type family, layout value and the motion value. No value outside `design-system.md` belongs here.
 - `components.css` — the frame, header, rail, trail, flat orange band, alert strip, table, live pane, offer head, sign-in entry, index and section rows, actions, steps, sheets, icons, and the 620 breakpoint.
 - `icons.svg` — the sprite. 20 symbols, one per term in the map in `ux.md`.

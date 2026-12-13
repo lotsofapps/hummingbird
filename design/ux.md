@@ -1,8 +1,8 @@
-<!-- design:locked:3e340ae 2026-12-13 -->
+<!-- design:locked:3cb40e0 2026-12-13 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
-(`design/function-map.md`, approved 2026-12-11), then re-locked 2026-12-12 to the
+(approved 2026-12-11), then re-locked 2026-12-12 to the
 verified-email creator accounts (owner decision 2026-12-10), the SDK section of the
 Your service guide (owner decision 2026-12-12) and the flat header band (owner decision
 2026-12-12). The owner approved the three
