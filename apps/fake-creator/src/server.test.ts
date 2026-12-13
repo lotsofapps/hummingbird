@@ -14,7 +14,7 @@ afterEach(async () => {
 
 async function start(options: FakeCreatorOptions = {}): Promise<string> {
   fake = createFakeCreator({
-    creatorToken: token,
+    serverKey: token,
     capacity: 2,
     faults: true,
     ...options,
@@ -334,7 +334,7 @@ describe('fake-creator server', () => {
   });
 
   it('keeps the fault face off and /health on by default', async () => {
-    fake = createFakeCreator({ creatorToken: token });
+    fake = createFakeCreator({ serverKey: token });
     const { url } = await fake.listen();
 
     expect((await post(url, '/fake/fault', { mode: '500' })).status).toBe(404);
@@ -344,6 +344,50 @@ describe('fake-creator server', () => {
     const health = await post(url, '/health', undefined, { method: 'GET' });
     expect(health.status).toBe(200);
     expect(health.body).toEqual({ status: 'ok' });
+  });
+
+  it('requires the server key on every fault route', async () => {
+    const url = await start();
+
+    const missing = await post(url, '/fake/report', undefined, {
+      method: 'GET',
+      authorization: false,
+    });
+    const wrong = await fetch(`${url}/fake/fault`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer another-key',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ mode: '500' }),
+    });
+    expect(missing.status).toBe(401);
+    expect(wrong.status).toBe(401);
+
+    // The refusals neither arm a fault nor expose what the fake saw.
+    const report = await post(url, '/fake/report', undefined, {
+      method: 'GET',
+    });
+    expect(report.status).toBe(200);
+    expect((report.body as { fault: unknown }).fault).toBeNull();
+    expect((report.body as { calls: unknown }).calls).toEqual({});
+  });
+
+  it('fails closed when no server key is configured', async () => {
+    fake = createFakeCreator({ faults: true });
+    const { url } = await fake.listen();
+
+    const fault = await post(url, '/fake/fault', { mode: '500' });
+    const report = await post(url, '/fake/report', undefined, {
+      method: 'GET',
+    });
+    expect(fault.status).toBe(401);
+    expect(report.status).toBe(401);
+
+    const creator = await post(url, '/creator/v1/metadata', {
+      product_ref: 'product-1',
+    });
+    expect(creator.status).toBe(401);
   });
 
   it('answers /health without touching the report counters', async () => {
@@ -361,7 +405,7 @@ function checkoutSetup() {
   const notices: Notice[] = [];
   const checkout = {
     notificationSecret: 'whsec_test',
-    creatorApiKey: 'fm_creator_key',
+    serverKey: 'fm_creator_key',
     fetch: async (
       input: string | URL | Request,
       init?: RequestInit,
@@ -473,17 +517,6 @@ describe('fake-creator checkout face', () => {
     expect(notices[0]?.url).toBe(
       `${platformOrigins.development}/v1/orders/order-2/paid-notice`,
     );
-  });
-
-  it('sends the buyer to CHECKOUT_RETURN_URL when one is configured', async () => {
-    const { checkout } = checkoutSetup();
-    const url = await start({
-      checkout: { ...checkout, returnUrl: 'https://buyer.test/done' },
-    });
-
-    const response = await pay(url);
-    expect(response.status).toBe(303);
-    expect(response.headers.get('location')).toBe('https://buyer.test/done');
   });
 
   it('posts to the staging platform when the checkout names it', async () => {

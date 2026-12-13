@@ -165,7 +165,7 @@ suite('fake-buyer server', () => {
     fakeLines = [];
 
     fake = createFakeCreator({
-      creatorToken,
+      serverKey: creatorToken,
       capacity: 10,
       faults: true,
       log: (line) => fakeLines.push(JSON.stringify(line)),

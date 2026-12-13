@@ -22,49 +22,18 @@ type SetupView =
   | 'server-keys'
   | 'activity';
 
-const paidNoticeCurl = `curl --request POST \\
-  --url "$CREATOR_API_URL/v1/orders/$ORDER_ID/paid-notice" \\
-  --header "Authorization: Bearer $CREATOR_API_KEY" \\
-  --header "content-type: application/json" \\
-  --data "{\\"checkout_key\\":\\"$CHECKOUT_KEY\\",\\"amount_minor\\":$AMOUNT_MINOR,\\"currency\\":\\"$CURRENCY\\"}"`;
-
-const paidNoticeNode = `const { CREATOR_API_URL, CREATOR_API_KEY } = process.env;
-
-export async function notifyPaid(event) {
-  const custom = event.data.custom_data;
-  const response = await fetch(
-    \`\${CREATOR_API_URL}/v1/orders/\${encodeURIComponent(custom.order_id)}/paid-notice\`,
-    {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: \`Bearer \${CREATOR_API_KEY}\`,
-      },
-      body: JSON.stringify({
-        checkout_key: custom.checkout_nonce,
-        amount_minor: Number(event.data.details.totals.subtotal),
-        currency: event.data.currency_code,
-      }),
-    },
-  );
-  if (!response.ok) {
-    throw new Error(\`paid notice failed: \${response.status}\`);
-  }
-  return response.json();
-}`;
-
 const paidNoticeSdk = `import {
   convertPaddleWebhook,
   postPaidNotice,
 } from 'hummingbird-creator-sdk';
 
-const { CREATOR_API_KEY } = process.env;
+const { HUMMINGBIRD_SERVER_KEY } = process.env;
 const { orderId, checkoutKey, amountMinor, currency } =
   convertPaddleWebhook(event);
 
 await postPaidNotice({
   target: 'staging',
-  apiKey: CREATOR_API_KEY,
+  apiKey: HUMMINGBIRD_SERVER_KEY,
   orderId,
   checkoutKey,
   amountMinor,
@@ -779,15 +748,9 @@ function YourServiceSection({
         <div className="k">Environment</div>
         <div className="v">
           <div className="guide-row">
-            <code>CREATOR_API_KEY</code>
+            <code>HUMMINGBIRD_SERVER_KEY</code>
             <span className="mut">
               set this to the server key from Server keys
-            </span>
-          </div>
-          <div className="guide-row">
-            <code>CREATOR_API_URL</code>
-            <span className="mut">
-              only for the direct fallback; set this to {base}
             </span>
           </div>
         </div>
@@ -809,7 +772,7 @@ function YourServiceSection({
             </li>
             <li>
               Pass the four values to <code>postPaidNotice</code> with{' '}
-              <code>CREATOR_API_KEY</code>. Set <code>target</code> to{' '}
+              <code>HUMMINGBIRD_SERVER_KEY</code>. Set <code>target</code> to{' '}
               <code>'staging'</code> for the hosted platform or{' '}
               <code>'development'</code> for <code>http://127.0.0.1:8080</code>.
             </li>
@@ -829,39 +792,6 @@ function YourServiceSection({
               }}
             >
               Copy SDK snippet
-            </button>
-          </div>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Fallback: HTTP</div>
-        <div className="v">
-          <div className="note">
-            The SDK has development and staging targets only. A self-hosted
-            platform calls the endpoint directly.
-          </div>
-          <pre className="guide-code">{paidNoticeCurl}</pre>
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => {
-                void navigator.clipboard?.writeText(paidNoticeCurl);
-              }}
-            >
-              Copy curl
-            </button>
-          </div>
-          <pre className="guide-code">{paidNoticeNode}</pre>
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => {
-                void navigator.clipboard?.writeText(paidNoticeNode);
-              }}
-            >
-              Copy Node snippet
             </button>
           </div>
         </div>
@@ -984,17 +914,15 @@ function EndpointSheet({
             label="Bearer token"
             hint={
               connection
-                ? 'leave blank to keep the stored token'
-                : 'write-only; shown once when saved'
+                ? 'leave blank to keep the stored token; the bearer is your server key'
+                : 'your server key; stored write-only, shown once when saved'
             }
           >
             <input
               type="password"
               value={token}
               onChange={(event) => setToken(event.target.value)}
-              placeholder={
-                connection ? 'keep the stored token' : 'server token'
-              }
+              placeholder={connection ? 'keep the stored token' : 'server key'}
             />
           </Field>
           <div className="acts">

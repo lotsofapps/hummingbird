@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // The checkout face is opt-in by two values: PADDLE_NOTIFICATION_SECRET and
-// CREATOR_API_KEY. Code owns the platform origin.
+// HUMMINGBIRD_SERVER_KEY. Code owns the platform origin.
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = fileURLToPath(new URL('./index.ts', import.meta.url));
@@ -43,9 +43,11 @@ function baseEnv(): NodeJS.ProcessEnv {
     'HUMMING_BIRD_BASE_URL',
     'PADDLE_CONNECTION_ID',
     'PADDLE_NOTIFICATION_SECRET',
+    'HUMMINGBIRD_SERVER_KEY',
+    'FAKE_ALLOWED_PLATFORM_ORIGINS',
+    // Retired names: nothing may read them.
     'CREATOR_API_KEY',
     'CHECKOUT_RETURN_URL',
-    'FAKE_ALLOWED_PLATFORM_ORIGINS',
     'FAKE_FAULTS',
     'NODE_ENV',
   ])
@@ -54,11 +56,11 @@ function baseEnv(): NodeJS.ProcessEnv {
 }
 
 describe('fake-creator entrypoint', () => {
-  it('serves the checkout face when the notification secret and API key are set', async () => {
+  it('serves the checkout face when the notification secret and server key are set', async () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      CREATOR_API_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
     });
 
     expect(line).toContain('checkout served at /checkout');
@@ -68,7 +70,7 @@ describe('fake-creator entrypoint', () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      CREATOR_API_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
       FAKE_ALLOWED_PLATFORM_ORIGINS: 'https://attacker.test',
     });
 
@@ -83,7 +85,7 @@ describe('fake-creator entrypoint', () => {
       ...baseEnv(),
       NODE_ENV: 'production',
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      CREATOR_API_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
     });
 
     expect(line).toContain('posts to the staging platform');
@@ -92,6 +94,7 @@ describe('fake-creator entrypoint', () => {
   it('keeps the checkout face off without both values, and ignores the retired names', async () => {
     const missingKey = await startupLine({
       ...baseEnv(),
+      NODE_ENV: 'production',
       HUMMING_BIRD_BASE_URL: 'https://dashboard.test',
       PADDLE_CONNECTION_ID: 'connection-1',
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
@@ -102,8 +105,16 @@ describe('fake-creator entrypoint', () => {
 
     const missingSecret = await startupLine({
       ...baseEnv(),
-      CREATOR_API_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
     });
     expect(missingSecret).toContain('checkout disabled, /checkout answers 404');
+
+    const retiredKey = await startupLine({
+      ...baseEnv(),
+      NODE_ENV: 'production',
+      PADDLE_NOTIFICATION_SECRET: 'whsec_test',
+      CREATOR_API_KEY: 'fm_creator_key',
+    });
+    expect(retiredKey).toContain('checkout disabled, /checkout answers 404');
   });
 });

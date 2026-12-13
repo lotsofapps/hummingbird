@@ -21,32 +21,24 @@ services:
       - '${PORT:-4100}:${PORT:-4100}'
     # Values come from the .env file beside this file, which compose reads for
     # interpolation. A variable set in the shell wins. Without a .env file the
-    # defaults below apply, so the service starts with the fault face closed.
+    # defaults below apply: the service starts behind dev-server-key.
     environment:
       PORT: '${PORT:-4100}'
       # A container publishes the port on the host, so the service must listen
       # on every interface of the container; the host publishes it further.
       HOST: '${HOST:-0.0.0.0}'
-      # The token the platform sends as a bearer token. The default is the one
-      # the service itself uses when the variable is unset.
-      CREATOR_TOKEN: '${CREATOR_TOKEN:-dev-creator-token}'
-      CAPACITY: '${CAPACITY:-5}'
-      RESERVATION_TTL_SECONDS: '${RESERVATION_TTL_SECONDS:-3600}'
-      # Empty means the fault face answers 404; 1 serves it.
-      FAKE_FAULTS: '${FAKE_FAULTS:-}'
+      # The creator's one key: every route, including the fault face, requires
+      # it as a bearer, and the checkout face presents it to the platform. When
+      # NODE_ENV is not production, an unset value falls back to dev-server-key.
+      HUMMINGBIRD_SERVER_KEY: '${HUMMINGBIRD_SERVER_KEY:-dev-server-key}'
       # Empty serves no checkout page. Set PADDLE_NOTIFICATION_SECRET and
-      # CREATOR_API_KEY to serve GET /checkout and POST /checkout/pay. With
-      # NODE_ENV unset, Pay posts to the local platform at 127.0.0.1:8080, which
-      # is this container, so Pay answers 502 here. Run the fake on the host, or
-      # as production, for Pay.
+      # HUMMINGBIRD_SERVER_KEY to serve GET /checkout and POST /checkout/pay.
+      # With NODE_ENV unset, Pay posts to the local platform at 127.0.0.1:8080,
+      # which is this container, so Pay answers 502 here. Run the fake on the
+      # host, or as production, for Pay.
       PADDLE_NOTIFICATION_SECRET: '${PADDLE_NOTIFICATION_SECRET:-}'
-      CREATOR_API_KEY: '${CREATOR_API_KEY:-}'
-      CHECKOUT_RETURN_URL: '${CHECKOUT_RETURN_URL:-}'
-      FAKE_ITEM_NAME: '${FAKE_ITEM_NAME:-Local fake item}'
-      FAKE_ITEM_DESCRIPTION: '${FAKE_ITEM_DESCRIPTION:-Served by apps/fake-creator on the loopback interface.}'
-      FAKE_ITEM_IMAGE_URL: '${FAKE_ITEM_IMAGE_URL:-https://img.example/fake-creator.png}'
-    # /health is unconditional: it answers 200 with the fault face closed. The
-    # probe follows PORT; the interpreter is the image's own node.
+    # /health is unconditional: it answers 200 without a bearer. The probe
+    # follows PORT; the interpreter is the image's own node.
     healthcheck:
       test:
         - CMD

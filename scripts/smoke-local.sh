@@ -124,9 +124,7 @@ echo "smoke: applying migrations"
 DATABASE_URL="$database_url" node packages/db/dist/migrate.js
 
 echo "smoke: starting the fake creator, the Creator API and the Usage API"
-PORT="$fake_port" CREATOR_TOKEN=dev-creator-token \
-  RESERVATION_TTL_SECONDS=3600 \
-  FAKE_FAULTS=1 \
+PORT="$fake_port" HUMMINGBIRD_SERVER_KEY=dev-server-key \
   node apps/fake-creator/dist/index.js >"$work/fake-creator.log" 2>&1 &
 children+=($!)
 
@@ -158,7 +156,7 @@ if [[ "$mode" == demo ]]; then
     USAGE_BASE_URL="http://127.0.0.1:${usage_port}" \
     OPERATOR_TOKEN="$operator_token" \
     CREATOR_ENDPOINT="http://127.0.0.1:${fake_port}/creator" \
-    CREATOR_BEARER_TOKEN=dev-creator-token \
+    CREATOR_BEARER_TOKEN=dev-server-key \
     PADDLE_BUSINESS_ID=seller_local_demo \
     JOURNAL_DIR="$repo_root/var/runs" \
     node apps/fake-buyer/dist/index.js || demo_status=$?

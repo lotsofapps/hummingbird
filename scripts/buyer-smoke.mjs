@@ -33,7 +33,7 @@ const usageBaseUrl = (
 ).replace(/\/$/, '');
 const operatorToken = process.env.OPERATOR_TOKEN;
 const fakePort = Number(process.env.FAKE_PORT ?? 4100);
-const fakeToken = 'dev-creator-token';
+const fakeToken = 'dev-server-key';
 const paddleAccountId = 'seller_local_smoke';
 const fakeCheckoutUrl = `https://127.0.0.1:${fakePort}/checkout`;
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -123,11 +123,12 @@ async function waitFor(name, read, accept, timeoutMs = 15_000) {
 
 async function fakeReport() {
   const response = await fetch(`${fakeUrl}/fake/report`, {
+    headers: { authorization: `Bearer ${fakeToken}` },
     signal: AbortSignal.timeout(5_000),
   });
-  if (response.status === 404)
+  if (response.status === 401)
     throw new Error(
-      'fake creator report returned 404; start the fake with FAKE_FAULTS=1',
+      `fake creator report returned 401; a reused fake must run with HUMMINGBIRD_SERVER_KEY=${fakeToken}`,
     );
   if (!response.ok)
     throw new Error(`fake creator report returned ${response.status}`);
@@ -152,9 +153,7 @@ function startFake() {
       env: {
         ...process.env,
         PORT: String(fakePort),
-        CREATOR_TOKEN: fakeToken,
-        RESERVATION_TTL_SECONDS: '3600',
-        FAKE_FAULTS: '1',
+        HUMMINGBIRD_SERVER_KEY: fakeToken,
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     });

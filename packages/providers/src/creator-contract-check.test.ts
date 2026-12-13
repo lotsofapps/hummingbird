@@ -175,7 +175,7 @@ describe('creator endpoint contract check (AC-15)', () => {
     try {
       const result = await runContractCheck({
         CREATOR_ENDPOINT: fixture.endpoint,
-        CREATOR_TOKEN: 'token',
+        HUMMINGBIRD_SERVER_KEY: 'token',
         PRODUCT_REF: 'product-1',
         CAPACITY: String(capacity),
       });
@@ -196,7 +196,7 @@ describe('creator endpoint contract check (AC-15)', () => {
     try {
       const result = await runContractCheck({
         CREATOR_ENDPOINT: fixture.endpoint,
-        CREATOR_TOKEN: 'token',
+        HUMMINGBIRD_SERVER_KEY: 'token',
         PRODUCT_REF: 'product-1',
         CAPACITY: String(capacity),
       });

@@ -2,7 +2,7 @@
 // Creator endpoint contract check for the reservation protocol.
 //
 //   CREATOR_ENDPOINT=https://creator.example/api \
-//   CREATOR_TOKEN=<bearer-token> \
+//   HUMMINGBIRD_SERVER_KEY=<server-key> \
 //   PRODUCT_REF=<product-ref> \
 //   CAPACITY=<reservations available for the product> \
 //   node scripts/creator-contract.mjs
@@ -16,16 +16,16 @@
 //
 //   PORT=4100 node apps/fake-creator/dist/index.js
 //   CREATOR_ENDPOINT=http://127.0.0.1:4100/creator \
-//   CREATOR_TOKEN=dev-creator-token PRODUCT_REF=product-1 CAPACITY=5 \
+//   HUMMINGBIRD_SERVER_KEY=dev-server-key PRODUCT_REF=product-1 CAPACITY=1000 \
 //   node scripts/creator-contract.mjs
 
 const endpoint = (process.env.CREATOR_ENDPOINT ?? '').replace(/\/$/, '');
-const token = process.env.CREATOR_TOKEN;
+const token = process.env.HUMMINGBIRD_SERVER_KEY;
 const productRef = process.env.PRODUCT_REF;
 const capacity = Number(process.env.CAPACITY);
 
 if (!endpoint) throw new Error('CREATOR_ENDPOINT is required');
-if (!token) throw new Error('CREATOR_TOKEN is required');
+if (!token) throw new Error('HUMMINGBIRD_SERVER_KEY is required');
 if (!productRef) throw new Error('PRODUCT_REF is required');
 if (!Number.isInteger(capacity) || capacity < 1)
   throw new Error('CAPACITY must be a positive integer');

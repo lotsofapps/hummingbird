@@ -84,7 +84,10 @@ function audit(
 async function armFault(mode: string, count = 1): Promise<void> {
   const response = await fetch(`${fakeUrl}/fake/fault`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      authorization: 'Bearer fake-token',
+      'content-type': 'application/json',
+    },
     body: JSON.stringify({ mode, count }),
   });
   expect(response.status).toBe(200);
@@ -271,7 +274,7 @@ async function startHarness(): Promise<void> {
   await pool.query('DELETE FROM platform_user');
 
   fake = createFakeCreator({
-    creatorToken: 'fake-token',
+    serverKey: 'fake-token',
     capacity: 10,
     faults: true,
   });

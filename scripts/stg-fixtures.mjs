@@ -2,17 +2,18 @@
 // Money-path fixture for a running staging stack.
 //
 //   DATABASE_URL=<url> OPERATOR_TOKEN=<token> \
-//   CREATOR_ENDPOINT=https://creator.example/api CREATOR_BEARER_TOKEN=<token> \
+//   CREATOR_ENDPOINT=https://creator.example/api \
 //   FAKE_CHECKOUT_URL=https://<fake-creator>/checkout \
-//   [BASE_URL=https://<tunnel>] [PADDLE_BUSINESS_ID=biz_...] [PRODUCT_REF=...] \
+//   [BASE_URL=https://<tunnel>] [PRODUCT_REF=...] \
 //   node scripts/stg-fixtures.mjs [--verify] [--creator <creator-id>]
 //
 // The connection is creator-owned: it stores the checkout page above and no
-// provider credential. Point the fake's env at the same creator so it can send
-// the paid notice:
+// provider credential. The connection's bearer is the creator server key this
+// run issued, so the fake is not handed a separate token. Point the fake's env
+// at the same creator so it can send the paid notice:
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
-//   CREATOR_API_KEY=<a key for the creator this fixture drives>
+//   HUMMINGBIRD_SERVER_KEY=<the creator's server key>
 //
 // The fake picks the staging platform when it runs with NODE_ENV=production;
 // only the connection id reaches it in the checkout link. The fake ignores
@@ -45,7 +46,6 @@ const required = [
   'DATABASE_URL',
   'OPERATOR_TOKEN',
   'CREATOR_ENDPOINT',
-  'CREATOR_BEARER_TOKEN',
   'FAKE_CHECKOUT_URL',
 ];
 const missing = required.filter((name) => !process.env[name]);
@@ -60,11 +60,10 @@ const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
 );
 const operatorToken = process.env.OPERATOR_TOKEN;
 const creatorEndpoint = process.env.CREATOR_ENDPOINT;
-const creatorBearerToken = process.env.CREATOR_BEARER_TOKEN;
-// The fixture names the Paddle seller on the connection. A real connection
-// needs the real business id; the placeholder is what earlier staging rows
-// used when the value was not supplied.
-const businessId = process.env.PADDLE_BUSINESS_ID ?? 'biz_stgplaceholder';
+// A real connection needs the real business id. The staging fixture names a
+// placeholder, so the value is the same on every run and nothing has to be
+// supplied.
+const businessId = 'biz_stgplaceholder';
 const productRef = process.env.PRODUCT_REF ?? 'stg-fixture';
 const priceMinor = 500;
 const currency = 'USD';
@@ -80,8 +79,7 @@ const usage = `usage: node scripts/stg-fixtures.mjs [--verify] [--creator <id>]
   --creator <id>   reuse a creator; a key is issued through the operator route
 
 Environment: DATABASE_URL, OPERATOR_TOKEN, CREATOR_ENDPOINT,
-CREATOR_BEARER_TOKEN, FAKE_CHECKOUT_URL, BASE_URL (default
-http://127.0.0.1:3000), PADDLE_BUSINESS_ID, PRODUCT_REF.`;
+FAKE_CHECKOUT_URL, BASE_URL (default http://127.0.0.1:3000), PRODUCT_REF.`;
 
 let verify = false;
 let reuseCreator = null;
@@ -347,7 +345,7 @@ try {
       {
         project_id: project.id,
         url: creatorEndpoint,
-        bearer_token: creatorBearerToken,
+        bearer_token: creatorKey,
       },
       operatorAuth,
     )
@@ -432,7 +430,7 @@ try {
   console.log(`connection ${connectionId}`);
   console.log(`item       ${item.slug}`);
   console.log(`checkout   ${fakeCheckoutUrl}`);
-  console.log('fake env   PADDLE_NOTIFICATION_SECRET, CREATOR_API_KEY');
+  console.log('fake env   PADDLE_NOTIFICATION_SECRET, HUMMINGBIRD_SERVER_KEY');
 
   if (verify) {
     const driven = await driveBuyer({

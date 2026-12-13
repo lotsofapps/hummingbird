@@ -16,22 +16,23 @@ import { signedPaddlePaidNotice } from './paddle.js';
 //   creator   POST /creator/v1/metadata
 //             POST /creator/v1/reservations
 //             POST /creator/v1/reservations/confirm
-//             The contract the real client expects, with the bearer token,
-//             idempotent reservations, CAPACITY and RESERVATION_TTL_SECONDS.
+//             The contract the real client expects, with the server key as the
+//             bearer, idempotent reservations, and a fixed capacity and
+//             reservation lifetime.
 //   checkout  GET  /checkout       the fake Paddle page a creator-owned
 //             POST /checkout/pay   connection hands the buyer to. Pay acts as
 //                                  the creator: it receives the provider's
 //                                  signed notice, verifies it with the
 //                                  notification secret, converts it with the
 //                                  SDK and tells the platform the order is
-//                                  paid with the creator API key.
+//                                  paid with the server key.
 //   fault     POST   /fake/fault   {mode, count} arms the next creator calls
 //             DELETE /fake/fault   clears every armed fault
 //             GET    /fake/report  what the fake actually saw
 //   health    GET /health          200, no counters, always on
 //
 // The checkout face is opt-in: it answers 404 unless the process is given that
-// connection's notification secret and a creator API key. The SDK owns the
+// connection's notification secret and the server key. The SDK owns the
 // platform origin. The page never shows or logs either secret.
 //
 // The fault face is deterministic: one armed mode is consumed by the next
@@ -39,11 +40,12 @@ import { signedPaddlePaidNotice } from './paddle.js';
 // dup-reservation, any creator call for slow, 500 and 429). It is a test and
 // development tool only and is never imported by a production entrypoint.
 //
-// The fault face is opt-in. Unless the server is created with faults enabled,
-// every /fake route answers 404 exactly like an unknown route, so a fake
-// reachable through a public tunnel exposes no way to arm a fault or read what
-// it saw. The checkout face is opt-in the same way. The creator face and
-// /health stay unconditional.
+// Every /fake route requires the same Authorization: Bearer <server key> as the
+// creator face, so a fake reachable through a public tunnel cannot be armed by
+// a stranger. A wrong or missing bearer answers 401 and does not say whether a
+// key is configured. When the server is created with faults disabled, every
+// /fake route answers 404 exactly like an unknown route. The checkout face is
+// opt-in the same way. The creator face and /health stay unconditional.
 
 export const faultModes = [
   'slow',
@@ -65,26 +67,25 @@ export type FakeCreatorItem = {
  * The checkout face: the fake Paddle page a creator-owned connection hands the
  * buyer to. Pay receives the provider's signed transaction.completed notice,
  * verifies it, converts it with the SDK, tells the platform the order is paid
- * with the creator API key, and sends the buyer back to the purchase page.
+ * with the server key, and sends the buyer back to the purchase page.
  */
 export type FakeCheckoutOptions = {
   /** That connection's notification secret, used to verify the provider notice. */
   notificationSecret: string;
-  /** The creator server API key that proves the tenant to the platform. */
-  creatorApiKey: string;
+  /** The creator server key that proves the tenant to the platform. */
+  serverKey: string;
   /**
    * The platform Pay posts to and returns the buyer to. Defaults to the local
    * platform; the entrypoint pins staging when it runs as production.
    */
   platform?: PlatformTarget;
-  /** Where Pay sends the buyer. Defaults to the platform's /purchase. */
-  returnUrl?: string;
   /** Injectable for tests; defaults to the global fetch. */
   fetch?: typeof fetch;
 };
 
 export type FakeCreatorOptions = {
-  creatorToken?: string;
+  /** The bearer the creator face and the fault face require. Unset fails closed. */
+  serverKey?: string;
   capacity?: number;
   reservationTtlSeconds?: number;
   item?: Partial<FakeCreatorItem>;
@@ -327,20 +328,14 @@ function wait(ms: number, request: IncomingMessage): Promise<void> {
 function normalizeCheckout(options: FakeCheckoutOptions): FakeCheckoutOptions {
   if (!options.notificationSecret)
     throw new Error('checkout.notificationSecret is required');
-  if (!options.creatorApiKey)
-    throw new Error('checkout.creatorApiKey is required');
-  if (options.returnUrl === undefined) return options;
-  const returnUrl = options.returnUrl.trim();
-  const returnParsed = new URL(returnUrl);
-  if (returnParsed.protocol !== 'http:' && returnParsed.protocol !== 'https:')
-    throw new Error('checkout.returnUrl must use http or https');
-  return { ...options, returnUrl };
+  if (!options.serverKey) throw new Error('checkout.serverKey is required');
+  return options;
 }
 
 export function createFakeCreator(
   options: FakeCreatorOptions = {},
 ): FakeCreatorServer {
-  const creatorToken = options.creatorToken ?? 'dev-creator-token';
+  const serverKey = options.serverKey;
   const capacity = options.capacity ?? 5;
   const reservationTtlSeconds = options.reservationTtlSeconds ?? 3600;
   const slowDelayMs = options.slowDelayMs ?? 6_000;
@@ -507,7 +502,7 @@ export function createFakeCreator(
 
   // Play the creator: take the provider's signed notice, verify it with the
   // notification secret, convert it with the SDK, then tell the platform the
-  // order is paid with the creator API key. The secrets stay in this process.
+  // order is paid with the server key. The secrets stay in this process.
   async function payCheckout(
     request: IncomingMessage,
     response: ServerResponse,
@@ -532,8 +527,7 @@ export function createFakeCreator(
       return;
     }
     const platform = checkout.platform ?? 'development';
-    const returnUrl =
-      checkout.returnUrl ?? `${platformOrigins[platform]}/purchase`;
+    const returnUrl = `${platformOrigins[platform]}/purchase`;
     // A free staging service can take about 75 seconds to wake, and the first
     // notice of a run arrives while it is still cold. Wait past that, so the
     // buyer's first Pay does not fail and need a retry.
@@ -561,7 +555,7 @@ export function createFakeCreator(
       const order = convertPaddleWebhook(JSON.parse(notice.body));
       const answer = await postPaidNotice({
         target: platform,
-        apiKey: checkout.creatorApiKey,
+        apiKey: checkout.serverKey,
         orderId: order.orderId,
         checkoutKey: order.checkoutKey,
         amountMinor: order.amountMinor,
@@ -604,7 +598,8 @@ export function createFakeCreator(
   }
 
   function unauthorized(request: IncomingMessage): boolean {
-    return (request.headers.authorization ?? '') !== `Bearer ${creatorToken}`;
+    if (serverKey === undefined) return true;
+    return (request.headers.authorization ?? '') !== `Bearer ${serverKey}`;
   }
 
   function report(): FakeCreatorReport {
@@ -671,16 +666,27 @@ export function createFakeCreator(
     }
 
     if (faultsEnabled) {
-      if (route === 'GET /fake/report') {
-        send(response, 200, report());
-        return;
-      }
-      if (route === 'POST /fake/fault') {
-        const result = armFault(await readJson(request));
-        send(response, result.status, result.body);
-        return;
-      }
-      if (route === 'DELETE /fake/fault') {
+      const faultRoute =
+        route === 'GET /fake/report' ||
+        route === 'POST /fake/fault' ||
+        route === 'DELETE /fake/fault';
+      if (faultRoute) {
+        // The fault face is served on public hosts, so the server key guards
+        // it. A wrong or missing bearer is 401 whether or not a key is set.
+        if (unauthorized(request)) {
+          request.resume();
+          send(response, 401, { error: 'unauthorized' });
+          return;
+        }
+        if (route === 'GET /fake/report') {
+          send(response, 200, report());
+          return;
+        }
+        if (route === 'POST /fake/fault') {
+          const result = armFault(await readJson(request));
+          send(response, result.status, result.body);
+          return;
+        }
         setFault(null);
         send(response, 200, { mode: null, count: 0 });
         return;
