@@ -996,6 +996,36 @@ suite('Off-platform tickets', () => {
     ).toMatchObject({ rowCount: 1 });
   });
 
+  it('accepts a non-UUID transaction number as the idempotency key', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({ capacity: 1 });
+    const commerce = useCases(fake.service, clock);
+    const key = 'SHOP-2026-000123';
+
+    const first = await commerce.issueClaimCode(
+      request(seeded, key),
+      seeded.creatorId,
+    );
+    const second = await commerce.issueClaimCode(
+      request(seeded, key),
+      seeded.creatorId,
+    );
+
+    expect(second).toEqual(first);
+    expect(fake.state.reserveCalls).toBe(1);
+    expect(await counts(seeded)).toEqual({
+      orders: 1,
+      tickets: 1,
+      reservations: 0,
+    });
+    expect(
+      await pool.query('SELECT 1 FROM claim_code WHERE creator_id = $1', [
+        seeded.creatorId,
+      ]),
+    ).toMatchObject({ rowCount: 1 });
+  });
+
   it('refuses an archived item and writes nothing', async () => {
     const seeded = await seed({ state: 'archived' });
     const clock = { now: new Date('2026-01-01T00:00:00Z') };

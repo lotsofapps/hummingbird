@@ -66,10 +66,20 @@ export const mintTicketRequest = z
   })
   .strict();
 
+/**
+ * Any caller-chosen key, kept opaque so an external transaction number works
+ * directly. Printable ASCII, 8 to 128 characters; hashed before storage.
+ */
+const opaqueIdempotencyKey = z
+  .string()
+  .min(8)
+  .max(128)
+  .regex(/^[\x20-\x7E]+$/);
+
 /** The item id travels in the path, so the body is a mint minus its item. */
-export const issueClaimCodeRequest = mintTicketRequest.omit({
-  sellable_item_id: true,
-});
+export const issueClaimCodeRequest = mintTicketRequest
+  .omit({ sellable_item_id: true })
+  .extend({ idempotency_key: opaqueIdempotencyKey });
 
 export const recoveryRequest = z.object({
   email: z.string().email().max(320),

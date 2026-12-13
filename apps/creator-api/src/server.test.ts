@@ -4988,6 +4988,52 @@ describe('off-platform ticket routes', () => {
     expect(store.spendTicket).not.toHaveBeenCalled();
   });
 
+  it('accepts a non-UUID transaction number as the claim-code idempotency key', async () => {
+    const store = ticketStore({
+      findTicketByMintKey: vi.fn(async () =>
+        ticket({
+          state: 'spent',
+          spendKind: 'claim_code',
+          tokenNonce: null,
+          tokenHash: null,
+        }),
+      ),
+      findClaimCodeByOrder: vi.fn(async () => ({
+        id: 'claim-1',
+        ciphertext: claimEncryption.encrypt('HB-9F2C-4471'),
+      })),
+    });
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        idempotency_key: 'SHOP-2026-000123',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ claim_code: 'HB-9F2C-4471' });
+  });
+
+  it('keeps the ticket route on the UUID idempotency key', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/tickets',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        sellable_item_id: '22222222-2222-4222-8222-222222222222',
+        idempotency_key: 'SHOP-2026-000123',
+      },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(store.findTicketByMintKey).not.toHaveBeenCalled();
+  });
+
   it('refuses a claim-code issue without a creator key and writes nothing', async () => {
     const store = ticketStore();
     server = creatorServer(inMemoryConnections(), {}, { store });
