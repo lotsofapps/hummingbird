@@ -1,24 +1,29 @@
 #!/usr/bin/env node
 // Money-path fixture for a running staging stack.
 //
-//   DATABASE_URL=<url> OPERATOR_TOKEN=<token> \
+// Rehearse with the creator's own server key. The key names the creator, so
+// no creator id and no operator token are needed:
+//
+//   DATABASE_URL=<url> \
 //   CREATOR_ENDPOINT=https://creator.example/api \
 //   FAKE_CHECKOUT_URL=https://<fake-creator>/checkout \
+//   HUMMINGBIRD_SERVER_KEY=<the creator's server key> \
 //   [BASE_URL=https://<tunnel>] [PRODUCT_REF=...] \
-//   node scripts/stg-fixtures.mjs [--verify] [--creator <creator-id>]
+//   node scripts/stg-fixtures.mjs [--verify]
+//
+// The supplied key is the only creator input the rehearsal needs. It is the
+// connection bearer, created in the dashboard and never printed, and the run
+// calls no /v1/operator route. It registers the endpoint through
+// POST /v1/connections, the same route the dashboard uses for Add endpoint.
+//
+// Without HUMMINGBIRD_SERVER_KEY the run needs OPERATOR_TOKEN and provisions
+// or reuses a creator, issuing a fresh key. It then prints a note that the
+// fake's HUMMINGBIRD_SERVER_KEY must be set to that key or its endpoint check
+// answers 401. The key is never printed.
 //
 // The connection is creator-owned: it stores the checkout page above and no
-// provider credential. The connection's bearer is the creator's existing
-// server key, created in the dashboard and passed in the environment:
-//
-//   HUMMINGBIRD_SERVER_KEY=<the creator's server key> \
-//   node scripts/stg-fixtures.mjs --creator <creator-id> [--verify]
-//
-// With HUMMINGBIRD_SERVER_KEY set, the run issues no key and never prints it.
-// Without it, the run provisions or reuses a creator, issues a fresh key, and
-// prints a note that the fake's HUMMINGBIRD_SERVER_KEY must be set to that key
-// or its endpoint check answers 401. Point the fake's env at the same creator
-// so it can send the paid notice:
+// provider credential. Point the fake's env at the same creator so it can
+// send the paid notice:
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
 //   HUMMINGBIRD_SERVER_KEY=<the creator's server key>
@@ -31,9 +36,10 @@
 // DATABASE_URL is required so a run names the database it prepares, but the
 // script never connects to it.
 //
-// It provisions a creator (or reuses --creator), a project, a Paddle
-// connection, a creator endpoint, a plan, a second plan version and a sellable
-// item, acknowledges the provider price and publishes the item. A second run
+// With no supplied key it provisions a creator (or reuses --creator) and a
+// fresh key. Either way it then provisions a project, a Paddle connection, a
+// creator endpoint, a plan, a second plan version and a sellable item,
+// acknowledges the provider price and publishes the item. A second run
 // against the same creator is refused by the connection route, which names the
 // connection that already exists.
 //
@@ -41,20 +47,24 @@
 // creator's page. It waits for the order to become paid and fulfilled, redeems
 // the claim and asserts the order produced one entitlement.
 //
-// It prints the creator id, the project id, the connection id, the item slug
-// and, under --verify, the order id, the claim id and the entitlement id. It
-// never prints a secret, a creator key or a claim code.
+// It prints the creator id on the operator path, the project id, the
+// connection id, the item slug and, under --verify, the order id, the claim id
+// and the entitlement id. It never prints a secret, a creator key or a claim
+// code.
 //
 // Staging only. scripts/smoke-local.sh already covers the same path locally.
 
 import { randomUUID } from 'node:crypto';
 
 const fakeCheckoutUrl = process.env.FAKE_CHECKOUT_URL?.trim() || null;
+// The creator's existing server key, created in the dashboard. When set, the
+// key names the creator, so no creator id or operator token is needed.
+const providedServerKey = process.env.HUMMINGBIRD_SERVER_KEY?.trim() || null;
 const required = [
   'DATABASE_URL',
-  'OPERATOR_TOKEN',
   'CREATOR_ENDPOINT',
   'FAKE_CHECKOUT_URL',
+  ...(providedServerKey ? [] : ['OPERATOR_TOKEN']),
 ];
 const missing = required.filter((name) => !process.env[name]);
 if (missing.length > 0) {
@@ -68,9 +78,6 @@ const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
 );
 const operatorToken = process.env.OPERATOR_TOKEN;
 const creatorEndpoint = process.env.CREATOR_ENDPOINT;
-// The creator's existing server key, created in the dashboard. When set, it is
-// the connection bearer and the run issues no key.
-const providedServerKey = process.env.HUMMINGBIRD_SERVER_KEY?.trim() || null;
 // A real connection needs the real business id. The staging fixture names a
 // placeholder, so the value is the same on every run and nothing has to be
 // supplied.
@@ -87,12 +94,12 @@ const uuidPattern =
 const usage = `usage: node scripts/stg-fixtures.mjs [--verify] [--creator <id>]
 
   --verify         drive one buyer through checkout and the paid notice
-  --creator <id>   reuse a creator; required with HUMMINGBIRD_SERVER_KEY
+  --creator <id>   operator path only: reuse a creator instead of creating one
 
-Environment: DATABASE_URL, OPERATOR_TOKEN, CREATOR_ENDPOINT,
-FAKE_CHECKOUT_URL, BASE_URL (default http://127.0.0.1:3000), PRODUCT_REF,
+Environment: DATABASE_URL, CREATOR_ENDPOINT, FAKE_CHECKOUT_URL, BASE_URL
+(default http://127.0.0.1:3000), PRODUCT_REF, and either
 HUMMINGBIRD_SERVER_KEY (the creator's server key, created in the dashboard;
-never printed).`;
+the only creator input the rehearsal needs; never printed) or OPERATOR_TOKEN.`;
 
 let verify = false;
 let reuseCreator = null;
@@ -113,14 +120,6 @@ for (let index = 0; index < args.length; index += 1) {
     console.error(usage);
     process.exit(1);
   }
-}
-
-if (providedServerKey && !reuseCreator) {
-  console.error(
-    'stg-fixtures: HUMMINGBIRD_SERVER_KEY needs --creator <id>; the key belongs to an existing creator',
-  );
-  console.error(usage);
-  process.exit(1);
 }
 
 const operatorAuth = { authorization: `Bearer ${operatorToken}` };
@@ -190,11 +189,11 @@ function purchaseHandleFrom(headers) {
 
 // The creator key is held in memory for the run and never printed. A supplied
 // HUMMINGBIRD_SERVER_KEY is the creator's existing server key, so no key is
-// issued.
+// issued and no operator route is called.
 async function creatorIdentity() {
   if (providedServerKey) {
     return {
-      creatorId: reuseCreator,
+      creatorId: null,
       creatorKey: providedServerKey,
       issued: false,
     };
@@ -366,7 +365,7 @@ try {
     typeof connection.payload?.connection_id === 'string'
   )
     throw new Error(
-      `creator ${creatorId} already has a paddle connection ${connection.payload.connection_id}; refusing to add a second one`,
+      `creator ${creatorId ?? '(from the supplied server key)'} already has a paddle connection ${connection.payload.connection_id}; refusing to add a second one`,
     );
   if (connection.status >= 400)
     throw new Error(
@@ -376,16 +375,20 @@ try {
     );
   const connectionId = connection.payload.connection_id;
 
+  // A supplied key reaches the same save route the dashboard uses for Add
+  // endpoint; the operator route is only for a run with no supplied key.
   const creatorConnection = (
     await call(
       'POST',
-      `/v1/operator/creators/${creatorId}/endpoint`,
+      providedServerKey
+        ? '/v1/connections'
+        : `/v1/operator/creators/${creatorId}/endpoint`,
       {
         project_id: project.id,
         url: creatorEndpoint,
         bearer_token: creatorKey,
       },
-      operatorAuth,
+      providedServerKey ? creatorAuth : operatorAuth,
     )
   ).payload;
 
@@ -463,7 +466,7 @@ try {
   if (!published.published_at)
     throw new Error('publish returned no published_at');
 
-  console.log(`creator    ${creatorId}`);
+  console.log(`creator    ${creatorId ?? '(from the supplied server key)'}`);
   console.log(`project    ${project.id}`);
   console.log(`connection ${connectionId}`);
   console.log(`item       ${item.slug}`);
