@@ -16,6 +16,7 @@ import type {
   ProviderPriceLinkView,
 } from '@hummingbird/contracts';
 import { CommerceError } from '@hummingbird/domain/errors';
+import { parseCreatorEndpoint } from './endpoint-url.js';
 
 async function transaction<T>(
   pool: Pool,
@@ -283,7 +284,7 @@ async function requireConnectionEndpoint(
   projectId: string,
   connectionId: string,
   endpointUrl: string,
-): Promise<void> {
+): Promise<string> {
   const connection = await client.query<{ endpoint_url: string }>(
     `SELECT endpoint_url FROM creator_connection
      WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
@@ -295,11 +296,14 @@ async function requireConnectionEndpoint(
       'invalid_request',
       'creator connection does not belong to the project',
     );
-  if (endpoint !== endpointUrl)
+  const stored = parseCreatorEndpoint(endpoint);
+  const requested = parseCreatorEndpoint(endpointUrl);
+  if (stored === null || requested === null || stored !== requested)
     throw new CommerceError(
       'invalid_request',
       'item endpoint must match the creator connection endpoint',
     );
+  return requested;
 }
 
 async function insertFirstPlanVersion(
@@ -368,7 +372,7 @@ async function insertItemRow(
       'invalid_request',
       'plan version does not belong to the project',
     );
-  await requireConnectionEndpoint(
+  const endpointUrl = await requireConnectionEndpoint(
     client,
     creatorId,
     projectId,
@@ -389,7 +393,7 @@ async function insertItemRow(
       item.plan_version_id,
       item.provider,
       item.product_ref,
-      item.endpoint_url,
+      endpointUrl,
       item.creator_connection_id,
       item.provider_connection_id,
       item.display_metadata,
@@ -908,6 +912,7 @@ export class PostgresOfferStore implements OfferStore {
             );
           }
         }
+        let normalizedEndpointUrl: string | undefined;
         if (
           changes.endpoint_url !== undefined ||
           changes.creator_connection_id !== undefined
@@ -919,7 +924,7 @@ export class PostgresOfferStore implements OfferStore {
               'invalid_request',
               'creator connection not found',
             );
-          await requireConnectionEndpoint(
+          normalizedEndpointUrl = await requireConnectionEndpoint(
             client,
             creatorId,
             projectId,
@@ -954,7 +959,11 @@ export class PostgresOfferStore implements OfferStore {
         for (const [requestKey, column] of columns) {
           const value = changes[requestKey as keyof typeof changes];
           if (value === undefined) continue;
-          values.push(value);
+          values.push(
+            requestKey === 'endpoint_url' && normalizedEndpointUrl !== undefined
+              ? normalizedEndpointUrl
+              : value,
+          );
           assignments.push(`${column} = $${values.length}`);
           const before = itemColumnValue(row, requestKey);
           if (!isDeepStrictEqual(value, before)) previous[requestKey] = before;

@@ -540,6 +540,90 @@ suite('Postgres offer store', () => {
     expect(unchanged.endpointUrl).toBe('https://creator.example/api');
   });
 
+  it('accepts canonical forms of the creator connection endpoint', async () => {
+    const connections = new PostgresConnectionStore(
+      pool,
+      createAesGcmEncryption('11'.repeat(32)),
+    );
+    const originConnectionId = await connections.provisionCreator({
+      creatorId,
+      projectId,
+      endpointUrl: 'https://host.example',
+      bearerToken: 'creator-secret-fixture',
+      actorId: 'operator-test',
+    });
+    const slashedConnectionId = await connections.provisionCreator({
+      creatorId,
+      projectId,
+      endpointUrl: 'https://slashed.example/',
+      bearerToken: 'creator-secret-fixture',
+      actorId: 'operator-test',
+    });
+    const planVersion = await createPlan();
+    const withSlash = await store.createItem({
+      creatorId,
+      projectId,
+      item: {
+        ...item(planVersion.id, 'origin-slash'),
+        endpoint_url: 'https://host.example/',
+        creator_connection_id: originConnectionId,
+      },
+      now,
+      audit: audit('item_created', 'sellable_item', 'origin-slash'),
+    });
+    expect(withSlash.endpointUrl).toBe('https://host.example');
+    const withoutSlash = await store.createItem({
+      creatorId,
+      projectId,
+      item: {
+        ...item(planVersion.id, 'origin-plain'),
+        endpoint_url: 'https://host.example',
+        creator_connection_id: originConnectionId,
+      },
+      now,
+      audit: audit('item_created', 'sellable_item', 'origin-plain'),
+    });
+    expect(withoutSlash.endpointUrl).toBe('https://host.example');
+    const reverse = await store.createItem({
+      creatorId,
+      projectId,
+      item: {
+        ...item(planVersion.id, 'origin-slashed'),
+        endpoint_url: 'https://slashed.example',
+        creator_connection_id: slashedConnectionId,
+      },
+      now,
+      audit: audit('item_created', 'sellable_item', 'origin-slashed'),
+    });
+    expect(reverse.endpointUrl).toBe('https://slashed.example');
+    await expect(
+      store.createItem({
+        creatorId,
+        projectId,
+        item: {
+          ...item(planVersion.id, 'origin-other'),
+          endpoint_url: 'https://other.example',
+          creator_connection_id: originConnectionId,
+        },
+        now,
+        audit: audit('item_created', 'sellable_item', 'origin-other'),
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(
+      store.createItem({
+        creatorId,
+        projectId,
+        item: {
+          ...item(planVersion.id, 'origin-broken'),
+          endpoint_url: 'not a url',
+          creator_connection_id: originConnectionId,
+        },
+        now,
+        audit: audit('item_created', 'sellable_item', 'origin-broken'),
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+  });
+
   it('freezes the provider after the first order', async () => {
     const planVersion = await createPlan();
     const created = await store.createItem({

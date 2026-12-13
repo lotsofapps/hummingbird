@@ -1578,12 +1578,11 @@ comes from the creator's service. `scripts/stg-fixtures.mjs` attaches the
 connection and, with `--verify`, drives that notice:
 
 ```bash
-DATABASE_URL=<Neon URL> OPERATOR_TOKEN=<token> \
+DATABASE_URL=<Neon URL> \
 CREATOR_ENDPOINT=https://creator.example/api \
 FAKE_CHECKOUT_URL=https://<fake-creator>/checkout \
 HUMMINGBIRD_SERVER_KEY=<the creator's server key> \
-BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs \
-  --creator <creator-id> --verify
+BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --verify
 ```
 
 The script uses only the public HTTP routes and no SQL. It provisions a
@@ -1592,11 +1591,14 @@ then attaches a Paddle connection through `POST /v1/provider-connections` with
 the fake page as its hosted checkout URL and the constant
 `biz_stgplaceholder` as its provider account id. The creator connection's
 bearer is the creator's existing server key, passed as
-`HUMMINGBIRD_SERVER_KEY`; the run issues no key and never prints it. Without
-that variable it provisions or reuses a creator, issues a fresh key, and prints
-a note that the fake's `HUMMINGBIRD_SERVER_KEY` must be set to that key or the
-endpoint check answers 401. It acknowledges the provider price and publishes
-the item. The connection carries no provider credential.
+`HUMMINGBIRD_SERVER_KEY`. The key names the creator, so the run needs no
+creator id and no operator token, calls no `/v1/operator` route, and registers
+the endpoint through `POST /v1/connections` with the creator key. Without that
+variable the run needs `OPERATOR_TOKEN`, provisions or reuses a creator, issues
+a fresh key, and prints a note that the fake's `HUMMINGBIRD_SERVER_KEY` must be
+set to that key or the endpoint check answers 401. The key is never printed.
+It acknowledges the provider price and publishes the item. The connection
+carries no provider credential.
 
 The fake creator verifies the signed Paddle notice and sends the paid notice
 itself, so its env needs the signing secret and the same creator's server key:
@@ -1611,26 +1613,27 @@ the fake's pay form, and waits for the paid, fulfilled order and one
 entitlement. The fake posts the paid notice; no Paddle event reaches the
 platform, and the script signs nothing.
 
-It prints the creator id, the project id, the connection id and the item slug,
-plus the order id, the claim id and the entitlement id under `--verify`. It
-never prints a secret or a creator key. It refuses to start without
-`DATABASE_URL`, `OPERATOR_TOKEN`, `CREATOR_ENDPOINT` and `FAKE_CHECKOUT_URL`; it
-names every missing variable in one line.
+It prints the creator id on the operator path, the project id, the connection
+id and the item slug, plus the order id, the claim id and the entitlement id
+under `--verify`. It never prints a secret or a creator key. It refuses to
+start without `DATABASE_URL`, `CREATOR_ENDPOINT` and `FAKE_CHECKOUT_URL`, plus
+`OPERATOR_TOKEN` when `HUMMINGBIRD_SERVER_KEY` is unset; it names every missing
+variable in one line.
 
 The provider account id is always `biz_stgplaceholder`. `PRODUCT_REF` defaults
 to `stg-fixture`. `CREATOR_ENDPOINT` names the creator service the item calls
 for metadata, reservations and confirmations.
 
-To prove the duplicate guard, run again against the same creator:
+To prove a rerun resumes, run again with the same `HUMMINGBIRD_SERVER_KEY`:
 
 ```bash
-BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs \
-  --creator <creator-id>
+BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs
 ```
 
-A second run stops at the connection route, which names the Paddle connection
-that already exists. It issues a key only when `HUMMINGBIRD_SERVER_KEY` is
-unset, and it never prints the key.
+A second run reuses the creator's existing Paddle connection and endpoint. An
+unset checkout URL is reused too; the run stops with both URLs named only when
+the stored checkout is set and differs from `FAKE_CHECKOUT_URL`. It issues a
+key only when `HUMMINGBIRD_SERVER_KEY` is unset, and it never prints the key.
 
 This fixture is for staging only. `scripts/smoke-local.sh` already covers the
 same money path locally, against a temporary PostgreSQL cluster and

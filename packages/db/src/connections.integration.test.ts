@@ -366,6 +366,49 @@ suite('db connection store', () => {
     });
   });
 
+  it('stores one creator endpoint value with or without a trailing slash', async () => {
+    const plainId = await ownStore.provisionCreator({
+      creatorId,
+      projectId,
+      endpointUrl: 'https://plain.example/',
+      bearerToken: 'creator-secret-fixture',
+      actorId: 'operator-test',
+    });
+    const stored = await ownPool.query<{ endpoint_url: string }>(
+      'SELECT endpoint_url FROM creator_connection WHERE id = $1',
+      [plainId],
+    );
+    expect(stored.rows[0]?.endpoint_url).toBe('https://plain.example');
+
+    await expect(
+      ownStore.provisionCreator({
+        creatorId,
+        projectId,
+        endpointUrl: 'https://plain.example',
+        bearerToken: 'creator-secret-fixture',
+        actorId: 'operator-test',
+      }),
+    ).rejects.toThrow('already exists');
+
+    await ownStore.saveCreatorEndpoint({
+      creatorId,
+      projectId,
+      connectionId: creatorConnectionId,
+      endpointUrl: 'https://moved.example/api/',
+      actorId: creatorId,
+    });
+    expect(
+      await ownStore.forCreatorEndpoint(
+        creatorId,
+        projectId,
+        creatorConnectionId,
+      ),
+    ).toEqual({
+      endpointUrl: 'https://moved.example/api',
+      bearerToken: 'creator-secret-fixture',
+    });
+  });
+
   it('refuses a second row for a url the creator already saved', async () => {
     await expect(
       ownStore.saveCreatorEndpoint({

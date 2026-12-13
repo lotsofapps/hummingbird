@@ -6,6 +6,7 @@ import {
   isAllowedCreatorEndpoint,
   noCreatorEndpoints,
 } from '@hummingbird/providers';
+import { normalizeCreatorEndpoint } from './endpoint-url.js';
 
 export type CreatorConnectionInput = {
   creatorId: string;
@@ -132,12 +133,13 @@ export class PostgresConnectionStore implements ConnectionStore {
       throw new ConnectionInputError(
         'creator endpoint must be HTTPS without credentials',
       );
+    const storedEndpoint = normalizeCreatorEndpoint(endpoint);
     return transaction(this.pool, async (client) => {
       const existing = await client.query<{ id: string }>(
         `SELECT id FROM creator_connection
          WHERE creator_id = $1 AND project_id = $2 AND endpoint_url = $3
          LIMIT 1`,
-        [input.creatorId, input.projectId, endpoint.toString()],
+        [input.creatorId, input.projectId, storedEndpoint],
       );
       if (existing.rows[0])
         throw new ConnectionExistsError(
@@ -151,7 +153,7 @@ export class PostgresConnectionStore implements ConnectionStore {
         [
           input.creatorId,
           input.projectId,
-          endpoint.toString(),
+          storedEndpoint,
           this.encryption.encrypt(input.bearerToken),
         ],
       );
@@ -179,6 +181,7 @@ export class PostgresConnectionStore implements ConnectionStore {
       );
     if (!input.connectionId && !input.bearerToken)
       throw new ConnectionInputError('creator endpoint needs a bearer token');
+    const storedEndpoint = normalizeCreatorEndpoint(endpoint);
     const token = input.bearerToken
       ? this.encryption.encrypt(input.bearerToken)
       : null;
@@ -191,7 +194,7 @@ export class PostgresConnectionStore implements ConnectionStore {
         [
           input.creatorId,
           input.projectId,
-          endpoint.toString(),
+          storedEndpoint,
           input.connectionId ?? null,
         ],
       );
@@ -213,7 +216,7 @@ export class PostgresConnectionStore implements ConnectionStore {
             input.creatorId,
             input.projectId,
             input.connectionId,
-            endpoint.toString(),
+            storedEndpoint,
             token,
           ],
         );
@@ -224,7 +227,7 @@ export class PostgresConnectionStore implements ConnectionStore {
           `INSERT INTO creator_connection
             (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
            VALUES ($1, $2, $3, $4) RETURNING id`,
-          [input.creatorId, input.projectId, endpoint.toString(), token],
+          [input.creatorId, input.projectId, storedEndpoint, token],
         );
         id = inserted.rows[0]!.id;
       }
