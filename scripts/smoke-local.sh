@@ -155,7 +155,7 @@ if [[ "$mode" == demo ]]; then
   BASE_URL="http://127.0.0.1:${creator_port}" \
     USAGE_BASE_URL="http://127.0.0.1:${usage_port}" \
     OPERATOR_TOKEN="$operator_token" \
-    CREATOR_ENDPOINT="http://127.0.0.1:${fake_port}/creator" \
+    CREATOR_ENDPOINT="http://127.0.0.1:${fake_port}" \
     CREATOR_BEARER_TOKEN=dev-server-key \
     PADDLE_BUSINESS_ID=seller_local_demo \
     JOURNAL_DIR="$repo_root/var/runs" \

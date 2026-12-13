@@ -302,7 +302,7 @@ async function startHarness(): Promise<void> {
   creatorConnectionId = await connections.provisionCreator({
     creatorId,
     projectId,
-    endpointUrl: `${url}/creator`,
+    endpointUrl: url,
     bearerToken: 'fake-token',
     actorId: 'operator-test',
   });
@@ -338,7 +338,7 @@ async function startHarness(): Promise<void> {
       plan_version_id: plan.id,
       provider: 'paddle',
       product_ref: 'product-1',
-      endpoint_url: `${url}/creator`,
+      endpoint_url: url,
       creator_connection_id: creatorConnectionId,
       provider_connection_id: providerConnectionId,
       display_metadata: {
@@ -432,7 +432,7 @@ suite('publish against the fake creator', () => {
       description: 'Served by apps/fake-creator on the loopback interface.',
       image_url: 'https://img.example/fake-creator.png',
     });
-    expect(fake!.report().calls['POST /creator/v1/metadata']).toBe(1);
+    expect(fake!.report().calls['POST /v1/metadata']).toBe(1);
     expect(warnings()).toHaveLength(0);
   });
 
@@ -494,7 +494,7 @@ suite('publish against the fake creator', () => {
       quota_unit: 'credits',
       validity_seconds: 86_400,
       provider: 'paddle',
-      endpoint_url: `${fakeUrl}/creator`,
+      endpoint_url: fakeUrl,
       seller_name: 'Default',
       operations: { call: 3 },
       purchasable: true,

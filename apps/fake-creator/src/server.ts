@@ -13,9 +13,9 @@ import { signedPaddlePaidNotice } from './paddle.js';
 // A stand-in for the two outbound dependencies the buyer path calls. One
 // process carries three faces:
 //
-//   creator   POST /creator/v1/metadata
-//             POST /creator/v1/reservations
-//             POST /creator/v1/reservations/confirm
+//   creator   POST /v1/metadata
+//             POST /v1/reservations
+//             POST /v1/reservations/confirm
 //             The contract the real client expects, with the server key as the
 //             bearer, idempotent reservations, and a fixed capacity and
 //             reservation lifetime.
@@ -138,9 +138,9 @@ type Reservation = {
 };
 
 const maxBodyBytes = 64 * 1024;
-const metadataRoute = 'POST /creator/v1/metadata';
-const reservationsRoute = 'POST /creator/v1/reservations';
-const confirmRoute = 'POST /creator/v1/reservations/confirm';
+const metadataRoute = 'POST /v1/metadata';
+const reservationsRoute = 'POST /v1/reservations';
+const confirmRoute = 'POST /v1/reservations/confirm';
 
 const defaultItem: FakeCreatorItem = {
   name: 'Local fake item',
@@ -720,7 +720,7 @@ export function createFakeCreator(
 
     record(method, path);
 
-    const creatorCall = path.startsWith('/creator/');
+    const creatorCall = path.startsWith('/v1/');
     if (creatorCall && unauthorized(request)) {
       send(response, 401, { error: 'unauthorized' });
       return;

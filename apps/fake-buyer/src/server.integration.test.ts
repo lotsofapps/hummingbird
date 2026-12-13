@@ -143,7 +143,7 @@ function buyerOptions(
     creatorApiUrl,
     usageApiUrl,
     operatorToken,
-    creatorEndpoint: `${fakeUrl}/creator`,
+    creatorEndpoint: fakeUrl,
     creatorBearerToken: creatorToken,
     paddleBusinessId: 'seller_fake_buyer',
     journalDir,
@@ -334,8 +334,8 @@ suite('fake-buyer server', () => {
     expect(onThisRun.length).toBeGreaterThanOrEqual(2);
     expect(onThisRun.map((line) => line.route)).toEqual(
       expect.arrayContaining([
-        'POST /creator/v1/reservations',
-        'POST /creator/v1/reservations/confirm',
+        'POST /v1/reservations',
+        'POST /v1/reservations/confirm',
       ]),
     );
     // No other run's id reached the creator service. A call with no run id at
