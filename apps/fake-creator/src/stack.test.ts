@@ -95,7 +95,7 @@ function hbVariables(script: string): string[] {
 describe('stack contract', () => {
   it('keeps the creator-side service out of the platform compose file', () => {
     expect(serviceKeys(read('compose.yaml'))).toEqual(platformServices);
-    // Not by name, and not by its fault gate either.
+    // Not by name, and not by its retired fault switch either.
     expect(read('compose.yaml')).not.toMatch(
       /fake-creator|fake_buyer|FAKE_FAULTS/,
     );
@@ -451,8 +451,8 @@ describe('stack contract', () => {
     // a re-attach after every restart. Three properties keep it honest - it is
     // built from this repository rather than pinned as an image, so no released
     // tag points at a test double; its probe is liveness, because waking it
-    // cheaply is the whole point; and its fault face is off, because those
-    // routes are unauthenticated on a public host.
+    // cheaply is the whole point; and its fault face is safe on a public host
+    // only because every route requires the server key.
     const fixtures = entries.filter((e) => e.includes('runtime: node'));
     expect(fixtures).toHaveLength(1);
     const fixture = fixtures[0] ?? '';
@@ -466,11 +466,20 @@ describe('stack contract', () => {
       'startCommand: node apps/fake-creator/dist/index.js',
     );
     expect(fixture).toMatch(/- key: HOST\n\s+value: 0\.0\.0\.0/);
-    expect(fixture).toMatch(/- key: FAKE_FAULTS\n\s+value: '0'/);
-    // Capacity is a lifetime counter, not a concurrency limit, so the fixture
-    // must start with enough room for repeated manual testing.
-    expect(fixture).toMatch(/- key: CAPACITY\n\s+value: '50'/);
-    expect(fixture).toMatch(/- key: CREATOR_TOKEN\n\s+sync: false/);
+    expect(fixture).toMatch(/- key: HUMMINGBIRD_SERVER_KEY\n\s+sync: false/);
+    expect(fixture).toMatch(
+      /- key: PADDLE_NOTIFICATION_SECRET\n\s+sync: false/,
+    );
+    // The retired knobs are gone: capacity and the reservation lifetime are
+    // constants in code, and nothing switches the fault face.
+    for (const retired of [
+      'FAKE_FAULTS',
+      'CAPACITY',
+      'CREATOR_TOKEN',
+      'CREATOR_API_KEY',
+      'CHECKOUT_RETURN_URL',
+    ])
+      expect(fixture).not.toContain(`key: ${retired}`);
     // It is staging's fixture alone: the other target carries no blueprint, and
     // nothing outside staging's target may name it either.
     expect(read('deploy/targets/prd/target.conf')).not.toContain(

@@ -6,16 +6,15 @@
 //   node apps/fake-creator/dist/index.js
 //
 // Environment: PORT (4100), HOST (127.0.0.1; set 0.0.0.0 in a container so a
-// published port can reach it), CREATOR_TOKEN (dev-creator-token), CAPACITY
-// (5), RESERVATION_TTL_SECONDS (3600), FAKE_FAULTS (unset: /fake/* answers
-// 404; 1: serve the fault and report face), FAKE_ITEM_NAME,
-// FAKE_ITEM_DESCRIPTION, FAKE_ITEM_IMAGE_URL.
+// published port can reach it), HUMMINGBIRD_SERVER_KEY (dev-server-key outside
+// production). The server key is the bearer the creator and /fake/* faces
+// require.
 //
-// Checkout face: set PADDLE_NOTIFICATION_SECRET and CREATOR_API_KEY to serve
-// /checkout; optional CHECKOUT_RETURN_URL. Unset, the routes answer 404. The
-// fake verifies the provider notice with the notification secret and sends the
-// paid notice with the creator API key. The platform is chosen here:
-// NODE_ENV=production pins staging, anything else posts to the local platform.
+// Checkout face: set PADDLE_NOTIFICATION_SECRET and HUMMINGBIRD_SERVER_KEY to
+// serve /checkout. Unset, the routes answer 404. The fake verifies the provider
+// notice with the notification secret and sends the paid notice with the
+// server key. The platform is chosen here: NODE_ENV=production pins staging,
+// anything else posts to the local platform.
 
 import type { PlatformTarget } from 'hummingbird-creator-sdk';
 import { createFakeCreator } from './server.js';
@@ -41,42 +40,35 @@ if (port < 0 || port > 65535) throw new Error('PORT must be a port number');
 // the published port reaches the process instead of the container's loopback.
 const host = process.env.HOST ?? '127.0.0.1';
 
-const faults = process.env.FAKE_FAULTS === '1';
+// One key for both directions: the bearer this process requires and the key it
+// sends the paid notice with. Production has no fallback, so an unset key fails
+// closed; local development keeps the old default.
+const serverKey =
+  text('HUMMINGBIRD_SERVER_KEY') ??
+  (process.env.NODE_ENV === 'production' ? undefined : 'dev-server-key');
 
 const notificationSecret = text('PADDLE_NOTIFICATION_SECRET');
-const creatorApiKey = text('CREATOR_API_KEY');
-const returnUrl = text('CHECKOUT_RETURN_URL');
 // The render blueprint runs this service as production, and that service
 // serves staging, so production pins the staging platform. Every other run is
 // a local one. The SDK has no production default on purpose.
 const platform: PlatformTarget =
   process.env.NODE_ENV === 'production' ? 'staging' : 'development';
 const checkout: FakeCheckoutOptions | undefined =
-  notificationSecret && creatorApiKey
+  notificationSecret && serverKey
     ? {
         notificationSecret,
-        creatorApiKey,
+        serverKey,
         platform,
-        ...(returnUrl ? { returnUrl } : {}),
       }
     : undefined;
 
 const fake = createFakeCreator({
-  creatorToken: process.env.CREATOR_TOKEN ?? 'dev-creator-token',
-  capacity: integer('CAPACITY', 5),
-  reservationTtlSeconds: integer('RESERVATION_TTL_SECONDS', 3600),
-  faults,
+  ...(serverKey ? { serverKey } : {}),
+  capacity: 1000,
+  reservationTtlSeconds: 3600,
+  faults: true,
   ...(checkout ? { checkout } : {}),
   log: (line) => process.stdout.write(`${JSON.stringify(line)}\n`),
-  item: {
-    ...(process.env.FAKE_ITEM_NAME ? { name: process.env.FAKE_ITEM_NAME } : {}),
-    ...(process.env.FAKE_ITEM_DESCRIPTION
-      ? { description: process.env.FAKE_ITEM_DESCRIPTION }
-      : {}),
-    ...(process.env.FAKE_ITEM_IMAGE_URL
-      ? { image_url: process.env.FAKE_ITEM_IMAGE_URL }
-      : {}),
-  },
 });
 
 try {
@@ -85,11 +77,7 @@ try {
     ? 'checkout disabled, /checkout answers 404'
     : `checkout served at /checkout; Pay verifies the provider notice and posts to the ${platform} platform`;
   process.stdout.write(
-    `fake-creator listening on ${url} (${
-      faults
-        ? 'faults enabled, /fake/* is served'
-        : 'faults disabled, /fake/* answers 404; set FAKE_FAULTS=1 to serve it'
-    }; ${checkoutLine})\n`,
+    `fake-creator listening on ${url} (faults served at /fake/* behind the server key; ${checkoutLine})\n`,
   );
 } catch (error) {
   process.stderr.write(

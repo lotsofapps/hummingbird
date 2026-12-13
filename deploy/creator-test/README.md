@@ -22,12 +22,13 @@ cp deploy/creator-test/.env.example deploy/creator-test/.env   # then edit
 podman compose -f deploy/creator-test/compose.yaml up -d
 ```
 
-`GET /health` answers 200 once the container is up, and the fault face is
-closed because `FAKE_FAULTS` is unset:
+`GET /health` answers 200 once the container is up. Every other route requires
+the server key as a bearer:
 
 ```bash
 curl -fsS http://127.0.0.1:4100/health
-curl -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4100/fake/report   # 404
+curl -fsS -H 'authorization: Bearer dev-server-key' http://127.0.0.1:4100/fake/report
+curl -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4100/fake/report   # 401
 ```
 
 The image is a Linux image. The flake declares the two Linux systems
@@ -42,7 +43,7 @@ sees it on `127.0.0.1:4100`; the podman machine must already be running. Inside
 the container the service listens on `HOST=0.0.0.0`, which is what lets a
 published port reach it; the service's own default is loopback, and `.env` can
 change it. The port is published on every interface of the host, so change
-`CREATOR_TOKEN` before anything but a trusted network can reach it.
+`HUMMINGBIRD_SERVER_KEY` before anything but a trusted network can reach it.
 
 To stop it and remove the container:
 
@@ -59,23 +60,18 @@ alone can leave the old build running.
 
 ## The faces
 
-| face     | routes                                                                                                | when                                                                 |
-| -------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| creator  | `POST /creator/v1/metadata`, `POST /creator/v1/reservations`, `POST /creator/v1/reservations/confirm` | always; bearer `CREATOR_TOKEN` required                              |
-| checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and `CREATOR_API_KEY` are set |
-| fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | only when `FAKE_FAULTS=1`                                            |
-| health   | `GET /health`                                                                                         | always; no counters, no auth                                         |
+| face     | routes                                                                                                | when                                                              |
+| -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| creator  | `POST /creator/v1/metadata`, `POST /creator/v1/reservations`, `POST /creator/v1/reservations/confirm` | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
+| checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and the server key are set |
+| fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
+| health   | `GET /health`                                                                                         | always; no counters, no auth                                      |
 
-The fault face is off by default. With it off, every `/fake` route answers 404
-exactly like an unknown route, so a released service exposes no way to arm a
-fault or read what it saw.
-
-To serve it, set `FAKE_FAULTS=1` in `deploy/creator-test/.env` and run `up -d`
-again, or start this one service with the variable in the shell:
-
-```bash
-FAKE_FAULTS=1 podman compose -f deploy/creator-test/compose.yaml up -d
-```
+The fault face is always served, and requires the same bearer as the creator
+face. A wrong or missing bearer answers 401 without saying whether a key is
+set, so a public host exposes no way to arm a fault or read what the service
+saw. Outside production the server key falls back to `dev-server-key`; in
+production an unset key refuses every request.
 
 Arm one fault, then read what the service saw. A mode is consumed by the next
 matching creator call. Modes are `slow`, `500`, `bad-metadata`,
@@ -83,9 +79,11 @@ matching creator call. Modes are `slow`, `500`, `bad-metadata`,
 
 ```bash
 curl -fsS -X POST http://127.0.0.1:4100/fake/fault \
+  -H 'authorization: Bearer dev-server-key' \
   -H 'content-type: application/json' -d '{"mode":"slow","count":1}'
-curl -fsS http://127.0.0.1:4100/fake/report
-curl -fsS -X DELETE http://127.0.0.1:4100/fake/fault
+curl -fsS -H 'authorization: Bearer dev-server-key' http://127.0.0.1:4100/fake/report
+curl -fsS -X DELETE http://127.0.0.1:4100/fake/fault \
+  -H 'authorization: Bearer dev-server-key'
 ```
 
 Every creator call writes one JSON line in the shape `docs/logging.md` states,
@@ -99,13 +97,12 @@ link; `POST /checkout/pay` builds a Paddle `transaction.completed` notice and
 signs it (HMAC-SHA256 over `<ts>:<raw body>`) with Paddle's notification secret.
 The fake then verifies that notice, converts it with
 `convertPaddleWebhook`, and posts the resulting paid notice to the chosen
-platform at `/v1/orders/<order id>/paid-notice` with the creator key. The
+platform at `/v1/orders/<order id>/paid-notice` with the server key. The
 platform never receives a Paddle event. The fake chooses the platform:
 `NODE_ENV=production` pins staging
 (`https://flea-market-creator-api-sg.onrender.com`), and any other run posts to
 the local platform (`http://127.0.0.1:8080`). Only the connection id comes from
-the handoff link. The buyer returns to `CHECKOUT_RETURN_URL`, default
-`<platform>/purchase`. No money moves.
+the handoff link. The buyer returns to `<platform>/purchase`. No money moves.
 
 Inside this compose container, `127.0.0.1` is the container itself. A local run
 cannot take the paid notice, so Pay answers 502, "The platform could not be
@@ -118,8 +115,7 @@ Set both values to serve the face, or leave either unset:
 
 ```
 PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
-CREATOR_API_KEY=<a key for the creator this fake serves>
-CHECKOUT_RETURN_URL=<optional>
+HUMMINGBIRD_SERVER_KEY=<the creator's server key>
 ```
 
 With either value unset, both routes answer 404 like any unknown route. The page
@@ -151,12 +147,12 @@ CREATOR_ENDPOINT_ALLOWLIST=http://127.0.0.1:4100
 
 Register the creator endpoint on the creator's connection. The endpoint URL is
 the fake's creator face, and the bearer token is the container's
-`CREATOR_TOKEN`. The command reads the platform's `DATABASE_URL`,
+`HUMMINGBIRD_SERVER_KEY`. The command reads the platform's `DATABASE_URL`,
 `COMMERCE_ENCRYPTION_KEY` and `CREATOR_ENDPOINT_ALLOWLIST` like any other
 provisioning call:
 
 ```bash
-CREATOR_BEARER_TOKEN=<the CREATOR_TOKEN in .env> \
+CREATOR_BEARER_TOKEN=<the HUMMINGBIRD_SERVER_KEY in .env> \
   pnpm --filter @hummingbird/creator-api provision-connection \
   creator <creator-id> <actor-id> <project-id> http://127.0.0.1:4100/creator
 ```

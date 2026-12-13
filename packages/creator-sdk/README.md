@@ -39,7 +39,7 @@ import { postPaidNotice } from 'hummingbird-creator-sdk';
 
 const response = await postPaidNotice({
   target: 'staging',
-  apiKey: process.env.CREATOR_API_KEY,
+  apiKey: process.env.HUMMINGBIRD_SERVER_KEY,
   orderId,
   checkoutKey,
   amountMinor,
