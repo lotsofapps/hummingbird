@@ -1624,16 +1624,16 @@ The provider account id is always `biz_stgplaceholder`. `PRODUCT_REF` defaults
 to `stg-fixture`. `CREATOR_ENDPOINT` names the creator service the item calls
 for metadata, reservations and confirmations.
 
-To prove the duplicate guard, run again with the same
-`HUMMINGBIRD_SERVER_KEY`:
+To prove a rerun resumes, run again with the same `HUMMINGBIRD_SERVER_KEY`:
 
 ```bash
 BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs
 ```
 
-A second run stops at the connection route, which names the Paddle connection
-that already exists. It issues a key only when `HUMMINGBIRD_SERVER_KEY` is
-unset, and it never prints the key.
+A second run reuses the creator's existing Paddle connection and endpoint. It
+stops with both URLs named if the stored checkout is not `FAKE_CHECKOUT_URL`.
+It issues a key only when `HUMMINGBIRD_SERVER_KEY` is unset, and it never
+prints the key.
 
 This fixture is for staging only. `scripts/smoke-local.sh` already covers the
 same money path locally, against a temporary PostgreSQL cluster and

@@ -40,8 +40,8 @@
 // fresh key. Either way it then provisions a project, a Paddle connection, a
 // creator endpoint, a plan, a second plan version and a sellable item,
 // acknowledges the provider price and publishes the item. A second run
-// against the same creator is refused by the connection route, which names the
-// connection that already exists.
+// against the same creator reuses the existing Paddle connection and creator
+// endpoint, and stops if the stored checkout is not FAKE_CHECKOUT_URL.
 //
 // --verify drives one buyer: it starts a checkout and clicks Pay on the fake
 // creator's page. It waits for the order to become paid and fulfilled, redeems
@@ -135,7 +135,7 @@ async function send(method, path, options = {}) {
       ...headers,
     },
     body: text,
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(60_000),
   });
   const responseText = await response.text();
   let payload = null;
@@ -255,7 +255,7 @@ async function payOnFake(checkoutUrl) {
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: fields.toString(),
     redirect: 'manual',
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(60_000),
   });
   await response.arrayBuffer();
   if (response.status !== 303)
@@ -360,37 +360,99 @@ try {
     },
     headers: creatorAuth,
   });
-  if (
+  let connectionId;
+  if (connection.status === 201) {
+    connectionId = connection.payload.connection_id;
+  } else if (
     connection.status === 409 &&
     typeof connection.payload?.connection_id === 'string'
-  )
-    throw new Error(
-      `creator ${creatorId ?? '(from the supplied server key)'} already has a paddle connection ${connection.payload.connection_id}; refusing to add a second one`,
+  ) {
+    // A rerun reuses the creator's existing Paddle connection instead of
+    // refusing. The fake is already that connection's checkout only when the
+    // stored URL matches, so a mismatch stops the run by name.
+    connectionId = connection.payload.connection_id;
+    const existing = await call(
+      'GET',
+      '/v1/provider-connections',
+      undefined,
+      creatorAuth,
     );
-  if (connection.status >= 400)
+    const found = existing.payload.connections.find(
+      (entry) => entry.id === connectionId,
+    );
+    if (!found)
+      throw new Error(
+        `the platform named paddle connection ${connectionId} as existing but did not list it`,
+      );
+    if (found.checkout_url !== fakeCheckoutUrl)
+      throw new Error(
+        `the existing paddle connection ${connectionId} has checkout ${
+          found.checkout_url ?? '(none)'
+        }, not FAKE_CHECKOUT_URL ${fakeCheckoutUrl}`,
+      );
+  } else {
     throw new Error(
       `the paddle connection route returned ${connection.status}: ${
         connection.payload?.message ?? ''
       }`,
     );
-  const connectionId = connection.payload.connection_id;
+  }
 
   // A supplied key reaches the same save route the dashboard uses for Add
   // endpoint; the operator route is only for a run with no supplied key.
-  const creatorConnection = (
-    await call(
-      'POST',
-      providedServerKey
-        ? '/v1/connections'
-        : `/v1/operator/creators/${creatorId}/endpoint`,
-      {
-        project_id: project.id,
-        url: creatorEndpoint,
-        bearer_token: creatorKey,
-      },
-      providedServerKey ? creatorAuth : operatorAuth,
-    )
-  ).payload;
+  const endpointPath = providedServerKey
+    ? '/v1/connections'
+    : `/v1/operator/creators/${creatorId}/endpoint`;
+  const endpointHeaders = providedServerKey ? creatorAuth : operatorAuth;
+  const endpointBody = {
+    project_id: project.id,
+    url: creatorEndpoint,
+    bearer_token: creatorKey,
+  };
+  const savedEndpoint = await send('POST', endpointPath, {
+    body: endpointBody,
+    headers: endpointHeaders,
+  });
+  let creatorConnectionId;
+  if (savedEndpoint.status === 201) {
+    creatorConnectionId = savedEndpoint.payload.connection_id;
+  } else if (
+    savedEndpoint.status === 409 &&
+    typeof savedEndpoint.payload?.connection_id === 'string'
+  ) {
+    // A rerun reuses the existing endpoint, updating it when its URL moved.
+    creatorConnectionId = savedEndpoint.payload.connection_id;
+    if (providedServerKey) {
+      const listed = await call(
+        'GET',
+        `/v1/connections?project_id=${project.id}`,
+        undefined,
+        creatorAuth,
+      );
+      const found = listed.payload.creator_connections.find(
+        (entry) => entry.id === creatorConnectionId,
+      );
+      if (!found)
+        throw new Error(
+          `the platform named creator endpoint ${creatorConnectionId} as existing but did not list it`,
+        );
+      if (found.endpoint_url !== creatorEndpoint) {
+        const updated = await call(
+          'PUT',
+          `/v1/connections/${creatorConnectionId}`,
+          endpointBody,
+          creatorAuth,
+        );
+        creatorConnectionId = updated.payload.connection_id;
+      }
+    }
+  } else {
+    throw new Error(
+      `the creator endpoint route returned ${savedEndpoint.status}: ${
+        savedEndpoint.payload?.message ?? ''
+      }`,
+    );
+  }
 
   const plan = (
     await call(
@@ -437,7 +499,7 @@ try {
         provider: 'paddle',
         product_ref: productRef,
         endpoint_url: creatorEndpoint,
-        creator_connection_id: creatorConnection.connection_id,
+        creator_connection_id: creatorConnectionId,
         provider_connection_id: connectionId,
         display_metadata: {
           name: 'Staging fixture item',
