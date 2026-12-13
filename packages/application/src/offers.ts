@@ -78,6 +78,7 @@ export type ItemRecord = {
   id: string;
   projectId: string;
   slug: string;
+  linkId: string;
   planVersionId: string;
   provider: ItemView['provider'];
   productRef: string;
@@ -223,6 +224,7 @@ export type OfferStore = {
     creatorId: string;
     projectId: string;
     item: CreateItemRequest;
+    linkId: string;
     now: Date;
     audit: OfferAudit;
   }): Promise<ItemRecord>;
@@ -232,6 +234,7 @@ export type OfferStore = {
     name: string;
     plan: PlanInput;
     item: Omit<CreateItemRequest, 'project_id' | 'plan_version_id'>;
+    linkId: string;
     now: Date;
     planAudit: OfferAudit;
     itemAudit: OfferAudit;
@@ -334,6 +337,7 @@ export type OfferDependencies = {
   hashKey: (rawKey: string) => string;
   now?: (() => Date) | undefined;
   newKey?: (() => string) | undefined;
+  newLinkId?: (() => string) | undefined;
   log?: OfferLog | undefined;
 };
 
@@ -374,6 +378,7 @@ function itemView(item: ItemRecord): ItemView {
     id: item.id,
     project_id: item.projectId,
     slug: item.slug,
+    link_id: item.linkId,
     plan_version_id: item.planVersionId,
     provider: item.provider,
     product_ref: item.productRef,
@@ -447,6 +452,7 @@ export function createOfferUseCases({
   hashKey,
   now = () => new Date(),
   newKey = () => randomBytes(32).toString('base64url'),
+  newLinkId = () => randomBytes(9).toString('base64url'),
   log = { warn: () => undefined },
 }: OfferDependencies) {
   function audit(
@@ -763,6 +769,7 @@ export function createOfferUseCases({
           creatorId,
           projectId,
           item: request,
+          linkId: newLinkId(),
           now: at,
           audit: {
             ...audit(
@@ -795,6 +802,7 @@ export function createOfferUseCases({
         name: request.plan.name,
         plan: planInput(request.plan),
         item: request.item,
+        linkId: newLinkId(),
         now: at,
         planAudit: {
           ...audit(

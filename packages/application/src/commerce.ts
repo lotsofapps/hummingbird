@@ -285,7 +285,7 @@ export type TicketSpendResult =
   | { status: 'spent_elsewhere' | 'expired' };
 
 export type CommerceStore = {
-  findPublishedItem(slug: string): Promise<PublishedItem | null>;
+  findPublishedItem(linkId: string): Promise<PublishedItem | null>;
   saveItemMetadata(input: {
     creatorId: string;
     sellableItemId: string;
@@ -1071,10 +1071,12 @@ export function createCommerceUseCases({
   }
 
   async function quoteCoupon(
-    request: { sellable_item_slug: string; code: string },
+    request: { sellable_item_link_id: string; code: string },
     run: RunLog = noRunLog,
   ) {
-    const published = await store.findPublishedItem(request.sellable_item_slug);
+    const published = await store.findPublishedItem(
+      request.sellable_item_link_id,
+    );
     if (!published || !store.quoteCoupon) return { valid: false as const };
     const quoted = await store.quoteCoupon({
       creatorId: published.snapshot.creatorId,
@@ -1216,10 +1218,10 @@ export function createCommerceUseCases({
   }
 
   async function getPublicItem(
-    slug: string,
+    linkId: string,
     run: RunLog = noRunLog,
   ): Promise<PublicItem | null> {
-    const published = await store.findPublishedItem(slug);
+    const published = await store.findPublishedItem(linkId);
     if (!published) return null;
     const snapshot = await freshSnapshot(published, run);
     const metadata = snapshot.metadata as {
@@ -1667,7 +1669,7 @@ export function createCommerceUseCases({
       run: RunLog = noRunLog,
     ): Promise<CheckoutResult> {
       const published = await store.findPublishedItem(
-        request.sellable_item_slug,
+        request.sellable_item_link_id,
       );
       if (!published) throw new CommerceError('not_found', 'item not found');
       const at = now();
@@ -1678,7 +1680,7 @@ export function createCommerceUseCases({
       const couponCode = request.coupon_code?.trim().toUpperCase() ?? null;
       const payloadHash = sha256(
         JSON.stringify({
-          slug: request.sellable_item_slug,
+          link_id: request.sellable_item_link_id,
           recovery_email: recoveryEmail,
           coupon_code: couponCode,
         }),

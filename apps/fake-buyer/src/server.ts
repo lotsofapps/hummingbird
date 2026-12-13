@@ -69,6 +69,8 @@ export type FakeBuyerResult = {
   runId: string;
   journalPath: string;
   ok: boolean;
+  /** The public buy link id, when the item was created. */
+  linkId: string | null;
   /** 0 when every step passed, 1 when a step refused. For the entrypoint. */
   exitCode: 0 | 1;
   steps: number;
@@ -219,6 +221,7 @@ export async function runFakeBuyer(
 
   let stepCount = 0;
   let failure: FakeBuyerFailure | null = null;
+  let itemLinkId: string | null = null;
 
   // The journal is a service log written to a file: one JSON object per step,
   // in the same shape every service writes, carrying this run's id.
@@ -497,7 +500,9 @@ export async function runFakeBuyer(
         const created = {
           itemId: stringField(result.payload, 'id'),
           slug: stringField(result.payload, 'slug'),
+          linkId: stringField(result.payload, 'link_id'),
         };
+        itemLinkId = created.linkId;
         accepted(
           await request(
             options.creatorApiUrl,
@@ -548,10 +553,10 @@ export async function runFakeBuyer(
           await request(
             options.creatorApiUrl,
             'GET',
-            `/v1/public/items/${encodeURIComponent(item.slug)}`,
+            `/v1/public/items/${encodeURIComponent(item.linkId)}`,
           ),
           'GET',
-          `/v1/public/items/${encodeURIComponent(item.slug)}`,
+          `/v1/public/items/${encodeURIComponent(item.linkId)}`,
         );
         return {
           priceMinor: numberField(result.payload, 'price_minor'),
@@ -567,7 +572,7 @@ export async function runFakeBuyer(
         const result = accepted(
           await request(options.creatorApiUrl, 'POST', '/v1/public/checkouts', {
             body: {
-              sellable_item_slug: item.slug,
+              sellable_item_link_id: item.linkId,
               idempotency_key: randomUUID(),
             },
           }),
@@ -880,6 +885,7 @@ export async function runFakeBuyer(
     runId,
     journalPath,
     ok: failure === null,
+    linkId: itemLinkId,
     exitCode: failure === null ? 0 : 1,
     steps: stepCount,
     failure,

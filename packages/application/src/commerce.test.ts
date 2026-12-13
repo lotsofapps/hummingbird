@@ -252,7 +252,7 @@ describe('commerce use cases', () => {
   it('reserves before handing the buyer to the creator checkout and reuses persisted results on retry', async () => {
     const f = fixture({ checkoutUrl: 'https://creator.example/checkout' });
     const request = {
-      sellable_item_slug: 'starter',
+      sellable_item_link_id: 'starter',
       idempotency_key: 'checkout-key',
     };
     const first = await f.useCases.checkout(request);
@@ -269,7 +269,7 @@ describe('commerce use cases', () => {
   it('hands an order with no checkout page to the platform purchase page', async () => {
     const f = fixture();
     const request = {
-      sellable_item_slug: 'starter',
+      sellable_item_link_id: 'starter',
       idempotency_key: 'checkout-key',
     };
     const first = await f.useCases.checkout(request);
@@ -285,7 +285,7 @@ describe('commerce use cases', () => {
       platformBaseUrl: 'https://platform.example//',
     });
     const result = await f.useCases.checkout({
-      sellable_item_slug: 'starter',
+      sellable_item_link_id: 'starter',
       idempotency_key: 'checkout-key',
     });
     const handoff = new URL(result.checkout_url);
@@ -304,7 +304,7 @@ describe('commerce use cases', () => {
   it('omits the platform origin from the handoff when none is configured', async () => {
     const f = fixture({ checkoutUrl: 'https://creator.example/checkout' });
     const result = await f.useCases.checkout({
-      sellable_item_slug: 'starter',
+      sellable_item_link_id: 'starter',
       idempotency_key: 'checkout-key',
     });
     const handoff = new URL(result.checkout_url);
@@ -317,7 +317,7 @@ describe('commerce use cases', () => {
   it('reuses the stored snapshot on retry while metadata is unavailable', async () => {
     const f = fixture();
     const request = {
-      sellable_item_slug: 'starter',
+      sellable_item_link_id: 'starter',
       idempotency_key: 'checkout-key',
     };
     const first = await f.useCases.checkout(request);
@@ -344,7 +344,7 @@ describe('commerce use cases', () => {
     f.reserve.mockResolvedValueOnce({ status: 'unavailable' });
     await expect(
       f.useCases.checkout({
-        sellable_item_slug: 'starter',
+        sellable_item_link_id: 'starter',
         idempotency_key: 'key',
       }),
     ).rejects.toMatchObject({ code: 'unavailable' });
@@ -361,7 +361,7 @@ describe('commerce use cases', () => {
       f.reserve.mockRejectedValueOnce(new Error(message));
       await expect(
         f.useCases.checkout({
-          sellable_item_slug: 'starter',
+          sellable_item_link_id: 'starter',
           idempotency_key: 'key',
         }),
       ).rejects.toMatchObject({ code: 'unavailable' });
@@ -383,7 +383,7 @@ describe('commerce use cases', () => {
     };
 
     await f.useCases.checkout({
-      sellable_item_slug: 'starter',
+      sellable_item_link_id: 'starter',
       idempotency_key: 'checkout',
     });
     const started = vi.mocked(f.store.beginCheckout).mock.calls[0]![0].audit;
@@ -513,7 +513,7 @@ describe('commerce use cases', () => {
   it('does not replace a reservation when confirmation times out', async () => {
     const f = fixture();
     await f.useCases.checkout({
-      sellable_item_slug: 'starter',
+      sellable_item_link_id: 'starter',
       idempotency_key: 'checkout',
     });
     vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
@@ -791,7 +791,7 @@ describe('commerce use cases', () => {
     });
     await expect(
       f.useCases.checkout({
-        sellable_item_slug: 'starter',
+        sellable_item_link_id: 'starter',
         idempotency_key: 'key',
       }),
     ).rejects.toMatchObject({
@@ -861,7 +861,7 @@ describe('commerce use cases', () => {
     });
     await expect(
       f.useCases.checkout({
-        sellable_item_slug: 'starter',
+        sellable_item_link_id: 'starter',
         idempotency_key: 'key',
       }),
     ).resolves.toMatchObject({ order_id: 'order-1' });
@@ -891,7 +891,7 @@ describe('commerce use cases', () => {
     });
     await expect(
       f.useCases.checkout({
-        sellable_item_slug: 'starter',
+        sellable_item_link_id: 'starter',
         idempotency_key: 'key',
       }),
     ).rejects.toMatchObject({ code: 'unavailable' });
@@ -1162,7 +1162,7 @@ describe('commerce use cases', () => {
   it('captures the optional recovery email encrypted at checkout', async () => {
     const f = fixture();
     await f.useCases.checkout({
-      sellable_item_slug: 'starter',
+      sellable_item_link_id: 'starter',
       idempotency_key: 'key',
       recovery_email: ' Buyer@Example.com ',
     });

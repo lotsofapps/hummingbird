@@ -350,7 +350,7 @@ describe('dashboard API client', () => {
       }),
     );
     await api.beginCheckout({
-      sellable_item_slug: 'starter-pack',
+      sellable_item_link_id: 'starter-pack',
       idempotency_key: 'key-1',
       recovery_email: 'buyer@example.com',
     });
@@ -361,7 +361,7 @@ describe('dashboard API client', () => {
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          sellable_item_slug: 'starter-pack',
+          sellable_item_link_id: 'starter-pack',
           idempotency_key: 'key-1',
           recovery_email: 'buyer@example.com',
         }),
@@ -377,7 +377,7 @@ describe('dashboard API client', () => {
       }),
     );
     await api.beginCheckout({
-      sellable_item_slug: 'starter-pack',
+      sellable_item_link_id: 'starter-pack',
       idempotency_key: 'key-1',
       recovery_email: undefined,
     });
@@ -386,7 +386,7 @@ describe('dashboard API client', () => {
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({
-          sellable_item_slug: 'starter-pack',
+          sellable_item_link_id: 'starter-pack',
           idempotency_key: 'key-1',
         }),
       }),

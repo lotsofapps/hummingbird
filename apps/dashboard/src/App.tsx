@@ -15,13 +15,13 @@ export function App() {
   }
   if (path.startsWith('/buy/')) {
     const raw = path.slice('/buy/'.length);
-    let slug = raw;
+    let linkId = raw;
     try {
-      slug = decodeURIComponent(raw);
+      linkId = decodeURIComponent(raw);
     } catch {
       // A malformed escape cannot name an item; the API will answer 404.
     }
-    return <BuyPage slug={slug} />;
+    return <BuyPage linkId={linkId} />;
   }
   if (path === '/purchase') return <PurchasePage />;
   if (path === '/recover') return <RecoverPage />;

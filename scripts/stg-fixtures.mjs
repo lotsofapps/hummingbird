@@ -265,12 +265,10 @@ async function payOnFake(checkoutUrl) {
     );
 }
 
-async function driveBuyer({ creatorAuth, slug, projectId }) {
-  const publicItem = (
-    await call('GET', `/v1/public/items/${encodeURIComponent(slug)}`)
-  ).payload;
+async function driveBuyer({ creatorAuth, linkId, projectId }) {
+  await call('GET', `/v1/public/items/${encodeURIComponent(linkId)}`);
   const checkoutResponse = await call('POST', '/v1/public/checkouts', {
-    sellable_item_slug: publicItem.slug,
+    sellable_item_link_id: linkId,
     idempotency_key: randomUUID(),
   });
   const checkout = checkoutResponse.payload;
@@ -548,7 +546,7 @@ try {
   if (verify) {
     const driven = await driveBuyer({
       creatorAuth,
-      slug: item.slug,
+      linkId: item.link_id,
       projectId: project.id,
     });
     console.log(`order      ${driven.orderId}`);

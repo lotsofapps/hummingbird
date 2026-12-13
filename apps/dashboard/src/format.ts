@@ -63,8 +63,8 @@ export function formatDuration(seconds: number): string {
 }
 
 /** The public buy route this app serves, never a concept-only host. */
-export function buyLink(slug: string, origin: string): string {
-  return `${origin.replace(/\/+$/, '')}/buy/${encodeURIComponent(slug)}`;
+export function buyLink(linkId: string, origin: string): string {
+  return `${origin.replace(/\/+$/, '')}/buy/${encodeURIComponent(linkId)}`;
 }
 
 const providerNames: Record<string, string> = {

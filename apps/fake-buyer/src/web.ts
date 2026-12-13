@@ -127,8 +127,8 @@ export function createSmokeServer(config: SmokeConfig): Server {
       })
         .then((result) => {
           const itemLink =
-            result.ok && config.dashboardUrl
-              ? `${config.dashboardUrl.replace(/\/+$/, '')}/buy/fake-buyer-${result.runId}`
+            result.ok && result.linkId && config.dashboardUrl
+              ? `${config.dashboardUrl.replace(/\/+$/, '')}/buy/${encodeURIComponent(result.linkId)}`
               : null;
           state = {
             status: 'done',

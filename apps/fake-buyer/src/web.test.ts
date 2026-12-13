@@ -18,6 +18,7 @@ const passed: FakeBuyerResult = {
   runId: 'fb-test-1',
   journalPath: '/tmp/fb-test-1.jsonl',
   ok: true,
+  linkId: 'abc123DEF456',
   exitCode: 0,
   steps: 18,
   failure: null,
@@ -116,9 +117,7 @@ describe('smoke page', () => {
       expect(state.ok).toBe(true);
       expect(state.steps).toBe(18);
       expect(state.lines).toHaveLength(1);
-      expect(state.itemLink).toBe(
-        'https://dash.example/buy/fake-buyer-fb-test-1',
-      );
+      expect(state.itemLink).toBe('https://dash.example/buy/abc123DEF456');
     } finally {
       await stop(server);
     }

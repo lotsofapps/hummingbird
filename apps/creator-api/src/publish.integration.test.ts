@@ -56,6 +56,7 @@ let projectId = '';
 let creatorConnectionId = '';
 let providerConnectionId = '';
 let itemId = '';
+let linkId = '';
 let allowlist: CreatorEndpointAllowlist;
 let connections: PostgresConnectionStore;
 let sweep: ReturnType<typeof createCommerceUseCases> | undefined;
@@ -120,7 +121,7 @@ function publish() {
 }
 
 function publicItem() {
-  return server!.inject({ method: 'GET', url: '/v1/public/items/item-one' });
+  return server!.inject({ method: 'GET', url: `/v1/public/items/${linkId}` });
 }
 
 const lastGood = {
@@ -205,7 +206,7 @@ async function completePurchase(
     url: '/v1/public/checkouts',
     headers: { 'x-run-id': runId },
     payload: {
-      sellable_item_slug: 'item-one',
+      sellable_item_link_id: linkId,
       idempotency_key: randomUUID(),
       ...(email ? { recovery_email: email } : {}),
     },
@@ -333,6 +334,7 @@ async function startHarness(): Promise<void> {
   const item = await offers.createItem({
     creatorId,
     projectId,
+    linkId: 'linkid123456',
     item: {
       project_id: projectId,
       slug: 'item-one',
@@ -352,6 +354,7 @@ async function startHarness(): Promise<void> {
     audit: audit('item_created', 'sellable_item', 'item-one'),
   });
   itemId = item.id;
+  linkId = item.linkId;
 
   await pool.query(
     `INSERT INTO provider_price_link

@@ -174,6 +174,7 @@ type ItemRow = {
   id: string;
   project_id: string;
   slug: string;
+  link_id: string;
   plan_version_id: string;
   provider: ItemView['provider'];
   product_ref: string;
@@ -190,6 +191,7 @@ function itemRecord(row: ItemRow): ItemRecord {
     id: row.id,
     projectId: row.project_id,
     slug: row.slug,
+    linkId: row.link_id,
     planVersionId: row.plan_version_id,
     provider: row.provider,
     productRef: row.product_ref,
@@ -253,7 +255,7 @@ function couponError(error: unknown): never {
   throw error;
 }
 
-const itemColumns = `id, project_id, slug, plan_version_id, provider, product_ref,
+const itemColumns = `id, project_id, slug, link_id, plan_version_id, provider, product_ref,
   endpoint_url, creator_connection_id, provider_connection_id,
   display_metadata, published_at, created_at`;
 
@@ -364,10 +366,11 @@ async function insertItemRow(
     creatorId: string;
     projectId: string;
     item: Parameters<OfferStore['createItem']>[0]['item'];
+    linkId: string;
     now: Date;
   },
 ): Promise<ItemRecord> {
-  const { creatorId, projectId, item, now } = input;
+  const { creatorId, projectId, item, linkId, now } = input;
   const plan = await client.query(
     `SELECT 1 FROM plan_version
      WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
@@ -387,15 +390,16 @@ async function insertItemRow(
   );
   const inserted = await client.query<ItemRow>(
     `INSERT INTO sellable_item
-      (creator_id, project_id, slug, plan_version_id, provider, product_ref,
-       endpoint_url, creator_connection_id, provider_connection_id,
-       display_metadata, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      (creator_id, project_id, slug, link_id, plan_version_id, provider,
+       product_ref, endpoint_url, creator_connection_id,
+       provider_connection_id, display_metadata, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING ${itemColumns}`,
     [
       creatorId,
       projectId,
       item.slug,
+      linkId,
       item.plan_version_id,
       item.provider,
       item.product_ref,
@@ -578,6 +582,7 @@ export class PostgresOfferStore implements OfferStore {
       now,
       planAudit,
       itemAudit,
+      linkId,
     } = input;
     try {
       return await transaction(this.pool, async (client) => {
@@ -600,6 +605,7 @@ export class PostgresOfferStore implements OfferStore {
             project_id: projectId,
             plan_version_id: planRecord.id,
           },
+          linkId,
           now,
         });
         await appendAudit(client, creatorId, {
@@ -857,13 +863,14 @@ export class PostgresOfferStore implements OfferStore {
   }
 
   async createItem(input: Parameters<OfferStore['createItem']>[0]) {
-    const { creatorId, projectId, item, now, audit } = input;
+    const { creatorId, projectId, item, linkId, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
         const record = await insertItemRow(client, {
           creatorId,
           projectId,
           item,
+          linkId,
           now,
         });
         await appendAudit(client, creatorId, { ...audit, entityId: record.id });
