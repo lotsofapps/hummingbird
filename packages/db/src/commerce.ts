@@ -2371,6 +2371,22 @@ export class PostgresCommerceStore implements CommerceStore {
     });
   }
 
+  async findClaimCodeByOrder(
+    creatorId: string,
+    orderId: string,
+  ): Promise<{ id: string; ciphertext: string } | null> {
+    const result = await this.pool.query<{
+      id: string;
+      code_ciphertext: string;
+    }>(
+      `SELECT id, code_ciphertext FROM claim_code
+       WHERE creator_id = $1 AND order_id = $2`,
+      [creatorId, orderId],
+    );
+    const row = result.rows[0];
+    return row ? { id: row.id, ciphertext: row.code_ciphertext } : null;
+  }
+
   async findRecoverableOrders(input: {
     emailHash: string;
     since: Date;

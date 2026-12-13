@@ -66,6 +66,21 @@ export const mintTicketRequest = z
   })
   .strict();
 
+/**
+ * Any caller-chosen key, kept opaque so an external transaction number works
+ * directly. Printable ASCII, 8 to 128 characters; hashed before storage.
+ */
+const opaqueIdempotencyKey = z
+  .string()
+  .min(8)
+  .max(128)
+  .regex(/^[\x20-\x7E]+$/);
+
+/** The item id travels in the path, so the body is a mint minus its item. */
+export const issueClaimCodeRequest = mintTicketRequest
+  .omit({ sellable_item_id: true })
+  .extend({ idempotency_key: opaqueIdempotencyKey });
+
 export const recoveryRequest = z.object({
   email: z.string().email().max(320),
 });
@@ -117,6 +132,9 @@ export type ClaimRedemptionRequest = z.infer<typeof claimRedemption>;
 export type PaymentEvent = z.infer<typeof paymentEvent>;
 export type PaidNoticeRequest = z.infer<typeof paidNoticeRequest>;
 export type MintTicketRequest = z.infer<typeof mintTicketRequest>;
+export type IssueClaimCodeRequest = z.infer<typeof issueClaimCodeRequest> & {
+  sellable_item_id: string;
+};
 export type ReservationResult = z.infer<typeof reservationResult>;
 export type CreatorMetadata = z.infer<typeof creatorMetadata>;
 export type RecoveryRequest = z.infer<typeof recoveryRequest>;

@@ -11,6 +11,7 @@ import type {
   CheckoutResponse,
   ClaimRedemptionRequest,
   ClaimRedemptionResponse,
+  IssueClaimCodeRequest,
   MintedTicket,
   MintTicketRequest,
   PublicItem,
@@ -570,6 +571,11 @@ export type CommerceStore = {
     codeCiphertext?: string;
     audit: CommerceAudit;
   }): Promise<TicketSpendResult>;
+  /** The stored ciphertext of a claim issued for one order. */
+  findClaimCodeByOrder?(
+    creatorId: string,
+    orderId: string,
+  ): Promise<{ id: string; ciphertext: string } | null>;
 };
 
 export type PurchaseHandleSigner = {
@@ -1252,6 +1258,7 @@ export function createCommerceUseCases({
       | 'findTicketByTokenHash'
       | 'expireTicket'
       | 'spendTicket'
+      | 'findClaimCodeByOrder'
     >
   > {
     if (
@@ -1262,7 +1269,8 @@ export function createCommerceUseCases({
       !store.releaseTicketMint ||
       !store.findTicketByTokenHash ||
       !store.expireTicket ||
-      !store.spendTicket
+      !store.spendTicket ||
+      !store.findClaimCodeByOrder
     )
       throw new CommerceError('misconfigured', 'ticket store is unavailable');
     return store as Required<
@@ -1276,6 +1284,7 @@ export function createCommerceUseCases({
         | 'findTicketByTokenHash'
         | 'expireTicket'
         | 'spendTicket'
+        | 'findClaimCodeByOrder'
       >
     >;
   }
@@ -1455,6 +1464,201 @@ export function createCommerceUseCases({
         'ticket claim code was not generated',
       );
     return { claim_code: claimCode };
+  }
+
+  /**
+   * The stored code of a spend that already happened. The ciphertext is the
+   * only copy that survives the response, so a repeated issue reads it back
+   * without a second spend.
+   */
+  async function storedClaimCode(
+    ticket: TicketRecord,
+  ): Promise<TicketClaimCodeResponse> {
+    const claim = await ticketStore().findClaimCodeByOrder(
+      ticket.creatorId,
+      ticket.orderId,
+    );
+    if (!claim)
+      throw new CommerceError('misconfigured', 'claim code is unavailable');
+    return { claim_code: encryption.decrypt(claim.ciphertext) };
+  }
+
+  /**
+   * Mint, then spend with the claim-code kind in the same call. A repeat finds
+   * the spent ticket and returns its code; a repeat that arrives while the
+   * first spend is in flight waits on the ticket row lock and reads the winner.
+   * A spend that cannot confirm its reservation leaves the ticket active for a
+   * retry under the same idempotency key.
+   */
+  async function claimCodeForTicket(
+    ticket: TicketRecord,
+    key: { creatorId: string; idempotencyKeyHash: string },
+    run: RunLog,
+  ): Promise<TicketClaimCodeResponse> {
+    if (ticket.state === 'spent' && ticket.spendKind === 'claim_code')
+      return storedClaimCode(ticket);
+    if (ticket.state !== 'active')
+      throw new CommerceError('conflict', 'ticket is no longer available');
+    if (!ticket.tokenNonce)
+      throw new CommerceError('misconfigured', 'ticket token is missing');
+    try {
+      const spent = await spendTicketLink(
+        encryption.deriveTicketToken(ticket.tokenNonce),
+        'claim_code',
+        ticket.creatorId,
+        run,
+      );
+      if (!('claim_code' in spent))
+        throw new CommerceError(
+          'misconfigured',
+          'ticket claim code was not generated',
+        );
+      return { claim_code: spent.claim_code };
+    } catch (error) {
+      const latest = await ticketStore().findTicketByMintKey(key);
+      if (latest?.state === 'spent' && latest.spendKind === 'claim_code')
+        return storedClaimCode(latest);
+      if (error instanceof CommerceError && error.code === 'not_found')
+        throw new CommerceError(
+          'unavailable',
+          'claim code could not be issued',
+        );
+      throw error;
+    }
+  }
+
+  /**
+   * The mint shared by the link route and the creator-issued code route. It
+   * reserves before any write and holds no connection across the creator call.
+   * The caller decides whether a link is required and what a prior ticket means.
+   */
+  async function mintTicketRecord(
+    request: MintTicketRequest,
+    creatorId: string,
+    run: RunLog,
+  ): Promise<TicketRecord> {
+    const tickets = ticketStore();
+    const idempotencyKeyHash = sha256(request.idempotency_key);
+    const key = { creatorId, idempotencyKeyHash };
+
+    const prior = await tickets.findTicketByMintKey(key);
+    if (prior) return prior;
+
+    const item = await tickets.findTicketItem({
+      creatorId,
+      projectId: request.project_id,
+      sellableItemId: request.sellable_item_id,
+    });
+    if (!item || item.projectState !== 'live')
+      throw new CommerceError('not_found', 'item not found');
+    if (!knownDisplayMetadata(item.displayMetadata) || !item.publishedAt)
+      throw new CommerceError(
+        'invalid_request',
+        'item has no known display metadata',
+      );
+    if (!item.planCurrent)
+      throw new CommerceError('invalid_request', 'plan version is not current');
+    if (!item.creatorConnectionId)
+      throw new CommerceError('invalid_request', 'creator endpoint is missing');
+    const connectionId = item.creatorConnectionId;
+
+    const at = now();
+    const expiresAt = new Date(at.getTime() + ticketLifetimeMs);
+    const amountMinor = request.amount_minor ?? item.priceMinor;
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
+      throw new CommerceError('invalid_request', 'invalid ticket amount');
+    const sellableItem = item;
+
+    // Reserve, then write the order and ticket. Only the owner of the claim
+    // runs this; the claim is deleted in the same transaction as the ticket.
+    async function mintOwned(): Promise<TicketRecord> {
+      const reservation = await creator
+        .reserve({
+          connectionId,
+          productRef: sellableItem.productRef,
+          attemptKey: random(),
+          ...runField(run),
+        })
+        .catch(() => null);
+      if (!reservation || reservation.status !== 'reserved')
+        throw new CommerceError(
+          'unavailable',
+          'creator reservation is unavailable',
+        );
+      if (reservation.expiresAt.getTime() < expiresAt.getTime())
+        throw new CommerceError(
+          'unavailable',
+          'creator reservation is shorter than the ticket lifetime',
+        );
+
+      const tokenNonce = random();
+      return tickets.createTicket({
+        item: sellableItem,
+        idempotencyKeyHash,
+        tokenHash: sha256(encryption.deriveTicketToken(tokenNonce)),
+        tokenNonce,
+        amountMinor,
+        channel: request.channel ?? null,
+        attestorId: creatorId,
+        reservationId: reservation.reservationId,
+        reservationExpiresAt: reservation.expiresAt,
+        confirmationKey: `confirm:${random()}`,
+        now: at,
+        expiresAt,
+        audit: withRun(
+          audit(
+            'creator_service',
+            creatorId,
+            'ticket',
+            sellableItem.sellableItemId,
+            'ticket_minted',
+            {},
+            {
+              state: 'active',
+              source: 'off_platform',
+              amountMinor,
+              channel: request.channel ?? null,
+              reservationId: reservation.reservationId,
+              expiresAt,
+            },
+            sha256(idempotencyKeyHash),
+            idempotencyKeyHash,
+            at,
+          ),
+          run,
+        ),
+      });
+    }
+
+    const deadline = Date.now() + ticketMintWaitMs;
+    for (;;) {
+      const leaseUntil = new Date(now().getTime() + ticketMintLeaseMs);
+      const claim = await tickets.claimTicketMint({
+        ...key,
+        now: now(),
+        leaseUntil,
+      });
+      if (claim.status === 'prior') return claim.ticket;
+      if (claim.status === 'claimed') {
+        try {
+          return await mintOwned();
+        } catch (error) {
+          await tickets.releaseTicketMint({ ...key, leaseUntil });
+          throw error;
+        }
+      }
+
+      // Another mint owns the key. Wait for its ticket; a claim that was
+      // released or taken over lets this caller claim on the next pass.
+      const minted = await tickets.findTicketByMintKey(key);
+      if (minted) return minted;
+      if (Date.now() >= deadline)
+        throw new CommerceError(
+          'unavailable',
+          'ticket mint is still in progress',
+        );
+      await new Promise((resolve) => setTimeout(resolve, ticketMintPollMs));
+    }
   }
 
   return {
@@ -1895,138 +2099,29 @@ export function createCommerceUseCases({
       creatorId: string,
       run: RunLog = noRunLog,
     ): Promise<MintedTicket> {
-      const tickets = ticketStore();
       // The link base is required before any write or creator call: a mint
       // that cannot return a link must refuse, not strand a paid reservation.
       ticketBase();
-      const idempotencyKeyHash = sha256(request.idempotency_key);
-      const key = { creatorId, idempotencyKeyHash };
+      return mintedTicket(await mintTicketRecord(request, creatorId, run));
+    },
 
-      const prior = await tickets.findTicketByMintKey(key);
-      if (prior) return mintedTicket(prior);
-
-      const item = await tickets.findTicketItem({
+    /**
+     * Record an off-platform sale and return one claim code, with no link and
+     * no token in the response. The call is a mint plus an immediate spend
+     * with kind `claim_code`; a repeat under the same key returns the stored
+     * code without a second order, reservation or spend.
+     */
+    async issueClaimCode(
+      request: IssueClaimCodeRequest,
+      creatorId: string,
+      run: RunLog = noRunLog,
+    ): Promise<TicketClaimCodeResponse> {
+      const key = {
         creatorId,
-        projectId: request.project_id,
-        sellableItemId: request.sellable_item_id,
-      });
-      if (!item || item.projectState !== 'live')
-        throw new CommerceError('not_found', 'item not found');
-      if (!knownDisplayMetadata(item.displayMetadata) || !item.publishedAt)
-        throw new CommerceError(
-          'invalid_request',
-          'item has no known display metadata',
-        );
-      if (!item.planCurrent)
-        throw new CommerceError(
-          'invalid_request',
-          'plan version is not current',
-        );
-      if (!item.creatorConnectionId)
-        throw new CommerceError(
-          'invalid_request',
-          'creator endpoint is missing',
-        );
-      const connectionId = item.creatorConnectionId;
-
-      const at = now();
-      const expiresAt = new Date(at.getTime() + ticketLifetimeMs);
-      const amountMinor = request.amount_minor ?? item.priceMinor;
-      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
-        throw new CommerceError('invalid_request', 'invalid ticket amount');
-      const sellableItem = item;
-
-      // Reserve, then write the order and ticket. Only the owner of the claim
-      // runs this; the claim is deleted in the same transaction as the ticket.
-      async function mintOwned(): Promise<MintedTicket> {
-        const reservation = await creator
-          .reserve({
-            connectionId,
-            productRef: sellableItem.productRef,
-            attemptKey: random(),
-            ...runField(run),
-          })
-          .catch(() => null);
-        if (!reservation || reservation.status !== 'reserved')
-          throw new CommerceError(
-            'unavailable',
-            'creator reservation is unavailable',
-          );
-        if (reservation.expiresAt.getTime() < expiresAt.getTime())
-          throw new CommerceError(
-            'unavailable',
-            'creator reservation is shorter than the ticket lifetime',
-          );
-
-        const tokenNonce = random();
-        const ticket = await tickets.createTicket({
-          item: sellableItem,
-          idempotencyKeyHash,
-          tokenHash: sha256(encryption.deriveTicketToken(tokenNonce)),
-          tokenNonce,
-          amountMinor,
-          channel: request.channel ?? null,
-          attestorId: creatorId,
-          reservationId: reservation.reservationId,
-          reservationExpiresAt: reservation.expiresAt,
-          confirmationKey: `confirm:${random()}`,
-          now: at,
-          expiresAt,
-          audit: withRun(
-            audit(
-              'creator_service',
-              creatorId,
-              'ticket',
-              sellableItem.sellableItemId,
-              'ticket_minted',
-              {},
-              {
-                state: 'active',
-                source: 'off_platform',
-                amountMinor,
-                channel: request.channel ?? null,
-                reservationId: reservation.reservationId,
-                expiresAt,
-              },
-              sha256(idempotencyKeyHash),
-              idempotencyKeyHash,
-              at,
-            ),
-            run,
-          ),
-        });
-        return mintedTicket(ticket);
-      }
-
-      const deadline = Date.now() + ticketMintWaitMs;
-      for (;;) {
-        const leaseUntil = new Date(now().getTime() + ticketMintLeaseMs);
-        const claim = await tickets.claimTicketMint({
-          ...key,
-          now: now(),
-          leaseUntil,
-        });
-        if (claim.status === 'prior') return mintedTicket(claim.ticket);
-        if (claim.status === 'claimed') {
-          try {
-            return await mintOwned();
-          } catch (error) {
-            await tickets.releaseTicketMint({ ...key, leaseUntil });
-            throw error;
-          }
-        }
-
-        // Another mint owns the key. Wait for its ticket; a claim that was
-        // released or taken over lets this caller claim on the next pass.
-        const minted = await tickets.findTicketByMintKey(key);
-        if (minted) return mintedTicket(minted);
-        if (Date.now() >= deadline)
-          throw new CommerceError(
-            'unavailable',
-            'ticket mint is still in progress',
-          );
-        await new Promise((resolve) => setTimeout(resolve, ticketMintPollMs));
-      }
+        idempotencyKeyHash: sha256(request.idempotency_key),
+      };
+      const ticket = await mintTicketRecord(request, creatorId, run);
+      return claimCodeForTicket(ticket, key, run);
     },
 
     async getPublicTicket(token: string): Promise<TicketView> {

@@ -75,6 +75,7 @@ import {
   createPlanVersionRequest,
   createProjectRequest,
   itemMetadataPreviewRequest,
+  issueClaimCodeRequest,
   mintTicketRequest,
   paidNoticeRequest,
   projectListQuery,
@@ -808,6 +809,34 @@ export function createServer({
       return sendError(reply, error);
     }
   });
+
+  /**
+   * The same off-platform sale as `/v1/tickets`, spent at once so the response
+   * is one claim code and never a link or token. The item id is in the path;
+   * the body is the rest of a ticket mint.
+   */
+  app.post<{ Params: { id: string } }>(
+    '/v1/items/:id/claim-code',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
+      const parsed = issueClaimCodeRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      try {
+        return await commerce.issueClaimCode(
+          { ...parsed.data, sellable_item_id: request.params.id },
+          creatorId,
+          runLogFor(request),
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
 
   app.get('/v1/projects', async (request, reply) => {
     const creatorId = await creatorIdFrom(
