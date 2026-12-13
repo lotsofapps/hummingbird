@@ -92,6 +92,7 @@ type PlanRow = {
   quota_unit: string;
   validity_seconds: string;
   operation_costs: Record<string, number>;
+  checkout_url: string | null;
   created_at: Date;
 };
 
@@ -107,6 +108,7 @@ function planRecord(row: PlanRow, current: boolean, items: number): PlanRecord {
     quotaUnit: row.quota_unit,
     validitySeconds: Number(row.validity_seconds),
     operations: row.operation_costs,
+    checkoutUrl: row.checkout_url,
     createdAt: row.created_at,
     current,
     items,
@@ -114,11 +116,12 @@ function planRecord(row: PlanRow, current: boolean, items: number): PlanRecord {
 }
 
 const planColumns = `id, project_id, name, version, price_minor, currency, quota,
-  quota_unit, validity_seconds, operation_costs, created_at`;
+  quota_unit, validity_seconds, operation_costs, checkout_url, created_at`;
 
 const qualifiedPlanColumns = `plan.id, plan.project_id, plan.name, plan.version,
   plan.price_minor, plan.currency, plan.quota, plan.quota_unit,
-  plan.validity_seconds, plan.operation_costs, plan.created_at`;
+  plan.validity_seconds, plan.operation_costs, plan.checkout_url,
+  plan.created_at`;
 
 type ProjectRow = {
   id: string;
@@ -317,6 +320,8 @@ async function insertFirstPlanVersion(
   },
 ): Promise<PlanRecord> {
   const { creatorId, projectId, name, plan, now } = input;
+  if (plan.checkoutUrl && !/^https:\/\//.test(plan.checkoutUrl))
+    throw new CommerceError('invalid_request', 'checkout page must be HTTPS');
   const existing = await client.query(
     `SELECT 1 FROM plan_version
      WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
@@ -326,8 +331,8 @@ async function insertFirstPlanVersion(
   const inserted = await client.query<PlanRow>(
     `INSERT INTO plan_version
       (creator_id, project_id, version, name, price_minor, currency, quota,
-       quota_unit, validity_seconds, operation_costs, created_at)
-     VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10)
+       quota_unit, validity_seconds, operation_costs, checkout_url, created_at)
+     VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING ${planColumns}`,
     [
       creatorId,
@@ -339,6 +344,7 @@ async function insertFirstPlanVersion(
       plan.quotaUnit,
       plan.validitySeconds,
       plan.operations,
+      plan.checkoutUrl,
       now,
     ],
   );
@@ -609,6 +615,8 @@ export class PostgresOfferStore implements OfferStore {
 
   async addPlanVersion(input: Parameters<OfferStore['addPlanVersion']>[0]) {
     const { creatorId, projectId, name, plan, now, audit } = input;
+    if (plan.checkoutUrl && !/^https:\/\//.test(plan.checkoutUrl))
+      throw new CommerceError('invalid_request', 'checkout page must be HTTPS');
     try {
       return await transaction(this.pool, async (client) => {
         const next = await client.query<{ version: number | null }>(
@@ -636,8 +644,9 @@ export class PostgresOfferStore implements OfferStore {
         const inserted = await client.query<PlanRow>(
           `INSERT INTO plan_version
             (creator_id, project_id, version, name, price_minor, currency, quota,
-             quota_unit, validity_seconds, operation_costs, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+             quota_unit, validity_seconds, operation_costs, checkout_url,
+             created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
            RETURNING ${planColumns}`,
           [
             creatorId,
@@ -650,6 +659,7 @@ export class PostgresOfferStore implements OfferStore {
             plan.quotaUnit,
             plan.validitySeconds,
             plan.operations,
+            plan.checkoutUrl,
             now,
           ],
         );

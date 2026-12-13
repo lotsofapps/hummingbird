@@ -45,6 +45,7 @@ function plan() {
     quotaUnit: 'credits',
     validitySeconds: 86_400,
     operations: { call: 3 },
+    checkoutUrl: null,
   };
 }
 
@@ -430,6 +431,40 @@ suite('Postgres offer store', () => {
         audit: audit('plan_version_created', 'plan_version', 'missing'),
       }),
     ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('stores an HTTPS checkout page on a plan version', async () => {
+    const withPage = await store.createPlan({
+      creatorId,
+      projectId,
+      name: 'with-page',
+      plan: {
+        ...plan(),
+        checkoutUrl: 'https://creator.example/plan-pay',
+      },
+      now,
+      audit: audit('plan_created', 'plan_version', 'with-page'),
+    });
+    expect(withPage.checkoutUrl).toBe('https://creator.example/plan-pay');
+    expect(
+      (await store.listPlans(creatorId, projectId)).find(
+        (record) => record.id === withPage.id,
+      )?.checkoutUrl,
+    ).toBe('https://creator.example/plan-pay');
+
+    await expect(
+      store.createPlan({
+        creatorId,
+        projectId,
+        name: 'plain-page',
+        plan: { ...plan(), checkoutUrl: 'http://creator.example/plan-pay' },
+        now,
+        audit: audit('plan_created', 'plan_version', 'plain-page'),
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'checkout page must be HTTPS',
+    });
   });
 
   it('creates, updates, publishes and lists tenant-scoped items', async () => {

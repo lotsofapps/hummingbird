@@ -531,6 +531,66 @@ suite('Postgres commerce store', () => {
     });
   });
 
+  it('uses the plan checkout page over the connection page, then the connection page, then none', async () => {
+    const connectionWithPage = await pool.query<{ id: string }>(
+      `INSERT INTO provider_connection (creator_id, provider, checkout_url)
+       VALUES ($1, 'paypal', $2) RETURNING id`,
+      [creatorId, 'https://connection.example/pay'],
+    );
+    await pool.query(
+      `UPDATE sellable_item
+       SET provider = 'paypal', provider_connection_id = $3
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId, connectionWithPage.rows[0]!.id],
+    );
+
+    const planWithPage = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+        (creator_id, project_id, version, name, price_minor, currency, quota,
+         quota_unit, validity_seconds, operation_costs, checkout_url)
+       VALUES ($1, $2, 2, 'starter', 500, 'USD', 100, 'credits', 86400,
+         '{"call":3}', 'https://plan.example/pay')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    await pool.query(
+      `UPDATE sellable_item SET plan_version_id = $3
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId, planWithPage.rows[0]!.id],
+    );
+    expect(await store.findPublishedItem('item-one')).toMatchObject({
+      snapshot: { checkoutUrl: 'https://plan.example/pay' },
+    });
+
+    const planWithoutPage = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+        (creator_id, project_id, version, name, price_minor, currency, quota,
+         quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 3, 'starter', 500, 'USD', 100, 'credits', 86400,
+         '{"call":3}')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    await pool.query(
+      `UPDATE sellable_item SET plan_version_id = $3
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId, planWithoutPage.rows[0]!.id],
+    );
+    expect(await store.findPublishedItem('item-one')).toMatchObject({
+      snapshot: { checkoutUrl: 'https://connection.example/pay' },
+    });
+
+    await pool.query(
+      `UPDATE sellable_item
+       SET provider = 'stripe', provider_connection_id = $3
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId, snapshot.providerConnectionId],
+    );
+    expect(await store.findPublishedItem('item-one')).toMatchObject({
+      snapshot: { checkoutUrl: null },
+    });
+  });
+
   it('serves cached metadata for the five-minute window', async () => {
     const fetchedAt = new Date();
     await store.saveItemMetadata({

@@ -73,6 +73,7 @@ function NewPlanSheet({
   const [validity, setValidity] = useState(
     String(options.validity_presets[0] ?? 2_592_000),
   );
+  const [checkout, setCheckout] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -90,6 +91,7 @@ function NewPlanSheet({
         quota_unit: unit,
         validity_seconds: Number(validity),
         operations: {},
+        ...(checkout.trim() ? { checkout_url: checkout.trim() } : {}),
       });
       onSaved();
       onClose();
@@ -169,6 +171,14 @@ function NewPlanSheet({
               ))}
             </select>
           </Field>
+          <Field label="Checkout URL" hint="optional; where buyers pay">
+            <input
+              type="url"
+              value={checkout}
+              onChange={(event) => setCheckout(event.target.value)}
+              placeholder="https://…"
+            />
+          </Field>
           <div className="acts">
             <button
               type="submit"
@@ -225,6 +235,7 @@ function PlanSheet({
   const [validity, setValidity] = useState(
     String(current?.validity_seconds ?? 2_592_000),
   );
+  const [checkout, setCheckout] = useState(current?.checkout_url ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -251,6 +262,7 @@ function PlanSheet({
         quota_unit: unit,
         validity_seconds: Number(validity),
         operations: current!.operations,
+        ...(checkout.trim() ? { checkout_url: checkout.trim() } : {}),
       });
       onChanged();
       setMode('view');
@@ -369,6 +381,14 @@ function PlanSheet({
                     </option>
                   ))}
                 </select>
+              </Field>
+              <Field label="Checkout URL" hint="optional; where buyers pay">
+                <input
+                  type="url"
+                  value={checkout}
+                  onChange={(event) => setCheckout(event.target.value)}
+                  placeholder="https://…"
+                />
               </Field>
               {confirmAdd ? (
                 <div className="confirm">

@@ -1,4 +1,4 @@
-<!-- design:locked:d350550 2026-12-13 -->
+<!-- design:locked:3e340ae 2026-12-13 -->
 
 # The creator console: every function, and where it lives
 
@@ -108,9 +108,9 @@ current code or kit surface, so a reader can find it.
 | O8 | Preview the buyer page | See what the buyer will see | Occasional | Buyer preview in `ItemsPage` | Sheet |
 | O9 | Read metadata from the service | Fill display fields from the product ref | Occasional | `itemMetadataPreview` / Read from endpoint | Form action |
 | O11 | Browse Plans | See the project's prices and versions | Monthly | `PlansPage` index | Page list under Offers |
-| O12 | Read a plan | Check price, operation costs, items and versions | Monthly | `PlansPage` detail | Sheet over Plans |
-| O13 | Create a plan | Add a reusable price | Occasional | `PlanForm` | Sheet |
-| O14 | Add a plan version | Change a price; every offer using the plan moves to it | Occasional | `addPlanVersion` | Action in the plan sheet, with confirm |
+| O12 | Read a plan | Check price, operation costs, checkout page, items and versions | Monthly | `PlansPage` detail | Sheet over Plans |
+| O13 | Create a plan | Add a reusable price, and optionally its checkout page | Occasional | `PlanForm` | Sheet |
+| O14 | Add a plan version | Change a price or checkout page; every offer using the plan moves to it | Occasional | `addPlanVersion` | Action in the plan sheet, with confirm |
 | O15 | Roll back a plan | Make an older version current for every offer using the plan | Rare | `rollbackPlan` | Action in the plan sheet, with confirm |
 | O16 | Configure offer options | Set the currencies, units and operation names | Once per project | Offer options page under Offers | Section in Setup > Project |
 | O17 | Read an offer's coupons | See the codes for this item | Occasional | `CouponsPage` list | Section on the offer |
@@ -229,7 +229,8 @@ Without that, sign-in already answers "no creator access".
 4. **Your service**: add the endpoint (P6); the server key is its bearer. Read the
    integration guide (P8) and make the first call.
 5. **Payments**: attach a provider connection (P10) with its checkout URL. No
-   account reference or provider secret is stored.
+   account reference or provider secret is stored. A plan may later name its own
+   checkout page, which wins over this one for the offers using it.
 6. **Offers > Plans**: set offer options if the defaults do not fit (O16), then
    create a plan (O13), or let the offer wizard create one.
 7. **Offers**: create the first offer (O3), read metadata (O9), publish (O5),
@@ -247,7 +248,8 @@ two Setup pages.
 
 ### 4.2 First sale to fulfil
 
-1. The buyer pays on the creator's hosted checkout page. The creator's service
+1. The buyer pays on the creator's hosted checkout page: the plan's own page when
+   it names one, else the provider connection's. The creator's service
    calls the paid notice, or a signed provider event arrives.
 2. **Sales** is already open. The sale appears at the top of the list (S3) as
    `confirming` while the platform confirms the reservation; the band counts it
@@ -295,7 +297,8 @@ reads claim state and a reveal returns the code once in that response
 
 1. **Offers** (O1) → **New offer** (O3). A three-step sheet.
 2. **Price**: name, price and currency, quota and unit, validity, operation
-   costs. The few-choice values come from offer options (O16). The creator may
+   costs, and optionally the plan's own HTTPS checkout page. The few-choice
+   values come from offer options (O16). The creator may
    instead pick an existing plan (O11, O12); the offer then reads that plan's
    live version and price, and links to the plan.
 3. **Service**: provider account (P10 if none), product reference, endpoint
@@ -303,9 +306,9 @@ reads claim state and a reveal returns the code once in that response
 4. **Review**: the real-money line (buyer pays, provider keeps, you receive),
    the buyer preview (O8), then Create and publish (O5).
 5. Copy the buy link (O7) and share it.
-6. Later, a price change is a new version of the plan (O14) or a rollback
-   (O15). The plan has one live version, and that version moves every offer
-   using the plan; there is no per-offer version pin. Before it applies, the
+6. Later, a price or checkout page change is a new version of the plan (O14) or a
+   rollback (O15). The plan has one live version, and that version moves every
+   offer using the plan; there is no per-offer version pin. Before it applies, the
    confirm names the count of affected offers, their names and the new price.
    An offer's provider cannot change after its first order; duplicate the offer
    (O6).

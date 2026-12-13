@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 const projectId = z.string().uuid();
 
+const httpsCheckoutUrl = z
+  .string()
+  .url()
+  .max(2000)
+  .refine((value) => value.startsWith('https://'), 'https only');
+
 export const createProjectRequest = z.object({
   name: z.string().trim().min(1).max(200),
 });
@@ -17,6 +23,7 @@ const planFields = {
   operations: z
     .record(z.string().min(1).max(64), z.number().int().positive().safe())
     .default({}),
+  checkout_url: httpsCheckoutUrl.optional(),
 };
 
 export const createPlanRequest = z.object({
@@ -118,12 +125,6 @@ export const attachCreatorEndpointRequest = z.object({
  * credentials. Strict: a body naming a write key or webhook secret is refused
  * rather than ignored.
  */
-const httpsCheckoutUrl = z
-  .string()
-  .url()
-  .max(2000)
-  .refine((value) => value.startsWith('https://'), 'https only');
-
 export const attachOwnedProviderConnectionRequest = z
   .object({
     provider: z.enum(['stripe', 'paddle', 'paypal']),
@@ -229,6 +230,7 @@ export type PlanView = {
   quota_unit: string;
   validity_seconds: number;
   operations: Record<string, number>;
+  checkout_url: string | null;
   created_at: string;
   current: boolean;
   items: number;

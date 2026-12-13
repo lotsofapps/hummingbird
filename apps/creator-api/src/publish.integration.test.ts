@@ -325,6 +325,7 @@ async function startHarness(): Promise<void> {
       quotaUnit: 'credits',
       validitySeconds: 86_400,
       operations: { call: 3 },
+      checkoutUrl: null,
     },
     now,
     audit: audit('plan_created', 'plan_version', 'starter'),

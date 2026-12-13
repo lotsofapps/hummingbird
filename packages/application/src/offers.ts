@@ -68,6 +68,7 @@ export type PlanRecord = {
   quotaUnit: string;
   validitySeconds: number;
   operations: Record<string, number>;
+  checkoutUrl: string | null;
   createdAt: Date;
   current: boolean;
   items: number;
@@ -95,6 +96,7 @@ export type PlanInput = {
   quotaUnit: string;
   validitySeconds: number;
   operations: Record<string, number>;
+  checkoutUrl: string | null;
 };
 
 export type OfferOptionRecord = {
@@ -360,6 +362,7 @@ function planView(plan: PlanRecord): PlanView {
     quota_unit: plan.quotaUnit,
     validity_seconds: plan.validitySeconds,
     operations: plan.operations,
+    checkout_url: plan.checkoutUrl,
     created_at: plan.createdAt.toISOString(),
     current: plan.current,
     items: plan.items,
@@ -383,6 +386,23 @@ function itemView(item: ItemRecord): ItemView {
   };
 }
 
+/** A Plan may name its own checkout page; a supplied one must be usable. */
+function planCheckoutUrl(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new CommerceError('invalid_request', 'checkout page must be a URL');
+  }
+  if (url.protocol !== 'https:' || url.username || url.password)
+    throw new CommerceError(
+      'invalid_request',
+      'checkout page must be HTTPS without credentials',
+    );
+  return url.toString();
+}
+
 function planInput(request: {
   price_minor: number;
   currency: string;
@@ -390,6 +410,7 @@ function planInput(request: {
   quota_unit: string;
   validity_seconds: number;
   operations: Record<string, number>;
+  checkout_url?: string | undefined;
 }): PlanInput {
   return {
     priceMinor: request.price_minor,
@@ -398,6 +419,7 @@ function planInput(request: {
     quotaUnit: request.quota_unit,
     validitySeconds: request.validity_seconds,
     operations: request.operations,
+    checkoutUrl: planCheckoutUrl(request.checkout_url),
   };
 }
 
