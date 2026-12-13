@@ -810,6 +810,247 @@ suite('Off-platform tickets', () => {
     expect(entitlement.rows[0]!.quota).toBe('100');
   });
 
+  it('issues a claim code, returns the same code for a repeated key, and redeems it once', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+    const key = 'efefefef-efef-4fef-8fef-efefefefefef';
+
+    const issued = await commerce.issueClaimCode(
+      {
+        ...request(seeded, key),
+        channel: 'wechat',
+        amount_minor: 450,
+      },
+      seeded.creatorId,
+    );
+    expect(issued.claim_code.length).toBeGreaterThanOrEqual(32);
+    expect(Object.keys(issued)).toEqual(['claim_code']);
+
+    // The sale is one off-platform order, fulfilled by the immediate spend.
+    const order = await pool.query<{
+      id: string;
+      source: string;
+      attestor_id: string;
+      channel: string;
+      payment_status: string;
+      fulfillment_status: string;
+      reservation_id: string;
+      claim_id: string;
+      plan_version_id: string;
+      snapshot: {
+        priceMinor: number;
+        currency: string;
+        quota: number;
+        validitySeconds: number;
+      };
+    }>('SELECT * FROM commerce_order WHERE creator_id = $1', [
+      seeded.creatorId,
+    ]);
+    expect(order.rowCount).toBe(1);
+    expect(order.rows[0]).toMatchObject({
+      source: 'off_platform',
+      attestor_id: seeded.creatorId,
+      channel: 'wechat',
+      payment_status: 'paid',
+      fulfillment_status: 'fulfilled',
+      plan_version_id: seeded.planVersionId,
+    });
+    expect(order.rows[0]!.claim_id).toBeTruthy();
+    expect(order.rows[0]!.snapshot).toMatchObject({
+      priceMinor: 450,
+      currency: 'USD',
+      quota: 100,
+      validitySeconds: 86_400,
+    });
+
+    // The reservation was consumed at issue, and the token never survives.
+    expect(fake.state.reserveCalls).toBe(1);
+    expect(fake.state.confirmCalls).toBe(1);
+    expect([...fake.reservations.values()]).toEqual([
+      expect.objectContaining({ consumed: true }),
+    ]);
+    const ticket = await pool.query<{
+      state: string;
+      spend_kind: string;
+      token_hash: string | null;
+      token_nonce: string | null;
+      spent_at: Date | null;
+    }>(
+      `SELECT state, spend_kind, token_hash, token_nonce, spent_at
+       FROM ticket WHERE creator_id = $1`,
+      [seeded.creatorId],
+    );
+    expect(ticket.rowCount).toBe(1);
+    expect(ticket.rows[0]).toMatchObject({
+      state: 'spent',
+      spend_kind: 'claim_code',
+      token_hash: null,
+      token_nonce: null,
+    });
+    expect(ticket.rows[0]!.spent_at).toBeTruthy();
+
+    // No provider price link or coupon took part in the sale.
+    for (const table of ['provider_price_link', 'coupon_redemption']) {
+      expect(
+        await pool.query(`SELECT 1 FROM ${table} WHERE creator_id = $1`, [
+          seeded.creatorId,
+        ]),
+      ).toMatchObject({ rowCount: 0 });
+    }
+
+    const claim = await pool.query<{
+      code_hash: string;
+      redeemed_at: Date | null;
+    }>('SELECT * FROM claim_code WHERE creator_id = $1', [seeded.creatorId]);
+    expect(claim.rowCount).toBe(1);
+    expect(claim.rows[0]!.code_hash).toBe(sha256(issued.claim_code));
+    expect(claim.rows[0]!.redeemed_at).toBeNull();
+    expect(
+      await pool.query('SELECT 1 FROM entitlement WHERE creator_id = $1', [
+        seeded.creatorId,
+      ]),
+    ).toMatchObject({ rowCount: 0 });
+
+    // A repeated key returns the stored code, not a second sale or spend.
+    const repeated = await commerce.issueClaimCode(
+      { ...request(seeded, key), channel: 'wechat', amount_minor: 450 },
+      seeded.creatorId,
+    );
+    expect(repeated).toEqual(issued);
+    expect(fake.state.reserveCalls).toBe(1);
+    expect(fake.state.confirmCalls).toBe(1);
+    expect(await counts(seeded)).toEqual({
+      orders: 1,
+      tickets: 1,
+      reservations: 0,
+    });
+    expect(
+      await pool.query('SELECT 1 FROM claim_code WHERE creator_id = $1', [
+        seeded.creatorId,
+      ]),
+    ).toMatchObject({ rowCount: 1 });
+
+    // The existing claim route creates the same capped entitlement once.
+    const redeemed = await commerce.redeemClaim(
+      { claim_code: issued.claim_code },
+      'client-b',
+    );
+    expect(redeemed).toMatchObject({
+      entitlement_id: expect.any(String),
+      access_secret: expect.any(String),
+    });
+    const entitlement = await pool.query<{ quota: string }>(
+      'SELECT quota FROM entitlement WHERE creator_id = $1',
+      [seeded.creatorId],
+    );
+    expect(entitlement.rowCount).toBe(1);
+    expect(entitlement.rows[0]!.quota).toBe('100');
+    await expect(
+      commerce.redeemClaim({ claim_code: issued.claim_code }, 'client-c'),
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      message: 'claim already redeemed',
+    });
+
+    const list = await reads.listOrders(seeded.creatorId, seeded.projectId, 10);
+    expect(list[0]).toMatchObject({
+      id: order.rows[0]!.id,
+      source: 'off_platform',
+      channel: 'wechat',
+      ticketState: 'spent',
+      fulfillmentStatus: 'fulfilled',
+      priceMinor: 450,
+      currency: 'USD',
+      quota: 100,
+    });
+  });
+
+  it('serializes a concurrent claim-code repeat to one code, one reservation and one spend', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    // One unit of capacity: a second reserve would be refused, not just counted.
+    const fake = fakeCreator({ capacity: 1 });
+    const commerce = useCases(fake.service, clock);
+    const key = 'abababab-abab-4bab-8bab-ababababab01';
+
+    const [first, second] = await Promise.all([
+      commerce.issueClaimCode(request(seeded, key), seeded.creatorId),
+      commerce.issueClaimCode(request(seeded, key), seeded.creatorId),
+    ]);
+
+    expect(second).toEqual(first);
+    expect(fake.state.reserveCalls).toBe(1);
+    // Both callers may confirm the one reservation; confirmation is idempotent.
+    expect(fake.state.confirmCalls).toBeGreaterThanOrEqual(1);
+    expect(await counts(seeded)).toEqual({
+      orders: 1,
+      tickets: 1,
+      reservations: 0,
+    });
+    expect(
+      await pool.query('SELECT 1 FROM claim_code WHERE creator_id = $1', [
+        seeded.creatorId,
+      ]),
+    ).toMatchObject({ rowCount: 1 });
+  });
+
+  it('refuses an archived item and writes nothing', async () => {
+    const seeded = await seed({ state: 'archived' });
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+
+    await expect(
+      commerce.issueClaimCode(request(seeded), seeded.creatorId),
+    ).rejects.toMatchObject({ code: 'not_found', message: 'item not found' });
+    expect(fake.state.reserveCalls).toBe(0);
+    expect(await counts(seeded)).toEqual({
+      orders: 0,
+      tickets: 0,
+      reservations: 0,
+    });
+    expect(
+      await pool.query('SELECT 1 FROM claim_code WHERE creator_id = $1', [
+        seeded.creatorId,
+      ]),
+    ).toMatchObject({ rowCount: 0 });
+  });
+
+  it('refuses an unavailable reservation, writes nothing, and allows a retry with the same key', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({ unavailable: true });
+    const commerce = useCases(fake.service, clock);
+    const key = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd01';
+
+    await expect(
+      commerce.issueClaimCode(request(seeded, key), seeded.creatorId),
+    ).rejects.toMatchObject({
+      code: 'unavailable',
+      message: 'creator reservation is unavailable',
+    });
+    expect(await counts(seeded)).toEqual({
+      orders: 0,
+      tickets: 0,
+      reservations: 0,
+    });
+
+    // The failed mint released its key, so the same key can try again.
+    fake.state.unavailable = false;
+    const issued = await commerce.issueClaimCode(
+      request(seeded, key),
+      seeded.creatorId,
+    );
+    expect(issued.claim_code.length).toBeGreaterThanOrEqual(32);
+    expect(await counts(seeded)).toEqual({
+      orders: 1,
+      tickets: 1,
+      reservations: 0,
+    });
+  });
+
   it('refuses a spend when the reservation is gone, keeps the ticket unspent, and allows a later retry', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
