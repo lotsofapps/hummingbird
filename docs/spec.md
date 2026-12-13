@@ -1,4 +1,4 @@
-<!-- specs:locked:6103265 2026-12-13 type=spec -->
+<!-- specs:locked:82cb5bf 2026-12-13 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -807,7 +807,7 @@ The ticket path adds a way to issue the same claimable unit. It is not a second 
   nfr-proxy-contract-true-test: test deployment contract > refuses TRUST_PROXY=true in every environment passes
   ```
 
-- `nfr-forwarded-header` **An untrusted forwarded header is visible, not obeyed.** With no trusted proxy, a request that carries `X-Forwarded-For` logs once per process, increments `fm_forwarded_for_ignored_total`, and changes no decision: the socket address is the client address.
+- `nfr-forwarded-header` **An untrusted forwarded header is visible, not obeyed.** With no trusted proxy, a request that carries `X-Forwarded-For` logs once per process, increments `hummingbird_forwarded_for_ignored_total`, and changes no decision: the socket address is the client address.
 - `nfr-run-log` **One run is one traceable story.** Every step of the money path logs exactly one structured line when it happens, and every one of those lines carries the same run id: `checkout.started`, `reservation.created`, `checkout.handed_off`, `claim.issued`, `claim.redeemed`, `entitlement.created`, `usage.authorized`, `usage.settled`, `usage.released`. A step that refuses because of the caller's own state — a second redemption of the same claim, a claim that does not exist, a rate limit — logs that step with outcome `refused` and one `cause`, and does not log `run.failed`: a healthy run contains no `run.failed` line, and that line is reserved for a step that makes the run impossible, such as a dependency refusal or an unexpected error. It carries a cause and nothing else. The run id crosses services: the Creator API sends it to the creator service on its outbound request, so the creator's own log line for that request carries it too, and the audit row a step writes records it. A log line carries the ids that locate the thing (order, item, connection, claim, entitlement) and never a secret, a claim code, an access secret, a key or a buyer email; the answer to "what happened to this purchase" is one filter on the run id, not an archaeology of free text.
 
   ```check

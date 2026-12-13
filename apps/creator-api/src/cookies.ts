@@ -5,6 +5,40 @@ export type CookieAttributes = {
   secure?: boolean;
 };
 
+/**
+ * Temporary one-release compatibility for the `fm_*` to `hb_*` cookie rename.
+ *
+ * Sign-in sets only the new name. A session or pending sign-in created before
+ * the rename still carries the old name, so for one release every read falls
+ * back to it and every clear covers both. The dashboard notice tells a signed-in
+ * creator that the cutover will ask for a sign-in once. Remove this map and the
+ * `SignInNotice` component in the release after the rename deploys; the cutover
+ * is recorded in `docs/operations.md`.
+ */
+const legacyCookieNames: Readonly<Record<string, string>> = {
+  hb_session: 'fm_session',
+  hb_oidc: 'fm_oidc',
+  hb_github: 'fm_github',
+};
+
+/** The current name and any temporary legacy name a read or clear must cover. */
+export function cookieNames(name: string): readonly string[] {
+  const legacy = legacyCookieNames[name];
+  return legacy ? [name, legacy] : [name];
+}
+
+/** Read the current cookie name, then the temporary legacy one. */
+export function readCookieCompat(
+  header: string | undefined,
+  name: string,
+): string | null {
+  for (const candidate of cookieNames(name)) {
+    const value = readCookie(header, candidate);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
 export function readCookie(
   header: string | undefined,
   name: string,

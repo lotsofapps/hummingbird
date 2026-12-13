@@ -79,7 +79,7 @@ export const signInProviderDefinitions: readonly SignInProviderDefinition[] = [
     label: (env) => value(env.OIDC_LABEL) ?? 'OIDC',
     credentials: ['OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET'],
     defaultCallbackPath: '/auth/callback',
-    pendingCookie: 'fm_oidc',
+    pendingCookie: 'hb_oidc',
     create: (credentials) =>
       createOidcProvider({
         issuer: credential(credentials, 'OIDC_ISSUER'),
@@ -92,7 +92,7 @@ export const signInProviderDefinitions: readonly SignInProviderDefinition[] = [
     label: () => 'GitHub',
     credentials: ['GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET'],
     defaultCallbackPath: '/auth/github/callback',
-    pendingCookie: 'fm_github',
+    pendingCookie: 'hb_github',
     create: (credentials) =>
       createGithubProvider({
         clientId: credential(credentials, 'GITHUB_CLIENT_ID'),

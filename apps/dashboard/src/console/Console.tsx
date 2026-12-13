@@ -17,6 +17,7 @@ import { PlansPage } from './PlansPage';
 import { SetupPage } from './SetupPage';
 import { ErrorNote, Field, Sheet } from './ui';
 import { SignIn } from '../SignIn';
+import { SignInNotice } from '../components';
 
 function useSession() {
   const [creatorId, setCreatorId] = useState<string | null | undefined>(
@@ -514,6 +515,7 @@ export function Console({
                   : ''
               }`}
             >
+              <SignInNotice />
               {content}
             </main>
           </div>

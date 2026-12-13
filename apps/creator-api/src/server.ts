@@ -104,7 +104,13 @@ import {
   noCreatorEndpoints,
 } from '@hummingbird/providers';
 import { CommerceError, LedgerError } from '@hummingbird/domain/errors';
-import { clearCookie, readCookie, serializeCookie } from './cookies.js';
+import {
+  clearCookie,
+  cookieNames,
+  readCookie,
+  readCookieCompat,
+  serializeCookie,
+} from './cookies.js';
 import { forwardedForIgnoredMetric, type TrustProxy } from './deployment.js';
 import type { DashboardAuth } from './sign-in.js';
 
@@ -520,7 +526,9 @@ export function createServer({
           // query string carries the authorization code. Nothing below logs it.
           { logLevel: 'warn' },
           async (request, reply) => {
-            const cookies = [clearCookie(provider.pendingCookie, '/auth')];
+            const cookies = cookieNames(provider.pendingCookie).map((name) =>
+              clearCookie(name, '/auth'),
+            );
             const { code, state } = request.query;
             if (!code || !state) {
               reply.header('set-cookie', cookies);
@@ -529,7 +537,7 @@ export function createServer({
                 302,
               );
             }
-            const pendingToken = readCookie(
+            const pendingToken = readCookieCompat(
               request.headers.cookie,
               provider.pendingCookie,
             );
@@ -590,7 +598,7 @@ export function createServer({
               );
             }
             cookies.push(
-              serializeCookie('fm_session', result.token, {
+              serializeCookie('hb_session', result.token, {
                 path: '/',
                 maxAgeSeconds: sessionTtlMs / 1000,
                 sameSite: sessionCookieSite(request.host, dashboardOrigin),
@@ -630,7 +638,7 @@ export function createServer({
 
     app.get('/auth/me', async (request, reply) => {
       const creatorId = await sessions.sessionCreator(
-        readCookie(request.headers.cookie, 'fm_session'),
+        readCookieCompat(request.headers.cookie, 'hb_session'),
       );
       if (!creatorId)
         return reply
@@ -645,9 +653,11 @@ export function createServer({
           // The same attribute the cookie was set with, or the browser keeps it.
           .header(
             'set-cookie',
-            clearCookie('fm_session', '/', {
-              sameSite: sessionCookieSite(request.host, dashboardOrigin),
-            }),
+            cookieNames('hb_session').map((name) =>
+              clearCookie(name, '/', {
+                sameSite: sessionCookieSite(request.host, dashboardOrigin),
+              }),
+            ),
           )
           .code(204)
           .send()
@@ -682,7 +692,9 @@ export function createServer({
     const key = bearer(authorization);
     if (key) return offersUseCases.authenticate(hashKey(key));
     if (!sessions) return null;
-    return sessions.sessionCreator(readCookie(cookieHeader, 'fm_session'));
+    return sessions.sessionCreator(
+      readCookieCompat(cookieHeader, 'hb_session'),
+    );
   }
 
   /**
@@ -694,7 +706,9 @@ export function createServer({
     cookieHeader: string | undefined,
   ): Promise<string | null> {
     if (!sessions) return null;
-    return sessions.sessionCreator(readCookie(cookieHeader, 'fm_session'));
+    return sessions.sessionCreator(
+      readCookieCompat(cookieHeader, 'hb_session'),
+    );
   }
 
   app.get('/v1/keys', async (request, reply) => {

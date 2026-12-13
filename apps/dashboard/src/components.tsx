@@ -48,6 +48,21 @@ export function ErrorBanner({ message }: { message: string }) {
   );
 }
 
+/**
+ * Temporary: the fm_* cookie names are read for one release after the rename,
+ * and the next release removes that fallback. This banner is the notice that
+ * makes the one-time sign-out acceptable. Remove it with the fallback in
+ * `apps/creator-api/src/cookies.ts`; see docs/operations.md.
+ */
+export function SignInNotice() {
+  return (
+    <div className="signin-notice" role="status" data-signin-notice>
+      Sign-in is changing. If you signed in before this update, the next update
+      will ask you to sign in once more.
+    </div>
+  );
+}
+
 export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
     <p className="loading" role="status" aria-live="polite">

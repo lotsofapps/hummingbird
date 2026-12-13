@@ -219,6 +219,16 @@
   opacity: .55;
 }
 
+/* temporary: the one-release cookie rename notice. Remove with the fm_* fallback. */
+.hb .signin-notice {
+  margin: 0 calc(-1 * var(--hb-pad));
+  padding: 1.05cqw var(--hb-pad);
+  background: var(--hb-char); color: var(--hb-on-char-2);
+  border-bottom: 1px solid var(--hb-char-rule);
+  font-family: var(--hb-mono); font-size: .9cqw;
+  letter-spacing: .13em; text-transform: uppercase;
+}
+
 /* ---------- list (Sales) ---------- */
 
 .hb .cols {
@@ -864,6 +874,7 @@
   .hb .head h2 { font-size: 11cqw; }
   .hb .needs { margin: 0 -16px; padding: 8px 16px; font-size: 8.5px; gap: 8px; }
   .hb .needs::after { display: none; }
+  .hb .signin-notice { margin: 0 -16px; padding: 8px 16px; font-size: 8.5px; }
   .hb .cols { grid-template-columns: 50px 1fr 78px 92px; gap: 8px; padding: 11px 0 8px 6px; font-size: 7.5px; }
   .hb .cols .c-buyer { display: none; }
   .hb .sale { grid-template-columns: 50px 1fr 78px 92px; gap: 8px; padding: 11px 0 11px 6px; }
