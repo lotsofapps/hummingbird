@@ -62,7 +62,7 @@ alone can leave the old build running.
 
 | face     | routes                                                                                                | when                                                              |
 | -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| creator  | `POST /creator/v1/metadata`, `POST /creator/v1/reservations`, `POST /creator/v1/reservations/confirm` | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
+| creator  | `POST /v1/metadata`, `POST /v1/reservations`, `POST /v1/reservations/confirm` | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
 | checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and the server key are set |
 | fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
 | health   | `GET /health`                                                                                         | always; no counters, no auth                                      |
@@ -154,13 +154,13 @@ provisioning call:
 ```bash
 CREATOR_BEARER_TOKEN=<the HUMMINGBIRD_SERVER_KEY in .env> \
   pnpm --filter @hummingbird/creator-api provision-connection \
-  creator <creator-id> <actor-id> <project-id> http://127.0.0.1:4100/creator
+  creator <creator-id> <actor-id> <project-id> http://127.0.0.1:4100
 ```
 
 The command prints the connection id. The endpoint contract is
 `POST <endpoint>/v1/metadata`, `POST <endpoint>/v1/reservations` and
-`POST <endpoint>/v1/reservations/confirm`, which is why the URL ends in
-`/creator`. The unsafe-address guard still runs on every call, so a published
+`POST <endpoint>/v1/reservations/confirm`, which is why the URL is the fake's
+origin. The unsafe-address guard still runs on every call, so a published
 name that resolves to a loopback or private address is refused at checkout even
 with the allowlist entry.
 
@@ -201,7 +201,7 @@ One creator call looks like this, with the identifiers of the run you started
   "service": "fake-creator",
   "event": "creator.request",
   "run_id": "<run-id>",
-  "route": "POST /creator/v1/metadata",
+  "route": "POST /v1/metadata",
   "outcome": "ok"
 }
 ```

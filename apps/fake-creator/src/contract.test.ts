@@ -54,15 +54,15 @@ describe('fake creator contract', () => {
     fake = createFakeCreator({ serverKey: token, capacity });
     const { url } = await fake.listen();
     try {
-      const result = await runContractCheck(`${url}/creator`);
+      const result = await runContractCheck(url);
       expect(result.stdout).toContain('PASS atomic capacity');
       expect(result.stdout).toContain('creator endpoint contract passed');
       expect(result.code).toBe(0);
 
       const report = fake.report();
       // capacity + 1 concurrent attempts, plus one idempotent repeat.
-      expect(report.calls['POST /creator/v1/reservations']).toBe(capacity + 2);
-      expect(report.calls['POST /creator/v1/metadata']).toBe(1);
+      expect(report.calls['POST /v1/reservations']).toBe(capacity + 2);
+      expect(report.calls['POST /v1/metadata']).toBe(1);
       expect(report.reservations.granted).toBe(capacity);
     } finally {
       await fake.close();

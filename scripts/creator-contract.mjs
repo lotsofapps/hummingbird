@@ -15,7 +15,7 @@
 // apps/fake-creator answers the same contract on the loopback interface:
 //
 //   PORT=4100 node apps/fake-creator/dist/index.js
-//   CREATOR_ENDPOINT=http://127.0.0.1:4100/creator \
+//   CREATOR_ENDPOINT=http://127.0.0.1:4100 \
 //   HUMMINGBIRD_SERVER_KEY=dev-server-key PRODUCT_REF=product-1 CAPACITY=1000 \
 //   node scripts/creator-contract.mjs
 

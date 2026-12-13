@@ -50,7 +50,7 @@ if (!Number.isInteger(fakePort) || fakePort < 1 || fakePort > 65535)
   throw new Error('FAKE_PORT must be a port number');
 
 const fakeUrl = `http://127.0.0.1:${fakePort}`;
-const creatorEndpoint = `${fakeUrl}/creator`;
+const creatorEndpoint = fakeUrl;
 const runId = Date.now().toString(36);
 const failures = [];
 
@@ -331,9 +331,9 @@ try {
   const after = await fakeReport();
   const since = (route) =>
     (after.calls?.[route] ?? 0) - (before.calls?.[route] ?? 0);
-  if (since('POST /creator/v1/reservations') !== 1)
+  if (since('POST /v1/reservations') !== 1)
     throw new Error(
-      `the fake creator received ${since('POST /creator/v1/reservations')} reservation requests`,
+      `the fake creator received ${since('POST /v1/reservations')} reservation requests`,
     );
   const grantedSince =
     (after.reservations?.granted ?? 0) - (before.reservations?.granted ?? 0);
@@ -426,8 +426,8 @@ try {
     throw new Error('the repeated paid notice changed the purchase status');
   const afterRepeat = await fakeReport();
   for (const route of [
-    'POST /creator/v1/reservations',
-    'POST /creator/v1/reservations/confirm',
+    'POST /v1/reservations',
+    'POST /v1/reservations/confirm',
   ]) {
     if (
       (afterRepeat.calls?.[route] ?? 0) !== (beforeRepeat.calls?.[route] ?? 0)

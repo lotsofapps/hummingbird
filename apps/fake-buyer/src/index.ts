@@ -2,7 +2,7 @@
 // One fake buyer run against a running dev stack. See server.ts for the steps.
 //
 //   BASE_URL=http://127.0.0.1:3000 USAGE_BASE_URL=http://127.0.0.1:3001 \
-//   OPERATOR_TOKEN=<token> CREATOR_ENDPOINT=http://127.0.0.1:4100/creator \
+//   OPERATOR_TOKEN=<token> CREATOR_ENDPOINT=http://127.0.0.1:4100 \
 //   CREATOR_BEARER_TOKEN=dev-creator-token \
 //   node apps/fake-buyer/dist/index.js
 //
