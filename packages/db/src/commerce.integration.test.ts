@@ -505,6 +505,12 @@ suite('Postgres commerce store', () => {
       providerVerificationState: 'pending',
       sellerName: 'Default',
       operations: { call: 3 },
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
     });
     expect(await store.findPublishedItem('missing')).toBeNull();
   });
@@ -631,6 +637,12 @@ suite('Postgres commerce store', () => {
       providerVerificationState: 'pending',
       sellerName: 'Default',
       operations: { call: 3 },
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
     });
   });
 
@@ -664,6 +676,12 @@ suite('Postgres commerce store', () => {
       providerVerificationState: 'pending',
       sellerName: 'Default',
       operations: { call: 3 },
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
     });
   });
 
