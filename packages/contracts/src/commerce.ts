@@ -7,14 +7,14 @@ export type ProviderName = 'stripe' | 'paddle' | 'paypal';
 const couponCode = z.string().trim().min(1).max(64);
 
 export const checkoutRequest = z.object({
-  sellable_item_slug: z.string().min(1).max(128),
+  sellable_item_link_id: z.string().min(1).max(128),
   idempotency_key: z.string().uuid(),
   coupon_code: couponCode.optional(),
   recovery_email: z.string().email().max(320).optional(),
 });
 
 export const couponQuoteRequest = z.object({
-  sellable_item_slug: z.string().min(1).max(128),
+  sellable_item_link_id: z.string().min(1).max(128),
   code: couponCode,
 });
 

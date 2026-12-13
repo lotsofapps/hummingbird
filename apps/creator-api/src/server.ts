@@ -2167,12 +2167,12 @@ export function createServer({
     }
   });
 
-  app.get<{ Params: { slug: string } }>(
-    '/v1/public/items/:slug',
+  app.get<{ Params: { linkId: string } }>(
+    '/v1/public/items/:linkId',
     async (request, reply) => {
       try {
         const item = await commerce.getPublicItem(
-          request.params.slug,
+          request.params.linkId,
           runLogFor(request),
         );
         if (!item) return notFound(reply, 'item');

@@ -101,6 +101,7 @@ function offers(): OfferStore {
         id: 'item-1',
         projectId,
         slug: 'item-one',
+        linkId: 'itemLink0001',
         planVersionId: plan.id,
         provider: 'stripe',
         productRef: 'product-1',
@@ -3767,7 +3768,7 @@ describe('creator-api server', () => {
       method: 'POST',
       url: '/v1/public/checkouts',
       payload: {
-        sellable_item_slug: 'item-one',
+        sellable_item_link_id: 'item-one',
         idempotency_key: '99999999-9999-4999-8999-999999999999',
       },
     });
@@ -3789,6 +3790,7 @@ describe('creator-api server', () => {
               id: itemId,
               projectId,
               slug: 'item-one',
+              linkId: 'itemLink0001',
               planVersionId: plan.id,
               provider: 'stripe',
               productRef: 'product-1',
@@ -3857,6 +3859,7 @@ describe('creator-api server', () => {
       id: itemId,
       projectId,
       slug: 'item-one',
+      linkId: 'itemLink0001',
       planVersionId: planId,
       provider: 'stripe',
       productRef: 'product-1',
@@ -4110,6 +4113,41 @@ describe('creator API operational routes', () => {
     expect(response.statusCode).toBe(200);
     expect(response.body).not.toContain('hummingbird_claims_issued');
   });
+
+  it('accepts the link id on checkout and coupon quote', async () => {
+    const fixture = purchaseServer();
+    server = fixture.server;
+    const checkout = await server.inject({
+      method: 'POST',
+      url: '/v1/public/checkouts',
+      payload: {
+        sellable_item_link_id: 'starter-pack',
+        idempotency_key: '11111111-1111-4111-8111-111111111111',
+      },
+    });
+    expect(checkout.statusCode).toBe(200);
+
+    const quote = await server.inject({
+      method: 'POST',
+      url: '/v1/public/coupons/quote',
+      payload: { sellable_item_link_id: 'starter-pack', code: 'SAVE10' },
+    });
+    expect(quote.statusCode).toBe(200);
+    expect(quote.json()).toEqual({ valid: false });
+
+    for (const url of ['/v1/public/checkouts', '/v1/public/coupons/quote']) {
+      const stale = await server.inject({
+        method: 'POST',
+        url,
+        payload: {
+          sellable_item_slug: 'starter-pack',
+          idempotency_key: '11111111-1111-4111-8111-111111111111',
+          code: 'SAVE10',
+        },
+      });
+      expect(stale.statusCode).toBe(400);
+    }
+  });
 });
 
 function hash(value: string): string {
@@ -4156,7 +4194,7 @@ function purchaseServer(
   const checkout: CheckoutRecord = {
     payloadHash: hash(
       JSON.stringify({
-        slug: 'starter-pack',
+        link_id: 'starter-pack',
         recovery_email: null,
         coupon_code: null,
       }),
@@ -4250,7 +4288,7 @@ describe('purchase handle cookie transport', () => {
         'x-forwarded-proto': 'https',
       },
       payload: {
-        sellable_item_slug: 'starter-pack',
+        sellable_item_link_id: 'starter-pack',
         idempotency_key: '11111111-1111-4111-8111-111111111111',
       },
     });
@@ -4280,7 +4318,7 @@ describe('purchase handle cookie transport', () => {
       url: '/v1/public/checkouts',
       headers: { 'x-forwarded-proto': 'https' },
       payload: {
-        sellable_item_slug: 'starter-pack',
+        sellable_item_link_id: 'starter-pack',
         idempotency_key: '11111111-1111-4111-8111-111111111111',
       },
     });
@@ -4293,7 +4331,7 @@ describe('purchase handle cookie transport', () => {
       method: 'POST',
       url: '/v1/public/checkouts',
       payload: {
-        sellable_item_slug: 'starter-pack',
+        sellable_item_link_id: 'starter-pack',
         idempotency_key: '11111111-1111-4111-8111-111111111111',
       },
     });
@@ -4767,7 +4805,7 @@ describe('deployment contract', () => {
         'x-forwarded-proto': 'https',
       },
       payload: {
-        sellable_item_slug: 'starter-pack',
+        sellable_item_link_id: 'starter-pack',
         idempotency_key: '11111111-1111-4111-8111-111111111111',
       },
     };
@@ -4793,7 +4831,7 @@ describe('deployment contract', () => {
         method: 'POST',
         url: '/v1/public/checkouts',
         payload: {
-          sellable_item_slug: 'starter-pack',
+          sellable_item_link_id: 'starter-pack',
           idempotency_key: '11111111-1111-4111-8111-111111111111',
         },
       }),

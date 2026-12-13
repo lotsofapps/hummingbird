@@ -26,6 +26,7 @@ const item: ItemRecord = {
   id: 'item-1',
   projectId: 'project-1',
   slug: 'item-one',
+  linkId: 'linkid123456',
   planVersionId: 'plan-1',
   provider: 'stripe',
   productRef: 'product-1',
@@ -169,6 +170,7 @@ function fixture(
     hashKey: (raw) => `hashed:${raw}`,
     now: () => new Date('2026-01-01T00:00:00Z'),
     newKey: () => 'raw-key',
+    newLinkId: () => 'linkid123456',
     ...(log ? { log } : {}),
   });
   return { useCases, store, fetchMetadata };
@@ -313,12 +315,17 @@ describe('offer use cases', () => {
       'project-1',
       itemRequest(),
     );
-    expect(view).toMatchObject({ id: 'item-1', published_at: null });
+    expect(view).toMatchObject({
+      id: 'item-1',
+      link_id: 'linkid123456',
+      published_at: null,
+    });
     expect(store.createItem).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
         projectId: 'project-1',
         item: itemRequest(),
+        linkId: 'linkid123456',
       }),
     );
   });
@@ -359,6 +366,7 @@ describe('offer use cases', () => {
           operations: { call: 3 },
         }),
         item: expect.objectContaining({ slug: 'item-one' }),
+        linkId: 'linkid123456',
         planAudit: expect.objectContaining({ action: 'plan_created' }),
         itemAudit: expect.objectContaining({ action: 'item_created' }),
       }),

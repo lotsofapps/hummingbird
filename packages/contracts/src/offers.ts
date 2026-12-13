@@ -240,6 +240,7 @@ export type ItemView = {
   id: string;
   project_id: string;
   slug: string;
+  link_id: string;
   plan_version_id: string;
   provider: 'stripe' | 'paddle' | 'paypal';
   product_ref: string;

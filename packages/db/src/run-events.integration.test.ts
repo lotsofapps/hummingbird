@@ -68,10 +68,10 @@ suite('db run events integration', () => {
     );
     const item = await pool.query<{ id: string }>(
       `INSERT INTO sellable_item
-        (creator_id, project_id, slug, plan_version_id, provider, product_ref,
-         endpoint_url, creator_connection_id, provider_connection_id,
-         display_metadata, published_at)
-       VALUES ($1, $2, 'item-one', $3, 'stripe', 'product-1',
+        (creator_id, project_id, slug, link_id, plan_version_id, provider,
+         product_ref, endpoint_url, creator_connection_id,
+         provider_connection_id, display_metadata, published_at)
+       VALUES ($1, $2, 'item-one', 'runEvent0001', $3, 'stripe', 'product-1',
          'https://creator.example/api', $4, $5, '{"name":"Starter"}', now())
        RETURNING id`,
       [
@@ -132,7 +132,10 @@ suite('db run events integration', () => {
     });
 
     const checkout = await useCases.checkout(
-      { sellable_item_slug: 'item-one', idempotency_key: 'run-event-key' },
+      {
+        sellable_item_link_id: 'runEvent0001',
+        idempotency_key: 'run-event-key',
+      },
       run,
     );
     const checkoutNonce = new URL(checkout.checkout_url).searchParams.get(

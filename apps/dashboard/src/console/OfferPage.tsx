@@ -158,7 +158,7 @@ function PreviewSheet({
   plan: PlanView | undefined;
   onClose: () => void;
 }) {
-  const load = useCallback(() => api.publicItem(item.slug), [item.slug]);
+  const load = useCallback(() => api.publicItem(item.link_id), [item.link_id]);
   const remote = useRemote(load);
   const pub: PublicItem | null = remote.data;
 
@@ -198,7 +198,7 @@ function PreviewSheet({
       <div className="sect">
         <div className="k">Buy link</div>
         <div className="v">
-          {shortUrl(buyLink(item.slug, window.location.origin))}{' '}
+          {shortUrl(buyLink(item.link_id, window.location.origin))}{' '}
           <span className="mut">same link for every buyer</span>
         </div>
       </div>
@@ -519,7 +519,7 @@ export function OfferPage({
   const fee =
     data?.fees?.quotes.find((quote) => quote.suggested) ??
     data?.fees?.quotes[0];
-  const buy = item ? buyLink(item.slug, window.location.origin) : '';
+  const buy = item ? buyLink(item.link_id, window.location.origin) : '';
 
   async function publish() {
     if (!item) return;

@@ -70,6 +70,12 @@ async function createDefaultProject(creator: string): Promise<string> {
   return project.id;
 }
 
+let linkSequence = 0;
+
+function linkId() {
+  return `link${String(++linkSequence).padStart(8, '0')}`;
+}
+
 function item(planVersionId: string, slug = 'item-one') {
   return {
     project_id: projectId,
@@ -472,6 +478,7 @@ suite('Postgres offer store', () => {
     const created = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: item(planVersion.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -482,6 +489,7 @@ suite('Postgres offer store', () => {
       store.createItem({
         creatorId,
         projectId,
+        linkId: linkId(),
         item: item(planVersion.id),
         now,
         audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -533,12 +541,77 @@ suite('Postgres offer store', () => {
     ).rejects.toMatchObject({ code: 'not_found' });
   });
 
+  it('lets two creators create the same item name', async () => {
+    const firstPlan = await createPlan();
+    const first = await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: item(firstPlan.id),
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+
+    const secondCreator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const secondCreatorId = secondCreator.rows[0]!.id;
+    const secondProjectId = await createDefaultProject(secondCreatorId);
+    const secondProviderConnectionId = await new PostgresConnectionStore(
+      pool,
+      createAesGcmEncryption('11'.repeat(32)),
+    ).attachOwnedConnection({
+      creatorId: secondCreatorId,
+      provider: 'stripe',
+      providerAccountId: 'acct_second',
+      actorId: secondCreatorId,
+    });
+    const secondConnection = await pool.query<{ id: string }>(
+      `INSERT INTO creator_connection
+         (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+       VALUES ($1, $2, 'https://creator.example/api', 'ciphertext')
+       RETURNING id`,
+      [secondCreatorId, secondProjectId],
+    );
+    const secondVersion = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
+         '{"call":3}')
+       RETURNING id`,
+      [secondCreatorId, secondProjectId],
+    );
+
+    const second = await store.createItem({
+      creatorId: secondCreatorId,
+      projectId: secondProjectId,
+      linkId: linkId(),
+      item: {
+        ...item(secondVersion.rows[0]!.id),
+        project_id: secondProjectId,
+        creator_connection_id: secondConnection.rows[0]!.id,
+        provider_connection_id: secondProviderConnectionId,
+      },
+      now,
+      audit: {
+        ...audit('item_created', 'sellable_item', 'item-one'),
+        actorId: secondCreatorId,
+      },
+    });
+
+    expect(second.slug).toBe(first.slug);
+    expect(second.linkId).not.toBe(first.linkId);
+    expect(second.linkId).toMatch(/^[A-Za-z0-9_-]{12}$/);
+  });
+
   it('requires the item endpoint to match its creator connection', async () => {
     const planVersion = await createPlan();
     await expect(
       store.createItem({
         creatorId,
         projectId,
+        linkId: linkId(),
         item: {
           ...item(planVersion.id),
           endpoint_url: 'https://other.example/api',
@@ -550,6 +623,7 @@ suite('Postgres offer store', () => {
     const created = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: item(planVersion.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -598,6 +672,7 @@ suite('Postgres offer store', () => {
     const withSlash = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: {
         ...item(planVersion.id, 'origin-slash'),
         endpoint_url: 'https://host.example/',
@@ -610,6 +685,7 @@ suite('Postgres offer store', () => {
     const withoutSlash = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: {
         ...item(planVersion.id, 'origin-plain'),
         endpoint_url: 'https://host.example',
@@ -622,6 +698,7 @@ suite('Postgres offer store', () => {
     const reverse = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: {
         ...item(planVersion.id, 'origin-slashed'),
         endpoint_url: 'https://slashed.example',
@@ -635,6 +712,7 @@ suite('Postgres offer store', () => {
       store.createItem({
         creatorId,
         projectId,
+        linkId: linkId(),
         item: {
           ...item(planVersion.id, 'origin-other'),
           endpoint_url: 'https://other.example',
@@ -648,6 +726,7 @@ suite('Postgres offer store', () => {
       store.createItem({
         creatorId,
         projectId,
+        linkId: linkId(),
         item: {
           ...item(planVersion.id, 'origin-broken'),
           endpoint_url: 'not a url',
@@ -664,6 +743,7 @@ suite('Postgres offer store', () => {
     const created = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: item(planVersion.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -714,6 +794,7 @@ suite('Postgres offer store', () => {
       store.createItem({
         creatorId,
         projectId,
+        linkId: linkId(),
         item: item(foreignPlan.id),
         now,
         audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -734,6 +815,7 @@ suite('Postgres offer store', () => {
     const created = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: item(first.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -790,6 +872,7 @@ suite('Postgres offer store', () => {
     const created = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: item(first.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -885,6 +968,7 @@ suite('Postgres offer store', () => {
     const created = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: item(planVersion.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -1029,6 +1113,7 @@ suite('db offers integration', () => {
     const created = await store.createItem({
       creatorId,
       projectId,
+      linkId: linkId(),
       item: item(second.id),
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),

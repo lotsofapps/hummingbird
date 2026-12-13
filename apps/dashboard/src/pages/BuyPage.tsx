@@ -36,8 +36,8 @@ function operationOf(operations: Record<string, number>): string {
  * needs: the sample request, the seller, the offer, the price, the email and
  * the buy button. No project, plan version, or internal state word appears.
  */
-export function BuyPage({ slug }: { slug: string }) {
-  const load = useCallback(() => api.publicItem(slug), [slug]);
+export function BuyPage({ linkId }: { linkId: string }) {
+  const load = useCallback(() => api.publicItem(linkId), [linkId]);
   const item = useRemote(load);
   const [email, setEmail] = useState('');
   const [coupon, setCoupon] = useState('');
@@ -66,7 +66,7 @@ export function BuyPage({ slug }: { slug: string }) {
     setCouponError(null);
     try {
       const quote = await api.quoteCoupon({
-        sellable_item_slug: data.slug,
+        sellable_item_link_id: linkId,
         code,
       });
       if (!quote.valid || quote.discount_minor === undefined) {
@@ -90,7 +90,7 @@ export function BuyPage({ slug }: { slug: string }) {
     setError(null);
     try {
       const checkout = await api.beginCheckout({
-        sellable_item_slug: data.slug,
+        sellable_item_link_id: linkId,
         idempotency_key: idempotencyKey,
         recovery_email: email.trim() || undefined,
         coupon_code: appliedCoupon ?? undefined,

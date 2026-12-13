@@ -494,7 +494,7 @@ export class PostgresCommerceStore implements CommerceStore {
     );
   }
 
-  async findPublishedItem(slug: string): Promise<PublishedItem | null> {
+  async findPublishedItem(linkId: string): Promise<PublishedItem | null> {
     const result = await this.pool.query<{
       sellable_item_id: string;
       creator_id: string;
@@ -560,8 +560,8 @@ export class PostgresCommerceStore implements CommerceStore {
         AND price_link.provider = item.provider
        LEFT JOIN metadata_cache AS cache
          ON cache.creator_id = item.creator_id AND cache.sellable_item_id = item.id
-       WHERE item.slug = $1 AND item.published_at IS NOT NULL`,
-      [slug],
+       WHERE item.link_id = $1 AND item.published_at IS NOT NULL`,
+      [linkId],
     );
     const row = result.rows[0];
     if (!row) return null;

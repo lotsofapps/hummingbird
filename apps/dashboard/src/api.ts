@@ -345,17 +345,20 @@ export const api = {
     return request<ProviderFeesView>('GET', `/v1/provider-fees?${query}`);
   },
 
-  publicItem: (slug: string) =>
-    request<PublicItem>('GET', `/v1/public/items/${encodeURIComponent(slug)}`),
+  publicItem: (linkId: string) =>
+    request<PublicItem>(
+      'GET',
+      `/v1/public/items/${encodeURIComponent(linkId)}`,
+    ),
 
   beginCheckout: (input: {
-    sellable_item_slug: string;
+    sellable_item_link_id: string;
     idempotency_key: string;
     recovery_email?: string | undefined;
     coupon_code?: string | undefined;
   }) => request<CheckoutResponse>('POST', '/v1/public/checkouts', input),
 
-  quoteCoupon: (input: { sellable_item_slug: string; code: string }) =>
+  quoteCoupon: (input: { sellable_item_link_id: string; code: string }) =>
     request<{
       valid: boolean;
       discount_minor?: number;

@@ -66,6 +66,7 @@ const item = {
   id: 'item_1',
   project_id: project.id,
   slug: 'demo-item',
+  link_id: 'demoLink1234',
   plan_version_id: plan.id,
   provider: 'stripe',
   product_ref: 'prod_demo_1',
@@ -268,7 +269,7 @@ const stubs: Record<string, unknown> = {
   '/v1/entitlements': [entitlement],
   '/v1/audit': [auditEntry, auditEntry2],
   '/v1/provider-fees': providerFees,
-  [`/v1/public/items/${item.slug}`]: {
+  [`/v1/public/items/${item.link_id}`]: {
     slug: item.slug,
     ...item.display_metadata,
     price_minor: order.price_minor,
@@ -391,7 +392,7 @@ const cases: Case[] = [
   },
   {
     name: 'buy',
-    path: `/buy/${item.slug}`,
+    path: `/buy/${item.link_id}`,
     heading: 'Demo item',
     level: 1,
     content: 'button:has-text("Buy now")',
@@ -2049,7 +2050,7 @@ describe('dashboard visual', () => {
     'keeps the buy, receipt and recovery pages on their old contracts',
     { timeout: 120_000 },
     async () => {
-      const buy = await openPage(browser!, 390, origin, `/buy/${item.slug}`);
+      const buy = await openPage(browser!, 390, origin, `/buy/${item.link_id}`);
       try {
         await visible(
           buy.page.getByRole('heading', { level: 1, name: 'Demo item' }),

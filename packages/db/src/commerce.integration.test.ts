@@ -280,9 +280,10 @@ suite('Postgres offer store', () => {
     );
     const item = await ownPool.query<{ id: string }>(
       `INSERT INTO sellable_item
-         (creator_id, project_id, slug, plan_version_id, provider, product_ref,
-          endpoint_url, creator_connection_id, display_metadata, published_at)
-       VALUES ($1, $2, 'item-one', $3, 'stripe', 'product-1',
+         (creator_id, project_id, slug, link_id, plan_version_id, provider,
+          product_ref, endpoint_url, creator_connection_id, display_metadata,
+          published_at)
+       VALUES ($1, $2, 'item-one', 'offerLink001', $3, 'stripe', 'product-1',
          'https://creator.example/api', $4, '{"name":"Starter"}', now())
        RETURNING id`,
       [
@@ -374,7 +375,7 @@ suite('Postgres offer store', () => {
 
     await expect(
       useCases.checkout({
-        sellable_item_slug: 'item-one',
+        sellable_item_link_id: 'offerLink001',
         idempotency_key: 'archived-project-key',
       }),
     ).rejects.toMatchObject({ code: 'not_found', message: 'item not found' });
@@ -449,10 +450,10 @@ suite('Postgres commerce store', () => {
     );
     const item = await pool.query<{ id: string }>(
       `INSERT INTO sellable_item
-        (creator_id, project_id, slug, plan_version_id, provider, product_ref,
-         endpoint_url, creator_connection_id, provider_connection_id,
-         display_metadata, published_at)
-       VALUES ($1, $2, 'item-one', $3, 'stripe', 'product-1',
+        (creator_id, project_id, slug, link_id, plan_version_id, provider,
+         product_ref, endpoint_url, creator_connection_id,
+         provider_connection_id, display_metadata, published_at)
+       VALUES ($1, $2, 'item-one', 'commerce0001', $3, 'stripe', 'product-1',
          'https://creator.example/api', $4, $5, '{"name":"Starter"}', now())
        RETURNING id`,
       [
@@ -496,7 +497,7 @@ suite('Postgres commerce store', () => {
   });
 
   it('finds only published items and snapshots the current plan and metadata', async () => {
-    const item = await store.findPublishedItem('item-one');
+    const item = await store.findPublishedItem('commerce0001');
     expect(item).toEqual({
       snapshot,
       metadataExpiresAt: null,
@@ -506,6 +507,15 @@ suite('Postgres commerce store', () => {
       operations: { call: 3 },
     });
     expect(await store.findPublishedItem('missing')).toBeNull();
+  });
+
+  it('resolves a public item by its link id', async () => {
+    const byLink = await store.findPublishedItem('commerce0001');
+    expect(byLink?.snapshot.slug).toBe('item-one');
+  });
+
+  it('never resolves a public item by its slug', async () => {
+    expect(await store.findPublishedItem('item-one')).toBeNull();
   });
 
   it('treats an empty creator-owned connection as having no checkout page', async () => {
@@ -526,7 +536,7 @@ suite('Postgres commerce store', () => {
       [creatorId, snapshot.sellableItemId],
     );
 
-    expect(await store.findPublishedItem('item-one')).toMatchObject({
+    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
       snapshot: { provider: 'paddle', checkoutUrl: null },
     });
   });
@@ -558,7 +568,7 @@ suite('Postgres commerce store', () => {
        WHERE creator_id = $1 AND id = $2`,
       [creatorId, snapshot.sellableItemId, planWithPage.rows[0]!.id],
     );
-    expect(await store.findPublishedItem('item-one')).toMatchObject({
+    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
       snapshot: { checkoutUrl: 'https://plan.example/pay' },
     });
 
@@ -576,7 +586,7 @@ suite('Postgres commerce store', () => {
        WHERE creator_id = $1 AND id = $2`,
       [creatorId, snapshot.sellableItemId, planWithoutPage.rows[0]!.id],
     );
-    expect(await store.findPublishedItem('item-one')).toMatchObject({
+    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
       snapshot: { checkoutUrl: 'https://connection.example/pay' },
     });
 
@@ -586,7 +596,7 @@ suite('Postgres commerce store', () => {
        WHERE creator_id = $1 AND id = $2`,
       [creatorId, snapshot.sellableItemId, snapshot.providerConnectionId],
     );
-    expect(await store.findPublishedItem('item-one')).toMatchObject({
+    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
       snapshot: { checkoutUrl: null },
     });
   });
@@ -606,7 +616,7 @@ suite('Postgres commerce store', () => {
       expiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
     });
 
-    const item = await store.findPublishedItem('item-one');
+    const item = await store.findPublishedItem('commerce0001');
     expect(item).toEqual({
       snapshot: {
         ...snapshot,
@@ -639,7 +649,7 @@ suite('Postgres commerce store', () => {
       expiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
     });
 
-    const item = await store.findPublishedItem('item-one');
+    const item = await store.findPublishedItem('commerce0001');
     expect(item).toEqual({
       snapshot: {
         ...snapshot,
@@ -2120,7 +2130,7 @@ suite('Postgres commerce store', () => {
       [creatorId, snapshot.sellableItemId],
     );
 
-    expect(await store.findPublishedItem('item-one')).toMatchObject({
+    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
       providerPriceId: null,
       providerVerificationState: 'pending',
     });
@@ -2155,7 +2165,7 @@ suite('Postgres commerce store', () => {
       provider: 'stripe',
       provider_price_id: 'price_stripe_1',
     });
-    expect(await store.findPublishedItem('item-one')).toMatchObject({
+    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
       providerPriceId: 'price_stripe_1',
     });
     await expect(

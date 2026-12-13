@@ -306,7 +306,7 @@ try {
     throw new Error('publish returned no published_at');
   pass('publish', published.display_metadata.name);
 
-  const publicItem = (await call('GET', `/v1/public/items/${item.slug}`))
+  const publicItem = (await call('GET', `/v1/public/items/${item.link_id}`))
     .payload;
   if (publicItem.name !== published.display_metadata.name)
     throw new Error('the public item does not show the published metadata');
@@ -314,7 +314,7 @@ try {
 
   const before = await fakeReport();
   const checkoutResponse = await call('POST', '/v1/public/checkouts', {
-    sellable_item_slug: item.slug,
+    sellable_item_link_id: item.link_id,
     idempotency_key: randomUUID(),
   });
   const checkout = checkoutResponse.payload;
