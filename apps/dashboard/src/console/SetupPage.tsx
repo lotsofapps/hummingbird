@@ -22,24 +22,6 @@ type SetupView =
   | 'server-keys'
   | 'activity';
 
-const paidNoticeSdk = `import {
-  convertPaddleWebhook,
-  postPaidNotice,
-} from 'hummingbird-creator-sdk';
-
-const { HUMMINGBIRD_SERVER_KEY } = process.env;
-const { orderId, checkoutKey, amountMinor, currency } =
-  convertPaddleWebhook(event);
-
-await postPaidNotice({
-  target: 'staging',
-  apiKey: HUMMINGBIRD_SERVER_KEY,
-  orderId,
-  checkoutKey,
-  amountMinor,
-  currency,
-});`;
-
 function hostOf(url: string | null | undefined): string {
   if (!url) return 'No endpoint';
   try {
@@ -601,6 +583,30 @@ function YourServiceSection({
   }
 
   const base = creatorApiBase;
+  const paidNoticeHttp = `const { HUMMINGBIRD_SERVER_KEY } = process.env;
+
+export async function notifyPaid(event) {
+  const custom = event.data.custom_data;
+  const response = await fetch(
+    \`${base}/v1/orders/\${encodeURIComponent(custom.order_id)}/paid-notice\`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: \`Bearer \${HUMMINGBIRD_SERVER_KEY}\`,
+      },
+      body: JSON.stringify({
+        checkout_key: custom.checkout_nonce,
+        amount_minor: Number(event.data.details.totals.subtotal),
+        currency: event.data.currency_code,
+      }),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(\`paid notice failed: \${response.status}\`);
+  }
+  return response.json();
+}`;
 
   return (
     <>
@@ -730,17 +736,13 @@ function YourServiceSection({
           </div>
         </div>
       </div>
-      <div className="grouplab">SDK</div>
+      <div className="grouplab">Paid notice</div>
       <div className="sect">
-        <div className="k">Install</div>
+        <div className="k">No package yet</div>
         <div className="v">
-          <div className="guide-row">
-            <code>npm install hummingbird-creator-sdk</code>
-            <span className="mut">in your service</span>
-          </div>
           <div className="note">
-            Node.js 22 or later. The package is an ES module and is published on
-            npm.
+            No SDK package is published yet. Your service calls the paid notice
+            route directly.
           </div>
         </div>
       </div>
@@ -759,22 +761,21 @@ function YourServiceSection({
         <div className="k">Steps</div>
         <div className="v">
           <ol className="guide-steps">
-            <li>Install the package with the command above.</li>
             <li>
               Subscribe your service to the Paddle{' '}
               <code>transaction.completed</code> webhook.
             </li>
             <li>
-              Pass the parsed event to <code>convertPaddleWebhook</code>. It
-              returns <code>orderId</code>, <code>checkoutKey</code>,{' '}
-              <code>amountMinor</code> and <code>currency</code>, and throws
-              when a value is missing or invalid.
+              Verify the webhook signature with your Paddle notification secret,
+              then read <code>custom_data.order_id</code>,{' '}
+              <code>custom_data.checkout_nonce</code>,{' '}
+              <code>details.totals.subtotal</code> and{' '}
+              <code>currency_code</code>.
             </li>
             <li>
-              Pass the four values to <code>postPaidNotice</code> with{' '}
-              <code>HUMMINGBIRD_SERVER_KEY</code>. Set <code>target</code> to{' '}
-              <code>'staging'</code> for the hosted platform or{' '}
-              <code>'development'</code> for <code>http://127.0.0.1:8080</code>.
+              POST those values to{' '}
+              <code>/v1/orders/&lt;order id&gt;/paid-notice</code> with{' '}
+              <code>HUMMINGBIRD_SERVER_KEY</code> as the bearer.
             </li>
             <li>
               Treat <code>{'{"outcome":"paid"}'}</code> and{' '}
@@ -782,16 +783,16 @@ function YourServiceSection({
               other answer; the order stays pending.
             </li>
           </ol>
-          <pre className="guide-code">{paidNoticeSdk}</pre>
+          <pre className="guide-code">{paidNoticeHttp}</pre>
           <div className="acts">
             <button
               type="button"
               className="lnk"
               onClick={() => {
-                void navigator.clipboard?.writeText(paidNoticeSdk);
+                void navigator.clipboard?.writeText(paidNoticeHttp);
               }}
             >
-              Copy SDK snippet
+              Copy example request
             </button>
           </div>
         </div>
