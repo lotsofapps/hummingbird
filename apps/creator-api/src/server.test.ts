@@ -5017,6 +5017,63 @@ describe('off-platform ticket routes', () => {
     expect(response.json()).toEqual({ claim_code: 'HB-9F2C-4471' });
   });
 
+  it('refuses a claim-code idempotency key shorter than 8, longer than 128, or not printable ASCII', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const keys = [
+      '1234567',
+      'a'.repeat(129),
+      'valid-key\nwith-newline',
+      'café-key',
+    ];
+    for (const key of keys) {
+      const response = await server.inject({
+        method: 'POST',
+        url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
+        headers: { authorization: 'Bearer creator-key' },
+        payload: {
+          project_id: projectId,
+          idempotency_key: key,
+        },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(store.findTicketByMintKey).not.toHaveBeenCalled();
+      expect(store.createTicket).not.toHaveBeenCalled();
+      expect(store.spendTicket).not.toHaveBeenCalled();
+    }
+  });
+
+  it('accepts claim-code idempotency keys of exactly 8 and 128 printable ASCII characters', async () => {
+    const store = ticketStore({
+      findTicketByMintKey: vi.fn(async () =>
+        ticket({
+          state: 'spent',
+          spendKind: 'claim_code',
+          tokenNonce: null,
+          tokenHash: null,
+        }),
+      ),
+      findClaimCodeByOrder: vi.fn(async () => ({
+        id: 'claim-1',
+        ciphertext: claimEncryption.encrypt('HB-9F2C-4471'),
+      })),
+    });
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    for (const key of ['12345678', 'a'.repeat(128)]) {
+      const response = await server.inject({
+        method: 'POST',
+        url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
+        headers: { authorization: 'Bearer creator-key' },
+        payload: {
+          project_id: projectId,
+          idempotency_key: key,
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ claim_code: 'HB-9F2C-4471' });
+    }
+  });
+
   it('keeps the ticket route on the UUID idempotency key', async () => {
     const store = ticketStore();
     server = creatorServer(inMemoryConnections(), {}, { store });

@@ -1,4 +1,4 @@
-<!-- specs:locked:6377ffe 2026-12-13 type=spec -->
+<!-- specs:locked:078a2f4 2026-12-13 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -770,6 +770,8 @@ A creator who sells outside any checkout may ask for the code directly. The auth
   ac-96-test6: test db tickets integration > accepts a non-UUID transaction number as the idempotency key passes
   ac-96-test7: test creator-api server > accepts a non-UUID transaction number as the claim-code idempotency key passes
   ac-96-test8: test creator-api server > keeps the ticket route on the UUID idempotency key passes
+  ac-96-test9: test creator-api server > refuses a claim-code idempotency key shorter than 8, longer than 128, or not printable ASCII passes
+  ac-96-test10: test creator-api server > accepts claim-code idempotency keys of exactly 8 and 128 printable ASCII characters passes
   ```
 
 ## KPIs & failure signal
