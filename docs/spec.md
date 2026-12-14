@@ -7,8 +7,8 @@
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 
 **Status:** locked
-**Version:** 1.13
-**Last owner decision:** 2026-12-13 — a sellable item's slug is unique inside its project, not across the creator, so one creator may use the same item name in two projects; the public buy link still resolves only by the platform-unique link id, and the console opens offer pages by item id. This revision was approved and locked on 2026-12-13.
+**Version:** 1.14
+**Last owner decision:** 2026-12-14 — the console item detail shows no read-only provider row; the fee pane and the item editor still name the provider, and one Back control returns to the previous console page at its old scroll. This revision was approved and locked on 2026-12-14.
 **Input:** none. The original draft was superseded by this spec and retired with the old design docs; `design/` is the only design. Git history holds the draft.
 
 ## Problem & who breaks
@@ -670,11 +670,12 @@ A creator who sells outside any checkout may ask for the code directly. The auth
   ac-82-test: test dashboard visual > opens a plan detail and uses pick lists in the editor passes
   ```
 
-- `ac-83` Given an item, when the creator opens its detail, then the plan, provider, endpoint and product references open their own detail and one back control returns; the preview shows the buyer view from a dashboard-only route that writes nothing and is not a public link.
+- `ac-83` Given an item, when the creator opens its detail, then the plan reference opens its own detail, the detail lists no read-only provider row, and one back control returns to the previous page at its old scroll; the preview shows the buyer view from a dashboard-only route that writes nothing and is not a public link.
 
   ```check
-  ac-83-test: test dashboard visual > links an item's references and opens a private preview passes
-  ac-83-test2: test creator-api server > serves the item preview to the creator alone and writes nothing passes
+  ac-83-test: test dashboard visual > adds one Back control that returns the offer at its old scroll position passes
+  ac-83-test2: test dashboard visual > gives the item editor a wide sheet and drops the read-only provider row passes
+  ac-83-test3: test creator-api server > serves the item preview to the creator alone and writes nothing passes
   ```
 
 - `ac-84` Given a chosen project, when the rail renders, then Projects and Connections are shown as creator-wide, the project tabs are grouped and marked as needing a project, and they are disabled until a project is chosen; at 390 and 1280 px the rail has no horizontal scroll.
