@@ -94,12 +94,15 @@ export function Sheet({
   label,
   name,
   meta,
+  wide = false,
   onClose,
   children,
 }: {
   label: string;
   name: string;
   meta?: ReactNode;
+  /** A wide sheet for the buyer preview and the item editor. */
+  wide?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -116,6 +119,8 @@ export function Sheet({
   useEffect(() => {
     const sheet = layer.current;
     if (!sheet) return;
+    // Keep the rail usable: its Back control must work while a detail sheet
+    // is open, so `data-sheet-keep` marks a sibling the sheet leaves alone.
     const hidden: HTMLElement[] = [];
     let node: Element | null = sheet;
     while (node && node !== document.body) {
@@ -125,6 +130,7 @@ export function Sheet({
         if (
           sibling === node ||
           !(sibling instanceof HTMLElement) ||
+          sibling.hasAttribute('data-sheet-keep') ||
           sibling.hasAttribute('inert') ||
           sibling.getAttribute('aria-hidden') !== null
         ) {
@@ -145,9 +151,13 @@ export function Sheet({
   }, []);
 
   return (
-    <div className="sheetlayer" onClick={onClose} ref={layer}>
+    <div
+      className={wide ? 'sheetlayer wide' : 'sheetlayer'}
+      onClick={onClose}
+      ref={layer}
+    >
       <div
-        className="sheet"
+        className={wide ? 'sheet wide' : 'sheet'}
         role="dialog"
         aria-modal="true"
         aria-labelledby="sheet-name"

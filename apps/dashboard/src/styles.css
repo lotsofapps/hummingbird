@@ -5951,10 +5951,10 @@ hr.dash {
   color: var(--paper);
 }
 
-/* Console preview: the composed buyer page, from draft data. */
-.offer-preview .buyer-offer {
-  max-width: 100%;
-  margin: 0;
+/* Console preview: the composed buyer page, from draft data. The sheet gives
+   it the page's own width, so each layout keeps its designed composition. */
+.offer-preview {
+  width: 100%;
 }
 
 /* The offer edit sheet's short layout section. */

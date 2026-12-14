@@ -327,10 +327,12 @@ export function Console({
   route,
   search,
   navigate,
+  canGoBack,
 }: {
   route: Route;
   search: string;
   navigate: (next: string) => void;
+  canGoBack: boolean;
 }) {
   const { creatorId, error: sessionError, setCreatorId } = useSession();
   const signedIn = typeof creatorId === 'string';
@@ -478,7 +480,15 @@ export function Console({
             </div>
           </div>
           <div className="f-body">
-            <nav className="f-rail">
+            <nav className="f-rail" data-sheet-keep>
+              <button
+                type="button"
+                className="f-back"
+                onClick={() => window.history.back()}
+                disabled={!canGoBack}
+              >
+                Back
+              </button>
               {(
                 [
                   ['sales', 'Sales', 'sales'],

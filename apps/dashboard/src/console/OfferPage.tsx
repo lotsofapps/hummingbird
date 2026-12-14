@@ -135,6 +135,7 @@ function OfferEditSheet({
       label="Offer"
       name="Edit"
       meta={`${item.slug} · ${item.published_at ? 'live' : 'draft'}`}
+      wide
       onClose={onClose}
     >
       <form className="sect first" onSubmit={save}>
@@ -285,6 +286,7 @@ function PreviewSheet({
       meta={`${item.slug} · ${
         plan ? formatMoney(plan.price_minor, plan.currency) : '—'
       }`}
+      wide
       onClose={onClose}
     >
       <div className="pv">
@@ -317,11 +319,9 @@ function PreviewSheet({
           </div>
         </div>
       ) : null}
-      <div className="sect">
-        <div className="k">Page</div>
-        <div className="v">
-          <OfferPreview item={item} plan={plan} sellerName={project.name} />
-        </div>
+      <div className="pvpage">
+        <div className="cardlab">Page</div>
+        <OfferPreview item={item} plan={plan} sellerName={project.name} />
       </div>
     </Sheet>
   );
@@ -830,11 +830,6 @@ export function OfferPage({
                     plan.currency,
                   )} · ${plan.current ? 'current' : 'old version'}`
                 : ''}
-            </div>
-            <div className="k">Provider</div>
-            <div className="v">
-              {providerName(item.provider)}{' '}
-              <i>{fee?.suggested ? '· suggested at this price' : ''}</i>
             </div>
             <div className="k">Product</div>
             <div className="v">{item.product_ref}</div>
