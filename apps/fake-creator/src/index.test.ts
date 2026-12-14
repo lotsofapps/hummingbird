@@ -44,6 +44,7 @@ function baseEnv(): NodeJS.ProcessEnv {
     'PADDLE_CONNECTION_ID',
     'PADDLE_NOTIFICATION_SECRET',
     'HUMMINGBIRD_SERVER_KEY',
+    'HUMMINGBIRD_PLATFORM',
     'FAKE_ALLOWED_PLATFORM_ORIGINS',
     // Retired names: nothing may read them.
     'CREATOR_API_KEY',
@@ -66,21 +67,20 @@ describe('fake-creator entrypoint', () => {
     expect(line).toContain('checkout served at /checkout');
   });
 
-  it('ignores the removed allowlist and posts to the local platform', async () => {
+  it('names the platform from HUMMINGBIRD_PLATFORM', async () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
       HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
-      FAKE_ALLOWED_PLATFORM_ORIGINS: 'https://attacker.test',
+      HUMMINGBIRD_PLATFORM: 'staging',
+      FAKE_ALLOWED_PLATFORM_ORIGINS: 'https://dashboard.test',
     });
 
-    expect(line).toContain(
-      'Pay verifies the provider notice and posts to the development platform',
-    );
-    expect(line).not.toContain('attacker.test');
+    expect(line).toContain('posts to the staging platform');
+    expect(line).not.toContain('dashboard.test');
   });
 
-  it('pins staging when it runs as production', async () => {
+  it('keeps the local platform as the default when HUMMINGBIRD_PLATFORM is unset', async () => {
     const line = await startupLine({
       ...baseEnv(),
       NODE_ENV: 'production',
@@ -88,7 +88,18 @@ describe('fake-creator entrypoint', () => {
       HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
     });
 
-    expect(line).toContain('posts to the staging platform');
+    expect(line).toContain('posts to the development platform');
+  });
+
+  it('refuses an unknown HUMMINGBIRD_PLATFORM', async () => {
+    await expect(
+      startupLine({
+        ...baseEnv(),
+        PADDLE_NOTIFICATION_SECRET: 'whsec_test',
+        HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+        HUMMINGBIRD_PLATFORM: 'production-eu',
+      }),
+    ).rejects.toThrow('exited with 1');
   });
 
   it('keeps the checkout face off without both values, and ignores the retired names', async () => {

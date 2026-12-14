@@ -426,10 +426,18 @@ const form = {
   'content-type': 'application/x-www-form-urlencoded',
 };
 
-async function getCheckout(url: string): Promise<Response> {
-  return fetch(
-    `${url}/checkout?order_id=order-1&checkout_key=checkout-key-1&amount_minor=500&currency=usd&platform_base_url=https%3A%2F%2Fattacker.test%2F`,
-  );
+async function getCheckout(
+  url: string,
+  platformBaseUrl = 'https://attacker.test/',
+): Promise<Response> {
+  const params = new URLSearchParams({
+    order_id: 'order-1',
+    checkout_key: 'checkout-key-1',
+    amount_minor: '500',
+    currency: 'usd',
+    platform_base_url: platformBaseUrl,
+  });
+  return fetch(`${url}/checkout?${params}`);
 }
 
 async function pay(
@@ -494,7 +502,7 @@ describe('fake-creator checkout face', () => {
     expect(response.status).toBe(200);
   });
 
-  it('ignores a platform origin from the checkout link and posts to the platform it names', async () => {
+  it('ignores a platform origin outside the allowlist and posts to the configured platform', async () => {
     const { checkout, notices } = checkoutSetup();
     const url = await start({ checkout });
 
@@ -520,7 +528,61 @@ describe('fake-creator checkout face', () => {
     );
   });
 
-  it('posts to the staging platform when the checkout names it', async () => {
+  it('uses an allowlisted handoff origin for the notice and the return', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({
+      checkout: {
+        ...checkout,
+        allowedPlatformOrigins: ['https://dashboard.test'],
+      },
+    });
+
+    const page = await getCheckout(url, 'https://dashboard.test/some/path');
+    const html = await page.text();
+    expect(page.status).toBe(200);
+    expect(html).toContain(
+      'name="platform_base_url" value="https://dashboard.test"',
+    );
+
+    const response = await pay(url, {
+      order_id: 'order-2',
+      checkout_key: 'checkout-key-2',
+      amount_minor: '900',
+      currency: 'USD',
+      platform_base_url: 'https://dashboard.test/some/path',
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      'https://dashboard.test/purchase',
+    );
+    expect(notices[0]?.url).toBe(
+      'https://dashboard.test/v1/orders/order-2/paid-notice',
+    );
+  });
+
+  it('ignores a mismatched platform_base_url that is not allowlisted', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({
+      checkout: { ...checkout, platform: 'production' },
+    });
+
+    const response = await pay(url, {
+      order_id: 'order-2',
+      checkout_key: 'checkout-key-2',
+      amount_minor: '900',
+      currency: 'USD',
+      platform_base_url: platformOrigins.staging,
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      `${platformOrigins.production}/purchase`,
+    );
+    expect(notices[0]?.url).toBe(
+      `${platformOrigins.production}/v1/orders/order-2/paid-notice`,
+    );
+  });
+
+  it('posts to the configured staging platform when no handoff origin is allowed', async () => {
     const { checkout, notices } = checkoutSetup();
     const url = await start({
       checkout: { ...checkout, platform: 'staging' },
@@ -605,5 +667,76 @@ describe('fake-creator checkout face', () => {
     const logged = JSON.stringify(lines);
     expect(logged).not.toContain('whsec_test');
     expect(logged).not.toContain('checkout-key-1');
+  });
+
+  it('logs one line per Pay with the order, target host and outcome', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const { checkout } = checkoutSetup();
+    const url = await start({ checkout, log: (line) => lines.push(line) });
+
+    await pay(url);
+
+    const paid = lines.filter(
+      (line) => line.event === 'creator.paid_notice.sent',
+    );
+    expect(paid).toHaveLength(1);
+    expect(paid[0]).toMatchObject({
+      order_id: 'order-1',
+      target_host: '127.0.0.1:8080',
+      outcome: 'delivered',
+    });
+  });
+
+  it('logs a refused Pay with the platform status', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const { checkout } = checkoutSetup();
+    const url = await start({
+      checkout: {
+        ...checkout,
+        fetch: async () => new Response('{}', { status: 400 }),
+      },
+      log: (line) => lines.push(line),
+    });
+
+    expect((await pay(url)).status).toBe(502);
+
+    const paid = lines.filter(
+      (line) => line.event === 'creator.paid_notice.sent',
+    );
+    expect(paid).toHaveLength(1);
+    expect(paid[0]).toMatchObject({
+      order_id: 'order-1',
+      target_host: '127.0.0.1:8080',
+      outcome: 'refused',
+      status: 400,
+    });
+  });
+
+  it('logs a timed-out Pay as a timeout', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const { checkout } = checkoutSetup();
+    const url = await start({
+      checkout: {
+        ...checkout,
+        fetch: async () => {
+          throw Object.assign(new Error('the call timed out'), {
+            name: 'TimeoutError',
+          });
+        },
+      },
+      log: (line) => lines.push(line),
+    });
+
+    expect((await pay(url)).status).toBe(502);
+
+    const paid = lines.filter(
+      (line) => line.event === 'creator.paid_notice.sent',
+    );
+    expect(paid).toHaveLength(1);
+    expect(paid[0]).toMatchObject({
+      order_id: 'order-1',
+      target_host: '127.0.0.1:8080',
+      outcome: 'timeout',
+    });
   });
 });

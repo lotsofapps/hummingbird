@@ -18,6 +18,9 @@ describe('creator SDK platform target', () => {
     expect(platformOrigins.staging).toBe(
       'https://flea-market-creator-api-sg.onrender.com',
     );
+    expect(platformOrigins.production).toBe(
+      'https://flea-market-dashboard.onrender.com',
+    );
   });
 
   it('posts to the local platform outside production when no target is named', async () => {
@@ -66,6 +69,40 @@ describe('creator SDK platform target', () => {
     });
 
     expect(posted).toBe(`${platformOrigins.staging}/v1/ping`);
+  });
+
+  it('posts to the production dashboard in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    let posted: string | undefined;
+    await postToPlatform({
+      target: 'production',
+      path: '/v1/ping',
+      body: '{}',
+      headers: {},
+      fetch: async (input) => {
+        posted = String(input);
+        return new Response('{}', { status: 200 });
+      },
+    });
+
+    expect(posted).toBe(`${platformOrigins.production}/v1/ping`);
+  });
+
+  it('posts to an exact origin the caller already checked', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    let posted: string | undefined;
+    await postToPlatform({
+      origin: 'https://other.example/some/path',
+      path: '/v1/ping',
+      body: '{}',
+      headers: {},
+      fetch: async (input) => {
+        posted = String(input);
+        return new Response('{}', { status: 200 });
+      },
+    });
+
+    expect(posted).toBe('https://other.example/v1/ping');
   });
 });
 

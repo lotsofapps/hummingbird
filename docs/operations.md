@@ -494,6 +494,8 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `CONCURRENCY`                | Load-check concurrency, default `50`                                                                      | not used                                | The measurement does not reach the intended load.                                                       |
 | `PADDLE_BUSINESS_ID`         | Fake buyer's provider account id, or unset for its local default                                          | not used                                | The fixture names the wrong seller on the connection.                                                   |
 | `PADDLE_NOTIFICATION_SECRET` | Fake creator checkout face: the secret Paddle signs its notice with                                       | not used                                | The fake cannot verify the signed notice, so the checkout face stays closed and no paid notice is sent. |
+| `HUMMINGBIRD_PLATFORM`       | Fake creator checkout face: the platform whose links it completes, `development`, `staging` or `production`; unset means `development` | `production` for a production sale | The paid notice and the buyer's return go to the wrong platform, and the sale never completes.          |
+| `FAKE_ALLOWED_PLATFORM_ORIGINS` | Fake creator checkout face: extra handoff origins it may finish on, comma separated                     | Same as the platform base URL           | A handoff from the platform that made the sale is ignored, so the buyer returns to the configured platform instead. |
 | `FAKE_CHECKOUT_URL`          | Staging fixture: the fake creator's `/checkout` page, stored as the connection's hosted checkout URL      | not used                                | The item has no checkout page, so the buyer lands on the platform purchase page and pays nothing.       |
 | `JOURNAL_DIR`                | `var/runs` for the demo                                                                                   | not used                                | The fake buyer writes its journal somewhere the demo does not print.                                    |
 | `SMOKE_TOKEN`                | A random value of at least 16 characters on the smoke page service                                        | not used                                | Every run is refused, or a weak value makes the page a public trigger.                                  |
@@ -1051,15 +1053,19 @@ restart. Three properties keep that honest:
   event, and posts the paid notice to the platform with
   `HUMMINGBIRD_SERVER_KEY`. The platform never receives a Paddle event. No money
   moves.
-  The face is off unless both values are set. The fake picks the platform:
-  `NODE_ENV=production` pins staging
-  (`https://flea-market-creator-api-sg.onrender.com`), and every other run posts
-  to the local platform (`http://127.0.0.1:8080`). Inside a container that
-  address is the container itself, so a local run of this face belongs on the
-  host. Only the connection id comes from the checkout link; no origin allowlist
-  is needed. The buyer returns to `<platform>/purchase`. The fake never shows or
-  logs a secret or the checkout key. `scripts/stg-fixtures.mjs` with
-  `FAKE_CHECKOUT_URL` creates that connection.
+  The face is off unless both values are set. `HUMMINGBIRD_PLATFORM` names the
+  platform: `production` (`https://flea-market-dashboard.onrender.com`),
+  `staging` (`https://flea-market-creator-api-sg.onrender.com`) or
+  `development` (`http://127.0.0.1:8080`, the default). A Pay uses the handoff's
+  `platform_base_url` instead when its origin is the platform's own or one named
+  in `FAKE_ALLOWED_PLATFORM_ORIGINS`; any other origin is ignored, so a crafted
+  checkout link cannot make the fake send the server key to a stranger. The
+  buyer returns to the chosen origin's `/purchase`, where the purchase cookie
+  lives. Inside a container `127.0.0.1` is the container itself, so a local run
+  of this face belongs on the host. The fake never shows or logs a secret or the
+  checkout key; one line per Pay names the order id, the target host and the
+  outcome. `scripts/stg-fixtures.mjs` with `FAKE_CHECKOUT_URL` creates that
+  connection.
 
 Attach the service URL to a creator once, with the same `HUMMINGBIRD_SERVER_KEY`
 the service holds, and it stays attached: a stable host is the reason this

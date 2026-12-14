@@ -52,9 +52,16 @@ const result = await response.json();
 
 `apiKey` is the creator server API key. `target` selects the platform:
 
-- `staging` is the hosted platform.
+- `production` is `https://flea-market-dashboard.onrender.com`.
+- `staging` is `https://flea-market-creator-api-sg.onrender.com`.
 - `development` is `http://127.0.0.1:8080`.
 - An unset target uses `development` outside production.
+- `NODE_ENV=production` has no default: name `target`, or pass `origin`.
+
+`origin` is an exact platform origin, for a caller that already checked it
+against its own allowlist. It takes the place of `target`, so a service that
+returns buyers to the platform that made the sale can use the origin from the
+checkout handoff after checking it. Both options post to `<origin><path>`.
 
 `postPaidNotice` sends `{"checkout_key", "amount_minor", "currency"}` to
 `POST /v1/orders/<orderId>/paid-notice`. Pass `signal` to cancel the request or

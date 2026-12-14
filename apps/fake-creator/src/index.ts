@@ -13,8 +13,11 @@
 // Checkout face: set PADDLE_NOTIFICATION_SECRET and HUMMINGBIRD_SERVER_KEY to
 // serve /checkout. Unset, the routes answer 404. The fake verifies the provider
 // notice with the notification secret and sends the paid notice with the
-// server key. The platform is chosen here: NODE_ENV=production pins staging,
-// anything else posts to the local platform.
+// server key. HUMMINGBIRD_PLATFORM names the platform whose checkout links the
+// fake completes: development (the default), staging or production. Every Pay
+// finishes at that platform unless the handoff names another origin that is on
+// the allowlist, which is the platform's own origin plus any comma-separated
+// origin in FAKE_ALLOWED_PLATFORM_ORIGINS.
 
 import type { PlatformTarget } from 'hummingbird-creator-sdk';
 import { createFakeCreator } from './server.js';
@@ -33,6 +36,22 @@ function text(name: string): string | undefined {
   return raw ? raw : undefined;
 }
 
+function list(name: string): string[] {
+  return (process.env[name] ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+function platformTarget(name: string | undefined): PlatformTarget {
+  const value = name ?? 'development';
+  if (value === 'development' || value === 'staging' || value === 'production')
+    return value;
+  throw new Error(
+    'HUMMINGBIRD_PLATFORM must be development, staging or production',
+  );
+}
+
 const port = integer('PORT', 4100);
 if (port < 0 || port > 65535) throw new Error('PORT must be a port number');
 
@@ -48,17 +67,20 @@ const serverKey =
   (process.env.NODE_ENV === 'production' ? undefined : 'dev-server-key');
 
 const notificationSecret = text('PADDLE_NOTIFICATION_SECRET');
-// The render blueprint runs this service as production, and that service
-// serves staging, so production pins the staging platform. Every other run is
-// a local one. The SDK has no production default on purpose.
-const platform: PlatformTarget =
-  process.env.NODE_ENV === 'production' ? 'staging' : 'development';
+// The process names its platform. NODE_ENV used to pin staging here, which sent
+// every deployed Pay to staging even when the sale was on production. Unset
+// keeps the local default.
+const platform = platformTarget(text('HUMMINGBIRD_PLATFORM'));
+// Extra handoff origins this fake may post the server key to, beyond the chosen
+// platform's own origin. A link from any other origin is ignored.
+const allowedPlatformOrigins = list('FAKE_ALLOWED_PLATFORM_ORIGINS');
 const checkout: FakeCheckoutOptions | undefined =
   notificationSecret && serverKey
     ? {
         notificationSecret,
         serverKey,
         platform,
+        ...(allowedPlatformOrigins.length ? { allowedPlatformOrigins } : {}),
       }
     : undefined;
 
