@@ -32,8 +32,10 @@ import { signedPaddlePaidNotice } from './paddle.js';
 //   health    GET /health          200, no counters, always on
 //
 // The checkout face is opt-in: it answers 404 unless the process is given that
-// connection's notification secret and the server key. The SDK owns the
-// platform origin. The page never shows or logs either secret.
+// connection's notification secret and the server key. The handoff's
+// platform_base_url decides where the buyer returns and where the paid notice
+// goes, but only when its origin is the chosen platform's origin or another one
+// the process allowlists. The page never shows or logs either secret.
 //
 // The fault face is deterministic: one armed mode is consumed by the next
 // matching creator call (metadata for bad-metadata, reservations for
@@ -75,10 +77,16 @@ export type FakeCheckoutOptions = {
   /** The creator server key that proves the tenant to the platform. */
   serverKey: string;
   /**
-   * The platform Pay posts to and returns the buyer to. Defaults to the local
-   * platform; the entrypoint pins staging when it runs as production.
+   * The platform whose origin Pay trusts by default, and where the buyer
+   * returns when the handoff names no allowed origin. Defaults to the local
+   * platform; the entrypoint reads it from HUMMINGBIRD_PLATFORM.
    */
   platform?: PlatformTarget;
+  /**
+   * Extra origins the handoff's `platform_base_url` may name, beyond the
+   * chosen platform's own origin. Nothing else is accepted.
+   */
+  allowedPlatformOrigins?: string[];
   /** Injectable for tests; defaults to the global fetch. */
   fetch?: typeof fetch;
 };
@@ -224,7 +232,10 @@ function validCheckoutFields(fields: CheckoutFields): boolean {
   );
 }
 
-function checkoutHtml(fields: CheckoutFields): string {
+function checkoutHtml(
+  fields: CheckoutFields,
+  platformOrigin: string | undefined,
+): string {
   const price = `${escapeHtml(fields.currency)} ${(
     Number(fields.amountMinor) / 100
   ).toFixed(2)}`;
@@ -260,6 +271,11 @@ button { width: 100%; padding: 0.8rem 1rem; font: inherit; font-weight: 600; col
 <input type="hidden" name="checkout_key" value="${escapeHtml(fields.checkoutKey)}">
 <input type="hidden" name="amount_minor" value="${escapeHtml(fields.amountMinor)}">
 <input type="hidden" name="currency" value="${escapeHtml(fields.currency)}">
+${
+  platformOrigin
+    ? `<input type="hidden" name="platform_base_url" value="${escapeHtml(platformOrigin)}">`
+    : ''
+}
 <button type="submit">Pay</button>
 </form>
 </main>
@@ -332,6 +348,16 @@ function normalizeCheckout(options: FakeCheckoutOptions): FakeCheckoutOptions {
   return options;
 }
 
+function normalizedOrigin(value: string): string {
+  try {
+    return new URL(value).origin;
+  } catch {
+    throw new Error(
+      'checkout.allowedPlatformOrigins must hold absolute origins',
+    );
+  }
+}
+
 export function createFakeCreator(
   options: FakeCreatorOptions = {},
 ): FakeCreatorServer {
@@ -343,6 +369,34 @@ export function createFakeCreator(
   const checkout = options.checkout
     ? normalizeCheckout(options.checkout)
     : null;
+  // The configured platform's origin is always allowed. Every extra entry is
+  // normalized to an origin, and an invalid one fails at startup rather than
+  // leaving a half-configured allowlist.
+  const configuredOrigin = checkout
+    ? new URL(platformOrigins[checkout.platform ?? 'development']).origin
+    : '';
+  const allowedOrigins = new Set<string>(
+    configuredOrigin ? [configuredOrigin] : [],
+  );
+  for (const entry of checkout?.allowedPlatformOrigins ?? [])
+    allowedOrigins.add(normalizedOrigin(entry));
+
+  // The handoff's platform_base_url is caller-controlled, so it is used only
+  // when its origin is on the allowlist. Never post the server key to an origin
+  // the process did not name: a crafted checkout link must not turn the fake
+  // into a key exfiltration gadget.
+  function checkoutOrigin(
+    value: string | null | undefined,
+  ): string | undefined {
+    if (!value) return undefined;
+    let origin: string;
+    try {
+      origin = new URL(value).origin;
+    } catch {
+      return undefined;
+    }
+    return allowedOrigins.has(origin) ? origin : undefined;
+  }
   const now = options.now ?? Date.now;
   const item: FakeCreatorItem = { ...defaultItem, ...options.item };
 
@@ -497,7 +551,14 @@ export function createFakeCreator(
       );
       return;
     }
-    sendHtml(response, 200, checkoutHtml(fields));
+    sendHtml(
+      response,
+      200,
+      checkoutHtml(
+        fields,
+        checkoutOrigin(url.searchParams.get('platform_base_url')),
+      ),
+    );
   }
 
   // Play the creator: take the provider's signed notice, verify it with the
@@ -526,13 +587,19 @@ export function createFakeCreator(
       );
       return;
     }
-    const platform = checkout.platform ?? 'development';
-    const returnUrl = `${platformOrigins[platform]}/purchase`;
+    // The buyer returns to the platform that made the sale, where the purchase
+    // cookie set at checkout start lives. A handoff origin outside the
+    // allowlist is ignored and the configured platform is used instead.
+    const targetOrigin =
+      checkoutOrigin(form.get('platform_base_url')) ?? configuredOrigin;
+    const returnUrl = `${targetOrigin}/purchase`;
     // A free staging service can take about 75 seconds to wake, and the first
     // notice of a run arrives while it is still cold. Wait past that, so the
     // buyer's first Pay does not fail and need a retry.
     const noticeTimeoutMs = 90_000;
     let delivered = false;
+    let refusedStatus: number | undefined;
+    let timedOut = false;
     let failure = '';
     try {
       const notice = signedPaddlePaidNotice({
@@ -554,7 +621,7 @@ export function createFakeCreator(
         throw new Error('the provider notice did not verify');
       const order = convertPaddleWebhook(JSON.parse(notice.body));
       const answer = await postPaidNotice({
-        target: platform,
+        origin: targetOrigin,
         apiKey: checkout.serverKey,
         orderId: order.orderId,
         checkoutKey: order.checkoutKey,
@@ -564,16 +631,30 @@ export function createFakeCreator(
         signal: AbortSignal.timeout(noticeTimeoutMs),
       });
       delivered = answer.ok;
-      if (!delivered) failure = `The platform answered ${answer.status}.`;
+      if (!delivered) {
+        refusedStatus = answer.status;
+        failure = `The platform answered ${answer.status}.`;
+      }
       await answer.arrayBuffer().catch(() => undefined);
     } catch (error) {
       delivered = false;
-      failure =
+      timedOut =
         error instanceof Error &&
-        (error.name === 'TimeoutError' || error.name === 'AbortError')
-          ? `The platform did not answer within ${noticeTimeoutMs / 1000} seconds.`
-          : 'The platform could not be reached or refused the notice.';
+        (error.name === 'TimeoutError' || error.name === 'AbortError');
+      failure = timedOut
+        ? `The platform did not answer within ${noticeTimeoutMs / 1000} seconds.`
+        : 'The platform could not be reached or refused the notice.';
     }
+
+    // One line per Pay. The order id, the target host and the outcome are the
+    // whole story; the secrets and the checkout key never appear.
+    log.write({
+      event: 'creator.paid_notice.sent',
+      order_id: fields.orderId,
+      target_host: new URL(targetOrigin).host,
+      outcome: delivered ? 'delivered' : timedOut ? 'timeout' : 'refused',
+      ...(refusedStatus === undefined ? {} : { status: refusedStatus }),
+    });
 
     if (!delivered) {
       sendHtml(

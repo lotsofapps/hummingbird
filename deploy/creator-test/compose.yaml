@@ -33,10 +33,13 @@ services:
       HUMMINGBIRD_SERVER_KEY: '${HUMMINGBIRD_SERVER_KEY:-dev-server-key}'
       # Empty serves no checkout page. Set PADDLE_NOTIFICATION_SECRET and
       # HUMMINGBIRD_SERVER_KEY to serve GET /checkout and POST /checkout/pay.
-      # With NODE_ENV unset, Pay posts to the local platform at 127.0.0.1:8080,
-      # which is this container, so Pay answers 502 here. Run the fake on the
-      # host, or as production, for Pay.
+      # HUMMINGBIRD_PLATFORM names the platform Pay finishes on; unset is the
+      # local platform at 127.0.0.1:8080, which is this container, so Pay
+      # answers 502 here. Run the fake on the host, or name staging or
+      # production, for Pay.
       PADDLE_NOTIFICATION_SECRET: '${PADDLE_NOTIFICATION_SECRET:-}'
+      HUMMINGBIRD_PLATFORM: '${HUMMINGBIRD_PLATFORM:-development}'
+      FAKE_ALLOWED_PLATFORM_ORIGINS: '${FAKE_ALLOWED_PLATFORM_ORIGINS:-}'
     # /health is unconditional: it answers 200 without a bearer. The probe
     # follows PORT; the interpreter is the image's own node.
     healthcheck:

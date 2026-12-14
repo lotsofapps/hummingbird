@@ -232,9 +232,21 @@ services:
       # engine-strict is set in .npmrc and every package asks for Node 24.
       - key: NODE_VERSION
         value: '24'
-      # Production pins this fake's checkout to the staging platform.
+      # Production keeps the production rules on: an unset server key fails
+      # closed. It no longer chooses the checkout platform.
       - key: NODE_ENV
         value: production
+      # The platform whose checkout links this fake completes: development,
+      # staging or production. Unset, the fake uses development. The server key
+      # below must belong to the same platform the sale is on.
+      - key: HUMMINGBIRD_PLATFORM
+        value: staging
+      # Extra handoff origins the fake may post the paid notice to, beyond the
+      # chosen platform's own origin. Set it to the static site's origin, the
+      # same value as DASHBOARD_URL: the buyer returns there and the purchase
+      # cookie lives there. Comma-separated. Not a secret.
+      - key: FAKE_ALLOWED_PLATFORM_ORIGINS
+        sync: false
       # Render assigns the port. The host must not stay loopback, or the
       # platform's router reaches nothing.
       - key: HOST

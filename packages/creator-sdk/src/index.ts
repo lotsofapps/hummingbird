@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export const platformOrigins = {
   development: 'http://127.0.0.1:8080',
   staging: 'https://flea-market-creator-api-sg.onrender.com',
+  production: 'https://flea-market-dashboard.onrender.com',
 } as const;
 
 export type PlatformTarget = keyof typeof platformOrigins;
@@ -11,10 +12,16 @@ export type PlatformSendOptions = {
   /**
    * The platform that receives the request. Unset, development and test (and an
    * unset NODE_ENV) mean the local platform. Production has no default: a
-   * production caller must name its target, so a request cannot reach staging by
-   * accident.
+   * production caller must name its target, or pass an explicit origin, so a
+   * request cannot reach staging by accident.
    */
   target?: PlatformTarget;
+  /**
+   * An exact platform origin, for a caller that already checked it against its
+   * own allowlist. It takes the place of `target`; a production caller must
+   * name one of the two.
+   */
+  origin?: string;
   /** The path on the platform, starting with `/`. */
   path: string;
   body: string;
@@ -34,17 +41,21 @@ function resolveTarget(target: PlatformTarget | undefined): PlatformTarget {
 
 export async function postToPlatform({
   target,
+  origin,
   path,
   body,
   headers,
   fetch: send = globalThis.fetch,
   signal,
 }: PlatformSendOptions): Promise<Response> {
-  const origin = platformOrigins[resolveTarget(target)];
+  const base =
+    origin === undefined
+      ? platformOrigins[resolveTarget(target)]
+      : new URL(origin).origin;
   if (!path.startsWith('/'))
     throw new Error('creator-sdk: path must start with "/"');
 
-  return send(`${origin}${path}`, {
+  return send(`${base}${path}`, {
     method: 'POST',
     headers,
     body,
@@ -146,6 +157,11 @@ export function convertPaddleWebhook(payload: unknown): PaddleWebhookOrder {
 
 export type PostPaidNoticeOptions = {
   target?: PlatformTarget;
+  /**
+   * An exact platform origin, for a caller that already checked it against its
+   * own allowlist. It takes the place of `target`.
+   */
+  origin?: string;
   /** The creator server API key that proves the creator tenant. */
   apiKey: string;
   orderId: string;
@@ -162,6 +178,7 @@ export type PostPaidNoticeOptions = {
  */
 export async function postPaidNotice({
   target,
+  origin,
   apiKey,
   orderId,
   checkoutKey,
@@ -172,6 +189,7 @@ export async function postPaidNotice({
 }: PostPaidNoticeOptions): Promise<Response> {
   return postToPlatform({
     ...(target ? { target } : {}),
+    ...(origin ? { origin } : {}),
     path: `/v1/orders/${encodeURIComponent(orderId)}/paid-notice`,
     body: JSON.stringify({
       checkout_key: checkoutKey,

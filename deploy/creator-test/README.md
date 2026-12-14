@@ -99,10 +99,12 @@ The fake then verifies that notice, converts it with
 `convertPaddleWebhook`, and posts the resulting paid notice to the chosen
 platform at `/v1/orders/<order id>/paid-notice` with the server key. The
 platform never receives a Paddle event. The fake chooses the platform:
-`NODE_ENV=production` pins staging
-(`https://flea-market-creator-api-sg.onrender.com`), and any other run posts to
-the local platform (`http://127.0.0.1:8080`). Only the connection id comes from
-the handoff link. The buyer returns to `<platform>/purchase`. No money moves.
+`HUMMINGBIRD_PLATFORM=production|staging` names it, and an unset value uses the
+local platform (`http://127.0.0.1:8080`). A Pay uses the handoff's
+`platform_base_url` instead when its origin is the platform's own or one named
+in `FAKE_ALLOWED_PLATFORM_ORIGINS`; the buyer then returns to that origin's
+`/purchase`, where the purchase cookie lives. Any other origin is ignored, so a
+crafted link cannot redirect the server key. No money moves.
 
 Inside this compose container, `127.0.0.1` is the container itself. A local run
 cannot take the paid notice, so Pay answers 502, "The platform could not be
@@ -116,11 +118,13 @@ Set both values to serve the face, or leave either unset:
 ```
 PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
 HUMMINGBIRD_SERVER_KEY=<the creator's server key>
+HUMMINGBIRD_PLATFORM=<development, staging or production; unset is development>
+FAKE_ALLOWED_PLATFORM_ORIGINS=<extra handoff origins, comma separated>
 ```
 
-With either value unset, both routes answer 404 like any unknown route. The page
-carries no script and no external asset, never shows either secret, and no log
-line carries a secret or the checkout key.
+With either of the first two values unset, both routes answer 404 like any
+unknown route. The page carries no script and no external asset, never shows
+either secret, and no log line carries a secret or the checkout key.
 
 The connection's checkout URL must be HTTPS, so use this face through a tunnel
 or on staging, not on a plain loopback address. To attach the creator-owned
