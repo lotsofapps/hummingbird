@@ -571,7 +571,7 @@ describe('fake-creator checkout face', () => {
       checkout_key: 'checkout-key-2',
       amount_minor: '900',
       currency: 'USD',
-      platform_base_url: platformOrigins.staging,
+      platform_base_url: 'https://staging.example.invalid',
     });
     expect(response.status).toBe(303);
     expect(response.headers.get('location')).toBe(
@@ -596,6 +596,26 @@ describe('fake-creator checkout face', () => {
     expect(notices[0]?.url).toBe(
       `${platformOrigins.staging}/v1/orders/order-1/paid-notice`,
     );
+  });
+
+  it('accepts the staging dashboard handoff origin without an extra allowlist', async () => {
+    const { checkout, notices } = checkoutSetup();
+    const url = await start({
+      checkout: { ...checkout, platform: 'staging' },
+    });
+    const dashboard = platformOrigins.staging;
+    expect(dashboard).toBe('https://flea-market-dashboard.onrender.com');
+
+    const response = await pay(url, {
+      order_id: 'order-2',
+      checkout_key: 'checkout-key-2',
+      amount_minor: '900',
+      currency: 'USD',
+      platform_base_url: `${dashboard}/buy/order-2`,
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(`${dashboard}/purchase`);
+    expect(notices[0]?.url).toBe(`${dashboard}/v1/orders/order-2/paid-notice`);
   });
 
   it('verifies the provider notice and sends the paid notice with the creator key', async () => {

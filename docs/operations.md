@@ -1054,8 +1054,8 @@ restart. Three properties keep that honest:
   `HUMMINGBIRD_SERVER_KEY`. The platform never receives a Paddle event. No money
   moves.
   The face is off unless both values are set. `HUMMINGBIRD_PLATFORM` names the
-  platform: `production` (`https://flea-market-dashboard.onrender.com`),
-  `staging` (`https://flea-market-creator-api-sg.onrender.com`) or
+  platform: `production` or `staging` (both
+  `https://flea-market-dashboard.onrender.com`, the fleet's public face) or
   `development` (`http://127.0.0.1:8080`, the default). A Pay uses the handoff's
   `platform_base_url` instead when its origin is the platform's own or one named
   in `FAKE_ALLOWED_PLATFORM_ORIGINS`; any other origin is ignored, so a crafted

@@ -53,7 +53,8 @@ const result = await response.json();
 `apiKey` is the creator server API key. `target` selects the platform:
 
 - `production` is `https://flea-market-dashboard.onrender.com`.
-- `staging` is `https://flea-market-creator-api-sg.onrender.com`.
+- `staging` is `https://flea-market-dashboard.onrender.com`, the dashboard that
+  fronts the staging fleet.
 - `development` is `http://127.0.0.1:8080`.
 - An unset target uses `development` outside production.
 - `NODE_ENV=production` has no default: name `target`, or pass `origin`.
