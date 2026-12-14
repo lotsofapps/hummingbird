@@ -12,12 +12,13 @@ import type {
   ProviderFeesView,
   PresentationLayout,
 } from '@hummingbird/contracts';
-import { api } from '../api';
+import { api, errorMessage } from '../api';
 import {
   buyLink,
   formatDuration,
   formatMoney,
   majorToMinor,
+  minorToMajor,
   providerName,
 } from '../format';
 import { useRemote } from '../useRemote';
@@ -534,6 +535,137 @@ function CouponSheet({
   );
 }
 
+function ClaimCodeSheet({
+  project,
+  item,
+  plan,
+  onClose,
+  onIssued,
+}: {
+  project: ProjectView;
+  item: ItemView;
+  plan: PlanView | undefined;
+  onClose: () => void;
+  onIssued: () => void;
+}) {
+  const currency = plan?.currency ?? 'USD';
+  const [channel, setChannel] = useState('');
+  const [amount, setAmount] = useState(
+    plan ? String(minorToMajor(plan.price_minor, plan.currency)) : '',
+  );
+  // One key for this attempt: a retry after a failed answer reuses it, so the
+  // platform returns the same code instead of recording a second sale.
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [code, setCode] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function generate(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const label = channel.trim();
+      const paid = Number(amount);
+      const issued = await api.issueClaimCode(item.id, {
+        project_id: project.id,
+        idempotency_key: idempotencyKey,
+        ...(label ? { channel: label } : {}),
+        ...(amount.trim() && Number.isFinite(paid) && paid > 0
+          ? { amount_minor: majorToMinor(paid, currency) }
+          : {}),
+      });
+      setCode(issued.claim_code);
+      onIssued();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Claim code"
+      name={code ? 'Code issued' : 'Sold elsewhere?'}
+      meta={`${item.slug} · ${
+        plan ? formatMoney(plan.price_minor, plan.currency) : '—'
+      }`}
+      onClose={onClose}
+    >
+      {code ? (
+        <div className="sect first">
+          <div className="k">Claim code</div>
+          <div className="v">
+            <code className="claim-code">{code}</code>
+            <div className="acts">
+              <button type="button" className="lnk" onClick={() => void copy()}>
+                {copied ? 'Copied' : 'Copy code'}
+              </button>
+            </div>
+            <p className="note">
+              This code is single-use, is shown only once here, and the buyer
+              redeems it on the buy page's claim form.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <form className="sect first" onSubmit={generate}>
+          <div className="k">Sale</div>
+          <div className="v">
+            <Field
+              label="Where did you sell it?"
+              hint="optional; for your own records"
+            >
+              <input
+                value={channel}
+                maxLength={100}
+                onChange={(event) => setChannel(event.target.value)}
+                placeholder="WeChat, Instagram, in person"
+              />
+            </Field>
+            <Field
+              label={`Amount paid (${currency})`}
+              hint="optional; the item price when blank"
+            >
+              <input
+                inputMode="decimal"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+              />
+            </Field>
+            <div className="acts">
+              <button type="submit" className="btn" disabled={busy}>
+                {busy ? 'Issuing…' : 'Generate code'}
+              </button>
+              <button type="button" className="lnk" onClick={onClose}>
+                Cancel
+              </button>
+            </div>
+            {error ? (
+              <div className="callout" role="alert">
+                <div className="clab">Could not issue a claim code</div>
+                <p>{errorMessage(error)}</p>
+              </div>
+            ) : null}
+          </div>
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
 export function OfferPage({
   project,
   offerId,
@@ -604,6 +736,7 @@ export function OfferPage({
   const [edit, setEdit] = useState(false);
   const [preview, setPreview] = useState(false);
   const [duplicate, setDuplicate] = useState(false);
+  const [claimSheet, setClaimSheet] = useState(false);
   const [couponSheet, setCouponSheet] = useState<CouponView | 'new' | null>(
     null,
   );
@@ -635,6 +768,18 @@ export function OfferPage({
     data?.fees?.quotes.find((quote) => quote.suggested) ??
     data?.fees?.quotes[0];
   const buy = item ? buyLink(item.link_id, window.location.origin) : '';
+  // The API refuses these before it writes anything, so say why up front.
+  const claimRefusal = !item
+    ? null
+    : project.state !== 'live'
+      ? 'The project is archived.'
+      : !item.published_at
+        ? 'Publish this offer first.'
+        : !plan?.current
+          ? 'The plan version is not current.'
+          : !item.creator_connection_id
+            ? 'Add a creator endpoint first.'
+            : null;
 
   async function publish() {
     if (!item) return;
@@ -772,6 +917,18 @@ export function OfferPage({
             >
               Duplicate
             </a>
+            <button
+              type="button"
+              className="lnk"
+              disabled={Boolean(claimRefusal)}
+              title={claimRefusal ?? 'Sold elsewhere? Issue a claim code'}
+              onClick={() => setClaimSheet(true)}
+            >
+              Issue claim code
+            </button>
+            {claimRefusal ? (
+              <span className="quiet">{claimRefusal}</span>
+            ) : null}
             {!item.published_at ? (
               <button
                 type="button"
@@ -969,6 +1126,15 @@ export function OfferPage({
           }
           onClose={() => setCouponSheet(null)}
           onSaved={remote.reload}
+        />
+      ) : null}
+      {claimSheet ? (
+        <ClaimCodeSheet
+          project={project}
+          item={item}
+          plan={plan}
+          onClose={() => setClaimSheet(false)}
+          onIssued={remote.reload}
         />
       ) : null}
     </>

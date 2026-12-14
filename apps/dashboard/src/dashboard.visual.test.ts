@@ -528,6 +528,8 @@ async function openPage(
     viewport: { width, height: width === 390 ? 844 : 900 },
     reducedMotion: 'no-preference',
   });
+  // The claim-code sheet copies the code; let the test prove the copy landed.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     // Keep the test off the network: the font stylesheet appears, but empty.
@@ -2476,6 +2478,180 @@ describe('dashboard visual', () => {
         } finally {
           await page.context().close();
         }
+      }
+    },
+  );
+
+  it(
+    'issues a claim code from the item detail once, then forgets it',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        {
+          written,
+          replies: {
+            '/v1/items/item_1/claim-code': {
+              status: 200,
+              body: { claim_code: 'HB-9F2C-4471' },
+            },
+          },
+        },
+      );
+      try {
+        const action = page.getByRole('button', { name: 'Issue claim code' });
+        await visible(action, 'issue claim code action');
+        expect(await action.isDisabled()).toBe(false);
+        await action.click();
+
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'claim code sheet');
+        const first = (await sheet.innerText()).toLowerCase();
+        expect(first).toContain('where did you sell it?');
+        expect(first).toContain('amount paid (usd)');
+        expect(
+          await sheet.getByLabel(/Amount paid \(USD\)/i).inputValue(),
+        ).toBe('20');
+        await sheet.getByLabel(/Where did you sell it\?/i).fill('WeChat');
+        await sheet.getByRole('button', { name: 'Generate code' }).click();
+
+        await visible(
+          sheet.getByText('HB-9F2C-4471', { exact: true }),
+          'the claim code',
+        );
+        const issued = (await sheet.innerText()).toLowerCase();
+        expect(issued).toContain('single-use');
+        expect(issued).toContain('shown only once');
+        expect(issued).toContain("buy page's claim form");
+
+        expect(written).toHaveLength(1);
+        expect(written[0]).toMatchObject({
+          path: '/v1/items/item_1/claim-code',
+          method: 'POST',
+        });
+        const body = written[0]!.body as Record<string, unknown>;
+        expect(body).toMatchObject({
+          project_id: project.id,
+          channel: 'WeChat',
+          amount_minor: 2000,
+        });
+        expect(String(body.idempotency_key)).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+        );
+        await capture(page, 'issue-claim-code.png');
+
+        await sheet.getByRole('button', { name: 'Copy code' }).click();
+        await expect
+          .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+          .toBe('HB-9F2C-4471');
+        await visible(
+          sheet.getByRole('button', { name: 'Copied' }),
+          'copy confirmation',
+        );
+
+        await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect
+          .poll(() => page.locator('.sheet').count(), {
+            message: 'the claim-code sheet is dismissed',
+          })
+          .toBe(0);
+        expect(await page.locator('.f-main').innerText()).not.toContain(
+          'HB-9F2C-4471',
+        );
+
+        // Reopening starts a fresh sale and never restores the old code.
+        await action.click();
+        const again = page.locator('.sheet');
+        await visible(again, 'reopened claim code sheet');
+        expect(await again.innerText()).not.toContain('HB-9F2C-4471');
+        expect(
+          await again.getByLabel(/Where did you sell it\?/i).inputValue(),
+        ).toBe('');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'refuses the claim action up front, then shows an API refusal plainly',
+    { timeout: 120_000 },
+    async () => {
+      const refused: [string, Record<string, unknown>][] = [
+        [
+          'The project is archived.',
+          { '/v1/projects': [{ ...project, state: 'archived' }] },
+        ],
+        [
+          'Publish this offer first.',
+          { '/v1/items': [{ ...item, published_at: null }] },
+        ],
+      ];
+      for (const [reason, overrides] of refused) {
+        const { page, failures } = await openPage(
+          browser!,
+          1280,
+          origin,
+          '/offers/item_1',
+          { overrides },
+        );
+        try {
+          const action = page.getByRole('button', { name: 'Issue claim code' });
+          await visible(action, `disabled action for "${reason}"`);
+          expect(await action.isDisabled(), reason).toBe(true);
+          await visible(
+            page.getByText(reason, { exact: false }),
+            `reason "${reason}"`,
+          );
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        {
+          replies: {
+            '/v1/items/item_1/claim-code': {
+              status: 400,
+              body: {
+                code: 'invalid_request',
+                message: 'item has no known display metadata',
+              },
+            },
+          },
+        },
+      );
+      try {
+        await page.getByRole('button', { name: 'Issue claim code' }).click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'claim code sheet');
+        await sheet.getByRole('button', { name: 'Generate code' }).click();
+        await visible(
+          sheet.getByText('item has no known display metadata', {
+            exact: false,
+          }),
+          'the API refusal',
+        );
+        expect(
+          await sheet
+            .getByText('Could not issue a claim code', { exact: false })
+            .count(),
+        ).toBe(1);
+        expect(failures.filter((failure) => !failure.includes('400'))).toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
       }
     },
   );

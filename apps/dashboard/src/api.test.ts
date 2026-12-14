@@ -126,6 +126,45 @@ describe('dashboard API client', () => {
     });
   });
 
+  it('records one off-platform sale and reads the single claim code', async () => {
+    const key = '9f2c0000-1111-4222-8333-444444444444';
+    fetchMock.mockReturnValueOnce(json(200, { claim_code: 'HB-9F2C-4471' }));
+    expect(
+      await api.issueClaimCode('item-1', {
+        project_id: 'project-1',
+        idempotency_key: key,
+        channel: 'wechat',
+        amount_minor: 450,
+      }),
+    ).toEqual({ claim_code: 'HB-9F2C-4471' });
+    expect(fetchMock).toHaveBeenLastCalledWith('/v1/items/item-1/claim-code', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        project_id: 'project-1',
+        idempotency_key: key,
+        channel: 'wechat',
+        amount_minor: 450,
+      }),
+    });
+
+    fetchMock.mockReturnValueOnce(json(200, { claim_code: 'HB-9F2C-4472' }));
+    await api.issueClaimCode('item-1', {
+      project_id: 'project-1',
+      idempotency_key: key,
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/items/item-1/claim-code',
+      expect.objectContaining({
+        body: JSON.stringify({
+          project_id: 'project-1',
+          idempotency_key: key,
+        }),
+      }),
+    );
+  });
+
   it('posts actions without a body and reads a balance', async () => {
     fetchMock.mockReturnValueOnce(json(200, { id: 'item-1' }));
     await api.publishItem('project-1', 'item-1');

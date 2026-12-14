@@ -312,6 +312,21 @@ export const api = {
   /** S10: mint a one-time link for a buyer who paid the creator elsewhere. */
   mintTicket: (input: MintTicketRequest) =>
     request<MintedTicket>('POST', '/v1/tickets', input),
+  /** Record one off-platform sale and return the one claim code it carries. */
+  issueClaimCode: (
+    itemId: string,
+    input: {
+      project_id: string;
+      idempotency_key: string;
+      channel?: string;
+      amount_minor?: number;
+    },
+  ) =>
+    request<TicketClaimCodeResponse>(
+      'POST',
+      `/v1/items/${encodeURIComponent(itemId)}/claim-code`,
+      input,
+    ),
   listAudit: (projectId: string, limit = 50) =>
     request<AuditEntryView[]>(
       'GET',
