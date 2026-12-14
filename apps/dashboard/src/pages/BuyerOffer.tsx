@@ -27,10 +27,6 @@ function endpointHost(url: string): string {
   }
 }
 
-function operationOf(operations: Record<string, number>): string {
-  return Object.keys(operations)[0] ?? 'call';
-}
-
 /** An image that disappears instead of leaving a broken icon. */
 function OfferImage({
   src,
@@ -155,19 +151,6 @@ export function BuyerOffer({
     presentation.gallery_urls.length > 0 ? (
       <BuyerGallery urls={presentation.gallery_urls} />
     ) : null;
-
-  const sample = (
-    <div className="buyer-sample" data-buyer-sample>
-      <div>
-        <span className="muted">POST</span> /v1/
-        {operationOf(item.operations)}
-      </div>
-      <div>{'{ "input": "…" }'}</div>
-      <div className="muted">→</div>
-      <div>{'{ "result": "ok" }'}</div>
-      <p className="label">SAMPLE REQUEST · {item.quota} PER PACK</p>
-    </div>
-  );
 
   const nameline = (
     <div className="buyer-nameline">
@@ -308,7 +291,6 @@ export function BuyerOffer({
         </div>
         <div className="buyer-details-col">
           {gallery}
-          {sample}
           {description}
           {pricePanel}
           {benefits}
@@ -332,7 +314,6 @@ export function BuyerOffer({
             {gallery}
           </div>
           <div className="buyer-details-col">
-            {sample}
             {seller}
             {nameline}
             {description}
@@ -357,7 +338,6 @@ export function BuyerOffer({
           {heroImage}
         </div>
         {gallery}
-        {sample}
         {seller}
         {nameline}
         {description}

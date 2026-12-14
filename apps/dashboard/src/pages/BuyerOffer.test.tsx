@@ -87,6 +87,23 @@ describe('buyer presentation', () => {
     expect(poster).toContain('src="https://img.example/hero.png"');
   });
 
+  it('does not render the sample request block', () => {
+    for (const layout of ['classic', 'split', 'poster'] as const) {
+      const html = renderToStaticMarkup(
+        <BuyerOffer
+          item={publicItem({
+            layout,
+            icon_url: null,
+            hero_url: null,
+            gallery_urls: [],
+          })}
+        />,
+      );
+      expect(html).not.toContain('buyer-sample');
+      expect(html).not.toContain('SAMPLE REQUEST');
+    }
+  });
+
   it('falls back to the item image for the hero', () => {
     const html = renderToStaticMarkup(<BuyerOffer item={publicItem()} />);
     expect(html).toContain('src="https://img.example/metadata.png"');

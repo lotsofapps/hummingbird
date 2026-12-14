@@ -3891,23 +3891,6 @@ button.project-pick:hover:not(:disabled) {
   padding: 24px 20px 28px;
 }
 
-.buyer-sample {
-  margin: 0 0 16px;
-  padding: 14px;
-  border: 1px solid var(--rule2);
-  background: var(--band);
-  color: var(--ink2);
-  font: 400 12px/20px var(--mono);
-}
-
-.buyer-sample .muted {
-  color: var(--ink3);
-}
-
-.buyer-sample .label {
-  margin: 10px 0 0;
-}
-
 .buyer-seller {
   margin: 0 0 14px;
   color: var(--ink2);
@@ -6031,24 +6014,6 @@ hr.dash {
   .buyer-offer.is-poster .buyer-details-col {
     padding: 20px 16px;
   }
-}
-
-.buyer-sample {
-  margin: 0 0 18px;
-  padding: 14px;
-  border: 1px solid var(--rule);
-  background: var(--band);
-  color: var(--ink2);
-  font: 400 12px/20px var(--mono);
-  overflow-wrap: anywhere;
-}
-
-.buyer-sample .muted {
-  color: var(--ink3);
-}
-
-.buyer-sample .label {
-  margin: 10px 0 0;
 }
 
 .buyer-seller {
