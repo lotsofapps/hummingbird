@@ -1,4 +1,4 @@
-<!-- design:locked:3cb40e0 2026-12-13 -->
+<!-- design:locked:7245803 2026-12-14 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -122,8 +122,7 @@ A new creator sees:
 - A short index: one row per offer with name, `$12.00 · 500 credits · valid 30 days`, and one
   state word (`live`, `draft`). `New offer` and `Plans` sit under the list.
 - An offer page holds its whole offer: name and state, the price, quota and validity, the
-  plan it reads, the provider, the endpoint, display facts, and the real-money line as three
-  rows (`Buyer pays $12.00 · Paddle keeps $1.10 · You receive $10.90`). It opens with the
+  plan it reads, the endpoint and display facts. It opens with the
   trail `Offers / xA568`.
 - The buy link (`hmb.sh/xA568`) with `Copy` is the one live pane on the page: one link for
   every buyer. `Preview` opens the buyer preview as a sheet, marked `Keep it safe. This is
@@ -274,6 +273,8 @@ A new creator sees:
   Your service guide and the flat header band (`<!-- design:locked:ce9ebd4 2026-12-12 -->`).
 - Re-locked again on 2026-12-13 to the shape-only ink app icon and the header bird-and-word
   lockup (`<!-- design:locked:169c16f 2026-12-13 -->`).
+- Re-locked again on 2026-12-14 to remove the fee breakdown card from the offer page
+  (`<!-- design:locked:7245803 2026-12-14 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Payments, Server keys, Activity.

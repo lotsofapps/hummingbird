@@ -9,7 +9,6 @@ import type {
   PlanView,
   ProjectView,
   ProviderConnectionView,
-  ProviderFeesView,
   PresentationLayout,
 } from '@hummingbird/contracts';
 import { api, errorMessage } from '../api';
@@ -19,7 +18,6 @@ import {
   formatMoney,
   majorToMinor,
   minorToMajor,
-  providerName,
 } from '../format';
 import { useRemote } from '../useRemote';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
@@ -36,7 +34,6 @@ type OfferData = {
   coupons: CouponView[];
   connections: CreatorConnectionView[];
   providers: ProviderConnectionView[];
-  fees: ProviderFeesView | null;
 };
 
 function shortUrl(url: string): string {
@@ -705,17 +702,6 @@ export function OfferPage({
     const plan = item
       ? plans.find((entry) => entry.id === item.plan_version_id)
       : undefined;
-    let fees: ProviderFeesView | null = null;
-    if (plan) {
-      try {
-        fees = await api.quoteFees({
-          price_minor: plan.price_minor,
-          currency: plan.currency,
-        });
-      } catch {
-        fees = null;
-      }
-    }
     return {
       item,
       plan,
@@ -728,7 +714,6 @@ export function OfferPage({
       ),
       connections: connections.creator_connections,
       providers: providers.connections,
-      fees,
     };
   }, [project.id, offerId]);
   const remote = useRemote(load);
@@ -764,9 +749,6 @@ export function OfferPage({
       (entitlement.state === 'active' || entitlement.state === 'nearly_spent')
     );
   }).length;
-  const fee =
-    data?.fees?.quotes.find((quote) => quote.suggested) ??
-    data?.fees?.quotes[0];
   const buy = item ? buyLink(item.link_id, window.location.origin) : '';
   // The API refuses these before it writes anything, so say why up front.
   const claimRefusal = !item
@@ -943,28 +925,6 @@ export function OfferPage({
             )}
           </div>
           <ErrorNote error={error} />
-          <div className="money">
-            <div className="mrow">
-              <span>Buyer pays</span>
-              <b>{plan ? formatMoney(plan.price_minor, plan.currency) : '—'}</b>
-            </div>
-            <div className="mrow">
-              <span>{fee ? providerName(fee.provider) : 'Provider'} keeps</span>
-              <b>
-                {fee
-                  ? formatMoney(fee.fee_minor, data?.fees?.currency ?? 'USD')
-                  : '—'}
-              </b>
-            </div>
-            <div className="mrow">
-              <span>You receive</span>
-              <b>
-                {fee
-                  ? formatMoney(fee.net_minor, data?.fees?.currency ?? 'USD')
-                  : '—'}
-              </b>
-            </div>
-          </div>
           <div className="kv">
             <div className="k">Plan</div>
             <div className="v">

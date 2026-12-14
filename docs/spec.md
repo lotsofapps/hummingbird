@@ -1,4 +1,4 @@
-<!-- specs:locked:8cc1e23 2026-12-14 type=spec -->
+<!-- specs:locked:23edc54 2026-12-14 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -7,8 +7,8 @@
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 
 **Status:** locked
-**Version:** 1.14
-**Last owner decision:** 2026-12-14 — the console item detail shows no read-only provider row; the fee pane and the item editor still name the provider, and one Back control returns to the previous console page at its old scroll. This revision was approved and locked on 2026-12-14.
+**Version:** 1.15
+**Last owner decision:** 2026-12-14 — the console item detail shows no fee breakdown card and no read-only provider row; the provider is named only where the item is edited, and one Back control returns to the previous console page at its old scroll. This revision was approved and locked on 2026-12-14.
 **Input:** none. The original draft was superseded by this spec and retired with the old design docs; `design/` is the only design. Git history holds the draft.
 
 ## Problem & who breaks
@@ -141,7 +141,6 @@ A creator who sells outside any checkout may ask for the code directly. The auth
 ### Provider selection
 
 - `req-provider-per-item` **REQ-P1.** Each sellable item carries its own provider. One creator may sell item A through Stripe and item B through Paddle. Provider is set at item create/edit and cannot change after the first order exists; the creator duplicates the item instead.
-- `req-provider-explainer` **REQ-P2.** The dashboard shows real money, not rates: "Buyer pays $5.00. Stripe keeps $0.45. You receive $4.55. That is 9.0% of the sale." Plus one plain sentence on why small sales pay more. No percentage-only view.
 - `req-provider-suggest` **REQ-P3.** The platform ranks the creator's connected providers for the current price and marks one suggested. Inputs: price, creator country, buyer region if known, eligibility. Output: ordered list with effective fee in dollars and one reason line each. Advisory only. It never blocks a choice and never connects an account. Beside the list, one plain-language diagram shows the checkout flow — buyer opens the link, pays on the creator's page, the platform records the payment, the claim is issued — and says why the suggested provider fits this price.
 - `req-provider-warn` Warn when the effective fee exceeds 15%, and show the minimum price that brings it under 10%.
 - `req-provider-fixed` Provider of a sellable item is immutable because a change breaks buyers' receipts and the provider's tax records.
@@ -1123,7 +1122,7 @@ These sub-assertions have none, and why:
 
 - **Latency, availability:** load test at 2× expected peak. Synthetic probe every minute in staging and production.
 - **Provider handoff:** manual sandbox run of the creator-hosted checkout page for each provider before launch.
-- **REQ-P1, REQ-P2, REQ-P3:** manual check of the dashboard. Two sellable items with two providers; fee shown in dollars; suggestion ordering matches the fee table.
+- **REQ-P1, REQ-P3:** manual check of the dashboard. Two sellable items with two providers; fee shown in dollars; suggestion ordering matches the fee table.
 - **Dashboard:** manual check that an order and its entitlement are visible. `ac-29` proves every page renders at both widths; it does not judge whether the data is right.
 - **Ticket path:** covered by the `check` blocks beside `ac-86` through `ac-96`: a mint and its repeated key, the refused mint, direct redeem, code generation, the creator-issued code, the two-opener race, the 30-day expiry boundary with capacity return, the off-platform sale row, and the link security headers.
 

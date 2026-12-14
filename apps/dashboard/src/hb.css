@@ -612,20 +612,6 @@
 .hb .pv .pane .pkey { font-size: 1.45cqw; margin-top: .4cqw; }
 .hb .pv .pane .pnote { font-size: .85cqw; margin-top: .35cqw; }
 
-/* ---------- money ---------- */
-
-.hb .money {
-  margin-top: 1.8cqw;
-  background: var(--hb-paper);
-  border: 1px solid var(--hb-rule);
-  padding: 1.1cqw 1.4cqw;
-  font-family: var(--hb-mono); font-size: .92cqw;
-}
-.hb .mrow { display: flex; justify-content: space-between; gap: 1.2cqw; padding: .35cqw 0; }
-.hb .mrow span { color: var(--hb-muted); text-transform: uppercase; letter-spacing: .08em; }
-.hb .mrow b { font-family: var(--hb-cond); font-size: 1.35cqw; letter-spacing: .04em; }
-.hb .mrow + .mrow { border-top: 1px solid var(--hb-rule-soft); }
-
 /* ---------- setup: section row ---------- */
 
 .hb .sect {
@@ -967,9 +953,6 @@
   .hb .buy .row { margin-top: 10px; gap: 10px; }
   .hb .buy .row .note { font-size: 7.5px; }
   .hb .btn { font-size: 11px; padding: 7px 12px; }
-  .hb .money { font-size: 8.5px; padding: 9px 11px; margin-top: 14px; }
-  .hb .mrow { padding: 5px 0; }
-  .hb .mrow b { font-size: 12px; }
   .hb .pv { padding: 12px 11px; }
   .hb .pv .pl { font-size: 8px; margin-bottom: 8px; }
   .hb .pv .n { font-size: 44px; }

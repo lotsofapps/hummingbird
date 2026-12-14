@@ -29,7 +29,6 @@ import type {
   PlanView,
   ProjectView,
   ProviderConnectionsView,
-  ProviderFeesView,
   PublicItem,
   PurchaseStatus,
   RecoveryHandleResponse,
@@ -344,21 +343,6 @@ export const api = {
     request<{ display_name: string | null }>('PUT', '/v1/profile', {
       display_name: displayName,
     }),
-
-  quoteFees: (input: {
-    price_minor: number;
-    currency: string;
-    country?: string | undefined;
-    buyer_region?: string | undefined;
-  }) => {
-    const query = new URLSearchParams({
-      price_minor: String(input.price_minor),
-      currency: input.currency,
-    });
-    if (input.country) query.set('country', input.country);
-    if (input.buyer_region) query.set('buyer_region', input.buyer_region);
-    return request<ProviderFeesView>('GET', `/v1/provider-fees?${query}`);
-  },
 
   publicItem: (linkId: string) =>
     request<PublicItem>(
