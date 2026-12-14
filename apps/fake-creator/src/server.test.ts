@@ -481,7 +481,7 @@ describe('fake-creator checkout face', () => {
       "default-src 'none'",
     );
     expect(response.headers.get('content-security-policy')).toContain(
-      "form-action 'self';",
+      `form-action 'self' ${platformOrigins.development};`,
     );
     const html = await response.text();
     expect(html).toContain('name="order_id" value="order-1"');
@@ -541,8 +541,11 @@ describe('fake-creator checkout face', () => {
     });
 
     const page = await getCheckout(url, 'https://dashboard.test/some/path');
-    const html = await page.text();
     expect(page.status).toBe(200);
+    expect(page.headers.get('content-security-policy')).toContain(
+      "form-action 'self' https://dashboard.test;",
+    );
+    const html = await page.text();
     expect(html).toContain(
       'name="platform_base_url" value="https://dashboard.test"',
     );

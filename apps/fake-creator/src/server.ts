@@ -559,14 +559,16 @@ export function createFakeCreator(
       );
       return;
     }
-    sendHtml(
-      response,
-      200,
-      checkoutHtml(
-        fields,
-        checkoutOrigin(url.searchParams.get('platform_base_url')),
-      ),
+    // Chromium checks form-action on the redirect after the form POST against
+    // this page's policy, so the page must name the origin the browser will
+    // land on. That is the handoff origin when it is allowed, and the
+    // configured platform otherwise, exactly as the POST decides it.
+    const handoffOrigin = checkoutOrigin(
+      url.searchParams.get('platform_base_url'),
     );
+    sendHtml(response, 200, checkoutHtml(fields, handoffOrigin), undefined, [
+      handoffOrigin ?? configuredOrigin,
+    ]);
   }
 
   // Play the creator: take the provider's signed notice, verify it with the
