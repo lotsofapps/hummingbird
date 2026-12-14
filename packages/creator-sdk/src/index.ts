@@ -2,7 +2,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const platformOrigins = {
   development: 'http://127.0.0.1:8080',
-  staging: 'https://flea-market-creator-api-sg.onrender.com',
+  // The dashboard is the staging fleet's public face: it rewrites /v1/* and
+  // /auth/* to the creator and usage APIs, so buyers return there.
+  staging: 'https://flea-market-dashboard.onrender.com',
   production: 'https://flea-market-dashboard.onrender.com',
 } as const;
 
