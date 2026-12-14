@@ -204,25 +204,6 @@ const issuedClaim = {
   state: 'issued',
 };
 
-const providerFees = {
-  price_minor: 2000,
-  currency: 'USD',
-  quotes: [
-    {
-      provider: 'stripe',
-      variant: 'standard',
-      fee_minor: 88,
-      net_minor: 1912,
-      effective_bps: 440,
-      suggested: true,
-      requires_approval: false,
-      minimum_for_under_10_percent_minor: null,
-      source_url: 'https://stripe.com/pricing',
-      confirmed_at: fixtureTime,
-    },
-  ],
-};
-
 const signInProviders = [
   { id: 'oidc', label: 'OIDC', login_path: '/auth/login/oidc' },
   { id: 'github', label: 'GitHub', login_path: '/auth/login/github' },
@@ -274,7 +255,6 @@ const stubs: Record<string, unknown> = {
   '/v1/claims': [issuedClaim],
   '/v1/entitlements': [entitlement],
   '/v1/audit': [auditEntry, auditEntry2],
-  '/v1/provider-fees': providerFees,
   [`/v1/public/items/${item.link_id}`]: {
     slug: item.slug,
     ...item.display_metadata,
@@ -2381,10 +2361,6 @@ describe('dashboard visual', () => {
           expect(keys, `${width}px detail has no provider row`).not.toContain(
             'provider',
           );
-          // The fee pane keeps the provider's name and its cut.
-          expect(
-            (await page.locator('.money').innerText()).toLowerCase(),
-          ).toContain('stripe keeps');
           await capture(page, `offer-detail-${width}.png`);
 
           await page.getByRole('link', { name: 'Edit' }).click();

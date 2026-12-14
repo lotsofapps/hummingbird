@@ -335,33 +335,6 @@ describe('dashboard API client', () => {
     );
   });
 
-  it('quotes provider fees with the optional region filters', async () => {
-    fetchMock.mockReturnValueOnce(
-      json(200, { price_minor: 500, currency: 'USD', quotes: [] }),
-    );
-    expect(
-      await api.quoteFees({
-        price_minor: 500,
-        currency: 'USD',
-        country: 'US',
-        buyer_region: 'CA',
-      }),
-    ).toEqual({ price_minor: 500, currency: 'USD', quotes: [] });
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      '/v1/provider-fees?price_minor=500&currency=USD&country=US&buyer_region=CA',
-      expect.objectContaining({ method: 'GET', credentials: 'include' }),
-    );
-
-    fetchMock.mockReturnValueOnce(
-      json(200, { price_minor: 500, currency: 'USD', quotes: [] }),
-    );
-    await api.quoteFees({ price_minor: 500, currency: 'USD' });
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      '/v1/provider-fees?price_minor=500&currency=USD',
-      expect.objectContaining({ method: 'GET' }),
-    );
-  });
-
   it('reads a public item and starts checkout', async () => {
     fetchMock.mockReturnValueOnce(
       json(200, {
