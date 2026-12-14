@@ -86,9 +86,17 @@ function numberField(state: unknown, field: keyof HistoryState): number {
   return 0;
 }
 
+/** A saved scroll, or null when the entry was never left (nothing to restore). */
+function savedScroll(state: unknown): number | null {
+  if (state && typeof state === 'object') {
+    const value = (state as Record<string, unknown>).hbScroll;
+    if (typeof value === 'number') return value;
+  }
+  return null;
+}
+
 /** Restore a page's scroll once it has rendered; retry while its data loads. */
 function restoreScroll(target: number): void {
-  if (target === 0) return;
   let frames = 0;
   const step = () => {
     window.scrollTo(0, target);
@@ -125,7 +133,8 @@ export function useRoute(): {
     const onPop = () => {
       setLocation(read());
       setHistoryDepth(numberField(window.history.state, 'hbDepth'));
-      restoreScroll(numberField(window.history.state, 'hbScroll'));
+      const scroll = savedScroll(window.history.state);
+      if (scroll !== null) restoreScroll(scroll);
     };
     window.addEventListener('popstate', onPop);
     return () => {
