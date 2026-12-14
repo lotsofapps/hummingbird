@@ -131,6 +131,10 @@ importers:
       hummingbird-creator-sdk:
         specifier: workspace:*
         version: link:../../packages/creator-sdk
+    devDependencies:
+      playwright-core:
+        specifier: ^1.65.1
+        version: 1.65.1
 
   apps/usage-api:
     dependencies:

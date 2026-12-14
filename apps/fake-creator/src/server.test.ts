@@ -480,6 +480,9 @@ describe('fake-creator checkout face', () => {
     expect(response.headers.get('content-security-policy')).toContain(
       "default-src 'none'",
     );
+    expect(response.headers.get('content-security-policy')).toContain(
+      `form-action 'self' ${platformOrigins.development};`,
+    );
     const html = await response.text();
     expect(html).toContain('name="order_id" value="order-1"');
     expect(html).toContain('name="checkout_key" value="checkout-key-1"');
@@ -538,8 +541,11 @@ describe('fake-creator checkout face', () => {
     });
 
     const page = await getCheckout(url, 'https://dashboard.test/some/path');
-    const html = await page.text();
     expect(page.status).toBe(200);
+    expect(page.headers.get('content-security-policy')).toContain(
+      "form-action 'self' https://dashboard.test;",
+    );
+    const html = await page.text();
     expect(html).toContain(
       'name="platform_base_url" value="https://dashboard.test"',
     );
@@ -615,6 +621,9 @@ describe('fake-creator checkout face', () => {
     });
     expect(response.status).toBe(303);
     expect(response.headers.get('location')).toBe(`${dashboard}/purchase`);
+    expect(response.headers.get('content-security-policy')).toContain(
+      `form-action 'self' ${dashboard};`,
+    );
     expect(notices[0]?.url).toBe(`${dashboard}/v1/orders/order-2/paid-notice`);
   });
 
@@ -626,6 +635,9 @@ describe('fake-creator checkout face', () => {
     expect(response.status).toBe(303);
     expect(response.headers.get('location')).toBe(
       `${platformOrigins.development}/purchase`,
+    );
+    expect(response.headers.get('content-security-policy')).toContain(
+      `form-action 'self' ${platformOrigins.development};`,
     );
     expect(notices).toHaveLength(1);
 

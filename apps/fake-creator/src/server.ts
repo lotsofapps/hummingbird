@@ -163,25 +163,33 @@ function send(response: ServerResponse, status: number, body?: unknown): void {
   response.end(text);
 }
 
-// The checkout page is self-contained: no script, no image, no font. The
-// policy allows only the inline style sheet and a form that posts back here.
+// The checkout page is self-contained: no script, no image, no font. By
+// default the policy allows only the inline style sheet and a form that posts
+// back here. Browser form-action covers the redirects a form submission
+// follows, so a page whose form response redirects to the platform must name
+// that origin too.
 const checkoutHeaders = {
   'cache-control': 'no-store',
   'referrer-policy': 'no-referrer',
   'x-content-type-options': 'nosniff',
-  'content-security-policy':
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
 };
+
+function contentSecurityPolicy(formActions: string[]): string {
+  const actions = ["'self'", ...formActions].join(' ');
+  return `default-src 'none'; style-src 'unsafe-inline'; form-action ${actions}; frame-ancestors 'none'`;
+}
 
 function sendHtml(
   response: ServerResponse,
   status: number,
   html: string,
   location?: string,
+  formActions: string[] = [],
 ): void {
   if (response.writableEnded || response.destroyed) return;
   response.writeHead(status, {
     ...checkoutHeaders,
+    'content-security-policy': contentSecurityPolicy(formActions),
     'content-type': 'text/html; charset=utf-8',
     ...(location ? { location } : {}),
   });
@@ -551,14 +559,16 @@ export function createFakeCreator(
       );
       return;
     }
-    sendHtml(
-      response,
-      200,
-      checkoutHtml(
-        fields,
-        checkoutOrigin(url.searchParams.get('platform_base_url')),
-      ),
+    // Chromium checks form-action on the redirect after the form POST against
+    // this page's policy, so the page must name the origin the browser will
+    // land on. That is the handoff origin when it is allowed, and the
+    // configured platform otherwise, exactly as the POST decides it.
+    const handoffOrigin = checkoutOrigin(
+      url.searchParams.get('platform_base_url'),
     );
+    sendHtml(response, 200, checkoutHtml(fields, handoffOrigin), undefined, [
+      handoffOrigin ?? configuredOrigin,
+    ]);
   }
 
   // Play the creator: take the provider's signed notice, verify it with the
@@ -675,6 +685,7 @@ export function createFakeCreator(
         'Your purchase is confirmed. Continue to see your claim code.',
       ),
       returnUrl,
+      [new URL(targetOrigin).origin],
     );
   }
 
