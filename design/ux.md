@@ -122,7 +122,7 @@ A new creator sees:
 - A short index: one row per offer with name, `$12.00 · 500 credits · valid 30 days`, and one
   state word (`live`, `draft`). `New offer` and `Plans` sit under the list.
 - An offer page holds its whole offer: name and state, the price, quota and validity, the
-  plan it reads, the provider, the endpoint and display facts. It opens with the
+  plan it reads, the endpoint and display facts. It opens with the
   trail `Offers / xA568`.
 - The buy link (`hmb.sh/xA568`) with `Copy` is the one live pane on the page: one link for
   every buyer. `Preview` opens the buyer preview as a sheet, marked `Keep it safe. This is
