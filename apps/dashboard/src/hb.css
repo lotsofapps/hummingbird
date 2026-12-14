@@ -179,6 +179,20 @@
 }
 .hb .f-rail a.on .ic { color: var(--hb-ink); }
 
+/* Back returns to the previous console page at its old scroll position. */
+.hb .f-back {
+  align-self: flex-start;
+  margin: 0 0 1.1cqw; padding: .5cqw 1.5cqw;
+  background: none; border: 0; border-left: 3px solid transparent;
+  color: var(--hb-on-char-2);
+  font-family: var(--hb-cond); font-weight: 600;
+  font-size: 1.3cqw; letter-spacing: .09em; text-transform: uppercase;
+  cursor: pointer;
+}
+.hb .f-back::before { content: "←"; margin-right: .6cqw; font-family: var(--hb-ui); }
+.hb .f-back:hover:not(:disabled) { color: var(--hb-on-char); }
+.hb .f-back:disabled { color: var(--hb-on-char-3); cursor: default; }
+
 /* ---------- trail ---------- */
 
 .hb .trail {
@@ -700,6 +714,8 @@
   background: rgba(20, 22, 23, .58);
   overflow: auto;
 }
+/* A wide sheet spans the frame, not only the column beside the rail. */
+.hb .sheetlayer.wide { left: -17cqw; }
 /* margin:auto centres a sheet that fits, and falls back to 0 when the sheet
    is taller than the layer, so its top stays reachable by scrolling. */
 .hb .sheet {
@@ -709,6 +725,12 @@
   border: 1px solid var(--hb-ink);
   box-shadow: 0 18px 40px rgba(0, 0, 0, .35);
   padding: 1.4cqw 1.5cqw 1.2cqw;
+}
+/* The buyer preview and the item editor need the room of the buyer page. */
+.hb .sheet.wide { width: 92%; max-width: 1040px; }
+.hb .pvpage {
+  margin-top: 1.2cqw; padding-top: 1.2cqw;
+  border-top: 1px solid var(--hb-rule-soft);
 }
 .hb .sheet .stop { display: flex; align-items: flex-start; gap: 1.2cqw; padding-bottom: 1cqw; border-bottom: 1px solid var(--hb-ink); }
 .hb .sheet .slab {
@@ -884,6 +906,15 @@
   .hb .f-rail a .ic { width: 16px; height: 16px; }
   .hb .f-rail a.on { background: transparent; color: var(--hb-on-char); border-top-color: var(--hb-orange); }
   .hb .f-rail a.on .ic { color: var(--hb-orange-2); }
+  .hb .f-back {
+    flex: none; align-self: stretch;
+    width: 58px; margin: 0; padding: 8px 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border-left: 0; border-right: 1px solid var(--hb-char-rule);
+    border-top: 2px solid transparent; margin-top: -2px;
+    font-size: 10px; letter-spacing: .06em;
+  }
+  .hb .f-back::before { margin: 0; font-size: 15px; line-height: 1; }
   .hb .preview .f-rail { position: static; }
   .hb .trail { margin: 0 -16px; padding: 9px 16px; font-size: 8.5px; gap: 6px; }
   .hb .head { margin: 0 -16px; padding: 13px 16px 14px; gap: 10px; }
@@ -963,7 +994,8 @@
   .hb .sect .v .acts { font-size: 8px; gap: 12px; margin-top: 5px; }
   .hb .steps { font-size: 10px; gap: 5px 12px; }
   .hb .sheetlayer { padding: 12px 16px 16px; }
-  .hb .sheet { width: 100%; padding: 13px 14px 11px; }
+  .hb .sheetlayer.wide { left: 0; }
+  .hb .sheet, .hb .sheet.wide { width: 100%; max-width: none; padding: 13px 14px 11px; }
   .hb .sheet .stop { gap: 10px; padding-bottom: 10px; }
   .hb .sheet .slab { font-size: 7.5px; }
   .hb .sheet .sname { font-size: 24px; }

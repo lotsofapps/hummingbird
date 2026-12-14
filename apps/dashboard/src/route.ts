@@ -76,34 +76,91 @@ export function pathForRoute(route: Route): string {
   return route.view === 'index' ? '/setup' : `/setup/${route.view}`;
 }
 
+type HistoryState = { hbDepth?: number; hbScroll?: number };
+
+function numberField(state: unknown, field: keyof HistoryState): number {
+  if (state && typeof state === 'object') {
+    const value = (state as Record<string, unknown>)[field];
+    if (typeof value === 'number') return value;
+  }
+  return 0;
+}
+
+/** A saved scroll, or null when the entry was never left (nothing to restore). */
+function savedScroll(state: unknown): number | null {
+  if (state && typeof state === 'object') {
+    const value = (state as Record<string, unknown>).hbScroll;
+    if (typeof value === 'number') return value;
+  }
+  return null;
+}
+
+/** Restore a page's scroll once it has rendered; retry while its data loads. */
+function restoreScroll(target: number): void {
+  let frames = 0;
+  const step = () => {
+    window.scrollTo(0, target);
+    if (Math.abs(window.scrollY - target) <= 1 || frames++ > 90) return;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 /**
  * Console routes are real routes: the rail, trail and browser back button all
  * agree. The query is kept so `?order=` and `?plan=` deep links open a pane.
+ * Each entry records its depth and scroll, so the console can offer one Back
+ * control and return a child page to the list at the same place.
  */
 export function useRoute(): {
   path: string;
   search: string;
   navigate: (next: string) => void;
+  canGoBack: boolean;
 } {
   const read = () => ({
     path: normalize(window.location.pathname),
     search: window.location.search,
   });
   const [location, setLocation] = useState(read);
+  const [historyDepth, setHistoryDepth] = useState(() =>
+    numberField(window.history.state, 'hbDepth'),
+  );
 
   useEffect(() => {
-    const onPop = () => setLocation(read());
+    const previous = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    const onPop = () => {
+      setLocation(read());
+      setHistoryDepth(numberField(window.history.state, 'hbDepth'));
+      const scroll = savedScroll(window.history.state);
+      if (scroll !== null) restoreScroll(scroll);
+    };
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.history.scrollRestoration = previous;
+    };
   }, []);
 
   const navigate = useCallback((next: string) => {
-    window.history.pushState(null, '', next);
+    const current = window.history.state;
+    const depth = numberField(current, 'hbDepth');
+    // Remember where this page was, so Back returns to the same place.
+    window.history.replaceState(
+      {
+        ...(current && typeof current === 'object' ? current : {}),
+        hbScroll: window.scrollY,
+      },
+      '',
+    );
+    window.history.pushState({ hbDepth: depth + 1 }, '', next);
+    setHistoryDepth(depth + 1);
     setLocation({
       path: normalize(window.location.pathname),
       search: window.location.search,
     });
   }, []);
 
-  return { ...location, navigate };
+  return { ...location, navigate, canGoBack: historyDepth > 0 };
 }

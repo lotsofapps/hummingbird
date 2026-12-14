@@ -721,6 +721,19 @@ async function captureViewport(page: Page, name: string): Promise<void> {
   }
 }
 
+/** Keep one element whole, even when it sits below the viewport. */
+async function captureLocator(
+  locator: ReturnType<Page['locator']>,
+  name: string,
+): Promise<void> {
+  await locator.scrollIntoViewIfNeeded();
+  await locator.screenshot({ path: join(screenshotDir, name) });
+  if (evidenceDir) {
+    mkdirSync(evidenceDir, { recursive: true });
+    await locator.screenshot({ path: join(evidenceDir, name) });
+  }
+}
+
 describe('dashboard visual', () => {
   let browser: Browser | undefined;
   let server: Server | undefined;
@@ -2267,36 +2280,199 @@ describe('dashboard visual', () => {
             ...item.display_metadata,
             name: 'Demo item draft',
           },
-          presentation: { layout: 'poster', ...image },
           published_at: null,
         };
+        for (const layout of ['classic', 'split', 'poster'] as const) {
+          const { page, failures } = await openPage(
+            browser!,
+            width,
+            origin,
+            '/offers/item_1',
+            {
+              overrides: {
+                '/v1/items': [{ ...draft, presentation: { layout, ...image } }],
+              },
+            },
+          );
+          try {
+            await page
+              .locator('.pane.buy')
+              .getByRole('button', { name: 'Preview' })
+              .click();
+            const sheet = page.locator('.sheet.wide');
+            await visible(sheet, 'wide buyer page sheet');
+            await visible(
+              page.locator('[data-offer-preview] [data-presentation-layout]'),
+              `${layout} draft preview`,
+            );
+            await visible(
+              sheet.getByText('This offer is a draft', { exact: false }),
+              'draft notice',
+            );
+            await page.waitForFunction(() =>
+              Array.from(document.images).every((entry) => entry.complete),
+            );
+            const buyer = page.locator('[data-offer-preview] .buyer-offer');
+            const box = await buyer.boundingBox();
+            expect(
+              box,
+              `${layout} preview at ${width}px has a box`,
+            ).not.toBeNull();
+            if (width === 1440) {
+              // The buyer page keeps its designed width: 560 classic/poster,
+              // 900 split capped by the frame's content width.
+              expect(
+                box!.width,
+                `${layout} preview is not squeezed at desktop width`,
+              ).toBeGreaterThanOrEqual(layout === 'split' ? 760 : 540);
+            } else {
+              expect(
+                box!.width,
+                `${layout} preview fits the phone sheet`,
+              ).toBeLessThanOrEqual(340);
+              const overflow = await page.evaluate(
+                () => document.documentElement.scrollWidth - window.innerWidth,
+              );
+              expect(
+                overflow,
+                `${layout} phone preview does not overflow`,
+              ).toBeLessThanOrEqual(1);
+            }
+            expect(failures).toEqual([]);
+            // A tall viewport lets the whole preview sit in the sheet for
+            // the evidence shot; the width stays the one under test.
+            await page.setViewportSize({
+              width,
+              height: width === 1440 ? 2000 : 2400,
+            });
+            await captureLocator(
+              page.locator('[data-offer-preview]'),
+              `buyer-preview-${layout}-${width}.png`,
+            );
+          } finally {
+            await page.context().close();
+          }
+        }
+      }
+    },
+  );
+
+  it(
+    'gives the item editor a wide sheet and drops the read-only provider row',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of [1440, 390]) {
         const { page, failures } = await openPage(
           browser!,
           width,
           origin,
           '/offers/item_1',
-          { overrides: { '/v1/items': [draft] } },
         );
         try {
-          await page
-            .locator('.pane.buy')
-            .getByRole('button', { name: 'Preview' })
-            .click();
-          const sheet = page.locator('.sheet');
-          await visible(sheet, 'buyer page sheet');
           await visible(
-            page.locator('[data-offer-preview] [data-presentation-layout]'),
-            'draft preview',
+            page.getByRole('heading', { level: 2, name: 'demo-item' }),
+            `${width}px item detail`,
           );
-          await visible(
-            sheet.getByText('This offer is a draft', { exact: false }),
-            'draft notice',
+          const keys = (await page.locator('.kv .k').allInnerTexts()).map(
+            (entry) => entry.toLowerCase(),
           );
-          await page.waitForFunction(() =>
-            Array.from(document.images).every((entry) => entry.complete),
+          expect(keys, `${width}px detail has no provider row`).not.toContain(
+            'provider',
           );
+          // The fee pane keeps the provider's name and its cut.
+          expect(
+            (await page.locator('.money').innerText()).toLowerCase(),
+          ).toContain('stripe keeps');
+          await capture(page, `offer-detail-${width}.png`);
+
+          await page.getByRole('link', { name: 'Edit' }).click();
+          const sheet = page.locator('.sheet.wide');
+          await visible(sheet, `${width}px edit sheet`);
+          const box = await sheet.boundingBox();
+          expect(box, `${width}px edit sheet has a box`).not.toBeNull();
+          expect(
+            box!.width,
+            `${width}px edit sheet is wide at desktop`,
+          ).toBeGreaterThan(width === 1440 ? 700 : 300);
+          expect(box!.width).toBeLessThanOrEqual(width - 16);
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          );
+          expect(overflow, `${width}px edit sheet fits`).toBeLessThanOrEqual(1);
           expect(failures).toEqual([]);
-          await captureViewport(page, `buyer-preview-${width}.png`);
+          await page.setViewportSize({
+            width,
+            height: width === 1440 ? 1600 : 1800,
+          });
+          await captureLocator(sheet, `edit-sheet-${width}.png`);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'adds one Back control that returns the offer at its old scroll position',
+    { timeout: 120_000 },
+    async () => {
+      const manyCoupons = Array.from({ length: 24 }, (_, index) => ({
+        ...coupon,
+        id: `coupon_${index}`,
+        code: `SAVE${index}`,
+      }));
+      for (const width of [1440, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers/item_1',
+          { overrides: { '/v1/coupons': { coupons: manyCoupons } } },
+        );
+        try {
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'demo-item' }),
+            `${width}px item detail`,
+          );
+          const back = page.getByRole('button', { name: 'Back' });
+          await visible(back, `${width}px Back control`);
+          expect(
+            await back.isDisabled(),
+            `${width}px Back is disabled on the first page`,
+          ).toBe(true);
+
+          const planLink = page.locator('.kv a').first();
+          await planLink.evaluate((element) => {
+            const top =
+              element.getBoundingClientRect().top + window.scrollY - 200;
+            window.scrollTo(0, Math.max(0, top));
+          });
+          await planLink.scrollIntoViewIfNeeded();
+          const before = await page.evaluate(() => window.scrollY);
+          expect(before, `${width}px detail scrolls`).toBeGreaterThan(0);
+          await planLink.click();
+          await expect
+            .poll(() => page.evaluate(() => window.location.pathname))
+            .toBe('/offers/plans');
+          // The plan sheet opens over the list and keeps the page behind it
+          // out of the accessibility tree, so read the heading by style.
+          const plansHeading = page.locator('.head h2');
+          await visible(plansHeading, `${width}px plans page`);
+          expect((await plansHeading.innerText()).toLowerCase()).toBe('plans');
+          expect(await back.isEnabled()).toBe(true);
+
+          await back.click();
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'demo-item' }),
+            `${width}px offer returned`,
+          );
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY), {
+              timeout: 5000,
+            })
+            .toBeGreaterThanOrEqual(before - 2);
+          expect(failures).toEqual([]);
+          await captureLocator(page.locator('.f-rail'), `back-${width}.png`);
         } finally {
           await page.context().close();
         }
