@@ -367,6 +367,9 @@ export function SignInOptions({
               <span>Creator console · v3.1</span>
             </div>
             <div className="sp" />
+            <a className="f-guide" href="/guide">
+              Guide
+            </a>
           </div>
           <main className="f-main entry-main">
             <div className="head band-login">

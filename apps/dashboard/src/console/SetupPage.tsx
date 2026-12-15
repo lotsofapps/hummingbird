@@ -767,21 +767,25 @@ export async function notifyPaid(event) {
       <div className="sect">
         <div className="k">Auth</div>
         <div className="v">
-          Bearer server key <span className="mut">read entitlements only</span>
+          Bearer server key{' '}
+          <span className="mut">Creator API and Usage API</span>
         </div>
       </div>
       <div className="sect">
-        <div className="k">Three calls</div>
+        <div className="k">Start with</div>
         <div className="v">
           <div className="steps">
             <span>
-              <b>01</b> GET /v1/catalog
+              <b>01</b> GET /v1/provider/catalog
             </span>
             <span>
-              <b>02</b> POST /v1/entitlements/verify
+              <b>02</b> PUT /v1/items/:id/provider-price
             </span>
             <span>
-              <b>03</b> POST /v1/provider/prices/ack
+              <b>03</b> POST /v1/usage/authorize
+            </span>
+            <span>
+              <b>04</b> POST /v1/items/:id/claim-code
             </span>
           </div>
           <div className="acts">
@@ -790,7 +794,7 @@ export async function notifyPaid(event) {
               className="lnk"
               onClick={() => {
                 void navigator.clipboard?.writeText(
-                  `curl -H "Authorization: Bearer $SERVER_KEY" ${base}/v1/catalog`,
+                  `curl -H "Authorization: Bearer $SERVER_KEY" ${base}/v1/provider/catalog`,
                 );
               }}
             >
@@ -819,20 +823,48 @@ export async function notifyPaid(event) {
       <div className="sect">
         <div className="k">Your service calls</div>
         <div className="v">
-          POST <code>/v1/orders/:id/paid-notice</code>{' '}
-          <span className="mut">on the platform base URL</span>
+          <div className="guide-row">
+            <code>POST /v1/orders/:id/paid-notice</code>
+            <span className="mut">payment proof</span>
+          </div>
+          <div className="guide-row">
+            <code>POST /v1/items/:id/claim-code</code>
+            <span className="mut">off-platform sale</span>
+          </div>
+          <div className="guide-row">
+            <code>POST /v1/usage/authorize</code>
+            <span className="mut">before metered work</span>
+          </div>
         </div>
       </div>
-      <div className="grouplab">Paid notice</div>
+      <div className="grouplab">SDK and guide</div>
       <div className="sect">
         <div className="k">No package yet</div>
         <div className="v">
           <div className="note">
-            No SDK package is published yet. Your service calls the paid notice
-            route directly.
+            No SDK package is published yet. The direct paid-notice HTTP call is
+            the primary integration.
+          </div>
+          <pre className="guide-code">{paidNoticeHttp}</pre>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Full guide</div>
+        <div className="v">
+          <div className="guide-row">
+            <a className="lnk" href="/guide">
+              Public guide
+            </a>
+            <a className="lnk" href="/guide.md">
+              Markdown
+            </a>
+            <a className="lnk" href="/llms.txt">
+              llms.txt
+            </a>
           </div>
         </div>
       </div>
+      <div className="grouplab">Paid notice</div>
       <div className="sect">
         <div className="k">Environment</div>
         <div className="v">

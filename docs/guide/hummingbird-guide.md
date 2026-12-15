@@ -1,0 +1,1739 @@
+# Hummingbird guide
+
+Hummingbird is a digital-product platform for creator-run AI services. The
+creator sells a prepaid plan through the platform or an off-platform channel,
+the buyer gets a claim code or access secret, and the creator's own service
+meters usage against the purchased budget through the Usage API. The platform
+keeps the books; it does not run the AI model, hold provider secrets, or rely on
+a browser redirect as proof of payment.
+
+This is the canonical guide. The same text is published as a page at `/guide`,
+as raw Markdown at `/guide.md`, and as an agent index at `/llms.txt`.
+
+## For agents
+
+This section is the quick machine-readable contract. Read `/guide.md` for the
+full text, examples, and endpoint details.
+
+- **System:** prepaid entitlements for creator-run AI services. Creator setup,
+  buyer checkout, signed payment notice, one-time claim redemption, and an
+  atomic usage budget ledger.
+- **Authoritative store:** PostgreSQL. The ledger is append-only. Usage
+  decisions fail closed and never overspend.
+- **Data format:** JSON UTF-8 on every API route. Amounts are integers in minor
+  units (for example cents). Currency is three uppercase letters (`USD`).
+  Identifiers and path ids are usually UUIDs unless noted.
+- **Errors:** every error body is `{"code": "...", "message": "...",
+  "request_id": "..."}`. Codes and remedies are in
+  [Errors and remedies](#errors-and-remedies).
+- **Auth:** creator routes take `Authorization: Bearer <server key>` or the
+  dashboard session cookie. Usage API routes take only the Bearer server key.
+  Public buyer routes need no auth. Key management routes require the session
+  cookie. Operator routes require `OPERATOR_TOKEN`.
+- **No-store:** all `/v1/*` and `/auth/*` responses carry `Cache-Control:
+  no-store`. Never cache them in a shared cache.
+- **Run ids:** send `X-Run-Id` when you have one; the platform echoes it and
+  writes it on every log and money-path step for that buyer run.
+- **Never log:** server keys, access secrets, claim codes, purchase handles,
+  ticket tokens or links, recovery sessions or codes, checkout keys, provider
+  webhook secrets, `Authorization` or cookie headers, or buyer emails.
+- **Public publish locations:** `/guide`, `/guide.md`, `/llms.txt` — all public,
+  no sign-in route gate, served from the dashboard origin.
+
+### Base URLs
+
+All paths below are relative to the platform origin.
+
+| Environment | Base URL | Notes |
+| --- | --- | --- |
+| Production | `https://flea-market-dashboard.onrender.com` | Public dashboard origin; `/v1/*` and `/auth/*` are routed to the APIs. |
+| Staging | `https://flea-market-dashboard.onrender.com` | Staging public origin for the staging fleet. Free Render instances sleep when idle; wake them before a timed call. |
+| Development | `http://127.0.0.1:8080` | Local stack default. |
+
+The Creator API and Usage API are separate deployables behind the same public
+origin. Use the origin your setup was provisioned with. In development the
+dashboard proxies `/v1` and `/auth` to the local Creator API.
+
+Raw guide files:
+
+```text
+/guide             human page, console layout, public
+/guide.md          full canonical Markdown, public
+/llms.txt          this agent section plus guide section index, public
+```
+
+### Endpoint index
+
+| Area | Methods and paths |
+| --- | --- |
+| Auth | `GET /auth/providers`, `GET /auth/login`, `GET /auth/login/<provider>`, `GET /auth/me`, `POST /auth/logout`, provider callback `GET /auth/<provider>/callback` (OIDC also `/auth/callback`) |
+| Server keys | `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/:keyId` (session cookie only) |
+| Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `POST /v1/projects/:id/archive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
+| Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
+| Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id?project_id=`, `GET /v1/items/:id/preview?project_id=`, `POST /v1/items/metadata-preview`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
+| Provider price | `GET /v1/provider/catalog`, `PUT /v1/items/:id/provider-price` |
+| Creator endpoint | `GET /v1/connections?project_id=`, `POST /v1/connections`, `PUT /v1/connections/:id`, `DELETE /v1/connections/:id?project_id=`, `POST /v1/connections/:id/test?project_id=` |
+| Provider connection | `GET /v1/provider-connections`, `POST /v1/provider-connections`, `POST /v1/provider-connections/:id/rotate`, `POST /v1/provider-connections/:id/retire` |
+| Profile and notifications | `PUT /v1/profile`, `PUT /v1/notifications` |
+| Coupons | `GET /v1/coupons`, `POST /v1/coupons`, `PATCH /v1/coupons/:id`, `POST /v1/coupons/:id/deactivate` |
+| Off-platform | `POST /v1/tickets`, `POST /v1/items/:id/claim-code` |
+| Paid notice | `POST /v1/orders/:id/paid-notice` |
+| Creator reads | `GET /v1/orders?project_id=&limit=`, `GET /v1/orders/:id?project_id=`, `GET /v1/entitlements?project_id=&limit=`, `GET /v1/claims?project_id=&limit=`, `POST /v1/claims/:id/reveal?project_id=`, `GET /v1/entitlements/:id/balance?project_id=`, `GET /v1/audit?project_id=&limit=`, `GET /v1/alerts?project_id=&limit=`, `GET /v1/provider-fees` |
+| Public buyer | `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code` |
+| Purchase recovery | `POST /v1/public/purchase-recovery`, `POST /v1/public/purchase-recovery/verify`, `GET /v1/public/purchase-recovery/orders`, `POST /v1/public/purchase-recovery/handle` |
+| Usage API | `POST /v1/usage/authorize`, `POST /v1/usage/settle`, `POST /v1/usage/release`, `GET /v1/entitlements/:id/balance` |
+| Operator | `/v1/operator/creators`, `/v1/operator/creators/:creatorId/verified-email`, `/v1/operator/creators/:creatorId/keys`, `/v1/operator/creators/:creatorId/endpoint`, `/v1/operator/creators/:creatorId/connections`, `/v1/operator/creators/:creatorId/keys/:keyId`, `/v1/operator/entitlements/:entitlementId/revoke`, `/v1/operator/requests`, `/v1/operator/orders/:orderId/support-handle` |
+| Health | `GET /healthz`, `GET /readyz`, `GET /version` (Creator API), `GET /metrics` |
+
+### First calls to make
+
+1. Read `GET /v1/public/items/<link_id>` to see what a buyer sees.
+2. For a creator service, send `Authorization: Bearer $HUMMINGBIRD_SERVER_KEY`
+   and a project id from `GET /v1/projects`.
+3. For usage, call `POST /v1/usage/authorize` before doing work. Treat every
+   non-`allowed` answer, timeout, or transport error as refusal.
+4. For an off-platform sale, call `POST /v1/items/<item_id>/claim-code` with a
+   fresh `idempotency_key` or the other channel's transaction number.
+5. On a timeout, retry with the same idempotency key. Never retry a new key for
+   the same logical operation.
+
+## What Hummingbird is
+
+The platform sells prepaid entitlements for creator-run AI services. It does
+not run the AI models and it does not store payment provider secrets. A creator
+sets up an offer and a service endpoint; the buyer pays through the creator's
+provider checkout or through an off-platform channel; the platform records the
+sale, issues a one-time claim, and tracks the purchased quota in a budget
+ledger.
+
+| Term | Meaning |
+| --- | --- |
+| Creator account | A tenant provisioned by the platform operator. One creator can link several sign-in identities that share a verified email. |
+| Project | A creator-owned grouping of plans, offers, and a service endpoint. Buyers do not see the project name except as seller context. |
+| Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. Plan versions are immutable. |
+| Offer / item | A sellable item that names a plan version, provider, product reference, service endpoint, display metadata, and an optional presentation layout. Each item has a public `link_id`. |
+| Buyer checkout | The public flow that creates an order, reserves one fulfillment unit, and sends the buyer to the provider checkout URL. |
+| Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code. |
+| Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or an off-platform sale. |
+| Claim link / ticket | An off-platform sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
+| Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret` shown once, and `expires_at`. |
+| Usage API | The service that authorizes and records spending against an entitlement's budget with atomic holds. |
+| Paid notice | The creator service's authenticated statement that a provider payment completed. The platform verifies it against the stored order key, amount, currency, tenant, and state. |
+| Service URL / creator endpoint | The HTTPS host the platform calls for product metadata, reservations, and reservation confirmation. |
+| Provider connection | A creator-owned payment provider record with an optional account id and checkout page URL. No provider secret is stored. |
+| Off-platform sale | A sale paid outside the platform's provider checkout, recorded by the creator. It joins the same order, claim, and ledger path. |
+
+Two paths meet at entitlement redemption:
+
+```text
+Buyer → Creator API public purchase routes → reserve unit + write pending order
+       → redirect to provider checkout
+       → provider webhook to creator service (creator verifies signature)
+       → creator service posts paid notice with server key
+       → platform confirms reservation consumption
+       → claim code issued → buyer redeems → entitlement + access secret
+
+Creator service → Usage API → PostgreSQL budget ledger (authorize / settle / release)
+
+Off-platform sale → creator mints ticket or claim code
+                  → reservation consumed → claim code / link spend
+                  → buyer gets entitlement + access secret
+```
+
+## Environments and base URLs
+
+| Environment | Base URL | What to know |
+| --- | --- | --- |
+| Production | `https://flea-market-dashboard.onrender.com` | Public dashboard origin. Never guess the production origin; use one you checked against an allowlist. |
+| Staging | `https://flea-market-dashboard.onrender.com` | Staging dashboard fronting the staging fleet. Test sales here. Free Render services stop after 15 idle minutes and take up to about a minute to wake. |
+| Development | `http://127.0.0.1:8080` | Local stack. The dashboard proxies `/v1` and `/auth` to the local Creator API. |
+
+All API paths in this guide are relative to the environment's base URL. The
+Creator API and Usage API are separate deployables, but the public origin routes
+`/v1/usage/*` and `/v1/entitlements/*` to the Usage API and the other `/v1/*`
+and `/auth/*` paths to the Creator API. A split deployment may give you a
+different API origin; use the base URL your setup names.
+
+In production, never let a client choose the platform target implicitly. Use an
+explicit origin you already checked against an allowlist.
+
+## Authentication and keys
+
+| Caller | Credential | Header or storage | Scope |
+| --- | --- | --- | --- |
+| Creator service | Creator API key (server key) | `Authorization: Bearer <key>` | Creator routes except `/v1/keys`; Usage API. |
+| Signed-in creator browser | Session cookie `hb_session` | `Cookie` (HttpOnly, server-managed) | Creator routes including `/v1/keys`. |
+| Public buyer | None, or purchase cookie / handle | `fm_purchase` cookie scoped to `/v1/public/purchase` | Public item, checkout, purchase status, ticket, claim redemption, recovery. |
+| Operator | `OPERATOR_TOKEN` | `Authorization: Bearer <token>` | `/v1/operator/*` only. |
+| Payment provider | Provider webhook signed with creator's own provider secret | Sent to the creator service, not to Hummingbird | The creator service verifies it and sends a paid notice. |
+
+Creator scope comes from the validated key or session, mapped to the
+operator-provisioned creator. Never trust a caller-supplied creator id or
+project id as tenant proof. A `project_id` in a request only selects among the
+authenticated creator's projects; a missing, foreign, archived, or unknown
+project answers the same `404`.
+
+### Issue and store server keys
+
+In the console: **Setup → Server keys → Issue key**. A key is shown once and
+never again. Set it in your service as `HUMMINGBIRD_SERVER_KEY`. The same key is
+used in both directions:
+
+- Your service sends it as the Bearer token on paid notices, claim-code calls,
+  reads, and Usage API calls.
+- The platform sends it as the Bearer token when it calls your service endpoint.
+
+Revoking a key stops service at the next call; there is no grace period. Key
+management routes accept only the dashboard session cookie, never an API key,
+so a leaked API key cannot mint or revoke keys.
+
+### Never log or expose
+
+Never log or cache:
+
+- creator API keys or `HUMMINGBIRD_SERVER_KEY`;
+- access secrets from claim or ticket redemption;
+- claim codes;
+- purchase handles or the `fm_purchase` cookie;
+- ticket links or tokens;
+- recovery sessions or six-digit recovery codes;
+- checkout keys (`checkout_nonce` / `checkout_key`);
+- provider webhook secrets, signatures, or full provider payloads;
+- buyer or recovery email addresses;
+- `Authorization`, `Cookie`, and raw headers.
+
+Use ids (`order_id`, `claim_id`, `entitlement_id`, `hold_id`, `ticket_id`,
+`connection_id`) for correlation. Access secrets and claim codes are shown once;
+the platform stores hashes or ciphertext and cannot show an access secret again.
+
+## Buyer journey
+
+Buyers do not have platform accounts. A buyer can buy a card sale from a public
+buy link, redeem a claim code, or spend an off-platform ticket link.
+
+### 1. Open the offer
+
+The creator shares `/buy/<link_id>`, where `link_id` is the item's public link
+id, not its internal UUID. The page reads:
+
+```bash
+curl -s https://flea-market-dashboard.onrender.com/v1/public/items/<link_id>
+```
+
+Response:
+
+```json
+{
+  "slug": "starter",
+  "name": "Starter",
+  "description": "One hundred requests.",
+  "image_url": "https://creator.example/cover.png",
+  "presentation": {
+    "layout": "classic",
+    "icon_url": null,
+    "hero_url": null,
+    "gallery_urls": []
+  },
+  "price_minor": 2000,
+  "currency": "USD",
+  "quota": 100,
+  "quota_unit": "requests",
+  "validity_seconds": 2592000,
+  "provider": "paddle",
+  "endpoint_url": "https://creator.example",
+  "seller_name": "Northline",
+  "operations": { "generate": 1, "analyze": 2 },
+  "purchasable": true
+}
+```
+
+`purchasable` is false only for a state that refuses checkout, such as an
+invalid provider connection or a missing provider price acknowledgement. A
+pending provider connection stays buyable. Unknown links answer `404` with
+`{"code":"not_found"}`.
+
+### 2. Apply a coupon, optionally
+
+Quotes do not reserve or redeem; they only calculate the discount.
+
+```bash
+curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/coupons/quote \
+  -H 'content-type: application/json' \
+  -d '{"sellable_item_link_id":"<link_id>","code":"SAVE10"}'
+```
+
+Response:
+
+```json
+{ "valid": true, "discount_minor": 200, "final_price_minor": 1800 }
+```
+
+Invalid or inactive codes return `{"valid": false}`.
+
+### 3. Start checkout
+
+`POST /v1/public/checkouts` accepts:
+
+```json
+{
+  "sellable_item_link_id": "<link_id>",
+  "idempotency_key": "<uuid>",
+  "coupon_code": "SAVE10",
+  "recovery_email": "buyer@example.com"
+}
+```
+
+`recovery_email` and `coupon_code` are optional. `idempotency_key` must be a
+UUID and is how a retried checkout avoids a second order. The request reserves
+one fulfillment unit from the creator endpoint before writing the order, then
+sets the `fm_purchase` HttpOnly cookie and returns:
+
+```json
+{ "order_id": "<uuid>", "checkout_url": "https://creator.example/checkout?..." }
+```
+
+```bash
+curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/checkouts \
+  -H 'content-type: application/json' \
+  -c purchase.cookies \
+  -d '{
+    "sellable_item_link_id": "<link_id>",
+    "idempotency_key": "3f2a7d1e-5c5b-4b8e-9c4d-2a1e7f6b8c9d"
+  }'
+```
+
+The browser is sent to `checkout_url`. The checkout page receives the order,
+creator, amount, currency, provider, price/discount references, and custom data
+including `order_id`, `checkout_nonce` (the checkout key), and `creator_id` as
+query parameters or provider metadata. If no custom checkout URL is configured,
+the platform `/purchase` page is the fallback handoff.
+
+The purchase cookie has path `/v1/public/purchase`, life 30 days, `SameSite=Lax`
+on same-site flows or `SameSite=None; Secure` on cross-site HTTPS flows. It is
+HttpOnly and page script never reads it.
+
+### 4. Pay and receive the claim
+
+The provider sends its completion webhook to the creator's own service. The
+creator service verifies the provider signature, reads the order id, checkout
+key, amount, and currency, and posts a paid notice to the platform. A browser
+redirect is never proof of payment.
+
+The platform confirms the order only when both are true:
+
+1. the payment notice is valid for the order and amount;
+2. the creator endpoint confirms that the reserved fulfillment unit was
+   consumed (`status: "consumed"`).
+
+After both, the platform creates the claim code. The purchase status endpoint
+then reports payment `paid`, fulfillment `fulfilled`, and the claim code.
+
+If confirmation times out, the order stays `pending_confirmation` and is
+retried. One alert is sent after 15 minutes and retries continue. A timeout
+alone never sets `resolution_required` and never permits a support override.
+
+### 5. View purchase status and redeem the claim
+
+The buyer's browser can read its purchase with the cookie:
+
+```bash
+curl -s https://flea-market-dashboard.onrender.com/v1/public/purchase \
+  -b purchase.cookies
+```
+
+Or a service can send the purchase handle as `Authorization: Bearer <handle>`.
+If both a cookie and a header are sent and they differ, the request is refused
+with `404`. Response:
+
+```json
+{
+  "payment_status": "paid",
+  "fulfillment_status": "fulfilled",
+  "claim_code": "ABC123...",
+  "order_id": "<uuid>",
+  "offer_name": "Starter",
+  "provider": "paddle",
+  "endpoint_url": "https://creator.example",
+  "price_minor": 2000,
+  "currency": "USD",
+  "quota": 100,
+  "quota_unit": "requests",
+  "validity_seconds": 2592000,
+  "created_at": "2026-12-15T10:00:00.000Z",
+  "claimed_at": null
+}
+```
+
+`claim_code` is present only after payment and fulfillment while the claim is
+unredeemed. The `/purchase` page shows the code and a "Claim this code" button.
+Redeem with:
+
+```bash
+curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/claims/redeem \
+  -H 'content-type: application/json' \
+  -d '{"claim_code":"<claim_code>"}'
+```
+
+Response:
+
+```json
+{
+  "entitlement_id": "<uuid>",
+  "access_secret": "<shown once>",
+  "expires_at": "2027-01-14T10:00:00.000Z"
+}
+```
+
+Give the buyer the `entitlement_id` and `access_secret`, and tell them to store
+the secret safely. The validity window starts at redemption, not at purchase.
+The platform cannot show the access secret again after this response.
+
+### 6. Recover a purchase
+
+Checkout email is optional and is used only for disclosed purchase recovery. It
+is deleted no later than 30 days after checkout. Buyers without the purchase
+cookie can recover a paid, unredeemed purchase at `/recover`:
+
+1. `POST /v1/public/purchase-recovery` with `{"email":"..."}` returns `202
+   {"received":true}` whether or not the email matches, to avoid disclosing
+   accounts. If it matches, a six-digit code is emailed.
+2. `POST /v1/public/purchase-recovery/verify` with
+   `{"email":"...","code":"123456"}` returns `{"recovery_session":"..."}`. The
+   code expires in 15 minutes, is single-use, and allows five attempts. The
+   recovery session expires in 10 minutes.
+3. `GET /v1/public/purchase-recovery/orders` with
+   `Authorization: Bearer <recovery_session>` returns
+   `{"orders":[{"order_id":"...","item_slug":"...","purchased_at":"..."}]}`.
+4. `POST /v1/public/purchase-recovery/handle` with the session Bearer and
+   `{"order_id":"<uuid>"}` sets the purchase cookie and returns
+   `{"received":true}`. The browser can then open `/purchase`.
+
+Recovery only returns orders that still have access to recover. After the
+30-day email window, support can issue a fresh purchase handle through the
+operator route if the claim is unredeemed.
+
+## Creator and service setup
+
+This is the full path from an empty creator account to a live offer and a
+working usage ledger.
+
+### 1. Creator account and sign-in
+
+A platform operator provisions the creator with an issuer, subject, and
+verified email. Sign-in is OIDC or GitHub; the provider must return a verified
+email. An identity that matches the creator's verified email links to the same
+creator. The console is at `/`; it reads `GET /auth/providers` and offers one
+button per configured provider.
+
+Auth routes:
+
+| Method and path | Request | Response | Errors and remedies |
+| --- | --- | --- | --- |
+| `GET /auth/providers` | None | `{"providers":[{"id","label","login_path"}]}` | Empty list means sign-in is not configured; ask the operator. |
+| `GET /auth/login/<provider>` | None | `302` to provider | `503 unavailable` when sign-in cannot start; retry or check provider configuration. |
+| `GET /auth/login` | None | `302` if exactly one provider | `400 invalid_request` names provider paths when several exist. |
+| `GET /auth/<provider>/callback` | Provider `code` and `state` query | `302` to dashboard, sets `hb_session` | Missing state/code redirects with `invalid_request`, failed exchange with `signin_failed`, unverified email with `email_unverified`, unprovisioned identity with `unprovisioned`. |
+| `GET /auth/me` | Session cookie | `{"creator_id":"<uuid>"}` | `401 unauthorized` when not signed in. |
+| `POST /auth/logout` | Session cookie | `204` and clears session | None. |
+
+Creator API keys authenticate headless creator services. The dashboard session
+cookie is for the creator's browser. Key-management routes require the session
+cookie only.
+
+### 2. Create a project
+
+```bash
+export PLATFORM=https://flea-market-dashboard.onrender.com
+export KEY="$HUMMINGBIRD_SERVER_KEY"
+
+curl -s -X POST "$PLATFORM/v1/projects" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{"name":"Northline"}'
+```
+
+The response is a project view:
+
+```json
+{
+  "id": "<uuid>",
+  "name": "Northline",
+  "state": "live",
+  "endpoint_count": 0,
+  "plan_count": 0,
+  "item_count": 0,
+  "created_at": "...",
+  "updated_at": "..."
+}
+```
+
+Optionally set the short pick lists used by editors:
+
+```bash
+curl -s -X PUT "$PLATFORM/v1/projects/<project_id>/offer-options" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{
+    "currencies":["USD"],
+    "quota_units":["requests"],
+    "validity_presets":[86400,2592000],
+    "operation_names":["generate","analyze"]
+  }'
+```
+
+### 3. Set the creator seller name
+
+The buyer page shows `seller_name`. Set it once per creator:
+
+```bash
+curl -s -X PUT "$PLATFORM/v1/profile" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{"display_name":"Northline Studio"}'
+```
+
+`display_name` is trimmed, max 120 characters; `null` or blank clears it.
+
+### 4. Connect your service endpoint
+
+Your service is an HTTPS endpoint that answers the platform's metadata,
+reservation, and confirmation calls. It is scoped to a project. When you save
+it, the platform probes it by sending `POST <endpoint>/v1/metadata` with the
+bearer token you supply. Any HTTP answer counts as reachable; no answer within
+the deadline fails with `422 endpoint_unreachable` and writes nothing.
+
+```bash
+curl -s -X POST "$PLATFORM/v1/connections" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{
+    "project_id":"<project_id>",
+    "url":"https://creator.example",
+    "bearer_token":"<HUMMINGBIRD_SERVER_KEY>"
+  }'
+```
+
+Response `201 {"connection_id":"<uuid>"}`. Use `PUT /v1/connections/:id` with
+the same body to replace the URL or token. On replace, omitting `bearer_token`
+reuses the stored token, which is write-only and never returned. The platform
+calls this endpoint with `Authorization: Bearer <token>` and `X-Run-Id`.
+
+`POST /v1/connections/:id/test?project_id=<project_id>` probes the stored
+endpoint again. `DELETE /v1/connections/:id?project_id=<project_id>` is refused
+with `409` and `item_slugs` if any item still names the endpoint.
+
+### 5. Connect a payment provider
+
+Provider connections are creator-wide. The platform stores the provider name,
+optional account id, optional HTTPS checkout page URL, and verification state.
+It stores no provider API key or webhook secret. Strict request bodies reject
+any extra write credential fields.
+
+```bash
+curl -s -X POST "$PLATFORM/v1/provider-connections" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{
+    "provider":"paddle",
+    "provider_account_id":"seller_123",
+    "checkout_url":"https://creator.example/checkout"
+  }'
+```
+
+Response `201 {"connection_id":"<uuid>"}`. A new connection is `pending`. The
+first valid paid notice that matches it marks it `verified`. An `invalid`
+connection refuses checkout. Checkout uses the plan's `checkout_url` when set,
+otherwise the provider connection's `checkout_url`, otherwise the platform
+`/purchase` page.
+
+`POST /v1/provider-connections/:id/rotate` with strict
+`{provider_account_id?, checkout_url?}` returns `201 {connection_id}` and
+repoints items to the replacement. `POST /v1/provider-connections/:id/retire`
+retires it, or refuses with `409` and `item_slugs` while an item still uses it.
+
+### 6. Create plans and offers
+
+A plan defines price, currency, quota, quota unit, validity, operations, and an
+optional checkout URL. Plan versions are immutable. Changing a plan adds a new
+version or rolls back to an old version; existing orders keep the plan version
+they bought.
+
+Create a plan:
+
+```bash
+curl -s -X POST "$PLATFORM/v1/plans" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{
+    "project_id":"<project_id>",
+    "name":"Starter",
+    "price_minor":2000,
+    "currency":"USD",
+    "quota":100,
+    "quota_unit":"requests",
+    "validity_seconds":2592000,
+    "operations":{"generate":1,"analyze":2}
+  }'
+```
+
+Or create a first plan version and its item in one confirmed step:
+
+```bash
+curl -s -X POST "$PLATFORM/v1/offers" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{
+    "project_id":"<project_id>",
+    "plan":{
+      "name":"Starter",
+      "price_minor":2000,
+      "currency":"USD",
+      "quota":100,
+      "quota_unit":"requests",
+      "validity_seconds":2592000,
+      "operations":{"generate":1}
+    },
+    "item":{
+      "slug":"starter",
+      "provider":"paddle",
+      "product_ref":"prod_starter",
+      "endpoint_url":"https://creator.example",
+      "creator_connection_id":"<connection_id>",
+      "provider_connection_id":"<provider_connection_id>",
+      "display_metadata":{
+        "name":"Starter",
+        "description":"One hundred requests.",
+        "image_url":"https://creator.example/cover.png"
+      }
+    }
+  }'
+```
+
+Response `201 {"plan":{...},"item":{...}}`. The item has a random 12-character
+`link_id`; its public buy link is `/buy/<link_id>`. `slug` must match
+`^[a-z0-9][a-z0-9-]{0,127}$`. `display_metadata.description` may be empty;
+`image_url` is a URL up to 2000 characters. Optional item presentation supports
+layouts `classic`, `split`, and `poster`, plus HTTPS `icon_url`, `hero_url`, and
+up to five `gallery_urls`.
+
+Create an item for an existing plan version with `POST /v1/items`, which takes
+the same item fields plus `project_id` and `plan_version_id`.
+
+Plan version operations:
+
+- `POST /v1/plans/<name>/versions` with `{project_id, ...planFields}` adds and
+  makes current a new immutable version; response `201` plan view.
+- `POST /v1/plans/<name>/rollback` with `{project_id, version}` makes an
+  existing version current again. Rolling back to the current version is
+  `400 invalid_request`.
+- Existing orders always keep the plan version they bought.
+
+### 7. Acknowledge the provider price and publish
+
+The platform does not create provider prices. Read the catalog, create the
+matching price in your own provider account, then record its id:
+
+```bash
+curl -s "$PLATFORM/v1/provider/catalog" \
+  -H "authorization: Bearer $KEY"
+```
+
+Each entry names `sellable_item_id`, `slug`, `plan_version_id`, `price_minor`,
+`currency`, `quota`, `provider`, and `provider_price_id`. Record the provider
+price:
+
+```bash
+curl -s -X PUT "$PLATFORM/v1/items/<item_id>/provider-price" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{
+    "plan_version_id":"<plan_version_id>",
+    "provider_price_id":"pri_123"
+  }'
+```
+
+An item becomes purchasable only when the current plan version has a matching
+provider price acknowledgement and the provider connection is not `invalid`.
+
+Publishing fetches display metadata from the item's creator endpoint and marks
+the item live:
+
+```bash
+curl -s -X POST "$PLATFORM/v1/items/<item_id>/publish?project_id=<project_id>" \
+  -H "authorization: Bearer $KEY"
+```
+
+To preview metadata without saving, call `POST /v1/items/metadata-preview` with
+`{project_id, creator_connection_id, product_ref}`. It returns `{name,
+description, image_url}` and writes nothing.
+
+### 8. Receive the payment and send the paid notice
+
+Your service receives the provider webhook. For Paddle, verify the signature
+against the raw request body and your Paddle notification secret, then post the
+paid notice with your server key.
+
+Node.js handler sketch:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+const PLATFORM = 'https://flea-market-dashboard.onrender.com'; // your platform origin
+
+export async function handlePaddleWebhook(rawBody, signature) {
+  // Paddle signs `<ts>:<rawBody>` with HMAC-SHA256 and sends `ts=...;h1=...`.
+  let timestamp;
+  const digests = [];
+  for (const part of (signature ?? '').split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0) continue;
+    const name = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    if (name === 'ts') timestamp = Number(value);
+    else if (name === 'h1') digests.push(value);
+  }
+  if (
+    !Number.isFinite(timestamp) ||
+    Math.abs(Date.now() / 1000 - timestamp) > 5
+  ) {
+    return { status: 401 };
+  }
+  const expected = createHmac('sha256', process.env.PADDLE_NOTIFICATION_SECRET)
+    .update(`${timestamp}:`)
+    .update(rawBody)
+    .digest();
+  const valid = digests.some((hex) => {
+    const given = Buffer.from(hex, 'hex');
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
+  if (!valid) return { status: 401 };
+
+  const event = JSON.parse(rawBody);
+  if (event.event_type !== 'transaction.completed') return { status: 200 };
+
+  const { order_id, checkout_nonce } = event.data.custom_data;
+  const response = await fetch(
+    `${PLATFORM}/v1/orders/${encodeURIComponent(order_id)}/paid-notice`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
+      },
+      body: JSON.stringify({
+        checkout_key: checkout_nonce,
+        amount_minor: Number(event.data.details.totals.subtotal),
+        currency: event.data.currency_code,
+      }),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(
+      `paid notice failed: ${response.status} ${await response.text()}`,
+    );
+  }
+  return { status: 200, body: await response.json() };
+}
+```
+
+The same paid notice endpoint also accepts a direct HTTP call:
+
+```bash
+curl -s -X POST "$PLATFORM/v1/orders/<order_id>/paid-notice" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{
+    "checkout_key":"<checkout_nonce from checkout handoff>",
+    "amount_minor":2000,
+    "currency":"USD"
+  }'
+```
+
+Response `200 {"outcome":"paid"}` on the first valid notice, or
+`200 {"outcome":"duplicate"}` for a repeated valid notice. Treat both as
+success. Retry any other answer with the same values; the order stays pending.
+A dashboard resend may omit `checkout_key`; the server then uses the stored key.
+A paid notice is accepted only while the order is pending and within 7 days of
+checkout start.
+
+### 9. Serve usage requests
+
+After the buyer redeems a claim, they receive an `entitlement_id` and an
+`access_secret`. Give both to your service. Your service never sends the
+entitlement's access secret to the buyer-facing model; it stores the pair and
+uses it only when calling the Usage API with your server key.
+
+Before doing metered work, authorize. Do the work. Settle actual usage, or
+release the hold if the work never started:
+
+```js
+const base = 'https://flea-market-dashboard.onrender.com';
+const headers = {
+  'content-type': 'application/json',
+  authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
+};
+
+const auth = await fetch(`${base}/v1/usage/authorize`, {
+  method: 'POST',
+  headers,
+  body: JSON.stringify({
+    entitlement_id,
+    access_secret,
+    operation: 'generate',
+    idempotency_key: `job:${jobId}`,
+  }),
+}).then((r) => r.json());
+
+if (auth.decision !== 'allowed') {
+  throw new Error(`denied: remaining ${auth.remaining}`);
+}
+
+try {
+  const result = await runModelWork();
+  const settled = await fetch(`${base}/v1/usage/settle`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      hold_id: auth.hold_id,
+      actual_units: result.units,
+      idempotency_key: `job:${jobId}:settle`,
+    }),
+  }).then((r) => r.json());
+  return settled;
+} catch (error) {
+  await fetch(`${base}/v1/usage/release`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      hold_id: auth.hold_id,
+      idempotency_key: `job:${jobId}:release`,
+    }),
+  });
+  throw error;
+}
+```
+
+If usage is denied because the budget is exhausted or the entitlement is
+expired or revoked, the buyer must buy again. See the
+[Usage API and budget ledger](#usage-api-and-budget-ledger) section for exact
+response fields and timeout rules.
+
+## Your service endpoint contract
+
+When the platform calls your service endpoint, it sends:
+
+- `Authorization: Bearer <token you saved with the connection>`;
+- `X-Run-Id` when a run id is available;
+- `Content-Type: application/json`;
+- a 5 second deadline and a 16 KiB response cap.
+
+The endpoint must be HTTPS on a public host. Private and loopback addresses are
+refused outside development, where an allowlist can permit local fixtures.
+
+Your service answers three routes under the base URL you saved:
+
+### `POST /v1/metadata`
+
+Request: `{"product_ref":"<ref>"}`. Response: `{name, description, image_url,
+product_ref}`. The returned `product_ref` must match. `name` is 1-200
+characters, `description` up to 4000, `image_url` a URL up to 2000. The platform
+also uses this route as the reachability probe with `product_ref: "probe"`.
+
+### `POST /v1/reservations`
+
+Request: `{"product_ref":"<ref>","attempt_key":"<opaque key>"}`. Response is
+either `{"status":"unavailable"}` or `{"status":"reserved",
+"reservation_id":"...","expires_at":"<ISO date>"}`. Reserve a real fulfillment
+unit. The reservation must outlast checkout; do not use a short expiry. Work
+with the same `attempt_key` must be idempotent.
+
+### `POST /v1/reservations/confirm`
+
+Request: `{"reservation_id":"...","confirmation_key":"..."}`. Response:
+`{"status":"consumed"}`, `{"status":"expired"}`, or `{"status":"unknown"}`.
+Confirm must be idempotent for the same `confirmation_key`. A claim is issued
+only after the platform sees `consumed`. On timeout or `unknown`, the order
+stays `pending_confirmation` and retries; an alert fires once after 15 minutes
+and retries continue. A timeout never sets `resolution_required` and never
+permits a support override.
+
+### Endpoint errors and remedies
+
+- Any HTTP answer proves reachability on save; a timeout or connection failure
+  returns `422 endpoint_unreachable` and writes nothing. Check the public HTTPS
+  URL, TLS certificate, bearer token, and wake a sleeping staging service.
+- A response larger than 16 KiB or slower than 5 seconds fails the call. Keep
+  metadata small and answer quickly.
+- Return valid JSON with the exact fields. Publish refuses with a clear error
+  when metadata is missing or invalid.
+- Do not log the bearer token or full request bodies.
+
+## Paid notice
+
+`POST /v1/orders/:id/paid-notice` is the creator service's authenticated
+statement that the provider reported a completed payment. The platform still
+validates the order, tenant, stored checkout key, amount, currency, and state.
+
+Request (strict; no extra fields):
+
+```json
+{
+  "checkout_key": "<16-512 characters; optional only for dashboard resend>",
+  "amount_minor": 2000,
+  "currency": "USD"
+}
+```
+
+Auth: `Authorization: Bearer <server key>` from the creator service, or the
+dashboard session cookie for a resend. Response:
+
+```json
+{ "outcome": "paid" }
+```
+
+or `{"outcome":"duplicate"}` for a repeated notice. Outcomes:
+
+| Status | Code or meaning | Remedy |
+| --- | --- | --- |
+| `200 paid` | First valid notice | Continue; platform will confirm the reservation and issue the claim. |
+| `200 duplicate` | Already recorded | Treat as success. |
+| `400 invalid_request` | Bad body, amount mismatch, or currency mismatch | Send the values from the checkout handoff and provider event; amounts are positive integer minor units and currency is three uppercase letters. |
+| `403 forbidden` | Checkout key does not match | Use `custom_data.checkout_nonce` from the same handoff. Never reuse a key across orders. |
+| `404 not_found` | Order id unknown to this creator or malformed | Check the order id and that the server key belongs to the same tenant. |
+| `409 conflict` | Order is not pending, or the notice is later than 7 days after checkout start | Read `GET /v1/orders/:id`; a late or already-closed order needs support, not a retry loop. |
+| `401 unauthorized` | Missing or revoked key | Check `HUMMINGBIRD_SERVER_KEY`. |
+| `503 unavailable` | Temporary failure | Retry with the same values; the order remains pending. |
+
+A browser redirect or buyer claim never marks an order paid.
+
+## Usage API and budget ledger
+
+The Usage API is a separate deployable reachable at the same public origin.
+It requires `Authorization: Bearer <server key>`. It writes the append-only
+PostgreSQL ledger and enforces no-overspend atomically. Its hard budget is
+250 ms; past that it denies and fails closed. Never cache an authorization
+decision.
+
+### Authorize
+
+`POST /v1/usage/authorize`
+
+```json
+{
+  "entitlement_id": "<uuid>",
+  "access_secret": "<secret from redemption>",
+  "operation": "generate",
+  "idempotency_key": "job:123"
+}
+```
+
+Response:
+
+```json
+{
+  "decision": "allowed",
+  "hold_id": "<uuid>",
+  "units_held": 1,
+  "remaining": 99,
+  "expires_at": "2026-12-15T10:05:00.000Z"
+}
+```
+
+`operation` must be a key in the purchased plan version's `operations` map; its
+cost is the units held. A hold expires 5 minutes after it is created. The
+authorize call checks and reserves budget in one transaction.
+
+- A bad access secret or an operation not in the plan returns `403 forbidden`.
+- An entitlement outside the creator or unknown id returns `404 not_found`.
+- Expired, revoked, or insufficient-budget decisions return `200` with
+  `decision: "denied"` so callers can read `remaining`. Do not treat a denied
+  decision as an error response; refuse the work.
+- A malformed body returns `400 invalid_request`; missing/revoked key returns
+  `401 unauthorized`; a ledger timeout or unavailable store answers `503` or
+  `500` and must be treated as denial.
+- Retry a timed-out authorize with the same `idempotency_key`.
+
+### Settle
+
+`POST /v1/usage/settle`
+
+```json
+{
+  "hold_id": "<uuid>",
+  "actual_units": 0,
+  "idempotency_key": "job:123:settle"
+}
+```
+
+`actual_units` is a positive integer; if the work used less than the hold, the
+difference returns to the balance. Response:
+
+```json
+{ "settled": 1, "units_returned": 0, "remaining": 99 }
+```
+
+Settle is idempotent by `idempotency_key`. Repeating with the same key returns
+the same result. A missing, expired, or already-settled hold returns an error;
+do not retry with a new key. Use `release` if no work ran.
+
+### Release
+
+`POST /v1/usage/release`
+
+```json
+{
+  "hold_id": "<uuid>",
+  "idempotency_key": "job:123:release"
+}
+```
+
+Response includes `released` (boolean) and `remaining`. Repeating with the same
+key is safe. Release a hold when work did not start; an expired hold releases
+itself.
+
+### Balance
+
+`GET /v1/entitlements/:id/balance` on the Usage API (Bearer server key) returns:
+
+```json
+{ "remaining": 99, "held": 0, "state": "active" }
+```
+
+`state` is `active`, `exhausted`, `expired`, or `revoked`. The Creator API also
+has `GET /v1/entitlements/:id/balance?project_id=<project_id>` for the console
+and creator reads; it accepts either a key or session and checks project scope.
+
+### Usage errors and remedies
+
+| Status | Code | Remedy |
+| --- | --- | --- |
+| `400` | `invalid_request` | Send UUID ids, non-empty operation/key, positive integer units. |
+| `401` | `unauthorized` | Use the creator server key as Bearer. |
+| `403` | `forbidden` | Check the access secret, entitlement ownership, and that `operation` exists in the purchased plan version. |
+| `404` | `not_found` | Check entitlement id and that it belongs to this creator. |
+| `409` | `conflict` | Hold is expired, already settled/released, or state changed; read balance and start a new authorize if the buyer still has budget. |
+| `503` | `unavailable` | Fail closed. Retry the same idempotency key after a short backoff; never authorize on a timeout. |
+
+## Off-platform sales and claim codes
+
+Use off-platform flows when the buyer paid outside the platform's provider
+checkout, such as a bank transfer, chat payment, invoice, or cash. The platform
+does not see the money and does not verify a provider. The authenticated
+creator's action is recorded as an off-platform attestation, marked `source:
+"off_platform"` in the creator's orders, and uses the same order, reservation,
+claim, entitlement, and ledger path. No provider price acknowledgement or
+provider connection is required.
+
+There are two ways to deliver the sale.
+
+### Ticket link
+
+`POST /v1/tickets` records the sale and returns a one-time link:
+
+```json
+{
+  "project_id": "<uuid>",
+  "sellable_item_id": "<uuid>",
+  "idempotency_key": "<uuid>",
+  "channel": "bank-transfer",
+  "amount_minor": 2000
+}
+```
+
+`channel` (trimmed 1-100) and `amount_minor` (positive integer) are optional;
+the amount defaults to the item's price. `idempotency_key` must be a UUID.
+Response:
+
+```json
+{
+  "ticket_id": "<uuid>",
+  "order_id": "<uuid>",
+  "link": "https://flea-market-dashboard.onrender.com/ticket/<token>",
+  "state": "active",
+  "amount_minor": 2000,
+  "currency": "USD",
+  "channel": "bank-transfer",
+  "expires_at": "2027-01-14T10:00:00.000Z"
+}
+```
+
+The link is shown once; the platform stores only its hash. It lasts 30 days.
+The ticket reserves one fulfillment unit for its lifetime. Repeating the same
+idempotency key returns the same ticket and link unless it was already spent or
+expired, in which case it answers `409`. An unavailable reservation returns
+`503` and writes no ticket. A token is a bearer secret, so do not log it.
+
+The buyer opens `/ticket/<token>`. That page can:
+
+- use the ticket for an access secret (`POST /v1/public/tickets/:token/redeem`,
+  returning `{entitlement_id, access_secret, expires_at}`), or
+- get a claim code (`POST /v1/public/tickets/:token/claim-code`, returning
+  `{claim_code}`).
+
+Either choice spends the ticket exactly once; the other choice and later reads
+answer a generic `404 {"code":"not_found","message":"ticket not found"}`. The
+buyer can then redeem the claim code on `/purchase` or via
+`POST /v1/public/claims/redeem`. Public ticket routes are limited to 60
+requests per minute per client IP and answer `429 rate_limited` when exceeded;
+they also send `Referrer-Policy: no-referrer` and no-store cache headers.
+
+### Claim code
+
+`POST /v1/items/:id/claim-code` is the direct helper: it reserves one
+fulfillment unit, immediately spends it as a claim code, and returns only the
+code. There is no ticket link or token in the response.
+
+Request body (strict):
+
+```json
+{
+  "project_id": "<uuid>",
+  "idempotency_key": "WX-2026-000123",
+  "channel": "wechat",
+  "amount_minor": 2000
+}
+```
+
+- `project_id` is required.
+- `idempotency_key` is required, 8-128 printable ASCII characters. Use the
+  other channel's transaction number. Repeating the same key returns the same
+  claim code and creates no second order, reservation, or spend.
+- `channel` is optional, trimmed 1-100 characters.
+- `amount_minor` is optional positive integer; omit to use the item's price.
+- The item id is a UUID in the path. The item must belong to the creator and
+  project, be live and published with known display metadata, and use a
+  current plan version with a creator endpoint.
+
+Response `200`:
+
+```json
+{ "claim_code": "..." }
+```
+
+Errors and remedies:
+
+| Status | Meaning | Remedy |
+| --- | --- | --- |
+| `400 invalid_request` | Key outside 8-128 printable ASCII, bad project id, bad channel or amount, or strict body has extra fields | Fix the body; remove extra fields. |
+| `401 unauthorized` | Missing or revoked server key or session | Check auth. |
+| `404 not_found` | Item missing, foreign, archived, or not live; path id not a UUID | Use the published item's UUID in the item's project. |
+| `409 conflict` | Same idempotency key was already spent or expired, or item state changed | Use a fresh key for a new sale; for an old sale look up the order or claim. |
+| `503 unavailable` | Creator endpoint could not reserve or confirm a unit; no code was written | Retry with the same idempotency key. A failed confirmation leaves the ticket active; do not issue a new key. |
+
+A 503 response writes no code. The ticket may remain active until a retry
+confirms or it expires. Retrying with the same idempotency key is the correct
+recovery.
+
+### Console button and API choice
+
+In the console, open an offer and click **Issue claim code** ("Sold elsewhere?").
+Enter an optional channel and amount, then generate. The console reuses one
+idempotency key for retries of the same attempt, shows the code once, and gives
+a Copy code control. The console calls the same
+`POST /v1/items/:id/claim-code` route.
+
+Use a **claim code** when you will send the buyer one code directly (for
+example in a chat or invoice) and the buyer will redeem it on `/purchase` or
+through `POST /v1/public/claims/redeem`. Use a **ticket link** when you want to
+send the buyer a single link where they choose between an access secret and a
+claim code, or when you want the link to be usable once without minting the
+code yourself.
+
+Both methods reserve one unit before issuing anything; both produce the same
+entitlement after redemption; both appear in the creator's orders with the
+off-platform source and optional channel.
+
+### Buyer redemption
+
+The buyer can redeem a claim code with the purchase page's claim form or the
+API:
+
+```bash
+curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/claims/redeem \
+  -H 'content-type: application/json' \
+  -d '{"claim_code":"<claim_code>"}'
+```
+
+Response: `{entitlement_id, access_secret, expires_at}`. Codes are one-time.
+The access secret is shown only in this response; redemption does not reveal
+it again. The plan's validity window starts at redemption. The buyer gives both
+values to the creator service, which stores them and calls the Usage API.
+
+## Creator reads and activity
+
+All creator read routes below accept a Bearer server key or the session cookie,
+and take `project_id` as a query parameter (required except where noted).
+`limit` is 1-100, default 50. Responses are arrays unless noted; a foreign or
+missing project answers `404`. Entitlements, claims, and balances include
+`used`, `held`, `remaining`, state, and expiry.
+
+- `GET /v1/orders?project_id=&limit=` — order rows with offer, plan version,
+  buyer reference where available, payment and fulfillment state, and for
+  off-platform sales `source: "off_platform"`, `channel`, and `ticket_state`.
+- `GET /v1/orders/:id?project_id=` — one order view.
+- `GET /v1/entitlements?project_id=&limit=` — entitlements with `id`, quota,
+  expiry, revocation, `used`, `held`, `remaining`, and display state.
+- `GET /v1/claims?project_id=&limit=` — claims without the code. States are
+  `issued`, `redeemed`, `expired`, and `void`; remaining is null until redeem.
+- `POST /v1/claims/:id/reveal?project_id=` — the only route that returns a
+  claim code (`{id, claim_code}`), no-store, appends an audit row naming the
+  claim and creator, never the code. Use only when you must resend a code.
+- `GET /v1/entitlements/:id/balance?project_id=` — `{remaining, held, state}`.
+- `GET /v1/audit?project_id=&limit=` — audit entries with actor, action,
+  before/after state, and timestamp.
+- `GET /v1/alerts?project_id=&limit=` — `{alerts:[{type, order_id,
+  created_at, attempts, delivered_at, last_error}]}`.
+- `PUT /v1/notifications` — creator account notification email
+  (`{email: "..."}` or `{email: null}`), encrypted at rest. This is not a buyer
+  email list and is not used for buyer recovery.
+- `GET /v1/provider-fees?price_minor=&currency=&country=&buyer_region=` —
+  fee quotes across the creator's connected providers, ranked; the cheapest
+  carries `suggested`. It never blocks a provider choice. `country` and
+  `buyer_region` are optional two-letter codes.
+
+## SDK reference
+
+**Not yet published.** `hummingbird-creator-sdk` is not on npm yet. Do not
+install or import it. Use the direct HTTP calls in this guide, such as the
+paid notice call in section 8 and `POST /v1/items/<item_id>/claim-code` in the
+API reference. The helper API below describes the package when it is published.
+
+When published, `hummingbird-creator-sdk` will be an ES module for Node.js 22
+or later. It has no runtime dependencies and does not store credentials.
+
+### `verifyPaddleWebhook`
+
+```ts
+verifyPaddleWebhook({
+  rawBody,          // string or Uint8Array, exactly as received
+  signature,        // Paddle-Signature header
+  secret,           // Paddle notification secret
+  now?,             // optional Date, default now
+  toleranceSeconds?,// optional, default 5
+}): boolean
+```
+
+Verify before parsing JSON. It checks `ts=...;h1=...` HMAC-SHA256 over
+`<ts>:<rawBody>`, requires the timestamp within the tolerance, and uses a
+constant-time comparison.
+
+### `convertPaddleWebhook`
+
+```ts
+convertPaddleWebhook(event): {
+  orderId: string;
+  checkoutKey: string;
+  amountMinor: number;
+  currency: string;
+}
+```
+
+It reads `data.custom_data.order_id` as `orderId`,
+`data.custom_data.checkout_nonce` as `checkoutKey`,
+`data.details.totals.subtotal` as a positive safe-integer `amountMinor`, and
+`data.currency_code` as a three-uppercase-letter `currency`. It throws before
+any network call when a value is missing or invalid. It does not verify the
+signature.
+
+### `postPaidNotice`
+
+```ts
+postPaidNotice({
+  target?: 'production' | 'staging' | 'development',
+  origin?: string,          // exact origin you already checked; takes place of target
+  apiKey: string,           // creator server key
+  orderId: string,
+  checkoutKey: string,
+  amountMinor: number,
+  currency: string,
+  fetch?: typeof fetch,
+  signal?: AbortSignal,
+}): Promise<Response>
+```
+
+Posts `{"checkout_key","amount_minor","currency"}` to
+`POST /v1/orders/<orderId>/paid-notice` with `Authorization: Bearer <apiKey>`.
+The response is the raw `fetch` response; the JSON body is `{outcome}`. In
+production with no `target` or `origin`, it throws before any request.
+Development/test/unset `NODE_ENV` defaults to development.
+
+### `issueClaimCode`
+
+```ts
+issueClaimCode({
+  target?: 'production' | 'staging' | 'development',
+  origin?: string,
+  apiKey: string,           // creator server key
+  itemId: string,
+  projectId: string,
+  idempotencyKey: string,   // 8-128 printable ASCII; use other channel's txn number
+  channel?: string,
+  amountMinor?: number,     // defaults to item price
+  fetch?: typeof fetch,
+  signal?: AbortSignal,
+}): Promise<Response>
+```
+
+It posts `{"project_id","idempotency_key"}` plus optional `"channel"` and
+`"amount_minor"` to
+`POST /v1/items/<itemId>/claim-code` with `Authorization: Bearer <apiKey>`.
+The response is the raw `fetch` response with body `{"claim_code":"..."}`. A
+repeat with the same key returns the same code without a second order or
+reservation. A `503` means the reservation was unavailable; no code was issued.
+Retry with the same key.
+
+Example (direct HTTP call, because the package is not published yet):
+
+```js
+const response = await fetch(
+  `https://flea-market-dashboard.onrender.com/v1/items/${itemId}/claim-code`,
+  {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
+    },
+    body: JSON.stringify({
+      project_id: projectId,
+      idempotency_key: otherChannelTransactionNumber,
+      channel: 'wechat',
+      amount_minor: 1999,
+    }),
+  },
+);
+if (!response.ok) {
+  const detail = await response.text();
+  throw new Error(`claim code failed: ${response.status} ${detail}`);
+}
+const { claim_code } = await response.json();
+```
+
+### Low-level helpers
+
+- `platformOrigins` — the three base URLs: development, staging, production.
+- `postToPlatform({ target?, origin?, path, body, headers, fetch?, signal? })`
+  — POST to `<origin><path>`; used by the helpers above. Both `target` and
+  `origin` choices are explicit in production.
+
+## API reference
+
+Every path is relative to the environment base URL. JSON request and response
+bodies are UTF-8. Creator routes accept either `Authorization: Bearer <server
+key>` or the dashboard session cookie unless stated. Public routes require no
+auth except where they require a purchase cookie, recovery session Bearer, or
+ticket token. Errors use the envelope described in
+[Errors and remedies](#errors-and-remedies).
+
+### Errors and remedies
+
+Error responses have `code`, `message`, and `request_id`:
+
+```json
+{
+  "code": "invalid_request",
+  "message": "Invalid request",
+  "request_id": "req-..."
+}
+```
+
+| Status | Typical code | Meaning | Remedy |
+| --- | --- | --- | --- |
+| `400` | `invalid_request` | Body failed validation, strict route saw extra fields, amount/currency mismatch, or invalid transition input. | Read `message`, match the schema, use minor-unit integers and three-letter uppercase currency. Do not send extra fields to strict routes. |
+| `401` | `unauthorized` | Missing, malformed, or revoked key or session. | Recheck `Authorization: Bearer` or sign-in cookie; issue a new server key in the console if revoked. |
+| `403` | `forbidden` | Cross-origin unsafe request, wrong checkout key, bad access secret, unknown operation, or session-only route called with a key. | Use same-origin browser calls, the correct checkout key, valid access secret and operation, or the dashboard session for key management. |
+| `404` | `not_found` | Resource does not exist in this tenant, project is foreign/archived, or token/handle/ticket is unknown or spent (often deliberately generic). | Verify ids and tenant, use the item's `link_id` for buy links, do not guess expired tokens. Refresh reads. |
+| `409` | `conflict` | State conflict: order already closed, late paid notice, spent/expired ticket, connection still referenced, or hold already closed. | Read current state; reuse the same idempotency key when retrying the original operation; for referenced connections repoint items first. |
+| `422` | `endpoint_unreachable` | Creator endpoint did not answer the probe within the deadline. | Check HTTPS public host, DNS/TLS, route and bearer token; wake a sleeping staging service; then retry save or test. |
+| `429` | `rate_limited` | Public ticket route exceeded 60 requests per minute per IP, or a locked operation rained in. | Wait and retry with backoff. Do not parallelize guesses. |
+| `500` | `misconfigured` | Server configuration or unexpected internal failure. | Treat as fail closed; retry only after backoff for transient paths, and report the `request_id` to the operator. |
+| `503` | `unavailable` | Dependency unavailable, reservation unavailable, ledger timeout, or feature disabled in this build. | Retry idempotently; for usage and endpoint calls fail closed. For claim codes reuse the same idempotency key. |
+
+The platform also rejects unsafe browser requests without a Bearer token when
+the request has a cookie and is not same-origin, answering `403 forbidden
+cross-origin request rejected`.
+
+### Auth endpoints
+
+See [Creator account and sign-in](#1-creator-account-and-sign-in) for the table
+of `GET /auth/providers`, `GET /auth/login/<provider>`, `GET /auth/login`,
+`GET /auth/<provider>/callback`, `GET /auth/me`, and `POST /auth/logout`.
+Auth routes return no-store headers. A sign-in callback exchange never logs the
+authorization code or state.
+
+### Server keys
+
+Session cookie only; a creator API key cannot call these routes.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `GET /v1/keys` | None | `{"keys":[{"id","created_at","revoked_at"}]}`, secrets never shown | `401` without session; sign in. |
+| `POST /v1/keys` | No body | `201 {"key_id","api_key"}`, shown once | `401` without session. Store the secret securely; it is not recoverable. |
+| `DELETE /v1/keys/:keyId` | None | `204` | `404` unknown/foreign/malformed id; `401` without session. Revocation takes effect on the next call. |
+
+### Projects and offer options
+
+Creator auth. Project-scoped routes resolve the project within the authenticated
+creator. Unknown, foreign, or archived projects answer `404`.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `GET /v1/projects` | None | `[ProjectView]` | `401` auth. |
+| `POST /v1/projects` | `{"name":"1-200 chars trimmed"}` | `201 ProjectView` | `400` bad name; `401` auth. |
+| `PATCH /v1/projects/:id` | `{"name":"..."}` | `200 ProjectView` | `404` project; `400` bad name. |
+| `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `state: "archived"` | `404` project. Archived project data is out of sight for normal project routes. |
+| `GET /v1/projects/:id/offer-options` | None | `OfferOptionsView`: `{currencies, quota_units, validity_presets, operation_names, updated_at}` | `404` project. |
+| `PUT /v1/projects/:id/offer-options` | All four arrays: `currencies` 1-12, `quota_units` 1-20, `validity_presets` 1-20 positive ints, `operation_names` up to 50 | `200 OfferOptionsView` | `400` schema; `404` project; `503` options unavailable. |
+
+### Plans
+
+Creator auth. Plan fields:
+
+```json
+{
+  "project_id": "<uuid>",
+  "name": "Starter",
+  "price_minor": 2000,
+  "currency": "USD",
+  "quota": 100,
+  "quota_unit": "requests",
+  "validity_seconds": 2592000,
+  "operations": { "generate": 1 },
+  "checkout_url": "https://creator.example/checkout"
+}
+```
+
+`price_minor`, `quota`, and every operation cost are positive safe integers.
+`currency` is three uppercase letters. `quota_unit` is 1-64 characters.
+`validity_seconds` is a positive integer; the window starts at redemption.
+`checkout_url` is optional and must be HTTPS without credentials. Operation
+names are 1-64 characters.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `POST /v1/plans` | Plan fields including `project_id` and `name` | `201 PlanView` | `400` validation; `404` project. |
+| `GET /v1/plans?project_id=` | Query `project_id` | `200 [PlanView]` | `400` missing project; `404` project. |
+| `GET /v1/plans/:id?project_id=` | Query `project_id` | `200 PlanDetailView`: `{plan, versions}` newest first | `404` plan/project. |
+| `POST /v1/plans/:name/versions` | `{project_id, ...planFields}` without `name` | `201 PlanView` new current version | `400` validation; `404` project/plan name unknown. |
+| `POST /v1/plans/:name/rollback` | `{project_id, version: positive int}` | `200 PlanView` now current | `400` version already current or bad body; `404` plan/version. |
+
+`PlanView` includes `id`, `project_id`, `name`, `version`, `price_minor`,
+`currency`, `quota`, `quota_unit`, `validity_seconds`, `operations`,
+`checkout_url`, `created_at`, `current`, and `items`.
+
+### Offers and items
+
+Creator auth.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `POST /v1/offers` | `{project_id, plan:{name,...planFields}, item:{slug,provider,product_ref,endpoint_url,creator_connection_id,provider_connection_id,display_metadata}}` | `201 {plan, item}` | `400` validation; `404` project or referenced connection; `409` duplicate slug or bad references. Fix the named field. |
+| `POST /v1/items` | Item fields plus `project_id`, `plan_version_id` | `201 ItemView` | `400` validation; `404` project/plan version outside project. |
+| `GET /v1/items?project_id=` | Query `project_id` | `200 [ItemView]` | `404` project. |
+| `GET /v1/items/:id?project_id=` | Query `project_id` | `200 ItemDetailView`: `{item, plan_version, provider_price_id}` | `404` item/project. |
+| `GET /v1/items/:id/preview?project_id=` | Query `project_id` | Public item preview view | `404` item/project. |
+| `POST /v1/items/metadata-preview` | `{project_id, creator_connection_id, product_ref}` | `200 {name, description, image_url}` | `400` schema; `404` project/connection; `422` unreachable endpoint; timeout/5s applies. |
+| `PATCH /v1/items/:id` | `{project_id, optional: plan_version_id, provider, product_ref, endpoint_url, creator_connection_id, provider_connection_id, display_metadata, presentation}` | `200 ItemView` | `400` validation; `404` item/project/connections. Plan changes may require a new provider price ack. |
+| `POST /v1/items/:id/publish?project_id=` | Query `project_id` | Published `ItemView` | `400` draft needs creator/provider connections; `404`; `422` or `503` metadata fetch failed/timeout. Check connection and endpoint, then retry. |
+
+Item fields: `slug` matches `^[a-z0-9][a-z0-9-]{0,127}$`; `provider` is
+`stripe`, `paddle`, or `paypal`; `product_ref` 1-255; `endpoint_url` URL up to
+2000; connection ids UUIDs; `display_metadata` is `{name 1-200, description
+0-4000, image_url URL}`. `presentation` is `{layout: "classic"|"split"|"poster",
+icon_url?: https URL|null, hero_url?: https URL|null, gallery_urls?: https
+URL[] (max 5)}`. An item's `link_id` is public; its `id` is internal.
+
+### Provider catalog and prices
+
+Creator auth. Provider prices are recorded, not created here.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `GET /v1/provider/catalog` | None | `{items:[{sellable_item_id, slug, plan_version_id, price_minor, currency, quota, provider, provider_price_id}]}` | `401` auth. |
+| `PUT /v1/items/:id/provider-price` | `{plan_version_id, provider_price_id}` | `200 ProviderPriceLinkView` with `sellable_item_id`, `plan_version_id`, `provider`, `provider_price_id`, `acknowledged_at` | `400` validation; `404` item/plan version mismatch; `409` state conflict. Re-read the item to confirm. |
+
+### Connections (creator endpoint)
+
+Creator auth. `GET` and `DELETE` require `project_id` query; `PUT` and `POST`
+carry `project_id` in the body. `GET` returns:
+
+```json
+{
+  "display_name": "Northline Studio",
+  "creator_connections": [
+    {
+      "id": "<uuid>",
+      "project_id": "<uuid>",
+      "endpoint_url": "https://creator.example",
+      "created_at": "...",
+      "updated_at": "..."
+    }
+  ],
+  "provider_connections": [
+    {
+      "id": "<uuid>",
+      "provider": "paddle",
+      "provider_account_id": "seller_123",
+      "checkout_url": "https://creator.example/checkout",
+      "verification_state": "verified",
+      "retired_at": null,
+      "created_at": "..."
+    }
+  ]
+}
+```
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `GET /v1/connections?project_id=` | Query `project_id` | `ConnectionsView` above | `404` project. |
+| `POST /v1/connections` | `{project_id, url, bearer_token}` | `201 {connection_id}` | `400` URL/token; `404` project; `422 endpoint_unreachable` probe failed, nothing written. |
+| `PUT /v1/connections/:id` | `{project_id, url, bearer_token?}` | `200 {connection_id}` | `400`, `404`; `422` probe failed. Omit token to reuse stored. |
+| `DELETE /v1/connections/:id?project_id=` | Query `project_id` | `200` removal result | `404`; `409` with `item_slugs` while items reference it. Repoint items first. |
+| `POST /v1/connections/:id/test?project_id=` | Query `project_id` | `200 {"reachable":true}` | `404`; `422 endpoint_unreachable`; `503` unavailable. Nothing is written. |
+
+### Provider connections
+
+Creator-wide; creator auth. Request schemas are strict and reject provider
+secrets.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `GET /v1/provider-connections` | None | `{display_name, connections:[{id, provider, provider_account_id, checkout_url, verification_state, retired_at, created_at}]}` (active only) | `401` auth. |
+| `POST /v1/provider-connections` | `{provider, provider_account_id?, checkout_url?}` | `201 {connection_id}`; new state `pending` | `400` invalid provider or non-HTTPS URL or extra fields; `409` conflict. No provider keys accepted. |
+| `POST /v1/provider-connections/:id/rotate` | `{provider_account_id?, checkout_url?}` strict | `201 {connection_id}` replacement; items repointed | `400`, `404`; old connection retired in the same transaction. |
+| `POST /v1/provider-connections/:id/retire` | None | `200` retired | `404`; `409` with `item_slugs` while an item uses it. Repoint items first. |
+
+### Coupons
+
+Creator auth. Coupons are optional discounts attached to an item.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `GET /v1/coupons` | None | `{coupons:[CouponView]}` | `401` auth. |
+| `POST /v1/coupons` | `{sellable_item_id, code, discount_type:"percent"|"fixed", percent?, amount_minor?, starts_at?, ends_at?, max_redemptions?, provider_discount_ref}` | `201 CouponView` | `400` validation (percent 1-99 for percent; positive amount for fixed; code 1-64; provider ref 1-255); `404` item; `409` duplicate code. |
+| `PATCH /v1/coupons/:id` | Any create fields except `sellable_item_id` | `200 CouponView` | `400`, `404`, `409`. |
+| `POST /v1/coupons/:id/deactivate` | None | `200 CouponView` inactive | `404`. Deactivated coupons no longer quote valid. |
+
+### Off-platform endpoints
+
+Creator auth for mint and claim-code; public routes need no auth unless they
+carry the ticket token or claim code.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `POST /v1/tickets` | Strict `{project_id, sellable_item_id, idempotency_key (uuid), channel?, amount_minor?}` | `200 MintedTicket` with one-time link, `state:"active"`, `expires_at` | `400` body/key; `401`; `404` item/project; `409` spent/expired repeat; `503` reservation unavailable. Retry same key. |
+| `POST /v1/items/:id/claim-code` | Strict `{project_id, idempotency_key (8-128 printable ASCII), channel?, amount_minor?}` | `200 {"claim_code"}` | `400`, `401`, `404`, `409`, `503` as detailed in [Claim code](#claim-code). Retry same key after `503`. |
+| `GET /v1/public/tickets/:token` | Path token | `TicketView`: `{name, description, image_url, price_minor, currency, quota, quota_unit, validity_seconds, seller_name, channel, expires_at}` | Unknown/spent/expired/invalid token: `404 not_found ticket not found` with no-store and no-referrer. `429 rate_limited` over 60/min/IP. |
+| `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at}` shown once | Same generic `404` after spend/expiry; `429`. One spend wins. |
+| `POST /v1/public/tickets/:token/claim-code` | None | `{claim_code}` | Same generic `404` after spend/expiry; `429`. One spend wins. |
+| `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at}` | `400` invalid body; `404` unknown/invalid code (generic); `409` already redeemed/void/expired? See order claim state; `429` rate limit. Never log the code. |
+
+### Paid notice
+
+`POST /v1/orders/:id/paid-notice` — see the [Paid notice](#paid-notice)
+section for body, outcome, and every error. Creator auth; strict body.
+
+### Creator reads
+
+All accept creator auth and require `project_id`; `limit` 1-100 default 50.
+`GET /v1/notifications` is not defined by the Creator API; `PUT
+/v1/notifications` is the write route. Alert and fee routes are creator-wide or
+project-scoped as noted.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `GET /v1/orders?project_id=&limit=` | Query | `[OrderView]` | `400` bad limit/project; `404` project; `401`. |
+| `GET /v1/orders/:id?project_id=` | Query | `OrderView` | `404` order/project. |
+| `GET /v1/entitlements?project_id=&limit=` | Query | `[EntitlementView]` | `404` project. |
+| `GET /v1/claims?project_id=&limit=` | Query | `[ClaimView]` without code | `404` project. |
+| `POST /v1/claims/:id/reveal?project_id=` | Query | `{id, claim_code}` no-store | `404` claim/project; `401`. Audited. Do not cache or log the response. |
+| `GET /v1/entitlements/:id/balance?project_id=` | Query | `{remaining, held, state}` | `404` entitlement/project. |
+| `GET /v1/audit?project_id=&limit=` | Query | `[AuditEntryView]` | `404` project. |
+| `GET /v1/alerts?project_id=&limit=` | Query | `{alerts:[AlertView]}` | `404` project. |
+| `PUT /v1/notifications` | `{email: email string or null}` | `{email}` | `400` invalid email; `401`. Account alerts only. |
+| `GET /v1/provider-fees` | Query `price_minor`, `currency`, optional `country`, `buyer_region` | `{price_minor, currency, quotes:[{provider, variant, fee_minor, net_minor, effective_bps, suggested, requires_approval, minimum_for_under_10_percent_minor, source_url, confirmed_at}]}` | `400` missing/bad query; `401`. No connected providers means an empty/limited quote set; it never blocks choice. |
+
+### Public buyer endpoints
+
+No auth unless noted.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `GET /v1/public/items/:linkId` | Path public link id | `PublicItem` | `404` unknown item; `401` never required. `purchasable: false` means checkout will refuse. |
+| `POST /v1/public/coupons/quote` | `{sellable_item_link_id, code}` | `{valid:true, discount_minor, final_price_minor}` or `{valid:false}` | `400` bad body; `404` unknown item; `409` unavailable coupon state. |
+| `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}`, sets `fm_purchase` cookie | `400` schema; `404` item; `409` not purchasable/idempotency conflict; `503` reservation unavailable. Retry same idempotency key; never log recovery email. |
+| `GET /v1/public/purchase` | Cookie or `Authorization: Bearer <purchase handle>` | `PurchaseStatus` | `404` missing/unknown/mismatched handles; `401` never; clear cookie if stale. |
+| `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at}` | `400`, `404` unknown/spent, `409` claim not redeemable, `429`. Show secret once. |
+
+### Purchase recovery
+
+No auth for request/verify; Bearer recovery session for orders/handle.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `POST /v1/public/purchase-recovery` | `{email}` | `202 {received:true}` always on valid email | `400` invalid email; `429` throttled. Do not reveal whether email matched. |
+| `POST /v1/public/purchase-recovery/verify` | `{email, code (6 digits)}` | `{recovery_session}` | `400` bad format; `404`/`403` invalid or expired code or too many attempts; `429`. Code lasts 15 minutes, single-use, five attempts max. |
+| `GET /v1/public/purchase-recovery/orders` | Bearer recovery session | `{orders:[{order_id, item_slug, purchased_at}]}` | `404` missing/expired session. |
+| `POST /v1/public/purchase-recovery/handle` | Bearer session, `{order_id}` | `{received:true}`, sets purchase cookie | `404` session/order; `400` body. Browser then opens `/purchase`. |
+
+### Usage API endpoints
+
+All require `Authorization: Bearer <creator server key>` and are served from the
+public origin under `/v1/usage/*` and `/v1/entitlements/*`. See
+[Usage API and budget ledger](#usage-api-and-budget-ledger) for full request
+and response detail.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `POST /v1/usage/authorize` | `{entitlement_id, access_secret, operation, idempotency_key}` | `{decision, hold_id, units_held, remaining, expires_at}` | `200 denied` for budget/expired/revoked; `400`, `401`, `403`, `404`, `409`, `503` as above. Fail closed on timeout (250 ms hard cap). |
+| `POST /v1/usage/settle` | `{hold_id, actual_units, idempotency_key}` | `{settled, units_returned, remaining}` | `400`, `401`, `403`, `404`, `409`, `503`. Idempotent. |
+| `POST /v1/usage/release` | `{hold_id, idempotency_key}` | `{released, remaining}` | `400`, `401`, `403`, `404`, `409`, `503`. Idempotent. |
+| `GET /v1/entitlements/:id/balance` | Path entitlement id | `{remaining, held, state}` | `400` malformed? `404` unknown/foreign; `401`. |
+
+### Operator endpoints
+
+Enabled only when `OPERATOR_TOKEN` is set. Require `Authorization: Bearer
+<operator token>`. These are for the platform operator, not creator services.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /v1/operator/creators` | Provision a creator from `{issuer, subject, email?}`; returns `{creator_id, user_id, api_key}` once. |
+| `PUT /v1/operator/creators/:creatorId/verified-email` | Set or change the creator's verified email; `204`. |
+| `POST /v1/operator/creators/:creatorId/keys` | Issue a creator key; `201 {key_id, api_key}` once. |
+| `POST /v1/operator/creators/:creatorId/endpoint` | Attach a creator endpoint for a project; `201 {connection_id}`. |
+| `POST /v1/operator/creators/:creatorId/connections` | Attach a provider connection; `201 {connection_id}`. |
+| `DELETE /v1/operator/creators/:creatorId/keys/:keyId` | Revoke a creator key; `204`. |
+| `POST /v1/operator/entitlements/:entitlementId/revoke` | Revoke an entitlement; `204`. |
+| `GET /v1/operator/requests` | List verification/support requests for the operator page. |
+| `POST /v1/operator/orders/:orderId/support-handle` | Issue a fresh purchase handle for a paid unredeemed order with `{reason}`; `201 {purchase_handle}`. Audited. |
+
+Operator routes return the standard error envelope. `401` means a missing or
+wrong operator token; `404` unknown/malformed ids; `400` invalid body.
+
+### Health and metrics
+
+- `GET /healthz` — liveness `{"status":"ok"}` on both APIs.
+- `GET /readyz` — readiness including database query; `503 {"status":"unavailable"}` when not ready.
+- `GET /version` — Creator API build `{"version","commit"}`.
+- `GET /metrics` — Prometheus text; refused with `404` if `X-Forwarded-For` is present. No auth in deployment topology, so keep it on the private network.
+
+## Limits and timeouts
+
+| Limit | Value |
+| --- | --- |
+| Creator endpoint call deadline | 5 seconds; response cap 16 KiB |
+| Creator endpoint host | HTTPS public host; private/loopback refused outside development allowlist |
+| Usage API budget | 250 ms hard timeout; fail closed |
+| Usage hold lifetime | 5 minutes; expired holds release themselves |
+| Paid notice window | While order is pending, within 7 days of checkout start |
+| Checkout idempotency key | UUID |
+| Ticket idempotency key | UUID |
+| Claim-code idempotency key | 8-128 printable ASCII characters |
+| Purchase cookie / handle | 30 days |
+| Ticket link lifetime | 30 days |
+| Public ticket routes | 60 requests per minute per client IP |
+| Recovery code | 6 digits, 15 minutes, single-use, 5 attempts |
+| Recovery session | 10 minutes |
+| Recovery email retention | Deleted no later than 30 days after checkout |
+| List limit | 1-100, default 50 |
+| Profile display name | Max 120 characters |
+| Confirmation alert | Once after 15 minutes, retries continue |
+
+## Security and logging
+
+- Browser redirects and buyer claims are never payment proof. Only a valid
+  creator-authenticated paid notice marks payment; only confirmed reservation
+  consumption plus payment issues a claim.
+- Overspend is the primary failure to prevent. Usage authorizes and reserves
+  atomically in PostgreSQL, expires holds, and fails closed on timeout,
+  unavailable storage, or bad configuration. Never treat a timeout as allowed.
+- Tenant scope comes from the validated API key or verified sign-in session
+  mapped to an operator-provisioned creator. A caller-supplied creator id is
+  never trusted. Foreign resources are reported as generic `404`.
+- The ledger is append-only. Settles and releases are idempotent; authorization
+  idempotency prevents a retry from double-holding.
+- Access secrets and claim codes are shown once. The platform stores hashes or
+  ciphertext, never plaintext in logs; claim reveal is audited and no-store.
+- Ticket tokens and purchase handles are bearer secrets: store hashes, send
+  no-store and no-referrer on ticket routes, and never put them in URLs you log
+  or share.
+- Provider credentials never reach Hummingbird. The creator service verifies
+  its provider webhook and authenticates the paid notice with its server key.
+- Checkout email is optional and used only for disclosed purchase recovery;
+  it is deleted within 30 days after checkout.
+- Log lines are JSON, one event per line, and drop secret-shaped fields. Do not
+  log API keys, access secrets, claim codes, provider keys, webhook secrets,
+  OIDC secrets, passwords, tokens, authorization headers, emails, ticket links
+  or tokens, or recovery data. Use `run_id` and entity ids to correlate.
+
+## Testing on staging
+
+Staging uses the public dashboard origin
+`https://flea-market-dashboard.onrender.com`. The static dashboard at that
+origin serves `/guide`, `/guide.md`, and `/llms.txt` publicly, and rewrites API
+paths to the staging fleet.
+
+1. **Wake sleeping services.** Free Render instances stop after about 15 idle
+   minutes and can take up to about a minute to wake. The platform's creator
+   client deadline is 5 seconds, so the first call after idle can fail as
+   `422 endpoint_unreachable`. Request the service `/health` (or the fake
+   creator fixture's `/health`) first, wait for `200`, then run your test.
+2. **Sign in and create a project.** Use the staging dashboard origin and
+   sign-in provider configured for staging. Create or select a project.
+3. **Issue a server key.** Setup → Server keys → Issue key. Put it in your test
+   service as `HUMMINGBIRD_SERVER_KEY`; never commit it or paste it into logs.
+4. **Configure your test service endpoint.** Setup → Your service → Add
+   endpoint with a public HTTPS URL and that server key. Use the console Test
+   action or `POST /v1/connections/:id/test`. A local service needs a tunnel or
+   the development allowlist in a local stack.
+5. **Create a plan and item, attach a provider connection, acknowledge the
+   provider price, and publish.** The staging fake creator provides metadata,
+   reservation, and confirmation routes for contract testing. The provider
+   checkout face is for test purchases; no real money should be charged.
+6. **Run a card-path test.** Open `/buy/<link_id>`, complete test checkout,
+   verify the fake service sends a paid notice, watch the order move to
+   `fulfilled`, copy the claim code from `/purchase`, redeem it, and call the
+   Usage API with the returned `entitlement_id` and `access_secret`
+   (`authorize`, `settle`, `balance`).
+7. **Run an off-platform test.** On the offer page click **Issue claim code**,
+   or call `POST /v1/items/<item_id>/claim-code` with a unique key. Redeem the
+   code at `/purchase` or `POST /v1/public/claims/redeem`. Repeat the same
+   request key to confirm you get the same code and no second order. Check
+   `GET /v1/orders` for `source: "off_platform"`, `channel`, and `ticket_state`.
+8. **Check failure paths.** Stop your service and confirm endpoint save/test
+   reports `422`; verify a `503` claim-code retry with the same key succeeds
+   after restore; verify an exhausted entitlement returns `decision: "denied"`
+   without overspending.
+9. **Inspect activity.** Use Setup → Activity or `GET /v1/audit` and
+   `GET /v1/alerts`. Confirm no secret appears in logs or audit rows.
+
+Do not use real customer emails or production secrets in staging. Staging and
+production use different databases and keys.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| `401 unauthorized` on a creator route | Missing, malformed, or revoked key; key-management route called with API key; expired session. | Check `Authorization: Bearer`; sign in for `/v1/keys`; issue a new key if revoked. |
+| `403 forbidden` with `checkout_key does not match` | Paid notice used the wrong handoff's nonce. | Read `custom_data.checkout_nonce` from the same checkout URL; do not reuse across orders. |
+| `404` on a project, item, claim, or order | Wrong id, foreign tenant, archived project, or generic refusal for an unknown/spent ticket. | Confirm the project and id under the same tenant; use `link_id` for `/buy/*`; re-read lists. |
+| `422 endpoint_unreachable` | URL is not public HTTPS, timeout over 5s, service asleep, wrong route, local host in production. | Wake staging, check TLS/firewall/path, answer quickly at `/v1/metadata`; test from the console. |
+| Buyer paid but order still pending | Provider webhook not delivered, signature not verified, paid notice not sent or rejected, or reservation confirmation pending. | Check creator service logs and the paid notice response; inspect `GET /v1/orders/:id`; retry valid paid notice and confirm with the same keys. A browser redirect is not enough. |
+| Order `pending_confirmation` | Reservation confirm timed out or returned unknown. | Platform retries; ensure `/v1/reservations/confirm` is idempotent and fast. Alert fires once after 15 minutes. Do not set resolution from a timeout alone. |
+| `400 invalid_request` | Missing field, wrong type, uppercase/lowercase currency, extra field on strict body. | Match the exact schema; amounts are positive integer minor units; remove unknown fields from strict routes. |
+| `409` on claim code or ticket retry | The idempotency key was already spent or expired, or an earlier request completed. | For the same sale reuse the original key only while resolving a failed response; for a new sale use a new key. Check orders/claims. |
+| `503` from claim code or ticket mint | Creator endpoint unavailable or reservation refused; no code was written. | Retry with the same idempotency key after the endpoint recovers. |
+| Usage `decision: "denied"` | Expired/revoked entitlement, insufficient remaining budget, or hold consumed budget. | Read `GET /v1/entitlements/:id/balance`; ask buyer to purchase or wait for the hold to settle/expire. Never ignore `denied`. |
+| Usage `503` or timeout | Ledger/storage slow past 250 ms or unavailable. | Fail closed; do not run metered work; retry authorize with the same key after backoff. |
+| `429 rate_limited` on ticket page | More than 60 public ticket requests per minute from one IP. | Back off; do not brute-force tokens. |
+| Staging call fails immediately after idle | Render free instance cold start exceeds the 5s endpoint deadline. | Wake `/health` first and wait for readiness, then retry. |
+| Page shows old claim or stale state | No-store responses are live; cached reads are not authoritative. | Refresh from the API; do not cache purchase, claim, or usage decisions. |
+| `409` retiring connection or deleting endpoint | An item still references it; response includes `item_slugs`. | Edit the listed items to use another connection/endpoint, then retry. |
+
+## Related documents
+
+- `/guide.md` — raw Markdown of this canonical guide.
+- `/llms.txt` — agent index with system facts, base URLs, and endpoint index.
+- `docs/spec.md`, `docs/system-design.md`, `docs/architecture.md` — locked
+  platform design documents in the repository.
+- `packages/creator-sdk/README.md` — SDK helper examples (not yet published to npm).
+- `docs/operations.md` — deployment and environment operations.

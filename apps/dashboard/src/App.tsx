@@ -3,6 +3,7 @@ import { OperatorRequestsPage } from './pages/OperatorRequestsPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { RecoverPage } from './pages/RecoverPage';
 import { TicketPage } from './pages/TicketPage';
+import { GuidePage } from './guide/GuidePage';
 import { Console } from './console/Console';
 import { routeFromPath, useRoute } from './route';
 
@@ -10,6 +11,7 @@ export { SignInOptions } from './SignIn';
 
 export function App() {
   const { path, search, navigate, canGoBack } = useRoute();
+  if (path === '/guide') return <GuidePage />;
   if (path.startsWith('/ticket/')) {
     return <TicketPage token={path.slice('/ticket/'.length)} />;
   }

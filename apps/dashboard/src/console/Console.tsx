@@ -449,6 +449,9 @@ export function Console({
               <span>Creator console · v3.1</span>
             </div>
             <div className="sp" />
+            <a className="f-guide" href="/guide">
+              Guide
+            </a>
             <div
               className={project ? 'f-chip' : 'f-chip mut'}
               role="button"

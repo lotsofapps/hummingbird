@@ -1,0 +1,245 @@
+/* The public guide page uses the console frame and paper tokens. */
+
+.hb .guide-frame .f-brand {
+  text-decoration: none;
+}
+
+.hb .f-guide {
+  color: var(--hb-ink);
+  font-family: var(--hb-mono);
+  font-size: 0.82cqw;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-decoration: none;
+  border-bottom: 1px solid var(--hb-ink);
+  padding-bottom: 0.16cqw;
+}
+
+.hb .f-guide:hover {
+  color: var(--hb-orange);
+  border-bottom-color: var(--hb-orange);
+}
+
+.hb .guide-top {
+  display: flex;
+  align-items: center;
+  gap: 1.4cqw;
+  font-family: var(--hb-mono);
+  font-size: 0.82cqw;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.hb .guide-top a {
+  color: var(--hb-ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--hb-ink);
+  padding-bottom: 0.16cqw;
+}
+
+.hb .guide-top a:hover {
+  color: var(--hb-orange);
+  border-bottom-color: var(--hb-orange);
+}
+
+.hb .guide-main {
+  padding: 2.2cqw 2.4cqw 3.2cqw;
+}
+
+.hb .guide-doc {
+  min-width: 0;
+  font-family: var(--hb-ui);
+  font-size: 13px;
+  line-height: 1.62;
+  color: var(--hb-ink-2);
+}
+
+.hb .guide-doc .guide-md-title {
+  margin: 0 0 0.5em;
+  font-family: var(--hb-display);
+  font-weight: 400;
+  font-size: 2.7em;
+  line-height: 1.02;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--hb-ink);
+}
+
+.hb .guide-doc h2 {
+  margin: 1.9em 0 0.55em;
+  padding-top: 0.65em;
+  border-top: 1px solid var(--hb-ink);
+  font-family: var(--hb-cond);
+  font-weight: 700;
+  font-size: 1.75em;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--hb-ink);
+  scroll-margin-top: 16px;
+}
+
+.hb .guide-doc h3 {
+  margin: 1.45em 0 0.45em;
+  font-family: var(--hb-cond);
+  font-weight: 700;
+  font-size: 1.3em;
+  line-height: 1.18;
+  letter-spacing: 0.035em;
+  color: var(--hb-ink);
+  scroll-margin-top: 16px;
+}
+
+.hb .guide-doc p {
+  margin: 0.65em 0;
+}
+
+.hb .guide-doc a {
+  color: var(--hb-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--hb-orange);
+  text-underline-offset: 2px;
+}
+
+.hb .guide-doc a:hover {
+  color: var(--hb-orange);
+}
+
+.hb .guide-doc strong {
+  color: var(--hb-ink);
+  font-weight: 600;
+}
+
+.hb .guide-doc code {
+  padding: 0.12em 0.32em;
+  border: 1px solid var(--hb-rule-soft);
+  background: var(--hb-paper);
+  font-family: var(--hb-mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.hb .guide-doc .guide-md-code {
+  margin: 0.9em 0;
+  padding: 0.95em 1.05em;
+  overflow-x: auto;
+  border: 1px solid var(--hb-rule-soft);
+  background: var(--hb-paper);
+  font-family: var(--hb-mono);
+  font-size: 0.88em;
+  line-height: 1.5;
+  color: var(--hb-ink);
+  white-space: pre;
+}
+
+.hb .guide-doc .guide-md-code code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 1em;
+  overflow-wrap: normal;
+}
+
+.hb .guide-doc ul,
+.hb .guide-doc ol {
+  margin: 0.65em 0;
+  padding-left: 1.5em;
+}
+
+.hb .guide-doc li {
+  margin: 0.32em 0;
+}
+
+.hb .guide-doc .guide-table-wrap {
+  margin: 0.9em 0;
+  overflow-x: auto;
+  border: 1px solid var(--hb-rule);
+  background: var(--hb-paper);
+}
+
+.hb .guide-doc table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+
+.hb .guide-doc th,
+.hb .guide-doc td {
+  padding: 0.55em 0.7em;
+  border-bottom: 1px solid var(--hb-rule-soft);
+  text-align: left;
+  vertical-align: top;
+}
+
+.hb .guide-doc th {
+  font-family: var(--hb-mono);
+  font-size: 0.82em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hb-ink);
+  background: var(--hb-cream-2);
+}
+
+.hb .guide-doc tr:last-child td {
+  border-bottom: 0;
+}
+
+.hb .guide-doc blockquote {
+  margin: 0.9em 0;
+  padding: 0.2em 0 0.2em 0.9em;
+  border-left: 3px solid var(--hb-orange);
+  color: var(--hb-muted);
+}
+
+.hb .guide-doc hr {
+  margin: 1.7em 0;
+  border: 0;
+  border-top: 1px solid var(--hb-rule);
+}
+
+@media (max-width: 620px) {
+  .hb .guide-top {
+    gap: 9px;
+    font-size: 8px;
+  }
+
+  .hb .f-guide {
+    font-size: 8px;
+  }
+
+  .hb .guide-main {
+    order: 1;
+    padding: 16px 16px 32px;
+  }
+
+  .hb .guide-doc {
+    font-size: 12px;
+  }
+
+  .hb .guide-doc .guide-md-title {
+    font-size: 2.1em;
+  }
+
+  .hb .guide-doc h2 {
+    font-size: 1.5em;
+  }
+
+  .hb .guide-doc h3 {
+    font-size: 1.18em;
+  }
+
+  .hb .guide-doc .guide-md-code {
+    margin-left: -16px;
+    margin-right: -16px;
+    padding: 12px 16px;
+    border-left: 0;
+    border-right: 0;
+    font-size: 0.82em;
+  }
+
+  .hb .guide-doc table {
+    min-width: 540px;
+  }
+}
