@@ -65,6 +65,41 @@ function isStructural(line: string): boolean {
   );
 }
 
+export interface GuideHeading {
+  id: string;
+  level: 2 | 3;
+  text: string;
+}
+
+/**
+ * List the guide's h2 and h3 headings with the same ids renderMarkdown emits.
+ */
+export function extractGuideHeadings(markdown: string): GuideHeading[] {
+  const headings: GuideHeading[] = [];
+  const usedIds = new Map<string, number>();
+  let inFence = false;
+  for (const line of markdown.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('```')) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const heading = /^(#{1,3})\s+(.*)$/.exec(trimmed);
+    if (!heading) continue;
+    const level = heading[1]!.length;
+    const text = heading[2]!.trim();
+    const base = slugifyHeading(text);
+    const count = usedIds.get(base) ?? 0;
+    usedIds.set(base, count + 1);
+    const id = count === 0 ? base : `${base}-${count}`;
+    if (level === 2 || level === 3) {
+      headings.push({ id, level, text });
+    }
+  }
+  return headings;
+}
+
 /**
  * Render the guide's Markdown to safe React elements. This is a small,
  * deliberate subset: headings, paragraphs, fenced code, lists, tables,
