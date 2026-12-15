@@ -2876,6 +2876,21 @@ describe('dashboard visual', () => {
           ).toBe(1);
           expect(requests).toEqual([]);
           expect(failures).toEqual([]);
+          if (width === 1280) {
+            const stickyTop = await page.evaluate(async () => {
+              window.scrollTo(0, 1500);
+              await new Promise((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(resolve)),
+              );
+              return (
+                document.querySelector('.guide-toc')?.getBoundingClientRect()
+                  .top ?? null
+              );
+            });
+            expect(stickyTop).not.toBeNull();
+            expect(stickyTop!).toBeGreaterThanOrEqual(0);
+            expect(stickyTop!).toBeLessThanOrEqual(32);
+          }
         } finally {
           await page.context().close();
         }
