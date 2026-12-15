@@ -1,4 +1,4 @@
-<!-- design:locked:7245803 2026-12-14 -->
+<!-- design:locked:dc97995 2026-12-15 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -264,6 +264,8 @@ A new creator sees:
   lockup (`<!-- design:locked:169c16f 2026-12-13 -->`).
 - Re-locked again on 2026-12-14 to remove the fee breakdown card from the offer page
   (`<!-- design:locked:7245803 2026-12-14 -->`).
+- Re-locked again on 2026-12-15 to remove the Payments setup page and provider
+  connections (`<!-- design:locked:dc97995 2026-12-15 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
