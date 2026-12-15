@@ -1,4 +1,4 @@
-<!-- design:locked:dc97995 2026-12-15 -->
+<!-- design:locked:6fea838 2026-12-16 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -58,6 +58,9 @@ Open `index.html` in a browser to see the pack.
   Plans is a page under Offers, and the sale pane offers Reveal code and Resend paid notice.
 - Re-locked on 2026-12-15 to remove the Payments setup page and provider connections
   (`<!-- design:locked:dc97995 2026-12-15 -->`).
+- Re-locked on 2026-12-16 to add the offer API section and item integration links,
+  and the external payment code on the claim-code and off-platform sheets
+  (`<!-- design:locked:6fea838 2026-12-16 -->`).
 - Rendered at 1280 and 390 on 2026-12-11, every changed page. Screenshots are in
   `docs/evidence/design-kit-hummingbird-map/`.
 - The sign-in entry and its states were added on 2026-12-11 and rendered at 1280 and 390:
