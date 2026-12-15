@@ -28,6 +28,7 @@ import {
 import { useRemote } from '../useRemote';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
 import { OfferPreview } from './OfferPreview';
+import { serviceUrlProblem } from './serviceUrl';
 import {
   EmptyNote,
   ErrorNote,
@@ -116,6 +117,11 @@ function OfferEditSheet({
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    const urlProblem = serviceUrlProblem(serviceUrl);
+    if (urlProblem) {
+      setError(new Error(urlProblem));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -132,7 +138,7 @@ function OfferEditSheet({
           hero_url: heroUrl.trim() || null,
           gallery_urls: gallery.map((url) => url.trim()).filter(Boolean),
         },
-        service_url: serviceUrl.trim() || null,
+        service_url: serviceUrl.trim(),
       });
       onSaved();
       onClose();
@@ -191,13 +197,14 @@ function OfferEditSheet({
           </Field>
           <Field
             label="Service URL"
-            hint="optional HTTPS page the buyer's use link opens"
+            hint="required · HTTPS page the buyer's use link opens"
           >
             <input
               value={serviceUrl}
               onChange={(event) => setServiceUrl(event.target.value)}
               maxLength={2000}
-              placeholder="https://…"
+              placeholder="https://your-service.example/use"
+              aria-required="true"
             />
           </Field>
           <div className="layout-block">
@@ -806,6 +813,18 @@ export function OfferActions({
   );
 }
 
+export function ServiceUrlNotice({ item }: { item: ItemView }) {
+  if (item.service_url) return null;
+  return (
+    <div className="note service-url-note" data-service-url-required>
+      <b>Service URL required.</b>{' '}
+      {item.published_at
+        ? "This offer has no Service URL yet, so buyers get no direct use link. Edit it and add the HTTPS page your buyer's use link opens."
+        : "Edit this offer and add the HTTPS page your buyer's use link opens before publishing."}
+    </div>
+  );
+}
+
 export function OfferPage({
   project,
   offerId,
@@ -925,6 +944,10 @@ export function OfferPage({
 
   async function publish() {
     if (!item) return;
+    if (!item.service_url) {
+      setError(new Error('Add a Service URL before publishing.'));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -939,6 +962,12 @@ export function OfferPage({
 
   async function copyOffer() {
     if (!item) return;
+    if (!item.service_url) {
+      setError(
+        new Error('Edit this offer and add a Service URL before duplicating.'),
+      );
+      return;
+    }
     const creatorConnectionId = item.creator_connection_id;
     const providerConnectionId = item.provider_connection_id;
     if (!creatorConnectionId || !providerConnectionId) {
@@ -1082,6 +1111,7 @@ export function OfferPage({
             onPublish={() => void publish()}
           />
           <ErrorNote error={error} />
+          <ServiceUrlNotice item={item} />
           <div className="kv">
             <div className="k">Plan</div>
             <div className="v">

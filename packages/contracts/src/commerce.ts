@@ -267,7 +267,7 @@ export type PurchaseStatus = {
   validity_seconds: number;
   created_at: string;
   claimed_at: string | null;
-  /** The item's optional service URL, or null for an access-key item. */
+  /** The item's service URL, or null on a legacy access-key-only item. */
   service_url: string | null;
   /** True while the entitlement exists, is unrevoked and is unexpired. */
   access_active: boolean;

@@ -34,7 +34,7 @@ const item: ItemRecord = {
   provider: 'stripe',
   productRef: 'product-1',
   endpointUrl: 'https://creator.example/api',
-  serviceUrl: null,
+  serviceUrl: 'https://creator.example/use',
   creatorConnectionId: 'creator-connection-1',
   providerConnectionId: 'provider-connection-1',
   displayMetadata: {
@@ -215,6 +215,7 @@ function itemRequest() {
     provider: 'stripe' as const,
     product_ref: 'product-1',
     endpoint_url: 'https://creator.example/api',
+    service_url: 'https://creator.example/use',
     creator_connection_id: 'creator-connection-1',
     provider_connection_id: 'provider-connection-1',
     display_metadata: item.displayMetadata,
@@ -344,7 +345,7 @@ describe('offer use cases', () => {
       expect.objectContaining({
         creatorId: 'creator-1',
         projectId: 'project-1',
-        item: { ...itemRequest(), service_url: null },
+        item: { ...itemRequest() },
         linkId: 'linkid123456',
       }),
     );
@@ -368,6 +369,7 @@ describe('offer use cases', () => {
         provider: 'stripe',
         product_ref: 'product-1',
         endpoint_url: 'https://creator.example/api',
+        service_url: 'https://creator.example/use',
         creator_connection_id: 'creator-connection-1',
         provider_connection_id: 'provider-connection-1',
         display_metadata: item.displayMetadata,
@@ -413,12 +415,101 @@ describe('offer use cases', () => {
           provider: 'stripe',
           product_ref: 'product-1',
           endpoint_url: 'https://creator.example/api',
+          service_url: 'https://creator.example/use',
           creator_connection_id: 'creator-connection-1',
           provider_connection_id: 'provider-connection-1',
           display_metadata: item.displayMetadata,
         },
       }),
     ).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('requires an HTTPS service URL when creating an item or an offer', async () => {
+    const { useCases, store } = fixture();
+    await expect(
+      useCases.createItem('creator-1', 'project-1', {
+        ...itemRequest(),
+        service_url: '',
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'service URL is required',
+    });
+    await expect(
+      useCases.createItem('creator-1', 'project-1', {
+        ...itemRequest(),
+        service_url: 'http://creator.example/use',
+      }),
+    ).rejects.toThrow(
+      'service URL must be HTTPS without credentials or fragment',
+    );
+    expect(store.createItem).not.toHaveBeenCalled();
+    await expect(
+      useCases.createOffer('creator-1', 'project-1', {
+        project_id: 'project-1',
+        plan: {
+          name: 'starter',
+          price_minor: 500,
+          currency: 'USD',
+          quota: 100,
+          quota_unit: 'credits',
+          validity_seconds: 86_400,
+          operations: { call: 3 },
+        },
+        item: {
+          slug: 'item-one',
+          provider: 'stripe',
+          product_ref: 'product-1',
+          endpoint_url: 'https://creator.example/api',
+          service_url: '',
+          creator_connection_id: 'creator-connection-1',
+          provider_connection_id: 'provider-connection-1',
+          display_metadata: item.displayMetadata,
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'service URL is required',
+    });
+    expect(store.createOffer).not.toHaveBeenCalled();
+  });
+
+  it('refuses to clear or invalidate an item service URL on update', async () => {
+    const { useCases, store } = fixture();
+    await expect(
+      useCases.updateItem('creator-1', 'project-1', 'item-1', {
+        project_id: 'project-1',
+        service_url: null as never,
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'service URL is required',
+    });
+    await expect(
+      useCases.updateItem('creator-1', 'project-1', 'item-1', {
+        project_id: 'project-1',
+        service_url: 'https://creator.example/use#fragment',
+      }),
+    ).rejects.toThrow(
+      'service URL must be HTTPS without credentials or fragment',
+    );
+    expect(store.updateItem).not.toHaveBeenCalled();
+  });
+
+  it('refuses to publish an item without a service URL', async () => {
+    const { useCases, store, fetchMetadata } = fixture();
+    vi.mocked(store.findItem).mockResolvedValueOnce({
+      ...item,
+      serviceUrl: null,
+    });
+    await expect(
+      useCases.publishItem('creator-1', 'project-1', 'item-1'),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'item needs an HTTPS service URL before publishing',
+    });
+    expect(fetchMetadata).not.toHaveBeenCalled();
+    expect(store.publishItem).not.toHaveBeenCalled();
   });
 
   it('publishes an item only after creator metadata validates', async () => {
@@ -833,6 +924,7 @@ describe('offer use cases', () => {
           provider: 'stripe',
           product_ref: 'product-1',
           endpoint_url: 'https://creator.example/api',
+          service_url: 'https://creator.example/use',
           creator_connection_id: 'creator-connection-1',
           provider_connection_id: 'provider-connection-1',
           display_metadata: item.displayMetadata,

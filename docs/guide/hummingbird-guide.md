@@ -119,7 +119,8 @@ ledger.
 | Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret` shown once, and `expires_at`. |
 | Usage API | The service that authorizes and records spending against an entitlement's budget with atomic holds. |
 | Paid notice | The creator service's authenticated statement that a provider payment completed. The platform verifies it against the stored order key, amount, currency, tenant, and state. |
-| Service URL / creator endpoint | The HTTPS host the platform calls for product metadata, reservations, and reservation confirmation. |
+| Service URL | The HTTPS page a paid buyer's use link opens: `<service_url>#hb_use=<secret>`. Required for an item and checked by the console before publish. |
+| Creator endpoint | The HTTPS host the platform calls for product metadata, reservations, and reservation confirmation. |
 | Provider connection | A creator-owned payment provider record with an optional account id and checkout page URL. No provider secret is stored. |
 | Off-platform sale | A sale paid outside the platform's provider checkout, recorded by the creator. It joins the same order, claim, and ledger path. |
 
@@ -1429,19 +1430,23 @@ Creator auth.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
-| `POST /v1/offers` | `{project_id, plan:{name,...planFields}, item:{slug,provider,product_ref,endpoint_url,creator_connection_id,provider_connection_id,display_metadata}}` | `201 {plan, item}` | `400` validation; `404` project or referenced connection; `409` duplicate slug or bad references. Fix the named field. |
+| `POST /v1/offers` | `{project_id, plan:{name,...planFields}, item:{slug,provider,product_ref,endpoint_url,service_url,creator_connection_id,provider_connection_id,display_metadata}}` | `201 {plan, item}` | `400` validation; `404` project or referenced connection; `409` duplicate slug or bad references. Fix the named field. |
 | `POST /v1/items` | Item fields plus `project_id`, `plan_version_id` | `201 ItemView` | `400` validation; `404` project/plan version outside project. |
 | `GET /v1/items?project_id=` | Query `project_id` | `200 [ItemView]` | `404` project. |
 | `GET /v1/items/:id?project_id=` | Query `project_id` | `200 ItemDetailView`: `{item, plan_version, provider_price_id}` | `404` item/project. |
 | `GET /v1/items/:id/preview?project_id=` | Query `project_id` | Public item preview view | `404` item/project. |
 | `POST /v1/items/metadata-preview` | `{project_id, creator_connection_id, product_ref}` | `200 {name, description, image_url}` | `400` schema; `404` project/connection; `422` unreachable endpoint; timeout/5s applies. |
-| `PATCH /v1/items/:id` | `{project_id, optional: plan_version_id, provider, product_ref, endpoint_url, creator_connection_id, provider_connection_id, display_metadata, presentation}` | `200 ItemView` | `400` validation; `404` item/project/connections. Plan changes may require a new provider price ack. |
-| `POST /v1/items/:id/publish?project_id=` | Query `project_id` | Published `ItemView` | `400` draft needs creator/provider connections; `404`; `422` or `503` metadata fetch failed/timeout. Check connection and endpoint, then retry. |
+| `PATCH /v1/items/:id` | `{project_id, optional: plan_version_id, provider, product_ref, endpoint_url, service_url, creator_connection_id, provider_connection_id, display_metadata, presentation}` | `200 ItemView` | `400` validation; `404` item/project/connections. Plan changes may require a new provider price ack. `service_url` may be replaced but not null. |
+| `POST /v1/items/:id/publish?project_id=` | Query `project_id` | Published `ItemView` | `400` draft needs creator/provider connections and a Service URL; `404`; `422` or `503` metadata fetch failed/timeout. Check connection and endpoint, then retry. |
 
 Item fields: `slug` matches `^[a-z0-9][a-z0-9-]{0,127}$`; `provider` is
 `stripe`, `paddle`, or `paypal`; `product_ref` 1-255; `endpoint_url` URL up to
-2000; connection ids UUIDs; `display_metadata` is `{name 1-200, description
-0-4000, image_url URL}`. `presentation` is `{layout: "classic"|"split"|"poster",
+2000; `service_url` is required on create and is an HTTPS URL up to 2000
+characters with no credentials and no `#`, the base of the buyer's use link;
+`PATCH` may replace it but cannot set null, and publish refuses an item
+without one. An item stored before this rule keeps its existing buyer page
+until its creator sets a Service URL. Connection ids UUIDs;
+`display_metadata` is `{name 1-200, description 0-4000, image_url URL}`. `presentation` is `{layout: "classic"|"split"|"poster",
 icon_url?: https URL|null, hero_url?: https URL|null, gallery_urls?: https
 URL[] (max 5)}`. An item's `link_id` is public; its `id` is internal.
 

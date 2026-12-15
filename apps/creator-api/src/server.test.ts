@@ -597,6 +597,7 @@ describe('creator API routes', () => {
             provider: 'stripe',
             product_ref: 'product-1',
             endpoint_url: 'https://creator.example/api',
+            service_url: 'https://creator.example/use',
             creator_connection_id: '66666666-6666-4666-8666-666666666666',
             provider_connection_id: '77777777-7777-4777-8777-777777777777',
             display_metadata: {
@@ -617,6 +618,7 @@ describe('creator API routes', () => {
           provider: 'stripe',
           product_ref: 'product-1',
           endpoint_url: 'https://creator.example/api',
+          service_url: 'https://creator.example/use',
           creator_connection_id: '66666666-6666-4666-8666-666666666666',
           provider_connection_id: '77777777-7777-4777-8777-777777777777',
           display_metadata: {
@@ -762,6 +764,7 @@ describe('creator API routes', () => {
           provider: 'stripe',
           product_ref: 'product-1',
           endpoint_url: 'https://creator.example/api',
+          service_url: 'https://creator.example/use',
           creator_connection_id: '22222222-2222-4222-8222-222222222222',
           provider_connection_id: '33333333-3333-4333-8333-333333333333',
           display_metadata: {
@@ -810,6 +813,7 @@ describe('creator API routes', () => {
           provider: 'stripe',
           product_ref: 'product-1',
           endpoint_url: 'https://creator.example/api',
+          service_url: 'https://creator.example/use',
           creator_connection_id: '22222222-2222-4222-8222-222222222222',
           provider_connection_id: '33333333-3333-4333-8333-333333333333',
           display_metadata: {
@@ -4251,14 +4255,126 @@ describe('creator-api server', () => {
       service_url: 'https://creator.example/use',
     });
 
+    expect(store.updateItem).toHaveBeenCalledTimes(1);
+
     const cleared = await server.inject({
       method: 'PATCH',
       url: `/v1/items/${itemId}`,
       headers,
       payload: { project_id: projectId, service_url: null },
     });
-    expect(cleared.statusCode).toBe(200);
-    expect(cleared.json()).toMatchObject({ service_url: null });
+    expect(cleared.statusCode).toBe(400);
+    expect(cleared.json()).toMatchObject({ code: 'invalid_request' });
+    expect(store.updateItem).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires an HTTPS service URL to create an item or an offer', async () => {
+    const store = offers();
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+    const item = {
+      slug: 'item-one',
+      provider: 'stripe',
+      product_ref: 'product-1',
+      endpoint_url: 'https://creator.example/api',
+      creator_connection_id: '22222222-2222-4222-8222-222222222222',
+      provider_connection_id: '33333333-3333-4333-8333-333333333333',
+      display_metadata: {
+        name: 'Starter',
+        description: 'A starter item',
+        image_url: 'https://creator.example/image.png',
+      },
+    };
+    const plan = {
+      name: 'starter',
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { call: 3 },
+    };
+    for (const service_url of [
+      undefined,
+      'http://creator.example/use',
+      'https://user:pass@creator.example/use',
+      'https://creator.example/use#hb_use=secret',
+    ]) {
+      const body = {
+        project_id: projectId,
+        plan_version_id: '55555555-5555-4555-8555-555555555555',
+        ...item,
+        ...(service_url === undefined ? {} : { service_url }),
+      };
+      const itemResponse = await server.inject({
+        method: 'POST',
+        url: '/v1/items',
+        headers,
+        payload: body,
+      });
+      expect(itemResponse.statusCode, String(service_url)).toBe(400);
+      expect(itemResponse.json()).toMatchObject({ code: 'invalid_request' });
+      const offerResponse = await server.inject({
+        method: 'POST',
+        url: '/v1/offers',
+        headers,
+        payload: {
+          project_id: projectId,
+          plan,
+          item: {
+            ...item,
+            ...(service_url === undefined ? {} : { service_url }),
+          },
+        },
+      });
+      expect(offerResponse.statusCode, String(service_url)).toBe(400);
+      expect(offerResponse.json()).toMatchObject({ code: 'invalid_request' });
+    }
+    expect(store.createItem).not.toHaveBeenCalled();
+    expect(store.createOffer).not.toHaveBeenCalled();
+  });
+
+  it('refuses to publish an item with no service URL', async () => {
+    const store = offers();
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    vi.mocked(store.findItem).mockResolvedValue({
+      id: itemId,
+      projectId,
+      slug: 'item-one',
+      linkId: 'link-one',
+      planVersionId: plan.id,
+      provider: 'stripe',
+      productRef: 'product-1',
+      endpointUrl: 'https://creator.example/api',
+      creatorConnectionId: '22222222-2222-4222-8222-222222222222',
+      providerConnectionId: '33333333-3333-4333-8333-333333333333',
+      displayMetadata: {
+        name: 'Starter',
+        description: 'A starter item',
+        image_url: 'https://creator.example/image.png',
+      },
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
+      serviceUrl: null,
+      publishedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    server = app(store);
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/items/${itemId}/publish?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: 'invalid_request',
+      message: 'item needs an HTTPS service URL before publishing',
+    });
+    expect(store.publishItem).not.toHaveBeenCalled();
   });
 
   it("another creator's item cannot be edited", async () => {

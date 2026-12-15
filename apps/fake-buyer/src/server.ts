@@ -369,6 +369,8 @@ export async function runFakeBuyer(
     const creatorAuth = { authorization: `Bearer ${creator.key}` };
     const fakeCheckoutUrl = new URL('/checkout', options.creatorEndpoint);
     fakeCheckoutUrl.protocol = 'https:';
+    const fakeUseUrl = new URL('/use', options.creatorEndpoint);
+    fakeUseUrl.protocol = 'https:';
 
     const providerConnectionId = await step(
       'provider.connection.created',
@@ -484,6 +486,7 @@ export async function runFakeBuyer(
               provider: 'paddle',
               product_ref: 'fake-buyer-product',
               endpoint_url: options.creatorEndpoint,
+              service_url: fakeUseUrl.toString(),
               creator_connection_id: creatorConnectionId,
               provider_connection_id: providerConnectionId,
               display_metadata: {

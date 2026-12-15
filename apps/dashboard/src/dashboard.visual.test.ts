@@ -1482,15 +1482,18 @@ describe('dashboard visual', () => {
         await page
           .getByLabel('Provider product reference')
           .fill('prod_demo_new');
+        await page
+          .getByLabel('Service URL')
+          .fill('https://creator.example/use');
         await page.getByRole('button', { name: 'Next' }).click();
 
         await visible(
           page.getByRole('heading', { level: 3, name: 'Review' }),
           'review step',
         );
-        expect(await page.locator('.sheet').innerText()).toContain(
-          'Starter · v1',
-        );
+        const reviewText = await page.locator('.sheet').innerText();
+        expect(reviewText).toContain('Starter · v1');
+        expect(reviewText).toContain('https://creator.example/use');
         await page.getByRole('button', { name: 'Create & publish' }).click();
 
         await expect
@@ -1506,6 +1509,7 @@ describe('dashboard visual', () => {
             project_id: project.id,
             plan_version_id: plan.id,
             slug: 'demo-service',
+            service_url: 'https://creator.example/use',
             creator_connection_id: 'connection_1',
           });
         await expect
@@ -1514,6 +1518,139 @@ describe('dashboard visual', () => {
         expect(written.some((entry) => entry.path === '/v1/offers')).toBe(
           false,
         );
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'requires a Service URL before the offer wizard leaves the Service step',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers',
+        { written },
+      );
+      try {
+        await page.getByRole('link', { name: 'New offer' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Price' }),
+          'price step',
+        );
+        await page.getByRole('button', { name: 'Next' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Service' }),
+          'service step',
+        );
+        await page.getByLabel('Display name').fill('Demo service');
+        await page
+          .getByLabel('Provider product reference')
+          .fill('prod_demo_new');
+        const field = page.getByLabel('Service URL');
+        expect(await field.getAttribute('aria-required')).toBe('true');
+        await page.getByRole('button', { name: 'Next' }).click();
+        await visible(
+          page.getByText('Enter the Service URL.'),
+          'required Service URL message',
+        );
+        expect(
+          await page
+            .getByRole('heading', { level: 3, name: 'Service' })
+            .count(),
+        ).toBe(1);
+        await field.fill('http://creator.example/use');
+        await page.getByRole('button', { name: 'Next' }).click();
+        await visible(
+          page.getByText(
+            'Service URL must use HTTPS, with no credentials and no # fragment.',
+          ),
+          'HTTPS Service URL message',
+        );
+        expect(
+          await page
+            .getByRole('heading', { level: 3, name: 'Service' })
+            .count(),
+        ).toBe(1);
+        expect(written).toEqual([]);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'prompts for a Service URL on an offer that has none and refuses publish',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+      );
+      try {
+        const notice = page.locator('[data-service-url-required]');
+        await visible(notice, 'legacy Service URL prompt');
+        expect(await notice.innerText()).toContain('Service URL required.');
+        expect(await notice.innerText()).toContain('no Service URL yet');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+
+      const draft = await openPage(browser!, 1280, origin, '/offers/item_1', {
+        overrides: {
+          '/v1/items': [{ ...item, published_at: null, service_url: null }],
+        },
+      });
+      try {
+        const notice = draft.page.locator('[data-service-url-required]');
+        await visible(notice, 'draft Service URL prompt');
+        expect(await notice.innerText()).toContain('before publishing');
+        await draft.page.getByRole('button', { name: 'Publish' }).click();
+        const alert = draft.page.locator('.error-note');
+        await visible(alert, 'publish Service URL refusal');
+        expect(await alert.innerText()).toContain(
+          'Add a Service URL before publishing.',
+        );
+        expect(draft.failures).toEqual([]);
+      } finally {
+        await draft.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'marks the Service URL required in the offer edit sheet',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        { written },
+      );
+      try {
+        await page.getByRole('link', { name: 'Edit' }).click();
+        const sheet = page.locator('.sheet.wide');
+        await visible(sheet, 'edit sheet');
+        const field = sheet.getByLabel('Service URL');
+        expect(await field.getAttribute('aria-required')).toBe('true');
+        expect(await field.inputValue()).toBe('');
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        const alert = sheet.locator('.error-note');
+        await visible(alert, 'edit Service URL refusal');
+        expect(await alert.innerText()).toContain('Enter the Service URL.');
+        expect(written).toEqual([]);
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -1558,6 +1695,9 @@ describe('dashboard visual', () => {
         await page
           .getByLabel('Provider product reference')
           .fill('prod_demo_new');
+        await page
+          .getByLabel('Service URL')
+          .fill('https://creator.example/use');
         await page.getByRole('button', { name: 'Next' }).click();
         await visible(
           page.getByRole('heading', { level: 3, name: 'Review' }),

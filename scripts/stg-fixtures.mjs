@@ -499,6 +499,7 @@ try {
         provider: 'paddle',
         product_ref: productRef,
         endpoint_url: creatorEndpoint,
+        service_url: new URL('/use', creatorEndpoint).toString(),
         creator_connection_id: creatorConnectionId,
         provider_connection_id: connectionId,
         display_metadata: {

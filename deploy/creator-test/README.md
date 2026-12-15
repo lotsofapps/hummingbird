@@ -141,7 +141,10 @@ buyer settle or release the hold. The server verifies the secret through the
 Usage API at `USAGE_BASE_URL` with `HUMMINGBIRD_SERVER_KEY`, shows the remaining
 quota, and charges the operation named by `FAKE_USAGE_OPERATION` (default
 `answer`). The fragment stays in the browser: the page's requests never put the
-secret in a URL, and the fake logs neither the secret nor the link.
+secret in a URL, and the fake logs neither the secret nor the link. An item's
+Service URL points at this page, `<fake>/use`; `scripts/stg-fixtures.mjs` sets
+that value on its fixture item, and an item without a Service URL is refused
+at publish.
 
 Set both values to serve the face, or leave either unset:
 

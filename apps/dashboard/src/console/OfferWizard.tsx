@@ -15,6 +15,7 @@ import {
   providerName,
 } from '../format';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
+import { serviceUrlProblem } from './serviceUrl';
 import { ErrorNote, Field, Sheet } from './ui';
 
 type Props = {
@@ -88,6 +89,7 @@ export function OfferWizard({
     defaultImageUrl(defaultImages[0]!.path),
   );
   const [productRef, setProductRef] = useState('');
+  const [serviceUrl, setServiceUrl] = useState('');
   const [endpointId, setEndpointId] = useState(connections[0]?.id ?? '');
   const [providerId, setProviderId] = useState(activeProviders[0]?.id ?? '');
   const [error, setError] = useState<unknown>(null);
@@ -119,6 +121,8 @@ export function OfferWizard({
       if (!displayName.trim()) return setInline('Name the offer.');
       if (!productRef.trim())
         return setInline('Add the provider product reference.');
+      const urlProblem = serviceUrlProblem(serviceUrl);
+      if (urlProblem) return setInline(urlProblem);
       if (!endpoint) return setInline('Choose the service endpoint.');
       if (!provider) return setInline('Choose the payment provider.');
       setStep(3);
@@ -138,6 +142,7 @@ export function OfferWizard({
         provider: provider!.provider,
         product_ref: productRef.trim(),
         endpoint_url: endpoint!.endpoint_url,
+        service_url: serviceUrl.trim(),
         creator_connection_id: endpoint!.id,
         provider_connection_id: provider!.id,
         display_metadata: {
@@ -335,6 +340,18 @@ export function OfferWizard({
                   placeholder="pri_…"
                 />
               </Field>
+              <Field
+                label="Service URL"
+                hint="required · HTTPS page the buyer's use link opens"
+              >
+                <input
+                  value={serviceUrl}
+                  onChange={(event) => setServiceUrl(event.target.value)}
+                  maxLength={2000}
+                  placeholder="https://your-service.example/use"
+                  aria-required="true"
+                />
+              </Field>
               <Field label="Service endpoint">
                 {connections.length > 0 ? (
                   <select
@@ -425,6 +442,7 @@ export function OfferWizard({
               <div className="k">Service</div>
               <div className="v">
                 {endpoint?.endpoint_url}
+                <div className="mut">{serviceUrl.trim()}</div>
                 <div className="mut">
                   {provider ? providerName(provider.provider) : '—'} ·{' '}
                   {productRef || '—'}

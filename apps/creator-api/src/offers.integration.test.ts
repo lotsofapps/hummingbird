@@ -64,6 +64,7 @@ function startOffer(slug = 'item-one', planName = 'starter') {
       provider: 'stripe',
       product_ref: 'product-1',
       endpoint_url: endpointUrl,
+      service_url: 'https://creator.example/use',
       creator_connection_id: creatorConnectionId,
       provider_connection_id: providerConnectionId,
       display_metadata: {
@@ -206,6 +207,7 @@ suite('creator-api combined offer integration', () => {
       provider: 'stripe',
       product_ref: 'product-1',
       endpoint_url: endpointUrl,
+      service_url: 'https://creator.example/use',
       creator_connection_id: creatorConnectionId,
       provider_connection_id: providerConnectionId,
       display_metadata: {

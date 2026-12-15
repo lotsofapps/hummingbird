@@ -342,6 +342,7 @@ async function startHarness(): Promise<void> {
       provider: 'paddle',
       product_ref: 'product-1',
       endpoint_url: url,
+      service_url: 'https://creator.example/use',
       creator_connection_id: creatorConnectionId,
       provider_connection_id: providerConnectionId,
       display_metadata: {

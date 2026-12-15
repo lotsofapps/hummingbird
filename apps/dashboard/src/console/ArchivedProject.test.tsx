@@ -5,7 +5,7 @@ import { ApiError } from '../api';
 import { ProjectSheet } from './Console';
 import { ProjectLifecycle, ProjectStatus } from './SetupPage';
 import { NewOfferAction, OfferList } from './OffersPage';
-import { OfferActions, OfferStateLabel } from './OfferPage';
+import { OfferActions, OfferStateLabel, ServiceUrlNotice } from './OfferPage';
 import { ErrorNote } from './ui';
 
 const time = '2026-11-18T08:00:00.000Z';
@@ -176,6 +176,24 @@ describe('archived project console', () => {
     expect(live).toContain('>Edit</a>');
     expect(live).toContain('>Duplicate</a>');
     expect(live).not.toMatch(/<button[^>]*disabled[^>]*>Publish<\/button>/);
+  });
+
+  it('prompts for a Service URL when an offer has none', () => {
+    const draft = renderToStaticMarkup(<ServiceUrlNotice item={draftItem} />);
+    expect(draft).toContain('data-service-url-required');
+    expect(draft).toContain('Service URL required.');
+    expect(draft).toContain('before publishing');
+    const legacy = renderToStaticMarkup(
+      <ServiceUrlNotice item={publishedItem} />,
+    );
+    expect(legacy).toContain('no Service URL yet');
+    expect(legacy).toContain('no direct use link');
+    const complete = renderToStaticMarkup(
+      <ServiceUrlNotice
+        item={{ ...publishedItem, service_url: 'https://creator.example/use' }}
+      />,
+    );
+    expect(complete).toBe('');
   });
 
   it('renders an API project_archived refusal in the console error style', () => {
