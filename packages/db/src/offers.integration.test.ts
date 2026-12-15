@@ -1479,6 +1479,14 @@ suite('db offers integration', () => {
     const again = await useCases.archiveProject(creatorId, created.id);
     expect(again.state).toBe('archived');
 
+    const restored = await useCases.unarchiveProject(creatorId, created.id);
+    expect(restored.state).toBe('live');
+    const restoredAgain = await useCases.unarchiveProject(
+      creatorId,
+      created.id,
+    );
+    expect(restoredAgain.state).toBe('live');
+
     const rows = await pool.query<{ action: string }>(
       `SELECT action FROM audit_log
        WHERE creator_id = $1 AND entity_type = 'project' AND entity_id = $2
@@ -1489,7 +1497,257 @@ suite('db offers integration', () => {
       'project_created',
       'project_renamed',
       'project_archived',
+      'project_unarchived',
     ]);
+  });
+
+  it('refuses every selling write in an archived project and restores writes on unarchive', async () => {
+    const useCases = offersUseCases();
+    const planVersion = await useCases.createPlan(creatorId, projectId, {
+      name: 'starter',
+      ...planBody(),
+    });
+    await useCases.addPlanVersion(creatorId, projectId, 'starter', {
+      project_id: projectId,
+      price_minor: 900,
+      currency: 'USD',
+      quota: 250,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { call: 3 },
+    });
+    const itemBody = item(planVersion.id);
+    const created = await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: itemBody,
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+    await useCases.archiveProject(creatorId, projectId);
+
+    const counts = await pool.query<{
+      plans: number;
+      items: number;
+      option_rows: number;
+      audits: number;
+    }>(
+      `SELECT
+         (SELECT count(*)::int FROM plan_version
+           WHERE creator_id = $1 AND project_id = $2) AS plans,
+         (SELECT count(*)::int FROM sellable_item
+           WHERE creator_id = $1 AND project_id = $2) AS items,
+         (SELECT count(*)::int FROM offer_option
+           WHERE creator_id = $1 AND project_id = $2) AS option_rows,
+         (SELECT count(*)::int FROM audit_log
+           WHERE creator_id = $1) AS audits`,
+      [creatorId, projectId],
+    );
+    const beforeItem = await pool.query(
+      `SELECT product_ref, published_at FROM sellable_item WHERE id = $1`,
+      [created.id],
+    );
+    const refused = {
+      code: 'project_archived',
+      message: 'The project is archived.',
+    };
+    const {
+      project_id: _projectId,
+      plan_version_id: _planVersionId,
+      ...offerItem
+    } = item(planVersion.id, 'item-two');
+    void _projectId;
+    void _planVersionId;
+    const attempt = (promise: Promise<unknown>) =>
+      expect(promise).rejects.toMatchObject(refused);
+
+    await attempt(
+      store.saveOfferOptions({
+        creatorId,
+        projectId,
+        options: {
+          currencies: ['USD'],
+          quota_units: ['credits'],
+          validity_presets: [2_592_000],
+          operation_names: ['generate'],
+        },
+        now,
+        audit: audit('offer_options_saved', 'offer_option', projectId),
+      }),
+    );
+    await attempt(
+      store.createPlan({
+        creatorId,
+        projectId,
+        name: 'growth',
+        plan: plan(),
+        now,
+        audit: audit('plan_created', 'plan_version', 'growth'),
+      }),
+    );
+    await attempt(
+      store.addPlanVersion({
+        creatorId,
+        projectId,
+        name: 'starter',
+        plan: plan(),
+        now,
+        audit: audit('plan_version_created', 'plan_version', 'starter'),
+      }),
+    );
+    await attempt(
+      store.rollbackPlan({
+        creatorId,
+        projectId,
+        name: 'starter',
+        version: 1,
+        now,
+        audit: audit('plan_rolled_back', 'plan_version', planVersion.id),
+      }),
+    );
+    await attempt(
+      store.createOffer({
+        creatorId,
+        projectId,
+        name: 'growth',
+        plan: plan(),
+        item: offerItem,
+        linkId: linkId(),
+        now,
+        planAudit: audit('plan_created', 'plan_version', 'growth'),
+        itemAudit: audit('item_created', 'sellable_item', 'item-two'),
+      }),
+    );
+    await attempt(
+      store.createItem({
+        creatorId,
+        projectId,
+        linkId: linkId(),
+        item: item(planVersion.id, 'item-three'),
+        now,
+        audit: audit('item_created', 'sellable_item', 'item-three'),
+      }),
+    );
+    await attempt(
+      store.updateItem({
+        creatorId,
+        projectId,
+        itemId: created.id,
+        changes: { product_ref: 'product-2' },
+        now,
+        audit: audit('item_updated', 'sellable_item', created.id),
+      }),
+    );
+    await attempt(
+      store.publishItem({
+        creatorId,
+        projectId,
+        itemId: created.id,
+        displayMetadata: {
+          name: 'Fetched',
+          description: 'Fetched description',
+          image_url: 'https://creator.example/fetched.png',
+        },
+        now,
+        audit: audit('item_published', 'sellable_item', created.id),
+      }),
+    );
+
+    const afterCounts = await pool.query<{
+      plans: number;
+      items: number;
+      option_rows: number;
+      audits: number;
+    }>(
+      `SELECT
+         (SELECT count(*)::int FROM plan_version
+           WHERE creator_id = $1 AND project_id = $2) AS plans,
+         (SELECT count(*)::int FROM sellable_item
+           WHERE creator_id = $1 AND project_id = $2) AS items,
+         (SELECT count(*)::int FROM offer_option
+           WHERE creator_id = $1 AND project_id = $2) AS option_rows,
+         (SELECT count(*)::int FROM audit_log
+           WHERE creator_id = $1) AS audits`,
+      [creatorId, projectId],
+    );
+    expect(afterCounts.rows).toEqual(counts.rows);
+    const afterItem = await pool.query(
+      `SELECT product_ref, published_at FROM sellable_item WHERE id = $1`,
+      [created.id],
+    );
+    expect(afterItem.rows).toEqual(beforeItem.rows);
+
+    expect(await useCases.listProjects(creatorId)).toEqual([
+      expect.objectContaining({ id: projectId, state: 'archived' }),
+    ]);
+    expect(await useCases.getProject(creatorId, projectId)).toMatchObject({
+      id: projectId,
+      state: 'archived',
+    });
+    expect(await useCases.listPlans(creatorId, projectId)).toHaveLength(2);
+    const detail = await useCases.getPlan(creatorId, projectId, planVersion.id);
+    expect(detail.plan).toMatchObject({ name: 'starter', current: true });
+    expect(detail.versions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: planVersion.id, version: 1 }),
+      ]),
+    );
+    expect(await useCases.listItems(creatorId, projectId)).toHaveLength(1);
+    expect(
+      await useCases.getItem(creatorId, projectId, created.id),
+    ).toMatchObject({ item: { id: created.id, product_ref: 'product-1' } });
+    expect(
+      await useCases.previewItem(creatorId, projectId, created.id),
+    ).toMatchObject({ slug: 'item-one' });
+    expect(await useCases.listCoupons(creatorId)).toEqual([]);
+
+    const restored = await useCases.unarchiveProject(creatorId, projectId);
+    expect(restored.state).toBe('live');
+    const auditRows = await pool.query<{
+      action: string;
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+    }>(
+      `SELECT action, before_state, after_state FROM audit_log
+       WHERE creator_id = $1 AND action = 'project_unarchived'
+       ORDER BY id`,
+      [creatorId],
+    );
+    expect(auditRows.rows).toEqual([
+      {
+        action: 'project_unarchived',
+        before_state: { state: 'archived' },
+        after_state: { state: 'live' },
+      },
+    ]);
+
+    const createdAfter = await useCases.createItem(
+      creatorId,
+      projectId,
+      item(planVersion.id, 'item-after'),
+    );
+    expect(createdAfter.slug).toBe('item-after');
+    const edited = await useCases.updateItem(creatorId, projectId, created.id, {
+      project_id: projectId,
+      display_metadata: {
+        name: 'Edited',
+        description: 'Edited item',
+        image_url: 'https://creator.example/edited.png',
+      },
+    });
+    expect(edited.display_metadata.name).toBe('Edited');
+    const published = await useCases.publishItem(
+      creatorId,
+      projectId,
+      created.id,
+    );
+    expect(published.published_at).toBe(now.toISOString());
+    const growth = await useCases.createPlan(creatorId, projectId, {
+      name: 'growth',
+      ...planBody(),
+    });
+    expect(growth.name).toBe('growth');
   });
 
   it('seeds a project option set from the template and leaves saved plans unchanged', async () => {

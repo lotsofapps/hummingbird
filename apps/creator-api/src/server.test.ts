@@ -90,6 +90,10 @@ function offers(): OfferStore {
       ...project,
       state: 'archived',
     })),
+    unarchiveProject: vi.fn<OfferStore['unarchiveProject']>(async () => ({
+      ...project,
+      state: 'live',
+    })),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
@@ -480,6 +484,211 @@ describe('creator API routes', () => {
         name: 'starter',
       }),
     );
+  });
+
+  it('archives and unarchives a project for the key owner', async () => {
+    const store = offers();
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+
+    const archived = await server.inject({
+      method: 'POST',
+      url: `/v1/projects/${projectId}/archive`,
+      headers,
+    });
+    expect(archived.statusCode).toBe(200);
+    expect(archived.json()).toMatchObject({
+      id: projectId,
+      state: 'archived',
+    });
+    expect(store.archiveProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId,
+        audit: expect.objectContaining({ action: 'project_archived' }),
+      }),
+    );
+
+    const restored = await server.inject({
+      method: 'POST',
+      url: `/v1/projects/${projectId}/unarchive`,
+      headers,
+    });
+    expect(restored.statusCode).toBe(200);
+    expect(restored.json()).toMatchObject({ id: projectId, state: 'live' });
+    expect(store.unarchiveProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId,
+        audit: expect.objectContaining({ action: 'project_unarchived' }),
+      }),
+    );
+
+    for (const route of ['archive', 'unarchive']) {
+      const anonymous = await server.inject({
+        method: 'POST',
+        url: `/v1/projects/${projectId}/${route}`,
+      });
+      expect(anonymous.statusCode).toBe(401);
+      const invalid = await server.inject({
+        method: 'POST',
+        url: `/v1/projects/not-a-project/${route}`,
+        headers,
+      });
+      expect(invalid.statusCode).toBe(404);
+    }
+  });
+
+  it('refuses every selling write in an archived project with project_archived', async () => {
+    const store = offers();
+    store.saveOfferOptions =
+      vi.fn<NonNullable<OfferStore['saveOfferOptions']>>();
+    vi.mocked(store.findProject).mockResolvedValue({
+      ...project,
+      state: 'archived',
+    });
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    const planRequest = {
+      project_id: projectId,
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { call: 3 },
+    };
+
+    const requests = [
+      {
+        method: 'PUT' as const,
+        url: `/v1/projects/${projectId}/offer-options`,
+        payload: {
+          currencies: ['USD'],
+          quota_units: ['credits'],
+          validity_presets: [2_592_000],
+          operation_names: ['generate'],
+        },
+      },
+      {
+        method: 'POST' as const,
+        url: '/v1/plans',
+        payload: { name: 'starter', ...planRequest },
+      },
+      {
+        method: 'POST' as const,
+        url: '/v1/plans/starter/versions',
+        payload: planRequest,
+      },
+      {
+        method: 'POST' as const,
+        url: '/v1/plans/starter/rollback',
+        payload: { project_id: projectId, version: 1 },
+      },
+      {
+        method: 'POST' as const,
+        url: '/v1/offers',
+        payload: {
+          project_id: projectId,
+          plan: { name: 'starter', ...planRequest },
+          item: {
+            slug: 'item-one',
+            provider: 'stripe',
+            product_ref: 'product-1',
+            endpoint_url: 'https://creator.example/api',
+            creator_connection_id: '66666666-6666-4666-8666-666666666666',
+            provider_connection_id: '77777777-7777-4777-8777-777777777777',
+            display_metadata: {
+              name: 'Starter',
+              description: 'A starter item',
+              image_url: 'https://creator.example/image.png',
+            },
+          },
+        },
+      },
+      {
+        method: 'POST' as const,
+        url: '/v1/items',
+        payload: {
+          project_id: projectId,
+          slug: 'item-one',
+          plan_version_id: '55555555-5555-4555-8555-555555555555',
+          provider: 'stripe',
+          product_ref: 'product-1',
+          endpoint_url: 'https://creator.example/api',
+          creator_connection_id: '66666666-6666-4666-8666-666666666666',
+          provider_connection_id: '77777777-7777-4777-8777-777777777777',
+          display_metadata: {
+            name: 'Starter',
+            description: 'A starter item',
+            image_url: 'https://creator.example/image.png',
+          },
+        },
+      },
+      {
+        method: 'PATCH' as const,
+        url: `/v1/items/${itemId}`,
+        payload: { project_id: projectId, product_ref: 'product-2' },
+      },
+      {
+        method: 'POST' as const,
+        url: `/v1/items/${itemId}/publish?project_id=${projectId}`,
+      },
+    ];
+    for (const entry of requests) {
+      const response = await server.inject({ ...entry, headers });
+      expect(response.statusCode, `${entry.method} ${entry.url}`).toBe(409);
+      expect(response.json(), `${entry.method} ${entry.url}`).toMatchObject({
+        code: 'project_archived',
+        message: 'The project is archived.',
+      });
+    }
+    expect(store.saveOfferOptions).not.toHaveBeenCalled();
+    expect(store.createPlan).not.toHaveBeenCalled();
+    expect(store.addPlanVersion).not.toHaveBeenCalled();
+    expect(store.rollbackPlan).not.toHaveBeenCalled();
+    expect(store.createOffer).not.toHaveBeenCalled();
+    expect(store.createItem).not.toHaveBeenCalled();
+    expect(store.updateItem).not.toHaveBeenCalled();
+    expect(store.publishItem).not.toHaveBeenCalled();
+  });
+
+  it('keeps reads working for an archived project', async () => {
+    const store = offers();
+    const archived = { ...project, state: 'archived' as const };
+    vi.mocked(store.findProject).mockResolvedValue(archived);
+    vi.mocked(store.listProjects).mockResolvedValue([archived]);
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+    const query = `?project_id=${projectId}`;
+
+    const projects = await server.inject({
+      method: 'GET',
+      url: '/v1/projects',
+      headers,
+    });
+    expect(projects.statusCode).toBe(200);
+    expect(projects.json()).toEqual([
+      expect.objectContaining({ id: projectId, state: 'archived' }),
+    ]);
+
+    for (const url of [
+      `/v1/projects/${projectId}/offer-options`,
+      `/v1/plans${query}`,
+      `/v1/items${query}`,
+      `/v1/orders${query}`,
+      `/v1/claims${query}`,
+      `/v1/entitlements${query}`,
+      `/v1/audit${query}`,
+    ]) {
+      const response = await server.inject({
+        method: 'GET',
+        url,
+        headers,
+      });
+      expect(response.statusCode, url).toBe(200);
+    }
   });
 
   it('takes an HTTPS checkout page on a plan and refuses any other', async () => {

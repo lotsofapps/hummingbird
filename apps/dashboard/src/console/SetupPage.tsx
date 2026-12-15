@@ -100,7 +100,10 @@ function SetupIndex({
             <Icon name="project" />
             Project
           </span>
-          <span className="d">{project.name} · buyers see this name</span>
+          <span className="d">
+            {project.name} ·{' '}
+            {project.state === 'archived' ? 'Archived' : 'buyers see this name'}
+          </span>
         </a>
         <a
           className="srow"
@@ -174,6 +177,177 @@ function SetupIndex({
   );
 }
 
+export function ProjectStatus({ project }: { project: ProjectView }) {
+  const archived = project.state === 'archived';
+  return (
+    <div className="sect first">
+      <div className="k">Status</div>
+      <div className="v">
+        {archived ? 'Archived' : 'Live'}{' '}
+        <span className="mut">
+          {archived
+            ? 'selling is stopped; unarchive to sell again'
+            : 'buyers can open its offers'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function ProjectLifecycle({
+  project,
+  navigate,
+  onProjectsChanged,
+  onChanged,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+  onProjectsChanged: () => void;
+  onChanged: () => void;
+}) {
+  const archived = project.state === 'archived';
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [confirmUnarchive, setConfirmUnarchive] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function archive() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.archiveProject(project.id);
+      onProjectsChanged();
+      navigate('/sales');
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unarchive() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.unarchiveProject(project.id);
+      setConfirmUnarchive(false);
+      onProjectsChanged();
+      onChanged();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (archived) {
+    return (
+      <div className="danger">
+        <div className="dhead">Unarchive project</div>
+        <p>
+          This project is archived. Unarchiving makes it live again so buyers
+          can open its offers and you can create, edit and publish offers.
+        </p>
+        {confirmUnarchive ? (
+          <>
+            <p className="mut">
+              Two-step confirm: unarchive {project.name} and make it live again.
+            </p>
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => void unarchive()}
+                disabled={busy}
+              >
+                {busy ? 'Unarchiving…' : `Unarchive ${project.name}`}
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setConfirmUnarchive(false)}
+              >
+                Cancel
+              </button>
+            </div>
+            <ErrorNote error={error} />
+          </>
+        ) : (
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => setConfirmUnarchive(true)}
+            >
+              Unarchive project
+            </button>
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => navigate('/setup')}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="danger">
+      <div className="dhead">Archive project</div>
+      <p>
+        This stops selling the service. Buyers can no longer open the project or
+        its offers.
+      </p>
+      {confirmArchive ? (
+        <>
+          <p className="mut">
+            Two-step confirm: archiving {project.name} stops selling its offers.
+            You can unarchive it later from this page.
+          </p>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => void archive()}
+              disabled={busy}
+            >
+              {busy ? 'Archiving…' : `Archive ${project.name}`}
+            </button>
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => setConfirmArchive(false)}
+            >
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </>
+      ) : (
+        <div className="acts">
+          <button
+            type="button"
+            className="lnk"
+            onClick={() => setConfirmArchive(true)}
+          >
+            Archive project
+          </button>
+          <button
+            type="button"
+            className="lnk"
+            onClick={() => navigate('/setup')}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ProjectSection({
   project,
   navigate,
@@ -194,29 +368,13 @@ function ProjectSection({
   const [rename, setRename] = useState(false);
   const [profile, setProfile] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [confirmArchive, setConfirmArchive] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
 
   if (remote.loading && !remote.data) return <LoadingNote what="the project" />;
   if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
 
   const options = remote.data!.options;
   const displayName = remote.data!.connections.display_name;
-
-  async function archive() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.archiveProject(project.id);
-      onProjectsChanged();
-      navigate('/sales');
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const archived = project.state === 'archived';
 
   return (
     <>
@@ -236,7 +394,8 @@ function ProjectSection({
       <div className="head band-project">
         <h2>Project</h2>
       </div>
-      <div className="sect first">
+      <ProjectStatus project={project} />
+      <div className="sect">
         <div className="k">Name</div>
         <div className="v">
           {project.name} <span className="mut">only you see this</span>
@@ -293,62 +452,24 @@ function ProjectSection({
             <button
               type="button"
               className="lnk"
+              disabled={archived}
+              title={archived ? 'The project is archived.' : undefined}
               onClick={() => setOptionsOpen(true)}
             >
               Edit offer options
             </button>
+            {archived ? (
+              <span className="quiet">The project is archived.</span>
+            ) : null}
           </div>
         </div>
       </div>
-      <div className="danger">
-        <div className="dhead">Archive project</div>
-        <p>
-          This stops selling the service. Buyers can no longer open the project
-          or its offers.
-        </p>
-        {confirmArchive ? (
-          <>
-            <p className="mut">
-              Two-step confirm: archiving {project.name} cannot be undone here.
-            </p>
-            <div className="acts">
-              <button
-                type="button"
-                className="lnk"
-                onClick={() => void archive()}
-                disabled={busy}
-              >
-                {busy ? 'Archiving…' : `Archive ${project.name}`}
-              </button>
-              <button
-                type="button"
-                className="lnk"
-                onClick={() => setConfirmArchive(false)}
-              >
-                Cancel
-              </button>
-            </div>
-            <ErrorNote error={error} />
-          </>
-        ) : (
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => setConfirmArchive(true)}
-            >
-              Archive project
-            </button>
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => navigate('/setup')}
-            >
-              Cancel
-            </button>
-          </div>
-        )}
-      </div>
+      <ProjectLifecycle
+        project={project}
+        navigate={navigate}
+        onProjectsChanged={onProjectsChanged}
+        onChanged={remote.reload}
+      />
 
       {rename ? (
         <SimpleNameSheet

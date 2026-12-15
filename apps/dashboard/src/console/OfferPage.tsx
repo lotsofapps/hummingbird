@@ -134,7 +134,13 @@ function OfferEditSheet({
     <Sheet
       label="Offer"
       name="Edit"
-      meta={`${item.slug} · ${item.published_at ? 'live' : 'draft'}`}
+      meta={`${item.slug} · ${
+        project.state === 'archived'
+          ? 'archived'
+          : item.published_at
+            ? 'live'
+            : 'draft'
+      }`}
       wide
       onClose={onClose}
     >
@@ -672,6 +678,106 @@ function ClaimCodeSheet({
   );
 }
 
+export function OfferStateLabel({
+  project,
+  item,
+}: {
+  project: ProjectView;
+  item: ItemView;
+}) {
+  return (
+    <div className="o-state">
+      {project.state === 'archived'
+        ? 'archived'
+        : item.published_at
+          ? 'live'
+          : 'draft'}
+    </div>
+  );
+}
+
+export function OfferActions({
+  project,
+  item,
+  busy,
+  claimRefusal,
+  onEdit,
+  onDuplicate,
+  onClaimCode,
+  onPublish,
+}: {
+  project: ProjectView;
+  item: ItemView;
+  busy: boolean;
+  claimRefusal: string | null;
+  onEdit: () => void;
+  onDuplicate: () => void;
+  onClaimCode: () => void;
+  onPublish: () => void;
+}) {
+  const archived = project.state === 'archived';
+  const archivedReason = 'The project is archived.';
+  return (
+    <div className="pageacts">
+      {archived ? (
+        <button type="button" className="lnk" disabled title={archivedReason}>
+          Edit
+        </button>
+      ) : (
+        <a
+          className="lnk"
+          href="#"
+          onClick={(event) => {
+            event.preventDefault();
+            onEdit();
+          }}
+        >
+          Edit
+        </a>
+      )}
+      {archived ? (
+        <button type="button" className="lnk" disabled title={archivedReason}>
+          Duplicate
+        </button>
+      ) : (
+        <a
+          className="lnk"
+          href="#"
+          onClick={(event) => {
+            event.preventDefault();
+            onDuplicate();
+          }}
+        >
+          Duplicate
+        </a>
+      )}
+      <button
+        type="button"
+        className="lnk"
+        disabled={Boolean(claimRefusal)}
+        title={claimRefusal ?? 'Sold elsewhere? Issue a claim code'}
+        onClick={onClaimCode}
+      >
+        Issue claim code
+      </button>
+      {claimRefusal ? <span className="quiet">{claimRefusal}</span> : null}
+      {!item.published_at ? (
+        <button
+          type="button"
+          className="lnk"
+          onClick={onPublish}
+          disabled={busy || archived}
+          title={archived ? archivedReason : undefined}
+        >
+          {busy ? 'Publishing…' : 'Publish'}
+        </button>
+      ) : (
+        <span className="quiet">Publish appears on a draft.</span>
+      )}
+    </div>
+  );
+}
+
 export function OfferPage({
   project,
   offerId,
@@ -760,17 +866,18 @@ export function OfferPage({
   }).length;
   const buy = item ? buyLink(item.link_id, window.location.origin) : '';
   // The API refuses these before it writes anything, so say why up front.
+  const archivedReason =
+    project.state === 'archived' ? 'The project is archived.' : null;
   const claimRefusal = !item
     ? null
-    : project.state !== 'live'
-      ? 'The project is archived.'
-      : !item.published_at
+    : (archivedReason ??
+      (!item.published_at
         ? 'Publish this offer first.'
         : !plan?.current
           ? 'The plan version is not current.'
           : !item.creator_connection_id
             ? 'Add a creator endpoint first.'
-            : null;
+            : null));
 
   async function publish() {
     if (!item) return;
@@ -864,7 +971,7 @@ export function OfferPage({
       <div className="o-top">
         <div className="o-left">
           <h2 className="o-name">{item.slug}</h2>
-          <div className="o-state">{item.published_at ? 'live' : 'draft'}</div>
+          <OfferStateLabel project={project} item={item} />
           <div className="price">
             <span className="n">
               {plan ? formatMoney(plan.price_minor, plan.currency) : '—'}
@@ -888,52 +995,16 @@ export function OfferPage({
           >
             Orders {itemOrders.length} · Paid {paid} · Access in use {inUse}
           </a>
-          <div className="pageacts">
-            <a
-              className="lnk"
-              href="#"
-              onClick={(event) => {
-                event.preventDefault();
-                setEdit(true);
-              }}
-            >
-              Edit
-            </a>
-            <a
-              className="lnk"
-              href="#"
-              onClick={(event) => {
-                event.preventDefault();
-                setDuplicate(true);
-              }}
-            >
-              Duplicate
-            </a>
-            <button
-              type="button"
-              className="lnk"
-              disabled={Boolean(claimRefusal)}
-              title={claimRefusal ?? 'Sold elsewhere? Issue a claim code'}
-              onClick={() => setClaimSheet(true)}
-            >
-              Issue claim code
-            </button>
-            {claimRefusal ? (
-              <span className="quiet">{claimRefusal}</span>
-            ) : null}
-            {!item.published_at ? (
-              <button
-                type="button"
-                className="lnk"
-                onClick={() => void publish()}
-                disabled={busy}
-              >
-                {busy ? 'Publishing…' : 'Publish'}
-              </button>
-            ) : (
-              <span className="quiet">Publish appears on a draft.</span>
-            )}
-          </div>
+          <OfferActions
+            project={project}
+            item={item}
+            busy={busy}
+            claimRefusal={claimRefusal}
+            onEdit={() => setEdit(true)}
+            onDuplicate={() => setDuplicate(true)}
+            onClaimCode={() => setClaimSheet(true)}
+            onPublish={() => void publish()}
+          />
           <ErrorNote error={error} />
           <div className="kv">
             <div className="k">Plan</div>

@@ -187,6 +187,12 @@ export type OfferStore = {
     now: Date;
     audit: OfferAudit;
   }): Promise<ProjectRecord>;
+  unarchiveProject(input: {
+    creatorId: string;
+    projectId: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ProjectRecord>;
   createPlan(input: {
     creatorId: string;
     projectId: string;
@@ -489,6 +495,15 @@ export function createOfferUseCases({
   newLinkId = () => randomBytes(9).toString('base64url'),
   log = { warn: () => undefined },
 }: OfferDependencies) {
+  async function requireLiveProject(
+    creatorId: string,
+    projectId: string,
+  ): Promise<void> {
+    const project = await store.findProject(creatorId, projectId);
+    if (project?.state === 'archived')
+      throw new CommerceError('project_archived', 'The project is archived.');
+  }
+
   function audit(
     actorType: OfferAudit['actorType'],
     actorId: string,
@@ -601,6 +616,29 @@ export function createOfferUseCases({
       return projectView(project);
     },
 
+    async unarchiveProject(
+      creatorId: string,
+      projectId: string,
+    ): Promise<ProjectView> {
+      const at = now();
+      const project = await store.unarchiveProject({
+        creatorId,
+        projectId,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'project',
+          projectId,
+          'project_unarchived',
+          { state: 'archived' },
+          { state: 'live' },
+          at,
+        ),
+      });
+      return projectView(project);
+    },
+
     async getOfferOptions(
       creatorId: string,
       projectId: string,
@@ -619,6 +657,7 @@ export function createOfferUseCases({
     ): Promise<OfferOptionsView> {
       if (!store.saveOfferOptions)
         throw new CommerceError('unavailable', 'offer options are unavailable');
+      await requireLiveProject(creatorId, projectId);
       const at = now();
       const options = await store.saveOfferOptions({
         creatorId,
@@ -652,6 +691,7 @@ export function createOfferUseCases({
       projectId: string,
       request: CreatePlanRequest,
     ): Promise<PlanView> {
+      await requireLiveProject(creatorId, projectId);
       const at = now();
       const plan = await store.createPlan({
         creatorId,
@@ -682,6 +722,7 @@ export function createOfferUseCases({
       name: string,
       request: CreatePlanVersionRequest,
     ): Promise<PlanView> {
+      await requireLiveProject(creatorId, projectId);
       const at = now();
       const versions = (await store.listPlans(creatorId, projectId)).filter(
         (version) => version.name === name,
@@ -726,6 +767,7 @@ export function createOfferUseCases({
       name: string,
       version: number,
     ): Promise<PlanView> {
+      await requireLiveProject(creatorId, projectId);
       const at = now();
       const versions = (await store.listPlans(creatorId, projectId)).filter(
         (candidate) => candidate.name === name,
@@ -797,6 +839,7 @@ export function createOfferUseCases({
       projectId: string,
       request: CreateItemRequest,
     ): Promise<ItemView> {
+      await requireLiveProject(creatorId, projectId);
       const at = now();
       return itemView(
         await store.createItem({
@@ -832,6 +875,7 @@ export function createOfferUseCases({
     ): Promise<CreateOfferView> {
       if (!store.createOffer)
         throw new CommerceError('unavailable', 'offer creation is unavailable');
+      await requireLiveProject(creatorId, projectId);
       const at = now();
       const created = await store.createOffer({
         creatorId,
@@ -880,6 +924,7 @@ export function createOfferUseCases({
       itemId: string,
       request: UpdateItemRequest,
     ): Promise<ItemView> {
+      await requireLiveProject(creatorId, projectId);
       const at = now();
       const { project_id: _projectId, ...rawChanges } = request;
       void _projectId;
@@ -918,6 +963,7 @@ export function createOfferUseCases({
       projectId: string,
       itemId: string,
     ): Promise<ItemView> {
+      await requireLiveProject(creatorId, projectId);
       const item = await store.findItem(creatorId, projectId, itemId);
       if (!item) throw new CommerceError('not_found', 'item not found');
       if (!item.creatorConnectionId || !item.providerConnectionId)

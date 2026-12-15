@@ -147,7 +147,15 @@ async function startHarness(): Promise<void> {
     ledger: { balance: async () => null } as unknown as Ledger,
     fees: { listFeeModels: async () => [] },
     notifications: { set: async () => ({ email: null }) },
-    creator: createCreatorService(connections, {}),
+    creator: {
+      ...createCreatorService(connections, {}),
+      fetchMetadata: async () => ({
+        product_ref: 'product-1',
+        name: 'Starter',
+        description: 'A starter item',
+        image_url: 'https://creator.example/image.png',
+      }),
+    },
     connections,
     handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
     encryption: createAesGcmEncryption('11'.repeat(32)),
@@ -336,6 +344,214 @@ suite('creator-api combined offer integration', () => {
         provider: 'stripe',
       }),
     ]);
+  });
+
+  it('refuses selling writes in an archived project and restores them on unarchive', async () => {
+    const created = await request('POST', '/v1/offers', startOffer());
+    expect(created.status).toBe(201);
+    const offer = created.body as CreateOfferView;
+
+    const published = await request(
+      'POST',
+      `/v1/items/${offer.item.id}/publish?project_id=${projectId}`,
+    );
+    expect(published.status).toBe(200);
+    expect(published.body).toMatchObject({
+      id: offer.item.id,
+      published_at: expect.any(String),
+    });
+    const publicBefore = await request(
+      'GET',
+      `/v1/public/items/${offer.item.link_id}`,
+    );
+    expect(publicBefore.status).toBe(200);
+
+    const archived = await request('POST', `/v1/projects/${projectId}/archive`);
+    expect(archived.status).toBe(200);
+    expect(archived.body).toMatchObject({ id: projectId, state: 'archived' });
+
+    const publicArchived = await request(
+      'GET',
+      `/v1/public/items/${offer.item.link_id}`,
+    );
+    expect(publicArchived.status).toBe(404);
+
+    const snapshot = await pool.query<{
+      plans: number;
+      items: number;
+      option_rows: number;
+      audits: number;
+    }>(
+      `SELECT
+         (SELECT count(*)::int FROM plan_version
+           WHERE creator_id = $1 AND project_id = $2) AS plans,
+         (SELECT count(*)::int FROM sellable_item
+           WHERE creator_id = $1 AND project_id = $2) AS items,
+         (SELECT count(*)::int FROM offer_option
+           WHERE creator_id = $1 AND project_id = $2) AS option_rows,
+         (SELECT count(*)::int FROM audit_log WHERE creator_id = $1) AS audits`,
+      [creatorId, projectId],
+    );
+    const itemBefore = await pool.query(
+      `SELECT product_ref, published_at, display_metadata
+         FROM sellable_item WHERE id = $1`,
+      [offer.item.id],
+    );
+    const planFields = {
+      project_id: projectId,
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { call: 3 },
+    };
+    const refusedRequests: Array<{
+      method: string;
+      path: string;
+      body?: unknown;
+    }> = [
+      {
+        method: 'PUT',
+        path: `/v1/projects/${projectId}/offer-options`,
+        body: {
+          currencies: ['USD'],
+          quota_units: ['credits'],
+          validity_presets: [2_592_000],
+          operation_names: ['generate'],
+        },
+      },
+      {
+        method: 'POST',
+        path: '/v1/plans',
+        body: { name: 'growth', ...planFields },
+      },
+      {
+        method: 'POST',
+        path: '/v1/plans/starter/versions',
+        body: planFields,
+      },
+      {
+        method: 'POST',
+        path: '/v1/plans/starter/rollback',
+        body: { project_id: projectId, version: 1 },
+      },
+      {
+        method: 'POST',
+        path: '/v1/offers',
+        body: startOffer('item-two', 'growth'),
+      },
+      {
+        method: 'POST',
+        path: '/v1/items',
+        body: {
+          ...startOffer('item-three').item,
+          project_id: projectId,
+          plan_version_id: offer.plan.id,
+        },
+      },
+      {
+        method: 'PATCH',
+        path: `/v1/items/${offer.item.id}`,
+        body: { project_id: projectId, product_ref: 'product-2' },
+      },
+      {
+        method: 'POST',
+        path: `/v1/items/${offer.item.id}/publish?project_id=${projectId}`,
+      },
+    ];
+    for (const entry of refusedRequests) {
+      const response = await request(entry.method, entry.path, entry.body);
+      expect(response.status, `${entry.method} ${entry.path}`).toBe(409);
+      expect(response.body, `${entry.method} ${entry.path}`).toMatchObject({
+        code: 'project_archived',
+        message: 'The project is archived.',
+      });
+    }
+
+    const after = await pool.query<{
+      plans: number;
+      items: number;
+      option_rows: number;
+      audits: number;
+    }>(
+      `SELECT
+         (SELECT count(*)::int FROM plan_version
+           WHERE creator_id = $1 AND project_id = $2) AS plans,
+         (SELECT count(*)::int FROM sellable_item
+           WHERE creator_id = $1 AND project_id = $2) AS items,
+         (SELECT count(*)::int FROM offer_option
+           WHERE creator_id = $1 AND project_id = $2) AS option_rows,
+         (SELECT count(*)::int FROM audit_log WHERE creator_id = $1) AS audits`,
+      [creatorId, projectId],
+    );
+    expect(after.rows).toEqual(snapshot.rows);
+    const itemAfter = await pool.query(
+      `SELECT product_ref, published_at, display_metadata
+         FROM sellable_item WHERE id = $1`,
+      [offer.item.id],
+    );
+    expect(itemAfter.rows).toEqual(itemBefore.rows);
+
+    const projects = await request('GET', '/v1/projects');
+    expect(projects.status).toBe(200);
+    expect(projects.body).toEqual([
+      expect.objectContaining({ id: projectId, state: 'archived' }),
+    ]);
+    for (const path of [
+      `/v1/projects/${projectId}/offer-options`,
+      `/v1/plans?project_id=${projectId}`,
+      `/v1/items?project_id=${projectId}`,
+      `/v1/items/${offer.item.id}?project_id=${projectId}`,
+      `/v1/items/${offer.item.id}/preview?project_id=${projectId}`,
+      `/v1/plans/${offer.plan.id}?project_id=${projectId}`,
+    ]) {
+      const response = await request('GET', path);
+      expect(response.status, path).toBe(200);
+    }
+
+    const restored = await request(
+      'POST',
+      `/v1/projects/${projectId}/unarchive`,
+    );
+    expect(restored.status).toBe(200);
+    expect(restored.body).toMatchObject({ id: projectId, state: 'live' });
+    const audits = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_log
+        WHERE creator_id = $1 AND project_id = $2
+          AND action = 'project_unarchived'`,
+      [creatorId, projectId],
+    );
+    expect(audits.rows).toEqual([{ action: 'project_unarchived' }]);
+
+    const publicRestored = await request(
+      'GET',
+      `/v1/public/items/${offer.item.link_id}`,
+    );
+    expect(publicRestored.status).toBe(200);
+
+    const createdAfter = await request('POST', '/v1/items', {
+      ...startOffer('item-after').item,
+      project_id: projectId,
+      plan_version_id: offer.plan.id,
+    });
+    expect(createdAfter.status).toBe(201);
+    const createdItem = createdAfter.body as { id: string };
+    const edited = await request('PATCH', `/v1/items/${offer.item.id}`, {
+      project_id: projectId,
+      product_ref: 'product-3',
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body).toMatchObject({ product_ref: 'product-3' });
+    const publishedAfter = await request(
+      'POST',
+      `/v1/items/${createdItem.id}/publish?project_id=${projectId}`,
+    );
+    expect(publishedAfter.status).toBe(200);
+    expect(publishedAfter.body).toMatchObject({
+      id: createdItem.id,
+      published_at: expect.any(String),
+    });
   });
 
   it('leaves no plan behind when the item cannot be persisted', async () => {

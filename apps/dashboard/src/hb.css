@@ -489,6 +489,14 @@
   border-bottom: 1px solid var(--hb-ink); padding-bottom: .2cqw;
 }
 .hb .lnk:hover { border-bottom-color: var(--hb-orange); }
+.hb .quiet {
+  font-family: var(--hb-mono); font-size: .78cqw;
+  letter-spacing: .08em; text-transform: uppercase;
+  color: var(--hb-muted);
+}
+.hb button.lnk:disabled {
+  color: var(--hb-muted); border-bottom-color: var(--hb-rule); cursor: default;
+}
 .hb .new { display: inline-block; margin-top: 1.6cqw; }
 
 /* ---------- controls ---------- */
@@ -1182,6 +1190,7 @@ body:has(.hb) { padding-bottom: 0; }
 .hb .sheet .acts { gap: 1.2cqw; margin-top: .8cqw; }
 @media (max-width: 620px) {
   .hb button.lnk { font-size: 8px; }
+  .hb .quiet { font-size: 8px; }
   .hb .field input, .hb .field select, .hb .field textarea { font-size: 12px; padding: 7px 8px; }
   .hb .field > span:first-child { font-size: 8px; }
   .hb .field .mut { font-size: 10px; }

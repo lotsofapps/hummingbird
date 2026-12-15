@@ -151,6 +151,11 @@ export const api = {
       'POST',
       `/v1/projects/${encodeURIComponent(id)}/archive`,
     ),
+  unarchiveProject: (id: string) =>
+    request<ProjectView>(
+      'POST',
+      `/v1/projects/${encodeURIComponent(id)}/unarchive`,
+    ),
   offerOptions: (projectId: string) =>
     request<OfferOptionsView>(
       'GET',

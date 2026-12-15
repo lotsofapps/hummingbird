@@ -174,6 +174,20 @@ const projectColumns = `project.id, project.name, project.state,
     WHERE sellable_item.project_id = project.id) AS item_count,
   project.created_at, project.updated_at`;
 
+async function requireLiveProject(
+  client: PoolClient,
+  creatorId: string,
+  projectId: string,
+): Promise<void> {
+  const result = await client.query<{ state: string }>(
+    `SELECT state FROM project
+     WHERE creator_id = $1 AND id = $2 FOR SHARE`,
+    [creatorId, projectId],
+  );
+  if (result.rows[0]?.state === 'archived')
+    throw new CommerceError('project_archived', 'The project is archived.');
+}
+
 async function countedProject(
   client: PoolClient,
   creatorId: string,
@@ -579,10 +593,31 @@ export class PostgresOfferStore implements OfferStore {
     });
   }
 
+  async unarchiveProject(input: Parameters<OfferStore['unarchiveProject']>[0]) {
+    const { creatorId, projectId, now, audit } = input;
+    return transaction(this.pool, async (client) => {
+      const updated = await client.query<{ id: string }>(
+        `UPDATE project SET state = 'live', updated_at = $3
+         WHERE creator_id = $1 AND id = $2 AND state = 'archived'
+         RETURNING id`,
+        [creatorId, projectId, now],
+      );
+      const row = updated.rows[0];
+      if (!row) return countedProject(client, creatorId, projectId);
+      const record = await countedProject(client, creatorId, row.id);
+      await appendAudit(client, creatorId, {
+        ...audit,
+        projectId: record.id,
+      });
+      return record;
+    });
+  }
+
   async createPlan(input: Parameters<OfferStore['createPlan']>[0]) {
     const { creatorId, projectId, name, plan, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
+        await requireLiveProject(client, creatorId, projectId);
         const record = await insertFirstPlanVersion(client, {
           creatorId,
           projectId,
@@ -614,6 +649,7 @@ export class PostgresOfferStore implements OfferStore {
     } = input;
     try {
       return await transaction(this.pool, async (client) => {
+        await requireLiveProject(client, creatorId, projectId);
         const planRecord = await insertFirstPlanVersion(client, {
           creatorId,
           projectId,
@@ -653,6 +689,7 @@ export class PostgresOfferStore implements OfferStore {
       throw new CommerceError('invalid_request', 'checkout page must be HTTPS');
     try {
       return await transaction(this.pool, async (client) => {
+        await requireLiveProject(client, creatorId, projectId);
         const next = await client.query<{ version: number | null }>(
           `SELECT MAX(version) AS version FROM plan_version
            WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
@@ -733,6 +770,7 @@ export class PostgresOfferStore implements OfferStore {
   async rollbackPlan(input: Parameters<OfferStore['rollbackPlan']>[0]) {
     const { creatorId, projectId, name, version, now, audit } = input;
     return transaction(this.pool, async (client) => {
+      await requireLiveProject(client, creatorId, projectId);
       const current = await client.query<{
         plan_version_id: string;
         version: number;
@@ -850,6 +888,7 @@ export class PostgresOfferStore implements OfferStore {
   ): Promise<OfferOptionRecord> {
     const { creatorId, projectId, options, now, audit } = input;
     return transaction(this.pool, async (client) => {
+      await requireLiveProject(client, creatorId, projectId);
       const saved = await client.query<{ updated_at: Date }>(
         `INSERT INTO offer_option
           (creator_id, project_id, currencies, quota_units,
@@ -894,6 +933,7 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, projectId, item, linkId, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
+        await requireLiveProject(client, creatorId, projectId);
         const record = await insertItemRow(client, {
           creatorId,
           projectId,
@@ -927,6 +967,7 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, projectId, itemId, changes, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
+        await requireLiveProject(client, creatorId, projectId);
         const current = await client.query<ItemRow>(
           `SELECT ${itemColumns} FROM sellable_item
            WHERE creator_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE`,
@@ -1033,6 +1074,7 @@ export class PostgresOfferStore implements OfferStore {
   async publishItem(input: Parameters<OfferStore['publishItem']>[0]) {
     const { creatorId, projectId, itemId, displayMetadata, now, audit } = input;
     return transaction(this.pool, async (client) => {
+      await requireLiveProject(client, creatorId, projectId);
       const updated = await client.query<ItemRow>(
         `UPDATE sellable_item
          SET display_metadata = $4, published_at = $5

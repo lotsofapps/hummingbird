@@ -2,7 +2,11 @@ export type LedgerErrorCode =
   'not_found' | 'invalid_request' | 'conflict' | 'forbidden' | 'misconfigured';
 
 export type CommerceErrorCode =
-  LedgerErrorCode | 'unavailable' | 'rate_limited' | 'locked';
+  | LedgerErrorCode
+  | 'unavailable'
+  | 'rate_limited'
+  | 'locked'
+  | 'project_archived';
 
 export class LedgerError extends Error {
   constructor(
