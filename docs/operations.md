@@ -1181,7 +1181,9 @@ database credential at all.
 URLs that name this deployment and do not exist until the first deploy does.
 Render asks for them when the blueprint is created — after that they live under
 **Service → Environment** — and they come from the deployment's secret store,
-the same source `scripts/render-env.sh` reads on a compose host.
+the same source `scripts/render-env.sh` reads on a compose host. The buyer host
+is already fixed by its service name, so `BUYER_URL`, `BUYER_ORIGIN` and the
+fake creator's `FAKE_ALLOWED_PLATFORM_ORIGINS` are committed `value` entries.
 
 No provider credential is in this inventory: the platform stores none. The
 creator service holds its own provider notification secret and verifies its own
@@ -1267,8 +1269,8 @@ pages load and then fail silently:
 | `DASHBOARD_ORIGIN`                | creator API env, `sync: false`     | the static site's origin exactly            |
 | `CREATOR_API_PUBLIC_URL`          | creator API env, `sync: false`     | the static site's origin                    |
 | `DASHBOARD_URL`                   | creator API env, `sync: false`     | the static site's origin                    |
-| `BUYER_URL`                       | creator API env, `sync: false`     | the buyer service's origin                  |
-| `BUYER_ORIGIN`                    | creator API env, `sync: false`     | the buyer service's origin                  |
+| `BUYER_URL`                       | creator API env, blueprint `value` | the buyer service's origin                  |
+| `BUYER_ORIGIN`                    | creator API env, blueprint `value` | the buyer service's origin                  |
 | `CREATOR_API_UPSTREAM`            | buyer service blueprint value      | the Creator API's public origin             |
 | `VITE_CREATOR_API_URL`            | nowhere; the bundle calls the site | the API paths the console's rewrites proxy  |
 
