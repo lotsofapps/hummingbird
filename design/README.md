@@ -1,4 +1,4 @@
-<!-- design:locked:6fea838 2026-12-16 -->
+<!-- design:locked:0ef2cae 2026-12-16 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -61,6 +61,12 @@ Open `index.html` in a browser to see the pack.
 - Re-locked on 2026-12-16 to add the offer API section and item integration links,
   and the external payment code on the claim-code and off-platform sheets
   (`<!-- design:locked:6fea838 2026-12-16 -->`).
+- Re-locked again on 2026-12-16 to draw those surfaces in the offer and sales
+  mocks: the API section, claim-code and integration-link sheets, and the
+  off-platform sale pane (`<!-- design:locked:0ef2cae 2026-12-16 -->`).
+- The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
+  `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
+  `sales-desktop.png`, `sales-390.png`).
 - Rendered at 1280 and 390 on 2026-12-11, every changed page. Screenshots are in
   `docs/evidence/design-kit-hummingbird-map/`.
 - The sign-in entry and its states were added on 2026-12-11 and rendered at 1280 and 390:
