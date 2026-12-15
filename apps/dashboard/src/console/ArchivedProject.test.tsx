@@ -82,8 +82,11 @@ describe('archived project console', () => {
         onCreated={noop}
       />,
     );
-    expect(html).toContain('Old');
-    expect(html).toContain('archived ·');
+    expect(html).toContain('Default');
+    expect(html).toContain('Archived');
+    expect(html).toContain('1 project');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('Old');
   });
 
   it('shows Archived on the project Setup page and offers Unarchive', () => {

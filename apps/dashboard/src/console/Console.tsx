@@ -78,7 +78,14 @@ function useProjects(enabled: boolean) {
   }, [enabled, version]);
 
   const reload = useCallback(() => setVersion((value) => value + 1), []);
-  return { projects, loading, error, reload };
+  const remember = useCallback((project: ProjectView) => {
+    setProjects((rows) =>
+      rows.some((row) => row.id === project.id)
+        ? rows.map((row) => (row.id === project.id ? project : row))
+        : [...rows, project],
+    );
+  }, []);
+  return { projects, loading, error, reload, remember };
 }
 
 function initials(id: string): string {
@@ -195,11 +202,18 @@ export function ProjectSheet({
   selectedId: string | null;
   onSelect: (id: string) => void;
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (project: ProjectView) => void;
 }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [confirmUnarchive, setConfirmUnarchive] = useState<ProjectView | null>(
+    null,
+  );
+  const [archiveError, setArchiveError] = useState<unknown>(null);
+  const live = projects.filter((project) => project.state !== 'archived');
+  const archived = projects.filter((project) => project.state === 'archived');
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -209,11 +223,35 @@ export function ProjectSheet({
     try {
       const project = await api.createProject({ name: name.trim() });
       setName('');
-      onCreated();
+      onCreated(project);
       onSelect(project.id);
       onClose();
     } catch (failure) {
       setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleArchived() {
+    const next = !showArchived;
+    setShowArchived(next);
+    if (!next) {
+      setConfirmUnarchive(null);
+      setArchiveError(null);
+    }
+  }
+
+  async function unarchive(project: ProjectView) {
+    if (busy) return;
+    setBusy(true);
+    setArchiveError(null);
+    try {
+      const updated = await api.unarchiveProject(project.id);
+      setConfirmUnarchive(null);
+      onCreated(updated);
+    } catch (failure) {
+      setArchiveError(failure);
     } finally {
       setBusy(false);
     }
@@ -225,7 +263,7 @@ export function ProjectSheet({
         <div className="k">Projects</div>
         <div className="v">
           <div className="olist">
-            {projects.map((project) => (
+            {live.map((project) => (
               <button
                 type="button"
                 className="orow"
@@ -237,7 +275,6 @@ export function ProjectSheet({
               >
                 <span className="n">{project.name}</span>
                 <span className="p">
-                  {project.state === 'archived' ? 'archived · ' : ''}
                   {project.item_count} offers · {project.plan_count} plans
                 </span>
                 <span className={project.id === selectedId ? 's' : 's mut'}>
@@ -249,6 +286,82 @@ export function ProjectSheet({
               <div className="empty">No projects yet.</div>
             ) : null}
           </div>
+          {archived.length > 0 ? (
+            <div className="olist archived-list">
+              <button
+                type="button"
+                className="orow arch-toggle"
+                aria-expanded={showArchived}
+                onClick={toggleArchived}
+              >
+                <span className="n">Archived</span>
+                <span className="p">
+                  {archived.length} project{archived.length === 1 ? '' : 's'}
+                </span>
+                <span className={showArchived ? 's' : 's mut'}>
+                  {showArchived ? 'hide' : 'show'}
+                </span>
+              </button>
+              {showArchived
+                ? archived.map((project) => (
+                    <div
+                      className="orow archived"
+                      key={project.id}
+                      data-state="archived"
+                    >
+                      <span className="n">{project.name}</span>
+                      <span className="p">
+                        archived · {project.item_count} offers ·{' '}
+                        {project.plan_count} plans
+                      </span>
+                      <button
+                        type="button"
+                        className="s orow-act"
+                        disabled={busy}
+                        onClick={() => {
+                          setConfirmUnarchive(project);
+                          setArchiveError(null);
+                        }}
+                      >
+                        Unarchive
+                      </button>
+                    </div>
+                  ))
+                : null}
+            </div>
+          ) : null}
+          {confirmUnarchive ? (
+            <div className="confirm">
+              <div className="clab">Confirm unarchive</div>
+              <p className="cline">{`Unarchive ${confirmUnarchive.name}?`}</p>
+              <p className="csub">
+                Unarchiving makes the project live again so buyers can open its
+                offers and you can edit and publish offers.
+              </p>
+              <div className="acts">
+                <button
+                  type="button"
+                  className="lnk"
+                  onClick={() => void unarchive(confirmUnarchive)}
+                  disabled={busy}
+                  aria-busy={busy || undefined}
+                >
+                  {`Unarchive ${confirmUnarchive.name}`}
+                </button>
+                <button
+                  type="button"
+                  className="lnk"
+                  onClick={() => {
+                    setConfirmUnarchive(null);
+                    setArchiveError(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+              <ErrorNote error={archiveError} label="Could not unarchive" />
+            </div>
+          ) : null}
         </div>
       </div>
       <form className="sect" onSubmit={create}>
@@ -391,29 +504,28 @@ export function Console({
 }) {
   const { creatorId, error: sessionError, setCreatorId } = useSession();
   const signedIn = typeof creatorId === 'string';
-  const { projects, loading, error, reload } = useProjects(signedIn);
+  const { projects, loading, error, reload, remember } = useProjects(signedIn);
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     localStorage.getItem('hb.project'),
   );
   const [sheet, setSheet] = useState<'projects' | 'account' | null>(null);
 
-  const project = useMemo(
-    () =>
-      projects.find((entry) => entry.id === selectedId) ?? projects[0] ?? null,
+  const selected = useMemo(
+    () => projects.find((entry) => entry.id === selectedId) ?? null,
     [projects, selectedId],
   );
+  const project = selected ?? (!loading ? (projects[0] ?? null) : null);
 
-  useEffect(() => {
-    if (project && project.id !== selectedId) {
-      setSelectedId(project.id);
-      localStorage.setItem('hb.project', project.id);
-    }
-  }, [project, selectedId]);
-
-  function selectProject(id: string) {
+  const selectProject = useCallback((id: string) => {
     setSelectedId(id);
     localStorage.setItem('hb.project', id);
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!loading && !selected && projects.length > 0) {
+      selectProject(projects[0]!.id);
+    }
+  }, [loading, projects, selected, selectProject]);
 
   async function signOut() {
     try {
@@ -462,14 +574,15 @@ export function Console({
 
   const place: Place = route.place;
   const head = placeHead(route);
-  const viewKey =
+  const viewKey = `${
     route.place === 'offers'
       ? route.view.kind === 'offer'
         ? `offers:offer:${route.view.id}`
         : `offers:${route.view.kind}`
       : route.place === 'setup'
         ? `setup:${route.view}`
-        : 'sales';
+        : 'sales'
+  }:${project?.id ?? 'no-project'}`;
 
   let content: ReactNode = null;
   if (loading) {
@@ -632,7 +745,10 @@ export function Console({
               selectedId={project?.id ?? null}
               onSelect={selectProject}
               onClose={() => setSheet(null)}
-              onCreated={reload}
+              onCreated={(changed) => {
+                remember(changed);
+                reload();
+              }}
             />
           ) : null}
           {sheet === 'account' ? (
