@@ -48,7 +48,7 @@ All paths below are relative to the platform origin.
 | --- | --- | --- |
 | Production | `https://flea-market-dashboard.onrender.com` | Public dashboard origin; `/v1/*` and `/auth/*` are routed to the APIs. |
 | Staging | `https://flea-market-dashboard.onrender.com` | Staging public origin for the staging fleet. Free Render instances sleep when idle; wake them before a timed call. |
-| Development | `http://127.0.0.1:8080` | Local stack default used by the SDK. |
+| Development | `http://127.0.0.1:8080` | Local stack default. |
 
 The Creator API and Usage API are separate deployables behind the same public
 origin. Use the origin your setup was provisioned with. In development the
@@ -144,7 +144,7 @@ Off-platform sale → creator mints ticket or claim code
 
 | Environment | Base URL | What to know |
 | --- | --- | --- |
-| Production | `https://flea-market-dashboard.onrender.com` | Public dashboard origin. Use an explicitly named target or verified origin in production; the SDK refuses to guess. |
+| Production | `https://flea-market-dashboard.onrender.com` | Public dashboard origin. Never guess the production origin; use one you checked against an allowlist. |
 | Staging | `https://flea-market-dashboard.onrender.com` | Staging dashboard fronting the staging fleet. Test sales here. Free Render services stop after 15 idle minutes and take up to about a minute to wake. |
 | Development | `http://127.0.0.1:8080` | Local stack. The dashboard proxies `/v1` and `/auth` to the local Creator API. |
 
@@ -154,9 +154,8 @@ Creator API and Usage API are separate deployables, but the public origin routes
 and `/auth/*` paths to the Creator API. A split deployment may give you a
 different API origin; use the base URL your setup names.
 
-In production, never let a client choose the platform target implicitly. The
-SDK accepts `target: 'production'`, `target: 'staging'`, `target: 'development'`,
-or an `origin` you already checked against an allowlist.
+In production, never let a client choose the platform target implicitly. Use an
+explicit origin you already checked against an allowlist.
 
 ## Authentication and keys
 
@@ -671,54 +670,73 @@ description, image_url}` and writes nothing.
 ### 8. Receive the payment and send the paid notice
 
 Your service receives the provider webhook. For Paddle, verify the signature
-with `verifyPaddleWebhook` using the raw request body and your Paddle
-notification secret, then convert the event with `convertPaddleWebhook`. Then
-post the paid notice with your server key.
+against the raw request body and your Paddle notification secret, then post the
+paid notice with your server key.
 
 Node.js handler sketch:
 
 ```js
-import {
-  verifyPaddleWebhook,
-  convertPaddleWebhook,
-  postPaidNotice,
-} from 'hummingbird-creator-sdk';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+const PLATFORM = 'https://flea-market-dashboard.onrender.com'; // your platform origin
 
 export async function handlePaddleWebhook(rawBody, signature) {
+  // Paddle signs `<ts>:<rawBody>` with HMAC-SHA256 and sends `ts=...;h1=...`.
+  let timestamp;
+  const digests = [];
+  for (const part of (signature ?? '').split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0) continue;
+    const name = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    if (name === 'ts') timestamp = Number(value);
+    else if (name === 'h1') digests.push(value);
+  }
   if (
-    !verifyPaddleWebhook({
-      rawBody,
-      signature,
-      secret: process.env.PADDLE_NOTIFICATION_SECRET,
-    })
+    !Number.isFinite(timestamp) ||
+    Math.abs(Date.now() / 1000 - timestamp) > 5
   ) {
     return { status: 401 };
   }
+  const expected = createHmac('sha256', process.env.PADDLE_NOTIFICATION_SECRET)
+    .update(`${timestamp}:`)
+    .update(rawBody)
+    .digest();
+  const valid = digests.some((hex) => {
+    const given = Buffer.from(hex, 'hex');
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
+  if (!valid) return { status: 401 };
 
   const event = JSON.parse(rawBody);
   if (event.event_type !== 'transaction.completed') return { status: 200 };
 
-  const { orderId, checkoutKey, amountMinor, currency } =
-    convertPaddleWebhook(event);
-
-  const response = await postPaidNotice({
-    target: process.env.NODE_ENV === 'production' ? 'production' : 'staging',
-    apiKey: process.env.HUMMINGBIRD_SERVER_KEY,
-    orderId,
-    checkoutKey,
-    amountMinor,
-    currency,
-  });
-
+  const { order_id, checkout_nonce } = event.data.custom_data;
+  const response = await fetch(
+    `${PLATFORM}/v1/orders/${encodeURIComponent(order_id)}/paid-notice`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
+      },
+      body: JSON.stringify({
+        checkout_key: checkout_nonce,
+        amount_minor: Number(event.data.details.totals.subtotal),
+        currency: event.data.currency_code,
+      }),
+    },
+  );
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`paid notice failed: ${response.status} ${detail}`);
+    throw new Error(
+      `paid notice failed: ${response.status} ${await response.text()}`,
+    );
   }
   return { status: 200, body: await response.json() };
 }
 ```
 
-The paid notice endpoint also accepts a direct HTTP call:
+The same paid notice endpoint also accepts a direct HTTP call:
 
 ```bash
 curl -s -X POST "$PLATFORM/v1/orders/<order_id>/paid-notice" \
@@ -1175,12 +1193,13 @@ missing project answers `404`. Entitlements, claims, and balances include
 
 ## SDK reference
 
-`hummingbird-creator-sdk` is an ES module for Node.js 22 or later. It has no
-runtime dependencies and does not store credentials.
+**Not yet published.** `hummingbird-creator-sdk` is not on npm yet. Do not
+install or import it. Use the direct HTTP calls in this guide, such as the
+paid notice call in section 8 and `POST /v1/items/<item_id>/claim-code` in the
+API reference. The helper API below describes the package when it is published.
 
-```bash
-npm install hummingbird-creator-sdk
-```
+When published, `hummingbird-creator-sdk` will be an ES module for Node.js 22
+or later. It has no runtime dependencies and does not store credentials.
 
 ### `verifyPaddleWebhook`
 
@@ -1263,20 +1282,25 @@ repeat with the same key returns the same code without a second order or
 reservation. A `503` means the reservation was unavailable; no code was issued.
 Retry with the same key.
 
-Example:
+Example (direct HTTP call, because the package is not published yet):
 
 ```js
-import { issueClaimCode } from 'hummingbird-creator-sdk';
-
-const response = await issueClaimCode({
-  target: 'staging',
-  apiKey: process.env.HUMMINGBIRD_SERVER_KEY,
-  itemId,
-  projectId,
-  idempotencyKey: otherChannelTransactionNumber,
-  channel: 'wechat',
-  amountMinor: 1999,
-});
+const response = await fetch(
+  `https://flea-market-dashboard.onrender.com/v1/items/${itemId}/claim-code`,
+  {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
+    },
+    body: JSON.stringify({
+      project_id: projectId,
+      idempotency_key: otherChannelTransactionNumber,
+      channel: 'wechat',
+      amount_minor: 1999,
+    }),
+  },
+);
 if (!response.ok) {
   const detail = await response.text();
   throw new Error(`claim code failed: ${response.status} ${detail}`);
@@ -1711,5 +1735,5 @@ production use different databases and keys.
 - `/llms.txt` — agent index with system facts, base URLs, and endpoint index.
 - `docs/spec.md`, `docs/system-design.md`, `docs/architecture.md` — locked
   platform design documents in the repository.
-- `packages/creator-sdk/README.md` — SDK helper examples.
+- `packages/creator-sdk/README.md` — SDK helper examples (not yet published to npm).
 - `docs/operations.md` — deployment and environment operations.
