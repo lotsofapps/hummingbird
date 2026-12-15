@@ -137,13 +137,14 @@ services:
       - key: DASHBOARD_URL
         sync: false
       # Where: the buyer page host. Public buyer links, checkout returns and
-      # same-origin purchase requests use this host.
+      # same-origin purchase requests use this host. Not a secret: it is the
+      # buyer service's fixed host.
       - key: BUYER_URL
-        sync: false
+        value: https://hummingbird-buyer-sg.onrender.com
       # Where: the same buyer host. The API allows this origin by name for the
       # purchase cookie and credentialed public requests.
       - key: BUYER_ORIGIN
-        sync: false
+        value: https://hummingbird-buyer-sg.onrender.com
 
   - type: web
     name: hummingbird-usage-api-sg
@@ -268,11 +269,11 @@ services:
       - key: HUMMINGBIRD_PLATFORM
         value: staging
       # Extra handoff origins the fake may post the paid notice to, beyond the
-      # chosen platform's own origin. Set it to the buyer host's origin, the
-      # same value as BUYER_URL: the buyer returns there and the purchase cookie
+      # chosen platform's own origin. Set to the buyer host's origin, the same
+      # value as BUYER_URL: the buyer returns there and the purchase cookie
       # lives there. Comma-separated. Not a secret.
       - key: FAKE_ALLOWED_PLATFORM_ORIGINS
-        sync: false
+        value: https://hummingbird-buyer-sg.onrender.com
       # Render assigns the port. The host must not stay loopback, or the
       # platform's router reaches nothing.
       - key: HOST
