@@ -42,11 +42,14 @@ keys, webhook secrets, OIDC secrets, passwords, tokens, authorization headers,
 buyer or recovery email addresses, and ticket links or ticket tokens. A ticket
 token appears only in the mint response that created it; the platform stores its
 hash and never reads the token back into a log, a read or an error. A paid
-buyer's use link puts the access secret in the browser fragment
-(`#hb_use=<secret>`); the creator's page reads it client-side and sends it only
-in a request body to the Usage API, so neither the link nor its fragment ever
-belongs in a server URL, a request log or a log field. Two layers guard it, and they act
-differently on purpose:
+buyer's use link carries the access secret in the `hb_use` query parameter
+(`<service_url>?hb_use=<secret>`, or `&hb_use=<secret>` when the service URL
+already has a query) because the creator's server must receive the code to
+validate it with the Usage API. The platform never logs the query or puts the
+code in an outbound server URL; its request logs record route patterns, not
+URLs. The creator service must not log the request URL, the code, or a field
+holding a use link, and must not echo or redirect the code. Two layers guard
+the line, and they act differently on purpose:
 
 - **The writer drops the field and keeps the event.** A caller who passes a
   claim code loses the field, never the story: `order.paid` is still logged.
@@ -56,9 +59,9 @@ differently on purpose:
   hand-built line goes through, and it refuses rather than drops, so nobody can
   assemble a line that carries a secret by bypassing the writer.
 
-Three refusals plus one catalogue back this: the allowed-field set, the
-secret-shaped field pattern, the email-shaped value pattern, and the event
-catalogue.
+Four refusals plus one catalogue back this: the allowed-field set, the
+secret-shaped field pattern, the email-shaped value pattern, the use-code value
+pattern (`hb_use=` inside a string), and the event catalogue.
 
 ## 2 · Naming
 

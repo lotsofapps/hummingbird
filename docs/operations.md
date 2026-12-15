@@ -1526,8 +1526,9 @@ PORT=4100 HUMMINGBIRD_SERVER_KEY=dev-server-key USAGE_BASE_URL=http://127.0.0.1:
 ```
 
 The use page is at `/use`; the buyer's use link puts the access secret in the
-fragment, which the page reads in the browser and sends only in a request body
-to the Usage API. Leave `USAGE_BASE_URL` unset and `/use` answers 404.
+`hb_use` query parameter, which the fake creator's server reads on the request
+and validates with the Usage API. Leave `USAGE_BASE_URL` unset and `/use`
+answers 404.
 
 To run it as its own container instead, with its own project name, image and
 log, see [`deploy/creator-test/README.md`](../deploy/creator-test/README.md).

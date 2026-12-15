@@ -482,7 +482,7 @@ function itemView(item: ItemRecord): ItemView {
 
 /**
  * A buyer use link needs an HTTPS base with no credentials and no fragment of
- * its own, so the secret can be appended as the only fragment.
+ * its own, so the secret can be appended as the `hb_use` query parameter.
  */
 function serviceBaseUrl(value: string | null | undefined): string {
   if (value === null || value === undefined || !value.trim())

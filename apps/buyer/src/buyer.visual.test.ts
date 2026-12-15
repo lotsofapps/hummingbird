@@ -470,7 +470,7 @@ describe('buyer visual', () => {
     'shows the paid use link on the purchase page while access is active',
     { timeout: 120_000 },
     async () => {
-      const useLink = 'https://creator.example/use#hb_use=test-secret';
+      const useLink = 'https://creator.example/use?hb_use=test-secret';
       const purchase = await openPage(browser!, 390, origin, '/purchase', {
         overrides: {
           '/v1/public/purchase': {

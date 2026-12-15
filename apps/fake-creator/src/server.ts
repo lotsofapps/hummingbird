@@ -98,8 +98,8 @@ export type FakeCheckoutOptions = {
 
 /**
  * The use face: the creator's own service page a paid buyer opens from the
- * platform's use link. The secret stays in the URL fragment and reaches this
- * process only in a request body; this process verifies it with the Usage API.
+ * platform's use link. This process reads the `hb_use` query parameter on the
+ * buyer request and verifies it with the Usage API; the code is never echoed.
  */
 export type FakeUsageOptions = {
   /** The Usage API base URL, for example http://127.0.0.1:3001. */
@@ -131,8 +131,8 @@ export type FakeCreatorOptions = {
    */
   checkout?: FakeCheckoutOptions;
   /**
-   * Serve the use face (GET /use, POST /use/authorize, /use/settle and
-   * /use/release). Off by default: while off those routes answer 404.
+   * Serve the use face (GET /use, POST /use/settle and /use/release). Off by
+   * default: while off those routes answer 404.
    */
   usage?: FakeUsageOptions;
   now?: () => number;
@@ -398,7 +398,20 @@ function normalizeUsage(options: FakeUsageOptions): FakeUsageOptions {
   return { ...options, baseUrl: url.origin, operation };
 }
 
-function usePageHtml(nonce: string, operation: string): string {
+type UsePageView = {
+  status: string;
+  remaining: string;
+  holdId: string | null;
+};
+
+function usePageHtml(
+  nonce: string,
+  operation: string,
+  view: UsePageView,
+): string {
+  const holdAttribute = view.holdId
+    ? ` data-hold-id="${escapeHtml(view.holdId)}"`
+    : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -423,12 +436,12 @@ button { padding: 0.7rem 1rem; margin: 0 0.5rem 0.5rem 0; font: inherit; font-we
 <main>
 <p class="badge">Fake creator &middot; use link</p>
 <h1>Use the service</h1>
-<p id="status">Reading the use link…</p>
+<p id="status">${escapeHtml(view.status)}</p>
 <div class="quota">
 <span>Remaining quota</span>
-<strong id="remaining">—</strong>
+<strong id="remaining">${escapeHtml(view.remaining)}</strong>
 </div>
-<div id="actions" hidden>
+<div id="actions"${holdAttribute}${view.holdId ? '' : ' hidden'}>
 <p>Operation: ${escapeHtml(operation)}. Held units are returned unless settled.</p>
 <button type="button" class="settle" id="settle">Run and settle 1</button>
 <button type="button" class="release" id="release">Cancel and release</button>
@@ -440,7 +453,7 @@ const remainingEl = document.getElementById('remaining');
 const actionsEl = document.getElementById('actions');
 const settleButton = document.getElementById('settle');
 const releaseButton = document.getElementById('release');
-let holdId = null;
+let holdId = actionsEl.dataset.holdId || null;
 function show(text) { statusEl.textContent = text; }
 function showRemaining(data) {
   if (data && typeof data.remaining === 'number') remainingEl.textContent = String(data.remaining);
@@ -454,28 +467,6 @@ async function post(path, body) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'Request failed');
   return data;
-}
-async function start() {
-  const hash = location.hash.startsWith('#') ? location.hash.slice(1) : '';
-  const secret = new URLSearchParams(hash).get('hb_use');
-  if (!secret) {
-    show('Open this page from the use link in your purchase page.');
-    return;
-  }
-  show('Checking access…');
-  try {
-    const result = await post('/use/authorize', { access_secret: secret });
-    showRemaining(result);
-    if (result.decision !== 'allowed' || !result.hold_id) {
-      show('Access denied: not enough quota for this operation.');
-      return;
-    }
-    holdId = result.hold_id;
-    show('Access allowed. Held ' + result.units_held + ' unit(s).');
-    actionsEl.hidden = false;
-  } catch (error) {
-    show('Access denied: ' + (error instanceof Error ? error.message : 'request failed'));
-  }
 }
 settleButton.addEventListener('click', async () => {
   if (!holdId) return;
@@ -501,7 +492,6 @@ releaseButton.addEventListener('click', async () => {
     show('Release failed: ' + (error instanceof Error ? error.message : 'request failed'));
   }
 });
-void start();
 </script>
 </body>
 </html>`;
@@ -689,48 +679,57 @@ export function createFakeCreator(
     };
   }
 
-  function usageFailure(response: ServerResponse, error: unknown): void {
-    const message =
-      error instanceof Error ? error.message : 'usage request failed';
+  function usageError(error: unknown): { status: number; message: string } {
+    const message = (
+      error instanceof Error ? error.message : 'usage request failed'
+    ).replace(/^creator-sdk: /, '');
     const status =
       error instanceof UsageApiError &&
       error.status >= 400 &&
       error.status < 500
         ? error.status
         : 502;
-    send(response, status, {
-      error: message.replace(/^creator-sdk: /, ''),
-    });
+    return { status, message };
   }
 
-  function showUse(response: ServerResponse): void {
-    if (!usage) return;
+  function usageFailure(response: ServerResponse, error: unknown): void {
+    const { status, message } = usageError(error);
+    send(response, status, { error: message });
+  }
+
+  function sendUsePage(
+    response: ServerResponse,
+    status: number,
+    operation: string,
+    view: UsePageView,
+  ): void {
     const nonce = randomUUID().replaceAll('-', '');
     sendHtml(
       response,
-      200,
-      usePageHtml(nonce, usage.operation ?? 'answer'),
+      status,
+      usePageHtml(nonce, operation, view),
       undefined,
       [],
       nonce,
     );
   }
 
-  async function authorizeUse(
+  async function showUse(
     request: IncomingMessage,
     response: ServerResponse,
   ): Promise<void> {
     if (!usage) return;
-    let body: Body | null;
-    try {
-      body = await readJson(request);
-    } catch {
-      send(response, 400, { error: 'invalid request' });
-      return;
-    }
-    const secret = stringField(body, 'access_secret');
+    const operation = usage.operation ?? 'answer';
+    const url = new URL(request.url ?? '/', 'http://fake');
+    const secret = url.searchParams.get('hb_use')?.trim() ?? '';
     if (!secret || secret.length > 256) {
-      send(response, 400, { error: 'access_secret is required' });
+      sendUsePage(response, 400, operation, {
+        status: secret
+          ? 'Access denied: invalid use link.'
+          : 'Open this page from the use link in your purchase page.',
+        remaining: '—',
+        holdId: null,
+      });
       return;
     }
     try {
@@ -738,7 +737,7 @@ export function createFakeCreator(
         origin: usage.baseUrl,
         apiKey: usage.serverKey,
         accessSecret: secret,
-        operation: usage.operation ?? 'answer',
+        operation,
         idempotencyKey: randomUUID(),
         ...(usage.fetch ? { fetch: usage.fetch } : {}),
       });
@@ -747,13 +746,30 @@ export function createFakeCreator(
         outcome: result.decision,
         remaining: result.remaining,
       });
-      send(response, 200, result);
+      if (result.decision !== 'allowed' || !result.hold_id) {
+        sendUsePage(response, 200, operation, {
+          status: 'Access denied: not enough quota for this operation.',
+          remaining: String(result.remaining),
+          holdId: null,
+        });
+        return;
+      }
+      sendUsePage(response, 200, operation, {
+        status: `Access allowed. Held ${result.units_held} unit(s).`,
+        remaining: String(result.remaining),
+        holdId: result.hold_id,
+      });
     } catch (error) {
       log.write({
         event: 'creator.use.authorized',
         outcome: 'refused',
       });
-      usageFailure(response, error);
+      const { status, message } = usageError(error);
+      sendUsePage(response, status, operation, {
+        status: `Access denied: ${message}`,
+        remaining: '—',
+        holdId: null,
+      });
     }
   }
 
@@ -1093,7 +1109,6 @@ export function createFakeCreator(
 
     if (
       route === 'GET /use' ||
-      route === 'POST /use/authorize' ||
       route === 'POST /use/settle' ||
       route === 'POST /use/release'
     ) {
@@ -1102,9 +1117,7 @@ export function createFakeCreator(
         send(response, 404, { error: 'not found' });
         return;
       }
-      if (route === 'GET /use') showUse(response);
-      else if (route === 'POST /use/authorize')
-        await authorizeUse(request, response);
+      if (route === 'GET /use') await showUse(request, response);
       else if (route === 'POST /use/settle') await settleUse(request, response);
       else await releaseUse(request, response);
       return;

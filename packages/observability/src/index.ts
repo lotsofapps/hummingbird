@@ -167,9 +167,12 @@ const allowedRunFields = new Set([
 // A defence in depth beside the field allowlist: a secret-shaped key is never
 // copied, whatever a future caller passes.
 const secretFieldPattern =
-  /(claim.?code|access.?secret|api.?key|creator.?key|provider.?key|webhook.?secret|oidc.?secret|buyer.?email|recovery.?email|password|token|authorization)/i;
+  /(claim.?code|access.?secret|api.?key|creator.?key|provider.?key|webhook.?secret|oidc.?secret|buyer.?email|recovery.?email|password|token|authorization|hb.?use|use.?link)/i;
 
 const emailValuePattern = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+// A use link carries its secret in the hb_use query parameter. The code must
+// never reach a log field, even inside an otherwise harmless route or URL.
+const useCodeValuePattern = /(?:^|[?&#;\s])hb_use=/i;
 
 /** The fields `docs/logging.md` requires of every line, in this order. */
 const requiredFields = ['ts', 'level', 'service', 'event'] as const;
@@ -183,7 +186,8 @@ export type LogLineRefusal =
   | 'invalid_field'
   | 'unknown_event'
   | 'secret_field'
-  | 'email_value';
+  | 'email_value'
+  | 'use_code_value';
 
 /** A named reason a candidate line was refused, never the value that caused it. */
 export class LogLineRefused extends Error {
@@ -223,6 +227,8 @@ export function assertLogLine(line: LogLine): void {
       throw new LogLineRefused('secret_field', field);
     if (typeof value === 'string' && emailValuePattern.test(value))
       throw new LogLineRefused('email_value', field);
+    if (typeof value === 'string' && useCodeValuePattern.test(value))
+      throw new LogLineRefused('use_code_value', field);
   }
 }
 
@@ -230,6 +236,8 @@ export function assertLogLine(line: LogLine): void {
 function printable(field: string, value: unknown): boolean {
   if (secretFieldPattern.test(field)) return false;
   if (typeof value === 'string' && emailValuePattern.test(value)) return false;
+  if (typeof value === 'string' && useCodeValuePattern.test(value))
+    return false;
   return true;
 }
 

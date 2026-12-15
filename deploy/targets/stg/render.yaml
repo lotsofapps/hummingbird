@@ -283,8 +283,9 @@ services:
       # bearer when you attach the creator's endpoint.
       - key: HUMMINGBIRD_SERVER_KEY
         sync: false
-      # Use face: the fake verifies a buyer's use-link secret with the Usage API
-      # at this public origin, presenting HUMMINGBIRD_SERVER_KEY. The dashboard
+      # Use face: the fake reads a buyer's use-link hb_use query code and
+      # verifies it with the Usage API at this public origin, presenting
+      # HUMMINGBIRD_SERVER_KEY. The dashboard
       # host proxies /v1/usage/* to the Usage API, so it is the platform's
       # staging usage origin. Not a secret. Unset this or the server key and
       # /use answers 404.

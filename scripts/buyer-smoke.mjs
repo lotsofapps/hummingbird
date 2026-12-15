@@ -283,7 +283,7 @@ try {
         provider: 'paddle',
         product_ref: 'product-1',
         endpoint_url: creatorEndpoint,
-        service_url: fakeUseUrl.toString(),
+        service_url: `${fakeUseUrl.toString()}?channel=smoke`,
         creator_connection_id: creatorConnectionId,
         provider_connection_id: providerConnectionId,
         display_metadata: {
@@ -447,7 +447,16 @@ try {
     throw new Error('the redemption returned no entitlement or access secret');
   if (Number.isNaN(Date.parse(redemption.expires_at)))
     throw new Error('the redemption returned no expiry');
+  const expectedUseLink = `${fakeUseUrl.toString()}?channel=smoke&hb_use=${redemption.access_secret}`;
+  if (redemption.use_link !== expectedUseLink)
+    throw new Error('the redemption use link is not the hb_use query link');
+  const activePurchase = await readPurchase();
+  if (activePurchase.use_link !== expectedUseLink)
+    throw new Error(
+      'the purchase status use link is not the hb_use query link',
+    );
   pass('claim redeemed', `entitlement ${redemption.entitlement_id}`);
+  pass('use link', 'hb_use query appended to the service URL');
 
   const entitlements = (
     await call('GET', '/v1/entitlements?limit=100', undefined, creatorAuth)
