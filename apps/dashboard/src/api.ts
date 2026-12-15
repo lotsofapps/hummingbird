@@ -14,6 +14,7 @@ import type {
   CouponView,
   CreateProjectRequest,
   CreatedIntegrationLink,
+  CreateProjectServiceRequest,
   CreatorKeysView,
   EntitlementView,
   ItemMetadataPreview,
@@ -27,6 +28,7 @@ import type {
   OperatorRequestsView,
   OrderView,
   PlanView,
+  ProjectServiceView,
   ProjectView,
   SaveOfferOptionsRequest,
   UpdateCouponRequest,
@@ -34,6 +36,7 @@ import type {
   RollbackPlanRequest,
   TicketClaimCodeResponse,
   UpdateItemRequest,
+  UpdateProjectServiceRequest,
 } from '@hummingbird/contracts';
 
 const baseUrl = (
@@ -158,6 +161,24 @@ export const api = {
       'PUT',
       `/v1/projects/${encodeURIComponent(projectId)}/offer-options`,
       input,
+    ),
+  listServices: (projectId: string) =>
+    request<ProjectServiceView[]>(
+      'GET',
+      `/v1/services?project_id=${encodeURIComponent(projectId)}`,
+    ),
+  createService: (input: CreateProjectServiceRequest) =>
+    request<ProjectServiceView>('POST', '/v1/services', input),
+  updateService: (id: string, input: UpdateProjectServiceRequest) =>
+    request<ProjectServiceView>(
+      'PUT',
+      `/v1/services/${encodeURIComponent(id)}`,
+      input,
+    ),
+  removeService: (projectId: string, id: string) =>
+    request<{ id: string }>(
+      'DELETE',
+      `/v1/services/${encodeURIComponent(id)}?project_id=${encodeURIComponent(projectId)}`,
     ),
 
   listPlans: (projectId: string) =>

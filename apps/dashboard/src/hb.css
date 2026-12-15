@@ -690,6 +690,40 @@
   font-family: var(--hb-mono); font-weight: 600;
 }
 
+/* setup: option list editors and project services */
+
+.hb .opt-field { border-top: 1px solid var(--hb-rule-soft); padding-top: .9cqw; }
+.hb .opt-list { display: flex; flex-direction: column; gap: .4cqw; }
+.hb .opt-row { display: flex; align-items: center; gap: .6cqw; }
+.hb .field .opt-row input { flex: 1; min-width: 0; width: auto; }
+.hb .opt-row .lnk { flex: none; }
+.hb .opt-preview {
+  flex: none; min-width: 4.5cqw;
+  font-family: var(--hb-mono); font-size: .82cqw; color: var(--hb-muted);
+}
+.hb .opt-empty {
+  padding: .55cqw .7cqw; border: 1px dashed var(--hb-rule);
+  font-family: var(--hb-ui); font-size: 1.02cqw; color: var(--hb-muted);
+}
+.hb .opt-error {
+  margin-top: .3cqw; padding: .35cqw .6cqw;
+  border-left: 2px solid var(--hb-orange);
+  font-family: var(--hb-ui); font-weight: 500; font-size: 1.02cqw;
+  line-height: 1.45; color: var(--hb-ink);
+}
+.hb .svc-list { display: flex; flex-direction: column; border-top: 1px solid var(--hb-rule-soft); }
+.hb .svc-row {
+  display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: .6cqw 1.2cqw;
+  padding: .75cqw 0; border-bottom: 1px solid var(--hb-rule-soft);
+}
+.hb .svc-main { display: flex; flex-direction: column; gap: .15cqw; min-width: 0; }
+.hb .svc-url {
+  font-family: var(--hb-mono); font-size: .88cqw; letter-spacing: 0;
+  color: var(--hb-muted); overflow-wrap: anywhere;
+}
+.hb .svc-acts { display: flex; gap: 1.2cqw; flex: none; }
+
 /* setup: index row */
 .hb .slist { margin-top: 1.2cqw; border-top: 1px solid var(--hb-ink); }
 .hb .srow {
@@ -1016,6 +1050,10 @@
   .hb .sect .v .guide-code { font-size: 8.5px; padding: 8px 9px; }
   .hb .sect .v .acts { font-size: 8px; gap: 12px; margin-top: 5px; }
   .hb .steps { font-size: 10px; gap: 5px 12px; }
+  .hb .opt-empty, .hb .opt-error, .hb .svc-url { font-size: 9.5px; }
+  .hb .opt-preview { font-size: 8.5px; min-width: 44px; }
+  .hb .svc-row { gap: 5px 11px; padding: 7px 0; }
+  .hb .svc-acts { gap: 11px; }
   .hb .sheetlayer { padding: 12px 16px 16px; }
   .hb .sheetlayer.wide { left: 0; }
   .hb .sheet, .hb .sheet.wide { width: 100%; max-width: none; padding: 13px 14px 11px; }

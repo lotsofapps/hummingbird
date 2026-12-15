@@ -4,6 +4,7 @@ import type {
   ItemView,
   OfferOptionsView,
   PlanView,
+  ProjectServiceView,
   ProjectView,
 } from '@hummingbird/contracts';
 import { api } from '../api';
@@ -16,6 +17,7 @@ type OffersData = {
   items: ItemView[];
   plans: PlanView[];
   connections: CreatorConnectionView[];
+  services: ProjectServiceView[];
   options: OfferOptionsView;
 };
 
@@ -124,16 +126,18 @@ export function OffersPage({
   navigate: (next: string) => void;
 }) {
   const load = useCallback(async (): Promise<OffersData> => {
-    const [items, plans, connections, options] = await Promise.all([
+    const [items, plans, connections, services, options] = await Promise.all([
       api.listItems(project.id),
       api.listPlans(project.id),
       api.listConnections(project.id),
+      api.listServices(project.id),
       api.offerOptions(project.id),
     ]);
     return {
       items,
       plans,
       connections: connections.creator_connections,
+      services,
       options,
     };
   }, [project.id]);
@@ -200,6 +204,7 @@ export function OffersPage({
           plans={data.plans}
           items={data.items}
           connections={data.connections}
+          services={data.services}
           options={data.options}
           navigate={navigate}
           onClose={() => setWizard(false)}

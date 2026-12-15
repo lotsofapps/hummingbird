@@ -68,6 +68,7 @@ import {
   createPlanVersionRequest,
   createProjectRequest,
   integrationClaimCodeRequest,
+  createProjectServiceRequest,
   itemMetadataPreviewRequest,
   issueClaimCodeRequest,
   mintTicketRequest,
@@ -86,6 +87,7 @@ import {
   updateCouponRequest,
   updateItemRequest,
   updateNotificationRequest,
+  updateProjectServiceRequest,
 } from '@hummingbird/contracts';
 import type { OperatorRequestView } from '@hummingbird/contracts';
 import type { ConnectionStore } from '@hummingbird/db';
@@ -1067,6 +1069,107 @@ export function createServer({
           creatorId,
           request.params.id,
           parsed.data,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Querystring: { project_id?: string } }>(
+    '/v1/services',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.listProjectServices(
+          creatorId,
+          parsed.data.project_id,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post('/v1/services', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = createProjectServiceRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    if (!(await projectExists(creatorId, parsed.data.project_id)))
+      return notFound(reply, 'project');
+    try {
+      return reply
+        .code(201)
+        .send(
+          await offersUseCases.createProjectService(
+            creatorId,
+            parsed.data.project_id,
+            parsed.data,
+          ),
+        );
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.put<{ Params: { id: string } }>(
+    '/v1/services/:id',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'service');
+      const parsed = updateProjectServiceRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.updateProjectService(
+          creatorId,
+          parsed.data.project_id,
+          request.params.id,
+          parsed.data,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.delete<{ Params: { id: string }; Querystring: { project_id?: string } }>(
+    '/v1/services/:id',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'service');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.removeProjectService(
+          creatorId,
+          parsed.data.project_id,
+          request.params.id,
         );
       } catch (error) {
         return sendError(reply, error);

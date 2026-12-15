@@ -472,6 +472,12 @@ describe('creator API routes', () => {
     const store = offers();
     store.saveOfferOptions =
       vi.fn<NonNullable<OfferStore['saveOfferOptions']>>();
+    store.createProjectService =
+      vi.fn<NonNullable<OfferStore['createProjectService']>>();
+    store.updateProjectService =
+      vi.fn<NonNullable<OfferStore['updateProjectService']>>();
+    store.removeProjectService =
+      vi.fn<NonNullable<OfferStore['removeProjectService']>>();
     vi.mocked(store.findProject).mockResolvedValue({
       ...project,
       state: 'archived',
@@ -479,6 +485,7 @@ describe('creator API routes', () => {
     server = app(store);
     const headers = { authorization: 'Bearer creator-key' };
     const itemId = '22222222-2222-4222-8222-222222222222';
+    const serviceId = '33333333-3333-4333-8333-333333333333';
     const planRequest = {
       project_id: projectId,
       price_minor: 500,
@@ -499,6 +506,28 @@ describe('creator API routes', () => {
           validity_presets: [2_592_000],
           operation_names: ['generate'],
         },
+      },
+      {
+        method: 'POST' as const,
+        url: '/v1/services',
+        payload: {
+          project_id: projectId,
+          name: 'Credit lookup',
+          service_url: 'https://creator.example/use',
+        },
+      },
+      {
+        method: 'PUT' as const,
+        url: `/v1/services/${serviceId}`,
+        payload: {
+          project_id: projectId,
+          name: 'Credit lookup',
+          service_url: 'https://creator.example/use',
+        },
+      },
+      {
+        method: 'DELETE' as const,
+        url: `/v1/services/${serviceId}?project_id=${projectId}`,
       },
       {
         method: 'POST' as const,
@@ -574,6 +603,9 @@ describe('creator API routes', () => {
       });
     }
     expect(store.saveOfferOptions).not.toHaveBeenCalled();
+    expect(store.createProjectService).not.toHaveBeenCalled();
+    expect(store.updateProjectService).not.toHaveBeenCalled();
+    expect(store.removeProjectService).not.toHaveBeenCalled();
     expect(store.createPlan).not.toHaveBeenCalled();
     expect(store.addPlanVersion).not.toHaveBeenCalled();
     expect(store.rollbackPlan).not.toHaveBeenCalled();
@@ -1732,6 +1764,228 @@ describe('creator-api server', () => {
       operation_names: ['generate', 'analyze', 'render'],
       updated_at: null,
     });
+  });
+
+  it('lists, creates, updates and removes project services', async () => {
+    const store = offers();
+    const serviceId = '33333333-3333-4333-8333-333333333333';
+    const createdAt = new Date('2026-01-01T00:00:00Z');
+    const service = {
+      id: serviceId,
+      projectId,
+      name: 'Credit lookup',
+      serviceUrl: 'https://creator.example/use',
+      createdAt,
+      updatedAt: createdAt,
+    };
+    store.listProjectServices = vi.fn<
+      NonNullable<OfferStore['listProjectServices']>
+    >(async () => [service]);
+    store.createProjectService = vi.fn<
+      NonNullable<OfferStore['createProjectService']>
+    >(async () => ({
+      ...service,
+    }));
+    store.updateProjectService = vi.fn<
+      NonNullable<OfferStore['updateProjectService']>
+    >(async ({ name, serviceUrl }) => ({
+      ...service,
+      name,
+      serviceUrl,
+    }));
+    store.removeProjectService = vi.fn<
+      NonNullable<OfferStore['removeProjectService']>
+    >(async () => ({
+      ...service,
+    }));
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+
+    const listed = await server.inject({
+      method: 'GET',
+      url: `/v1/services?project_id=${projectId}`,
+      headers,
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json()).toEqual([
+      {
+        id: serviceId,
+        project_id: projectId,
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/use',
+        created_at: createdAt.toISOString(),
+        updated_at: createdAt.toISOString(),
+      },
+    ]);
+
+    const created = await server.inject({
+      method: 'POST',
+      url: '/v1/services',
+      headers,
+      payload: {
+        project_id: projectId,
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/use',
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({
+      id: serviceId,
+      project_id: projectId,
+      name: 'Credit lookup',
+      service_url: 'https://creator.example/use',
+    });
+    expect(store.createProjectService).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId,
+        name: 'Credit lookup',
+        serviceUrl: 'https://creator.example/use',
+      }),
+    );
+
+    const updated = await server.inject({
+      method: 'PUT',
+      url: `/v1/services/${serviceId}`,
+      headers,
+      payload: {
+        project_id: projectId,
+        name: 'Lookup',
+        service_url: 'https://creator.example/lookup',
+      },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({
+      id: serviceId,
+      name: 'Lookup',
+      service_url: 'https://creator.example/lookup',
+    });
+    expect(store.updateProjectService).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId,
+        serviceId,
+        name: 'Lookup',
+        serviceUrl: 'https://creator.example/lookup',
+      }),
+    );
+
+    const removed = await server.inject({
+      method: 'DELETE',
+      url: `/v1/services/${serviceId}?project_id=${projectId}`,
+      headers,
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(removed.json()).toEqual({ id: serviceId });
+    expect(store.removeProjectService).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId,
+        serviceId,
+      }),
+    );
+  });
+
+  it('validates project service requests and maps route errors', async () => {
+    const store = offers();
+    const serviceId = '33333333-3333-4333-8333-333333333333';
+    store.createProjectService =
+      vi.fn<NonNullable<OfferStore['createProjectService']>>();
+    store.updateProjectService = vi.fn<
+      NonNullable<OfferStore['updateProjectService']>
+    >(async () => null);
+    store.removeProjectService = vi.fn<
+      NonNullable<OfferStore['removeProjectService']>
+    >(async () => null);
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+
+    const anonymous = await server.inject({
+      method: 'GET',
+      url: `/v1/services?project_id=${projectId}`,
+    });
+    expect(anonymous.statusCode).toBe(401);
+
+    const badUrl = await server.inject({
+      method: 'POST',
+      url: '/v1/services',
+      headers,
+      payload: {
+        project_id: projectId,
+        name: 'Credit lookup',
+        service_url: 'http://creator.example/use',
+      },
+    });
+    expect(badUrl.statusCode).toBe(400);
+
+    const blankName = await server.inject({
+      method: 'POST',
+      url: '/v1/services',
+      headers,
+      payload: {
+        project_id: projectId,
+        name: '   ',
+        service_url: 'https://creator.example/use',
+      },
+    });
+    expect(blankName.statusCode).toBe(400);
+    expect(store.createProjectService).not.toHaveBeenCalled();
+
+    vi.mocked(store.findProject).mockResolvedValueOnce(null);
+    const unknownProject = await server.inject({
+      method: 'POST',
+      url: '/v1/services',
+      headers,
+      payload: {
+        project_id: projectId,
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/use',
+      },
+    });
+    expect(unknownProject.statusCode).toBe(404);
+
+    const badId = await server.inject({
+      method: 'PUT',
+      url: '/v1/services/not-a-uuid',
+      headers,
+      payload: {
+        project_id: projectId,
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/use',
+      },
+    });
+    expect(badId.statusCode).toBe(404);
+
+    const missing = await server.inject({
+      method: 'PUT',
+      url: `/v1/services/${serviceId}`,
+      headers,
+      payload: {
+        project_id: projectId,
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/use',
+      },
+    });
+    expect(missing.statusCode).toBe(404);
+
+    vi.mocked(store.createProjectService!).mockRejectedValueOnce(
+      new CommerceError(
+        'conflict',
+        'a service with this name already exists in this project',
+      ),
+    );
+    const duplicate = await server.inject({
+      method: 'POST',
+      url: '/v1/services',
+      headers,
+      payload: {
+        project_id: projectId,
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/use',
+      },
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json()).toMatchObject({ code: 'conflict' });
   });
 
   it('refuses offer options for a project outside the tenant', async () => {

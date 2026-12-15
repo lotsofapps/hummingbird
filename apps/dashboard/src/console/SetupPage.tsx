@@ -5,12 +5,14 @@ import type {
   CreatorKeyView,
   ItemView,
   OfferOptionsView,
+  ProjectServiceView,
   ProjectView,
 } from '@hummingbird/contracts';
-import { api, ApiError, creatorApiBase } from '../api';
-import { formatDate, shortId } from '../format';
+import { api, ApiError } from '../api';
+import { formatDate, formatDuration, shortId } from '../format';
 import { Icon } from '../icons';
 import { useRemote } from '../useRemote';
+import { serviceUrlProblem } from './serviceUrl';
 import {
   clock,
   dayLabel,
@@ -66,16 +68,6 @@ function SectionHead({
   );
 }
 
-function hostOf(url: string | null | undefined): string {
-  if (!url) return 'No endpoint';
-  try {
-    const parsed = new URL(url);
-    return `${parsed.host}${parsed.pathname.replace(/\/$/, '')}`;
-  } catch {
-    return url;
-  }
-}
-
 function SetupIndex({
   project,
   navigate,
@@ -84,13 +76,14 @@ function SetupIndex({
   navigate: (next: string) => void;
 }) {
   const load = useCallback(async () => {
-    const [connections, keys, audit, items] = await Promise.all([
+    const [connections, keys, audit, items, services] = await Promise.all([
       api.listConnections(project.id),
       api.listCreatorKeys(),
       api.listAudit(project.id, 100),
       api.listItems(project.id),
+      api.listServices(project.id),
     ]);
-    return { connections, keys, audit, items };
+    return { connections, keys, audit, items, services };
   }, [project.id]);
   const remote = useRemote(load);
 
@@ -162,7 +155,11 @@ function SetupIndex({
             Your service
           </span>
           <span className="d">
-            {endpoint ? hostOf(endpoint.endpoint_url) : 'No endpoint'}
+            {remote.data?.services.length ?? 0}{' '}
+            {remote.data?.services.length === 1 ? 'service' : 'services'}
+            {endpoint
+              ? ` · platform calls ${endpoint.endpoint_url}`
+              : ' · no endpoint yet'}
             {offerName ? ` · used by ${offerName}` : ''}
           </span>
         </a>
@@ -467,15 +464,30 @@ function ProjectSection({
       <div className="sect">
         <div className="k">Currencies</div>
         <div className="v">
-          {options.currencies.join(' · ')}{' '}
-          <span className="mut">offers may use any of them</span>
+          {options.currencies.length > 0
+            ? options.currencies.join(' · ')
+            : 'none'}{' '}
+          <span className="mut">
+            three-letter codes plans and offers may use
+          </span>
         </div>
       </div>
       <div className="sect">
         <div className="k">Units</div>
         <div className="v">
-          {options.quota_units.join(' · ')}{' '}
+          {options.quota_units.length > 0
+            ? options.quota_units.join(' · ')
+            : 'none'}{' '}
           <span className="mut">the unit buyers see</span>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Validity presets</div>
+        <div className="v">
+          {options.validity_presets.length > 0
+            ? options.validity_presets.map(formatDuration).join(' · ')
+            : 'none'}{' '}
+          <span className="mut">how long access can last</span>
         </div>
       </div>
       <div className="sect">
@@ -485,6 +497,14 @@ function ProjectSection({
             ? options.operation_names.join(' · ')
             : 'none'}{' '}
           <span className="mut">each cost comes from the plan</span>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Edit</div>
+        <div className="v">
+          <span className="mut">
+            All four lists are one set that plans and offers draw from.
+          </span>
           <div className="acts">
             <button
               type="button"
@@ -619,6 +639,114 @@ function SimpleNameSheet({
   );
 }
 
+type OptionListKey =
+  'currencies' | 'quota_units' | 'validity_presets' | 'operation_names';
+
+type OptionRow = { id: string; value: string };
+
+let optionRowSeq = 0;
+
+function optionRows(values: string[]): OptionRow[] {
+  return values.map((value) => ({ id: `option-row-${optionRowSeq++}`, value }));
+}
+
+const optionLists: {
+  key: OptionListKey;
+  label: string;
+  hint: string;
+  placeholder: string;
+  addLabel: string;
+  empty: string;
+  maxLength: number;
+  inputMode?: 'numeric';
+}[] = [
+  {
+    key: 'currencies',
+    label: 'Currencies',
+    hint: 'three uppercase letters per row, like USD',
+    placeholder: 'USD',
+    addLabel: 'Add currency',
+    empty: 'No currencies yet. Add one to let plans and offers use it.',
+    maxLength: 3,
+  },
+  {
+    key: 'quota_units',
+    label: 'Units',
+    hint: 'the unit buyers see',
+    placeholder: 'credits',
+    addLabel: 'Add unit',
+    empty: 'No units yet. Add one to let plans and offers use it.',
+    maxLength: 64,
+  },
+  {
+    key: 'validity_presets',
+    label: 'Validity presets',
+    hint: 'seconds; each row shows what buyers see',
+    placeholder: '2592000',
+    addLabel: 'Add validity preset',
+    empty: 'No validity presets yet. Add one to choose an access length.',
+    maxLength: 16,
+    inputMode: 'numeric',
+  },
+  {
+    key: 'operation_names',
+    label: 'Operation names',
+    hint: 'optional; each cost comes from the plan',
+    placeholder: 'generate',
+    addLabel: 'Add operation name',
+    empty: 'No operation names yet. Add one if metered work uses it.',
+    maxLength: 64,
+  },
+];
+
+function optionListProblem(
+  key: OptionListKey,
+  rows: OptionRow[],
+): string | null {
+  const values = rows.map((row) => row.value.trim());
+  if (values.some((value) => !value))
+    return 'Fill in every row or remove the empty one.';
+  if (key === 'currencies') {
+    if (values.length === 0) return 'Add at least one currency.';
+    if (values.length > 12) return 'Use at most 12 currencies.';
+    if (values.some((value) => !/^[A-Z]{3}$/.test(value)))
+      return 'Use three uppercase letters for each currency, like USD.';
+    if (new Set(values).size !== values.length)
+      return 'Currencies must be unique.';
+    return null;
+  }
+  if (key === 'quota_units') {
+    if (values.length === 0) return 'Add at least one unit.';
+    if (values.length > 20) return 'Use at most 20 units.';
+    if (values.some((value) => value.length > 64))
+      return 'Units must be 1 to 64 characters.';
+    if (new Set(values).size !== values.length) return 'Units must be unique.';
+    return null;
+  }
+  if (key === 'validity_presets') {
+    if (values.length === 0) return 'Add at least one validity preset.';
+    if (values.length > 20) return 'Use at most 20 validity presets.';
+    if (
+      values.some(
+        (value) =>
+          !/^\d+$/.test(value) ||
+          !Number.isSafeInteger(Number(value)) ||
+          Number(value) <= 0,
+      )
+    )
+      return 'Enter a whole number of seconds above zero.';
+    if (new Set(values).size !== values.length)
+      return 'Validity presets must be unique.';
+    return null;
+  }
+  if (values.length > 50) return 'Use at most 50 operation names.';
+  if (values.some((value) => value.length > 64))
+    return 'Operation names must be 1 to 64 characters.';
+  if (new Set(values).size !== values.length)
+    return 'Operation names must be unique.';
+  return null;
+}
+
 function OfferOptionsSheet({
   projectId,
   options,
@@ -630,33 +758,43 @@ function OfferOptionsSheet({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [currencies, setCurrencies] = useState(options.currencies.join(', '));
-  const [units, setUnits] = useState(options.quota_units.join(', '));
-  const [operations, setOperations] = useState(
-    options.operation_names.join(', '),
-  );
+  const [rows, setRows] = useState<Record<OptionListKey, OptionRow[]>>(() => ({
+    currencies: optionRows(options.currencies),
+    quota_units: optionRows(options.quota_units),
+    validity_presets: optionRows(options.validity_presets.map(String)),
+    operation_names: optionRows(options.operation_names),
+  }));
+  const [listErrors, setListErrors] = useState<
+    Partial<Record<OptionListKey, string | null>>
+  >({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  function updateRows(
+    key: OptionListKey,
+    update: (current: OptionRow[]) => OptionRow[],
+  ) {
+    setRows((current) => ({ ...current, [key]: update(current[key]) }));
+    setListErrors((current) => ({ ...current, [key]: null }));
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
+    const found: Partial<Record<OptionListKey, string | null>> = {};
+    for (const list of optionLists)
+      found[list.key] = optionListProblem(list.key, rows[list.key]);
+    setListErrors(found);
+    if (Object.values(found).some(Boolean)) return;
     setBusy(true);
     setError(null);
     try {
       await api.saveOfferOptions(projectId, {
-        currencies: currencies
-          .split(',')
-          .map((value) => value.trim().toUpperCase())
-          .filter(Boolean),
-        quota_units: units
-          .split(',')
-          .map((value) => value.trim())
-          .filter(Boolean),
-        validity_presets: options.validity_presets,
-        operation_names: operations
-          .split(',')
-          .map((value) => value.trim())
-          .filter(Boolean),
+        currencies: rows.currencies.map((row) => row.value.trim()),
+        quota_units: rows.quota_units.map((row) => row.value.trim()),
+        validity_presets: rows.validity_presets.map((row) =>
+          Number(row.value.trim()),
+        ),
+        operation_names: rows.operation_names.map((row) => row.value.trim()),
       });
       onSaved();
       onClose();
@@ -671,30 +809,96 @@ function OfferOptionsSheet({
     <Sheet
       label="Project"
       name="Offer options"
-      meta="the short lists every offer draws"
+      meta="the short lists every plan and offer draws from"
       onClose={onClose}
     >
       <form className="sect first" onSubmit={save}>
         <div className="k">Lists</div>
         <div className="v">
-          <Field label="Currencies" hint="comma separated, three-letter codes">
-            <input
-              value={currencies}
-              onChange={(event) => setCurrencies(event.target.value)}
-            />
-          </Field>
-          <Field label="Units" hint="comma separated">
-            <input
-              value={units}
-              onChange={(event) => setUnits(event.target.value)}
-            />
-          </Field>
-          <Field label="Operation names" hint="comma separated">
-            <input
-              value={operations}
-              onChange={(event) => setOperations(event.target.value)}
-            />
-          </Field>
+          <p className="note">
+            Each list is a set of choices. Add one row per option; remove a row
+            to take it off future plans and offers.
+          </p>
+          {optionLists.map((list) => {
+            const listRows = rows[list.key];
+            const listError = listErrors[list.key];
+            return (
+              <div className="field opt-field" key={list.key}>
+                <span>{list.label}</span>
+                <div className="opt-list">
+                  {listRows.map((row, index) => {
+                    const parsed =
+                      list.key === 'validity_presets' &&
+                      /^[1-9]\d*$/.test(row.value.trim()) &&
+                      Number.isSafeInteger(Number(row.value.trim()))
+                        ? Number(row.value.trim())
+                        : null;
+                    return (
+                      <div className="opt-row" key={row.id}>
+                        <input
+                          value={row.value}
+                          inputMode={list.inputMode}
+                          maxLength={list.maxLength}
+                          placeholder={list.placeholder}
+                          aria-label={`${list.label} ${index + 1}`}
+                          aria-invalid={listError ? true : undefined}
+                          onChange={(event) =>
+                            updateRows(list.key, (current) =>
+                              current.map((entry, at) =>
+                                at === index
+                                  ? { ...entry, value: event.target.value }
+                                  : entry,
+                              ),
+                            )
+                          }
+                        />
+                        {parsed !== null ? (
+                          <span className="opt-preview">
+                            {formatDuration(parsed)}
+                          </span>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="lnk"
+                          aria-label={`Remove ${list.label} ${index + 1}`}
+                          onClick={() =>
+                            updateRows(list.key, (current) =>
+                              current.filter((entry) => entry.id !== row.id),
+                            )
+                          }
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {listRows.length === 0 ? (
+                    <div className="opt-empty">{list.empty}</div>
+                  ) : null}
+                </div>
+                {listError ? (
+                  <div className="opt-error" role="alert">
+                    {listError}
+                  </div>
+                ) : null}
+                <div className="acts">
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() =>
+                      updateRows(list.key, (current) => [
+                        ...current,
+                        { id: `option-row-${optionRowSeq++}`, value: '' },
+                      ])
+                    }
+                  >
+                    {list.addLabel}
+                  </button>
+                </div>
+                <span className="mut">{list.hint}</span>
+              </div>
+            );
+          })}
           <div className="acts">
             <button
               type="submit"
@@ -722,18 +926,29 @@ function YourServiceSection({
   project: ProjectView;
   navigate: (next: string) => void;
 }) {
+  const archived = project.state === 'archived';
   const load = useCallback(async () => {
-    const [connections, items] = await Promise.all([
+    const [connections, items, services] = await Promise.all([
       api.listConnections(project.id),
       api.listItems(project.id),
+      api.listServices(project.id),
     ]);
-    return { connections, items };
+    return { connections, items, services };
   }, [project.id]);
   const remote = useRemote(load);
   const [replace, setReplace] = useState(false);
   const [remove, setRemove] = useState(false);
+  const [addService, setAddService] = useState(false);
+  const [editService, setEditService] = useState<ProjectServiceView | null>(
+    null,
+  );
+  const [removeService, setRemoveService] = useState<ProjectServiceView | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [serviceBusy, setServiceBusy] = useState(false);
+  const [serviceError, setServiceError] = useState<unknown>(null);
   const [testing, setTesting] = useState(false);
   const [testNote, setTestNote] = useState<{
     ok: boolean;
@@ -769,6 +984,7 @@ function YourServiceSection({
   const connection: CreatorConnectionView | undefined =
     remote.data!.connections.creator_connections[0];
   const items: ItemView[] = remote.data!.items;
+  const services: ProjectServiceView[] = remote.data!.services;
   const usedBy = connection
     ? items.filter(
         (item) =>
@@ -812,42 +1028,37 @@ function YourServiceSection({
     }
   }
 
-  const base = creatorApiBase;
-  const paidNoticeHttp = `const { HUMMINGBIRD_SERVER_KEY } = process.env;
-
-export async function notifyPaid(event) {
-  const custom = event.data.custom_data;
-  const response = await fetch(
-    \`${base}/v1/orders/\${encodeURIComponent(custom.order_id)}/paid-notice\`,
-    {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: \`Bearer \${HUMMINGBIRD_SERVER_KEY}\`,
-      },
-      body: JSON.stringify({
-        checkout_key: custom.checkout_nonce,
-        amount_minor: Number(event.data.details.totals.subtotal),
-        currency: event.data.currency_code,
-      }),
-    },
-  );
-  if (!response.ok) {
-    throw new Error(\`paid notice failed: \${response.status}\`);
+  async function removeProjectService() {
+    if (!removeService) return;
+    setServiceBusy(true);
+    setServiceError(null);
+    try {
+      await api.removeService(project.id, removeService.id);
+      remote.reload();
+      setRemoveService(null);
+    } catch (failure) {
+      setServiceError(failure);
+    } finally {
+      setServiceBusy(false);
+    }
   }
-  return response.json();
-}`;
 
   return (
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
       <div className="sect first">
-        <div className="k">Host</div>
+        <div className="k">Creator endpoint URL</div>
         <div className="v">
           {connection ? (
             <>
-              {hostOf(connection.endpoint_url)}
+              {connection.endpoint_url}
+              <p className="note">
+                This is the creator service endpoint URL the platform calls for
+                metadata, reservations, and confirmation. Every offer in this
+                project uses it. Each offer also picks one service below for the
+                buyer's use link.
+              </p>
               <div className="acts">
                 <button
                   type="button"
@@ -868,7 +1079,14 @@ export async function notifyPaid(event) {
               ) : null}
             </>
           ) : (
-            'No endpoint yet'
+            <>
+              No endpoint yet
+              <p className="note">
+                Add the creator service endpoint URL the platform calls for
+                metadata, reservations, and confirmation. Every offer in this
+                project uses it.
+              </p>
+            </>
           )}
         </div>
       </div>
@@ -921,113 +1139,94 @@ export async function notifyPaid(event) {
               </button>
             ) : null}
           </div>
+          <p className="note">
+            Saving asks your service for metadata first and writes nothing when
+            it does not answer. Test asks the same question again. Remove is
+            refused while an offer still names this endpoint, and the page says
+            which offer.
+          </p>
+        </div>
+      </div>
+      <div className="grouplab">Project services</div>
+      <div className="sect">
+        <div className="k">Services</div>
+        <div className="v">
+          {services.length > 0 ? (
+            <div className="svc-list">
+              {services.map((service) => (
+                <div className="svc-row" key={service.id}>
+                  <div className="svc-main">
+                    <b>{service.name}</b>
+                    <span className="svc-url">{service.service_url}</span>
+                  </div>
+                  <div className="svc-acts">
+                    <button
+                      type="button"
+                      className="lnk"
+                      disabled={archived}
+                      title={archived ? 'The project is archived.' : undefined}
+                      onClick={() => setEditService(service)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="lnk"
+                      disabled={archived}
+                      title={archived ? 'The project is archived.' : undefined}
+                      onClick={() => setRemoveService(service)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="opt-empty">
+              No services yet. Add the services offers can pick from.
+            </div>
+          )}
+          <p className="note">
+            When you create or edit an offer, you pick one of these services and
+            the offer takes its Service URL. Editing or removing a service does
+            not change offers that already saved it.
+          </p>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              disabled={archived}
+              title={archived ? 'The project is archived.' : undefined}
+              onClick={() => setAddService(true)}
+            >
+              Add service
+            </button>
+            {archived ? (
+              <span className="quiet">The project is archived.</span>
+            ) : null}
+          </div>
         </div>
       </div>
       <div className="grouplab">Integration guide</div>
       <div className="sect">
-        <div className="k">Base URL</div>
+        <div className="k">Public guide</div>
         <div className="v">
-          {base} <span className="mut">copy this value</span>
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => {
-                void navigator.clipboard?.writeText(base);
-              }}
-            >
-              Copy base URL
-            </button>
-          </div>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Auth</div>
-        <div className="v">
-          Bearer server key{' '}
-          <span className="mut">Creator API and Usage API</span>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Start with</div>
-        <div className="v">
-          <div className="steps">
-            <span>
-              <b>01</b> GET /v1/provider/catalog
-            </span>
-            <span>
-              <b>02</b> PUT /v1/items/:id/provider-price
-            </span>
-            <span>
-              <b>03</b> POST /v1/usage/authorize
-            </span>
-            <span>
-              <b>04</b> POST /v1/items/:id/claim-code
-            </span>
-          </div>
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => {
-                void navigator.clipboard?.writeText(
-                  `curl -H "Authorization: Bearer $SERVER_KEY" ${base}/v1/provider/catalog`,
-                );
-              }}
-            >
-              Copy example request
-            </button>
-          </div>
-        </div>
-      </div>
-      <div className="grouplab">Creator calls</div>
-      <div className="sect">
-        <div className="k">Your service answers</div>
-        <div className="v">
-          <div className="steps">
-            <span>
-              <b>01</b> POST /v1/metadata
-            </span>
-            <span>
-              <b>02</b> POST /v1/reservations
-            </span>
-            <span>
-              <b>03</b> POST /v1/reservations/confirm
-            </span>
-          </div>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Your service calls</div>
-        <div className="v">
+          <p className="note">
+            The Creator API base URL, server key auth, endpoint contract, curl
+            and paid-notice examples are in the public guide.
+          </p>
           <div className="guide-row">
-            <code>POST /v1/orders/:id/paid-notice</code>
-            <span className="mut">payment proof</span>
+            <a className="lnk" href="/guide#creator-api-base-url-and-auth">
+              Base URL and auth
+            </a>
+            <a className="lnk" href="/guide#your-service-endpoint-contract">
+              Endpoint contract
+            </a>
+            <a className="lnk" href="/guide#paid-notice">
+              Paid notice
+            </a>
           </div>
-          <div className="guide-row">
-            <code>POST /v1/items/:id/claim-code</code>
-            <span className="mut">off-platform sale</span>
-          </div>
-          <div className="guide-row">
-            <code>POST /v1/usage/authorize</code>
-            <span className="mut">before metered work</span>
-          </div>
-        </div>
-      </div>
-      <div className="grouplab">SDK and guide</div>
-      <div className="sect">
-        <div className="k">No package yet</div>
-        <div className="v">
-          <div className="note">
-            No SDK package is published yet. The direct paid-notice HTTP call is
-            the primary integration.
-          </div>
-          <pre className="guide-code">{paidNoticeHttp}</pre>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Full guide</div>
-        <div className="v">
           <div className="guide-row">
             <a className="lnk" href="/guide">
               Public guide
@@ -1038,69 +1237,6 @@ export async function notifyPaid(event) {
             <a className="lnk" href="/llms.txt">
               llms.txt
             </a>
-          </div>
-        </div>
-      </div>
-      <div className="grouplab">Paid notice</div>
-      <div className="sect">
-        <div className="k">Environment</div>
-        <div className="v">
-          <div className="guide-row">
-            <code>HUMMINGBIRD_SERVER_KEY</code>
-            <span className="mut">
-              set this to the server key from Server keys
-            </span>
-          </div>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Steps</div>
-        <div className="v">
-          <ol className="guide-steps">
-            <li>
-              Subscribe your service to the Paddle{' '}
-              <code>transaction.completed</code> webhook.
-            </li>
-            <li>
-              Verify the webhook signature with your Paddle notification secret,
-              then read <code>custom_data.order_id</code>,{' '}
-              <code>custom_data.checkout_nonce</code>,{' '}
-              <code>details.totals.subtotal</code> and{' '}
-              <code>currency_code</code>.
-            </li>
-            <li>
-              POST those values to{' '}
-              <code>/v1/orders/&lt;order id&gt;/paid-notice</code> with{' '}
-              <code>HUMMINGBIRD_SERVER_KEY</code> as the bearer.
-            </li>
-            <li>
-              Treat <code>{'{"outcome":"paid"}'}</code> and{' '}
-              <code>{'{"outcome":"duplicate"}'}</code> as success. Retry any
-              other answer; the order stays pending.
-            </li>
-          </ol>
-          <pre className="guide-code">{paidNoticeHttp}</pre>
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => {
-                void navigator.clipboard?.writeText(paidNoticeHttp);
-              }}
-            >
-              Copy example request
-            </button>
-          </div>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k" />
-        <div className="v">
-          <div className="note">
-            Saving asks your service for metadata first and writes nothing when
-            it does not answer. Test asks the same question again. Remove is
-            refused while an offer still names this host, and the page says
-            which offer.
           </div>
         </div>
       </div>
@@ -1118,17 +1254,17 @@ export async function notifyPaid(event) {
         <Sheet
           label="Your service"
           name="Remove endpoint"
-          meta={hostOf(connection.endpoint_url)}
+          meta={connection.endpoint_url}
           onClose={() => setRemove(false)}
         >
           <div className="confirm">
             <div className="clab">Confirm remove</div>
             <p className="cline">
-              Remove {hostOf(connection.endpoint_url)} from {project.name}.
+              Remove {connection.endpoint_url} from {project.name}.
             </p>
             <p className="csub">
-              Refused while an offer still names this host. The offer list on
-              this page shows what uses it.
+              Refused while an offer still names this endpoint. The offer list
+              on this page shows what uses it.
             </p>
             <div className="acts">
               <button
@@ -1152,7 +1288,170 @@ export async function notifyPaid(event) {
           <ErrorNote error={error} />
         </Sheet>
       ) : null}
+      {addService ? (
+        <ServiceSheet
+          projectId={project.id}
+          onClose={() => setAddService(false)}
+          onSaved={remote.reload}
+        />
+      ) : null}
+      {editService ? (
+        <ServiceSheet
+          projectId={project.id}
+          service={editService}
+          onClose={() => setEditService(null)}
+          onSaved={remote.reload}
+        />
+      ) : null}
+      {removeService ? (
+        <Sheet
+          label="Project services"
+          name="Remove service"
+          meta={removeService.name}
+          onClose={() => setRemoveService(null)}
+        >
+          <div className="confirm">
+            <div className="clab">Confirm remove</div>
+            <p className="cline">
+              Remove {removeService.name} from {project.name}.
+            </p>
+            <p className="csub">
+              Existing offers keep their saved Service URL. New and edited
+              offers can no longer pick it.
+            </p>
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => void removeProjectService()}
+                disabled={serviceBusy}
+                aria-busy={serviceBusy || undefined}
+              >
+                Remove service
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => setRemoveService(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+          <ErrorNote error={serviceError} />
+        </Sheet>
+      ) : null}
     </>
+  );
+}
+
+function ServiceSheet({
+  projectId,
+  service,
+  onClose,
+  onSaved,
+}: {
+  projectId: string;
+  service?: ProjectServiceView;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(service?.name ?? '');
+  const [url, setUrl] = useState(service?.service_url ?? '');
+  const [inline, setInline] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setInline(null);
+    if (!name.trim()) {
+      setInline('Name the service.');
+      return;
+    }
+    const urlProblem = serviceUrlProblem(url);
+    if (urlProblem) {
+      setInline(urlProblem);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      if (service) {
+        await api.updateService(service.id, {
+          project_id: projectId,
+          name: name.trim(),
+          service_url: url.trim(),
+        });
+      } else {
+        await api.createService({
+          project_id: projectId,
+          name: name.trim(),
+          service_url: url.trim(),
+        });
+      }
+      onSaved();
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Project services"
+      name={service ? 'Edit service' : 'Add service'}
+      meta="picked by offers"
+      onClose={onClose}
+    >
+      <form className="sect first" onSubmit={save}>
+        <div className="k">Service</div>
+        <div className="v">
+          <Field label="Name" hint="shown in the offer service picker">
+            <input
+              value={name}
+              maxLength={200}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Credit lookup"
+            />
+          </Field>
+          <Field
+            label="Service URL"
+            hint="required · HTTPS page the buyer's use link opens"
+          >
+            <input
+              type="url"
+              value={url}
+              maxLength={2000}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://your-service.example/use"
+              aria-required="true"
+            />
+          </Field>
+          {inline ? (
+            <div className="opt-error" role="alert">
+              {inline}
+            </div>
+          ) : null}
+          <div className="acts">
+            <button
+              type="submit"
+              className="btn"
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              {service ? 'Save service' : 'Add service'}
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </div>
+      </form>
+    </Sheet>
   );
 }
 
@@ -1205,7 +1504,10 @@ function EndpointSheet({
       <form className="sect first" onSubmit={save}>
         <div className="k">Endpoint</div>
         <div className="v">
-          <Field label="URL" hint="the host your service listens on">
+          <Field
+            label="URL"
+            hint="the creator service endpoint URL the platform calls"
+          >
             <input
               type="url"
               value={url}

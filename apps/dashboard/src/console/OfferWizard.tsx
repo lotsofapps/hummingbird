@@ -4,6 +4,7 @@ import type {
   ItemView,
   OfferOptionsView,
   PlanView,
+  ProjectServiceView,
   ProjectView,
 } from '@hummingbird/contracts';
 import { api } from '../api';
@@ -14,7 +15,6 @@ import {
   providerName,
 } from '../format';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
-import { serviceUrlProblem } from './serviceUrl';
 import { ErrorNote, Field, Sheet } from './ui';
 
 type Props = {
@@ -22,6 +22,7 @@ type Props = {
   plans: PlanView[];
   items: ItemView[];
   connections: CreatorConnectionView[];
+  services: ProjectServiceView[];
   options: OfferOptionsView;
   navigate: (next: string) => void;
   onClose: () => void;
@@ -60,6 +61,7 @@ export function OfferWizard({
   plans,
   items,
   connections,
+  services,
   options,
   navigate,
   onClose,
@@ -85,7 +87,7 @@ export function OfferWizard({
     defaultImageUrl(defaultImages[0]!.path),
   );
   const [productRef, setProductRef] = useState('');
-  const [serviceUrl, setServiceUrl] = useState('');
+  const [serviceId, setServiceId] = useState(services[0]?.id ?? '');
   const [endpointId, setEndpointId] = useState(connections[0]?.id ?? '');
   const [provider, setProvider] = useState<'stripe' | 'paddle' | 'paypal'>(
     'stripe',
@@ -95,6 +97,7 @@ export function OfferWizard({
   const [busy, setBusy] = useState(false);
 
   const endpoint = connections.find((entry) => entry.id === endpointId);
+  const service = services.find((entry) => entry.id === serviceId);
   const selectedPlan = livePlans.find((plan) => plan.name === planName);
 
   function next(event: FormEvent) {
@@ -118,8 +121,7 @@ export function OfferWizard({
       if (!displayName.trim()) return setInline('Name the offer.');
       if (!productRef.trim())
         return setInline('Add the provider product reference.');
-      const urlProblem = serviceUrlProblem(serviceUrl);
-      if (urlProblem) return setInline(urlProblem);
+      if (!service) return setInline('Choose a service.');
       if (!endpoint) return setInline('Choose the service endpoint.');
       setStep(3);
       return;
@@ -138,7 +140,7 @@ export function OfferWizard({
         provider,
         product_ref: productRef.trim(),
         endpoint_url: endpoint!.endpoint_url,
-        service_url: serviceUrl.trim(),
+        service_url: service!.service_url,
         creator_connection_id: endpoint!.id,
         display_metadata: {
           name: displayName.trim(),
@@ -336,16 +338,37 @@ export function OfferWizard({
                 />
               </Field>
               <Field
-                label="Service URL"
-                hint="required · HTTPS page the buyer's use link opens"
+                label="Service"
+                hint="required · picks the Service URL the buyer's use link opens"
               >
-                <input
-                  value={serviceUrl}
-                  onChange={(event) => setServiceUrl(event.target.value)}
-                  maxLength={2000}
-                  placeholder="https://your-service.example/use"
-                  aria-required="true"
-                />
+                {services.length > 0 ? (
+                  <select
+                    value={serviceId}
+                    onChange={(event) => setServiceId(event.target.value)}
+                    aria-label="Service"
+                    aria-required="true"
+                  >
+                    {services.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.name} · {entry.service_url}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="mut">
+                    No services yet.{' '}
+                    <a
+                      href="/setup/your-service"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        navigate('/setup/your-service');
+                        onClose();
+                      }}
+                    >
+                      Open Your service
+                    </a>
+                  </span>
+                )}
               </Field>
               <Field label="Service endpoint">
                 {connections.length > 0 ? (
@@ -421,8 +444,15 @@ export function OfferWizard({
             <div className="sect">
               <div className="k">Service</div>
               <div className="v">
-                {endpoint?.endpoint_url}
-                <div className="mut">{serviceUrl.trim()}</div>
+                {service ? (
+                  <>
+                    {service.name}
+                    <div className="mut">{service.service_url}</div>
+                  </>
+                ) : (
+                  '—'
+                )}
+                <div className="mut">{endpoint?.endpoint_url}</div>
                 <div className="mut">
                   {providerName(provider)} · {productRef || '—'}
                 </div>
@@ -456,7 +486,7 @@ export function OfferWizard({
           <button
             type="submit"
             className="btn"
-            disabled={busy || (step === 2 && !endpoint)}
+            disabled={busy || (step === 2 && (!service || !endpoint))}
             aria-busy={busy || undefined}
           >
             {step === 3 ? 'Create & publish' : 'Next'}

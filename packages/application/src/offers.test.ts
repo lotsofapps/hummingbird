@@ -190,6 +190,7 @@ function fixture(
     now: () => new Date('2026-01-01T00:00:00Z'),
     newKey: () => 'raw-key',
     newLinkId: () => 'linkid123456',
+    newServiceId: () => 'service-1',
     ...(log ? { log } : {}),
   });
   return { useCases, store, fetchMetadata };
@@ -1035,5 +1036,218 @@ describe('offer use cases', () => {
         }),
       }),
     );
+  });
+
+  it('lists, creates, updates and removes project services with audit', async () => {
+    const { useCases, store } = fixture();
+    const recordedAt = new Date('2026-01-01T00:00:00Z');
+    const service = {
+      id: 'service-1',
+      projectId: 'project-1',
+      name: 'Credit lookup',
+      serviceUrl: 'https://creator.example/use',
+      createdAt: recordedAt,
+      updatedAt: recordedAt,
+    };
+    expect(
+      await useCases.listProjectServices('creator-1', 'project-1'),
+    ).toEqual([]);
+
+    store.listProjectServices = vi.fn<
+      NonNullable<OfferStore['listProjectServices']>
+    >(async () => [service]);
+    expect(
+      await useCases.listProjectServices('creator-1', 'project-1'),
+    ).toEqual([
+      {
+        id: 'service-1',
+        project_id: 'project-1',
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/use',
+        created_at: recordedAt.toISOString(),
+        updated_at: recordedAt.toISOString(),
+      },
+    ]);
+
+    store.createProjectService = vi.fn<
+      NonNullable<OfferStore['createProjectService']>
+    >(async ({ name, serviceUrl }) => ({
+      ...service,
+      name,
+      serviceUrl,
+    }));
+    expect(
+      await useCases.createProjectService('creator-1', 'project-1', {
+        name: '  Credit lookup  ',
+        service_url: 'https://creator.example/use',
+      }),
+    ).toMatchObject({ id: 'service-1', name: 'Credit lookup' });
+    expect(store.createProjectService).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        id: 'service-1',
+        name: 'Credit lookup',
+        serviceUrl: 'https://creator.example/use',
+        audit: expect.objectContaining({
+          entityType: 'project_service',
+          entityId: 'service-1',
+          action: 'project_service_created',
+          after: {
+            name: 'Credit lookup',
+            service_url: 'https://creator.example/use',
+          },
+        }),
+      }),
+    );
+
+    store.updateProjectService = vi.fn<
+      NonNullable<OfferStore['updateProjectService']>
+    >(async ({ name, serviceUrl }) => ({
+      ...service,
+      name,
+      serviceUrl,
+    }));
+    expect(
+      await useCases.updateProjectService(
+        'creator-1',
+        'project-1',
+        'service-1',
+        {
+          name: ' Lookup ',
+          service_url: 'https://creator.example/lookup',
+        },
+      ),
+    ).toMatchObject({
+      id: 'service-1',
+      name: 'Lookup',
+      service_url: 'https://creator.example/lookup',
+    });
+    expect(store.updateProjectService).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        serviceId: 'service-1',
+        name: 'Lookup',
+        serviceUrl: 'https://creator.example/lookup',
+        audit: expect.objectContaining({
+          entityType: 'project_service',
+          entityId: 'service-1',
+          action: 'project_service_updated',
+          after: {
+            name: 'Lookup',
+            service_url: 'https://creator.example/lookup',
+          },
+        }),
+      }),
+    );
+
+    store.removeProjectService = vi.fn<
+      NonNullable<OfferStore['removeProjectService']>
+    >(async () => service);
+    expect(
+      await useCases.removeProjectService(
+        'creator-1',
+        'project-1',
+        'service-1',
+      ),
+    ).toEqual({ id: 'service-1' });
+    expect(store.removeProjectService).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        serviceId: 'service-1',
+        audit: expect.objectContaining({
+          entityType: 'project_service',
+          entityId: 'service-1',
+          action: 'project_service_removed',
+        }),
+      }),
+    );
+  });
+
+  it('validates service URLs and reports missing services', async () => {
+    const { useCases, store } = fixture();
+    store.createProjectService =
+      vi.fn<NonNullable<OfferStore['createProjectService']>>();
+    store.updateProjectService = vi.fn<
+      NonNullable<OfferStore['updateProjectService']>
+    >(async () => null);
+    store.removeProjectService = vi.fn<
+      NonNullable<OfferStore['removeProjectService']>
+    >(async () => null);
+
+    for (const service_url of [
+      'http://creator.example/use',
+      'https://user:secret@creator.example/use',
+      'https://creator.example/use#fragment',
+    ]) {
+      await expect(
+        useCases.createProjectService('creator-1', 'project-1', {
+          name: 'Credit lookup',
+          service_url,
+        }),
+      ).rejects.toMatchObject({ code: 'invalid_request' });
+    }
+    expect(store.createProjectService).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.updateProjectService('creator-1', 'project-1', 'missing', {
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/use',
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      useCases.removeProjectService('creator-1', 'project-1', 'missing'),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('refuses service writes in an archived project but still lists them', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.findProject).mockResolvedValue({
+      id: 'project-1',
+      name: 'Default',
+      state: 'archived',
+      endpointCount: 1,
+      planCount: 1,
+      itemCount: 1,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    store.listProjectServices = vi.fn<
+      NonNullable<OfferStore['listProjectServices']>
+    >(async () => []);
+    store.createProjectService =
+      vi.fn<NonNullable<OfferStore['createProjectService']>>();
+    store.updateProjectService =
+      vi.fn<NonNullable<OfferStore['updateProjectService']>>();
+    store.removeProjectService =
+      vi.fn<NonNullable<OfferStore['removeProjectService']>>();
+    const refused = {
+      code: 'project_archived',
+      message: 'The project is archived.',
+    };
+
+    expect(
+      await useCases.listProjectServices('creator-1', 'project-1'),
+    ).toEqual([]);
+    await expect(
+      useCases.createProjectService('creator-1', 'project-1', {
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/use',
+      }),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      useCases.updateProjectService('creator-1', 'project-1', 'service-1', {
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/use',
+      }),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      useCases.removeProjectService('creator-1', 'project-1', 'service-1'),
+    ).rejects.toMatchObject(refused);
+    expect(store.createProjectService).not.toHaveBeenCalled();
+    expect(store.updateProjectService).not.toHaveBeenCalled();
+    expect(store.removeProjectService).not.toHaveBeenCalled();
   });
 });
