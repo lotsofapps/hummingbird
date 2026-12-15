@@ -2,7 +2,7 @@
 
 ## Console loading and motion
 
-These rules sit outside `design/design-system.md`; that locked document is unchanged.
+These rules are recorded in the locked `design/design-system.md`.
 
 - Disabled actions are muted. A working action keeps its label and adds a small spinning mark
   with `aria-busy`; status stays a word.
