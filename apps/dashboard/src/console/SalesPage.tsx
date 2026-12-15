@@ -23,6 +23,7 @@ import {
   ErrorNote,
   Field,
   LoadingNote,
+  RefreshStatus,
   Sheet,
   clock,
   dayLabel,
@@ -94,7 +95,9 @@ function HistorySheet({
       meta={`${time(order.created_at)} · ${dayLabel(order.created_at)}`}
       onClose={onClose}
     >
-      {remote.loading ? <LoadingNote what="history" /> : null}
+      {remote.loading && !remote.data ? (
+        <LoadingNote what="history" layout="rows" rows={3} />
+      ) : null}
       <ErrorNote error={remote.error} />
       <div className="sect first">
         <div className="k">Events</div>
@@ -218,6 +221,7 @@ function MintSheet({
               type="submit"
               className="btn"
               disabled={busy || !itemId || items.length === 0}
+              aria-busy={busy || undefined}
             >
               {busy ? 'Minting…' : 'Mint link'}
             </button>
@@ -366,8 +370,14 @@ function SalePane({
       {actionError ? <ErrorNote error={actionError} /> : null}
       <div className="pacts">
         {canReveal ? (
-          <button type="button" className="lnk" onClick={onReveal}>
-            Reveal code
+          <button
+            type="button"
+            className="lnk"
+            onClick={onReveal}
+            disabled={resending}
+            aria-busy={resending || undefined}
+          >
+            {resending ? 'Revealing…' : 'Reveal code'}
           </button>
         ) : canResend ? (
           <button
@@ -375,6 +385,7 @@ function SalePane({
             className="lnk"
             onClick={onResend}
             disabled={resending}
+            aria-busy={resending || undefined}
           >
             {resending ? 'Resending…' : 'Resend paid notice'}
           </button>
@@ -560,14 +571,33 @@ export function SalesPage({
     }
   }
 
-  if (remote.loading && !data) return <LoadingNote what="sales" />;
-  if (remote.error && !data) return <ErrorNote error={remote.error} />;
+  const header = (
+    <div className="head band-sales">
+      <h2>Sales</h2>
+    </div>
+  );
+
+  if (remote.loading && !data && !remote.error) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="sales" layout="sales" rows={5} />
+      </>
+    );
+  }
+  if (remote.error && !data) {
+    return (
+      <>
+        {header}
+        <ErrorNote error={remote.error} label="Could not read sales" />
+      </>
+    );
+  }
 
   return (
     <>
-      <div className="head band-sales">
-        <h2>Sales</h2>
-      </div>
+      {header}
+      <RefreshStatus loading={remote.loading} error={remote.error} />
 
       {needsYou + retrying > 0 ? (
         <div className="needs">

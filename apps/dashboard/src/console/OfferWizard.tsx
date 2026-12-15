@@ -460,6 +460,7 @@ export function OfferWizard({
             type="submit"
             className="btn"
             disabled={busy || (step === 2 && (!endpoint || !provider))}
+            aria-busy={busy || undefined}
           >
             {step === 3 ? (busy ? 'Creating…' : 'Create & publish') : 'Next'}
           </button>

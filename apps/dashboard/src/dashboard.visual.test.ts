@@ -489,6 +489,12 @@ type PageOptions = {
   overrides?: Record<string, unknown>;
   /** Delays a path's answer, so a loading state can be read. */
   delays?: Record<string, number>;
+  /** Delays a path's answer after its first request, to read a refresh. */
+  delaysAfterFirst?: Record<string, number>;
+  /** Delays a write reply, to read a button's busy state. */
+  writeDelays?: Record<string, number>;
+  /** Sets the browser's reduced-motion preference. */
+  reducedMotion?: 'no-preference' | 'reduce';
   /** Paths that answer 404, to exercise an error state without a 5xx. */
   notFound?: string[];
   /** Every /v1 and /auth path the page requests, in order. */
@@ -510,8 +516,9 @@ async function openPage(
 ): Promise<{ page: Page; failures: string[] }> {
   const context = await browser.newContext({
     viewport: { width, height: width === 390 ? 844 : 900 },
-    reducedMotion: 'no-preference',
+    reducedMotion: options.reducedMotion ?? 'no-preference',
   });
+  const requestCounts = new Map<string, number>();
   // The claim-code sheet copies the code; let the test prove the copy landed.
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await context.route('**/*', async (route) => {
@@ -565,6 +572,10 @@ async function openPage(
       });
       const reply = options.replies?.[pathname];
       if (reply) {
+        const writeDelay = options.writeDelays?.[pathname];
+        if (writeDelay) {
+          await new Promise((wait) => setTimeout(wait, writeDelay));
+        }
         await route.fulfill({
           status: reply.status,
           contentType: 'application/json',
@@ -633,7 +644,11 @@ async function openPage(
       });
       return;
     }
-    const delay = options.delays?.[pathname];
+    const seen = requestCounts.get(pathname) ?? 0;
+    requestCounts.set(pathname, seen + 1);
+    const laterDelay =
+      seen > 0 ? options.delaysAfterFirst?.[pathname] : undefined;
+    const delay = laterDelay ?? options.delays?.[pathname];
     if (delay) await new Promise((wait) => setTimeout(wait, delay));
     await route.fulfill({
       status: 200,
@@ -913,6 +928,22 @@ describe('dashboard visual', () => {
             loading.page.getByText('Reading your projects…'),
             `${width}px loading note`,
           );
+          const loadingNote = loading.page.locator('.loading-note');
+          expect(
+            await loadingNote.locator('.loading-status').getAttribute('role'),
+          ).toBe('status');
+          expect(
+            await loadingNote.locator('.sk-body').getAttribute('aria-hidden'),
+          ).toBe('true');
+          expect(await loadingNote.locator('.sk-bone').count()).toBeGreaterThan(
+            0,
+          );
+          expect(await loading.page.locator('.sk-sale').count()).toBe(5);
+          expect(
+            await loading.page
+              .locator('.loading-note')
+              .evaluate((node) => getComputedStyle(node).animationName),
+          ).toBe('hb-enter');
           const box = await measure(loading.page);
           expect(
             box.document,
@@ -944,6 +975,90 @@ describe('dashboard visual', () => {
         } finally {
           await long.page.context().close();
         }
+      }
+    },
+  );
+
+  it(
+    'rests skeleton, status marks and enters when reduced motion is asked',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          delays: { '/v1/projects': 5000 },
+          reducedMotion: 'reduce',
+        },
+      );
+      try {
+        await visible(
+          page.getByText('Reading your projects…'),
+          'loading status',
+        );
+        const motion = await page.evaluate(() => {
+          const style = (selector: string) =>
+            getComputedStyle(document.querySelector(selector)!);
+          return {
+            bone: style('.sk-bone').animationName,
+            mark: style('.loading-mark').animationName,
+            enter: style('.loading-note').animationName,
+          };
+        });
+        expect(motion.bone).toBe('none');
+        expect(motion.mark).toBe('none');
+        expect(motion.enter).toBe('interruptible');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps sale rows on screen while a refresh updates',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          replies: {
+            [`/v1/claims/${issuedClaim.id}/reveal`]: {
+              status: 200,
+              body: { id: issuedClaim.id, claim_code: 'CLAIM-REVEALED' },
+            },
+          },
+          delaysAfterFirst: { '/v1/orders': 1200 },
+        },
+      );
+      try {
+        const row = page.locator('.sale').first();
+        await visible(row, 'sale row');
+        await row.click();
+        await page
+          .locator('.f-main .pane')
+          .getByRole('button', { name: 'Reveal code' })
+          .click();
+        const updating = page.locator('.updating');
+        await visible(updating, 'the updating status');
+        expect(await updating.getAttribute('role')).toBe('status');
+        expect(await text(updating)).toContain('updating');
+        expect(await page.locator('.sale').count()).toBeGreaterThan(0);
+        expect(await page.locator('.sk-sale').count()).toBe(0);
+        await visible(
+          page.getByText('CLAIM-REVEALED', { exact: true }),
+          'the revealed code',
+        );
+        await page.waitForFunction(() => !document.querySelector('.updating'));
+        expect(await page.locator('.sale').count()).toBeGreaterThan(0);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
       }
     },
   );
@@ -1860,6 +1975,7 @@ describe('dashboard visual', () => {
               body: { reachable: true },
             },
           },
+          writeDelays: { '/v1/connections/connection_1/test': 800 },
         },
       );
       try {
@@ -1872,10 +1988,29 @@ describe('dashboard visual', () => {
         await answered.page
           .getByRole('button', { name: 'Test', exact: true })
           .click();
+        const testing = answered.page.getByRole('button', {
+          name: 'Testing…',
+        });
+        await visible(testing, 'the testing button');
+        expect(await testing.getAttribute('aria-busy')).toBe('true');
+        expect(
+          await testing.evaluate(
+            (node) => getComputedStyle(node, '::before').animationName,
+          ),
+        ).toBe('hb-spin');
         await visible(
           answered.page.getByText('Answered · 200', { exact: true }),
           'the test answer',
         );
+        const done = answered.page.locator('.done-note');
+        await visible(done, 'the endpoint test done note');
+        expect(await done.getAttribute('role')).toBe('status');
+        expect((await text(done)).toLowerCase()).toContain('endpoint test');
+        expect(
+          await answered.page
+            .getByRole('button', { name: 'Test', exact: true })
+            .getAttribute('aria-busy'),
+        ).toBeNull();
         expect(written).toEqual([
           {
             path: '/v1/connections/connection_1/test',

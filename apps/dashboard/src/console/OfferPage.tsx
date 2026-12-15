@@ -22,7 +22,14 @@ import {
 import { useRemote } from '../useRemote';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
 import { OfferPreview } from './OfferPreview';
-import { EmptyNote, ErrorNote, Field, LoadingNote, Sheet } from './ui';
+import {
+  EmptyNote,
+  ErrorNote,
+  Field,
+  LoadingNote,
+  RefreshStatus,
+  Sheet,
+} from './ui';
 
 type OfferData = {
   item: ItemView | null;
@@ -271,7 +278,12 @@ function OfferEditSheet({
             </Field>
           </div>
           <div className="acts">
-            <button type="submit" className="btn" disabled={busy}>
+            <button
+              type="submit"
+              className="btn"
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
               {busy ? 'Saving…' : 'Save'}
             </button>
             <button type="button" className="lnk" onClick={onClose}>
@@ -498,6 +510,7 @@ function CouponSheet({
               disabled={
                 busy || !code.trim() || (!coupon && !discountRef.trim())
               }
+              aria-busy={busy || undefined}
             >
               {busy ? 'Saving…' : coupon ? 'Save coupon' : 'Create coupon'}
             </button>
@@ -524,6 +537,7 @@ function CouponSheet({
                 className="lnk"
                 onClick={() => void deactivate()}
                 disabled={busy}
+                aria-busy={busy || undefined}
               >
                 {busy ? 'Deactivating…' : 'Deactivate coupon'}
               </button>
@@ -663,7 +677,12 @@ function ClaimCodeSheet({
               />
             </Field>
             <div className="acts">
-              <button type="submit" className="btn" disabled={busy}>
+              <button
+                type="submit"
+                className="btn"
+                disabled={busy}
+                aria-busy={busy || undefined}
+              >
                 {busy ? 'Issuing…' : 'Generate code'}
               </button>
               <button type="button" className="lnk" onClick={onClose}>
@@ -767,6 +786,7 @@ export function OfferActions({
           className="lnk"
           onClick={onPublish}
           disabled={busy || archived}
+          aria-busy={busy || undefined}
           title={archived ? archivedReason : undefined}
         >
           {busy ? 'Publishing…' : 'Publish'}
@@ -929,8 +949,38 @@ export function OfferPage({
     }
   }
 
-  if (remote.loading && !data) return <LoadingNote what="the offer" />;
-  if (remote.error && !data) return <ErrorNote error={remote.error} />;
+  const trail = (label: string) => (
+    <div className="trail">
+      <a
+        href="/offers"
+        onClick={(event) => {
+          event.preventDefault();
+          navigate('/offers');
+        }}
+      >
+        Offers
+      </a>
+      <span className="sep">/</span>
+      <span className="now">{label}</span>
+    </div>
+  );
+
+  if (remote.loading && !data && !remote.error) {
+    return (
+      <>
+        {trail(offerId)}
+        <LoadingNote what="the offer" layout="offer" rows={2} />
+      </>
+    );
+  }
+  if (remote.error && !data) {
+    return (
+      <>
+        {trail(offerId)}
+        <ErrorNote error={remote.error} label="Could not read the offer" />
+      </>
+    );
+  }
   if (!item) {
     return (
       <>
@@ -967,6 +1017,8 @@ export function OfferPage({
         <span className="sep">/</span>
         <span className="now">{item.slug}</span>
       </div>
+
+      <RefreshStatus loading={remote.loading} error={remote.error} />
 
       <div className="o-top">
         <div className="o-left">
@@ -1145,6 +1197,7 @@ export function OfferPage({
                 className="lnk"
                 onClick={() => void copyOffer()}
                 disabled={busy}
+                aria-busy={busy || undefined}
               >
                 {busy ? 'Copying…' : 'Duplicate offer'}
               </button>
