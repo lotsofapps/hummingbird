@@ -774,12 +774,47 @@ describe('commerce use cases', () => {
     await expect(
       f.useCases.redeemClaim({ claim_code: 'code-1' }, '203.0.113.5'),
     ).resolves.toMatchObject({
-      use_link: 'https://creator.example/use#hb_use=random-1',
+      use_link: 'https://creator.example/use?hb_use=random-1',
     });
     const redeemed = vi.mocked(f.store.redeemClaim).mock.calls[0]![0];
     expect(f.encryption.decrypt(redeemed.accessSecretCiphertext)).toBe(
       'random-1',
     );
+  });
+
+  it('appends hb_use to a service URL that already has a query', async () => {
+    const f = fixture();
+    const serviceUrl = 'https://creator.example/use?channel=web&lang=en';
+    vi.mocked(f.store.redeemClaim).mockResolvedValueOnce({
+      status: 'redeemed',
+      entitlementId: 'entitlement-1',
+      expiresAt: new Date('2026-10-30T12:00:00Z'),
+      serviceUrl,
+    });
+    await expect(
+      f.useCases.redeemClaim({ claim_code: 'code-1' }, '203.0.113.5'),
+    ).resolves.toMatchObject({
+      use_link: `${serviceUrl}&hb_use=random-1`,
+    });
+    vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce({
+      paymentStatus: 'paid',
+      fulfillmentStatus: 'fulfilled',
+      claimCodeCiphertext: null,
+      orderId: 'order-1',
+      snapshot,
+      createdAt: new Date('2026-10-29T12:00:00Z'),
+      redeemedAt: new Date('2026-10-29T12:00:00Z'),
+      serviceUrl,
+      entitlement: {
+        expiresAt: new Date('2026-10-30T12:00:00Z'),
+        revokedAt: null,
+        accessSecretCiphertext: f.encryption.encrypt('random-1'),
+      },
+    });
+    await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
+      service_url: serviceUrl,
+      use_link: `${serviceUrl}&hb_use=random-1`,
+    });
   });
 
   it('shows an active use link on the purchase page and hides it after revocation or expiry', async () => {
@@ -803,7 +838,7 @@ describe('commerce use cases', () => {
     await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
       service_url: 'https://creator.example/use',
       access_active: true,
-      use_link: 'https://creator.example/use#hb_use=random-1',
+      use_link: 'https://creator.example/use?hb_use=random-1',
     });
     vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce({
       ...active,

@@ -828,10 +828,7 @@ const allowedAuthorization = {
 describe('fake-creator use face', () => {
   it('answers 404 on every use route when it is not configured', async () => {
     const url = await start();
-    const page = await fetch(`${url}/use`);
-    const authorize = await post(url, '/use/authorize', {
-      access_secret: 'secret-1',
-    });
+    const page = await fetch(`${url}/use?hb_use=secret-1`);
     const settle = await post(url, '/use/settle', {
       hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
       actual_units: 1,
@@ -840,17 +837,16 @@ describe('fake-creator use face', () => {
       hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
     });
     expect(page.status).toBe(404);
-    expect(authorize.status).toBe(404);
     expect(settle.status).toBe(404);
     expect(release.status).toBe(404);
     expect(await page.json()).toEqual({ error: 'not found' });
   });
 
-  it('serves a self-contained page that reads the fragment and shows quota', async () => {
+  it('serves a self-contained page for the hb_use query and shows quota', async () => {
     const { usage } = usageSetup(() => ({ body: allowedAuthorization }));
     const url = await start({ usage });
 
-    const response = await fetch(`${url}/use`);
+    const response = await fetch(`${url}/use?channel=web&hb_use=secret-abc`);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/html');
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -863,25 +859,49 @@ describe('fake-creator use face', () => {
     expect(csp).toContain("frame-ancestors 'none'");
     const html = await response.text();
     expect(html).toContain('name="referrer" content="no-referrer"');
-    expect(html).toContain('location.hash');
-    expect(html).toContain("get('hb_use')");
-    expect(html).toContain("post('/use/authorize'");
+    expect(html).toContain(
+      'data-hold-id="7c2f9b41-5d6a-4f3e-9b21-abcdef012345"',
+    );
+    expect(html).not.toContain('location.hash');
+    expect(html).not.toContain('/use/authorize');
+    expect(html).not.toContain('secret-abc');
     expect(html).toContain('id="remaining"');
     expect(html).toContain('Remaining quota');
     expect(html).toContain('Operation: answer');
     expect(html).not.toContain('fm_creator_key');
   });
 
-  it('verifies the fragment secret with the Usage API and logs no secret', async () => {
+  it('rejects a missing, empty or oversized hb_use before calling the Usage API', async () => {
+    const { usage, calls } = usageSetup(() => ({ body: allowedAuthorization }));
+    const url = await start({ usage });
+
+    for (const path of ['/use', '/use?hb_use=', '/use?hb_use=%20']) {
+      const response = await fetch(`${url}${path}`);
+      expect(response.status, path).toBe(400);
+      expect(await response.text()).toContain(
+        'Open this page from the use link in your purchase page.',
+      );
+    }
+    const large = 'x'.repeat(257);
+    const oversized = await fetch(`${url}/use?hb_use=${large}`);
+    expect(oversized.status).toBe(400);
+    const oversizedHtml = await oversized.text();
+    expect(oversizedHtml).toContain('Access denied: invalid use link.');
+    expect(oversizedHtml).not.toContain(large);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('verifies the hb_use secret with the Usage API and logs no secret', async () => {
     const lines: Record<string, unknown>[] = [];
     const { usage, calls } = usageSetup(() => ({ body: allowedAuthorization }));
     const url = await start({ usage, log: (line) => lines.push(line) });
 
-    const response = await post(url, '/use/authorize', {
-      access_secret: 'secret-abc',
-    });
+    const response = await fetch(`${url}/use?hb_use=secret-abc`);
     expect(response.status).toBe(200);
-    expect(response.body).toEqual(allowedAuthorization);
+    const html = await response.text();
+    expect(html).toContain('Access allowed. Held 1 unit(s).');
+    expect(html).toContain('<strong id="remaining">9</strong>');
+    expect(html).not.toContain('secret-abc');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe('http://127.0.0.1:3001/v1/usage/authorize');
     expect(calls[0]?.authorization).toBe('Bearer fm_creator_key');
@@ -913,11 +933,15 @@ describe('fake-creator use face', () => {
     const { usage } = usageSetup(() => ({ body: denied }));
     const url = await start({ usage, log: (line) => lines.push(line) });
 
-    const response = await post(url, '/use/authorize', {
-      access_secret: 'secret-abc',
-    });
+    const response = await fetch(`${url}/use?hb_use=secret-abc`);
     expect(response.status).toBe(200);
-    expect(response.body).toEqual(denied);
+    const html = await response.text();
+    expect(html).toContain(
+      'Access denied: not enough quota for this operation.',
+    );
+    expect(html).toContain('<strong id="remaining">0</strong>');
+    expect(html).not.toContain('data-hold-id');
+    expect(html).not.toContain('secret-abc');
     expect(lines).toContainEqual(
       expect.objectContaining({
         event: 'creator.use.authorized',
@@ -936,14 +960,13 @@ describe('fake-creator use face', () => {
     }));
     const url = await start({ usage, log: (line) => lines.push(line) });
 
-    const response = await post(url, '/use/authorize', {
-      access_secret: 'secret-abc',
-    });
+    const response = await fetch(`${url}/use?hb_use=secret-abc`);
     expect(response.status).toBe(403);
-    expect(String((response.body as { error: string }).error)).toContain(
-      'invalid access secret',
-    );
-    expect(JSON.stringify(response.body)).not.toContain('secret-abc');
+    const html = await response.text();
+    expect(html).toContain('Access denied:');
+    expect(html).toContain('invalid access secret');
+    expect(html).not.toContain('secret-abc');
+    expect(html).not.toContain('data-hold-id');
     expect(lines).toContainEqual(
       expect.objectContaining({
         event: 'creator.use.authorized',
@@ -1002,14 +1025,6 @@ describe('fake-creator use face', () => {
     const { usage, calls } = usageSetup(() => ({ body: allowedAuthorization }));
     const url = await start({ usage });
 
-    expect((await post(url, '/use/authorize', {})).status).toBe(400);
-    expect(
-      (
-        await post(url, '/use/authorize', {
-          access_secret: 'x'.repeat(257),
-        })
-      ).status,
-    ).toBe(400);
     expect((await post(url, '/use/settle', { hold_id: 'hold' })).status).toBe(
       400,
     );

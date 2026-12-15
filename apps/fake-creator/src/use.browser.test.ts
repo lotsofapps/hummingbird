@@ -1,9 +1,10 @@
 // Real-browser check for the use page.
 //
-// The page reads the use secret from the URL fragment and posts it to the
-// fake creator, which asks the Usage API for a hold. Chromium proves the nonce
-// script runs under the CSP, the fragment is never part of the page request,
-// the remaining quota is shown, and settle updates it.
+// The buyer opens the use link with the secret in the `hb_use` query. The
+// fake creator's server reads it, asks the Usage API for a hold, and renders
+// the result without echoing the secret. Chromium proves the nonce script runs
+// under the CSP, the page HTML and later requests never carry the secret, the
+// remaining quota is shown, and settle updates it.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -68,24 +69,35 @@ function fakeUsage() {
     >;
     calls.push({ url, body });
     const answer = url.endsWith('/settle')
-      ? { settled: 1, units_returned: 0, remaining: 8 }
+      ? { status: 200, body: { settled: 1, units_returned: 0, remaining: 8 } }
       : body.access_secret === 'secret-abc'
         ? {
-            decision: 'allowed',
-            hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
-            units_held: 1,
-            remaining: 9,
-            expires_at: '2026-10-27T12:05:00.000Z',
+            status: 200,
+            body: {
+              decision: 'allowed',
+              hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
+              units_held: 1,
+              remaining: 9,
+              expires_at: '2026-10-27T12:05:00.000Z',
+            },
           }
-        : {
-            decision: 'denied',
-            hold_id: null,
-            units_held: 0,
-            remaining: 0,
-            expires_at: null,
-          };
-    return new Response(JSON.stringify(answer), {
-      status: 200,
+        : body.access_secret === 'empty-secret'
+          ? {
+              status: 200,
+              body: {
+                decision: 'denied',
+                hold_id: null,
+                units_held: 0,
+                remaining: 0,
+                expires_at: null,
+              },
+            }
+          : {
+              status: 403,
+              body: { code: 'forbidden', message: 'invalid access secret' },
+            };
+    return new Response(JSON.stringify(answer.body), {
+      status: answer.status,
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -101,7 +113,7 @@ function fakeUsage() {
 }
 
 describe('fake-creator use page in a real browser', () => {
-  it('reads the fragment secret, verifies it, shows quota and settles', async () => {
+  it('reads the hb_use query, verifies it, shows quota and settles', async () => {
     const { usage, calls } = fakeUsage();
     fake = createFakeCreator({ serverKey: 'fake-token', usage });
     const { url } = await fake.listen();
@@ -113,7 +125,8 @@ describe('fake-creator use page in a real browser', () => {
     const page = await browser.newPage();
     const pageRequests: string[] = [];
     page.on('request', (request) => pageRequests.push(request.url()));
-    const response = await page.goto(`${url}/use#hb_use=secret-abc`);
+    const useUrl = `${url}/use?channel=web&hb_use=secret-abc`;
+    const response = await page.goto(useUrl);
     expect(response?.status()).toBe(200);
 
     await page.waitForFunction(
@@ -123,11 +136,13 @@ describe('fake-creator use page in a real browser', () => {
       'Access allowed. Held 1 unit(s).',
     );
     expect(await page.isVisible('#settle')).toBe(true);
-    expect(page.url()).toBe(`${url}/use#hb_use=secret-abc`);
-    // The fragment stays in the browser; no page request names the secret.
-    expect(pageRequests.some((request) => request.includes('secret-abc'))).toBe(
-      false,
-    );
+    expect(page.url()).toBe(useUrl);
+    // The buyer request carries the code; the page HTML and later requests do not.
+    expect(pageRequests[0]).toContain('hb_use=secret-abc');
+    expect(
+      pageRequests.slice(1).some((request) => request.includes('secret-abc')),
+    ).toBe(false);
+    expect(await page.content()).not.toContain('secret-abc');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.body).toMatchObject({
       access_secret: 'secret-abc',
@@ -144,10 +159,13 @@ describe('fake-creator use page in a real browser', () => {
       hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
       actual_units: 1,
     });
+    expect(
+      pageRequests.slice(2).some((request) => request.includes('secret-abc')),
+    ).toBe(false);
   }, 60_000);
 
   it('shows the denial and keeps the actions hidden when quota is exhausted', async () => {
-    const { usage } = fakeUsage();
+    const { usage, calls } = fakeUsage();
     fake = createFakeCreator({ serverKey: 'fake-token', usage });
     const { url } = await fake.listen();
 
@@ -156,7 +174,8 @@ describe('fake-creator use page in a real browser', () => {
       headless: true,
     });
     const page = await browser.newPage();
-    await page.goto(`${url}/use#hb_use=wrong-secret`);
+    const response = await page.goto(`${url}/use?hb_use=empty-secret`);
+    expect(response?.status()).toBe(200);
     await page.waitForFunction(() =>
       (document.getElementById('status')?.textContent ?? '').startsWith(
         'Access denied: not enough quota',
@@ -164,5 +183,50 @@ describe('fake-creator use page in a real browser', () => {
     );
     expect(await page.textContent('#remaining')).toBe('0');
     expect(await page.isVisible('#settle')).toBe(false);
+    expect(await page.content()).not.toContain('empty-secret');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toMatchObject({ access_secret: 'empty-secret' });
+  }, 60_000);
+
+  it('rejects an invalid or revoked code with a 403 page', async () => {
+    const { usage, calls } = fakeUsage();
+    fake = createFakeCreator({ serverKey: 'fake-token', usage });
+    const { url } = await fake.listen();
+
+    browser = await chromium.launch({
+      executablePath: chromiumExecutable(),
+      headless: true,
+    });
+    const page = await browser.newPage();
+    const response = await page.goto(`${url}/use?hb_use=revoked-secret`);
+    expect(response?.status()).toBe(403);
+    expect(await page.textContent('#status')).toContain(
+      'Access denied: usage API answered 403: invalid access secret',
+    );
+    expect(await page.textContent('#remaining')).toBe('—');
+    expect(await page.isVisible('#settle')).toBe(false);
+    expect(await page.content()).not.toContain('revoked-secret');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toMatchObject({ access_secret: 'revoked-secret' });
+  }, 60_000);
+
+  it('rejects a missing code without calling the Usage API', async () => {
+    const { usage, calls } = fakeUsage();
+    fake = createFakeCreator({ serverKey: 'fake-token', usage });
+    const { url } = await fake.listen();
+
+    browser = await chromium.launch({
+      executablePath: chromiumExecutable(),
+      headless: true,
+    });
+    const page = await browser.newPage();
+    const response = await page.goto(`${url}/use`);
+    expect(response?.status()).toBe(400);
+    expect(await page.textContent('#status')).toContain(
+      'Open this page from the use link in your purchase page.',
+    );
+    expect(await page.textContent('#remaining')).toBe('—');
+    expect(await page.isVisible('#settle')).toBe(false);
+    expect(calls).toHaveLength(0);
   }, 60_000);
 });

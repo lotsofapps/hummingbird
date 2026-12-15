@@ -20,10 +20,9 @@
 // origin in FAKE_ALLOWED_PLATFORM_ORIGINS.
 //
 // Use face: set USAGE_BASE_URL and HUMMINGBIRD_SERVER_KEY to serve /use. Unset,
-// the routes answer 404. The page reads the use link's fragment in the browser
-// and sends the secret to this process in a request body; the process checks it
-// with the Usage API using the server key. FAKE_USAGE_OPERATION names the
-// operation (default answer).
+// the routes answer 404. The server reads the use link's `hb_use` query
+// parameter on GET /use and checks it with the Usage API using the server key.
+// FAKE_USAGE_OPERATION names the operation (default answer).
 
 import type { PlatformTarget } from 'hummingbird-creator-sdk';
 import { createFakeCreator } from './server.js';

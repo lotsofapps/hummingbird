@@ -223,6 +223,42 @@ describe('observability log standard', () => {
     }
   });
 
+  it('drops and refuses a use-link code in a field or value', () => {
+    const lines: Record<string, unknown>[] = [];
+    const log = createServiceLog({
+      service: 'fake-creator',
+      now: () => new Date('2026-02-01T00:00:00Z'),
+      write: (line) => lines.push(line),
+    });
+
+    log.write({
+      event: 'creator.use.authorized',
+      outcome: 'allowed',
+      route: '/use?hb_use=secret-value',
+      hb_use: 'secret-value',
+      use_link: 'https://creator.example/use?hb_use=secret-value',
+    });
+
+    expect(lines).toEqual([
+      {
+        ts: '2026-02-01T00:00:00.000Z',
+        level: 'info',
+        service: 'fake-creator',
+        event: 'creator.use.authorized',
+        outcome: 'allowed',
+      },
+    ]);
+    expect(() =>
+      assertLogLine({ ...validLine(), hb_use: 'secret-value' }),
+    ).toThrow('log line refused: secret_field: hb_use');
+    expect(() =>
+      assertLogLine({
+        ...validLine(),
+        route: '/use?hb_use=secret-value',
+      }),
+    ).toThrow('log line refused: use_code_value: route');
+  });
+
   it('refuses an email value and an unknown level with a named reason', () => {
     expect(() =>
       assertLogLine({ ...validLine(), cause: 'sent to buyer@example.com' }),

@@ -156,7 +156,7 @@ export type ClaimRedemptionResponse = {
   entitlement_id: string;
   access_secret: string;
   expires_at: string;
-  /** `<service_url>#hb_use=<secret>` when the item names a service URL. */
+  /** `<service_url>?hb_use=<secret>` (or `&hb_use=` when the URL has a query) when the item names a service URL. */
   use_link: string | null;
 };
 

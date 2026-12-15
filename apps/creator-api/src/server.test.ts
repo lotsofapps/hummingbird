@@ -4937,7 +4937,7 @@ describe('purchase handle cookie transport', () => {
     expect(activeStatus.statusCode).toBe(200);
     expect(activeStatus.json()).toMatchObject({
       payment_status: 'paid',
-      use_link: 'https://creator.example/use#hb_use=use-secret-1',
+      use_link: 'https://creator.example/use?hb_use=use-secret-1',
     });
     await server.close();
 

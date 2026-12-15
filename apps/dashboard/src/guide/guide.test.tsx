@@ -21,6 +21,8 @@ describe('public Hummingbird guide', () => {
     expect(html).toContain('href="/llms.txt"');
     expect(html).toContain('href="#errors-and-remedies"');
     expect(html).toContain('issueClaimCode');
+    expect(html).toContain('hb_use');
+    expect(html).toContain('id="serve-the-buyers-use-link"');
   });
 
   it('keeps the canonical guide complete across every user-facing area', () => {
@@ -28,6 +30,7 @@ describe('public Hummingbird guide', () => {
       '## For agents',
       '### Base URLs',
       '### Endpoint index',
+      "### Serve the buyer's use link",
       '## Buyer journey',
       '## Creator and service setup',
       '## Your service endpoint contract',
@@ -44,6 +47,7 @@ describe('public Hummingbird guide', () => {
       'GET /v1/public/items/:linkId',
       'POST /v1/public/checkouts',
       'POST /v1/public/claims/redeem',
+      '<service_url>?hb_use=<secret>',
       'POST /v1/usage/authorize',
       'POST /v1/usage/settle',
       'POST /v1/usage/release',
@@ -69,6 +73,8 @@ describe('public Hummingbird guide', () => {
     expect(llms).toContain('[Errors and remedies](/guide#errors-and-remedies)');
     expect(llms).toContain('https://flea-market-dashboard.onrender.com');
     expect(llms).toContain('http://127.0.0.1:8080');
+    expect(llms).toContain('hb_use');
+    expect(llms).toContain('**Use link:**');
     expect(llms).toContain('## Guide sections');
     expect(llms).toContain(
       '[Usage API and budget ledger](/guide#usage-api-and-budget-ledger)',

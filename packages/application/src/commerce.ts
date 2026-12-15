@@ -686,6 +686,14 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
+// The use code is a query parameter on the creator's service URL, so the
+// creator's server receives it on the buyer request and can validate it.
+function useLink(serviceUrl: string, secret: string): string {
+  const url = new URL(serviceUrl);
+  url.searchParams.set('hb_use', secret);
+  return url.toString();
+}
+
 function normalizeEmail(value: string): string {
   return value.trim().toLowerCase();
 }
@@ -2235,7 +2243,7 @@ export function createCommerceUseCases({
           access_secret: secret,
           expires_at: result.expiresAt.toISOString(),
           use_link: result.serviceUrl
-            ? `${result.serviceUrl}#hb_use=${secret}`
+            ? useLink(result.serviceUrl, secret)
             : null,
         };
       }
@@ -2484,9 +2492,10 @@ export function createCommerceUseCases({
         at < entitlement.expiresAt;
       const activeUseLink =
         status.serviceUrl && accessActive && entitlement?.accessSecretCiphertext
-          ? `${status.serviceUrl}#hb_use=${encryption.decrypt(
-              entitlement.accessSecretCiphertext,
-            )}`
+          ? useLink(
+              status.serviceUrl,
+              encryption.decrypt(entitlement.accessSecretCiphertext),
+            )
           : null;
       return {
         payment_status: status.paymentStatus,

@@ -71,10 +71,16 @@ checkout handoff after checking it. Both options post to `<origin><path>`.
 
 ## Authorize, settle and release usage
 
-A paid buyer's use link carries the access secret in its fragment:
-`<service_url>#hb_use=<secret>`. The browser sends the fragment to your page
-only; read it there and pass it to the Usage API in a request body. Never copy
-it into a URL, a query string, a log, or a page asset.
+A paid buyer's use link carries the access secret in the `hb_use` query
+parameter: `<service_url>?hb_use=<secret>`. When the creator's service URL
+already has a query string, the platform appends `&hb_use=<secret>` instead.
+The buyer opens the link, and your server reads `hb_use` from the request
+query and sends it to the Usage API as `access_secret` in the request body.
+
+Read the code on your server. Never print it, echo it in the page, copy it
+into another URL or a redirect, send it to analytics, or forward the original
+request URL to a logger. Set `Referrer-Policy: no-referrer` on the response,
+or redirect to your clean service URL after you read the code.
 
 ```js
 import {
@@ -84,17 +90,43 @@ import {
   UsageApiError,
 } from 'hummingbird-creator-sdk';
 
-const secret = new URLSearchParams(location.hash.slice(1)).get('hb_use');
-const auth = await authorizeUsage({
-  target: 'staging',
-  apiKey: process.env.HUMMINGBIRD_SERVER_KEY,
-  accessSecret: secret,
-  operation: 'answer',
-  idempotencyKey: crypto.randomUUID(),
-});
-// auth.decision is 'allowed' or 'denied'; an allowed call returns auth.hold_id.
+// In your server's handler for the item's service_url, for example GET /use.
+export async function handleUse(request, response) {
+  const url = new URL(request.url, 'https://creator.example');
+  const secret = url.searchParams.get('hb_use');
+  if (!secret) {
+    response.writeHead(400, { 'content-type': 'text/plain' });
+    response.end('Open this page from the use link in your purchase page.');
+    return;
+  }
 
-if (auth.decision === 'allowed') {
+  let auth;
+  try {
+    auth = await authorizeUsage({
+      target: 'staging',
+      apiKey: process.env.HUMMINGBIRD_SERVER_KEY,
+      accessSecret: secret,
+      operation: 'answer',
+      idempotencyKey: crypto.randomUUID(),
+    });
+  } catch (error) {
+    // 401 bad server key, 403 invalid or revoked code or unknown operation,
+    // 409 idempotency conflict, or a transport or 5xx failure.
+    const status = error instanceof UsageApiError && error.status === 403 ? 403 : 502;
+    response.writeHead(status, { 'content-type': 'text/plain' });
+    response.end(status === 403 ? 'Access denied.' : 'Could not check access.');
+    return;
+  }
+
+  if (auth.decision !== 'allowed') {
+    // Quota is exhausted or the entitlement has expired. No hold was created.
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('Access denied: quota is exhausted or access has expired.');
+    return;
+  }
+
+  // auth.hold_id holds quota for 5 minutes. Run the work, then settle the
+  // units actually used, or release the hold if the work did not start.
   try {
     const result = await settleUsage({
       target: 'staging',
@@ -103,7 +135,8 @@ if (auth.decision === 'allowed') {
       actualUnits: 1,
       idempotencyKey: crypto.randomUUID(),
     });
-    // result = { settled, units_returned, remaining }
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end(`Done. Remaining quota: ${result.remaining}.`);
   } catch (error) {
     await releaseUsage({
       target: 'staging',
@@ -116,12 +149,16 @@ if (auth.decision === 'allowed') {
 }
 ```
 
-Call these helpers from your server, not the buyer's browser: `apiKey` is the
-creator server API key and must stay server-side. `accessSecret` alone resolves
-the entitlement; pass `entitlementId` too when your service already has it.
-`target`, `origin`, `fetch` and `signal` behave as they do for
-`postPaidNotice`. A refused Usage API call throws `UsageApiError` with the HTTP
-`status` and a message that never includes the secret.
+`authorizeUsage` answers `decision: 'allowed'` with a `hold_id`, `units_held`,
+`remaining` and `expires_at`, or `decision: 'denied'` with no hold. A denied
+decision covers exhausted quota and an expired entitlement. A bad, missing or
+revoked access secret, or an operation not in the purchased plan, throws
+`UsageApiError` with status `403`. Call these helpers from your server, not
+the buyer's browser: `apiKey` is the creator server API key and must stay
+server-side. `accessSecret` alone resolves the entitlement; pass
+`entitlementId` too when your service already has it. `target`, `origin`,
+`fetch` and `signal` behave as they do for `postPaidNotice`. `UsageApiError`
+carries the HTTP `status` and a message that never includes the secret.
 
 ## Record an off-platform sale for a claim code
 

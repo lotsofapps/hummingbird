@@ -1,5 +1,5 @@
 /**
- * A buyer use link is `<service_url>#hb_use=<secret>`. The console checks the
+ * A buyer use link is `<service_url>?hb_use=<secret>`, or `&hb_use=`. The console checks the
  * base before it sends it so the creator sees why it is refused.
  */
 export function serviceUrlProblem(value: string): string | null {

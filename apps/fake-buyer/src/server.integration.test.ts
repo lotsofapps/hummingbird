@@ -202,6 +202,19 @@ function purchaseCookie(headers: Headers): string | null {
   return null;
 }
 
+async function usePage(base: string, path: string) {
+  const response = await fetch(`${base}${path}`);
+  const html = await response.text();
+  const text = (pattern: RegExp) => pattern.exec(html)?.[1] ?? '';
+  return {
+    status: response.status,
+    html,
+    statusText: text(/<p id="status">([^<]*)<\/p>/),
+    remaining: text(/<strong id="remaining">([^<]*)<\/strong>/),
+    holdId: text(/data-hold-id="([^"]+)"/) || null,
+  };
+}
+
 suite('fake-buyer server', () => {
   beforeAll(async () => {
     await applyMigrations(pool);
@@ -612,7 +625,7 @@ suite('fake-buyer server', () => {
     expect(redemption.status).toBe(200);
     const entitlementId = String(redemption.body.entitlement_id);
     const accessSecret = String(redemption.body.access_secret);
-    const useLink = `${serviceUrl}#hb_use=${accessSecret}`;
+    const useLink = `${serviceUrl}?hb_use=${accessSecret}`;
     expect(redemption.body.use_link).toBe(useLink);
 
     const active = await httpJson(creatorApiUrl, 'GET', '/v1/public/purchase', {
@@ -683,54 +696,60 @@ suite('fake-buyer server', () => {
     expect(recoveredStatus.body.payment_status).toBe('paid');
     expect(recoveredStatus.body.use_link).toBe(useLink);
 
-    const authorized = await httpJson(fakeUrl, 'POST', '/use/authorize', {
-      body: { access_secret: accessSecret },
-    });
-    expect(authorized.status).toBe(200);
-    expect(authorized.body.decision).toBe('allowed');
-    expect(authorized.body.units_held).toBe(1);
-    const holdId = String(authorized.body.hold_id);
+    const missingCode = await usePage(fakeUrl, '/use');
+    expect(missingCode.status).toBe(400);
+    expect(missingCode.statusText).toContain(
+      'Open this page from the use link in your purchase page.',
+    );
+    expect(missingCode.holdId).toBeNull();
+
+    const secretQuery = `/use?hb_use=${encodeURIComponent(accessSecret)}`;
+    const firstUse = await usePage(fakeUrl, secretQuery);
+    expect(firstUse.status).toBe(200);
+    expect(firstUse.statusText).toBe('Access allowed. Held 1 unit(s).');
+    expect(firstUse.remaining).toBe('4');
+    expect(firstUse.holdId).toBeTruthy();
+    expect(firstUse.html).not.toContain(accessSecret);
+    expect(firstUse.html).not.toContain('hb_use');
     const settled = await httpJson(fakeUrl, 'POST', '/use/settle', {
-      body: { hold_id: holdId, actual_units: 1 },
+      body: { hold_id: firstUse.holdId, actual_units: 1 },
     });
     expect(settled.status).toBe(200);
     expect(settled.body.settled).toBe(1);
     const remainingAfterSettle = Number(settled.body.remaining);
     expect(remainingAfterSettle).toBe(4);
 
-    const second = await httpJson(fakeUrl, 'POST', '/use/authorize', {
-      body: { access_secret: accessSecret },
-    });
+    const second = await usePage(fakeUrl, secretQuery);
     expect(second.status).toBe(200);
-    expect(second.body.decision).toBe('allowed');
+    expect(second.statusText).toBe('Access allowed. Held 1 unit(s).');
+    expect(second.remaining).toBe('3');
+    expect(second.holdId).toBeTruthy();
     const released = await httpJson(fakeUrl, 'POST', '/use/release', {
-      body: { hold_id: second.body.hold_id },
+      body: { hold_id: second.holdId },
     });
     expect(released.status).toBe(200);
     expect(released.body.released).toBe(true);
     expect(released.body.remaining).toBe(remainingAfterSettle);
 
     for (let count = 0; count < remainingAfterSettle; count += 1) {
-      const next = await httpJson(fakeUrl, 'POST', '/use/authorize', {
-        body: { access_secret: accessSecret },
-      });
+      const next = await usePage(fakeUrl, secretQuery);
       expect(next.status).toBe(200);
-      expect(next.body.decision).toBe('allowed');
+      expect(next.statusText).toBe('Access allowed. Held 1 unit(s).');
+      expect(next.holdId).toBeTruthy();
+      expect(next.html).not.toContain(accessSecret);
       const nextSettled = await httpJson(fakeUrl, 'POST', '/use/settle', {
-        body: { hold_id: next.body.hold_id, actual_units: 1 },
+        body: { hold_id: next.holdId, actual_units: 1 },
       });
       expect(nextSettled.status).toBe(200);
     }
-    const exhausted = await httpJson(fakeUrl, 'POST', '/use/authorize', {
-      body: { access_secret: accessSecret },
-    });
+    const exhausted = await usePage(fakeUrl, secretQuery);
     expect(exhausted.status).toBe(200);
-    expect(exhausted.body).toMatchObject({
-      decision: 'denied',
-      hold_id: null,
-      units_held: 0,
-      remaining: 0,
-    });
+    expect(exhausted.statusText).toBe(
+      'Access denied: not enough quota for this operation.',
+    );
+    expect(exhausted.remaining).toBe('0');
+    expect(exhausted.holdId).toBeNull();
+    expect(exhausted.html).not.toContain(accessSecret);
 
     const stored = await pool.query<{
       access_secret_hash: string | null;
@@ -770,10 +789,11 @@ suite('fake-buyer server', () => {
     );
     expect(afterRevoke.status).toBe(200);
     expect(afterRevoke.body.use_link).toBeNull();
-    const denied = await httpJson(fakeUrl, 'POST', '/use/authorize', {
-      body: { access_secret: accessSecret },
-    });
+    const denied = await usePage(fakeUrl, secretQuery);
     expect(denied.status).toBe(403);
+    expect(denied.statusText).toContain('Access denied:');
+    expect(denied.holdId).toBeNull();
+    expect(denied.html).not.toContain(accessSecret);
     const afterRevokeOrders = await httpJson(
       creatorApiUrl,
       'GET',

@@ -64,7 +64,7 @@ alone can leave the old build running.
 | -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | creator  | `POST /v1/metadata`, `POST /v1/reservations`, `POST /v1/reservations/confirm` | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
 | checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and the server key are set |
-| use      | `GET /use`, `POST /use/authorize`, `POST /use/settle`, `POST /use/release`                            | only when `USAGE_BASE_URL` and the server key are set             |
+| use      | `GET /use`, `POST /use/settle`, `POST /use/release`                                                  | only when `USAGE_BASE_URL` and the server key are set             |
 | fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
 | health   | `GET /health`                                                                                         | always; no counters, no auth                                      |
 
@@ -134,17 +134,18 @@ connection on staging, run `scripts/stg-fixtures.mjs` with
 
 ## The use face
 
-A paid buyer's use link is `<service_url>#hb_use=<secret>`. The fake serves a
-small page at `/use` that reads the secret from the URL fragment in the
-browser, sends it in a JSON request body to `/use/authorize`, and lets the
-buyer settle or release the hold. The server verifies the secret through the
-Usage API at `USAGE_BASE_URL` with `HUMMINGBIRD_SERVER_KEY`, shows the remaining
-quota, and charges the operation named by `FAKE_USAGE_OPERATION` (default
-`answer`). The fragment stays in the browser: the page's requests never put the
-secret in a URL, and the fake logs neither the secret nor the link. An item's
-Service URL points at this page, `<fake>/use`; `scripts/stg-fixtures.mjs` sets
-that value on its fixture item, and an item without a Service URL is refused
-at publish.
+A paid buyer's use link is `<service_url>?hb_use=<secret>`, or
+`<service_url>&hb_use=<secret>` when the service URL already has a query. The
+fake serves a small page at `/use`: its server reads `hb_use` from the buyer
+request, verifies the secret through the Usage API at `USAGE_BASE_URL` with
+`HUMMINGBIRD_SERVER_KEY`, shows the remaining quota, and lets the buyer settle
+or release the hold. The operation named by `FAKE_USAGE_OPERATION` (default
+`answer`) is charged. The server renders the result without echoing the code,
+later page requests never include it, and the fake logs neither the secret nor
+the link. A missing code answers 400; an invalid or revoked code shows the
+Usage API refusal; exhausted quota shows a denied page. An item's Service URL
+points at this page, `<fake>/use`; `scripts/stg-fixtures.mjs` sets that value
+on its fixture item, and an item without a Service URL is refused at publish.
 
 Set both values to serve the face, or leave either unset:
 

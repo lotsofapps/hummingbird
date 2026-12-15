@@ -34,9 +34,16 @@ full text, examples, and endpoint details.
   no-store`. Never cache them in a shared cache.
 - **Run ids:** send `X-Run-Id` when you have one; the platform echoes it and
   writes it on every log and money-path step for that buyer run.
+- **Use link:** when an item names an HTTPS `service_url`, claim redemption
+  and purchase status return a use link shaped `<service_url>?hb_use=<secret>`
+  (or `&hb_use=<secret>` when the service URL already has a query). The
+  creator's server reads `hb_use` from the buyer request and validates it as
+  `access_secret` with `POST /v1/usage/authorize`, then settles or releases the
+  hold.
 - **Never log:** server keys, access secrets, claim codes, purchase handles,
   ticket tokens or links, recovery sessions or codes, checkout keys, provider
-  webhook secrets, `Authorization` or cookie headers, or buyer emails.
+  webhook secrets, use links or their `hb_use` code, `Authorization` or cookie
+  headers, or buyer emails.
 - **Public publish locations:** `/guide`, `/guide.md`, `/llms.txt` — all public,
   no sign-in route gate, served from the dashboard origin.
 
@@ -116,10 +123,11 @@ ledger.
 | Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code. |
 | Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or an off-platform sale. |
 | Claim link / ticket | An off-platform sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
-| Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret` shown once, and `expires_at`. |
+| Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the item names a `service_url`, a `use_link`. |
+| Use link | A buyer's link to the creator's own service. Its shape is `<service_url>?hb_use=<access_secret>`, or `<service_url>&hb_use=<access_secret>` when `service_url` already has a query string. The creator's server reads `hb_use` and validates it with the Usage API. |
 | Usage API | The service that authorizes and records spending against an entitlement's budget with atomic holds. |
 | Paid notice | The creator service's authenticated statement that a provider payment completed. The platform verifies it against the stored order key, amount, currency, tenant, and state. |
-| Service URL | The HTTPS page a paid buyer's use link opens: `<service_url>#hb_use=<secret>`. Required for an item and checked by the console before publish. |
+| Service URL | The HTTPS page a paid buyer's use link opens: `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query. Required for an item, with no credentials and no fragment, and checked by the console before publish. |
 | Creator endpoint | The HTTPS host the platform calls for product metadata, reservations, and reservation confirmation. |
 | Provider connection | A creator-owned payment provider record with an optional account id and checkout page URL. No provider secret is stored. |
 | Off-platform sale | A sale paid outside the platform's provider checkout, recorded by the creator. It joins the same order, claim, and ledger path. |
@@ -194,6 +202,7 @@ Never log or cache:
 
 - creator API keys or `HUMMINGBIRD_SERVER_KEY`;
 - access secrets from claim or ticket redemption;
+- use links or their `hb_use` query code;
 - claim codes;
 - purchase handles or the `fm_purchase` cookie;
 - ticket links or tokens;
@@ -204,8 +213,13 @@ Never log or cache:
 - `Authorization`, `Cookie`, and raw headers.
 
 Use ids (`order_id`, `claim_id`, `entitlement_id`, `hold_id`, `ticket_id`,
-`connection_id`) for correlation. Access secrets and claim codes are shown once;
-the platform stores hashes or ciphertext and cannot show an access secret again.
+`connection_id`) for correlation. Access secrets and claim codes are shown once
+at redemption. While the entitlement is active and unrevoked and the item names
+a `service_url`, the purchase page can re-display the same buyer's use link to
+the holder of a valid purchase handle or a recovered handle for that order.
+Otherwise the platform stores only hashes or ciphertext and cannot show an
+access secret again. After expiry or revocation the purchase status returns no
+use link, and revocation purges both the secret hash and the encrypted copy.
 
 ## Buyer journey
 
@@ -364,13 +378,20 @@ with `404`. Response:
   "quota_unit": "requests",
   "validity_seconds": 2592000,
   "created_at": "2026-12-15T10:00:00.000Z",
-  "claimed_at": null
+  "claimed_at": null,
+  "service_url": "https://creator.example/use",
+  "access_active": false,
+  "use_link": null
 }
 ```
 
 `claim_code` is present only after payment and fulfillment while the claim is
-unredeemed. The `/purchase` page shows the code and a "Claim this code" button.
-Redeem with:
+unredeemed. `service_url` is the item's Service URL, or null for an older item
+stored without one.
+`access_active` is true while a redeemed entitlement is unrevoked and unexpired.
+`use_link` is present only while `access_active` is true and the item names a
+`service_url`. The `/purchase` page shows the code and a "Claim this code"
+button. Redeem with:
 
 ```bash
 curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/claims/redeem \
@@ -383,14 +404,21 @@ Response:
 ```json
 {
   "entitlement_id": "<uuid>",
-  "access_secret": "<shown once>",
-  "expires_at": "2027-01-14T10:00:00.000Z"
+  "access_secret": "<secret>",
+  "expires_at": "2027-01-14T10:00:00.000Z",
+  "use_link": "https://creator.example/use?hb_use=<secret>"
 }
 ```
 
 Give the buyer the `entitlement_id` and `access_secret`, and tell them to store
-the secret safely. The validity window starts at redemption, not at purchase.
-The platform cannot show the access secret again after this response.
+the secret safely. When the item names a `service_url`, `use_link` is the
+buyer's direct link to the creator's service: `<service_url>?hb_use=<secret>`,
+or `&hb_use=<secret>` when `service_url` already has a query string. The
+purchase page shows **USE LINK** with a copy button while access is active. The
+same link is returned by `GET /v1/public/purchase` to a valid purchase handle or
+recovered handle until expiry or revocation. The validity window starts at
+redemption, not at purchase. The use-link contract is in
+[Serve the buyer's use link](#serve-the-buyers-use-link).
 
 ### 6. Recover a purchase
 
@@ -602,6 +630,7 @@ curl -s -X POST "$PLATFORM/v1/offers" \
       "provider":"paddle",
       "product_ref":"prod_starter",
       "endpoint_url":"https://creator.example",
+      "service_url":"https://creator.example/use",
       "creator_connection_id":"<connection_id>",
       "provider_connection_id":"<provider_connection_id>",
       "display_metadata":{
@@ -622,6 +651,12 @@ up to five `gallery_urls`.
 
 Create an item for an existing plan version with `POST /v1/items`, which takes
 the same item fields plus `project_id` and `plan_version_id`.
+
+`service_url` is required on create and cannot be cleared by an update. It
+must be HTTPS, with no username or password and no fragment. It is the
+buyer-facing page that serves the use link; the platform appends the `hb_use`
+query parameter (`?` or `&` as needed). It is separate from the creator
+endpoint the platform calls for metadata and reservations.
 
 Plan version operations:
 
@@ -762,13 +797,151 @@ checkout start.
 
 ### 9. Serve usage requests
 
-After the buyer redeems a claim, they receive an `entitlement_id` and an
-`access_secret`. Give both to your service. Your service never sends the
-entitlement's access secret to the buyer-facing model; it stores the pair and
-uses it only when calling the Usage API with your server key.
+After the buyer redeems a claim, the response returns an `entitlement_id`, an
+`access_secret`, and, when the item names a `service_url`, a `use_link`. The use
+link is how a buyer reaches your own service. For non-URL flows, the buyer can
+give your service the `entitlement_id` and `access_secret` directly. Your
+service never sends the access secret to the buyer-facing model. It uses the
+secret only on the server when calling the Usage API with your server key.
 
-Before doing metered work, authorize. Do the work. Settle actual usage, or
-release the hold if the work never started:
+### Serve the buyer's use link
+
+A paid buyer's use link has this shape:
+
+```text
+<service_url>?hb_use=<access_secret>
+```
+
+If `service_url` already has a query string, the platform appends with `&`:
+
+```text
+https://creator.example/use?channel=web&hb_use=<access_secret>
+```
+
+The platform builds this link in the claim redemption response and in
+`GET /v1/public/purchase`. Repeated reads while the entitlement is active and
+unrevoked return the same link. `service_url` must be HTTPS, with no username,
+password, or fragment.
+
+The buyer opens the use link. The request to your service URL carries `hb_use`
+in its query string. Read `hb_use` on your server and validate it with
+`POST /v1/usage/authorize`, passing the value as `access_secret` in the JSON
+request body. Do this check before metered work. A browser-only check is not
+validation.
+
+Rules for the code:
+
+- Treat `hb_use` as a bearer secret for the whole request. Do not log the
+  request URL, the query string, the code, or an error that contains them.
+- Do not echo the code in HTML, set it in a cookie, put it in a redirect URL,
+  send it to analytics or a third party, or copy it into an outbound URL. Set
+  `Referrer-Policy: no-referrer` on the response, or redirect to your clean
+  service URL after you read the code.
+- Never put the code in a URL sent to Hummingbird. The Usage API receives it
+  only in the JSON body of `authorize`, authenticated with your server key.
+- Reject a missing or empty `hb_use` before calling the Usage API, for example
+  with HTTP 400.
+
+What the validation means:
+
+- `allowed` with a `hold_id`: quota is held for up to 5 minutes. Do the work,
+  then settle the units used, or release the hold if the work did not start.
+  Settle and release are idempotent by `idempotency_key`.
+- `denied` (HTTP 200, no `hold_id`): quota is exhausted, or the entitlement has
+  expired or was revoked. Refuse the work. `remaining` may be 0. Do not retry in
+  a loop.
+- HTTP 403 `forbidden`: the code is invalid or revoked, or `operation` is not
+  in the purchased plan. Refuse the work. Revocation purges the stored secret,
+  so a revoked code no longer resolves and returns 403.
+- HTTP 401, 404, 409, 500, 503, or a timeout: fail closed. Do not do metered
+  work. Retry `authorize` with the same `idempotency_key` after backoff.
+
+A short server-side handler for the use link:
+
+```js
+const PLATFORM = 'https://flea-market-dashboard.onrender.com'; // your platform origin
+
+export async function handleUse(request, response) {
+  // Do not log request.url or the hb_use value.
+  const url = new URL(request.url, 'https://creator.example');
+  const secret = url.searchParams.get('hb_use');
+  if (!secret) {
+    response.writeHead(400, { 'content-type': 'text/plain' });
+    response.end('Open this page from the use link in your purchase page.');
+    return;
+  }
+
+  const headers = {
+    'content-type': 'application/json',
+    authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
+  };
+  const authResponse = await fetch(`${PLATFORM}/v1/usage/authorize`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      access_secret: secret,
+      operation: 'answer',
+      idempotency_key: crypto.randomUUID(),
+    }),
+  }).catch(() => null);
+
+  if (!authResponse || authResponse.status >= 500) {
+    response.writeHead(503, { 'content-type': 'text/plain' });
+    response.end('Usage is unavailable. Try again shortly.');
+    return;
+  }
+  if (authResponse.status === 403) {
+    response.writeHead(403, { 'content-type': 'text/plain' });
+    response.end('Access denied: this use link is not valid.');
+    return;
+  }
+  if (!authResponse.ok) {
+    response.writeHead(502, { 'content-type': 'text/plain' });
+    response.end('Could not check access.');
+    return;
+  }
+  const auth = await authResponse.json();
+  if (auth.decision !== 'allowed' || !auth.hold_id) {
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('Access denied: quota is exhausted or access has expired.');
+    return;
+  }
+
+  try {
+    const result = await runModelWork(); // your service; result.units is usage
+    const settled = await fetch(`${PLATFORM}/v1/usage/settle`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        hold_id: auth.hold_id,
+        actual_units: result.units,
+        idempotency_key: crypto.randomUUID(),
+      }),
+    }).then((r) => r.json());
+    response.writeHead(200, {
+      'content-type': 'text/plain',
+      'referrer-policy': 'no-referrer',
+    });
+    response.end(`Done. Remaining quota: ${settled.remaining}.`);
+  } catch (error) {
+    await fetch(`${PLATFORM}/v1/usage/release`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        hold_id: auth.hold_id,
+        idempotency_key: crypto.randomUUID(),
+      }),
+    });
+    throw error;
+  }
+}
+```
+
+### Authorize, settle, and release directly
+
+When your service already has the `access_secret`, authorize before metered
+work, do the work, settle actual usage, or release the hold if work never
+started:
 
 ```js
 const base = 'https://flea-market-dashboard.onrender.com';
@@ -817,8 +990,10 @@ try {
 }
 ```
 
-If usage is denied because the budget is exhausted or the entitlement is
-expired or revoked, the buyer must buy again. See the
+`entitlement_id` is optional. With `access_secret` alone, the Usage API
+resolves the entitlement from the secret hash; pass `entitlement_id` too when
+your service already has it. If quota is denied, the entitlement is expired, or
+a use link is revoked, the buyer must buy again. See the
 [Usage API and budget ledger](#usage-api-and-budget-ledger) section for exact
 response fields and timeout rules.
 
@@ -924,8 +1099,8 @@ decision.
 
 ```json
 {
-  "entitlement_id": "<uuid>",
-  "access_secret": "<secret from redemption>",
+  "entitlement_id": "<uuid, optional when access_secret is present>",
+  "access_secret": "<secret from redemption or hb_use from the use link>",
   "operation": "generate",
   "idempotency_key": "job:123"
 }
@@ -945,13 +1120,20 @@ Response:
 
 `operation` must be a key in the purchased plan version's `operations` map; its
 cost is the units held. A hold expires 5 minutes after it is created. The
-authorize call checks and reserves budget in one transaction.
+authorize call checks and reserves budget in one transaction. With
+`access_secret` alone, the entitlement is resolved from the secret hash, so a
+creator service that only received the buyer's use link can authorize without
+knowing `entitlement_id`. Pass `entitlement_id` too when you have it.
 
-- A bad access secret or an operation not in the plan returns `403 forbidden`.
+- A bad, missing, or revoked access secret, or an operation not in the plan,
+  returns `403 forbidden`.
 - An entitlement outside the creator or unknown id returns `404 not_found`.
-- Expired, revoked, or insufficient-budget decisions return `200` with
-  `decision: "denied"` so callers can read `remaining`. Do not treat a denied
-  decision as an error response; refuse the work.
+- Exhausted budget and an expired entitlement return `200` with
+  `decision: "denied"` and no `hold_id`, so callers can read `remaining`. A
+  revoked entitlement presented with its explicit `entitlement_id` may also
+  return `200 denied`; a revoked code alone returns `403` because revocation
+  purges its stored hash. Do not treat a denied decision as an error response;
+  refuse the work.
 - A malformed body returns `400 invalid_request`; missing/revoked key returns
   `401 unauthorized`; a ledger timeout or unavailable store answers `503` or
   `500` and must be treated as denial.
@@ -1070,7 +1252,7 @@ expired, in which case it answers `409`. An unavailable reservation returns
 The buyer opens `/ticket/<token>`. That page can:
 
 - use the ticket for an access secret (`POST /v1/public/tickets/:token/redeem`,
-  returning `{entitlement_id, access_secret, expires_at}`), or
+  returning `{entitlement_id, access_secret, expires_at, use_link}`), or
 - get a claim code (`POST /v1/public/tickets/:token/claim-code`, returning
   `{claim_code}`).
 
@@ -1158,10 +1340,13 @@ curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/claims/rede
   -d '{"claim_code":"<claim_code>"}'
 ```
 
-Response: `{entitlement_id, access_secret, expires_at}`. Codes are one-time.
-The access secret is shown only in this response; redemption does not reveal
-it again. The plan's validity window starts at redemption. The buyer gives both
-values to the creator service, which stores them and calls the Usage API.
+Response: `{entitlement_id, access_secret, expires_at, use_link}`. Codes are
+one-time. `use_link` is the buyer's direct link `<service_url>?hb_use=<secret>`
+(or `&hb_use=<secret>` when the service URL already has a query) when the item
+names a `service_url`, and null otherwise. The plan's validity window starts at
+redemption. The buyer can open the use link, and the creator's server reads
+`hb_use` and validates it with the Usage API. For non-URL flows the buyer gives
+the creator service both values, which it stores and uses only on the server.
 
 ## Creator reads and activity
 
@@ -1531,9 +1716,9 @@ carry the ticket token or claim code.
 | `POST /v1/tickets` | Strict `{project_id, sellable_item_id, idempotency_key (uuid), channel?, amount_minor?}` | `200 MintedTicket` with one-time link, `state:"active"`, `expires_at` | `400` body/key; `401`; `404` item/project; `409` spent/expired repeat; `503` reservation unavailable. Retry same key. |
 | `POST /v1/items/:id/claim-code` | Strict `{project_id, idempotency_key (8-128 printable ASCII), channel?, amount_minor?}` | `200 {"claim_code"}` | `400`, `401`, `404`, `409`, `503` as detailed in [Claim code](#claim-code). Retry same key after `503`. |
 | `GET /v1/public/tickets/:token` | Path token | `TicketView`: `{name, description, image_url, price_minor, currency, quota, quota_unit, validity_seconds, seller_name, channel, expires_at}` | Unknown/spent/expired/invalid token: `404 not_found ticket not found` with no-store and no-referrer. `429 rate_limited` over 60/min/IP. |
-| `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at}` shown once | Same generic `404` after spend/expiry; `429`. One spend wins. |
+| `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at, use_link}` (`use_link` null without a service URL) | Same generic `404` after spend/expiry; `429`. One spend wins. |
 | `POST /v1/public/tickets/:token/claim-code` | None | `{claim_code}` | Same generic `404` after spend/expiry; `429`. One spend wins. |
-| `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at}` | `400` invalid body; `404` unknown/invalid code (generic); `409` already redeemed/void/expired? See order claim state; `429` rate limit. Never log the code. |
+| `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` (`use_link` is `<service_url>?hb_use=<secret>` or `&hb_use=<secret>` when present) | `400` invalid body; `404` unknown/invalid code (generic); `409` already redeemed/void/expired? See order claim state; `429` rate limit. Never log the code or the use link. |
 
 ### Paid notice
 
@@ -1570,7 +1755,7 @@ No auth unless noted.
 | `POST /v1/public/coupons/quote` | `{sellable_item_link_id, code}` | `{valid:true, discount_minor, final_price_minor}` or `{valid:false}` | `400` bad body; `404` unknown item; `409` unavailable coupon state. |
 | `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}`, sets `fm_purchase` cookie | `400` schema; `404` item; `409` not purchasable/idempotency conflict; `503` reservation unavailable. Retry same idempotency key; never log recovery email. |
 | `GET /v1/public/purchase` | Cookie or `Authorization: Bearer <purchase handle>` | `PurchaseStatus` | `404` missing/unknown/mismatched handles; `401` never; clear cookie if stale. |
-| `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at}` | `400`, `404` unknown/spent, `409` claim not redeemable, `429`. Show secret once. |
+| `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` | `400`, `404` unknown/spent, `409` claim not redeemable, `429`. Never log the code or use link. |
 
 ### Purchase recovery
 
@@ -1592,7 +1777,7 @@ and response detail.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
-| `POST /v1/usage/authorize` | `{entitlement_id, access_secret, operation, idempotency_key}` | `{decision, hold_id, units_held, remaining, expires_at}` | `200 denied` for budget/expired/revoked; `400`, `401`, `403`, `404`, `409`, `503` as above. Fail closed on timeout (250 ms hard cap). |
+| `POST /v1/usage/authorize` | `{entitlement_id?, access_secret, operation, idempotency_key}` | `{decision, hold_id, units_held, remaining, expires_at}` | `200 denied` for exhausted budget, expiry, or revoked with explicit id; `403` invalid/revoked secret or unknown operation; `400`, `401`, `404`, `409`, `503` as above. Fail closed on timeout (250 ms hard cap). |
 | `POST /v1/usage/settle` | `{hold_id, actual_units, idempotency_key}` | `{settled, units_returned, remaining}` | `400`, `401`, `403`, `404`, `409`, `503`. Idempotent. |
 | `POST /v1/usage/release` | `{hold_id, idempotency_key}` | `{released, remaining}` | `400`, `401`, `403`, `404`, `409`, `503`. Idempotent. |
 | `GET /v1/entitlements/:id/balance` | Path entitlement id | `{remaining, held, state}` | `400` malformed? `404` unknown/foreign; `401`. |
@@ -1660,7 +1845,14 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
 - The ledger is append-only. Settles and releases are idempotent; authorization
   idempotency prevents a retry from double-holding.
 - Access secrets and claim codes are shown once. The platform stores hashes or
-  ciphertext, never plaintext in logs; claim reveal is audited and no-store.
+  ciphertext, never plaintext in logs; claim reveal is audited and no-store. A
+  use link, `<service_url>?hb_use=<secret>` or `&hb_use=<secret>`, is a
+  deliberate exception that puts the code in the query so the creator's server
+  can receive and validate it. The platform never puts the code in an outbound
+  server URL or log, and the creator service must not log, echo, or redirect
+  the code. A purchase handle or recovered handle can re-display the use link
+  only while the entitlement is active and unrevoked; expiry stops re-display
+  and revocation purges both stored copies.
 - Ticket tokens and purchase handles are bearer secrets: store hashes, send
   no-store and no-referrer on ticket routes, and never put them in URLs you log
   or share.
@@ -1668,10 +1860,12 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
   its provider webhook and authenticates the paid notice with its server key.
 - Checkout email is optional and used only for disclosed purchase recovery;
   it is deleted within 30 days after checkout.
-- Log lines are JSON, one event per line, and drop secret-shaped fields. Do not
-  log API keys, access secrets, claim codes, provider keys, webhook secrets,
-  OIDC secrets, passwords, tokens, authorization headers, emails, ticket links
-  or tokens, or recovery data. Use `run_id` and entity ids to correlate.
+- Log lines are JSON, one event per line, and drop secret-shaped fields and
+  values shaped like a use-link query (`hb_use=`). Do not log API keys, access
+  secrets, claim codes, provider keys, webhook secrets, OIDC secrets,
+  passwords, tokens, authorization headers, emails, ticket links or tokens,
+  use links or `hb_use` codes, or recovery data. Use `run_id` and entity ids to
+  correlate.
 
 ## Testing on staging
 
@@ -1701,7 +1895,9 @@ paths to the staging fleet.
    verify the fake service sends a paid notice, watch the order move to
    `fulfilled`, copy the claim code from `/purchase`, redeem it, and call the
    Usage API with the returned `entitlement_id` and `access_secret`
-   (`authorize`, `settle`, `balance`).
+   (`authorize`, `settle`, `balance`). If the item names a `service_url`, open
+   the returned `use_link`: its `hb_use` query code reaches your server, which
+   authorizes, settles, or releases through the Usage API.
 7. **Run an off-platform test.** On the offer page click **Issue claim code**,
    or call `POST /v1/items/<item_id>/claim-code` with a unique key. Redeem the
    code at `/purchase` or `POST /v1/public/claims/redeem`. Repeat the same
@@ -1731,6 +1927,7 @@ production use different databases and keys.
 | `409` on claim code or ticket retry | The idempotency key was already spent or expired, or an earlier request completed. | For the same sale reuse the original key only while resolving a failed response; for a new sale use a new key. Check orders/claims. |
 | `503` from claim code or ticket mint | Creator endpoint unavailable or reservation refused; no code was written. | Retry with the same idempotency key after the endpoint recovers. |
 | Usage `decision: "denied"` | Expired/revoked entitlement, insufficient remaining budget, or hold consumed budget. | Read `GET /v1/entitlements/:id/balance`; ask buyer to purchase or wait for the hold to settle/expire. Never ignore `denied`. |
+| Use link denied or shows no quota | Missing `hb_use` query, invalid or revoked code (`403`), exhausted quota, or expired entitlement (`denied`). | Open the link from `/purchase` while access is active; the creator server reads `hb_use` and passes it as `access_secret` to `POST /v1/usage/authorize`. Check the code is not logged or altered in transit. |
 | Usage `503` or timeout | Ledger/storage slow past 250 ms or unavailable. | Fail closed; do not run metered work; retry authorize with the same key after backoff. |
 | `429 rate_limited` on ticket page | More than 60 public ticket requests per minute from one IP. | Back off; do not brute-force tokens. |
 | Staging call fails immediately after idle | Render free instance cold start exceeds the 5s endpoint deadline. | Wake `/health` first and wait for readiness, then retry. |
