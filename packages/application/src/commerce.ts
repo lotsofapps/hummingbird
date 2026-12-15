@@ -168,6 +168,7 @@ export type ClaimRedemptionResult =
       orderId?: string;
       entitlementId: string;
       expiresAt: Date;
+      serviceUrl?: string | null;
     }
   | { status: 'not_found' | 'already_redeemed' | 'locked' | 'rate_limited' };
 
@@ -425,6 +426,7 @@ export type CommerceStore = {
     codeHash: string;
     clientHash: string;
     accessSecretHash: string;
+    accessSecretCiphertext: string;
     now: Date;
     audit: RedemptionAudit;
   }): Promise<ClaimRedemptionResult>;
@@ -511,6 +513,12 @@ export type CommerceStore = {
     snapshot: PurchaseSnapshot;
     createdAt: Date;
     redeemedAt: Date | null;
+    serviceUrl: string | null;
+    entitlement: {
+      expiresAt: Date;
+      revokedAt: Date | null;
+      accessSecretCiphertext: string | null;
+    } | null;
   } | null>;
   findTicketItem?(input: {
     creatorId: string;
@@ -571,6 +579,7 @@ export type CommerceStore = {
     reservationExpiresAt: Date;
     confirmationKey: string;
     accessSecretHash?: string;
+    accessSecretCiphertext?: string;
     codeHash?: string;
     codeCiphertext?: string;
     audit: CommerceAudit;
@@ -1429,7 +1438,12 @@ export function createCommerceUseCases({
       reservationId: reservation.reservationId,
       reservationExpiresAt: reservation.reservationExpiresAt,
       confirmationKey: reservation.confirmationKey,
-      ...(accessSecret ? { accessSecretHash: sha256(accessSecret) } : {}),
+      ...(accessSecret
+        ? {
+            accessSecretHash: sha256(accessSecret),
+            accessSecretCiphertext: encryption.encrypt(accessSecret),
+          }
+        : {}),
       ...(claimCode
         ? {
             codeHash: sha256(claimCode),
@@ -2198,6 +2212,7 @@ export function createCommerceUseCases({
         codeHash,
         clientHash,
         accessSecretHash: sha256(secret),
+        accessSecretCiphertext: encryption.encrypt(secret),
         now: at,
         audit: {
           actorId: 'buyer',
@@ -2219,6 +2234,9 @@ export function createCommerceUseCases({
           entitlement_id: result.entitlementId,
           access_secret: secret,
           expires_at: result.expiresAt.toISOString(),
+          use_link: result.serviceUrl
+            ? `${result.serviceUrl}#hb_use=${secret}`
+            : null,
         };
       }
       const refused: Record<string, CommerceError> = {
@@ -2451,13 +2469,24 @@ export function createCommerceUseCases({
     },
 
     async purchaseStatus(handle: string): Promise<PurchaseStatus | null> {
-      const status = await store.getPurchaseStatus(sha256(handle), now());
+      const at = now();
+      const status = await store.getPurchaseStatus(sha256(handle), at);
       if (!status) return null;
       const ready = canIssueClaim(
         status.paymentStatus,
         status.fulfillmentStatus,
       );
       const metadata = status.snapshot.metadata as { name?: string };
+      const activeUseLink =
+        status.serviceUrl &&
+        status.entitlement &&
+        status.entitlement.revokedAt === null &&
+        at < status.entitlement.expiresAt &&
+        status.entitlement.accessSecretCiphertext
+          ? `${status.serviceUrl}#hb_use=${encryption.decrypt(
+              status.entitlement.accessSecretCiphertext,
+            )}`
+          : null;
       return {
         payment_status: status.paymentStatus,
         fulfillment_status: status.fulfillmentStatus,
@@ -2476,6 +2505,7 @@ export function createCommerceUseCases({
         validity_seconds: status.snapshot.validitySeconds,
         created_at: status.createdAt.toISOString(),
         claimed_at: status.redeemedAt?.toISOString() ?? null,
+        use_link: activeUseLink,
       };
     },
   };

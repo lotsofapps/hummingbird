@@ -174,6 +174,87 @@ describe('ledger use cases', () => {
     expect(payloadHashes[0]).not.toBe(payloadHashes[1]);
   });
 
+  it('resolves the entitlement from the access secret alone', async () => {
+    const resolveEntitlementBySecret = vi.fn(async () => 'entitlement-9');
+    const authorize = vi.fn(async (): Promise<AuthorizeResult> => ({
+      decision: 'allowed',
+      reason: null,
+      holdId: 'hold-9',
+      unitsHeld: 1,
+      remaining: 9,
+      expiresAt: new Date('2026-10-28T12:05:00Z'),
+    }));
+    const operationCost = vi.fn(async () => ({
+      status: 'priced' as const,
+      units: 1,
+    }));
+    const useCases = createLedgerUseCases(
+      { resolveEntitlementBySecret, authorize } as unknown as Ledger,
+      { operationCost },
+      () => new Date('2026-10-28T12:00:00Z'),
+    );
+
+    await useCases.authorize(
+      { creatorId: 'creator-1' },
+      {
+        access_secret: 'secret-1',
+        operation: 'inference',
+        idempotency_key: 'key-1',
+      },
+    );
+
+    const secretHash = hashAccessSecret('secret-1');
+    expect(resolveEntitlementBySecret).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      accessSecretHash: secretHash,
+    });
+    expect(operationCost).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      entitlementId: 'entitlement-9',
+      operation: 'inference',
+    });
+    expect(authorize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entitlementId: 'entitlement-9',
+        accessSecretHash: secretHash,
+      }),
+    );
+  });
+
+  it('refuses an unknown access secret before it prices the operation', async () => {
+    const resolveEntitlementBySecret = vi.fn(async () => null);
+    const operationCost = vi.fn();
+    const authorize = vi.fn();
+    const events: Record<string, unknown>[] = [];
+    const useCases = createLedgerUseCases(
+      { resolveEntitlementBySecret, authorize } as unknown as Ledger,
+      { operationCost },
+    );
+
+    await expect(
+      useCases.authorize(
+        { creatorId: 'creator-1' },
+        {
+          access_secret: 'secret-that-matches-nothing',
+          operation: 'inference',
+          idempotency_key: 'key-1',
+        },
+        {
+          runId: 'run-1',
+          event: (_name, fields) => {
+            events.push(fields ?? {});
+          },
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: 'forbidden',
+      message: 'invalid access secret',
+    });
+    expect(operationCost).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
+    expect(JSON.stringify(events)).not.toContain('secret-that-matches-nothing');
+  });
+
   it('keeps ledger error instances available to API error mapping', () => {
     expect(new LedgerError('conflict', 'conflict')).toBeInstanceOf(Error);
   });

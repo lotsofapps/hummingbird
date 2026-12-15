@@ -52,9 +52,17 @@ async function createEntitlement(quota: number): Promise<void> {
   );
   projectId = project.rows[0]!.id;
   const entitlement = await pool.query<{ id: string }>(
-    `INSERT INTO entitlement (creator_id, project_id, quota, expires_at, access_secret_hash)
-     VALUES ($1, $2, $3, now() + interval '1 day', $4) RETURNING id`,
-    [creatorId, project.rows[0]!.id, quota, ACCESS_SECRET_HASH],
+    `INSERT INTO entitlement
+       (creator_id, project_id, quota, expires_at, access_secret_hash,
+        access_secret_ciphertext)
+     VALUES ($1, $2, $3, now() + interval '1 day', $4, $5) RETURNING id`,
+    [
+      creatorId,
+      project.rows[0]!.id,
+      quota,
+      ACCESS_SECRET_HASH,
+      'cipher:ledger-secret',
+    ],
   );
   entitlementId = entitlement.rows[0]!.id;
 }
@@ -394,14 +402,30 @@ suite('Postgres ledger', () => {
     });
     expect(revoked).toEqual({ creatorId, revokedAt: now });
 
+    expect(
+      await ledger.resolveEntitlementBySecret({
+        creatorId,
+        accessSecretHash: ACCESS_SECRET_HASH,
+      }),
+    ).toBeNull();
     const stored = await pool.query<{
       revoked_at: Date | null;
       access_secret_hash: string | null;
-    }>('SELECT revoked_at, access_secret_hash FROM entitlement WHERE id = $1', [
-      entitlementId,
-    ]);
+      access_secret_ciphertext: string | null;
+    }>(
+      `SELECT revoked_at, access_secret_hash, access_secret_ciphertext
+       FROM entitlement WHERE id = $1`,
+      [entitlementId],
+    );
     expect(stored.rows[0]?.revoked_at).toEqual(now);
     expect(stored.rows[0]?.access_secret_hash).toBeNull();
+    expect(stored.rows[0]?.access_secret_ciphertext).toBeNull();
+    expect(
+      await ledger.resolveEntitlementBySecret({
+        creatorId,
+        accessSecretHash: ACCESS_SECRET_HASH,
+      }),
+    ).toBeNull();
 
     const denied = await ledger.authorize({
       creatorId,

@@ -1392,6 +1392,7 @@ suite('Postgres commerce store', () => {
       codeHash: hash('claim-code'),
       clientHash: hash('203.0.113.5'),
       accessSecretHash: hash('secret-1'),
+      accessSecretCiphertext: 'cipher:secret-1',
       now,
       audit: redemptionAudit('claim-code', '203.0.113.5'),
     });
@@ -1401,11 +1402,12 @@ suite('Postgres commerce store', () => {
       orderId: order.orderId,
       entitlementId: expect.any(String),
       expiresAt: new Date(now.getTime() + 86_400_000),
+      serviceUrl: null,
     });
 
     const entitlement = await pool.query(
       `SELECT creator_id, order_id, plan_version_id, quota, expires_at,
-              access_secret_hash, created_at
+              access_secret_hash, access_secret_ciphertext, created_at
        FROM entitlement WHERE order_id = $1`,
       [order.orderId],
     );
@@ -1417,6 +1419,7 @@ suite('Postgres commerce store', () => {
         quota: '100',
         expires_at: new Date(now.getTime() + 86_400_000),
         access_secret_hash: hash('secret-1'),
+        access_secret_ciphertext: 'cipher:secret-1',
         created_at: now,
       },
     ]);
@@ -1465,6 +1468,7 @@ suite('Postgres commerce store', () => {
       codeHash: hash('claim-code'),
       clientHash: hash('203.0.113.5'),
       accessSecretHash: hash('secret-1'),
+      accessSecretCiphertext: 'cipher:secret-1',
       now,
       audit: redemptionAudit('claim-code', '203.0.113.5'),
     };
@@ -1494,6 +1498,7 @@ suite('Postgres commerce store', () => {
           codeHash: hash('claim-code'),
           clientHash: hash(`client-${index}`),
           accessSecretHash: hash(`secret-${index}`),
+          accessSecretCiphertext: 'cipher:secret-1',
           now,
           audit: redemptionAudit('claim-code', `client-${index}`),
         }),
@@ -1519,6 +1524,7 @@ suite('Postgres commerce store', () => {
         codeHash: hash('wrong-code'),
         clientHash: hash(`client-${attempt}`),
         accessSecretHash: hash('secret-1'),
+        accessSecretCiphertext: 'cipher:secret-1',
         now,
         audit: redemptionAudit('wrong-code', `client-${attempt}`),
       });
@@ -1529,6 +1535,7 @@ suite('Postgres commerce store', () => {
         codeHash: hash('wrong-code'),
         clientHash: hash('client-final'),
         accessSecretHash: hash('secret-1'),
+        accessSecretCiphertext: 'cipher:secret-1',
         now,
         audit: redemptionAudit('wrong-code', 'client-final'),
       }),
@@ -1542,6 +1549,7 @@ suite('Postgres commerce store', () => {
         codeHash: hash(`guess-${attempt}`),
         clientHash: hash('198.51.100.7'),
         accessSecretHash: hash('secret-1'),
+        accessSecretCiphertext: 'cipher:secret-1',
         now,
         audit: redemptionAudit(`guess-${attempt}`, '198.51.100.7'),
       });
@@ -1552,6 +1560,7 @@ suite('Postgres commerce store', () => {
         codeHash: hash('guess-final'),
         clientHash: hash('198.51.100.7'),
         accessSecretHash: hash('secret-1'),
+        accessSecretCiphertext: 'cipher:secret-1',
         now,
         audit: redemptionAudit('guess-final', '198.51.100.7'),
       }),
@@ -1791,7 +1800,41 @@ suite('Postgres commerce store', () => {
     expect(rows.rows[0]?.rows).toBe(1);
   });
 
-  it('refuses a replacement handle once the claim is redeemed', async () => {
+  it('returns the service URL and encrypted access secret with an active purchase', async () => {
+    await pool.query(
+      `UPDATE sellable_item SET service_url = 'https://creator.example/use'
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, snapshot.sellableItemId],
+    );
+    const { order, now } = await createClaimedOrder(
+      'event-service-url',
+      'claim-code',
+    );
+    const redeemed = await store.redeemClaim({
+      codeHash: hash('claim-code'),
+      clientHash: hash('203.0.113.5'),
+      accessSecretHash: hash('secret-1'),
+      accessSecretCiphertext: 'cipher:secret-1',
+      now,
+      audit: redemptionAudit('claim-code', '203.0.113.5'),
+    });
+    expect(redeemed).toMatchObject({
+      status: 'redeemed',
+      serviceUrl: 'https://creator.example/use',
+    });
+    expect(
+      await store.getPurchaseStatus(order.purchaseHandleHash, now),
+    ).toMatchObject({
+      serviceUrl: 'https://creator.example/use',
+      entitlement: {
+        expiresAt: new Date(now.getTime() + 86_400_000),
+        revokedAt: null,
+        accessSecretCiphertext: 'cipher:secret-1',
+      },
+    });
+  });
+
+  it('reissues a replacement handle while the redeemed entitlement is active', async () => {
     const { order, now } = await createClaimedOrder(
       'event-replace-redeemed',
       'claim-code',
@@ -1802,6 +1845,7 @@ suite('Postgres commerce store', () => {
           codeHash: hash('claim-code'),
           clientHash: hash('203.0.113.5'),
           accessSecretHash: hash('secret-1'),
+          accessSecretCiphertext: 'cipher:secret-1',
           now,
           audit: redemptionAudit('claim-code', '203.0.113.5'),
         })
@@ -1818,13 +1862,62 @@ suite('Postgres commerce store', () => {
         now,
         audit: audit('purchase_handle_issued', 'order', order.orderId),
       }),
-    ).resolves.toBe('claim_not_redeemable');
+    ).resolves.toBe('ok');
     expect(
       await store.getPurchaseStatus(hash('replacement-handle'), now),
-    ).toBeNull();
+    ).toMatchObject({ claimCodeCiphertext: null, redeemedAt: now });
     expect(
       await store.getPurchaseStatus(order.purchaseHandleHash, now),
-    ).toMatchObject({ claimCodeCiphertext: null });
+    ).toBeNull();
+  });
+
+  it('refuses a replacement handle after the entitlement is revoked or expired', async () => {
+    const { order, now } = await createClaimedOrder(
+      'event-replace-ended',
+      'claim-code',
+    );
+    expect(
+      (
+        await store.redeemClaim({
+          codeHash: hash('claim-code'),
+          clientHash: hash('203.0.113.5'),
+          accessSecretHash: hash('secret-1'),
+          accessSecretCiphertext: 'cipher:secret-1',
+          now,
+          audit: redemptionAudit('claim-code', '203.0.113.5'),
+        })
+      ).status,
+    ).toBe('redeemed');
+    await pool.query(
+      `UPDATE entitlement SET revoked_at = $2 WHERE order_id = $1`,
+      [order.orderId, now],
+    );
+    await expect(
+      store.issueReplacementHandle({
+        orderId: order.orderId,
+        handleHash: hash('replacement-handle'),
+        nonceCiphertext: 'cipher:replacement-nonce',
+        keyVersion: 'v1',
+        expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
+        now,
+        audit: audit('purchase_handle_issued', 'order', order.orderId),
+      }),
+    ).resolves.toBe('claim_not_redeemable');
+    await pool.query(
+      `UPDATE entitlement SET revoked_at = NULL, expires_at = $2 WHERE order_id = $1`,
+      [order.orderId, new Date(now.getTime() - 1_000)],
+    );
+    await expect(
+      store.issueReplacementHandle({
+        orderId: order.orderId,
+        handleHash: hash('replacement-handle'),
+        nonceCiphertext: 'cipher:replacement-nonce',
+        keyVersion: 'v1',
+        expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
+        now,
+        audit: audit('purchase_handle_issued', 'order', order.orderId),
+      }),
+    ).resolves.toBe('claim_not_redeemable');
   });
 
   it('purges recovery email and expired recovery state at the deadline', async () => {

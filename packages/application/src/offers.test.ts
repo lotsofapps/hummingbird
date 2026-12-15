@@ -31,6 +31,7 @@ const item: ItemRecord = {
   provider: 'stripe',
   productRef: 'product-1',
   endpointUrl: 'https://creator.example/api',
+  serviceUrl: null,
   creatorConnectionId: 'creator-connection-1',
   providerConnectionId: 'provider-connection-1',
   displayMetadata: {
@@ -330,7 +331,7 @@ describe('offer use cases', () => {
       expect.objectContaining({
         creatorId: 'creator-1',
         projectId: 'project-1',
-        item: itemRequest(),
+        item: { ...itemRequest(), service_url: null },
         linkId: 'linkid123456',
       }),
     );

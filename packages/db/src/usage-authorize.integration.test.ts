@@ -150,6 +150,56 @@ suite('usage authorize refusals', () => {
     expect(holds.rows[0]?.count).toBe(0);
   });
 
+  it('resolves the entitlement from the access secret alone', async () => {
+    await pool.query('DELETE FROM entitlement WHERE id = $1', [
+      unversionedEntitlementId,
+    ]);
+    await expect(
+      useCases.authorize(
+        { creatorId },
+        {
+          access_secret: ACCESS_SECRET,
+          operation: 'generate',
+          idempotency_key: randomUUID(),
+        },
+      ),
+    ).resolves.toMatchObject({
+      decision: 'allowed',
+      unitsHeld: 3,
+      reason: null,
+    });
+  });
+
+  it('refuses a secret that matches no entitlement and refuses an ambiguous one', async () => {
+    await expect(
+      useCases.authorize(
+        { creatorId },
+        {
+          access_secret: 'wrong-secret',
+          operation: 'generate',
+          idempotency_key: randomUUID(),
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: 'forbidden',
+      message: 'invalid access secret',
+    });
+    // Two entitlements share the hash in this fixture; fail closed.
+    await expect(
+      useCases.authorize(
+        { creatorId },
+        {
+          access_secret: ACCESS_SECRET,
+          operation: 'generate',
+          idempotency_key: randomUUID(),
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: 'forbidden',
+      message: 'invalid access secret',
+    });
+  });
+
   it('does not burn the idempotency key on a refusal', async () => {
     const key = randomUUID();
     await expect(

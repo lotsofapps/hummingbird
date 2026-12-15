@@ -1,9 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import {
+  authorizeUsage,
   convertPaddleWebhook,
   platformOrigins,
   postPaidNotice,
+  releaseUsage,
+  settleUsage,
+  UsageApiError,
   verifyPaddleWebhook,
 } from 'hummingbird-creator-sdk';
 import type { PlatformTarget } from 'hummingbird-creator-sdk';
@@ -91,6 +96,22 @@ export type FakeCheckoutOptions = {
   fetch?: typeof fetch;
 };
 
+/**
+ * The use face: the creator's own service page a paid buyer opens from the
+ * platform's use link. The secret stays in the URL fragment and reaches this
+ * process only in a request body; this process verifies it with the Usage API.
+ */
+export type FakeUsageOptions = {
+  /** The Usage API base URL, for example http://127.0.0.1:3001. */
+  baseUrl: string;
+  /** The creator server key that proves the tenant to the Usage API. */
+  serverKey: string;
+  /** The operation authorized for each use. Defaults to `answer`. */
+  operation?: string;
+  /** Injectable for tests; defaults to the global fetch. */
+  fetch?: typeof fetch;
+};
+
 export type FakeCreatorOptions = {
   /** The bearer the creator face and the fault face require. Unset fails closed. */
   serverKey?: string;
@@ -109,6 +130,11 @@ export type FakeCreatorOptions = {
    * default: while off both routes answer 404 like any unknown route.
    */
   checkout?: FakeCheckoutOptions;
+  /**
+   * Serve the use face (GET /use, POST /use/authorize, /use/settle and
+   * /use/release). Off by default: while off those routes answer 404.
+   */
+  usage?: FakeUsageOptions;
   now?: () => number;
   /** Records the run id and the answer for every creator request. */
   log?: (line: Record<string, unknown>) => void;
@@ -174,9 +200,14 @@ const checkoutHeaders = {
   'x-content-type-options': 'nosniff',
 };
 
-function contentSecurityPolicy(formActions: string[]): string {
+function contentSecurityPolicy(
+  formActions: string[],
+  scriptNonce?: string,
+): string {
   const actions = ["'self'", ...formActions].join(' ');
-  return `default-src 'none'; style-src 'unsafe-inline'; form-action ${actions}; frame-ancestors 'none'`;
+  const script = scriptNonce ? `; script-src 'nonce-${scriptNonce}'` : '';
+  const connect = scriptNonce ? "; connect-src 'self'" : '';
+  return `default-src 'none'; style-src 'unsafe-inline'${script}${connect}; form-action ${actions}; frame-ancestors 'none'`;
 }
 
 function sendHtml(
@@ -185,11 +216,12 @@ function sendHtml(
   html: string,
   location?: string,
   formActions: string[] = [],
+  scriptNonce?: string,
 ): void {
   if (response.writableEnded || response.destroyed) return;
   response.writeHead(status, {
     ...checkoutHeaders,
-    'content-security-policy': contentSecurityPolicy(formActions),
+    'content-security-policy': contentSecurityPolicy(formActions, scriptNonce),
     'content-type': 'text/html; charset=utf-8',
     ...(location ? { location } : {}),
   });
@@ -356,6 +388,125 @@ function normalizeCheckout(options: FakeCheckoutOptions): FakeCheckoutOptions {
   return options;
 }
 
+function normalizeUsage(options: FakeUsageOptions): FakeUsageOptions {
+  if (!options.baseUrl) throw new Error('usage.baseUrl is required');
+  if (!options.serverKey) throw new Error('usage.serverKey is required');
+  const url = new URL(options.baseUrl);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:')
+    throw new Error('usage.baseUrl must be an http or https URL');
+  const operation = options.operation?.trim() || 'answer';
+  return { ...options, baseUrl: url.origin, operation };
+}
+
+function usePageHtml(nonce: string, operation: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Fake creator use</title>
+<style>
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f6f5f2; color: #1d1c1a; }
+main { max-width: 30rem; margin: 4rem auto; padding: 1.5rem; background: #fff; border: 1px solid #ddd8cf; border-radius: 12px; }
+.badge { margin: 0 0 1rem; font-size: 0.8rem; letter-spacing: 0.04em; text-transform: uppercase; color: #7a5b13; }
+h1 { margin: 0 0 0.5rem; font-size: 1.4rem; }
+p { margin: 0 0 1rem; color: #4a4844; }
+.quota { margin: 1rem 0; padding: 1rem; border: 1px solid #ddd8cf; border-radius: 8px; }
+.quota strong { display: block; font-size: 1.8rem; }
+button { padding: 0.7rem 1rem; margin: 0 0.5rem 0.5rem 0; font: inherit; font-weight: 600; border: 0; border-radius: 8px; cursor: pointer; }
+.settle { color: #fff; background: #1d1c1a; }
+.release { color: #1d1c1a; background: #e8e3d8; }
+</style>
+</head>
+<body>
+<main>
+<p class="badge">Fake creator &middot; use link</p>
+<h1>Use the service</h1>
+<p id="status">Reading the use link…</p>
+<div class="quota">
+<span>Remaining quota</span>
+<strong id="remaining">—</strong>
+</div>
+<div id="actions" hidden>
+<p>Operation: ${escapeHtml(operation)}. Held units are returned unless settled.</p>
+<button type="button" class="settle" id="settle">Run and settle 1</button>
+<button type="button" class="release" id="release">Cancel and release</button>
+</div>
+</main>
+<script nonce="${nonce}">
+const statusEl = document.getElementById('status');
+const remainingEl = document.getElementById('remaining');
+const actionsEl = document.getElementById('actions');
+const settleButton = document.getElementById('settle');
+const releaseButton = document.getElementById('release');
+let holdId = null;
+function show(text) { statusEl.textContent = text; }
+function showRemaining(data) {
+  if (data && typeof data.remaining === 'number') remainingEl.textContent = String(data.remaining);
+}
+async function post(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+async function start() {
+  const hash = location.hash.startsWith('#') ? location.hash.slice(1) : '';
+  const secret = new URLSearchParams(hash).get('hb_use');
+  if (!secret) {
+    show('Open this page from the use link in your purchase page.');
+    return;
+  }
+  show('Checking access…');
+  try {
+    const result = await post('/use/authorize', { access_secret: secret });
+    showRemaining(result);
+    if (result.decision !== 'allowed' || !result.hold_id) {
+      show('Access denied: not enough quota for this operation.');
+      return;
+    }
+    holdId = result.hold_id;
+    show('Access allowed. Held ' + result.units_held + ' unit(s).');
+    actionsEl.hidden = false;
+  } catch (error) {
+    show('Access denied: ' + (error instanceof Error ? error.message : 'request failed'));
+  }
+}
+settleButton.addEventListener('click', async () => {
+  if (!holdId) return;
+  try {
+    const result = await post('/use/settle', { hold_id: holdId, actual_units: 1 });
+    showRemaining(result);
+    show('Settled ' + result.settled + ' unit(s).');
+    holdId = null;
+    actionsEl.hidden = true;
+  } catch (error) {
+    show('Settle failed: ' + (error instanceof Error ? error.message : 'request failed'));
+  }
+});
+releaseButton.addEventListener('click', async () => {
+  if (!holdId) return;
+  try {
+    const result = await post('/use/release', { hold_id: holdId });
+    showRemaining(result);
+    show('Hold released.');
+    holdId = null;
+    actionsEl.hidden = true;
+  } catch (error) {
+    show('Release failed: ' + (error instanceof Error ? error.message : 'request failed'));
+  }
+});
+void start();
+</script>
+</body>
+</html>`;
+}
+
 function normalizedOrigin(value: string): string {
   try {
     return new URL(value).origin;
@@ -377,6 +528,7 @@ export function createFakeCreator(
   const checkout = options.checkout
     ? normalizeCheckout(options.checkout)
     : null;
+  const usage = options.usage ? normalizeUsage(options.usage) : null;
   // The configured platform's origin is always allowed. Every extra entry is
   // normalized to an origin, and an invalid one fails at startup rather than
   // leaving a half-configured allowlist.
@@ -535,6 +687,147 @@ export function createFakeCreator(
         image_url: item.image_url,
       },
     };
+  }
+
+  function usageFailure(response: ServerResponse, error: unknown): void {
+    const message =
+      error instanceof Error ? error.message : 'usage request failed';
+    const status =
+      error instanceof UsageApiError &&
+      error.status >= 400 &&
+      error.status < 500
+        ? error.status
+        : 502;
+    send(response, status, {
+      error: message.replace(/^creator-sdk: /, ''),
+    });
+  }
+
+  function showUse(response: ServerResponse): void {
+    if (!usage) return;
+    const nonce = randomUUID().replaceAll('-', '');
+    sendHtml(
+      response,
+      200,
+      usePageHtml(nonce, usage.operation ?? 'answer'),
+      undefined,
+      [],
+      nonce,
+    );
+  }
+
+  async function authorizeUse(
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> {
+    if (!usage) return;
+    let body: Body | null;
+    try {
+      body = await readJson(request);
+    } catch {
+      send(response, 400, { error: 'invalid request' });
+      return;
+    }
+    const secret = stringField(body, 'access_secret');
+    if (!secret || secret.length > 256) {
+      send(response, 400, { error: 'access_secret is required' });
+      return;
+    }
+    try {
+      const result = await authorizeUsage({
+        origin: usage.baseUrl,
+        apiKey: usage.serverKey,
+        accessSecret: secret,
+        operation: usage.operation ?? 'answer',
+        idempotencyKey: randomUUID(),
+        ...(usage.fetch ? { fetch: usage.fetch } : {}),
+      });
+      log.write({
+        event: 'creator.use.authorized',
+        outcome: result.decision,
+        remaining: result.remaining,
+      });
+      send(response, 200, result);
+    } catch (error) {
+      log.write({
+        event: 'creator.use.authorized',
+        outcome: 'refused',
+      });
+      usageFailure(response, error);
+    }
+  }
+
+  async function settleUse(
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> {
+    if (!usage) return;
+    let body: Body | null;
+    try {
+      body = await readJson(request);
+    } catch {
+      send(response, 400, { error: 'invalid request' });
+      return;
+    }
+    const holdId = stringField(body, 'hold_id');
+    const actualUnits = body?.actual_units;
+    if (
+      !holdId ||
+      typeof actualUnits !== 'number' ||
+      !Number.isSafeInteger(actualUnits) ||
+      actualUnits < 1
+    ) {
+      send(response, 400, { error: 'hold_id and actual_units are required' });
+      return;
+    }
+    try {
+      const result = await settleUsage({
+        origin: usage.baseUrl,
+        apiKey: usage.serverKey,
+        holdId,
+        actualUnits,
+        idempotencyKey: randomUUID(),
+        ...(usage.fetch ? { fetch: usage.fetch } : {}),
+      });
+      log.write({ event: 'creator.use.settled', outcome: 'settled' });
+      send(response, 200, result);
+    } catch (error) {
+      log.write({ event: 'creator.use.settled', outcome: 'refused' });
+      usageFailure(response, error);
+    }
+  }
+
+  async function releaseUse(
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> {
+    if (!usage) return;
+    let body: Body | null;
+    try {
+      body = await readJson(request);
+    } catch {
+      send(response, 400, { error: 'invalid request' });
+      return;
+    }
+    const holdId = stringField(body, 'hold_id');
+    if (!holdId) {
+      send(response, 400, { error: 'hold_id is required' });
+      return;
+    }
+    try {
+      const result = await releaseUsage({
+        origin: usage.baseUrl,
+        apiKey: usage.serverKey,
+        holdId,
+        idempotencyKey: randomUUID(),
+        ...(usage.fetch ? { fetch: usage.fetch } : {}),
+      });
+      log.write({ event: 'creator.use.released', outcome: 'released' });
+      send(response, 200, result);
+    } catch (error) {
+      log.write({ event: 'creator.use.released', outcome: 'refused' });
+      usageFailure(response, error);
+    }
   }
 
   function showCheckout(
@@ -795,6 +1088,25 @@ export function createFakeCreator(
       }
       if (route === 'GET /checkout') showCheckout(request, response);
       else await payCheckout(request, response);
+      return;
+    }
+
+    if (
+      route === 'GET /use' ||
+      route === 'POST /use/authorize' ||
+      route === 'POST /use/settle' ||
+      route === 'POST /use/release'
+    ) {
+      if (!usage) {
+        request.resume();
+        send(response, 404, { error: 'not found' });
+        return;
+      }
+      if (route === 'GET /use') showUse(response);
+      else if (route === 'POST /use/authorize')
+        await authorizeUse(request, response);
+      else if (route === 'POST /use/settle') await settleUse(request, response);
+      else await releaseUse(request, response);
       return;
     }
 

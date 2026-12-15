@@ -84,6 +84,7 @@ export type ItemRecord = {
   provider: ItemView['provider'];
   productRef: string;
   endpointUrl: string;
+  serviceUrl: string | null;
   creatorConnectionId: string | null;
   providerConnectionId: string | null;
   displayMetadata: ItemView['display_metadata'];
@@ -385,6 +386,7 @@ function itemView(item: ItemRecord): ItemView {
     provider: item.provider,
     product_ref: item.productRef,
     endpoint_url: item.endpointUrl,
+    service_url: item.serviceUrl,
     creator_connection_id: item.creatorConnectionId,
     provider_connection_id: item.providerConnectionId,
     display_metadata: item.displayMetadata,
@@ -392,6 +394,35 @@ function itemView(item: ItemRecord): ItemView {
     published_at: item.publishedAt?.toISOString() ?? null,
     created_at: item.createdAt.toISOString(),
   };
+}
+
+/**
+ * A buyer use link needs an HTTPS base with no credentials and no fragment of
+ * its own, so the secret can be appended as the only fragment.
+ */
+function serviceBaseUrl(
+  value: string | null | undefined,
+): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new CommerceError('invalid_request', 'service URL must be a URL');
+  }
+  if (
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    value.includes('#')
+  )
+    throw new CommerceError(
+      'invalid_request',
+      'service URL must be HTTPS without credentials or fragment',
+    );
+  return url.toString();
 }
 
 /** A Plan may name its own checkout page; a supplied one must be usable. */
@@ -771,7 +802,10 @@ export function createOfferUseCases({
         await store.createItem({
           creatorId,
           projectId,
-          item: request,
+          item: {
+            ...request,
+            service_url: serviceBaseUrl(request.service_url) ?? null,
+          },
           linkId: newLinkId(),
           now: at,
           audit: {
@@ -804,7 +838,10 @@ export function createOfferUseCases({
         projectId,
         name: request.plan.name,
         plan: planInput(request.plan),
-        item: request.item,
+        item: {
+          ...request.item,
+          service_url: serviceBaseUrl(request.item.service_url) ?? null,
+        },
         linkId: newLinkId(),
         now: at,
         planAudit: {
@@ -844,8 +881,14 @@ export function createOfferUseCases({
       request: UpdateItemRequest,
     ): Promise<ItemView> {
       const at = now();
-      const { project_id: _projectId, ...changes } = request;
+      const { project_id: _projectId, ...rawChanges } = request;
       void _projectId;
+      const changes = {
+        ...rawChanges,
+        ...(rawChanges.service_url !== undefined
+          ? { service_url: serviceBaseUrl(rawChanges.service_url) }
+          : {}),
+      };
       return itemView(
         await store.updateItem({
           creatorId,

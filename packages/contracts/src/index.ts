@@ -4,7 +4,8 @@ const id = z.string().uuid();
 const idempotencyKey = z.string().min(1).max(255);
 
 export const authorizeRequest = z.object({
-  entitlement_id: id,
+  /** Optional: the access secret alone resolves the entitlement. */
+  entitlement_id: id.optional(),
   access_secret: z.string().min(1).max(256),
   operation: z.string().min(1).max(128),
   idempotency_key: idempotencyKey,

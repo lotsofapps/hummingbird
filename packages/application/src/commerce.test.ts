@@ -153,6 +153,7 @@ function fixture(
       status: 'redeemed' as const,
       entitlementId: 'entitlement-1',
       expiresAt: new Date('2026-10-30T12:00:00Z'),
+      serviceUrl: null,
     })),
     findRecoverableOrders: vi.fn(async () => [
       {
@@ -191,6 +192,8 @@ function fixture(
       snapshot,
       createdAt: new Date('2026-10-29T12:00:00Z'),
       redeemedAt: null,
+      serviceUrl: null,
+      entitlement: null,
     })),
   };
   const reserve = vi.fn<CreatorService['reserve']>(async () => ({
@@ -738,6 +741,8 @@ describe('commerce use cases', () => {
       snapshot,
       createdAt: new Date('2026-10-29T12:00:00Z'),
       redeemedAt: null,
+      serviceUrl: null,
+      entitlement: null,
     });
     expect(await f.useCases.purchaseStatus('handle')).toMatchObject({
       claim_code: null,
@@ -750,9 +755,73 @@ describe('commerce use cases', () => {
       snapshot,
       createdAt: new Date('2026-10-29T12:00:00Z'),
       redeemedAt: null,
+      serviceUrl: null,
+      entitlement: null,
     });
     expect(await f.useCases.purchaseStatus('handle')).toMatchObject({
       claim_code: 'claim-secret',
+    });
+  });
+
+  it('builds a use link on redemption only when the item names a service URL', async () => {
+    const f = fixture();
+    vi.mocked(f.store.redeemClaim).mockResolvedValueOnce({
+      status: 'redeemed',
+      entitlementId: 'entitlement-1',
+      expiresAt: new Date('2026-10-30T12:00:00Z'),
+      serviceUrl: 'https://creator.example/use',
+    });
+    await expect(
+      f.useCases.redeemClaim({ claim_code: 'code-1' }, '203.0.113.5'),
+    ).resolves.toMatchObject({
+      use_link: 'https://creator.example/use#hb_use=random-1',
+    });
+    const redeemed = vi.mocked(f.store.redeemClaim).mock.calls[0]![0];
+    expect(f.encryption.decrypt(redeemed.accessSecretCiphertext)).toBe(
+      'random-1',
+    );
+  });
+
+  it('shows an active use link on the purchase page and hides it after revocation or expiry', async () => {
+    const f = fixture();
+    const active = {
+      paymentStatus: 'paid' as const,
+      fulfillmentStatus: 'fulfilled' as const,
+      claimCodeCiphertext: null,
+      orderId: 'order-1',
+      snapshot,
+      createdAt: new Date('2026-10-29T12:00:00Z'),
+      redeemedAt: new Date('2026-10-29T12:00:00Z'),
+      serviceUrl: 'https://creator.example/use',
+      entitlement: {
+        expiresAt: new Date('2026-10-30T12:00:00Z'),
+        revokedAt: null,
+        accessSecretCiphertext: f.encryption.encrypt('random-1'),
+      },
+    };
+    vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce(active);
+    await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
+      use_link: 'https://creator.example/use#hb_use=random-1',
+    });
+    vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce({
+      ...active,
+      entitlement: {
+        ...active.entitlement,
+        revokedAt: new Date('2026-10-29T12:00:00Z'),
+      },
+    });
+    await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
+      use_link: null,
+    });
+    vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce({
+      ...active,
+      entitlement: {
+        ...active.entitlement,
+        expiresAt: new Date('2026-10-29T12:00:00Z'),
+      },
+    });
+    await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
+      use_link: null,
     });
   });
 
@@ -919,11 +988,13 @@ describe('commerce use cases', () => {
       entitlement_id: 'entitlement-1',
       access_secret: 'random-1',
       expires_at: '2026-10-30T12:00:00.000Z',
+      use_link: null,
     });
     expect(f.store.redeemClaim).toHaveBeenCalledWith({
       codeHash: id('code-1'),
       clientHash: id('203.0.113.5'),
       accessSecretHash: id('random-1'),
+      accessSecretCiphertext: expect.any(String),
       now: new Date('2026-10-29T12:00:00Z'),
       audit: {
         actorId: 'buyer',

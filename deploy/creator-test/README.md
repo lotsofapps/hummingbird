@@ -64,6 +64,7 @@ alone can leave the old build running.
 | -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | creator  | `POST /v1/metadata`, `POST /v1/reservations`, `POST /v1/reservations/confirm` | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
 | checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and the server key are set |
+| use      | `GET /use`, `POST /use/authorize`, `POST /use/settle`, `POST /use/release`                            | only when `USAGE_BASE_URL` and the server key are set             |
 | fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
 | health   | `GET /health`                                                                                         | always; no counters, no auth                                      |
 
@@ -130,6 +131,30 @@ The connection's checkout URL must be HTTPS, so use this face through a tunnel
 or on staging, not on a plain loopback address. To attach the creator-owned
 connection on staging, run `scripts/stg-fixtures.mjs` with
 `FAKE_CHECKOUT_URL=https://<fake>/checkout`; it prints the connection id.
+
+## The use face
+
+A paid buyer's use link is `<service_url>#hb_use=<secret>`. The fake serves a
+small page at `/use` that reads the secret from the URL fragment in the
+browser, sends it in a JSON request body to `/use/authorize`, and lets the
+buyer settle or release the hold. The server verifies the secret through the
+Usage API at `USAGE_BASE_URL` with `HUMMINGBIRD_SERVER_KEY`, shows the remaining
+quota, and charges the operation named by `FAKE_USAGE_OPERATION` (default
+`answer`). The fragment stays in the browser: the page's requests never put the
+secret in a URL, and the fake logs neither the secret nor the link.
+
+Set both values to serve the face, or leave either unset:
+
+```
+USAGE_BASE_URL=<the Usage API or the platform edge that proxies /v1/usage/*>
+HUMMINGBIRD_SERVER_KEY=<the creator's server key>
+FAKE_USAGE_OPERATION=<the plan operation to charge; unset is answer>
+```
+
+With either of the first two values unset, `/use` and its POST routes answer
+404. A refused or exhausted secret shows the denial and hides the settle and
+release controls. The browser test in `apps/fake-creator/src/use.browser.test.ts`
+covers the flow.
 
 ## Point the platform at it
 

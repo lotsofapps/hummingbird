@@ -12,6 +12,7 @@ const draft: ItemView = {
   provider: 'stripe',
   product_ref: 'product-1',
   endpoint_url: 'https://creator.example/api',
+  service_url: null,
   creator_connection_id: null,
   provider_connection_id: null,
   display_metadata: {

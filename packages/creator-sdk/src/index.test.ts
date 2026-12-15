@@ -466,3 +466,146 @@ describe('creator SDK generic send', () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+describe('creator SDK usage helpers', () => {
+  it('authorizes with the access secret alone and returns the decision', async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const result = await (
+      await import('./index.js')
+    ).authorizeUsage({
+      origin: 'https://usage.example',
+      apiKey: 'fm_key',
+      accessSecret: 'secret-1',
+      operation: 'answer',
+      idempotencyKey: 'key-1',
+      fetch: async (input, init) => {
+        calls.push({ url: String(input), init });
+        return new Response(
+          JSON.stringify({
+            decision: 'allowed',
+            hold_id: 'hold-1',
+            units_held: 1,
+            remaining: 9,
+            expires_at: '2026-12-15T12:05:00.000Z',
+          }),
+          { status: 200 },
+        );
+      },
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('https://usage.example/v1/usage/authorize');
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.init?.headers).toEqual({
+      'content-type': 'application/json',
+      authorization: 'Bearer fm_key',
+    });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      access_secret: 'secret-1',
+      operation: 'answer',
+      idempotency_key: 'key-1',
+    });
+    expect(result).toEqual({
+      decision: 'allowed',
+      hold_id: 'hold-1',
+      units_held: 1,
+      remaining: 9,
+      expires_at: '2026-12-15T12:05:00.000Z',
+    });
+  });
+
+  it('passes an explicit entitlement id and settles or releases a hold', async () => {
+    const { authorizeUsage, settleUsage, releaseUsage } =
+      await import('./index.js');
+    const bodies: { path: string; body: Record<string, unknown> }[] = [];
+    const send = async (input: RequestInfo | URL, init?: RequestInit) => {
+      bodies.push({
+        path: new URL(String(input)).pathname,
+        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      });
+      const path = new URL(String(input)).pathname;
+      return new Response(
+        JSON.stringify(
+          path.endsWith('/authorize')
+            ? {
+                decision: 'allowed',
+                hold_id: 'h',
+                units_held: 1,
+                remaining: 9,
+                expires_at: null,
+              }
+            : path.endsWith('/settle')
+              ? { settled: 1, units_returned: 0, remaining: 9 }
+              : { released: true, remaining: 10 },
+        ),
+        { status: 200 },
+      );
+    };
+    await authorizeUsage({
+      origin: 'https://usage.example',
+      apiKey: 'fm_key',
+      entitlementId: 'ent-1',
+      accessSecret: 'secret-1',
+      operation: 'answer',
+      idempotencyKey: 'key-1',
+      fetch: send,
+    });
+    await settleUsage({
+      origin: 'https://usage.example',
+      apiKey: 'fm_key',
+      holdId: 'h',
+      actualUnits: 1,
+      idempotencyKey: 'key-2',
+      fetch: send,
+    });
+    expect(
+      await releaseUsage({
+        origin: 'https://usage.example',
+        apiKey: 'fm_key',
+        holdId: 'h',
+        idempotencyKey: 'key-3',
+        fetch: send,
+      }),
+    ).toEqual({ released: true, remaining: 10 });
+    expect(bodies).toEqual([
+      {
+        path: '/v1/usage/authorize',
+        body: {
+          entitlement_id: 'ent-1',
+          access_secret: 'secret-1',
+          operation: 'answer',
+          idempotency_key: 'key-1',
+        },
+      },
+      {
+        path: '/v1/usage/settle',
+        body: { hold_id: 'h', actual_units: 1, idempotency_key: 'key-2' },
+      },
+      {
+        path: '/v1/usage/release',
+        body: { hold_id: 'h', idempotency_key: 'key-3' },
+      },
+    ]);
+  });
+
+  it('surfaces a refused call as an error without the secret in the message', async () => {
+    const { authorizeUsage } = await import('./index.js');
+    await expect(
+      authorizeUsage({
+        origin: 'https://usage.example',
+        apiKey: 'fm_key',
+        accessSecret: 'secret-value',
+        operation: 'answer',
+        idempotencyKey: 'key-1',
+        fetch: async () =>
+          new Response(
+            JSON.stringify({
+              code: 'forbidden',
+              message: 'invalid access secret',
+            }),
+            { status: 403 },
+          ),
+      }),
+    ).rejects.toThrow('usage API answered 403: invalid access secret');
+  });
+});

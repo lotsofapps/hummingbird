@@ -46,6 +46,8 @@ function baseEnv(): NodeJS.ProcessEnv {
     'HUMMINGBIRD_SERVER_KEY',
     'HUMMINGBIRD_PLATFORM',
     'FAKE_ALLOWED_PLATFORM_ORIGINS',
+    'USAGE_BASE_URL',
+    'FAKE_USAGE_OPERATION',
     // Retired names: nothing may read them.
     'CREATOR_API_KEY',
     'CHECKOUT_RETURN_URL',
@@ -100,6 +102,38 @@ describe('fake-creator entrypoint', () => {
         HUMMINGBIRD_PLATFORM: 'production-eu',
       }),
     ).rejects.toThrow('exited with 1');
+  });
+
+  it('serves the use face when USAGE_BASE_URL and the server key are set', async () => {
+    const line = await startupLine({
+      ...baseEnv(),
+      USAGE_BASE_URL: 'http://127.0.0.1:3001',
+      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+    });
+
+    expect(line).toContain(
+      'use link served at /use using the answer operation',
+    );
+    expect(line).not.toContain('127.0.0.1:3001');
+  });
+
+  it('names the use operation and keeps the face off without a base URL', async () => {
+    const named = await startupLine({
+      ...baseEnv(),
+      USAGE_BASE_URL: 'http://127.0.0.1:3001',
+      FAKE_USAGE_OPERATION: 'generate',
+      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+    });
+    expect(named).toContain(
+      'use link served at /use using the generate operation',
+    );
+
+    const missing = await startupLine({
+      ...baseEnv(),
+      FAKE_USAGE_OPERATION: 'generate',
+      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+    });
+    expect(missing).toContain('use disabled, /use answers 404');
   });
 
   it('keeps the checkout face off without both values, and ignores the retired names', async () => {

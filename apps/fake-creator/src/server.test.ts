@@ -772,3 +772,248 @@ describe('fake-creator checkout face', () => {
     });
   });
 });
+
+type UsageCall = {
+  url: string;
+  authorization: string;
+  body: Record<string, unknown>;
+};
+
+function usageSetup(
+  respond: (
+    url: string,
+    body: Record<string, unknown>,
+  ) => { status?: number; body: unknown },
+) {
+  const calls: UsageCall[] = [];
+  const fetch = async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<
+      string,
+      unknown
+    >;
+    calls.push({
+      url,
+      authorization: new Headers(init?.headers).get('authorization') ?? '',
+      body,
+    });
+    const answer = respond(url, body);
+    return new Response(JSON.stringify(answer.body), {
+      status: answer.status ?? 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  return {
+    usage: {
+      baseUrl: 'http://127.0.0.1:3001',
+      serverKey: 'fm_creator_key',
+      operation: 'answer',
+      fetch,
+    } satisfies NonNullable<FakeCreatorOptions['usage']>,
+    calls,
+  };
+}
+
+const allowedAuthorization = {
+  decision: 'allowed',
+  hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
+  units_held: 1,
+  remaining: 9,
+  expires_at: '2026-10-27T12:05:00.000Z',
+};
+
+describe('fake-creator use face', () => {
+  it('answers 404 on every use route when it is not configured', async () => {
+    const url = await start();
+    const page = await fetch(`${url}/use`);
+    const authorize = await post(url, '/use/authorize', {
+      access_secret: 'secret-1',
+    });
+    const settle = await post(url, '/use/settle', {
+      hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
+      actual_units: 1,
+    });
+    const release = await post(url, '/use/release', {
+      hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
+    });
+    expect(page.status).toBe(404);
+    expect(authorize.status).toBe(404);
+    expect(settle.status).toBe(404);
+    expect(release.status).toBe(404);
+    expect(await page.json()).toEqual({ error: 'not found' });
+  });
+
+  it('serves a self-contained page that reads the fragment and shows quota', async () => {
+    const { usage } = usageSetup(() => ({ body: allowedAuthorization }));
+    const url = await start({ usage });
+
+    const response = await fetch(`${url}/use`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/html');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    const csp = response.headers.get('content-security-policy') ?? '';
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toMatch(/script-src 'nonce-[0-9a-f]+'/);
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    const html = await response.text();
+    expect(html).toContain('name="referrer" content="no-referrer"');
+    expect(html).toContain('location.hash');
+    expect(html).toContain("get('hb_use')");
+    expect(html).toContain("post('/use/authorize'");
+    expect(html).toContain('id="remaining"');
+    expect(html).toContain('Remaining quota');
+    expect(html).toContain('Operation: answer');
+    expect(html).not.toContain('fm_creator_key');
+  });
+
+  it('verifies the fragment secret with the Usage API and logs no secret', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const { usage, calls } = usageSetup(() => ({ body: allowedAuthorization }));
+    const url = await start({ usage, log: (line) => lines.push(line) });
+
+    const response = await post(url, '/use/authorize', {
+      access_secret: 'secret-abc',
+    });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(allowedAuthorization);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('http://127.0.0.1:3001/v1/usage/authorize');
+    expect(calls[0]?.authorization).toBe('Bearer fm_creator_key');
+    expect(calls[0]?.body).toEqual({
+      access_secret: 'secret-abc',
+      operation: 'answer',
+      idempotency_key: expect.any(String),
+    });
+    expect(calls[0]?.body).not.toHaveProperty('entitlement_id');
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        event: 'creator.use.authorized',
+        outcome: 'allowed',
+        remaining: 9,
+      }),
+    );
+    expect(JSON.stringify(lines)).not.toContain('secret-abc');
+  });
+
+  it('reports an exhaustion denial without calling it an error', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const denied = {
+      decision: 'denied',
+      hold_id: null,
+      units_held: 0,
+      remaining: 0,
+      expires_at: null,
+    };
+    const { usage } = usageSetup(() => ({ body: denied }));
+    const url = await start({ usage, log: (line) => lines.push(line) });
+
+    const response = await post(url, '/use/authorize', {
+      access_secret: 'secret-abc',
+    });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(denied);
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        event: 'creator.use.authorized',
+        outcome: 'denied',
+        remaining: 0,
+      }),
+    );
+    expect(JSON.stringify(lines)).not.toContain('secret-abc');
+  });
+
+  it('passes a refused secret through without echoing it', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const { usage } = usageSetup(() => ({
+      status: 403,
+      body: { code: 'forbidden', message: 'invalid access secret' },
+    }));
+    const url = await start({ usage, log: (line) => lines.push(line) });
+
+    const response = await post(url, '/use/authorize', {
+      access_secret: 'secret-abc',
+    });
+    expect(response.status).toBe(403);
+    expect(String((response.body as { error: string }).error)).toContain(
+      'invalid access secret',
+    );
+    expect(JSON.stringify(response.body)).not.toContain('secret-abc');
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        event: 'creator.use.authorized',
+        outcome: 'refused',
+      }),
+    );
+    expect(JSON.stringify(lines)).not.toContain('secret-abc');
+  });
+
+  it('settles and releases an open hold through the Usage API', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const { usage, calls } = usageSetup((url) =>
+      url.endsWith('/settle')
+        ? {
+            body: { settled: 1, units_returned: 0, remaining: 8 },
+          }
+        : { body: { released: true, remaining: 9 } },
+    );
+    const url = await start({ usage, log: (line) => lines.push(line) });
+
+    const settled = await post(url, '/use/settle', {
+      hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
+      actual_units: 1,
+    });
+    expect(settled.status).toBe(200);
+    expect(settled.body).toEqual({
+      settled: 1,
+      units_returned: 0,
+      remaining: 8,
+    });
+    const released = await post(url, '/use/release', {
+      hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
+    });
+    expect(released.status).toBe(200);
+    expect(released.body).toEqual({ released: true, remaining: 9 });
+    expect(calls.map((call) => call.url)).toEqual([
+      'http://127.0.0.1:3001/v1/usage/settle',
+      'http://127.0.0.1:3001/v1/usage/release',
+    ]);
+    expect(calls[0]?.body).toEqual({
+      hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
+      actual_units: 1,
+      idempotency_key: expect.any(String),
+    });
+    expect(calls[1]?.body).toEqual({
+      hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
+      idempotency_key: expect.any(String),
+    });
+    expect(lines.map((line) => line.event)).toEqual([
+      'creator.use.settled',
+      'creator.use.released',
+    ]);
+  });
+
+  it('refuses an incomplete use request before calling the Usage API', async () => {
+    const { usage, calls } = usageSetup(() => ({ body: allowedAuthorization }));
+    const url = await start({ usage });
+
+    expect((await post(url, '/use/authorize', {})).status).toBe(400);
+    expect(
+      (
+        await post(url, '/use/authorize', {
+          access_secret: 'x'.repeat(257),
+        })
+      ).status,
+    ).toBe(400);
+    expect((await post(url, '/use/settle', { hold_id: 'hold' })).status).toBe(
+      400,
+    );
+    expect((await post(url, '/use/release', {})).status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+});

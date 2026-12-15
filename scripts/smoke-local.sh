@@ -125,6 +125,7 @@ DATABASE_URL="$database_url" node packages/db/dist/migrate.js
 
 echo "smoke: starting the fake creator, the Creator API and the Usage API"
 PORT="$fake_port" HUMMINGBIRD_SERVER_KEY=dev-server-key \
+  USAGE_BASE_URL="http://127.0.0.1:${usage_port}" \
   node apps/fake-creator/dist/index.js >"$work/fake-creator.log" 2>&1 &
 children+=($!)
 
