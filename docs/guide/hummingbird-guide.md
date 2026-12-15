@@ -1252,7 +1252,7 @@ expired, in which case it answers `409`. An unavailable reservation returns
 The buyer opens `/ticket/<token>`. That page can:
 
 - use the ticket for an access secret (`POST /v1/public/tickets/:token/redeem`,
-  returning `{entitlement_id, access_secret, expires_at, use_link}`), or
+  returning `{entitlement_id, access_secret, expires_at}`), or
 - get a claim code (`POST /v1/public/tickets/:token/claim-code`, returning
   `{claim_code}`).
 
@@ -1716,7 +1716,7 @@ carry the ticket token or claim code.
 | `POST /v1/tickets` | Strict `{project_id, sellable_item_id, idempotency_key (uuid), channel?, amount_minor?}` | `200 MintedTicket` with one-time link, `state:"active"`, `expires_at` | `400` body/key; `401`; `404` item/project; `409` spent/expired repeat; `503` reservation unavailable. Retry same key. |
 | `POST /v1/items/:id/claim-code` | Strict `{project_id, idempotency_key (8-128 printable ASCII), channel?, amount_minor?}` | `200 {"claim_code"}` | `400`, `401`, `404`, `409`, `503` as detailed in [Claim code](#claim-code). Retry same key after `503`. |
 | `GET /v1/public/tickets/:token` | Path token | `TicketView`: `{name, description, image_url, price_minor, currency, quota, quota_unit, validity_seconds, seller_name, channel, expires_at}` | Unknown/spent/expired/invalid token: `404 not_found ticket not found` with no-store and no-referrer. `429 rate_limited` over 60/min/IP. |
-| `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at, use_link}` (`use_link` null without a service URL) | Same generic `404` after spend/expiry; `429`. One spend wins. |
+| `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at}` | Same generic `404` after spend/expiry; `429`. One spend wins. |
 | `POST /v1/public/tickets/:token/claim-code` | None | `{claim_code}` | Same generic `404` after spend/expiry; `429`. One spend wins. |
 | `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` (`use_link` is `<service_url>?hb_use=<secret>` or `&hb_use=<secret>` when present) | `400` invalid body; `404` unknown/invalid code (generic); `409` already redeemed/void/expired? See order claim state; `429` rate limit. Never log the code or the use link. |
 
