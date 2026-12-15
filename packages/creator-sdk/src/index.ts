@@ -218,6 +218,33 @@ export type UsageApiOptions = {
   signal?: AbortSignal;
 };
 
+export type IssueClaimCodeOptions = {
+  target?: PlatformTarget;
+  /**
+   * An exact platform origin, for a caller that already checked it against its
+   * own allowlist. It takes the place of `target`.
+   */
+  origin?: string;
+  /** The creator server API key that proves the creator tenant. */
+  apiKey: string;
+  /** The sellable item's id. */
+  itemId: string;
+  /** The project that owns the item. */
+  projectId: string;
+  /**
+   * The other channel's transaction number, or any caller-chosen key. Kept
+   * opaque: printable ASCII, 8 to 128 characters. A repeat returns the same
+   * claim code without recording a second sale.
+   */
+  idempotencyKey: string;
+  /** Optional label for where the payment happened. */
+  channel?: string;
+  /** The amount paid in minor units. Defaults to the item's price. */
+  amountMinor?: number;
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+};
+
 export type AuthorizeUsageOptions = UsageApiOptions & {
   /** Optional when the access secret alone identifies the entitlement. */
   entitlementId?: string;
@@ -336,5 +363,40 @@ export function releaseUsage(
   return postUsage(options, '/v1/usage/release', {
     hold_id: options.holdId,
     idempotency_key: options.idempotencyKey,
+  });
+}
+
+/**
+ * Records an off-platform sale and returns the one claim code that carries it.
+ * The platform asks the creator service to reserve one fulfillment unit first.
+ */
+export async function issueClaimCode({
+  target,
+  origin,
+  apiKey,
+  itemId,
+  projectId,
+  idempotencyKey,
+  channel,
+  amountMinor,
+  fetch: send,
+  signal,
+}: IssueClaimCodeOptions): Promise<Response> {
+  return postToPlatform({
+    ...(target ? { target } : {}),
+    ...(origin ? { origin } : {}),
+    path: `/v1/items/${encodeURIComponent(itemId)}/claim-code`,
+    body: JSON.stringify({
+      project_id: projectId,
+      idempotency_key: idempotencyKey,
+      ...(channel !== undefined ? { channel } : {}),
+      ...(amountMinor !== undefined ? { amount_minor: amountMinor } : {}),
+    }),
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${apiKey}`,
+    },
+    ...(send ? { fetch: send } : {}),
+    ...(signal ? { signal } : {}),
   });
 }

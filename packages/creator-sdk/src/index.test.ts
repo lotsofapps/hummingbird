@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   convertPaddleWebhook,
+  issueClaimCode,
   platformOrigins,
   postPaidNotice,
   postToPlatform,
@@ -607,5 +608,106 @@ describe('creator SDK usage helpers', () => {
           ),
       }),
     ).rejects.toThrow('usage API answered 403: invalid access secret');
+  });
+});
+
+describe('creator SDK claim code', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('posts the claimed sale with the bearer key and returns the response', async () => {
+    const answer = new Response('{"claim_code":"HB-9F2C-4471"}', {
+      status: 200,
+    });
+    let url: string | undefined;
+    let init: RequestInit | undefined;
+
+    const result = await issueClaimCode({
+      target: 'development',
+      apiKey: 'fm_creator_key',
+      itemId: 'item 1',
+      projectId: 'project-1',
+      idempotencyKey: 'SHOP-2026-000123',
+      fetch: async (input, requestInit) => {
+        url = String(input);
+        init = requestInit;
+        return answer;
+      },
+    });
+
+    expect(result).toBe(answer);
+    expect(url).toBe(
+      `${platformOrigins.development}/v1/items/item%201/claim-code`,
+    );
+    expect(init?.method).toBe('POST');
+    expect(init?.headers).toEqual({
+      'content-type': 'application/json',
+      authorization: 'Bearer fm_creator_key',
+    });
+    expect(init?.body).toBe(
+      '{"project_id":"project-1","idempotency_key":"SHOP-2026-000123"}',
+    );
+  });
+
+  it('includes the optional channel and amount when given', async () => {
+    let init: RequestInit | undefined;
+
+    await issueClaimCode({
+      target: 'staging',
+      apiKey: 'fm_creator_key',
+      itemId: 'item-1',
+      projectId: 'project-1',
+      idempotencyKey: 'SHOP-2026-000124',
+      channel: 'wechat',
+      amountMinor: 1999,
+      fetch: async (_input, requestInit) => {
+        init = requestInit;
+        return new Response('{"claim_code":"HB-1111-2222"}', { status: 200 });
+      },
+    });
+
+    expect(init?.body).toBe(
+      '{"project_id":"project-1","idempotency_key":"SHOP-2026-000124","channel":"wechat","amount_minor":1999}',
+    );
+  });
+
+  it('refuses to choose a platform in production without a named target', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const send = vi.fn(async () => new Response('{}', { status: 200 }));
+
+    await expect(
+      issueClaimCode({
+        apiKey: 'fm_creator_key',
+        itemId: 'item-1',
+        projectId: 'project-1',
+        idempotencyKey: 'SHOP-2026-000125',
+        fetch: send,
+      }),
+    ).rejects.toThrow('explicit platform target');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('posts to an exact origin and forwards the cancellation signal', async () => {
+    const controller = new AbortController();
+    let url: string | undefined;
+    let init: RequestInit | undefined;
+
+    await issueClaimCode({
+      origin: 'https://other.example/some/path',
+      apiKey: 'fm_creator_key',
+      itemId: 'item-1',
+      projectId: 'project-1',
+      idempotencyKey: 'SHOP-2026-000126',
+      signal: controller.signal,
+      fetch: async (input, requestInit) => {
+        url = String(input);
+        init = requestInit;
+        return new Response('{}', { status: 200 });
+      },
+    });
+
+    expect(url).toBe('https://other.example/v1/items/item-1/claim-code');
+    expect(init?.signal).toBe(controller.signal);
   });
 });

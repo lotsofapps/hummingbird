@@ -2,8 +2,8 @@
 
 Helpers for a creator service on the Hummingbird platform. The package converts
 a Paddle payment webhook into the order fields, sends the paid notice that
-proves the payment, and calls the Usage API to authorize, settle and release
-quota for a buyer's access secret.
+proves the payment, calls the Usage API to authorize, settle and release quota
+for a buyer's access secret, and records an off-platform sale for a claim code.
 
 ## Install
 
@@ -122,6 +122,37 @@ the entitlement; pass `entitlementId` too when your service already has it.
 `target`, `origin`, `fetch` and `signal` behave as they do for
 `postPaidNotice`. A refused Usage API call throws `UsageApiError` with the HTTP
 `status` and a message that never includes the secret.
+
+## Record an off-platform sale for a claim code
+
+```js
+import { issueClaimCode } from 'hummingbird-creator-sdk';
+
+const response = await issueClaimCode({
+  target: 'staging',
+  apiKey: process.env.HUMMINGBIRD_SERVER_KEY,
+  itemId,
+  projectId,
+  idempotencyKey: otherChannelTransactionNumber,
+  channel: 'wechat',
+  amountMinor: 1999,
+});
+
+const { claim_code } = await response.json();
+```
+
+`issueClaimCode` sends `{"project_id", "idempotency_key"}` plus the optional
+`"channel"` and `"amount_minor"` to `POST /v1/items/<itemId>/claim-code`.
+`idempotencyKey` is any printable ASCII string from 8 to 128 characters; use
+the other channel's transaction number. A repeat with the same key returns the
+same claim code and creates no second order or reservation. Omit `channel` and
+`amountMinor` when they are not needed: the amount defaults to the item's
+price.
+
+The response is the raw `fetch` response, as with `postPaidNotice`. The body is
+`{ "claim_code": "..." }`. The platform reserves one fulfillment unit from the
+item's creator endpoint before it issues the code; an unavailable reservation
+answers 503 and writes no code.
 
 ## License
 

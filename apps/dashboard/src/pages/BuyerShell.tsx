@@ -18,14 +18,19 @@ export function BuyerShell({
         <a className="buyer-brand" href="/">
           HUMMINGBIRD
         </a>
-        <span className="buyer-secure">
-          <span className="buyer-secure-desktop">
-            {provider
-              ? `Secure checkout · ${providerName(provider)}`
-              : 'SECURE'}
+        <div className="buyer-band-right">
+          <a className="buyer-guide" href="/guide">
+            Guide
+          </a>
+          <span className="buyer-secure">
+            <span className="buyer-secure-desktop">
+              {provider
+                ? `Secure checkout · ${providerName(provider)}`
+                : 'SECURE'}
+            </span>
+            <span className="buyer-secure-phone">SECURE</span>
           </span>
-          <span className="buyer-secure-phone">SECURE</span>
-        </span>
+        </div>
       </header>
       <main className="buyer-page">{children}</main>
     </div>

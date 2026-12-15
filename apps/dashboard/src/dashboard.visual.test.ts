@@ -2900,4 +2900,49 @@ describe('dashboard visual', () => {
       }
     },
   );
+
+  it(
+    'serves the public guide page and raw files without sign-in or API calls',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of [390, 1280]) {
+        const requests: string[] = [];
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/guide',
+          { requests },
+        );
+        try {
+          await visible(page.locator('h1.guide-md-title'), 'guide title');
+          expect(await text(page.locator('h1.guide-md-title'))).toContain(
+            'hummingbird guide',
+          );
+          expect(await text(page.locator('.guide-doc'))).toContain(
+            'post /v1/items/:id/claim-code',
+          );
+          expect(
+            await page.locator('.guide-top a[href="/guide.md"]').count(),
+          ).toBe(1);
+          expect(
+            await page.locator('.guide-top a[href="/llms.txt"]').count(),
+          ).toBe(1);
+          expect(requests).toEqual([]);
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+
+      const markdown = await fetch(`${origin}/guide.md`);
+      expect(markdown.status).toBe(200);
+      expect(await markdown.text()).toContain('# Hummingbird guide');
+      const llms = await fetch(`${origin}/llms.txt`);
+      expect(llms.status).toBe(200);
+      const llmsText = await llms.text();
+      expect(llmsText).toContain('## For agents');
+      expect(llmsText).toContain('/guide.md');
+    },
+  );
 });

@@ -5770,6 +5770,21 @@ hr.dash {
   text-decoration: none;
 }
 
+.buyer-band-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.buyer-guide {
+  color: var(--ink);
+  font: 600 11px/15px var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .buyer-secure {
   color: var(--ink3);
   font: 500 11px/15px var(--mono);
