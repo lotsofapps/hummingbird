@@ -21,10 +21,88 @@ import type {
   UpdateCouponRequest,
   UpdateItemRequest,
 } from '@hummingbird/contracts';
-import type { CreatorService } from '@hummingbird/providers/commerce';
+import {
+  CreatorRequestError,
+  type CreatorFailureKind,
+  type CreatorService,
+} from '@hummingbird/providers/commerce';
 import { CommerceError } from '@hummingbird/domain/errors';
 import type { LogWrite } from '@hummingbird/observability';
 import { normalizeVerifiedEmail } from './session.js';
+
+type MetadataFailure = {
+  message: string;
+  cause: string;
+  kind?: CreatorFailureKind | undefined;
+  status?: number | undefined;
+};
+
+function metadataFailureMessage(
+  kind: CreatorFailureKind,
+  status?: number,
+): string {
+  switch (kind) {
+    case 'http_status':
+      if (status === 404)
+        return 'Creator metadata endpoint returned 404 (not found). Check the creator connection endpoint URL in Setup.';
+      if (status === 401 || status === 403)
+        return `Creator metadata endpoint returned ${status} (unauthorized). Check the creator connection server key in Setup.`;
+      if (status !== undefined && status >= 500)
+        return `Creator metadata endpoint returned ${status}. Check the creator service health and the creator connection in Setup.`;
+      if (status !== undefined)
+        return `Creator metadata endpoint returned ${status}. Check the creator connection in Setup.`;
+      return 'Creator metadata endpoint returned an error. Check the creator connection in Setup.';
+    case 'timeout':
+      return 'Creator metadata request timed out. Check that the creator service is running and reachable.';
+    case 'unreachable':
+      return 'Could not reach the creator metadata endpoint. Check the creator connection endpoint URL in Setup.';
+    case 'invalid_response':
+      return 'Creator metadata response was invalid. Check that the creator service answers /v1/metadata in the expected format.';
+    case 'product_mismatch':
+      return 'Creator metadata came back for a different product reference. Check the item product reference and the creator service.';
+    case 'unsafe_host':
+      return 'Creator connection endpoint is not allowed. Check the creator connection endpoint URL in Setup.';
+    case 'connection_not_found':
+      return 'Creator connection was not found. Check the creator connection in Setup.';
+  }
+}
+
+function plainFailureKind(cause: string): CreatorFailureKind | undefined {
+  if (
+    cause === 'invalid creator metadata response' ||
+    cause === 'invalid creator response' ||
+    cause === 'creator response too large'
+  )
+    return 'invalid_response';
+  if (
+    cause === 'creator metadata product reference does not match the item' ||
+    cause === 'metadata product reference does not match the item'
+  )
+    return 'product_mismatch';
+  if (cause === 'creator request timed out') return 'timeout';
+  if (cause === 'unsafe creator host' || cause === 'unsafe creator endpoint')
+    return 'unsafe_host';
+  if (cause === 'creator connection not found') return 'connection_not_found';
+  return undefined;
+}
+
+function metadataFailure(error: unknown): MetadataFailure {
+  const cause = error instanceof Error ? error.message : 'unknown error';
+  if (error instanceof CreatorRequestError)
+    return {
+      cause,
+      kind: error.kind,
+      status: error.status,
+      message: metadataFailureMessage(error.kind, error.status),
+    };
+  const kind = plainFailureKind(cause);
+  if (kind) return { cause, kind, message: metadataFailureMessage(kind) };
+  return {
+    cause,
+    message:
+      'Could not fetch item metadata from the creator service. Check the creator connection in Setup.',
+  };
+}
 
 export type OfferAudit = {
   actorType: 'operator' | 'creator_service';
@@ -978,22 +1056,30 @@ export function createOfferUseCases({
           productRef: item.productRef,
         });
         if (fetched.product_ref !== item.productRef)
-          throw new Error('metadata product reference does not match the item');
+          throw new CreatorRequestError(
+            'product_mismatch',
+            'creator metadata product reference does not match the item',
+          );
         metadata = {
           name: fetched.name,
           description: fetched.description,
           image_url: fetched.image_url,
         };
       } catch (error) {
+        const failure = metadataFailure(error);
         log.warn(
           {
             event: 'metadata.fetch.failed',
             creator_connection_id: item.creatorConnectionId,
-            cause: error instanceof Error ? error.message : 'unknown error',
+            cause: failure.cause,
+            ...(failure.kind ? { failure_kind: failure.kind } : {}),
+            ...(failure.status !== undefined
+              ? { http_status: failure.status }
+              : {}),
           },
           'creator metadata fetch failed during publish',
         );
-        throw new CommerceError('unavailable', 'item metadata unavailable');
+        throw new CommerceError('unavailable', failure.message);
       }
       const at = now();
       return itemView(

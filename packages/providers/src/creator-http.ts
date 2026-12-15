@@ -8,7 +8,7 @@ import {
   creatorMetadata,
   reservationResult,
 } from '@hummingbird/contracts/commerce';
-import type { CreatorService } from './commerce.js';
+import { CreatorRequestError, type CreatorService } from './commerce.js';
 import {
   type CreatorEndpointAllowlist,
   noCreatorEndpoints,
@@ -98,11 +98,28 @@ function isForbiddenAddress(address: string): boolean {
   );
 }
 
+function networkFailure(error: unknown): CreatorRequestError {
+  if (error instanceof CreatorRequestError) return error;
+  if (error instanceof Error && error.message === 'creator request timed out')
+    return new CreatorRequestError('timeout', 'creator request timed out');
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? error.code
+      : undefined;
+  return new CreatorRequestError(
+    'unreachable',
+    typeof code === 'string'
+      ? `could not reach creator service (${code})`
+      : 'could not reach creator service',
+  );
+}
+
 async function resolvePublicAddresses(
   hostname: string,
 ): Promise<readonly Address[]> {
   if (isIP(hostname)) {
-    if (isForbiddenAddress(hostname)) throw new Error('unsafe creator host');
+    if (isForbiddenAddress(hostname))
+      throw new CreatorRequestError('unsafe_host', 'unsafe creator host');
     return [{ address: hostname, family: isIP(hostname) }];
   }
   const addresses = await lookup(hostname, { all: true, verbatim: true });
@@ -110,7 +127,7 @@ async function resolvePublicAddresses(
     !addresses.length ||
     addresses.some(({ address }) => isForbiddenAddress(address))
   )
-    throw new Error('unsafe creator host');
+    throw new CreatorRequestError('unsafe_host', 'unsafe creator host');
   return addresses;
 }
 
@@ -122,7 +139,8 @@ async function resolveAllowedAddresses(
 ): Promise<readonly Address[]> {
   if (isIP(hostname)) return [{ address: hostname, family: isIP(hostname) }];
   const addresses = await lookup(hostname, { all: true, verbatim: true });
-  if (!addresses.length) throw new Error('unsafe creator host');
+  if (!addresses.length)
+    throw new CreatorRequestError('unsafe_host', 'unsafe creator host');
   return addresses;
 }
 
@@ -136,14 +154,28 @@ function readJsonResponse(
       response.statusCode < 200 ||
       response.statusCode >= 300
     ) {
+      const status = response.statusCode;
       response.resume();
-      reject(new Error('creator request failed'));
+      reject(
+        new CreatorRequestError(
+          'http_status',
+          status === undefined
+            ? 'creator request failed'
+            : `creator request failed with status ${status}`,
+          status,
+        ),
+      );
       return;
     }
     const declared = Number(response.headers['content-length']);
     if (Number.isFinite(declared) && declared > maxResponseBytes) {
       req.destroy(new Error('creator response too large'));
-      reject(new Error('creator response too large'));
+      reject(
+        new CreatorRequestError(
+          'invalid_response',
+          'creator response too large',
+        ),
+      );
       return;
     }
     const chunks: Buffer[] = [];
@@ -153,7 +185,12 @@ function readJsonResponse(
       length += bytes.length;
       if (length > maxResponseBytes) {
         req.destroy(new Error('creator response too large'));
-        reject(new Error('creator response too large'));
+        reject(
+          new CreatorRequestError(
+            'invalid_response',
+            'creator response too large',
+          ),
+        );
         return;
       }
       chunks.push(bytes);
@@ -163,7 +200,12 @@ function readJsonResponse(
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
       } catch {
-        reject(new Error('invalid creator response'));
+        reject(
+          new CreatorRequestError(
+            'invalid_response',
+            'invalid creator response',
+          ),
+        );
       }
     });
   });
@@ -182,13 +224,15 @@ const requestReachable: Requester = async (url, options, body): Promise<void> =>
     req.on('error', (error) => {
       reject(
         options.signal?.aborted
-          ? new Error('creator request timed out')
+          ? new CreatorRequestError('timeout', 'creator request timed out')
           : error,
       );
     });
     const timeout = options.timeout ?? timeoutMs;
     req.setTimeout(timeout, () =>
-      req.destroy(new Error('creator request timed out')),
+      req.destroy(
+        new CreatorRequestError('timeout', 'creator request timed out'),
+      ),
     );
     req.end(JSON.stringify(body));
   });
@@ -204,13 +248,15 @@ const requestJson: Requester = async (url, options, body): Promise<unknown> =>
       // timeout so the publish log can say what happened.
       reject(
         options.signal?.aborted
-          ? new Error('creator request timed out')
+          ? new CreatorRequestError('timeout', 'creator request timed out')
           : error,
       );
     });
     const timeout = options.timeout ?? timeoutMs;
     req.setTimeout(timeout, () =>
-      req.destroy(new Error('creator request timed out')),
+      req.destroy(
+        new CreatorRequestError('timeout', 'creator request timed out'),
+      ),
     );
     req.end(JSON.stringify(body));
   });
@@ -228,17 +274,26 @@ async function resolveAndRequest(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const addresses = await Promise.race([
-      (allowPrivate ? resolveAllowedAddresses : resolveHost)(url.hostname),
-      new Promise<never>((_resolve, reject) =>
-        controller.signal.addEventListener(
-          'abort',
-          () => reject(new Error('creator request timed out')),
-          { once: true },
+    let addresses: readonly Address[];
+    try {
+      addresses = await Promise.race([
+        (allowPrivate ? resolveAllowedAddresses : resolveHost)(url.hostname),
+        new Promise<never>((_resolve, reject) =>
+          controller.signal.addEventListener(
+            'abort',
+            () =>
+              reject(
+                new CreatorRequestError('timeout', 'creator request timed out'),
+              ),
+            { once: true },
+          ),
         ),
-      ),
-    ]);
-    if (controller.signal.aborted) throw new Error('creator request timed out');
+      ]);
+    } catch (error) {
+      throw networkFailure(error);
+    }
+    if (controller.signal.aborted)
+      throw new CreatorRequestError('timeout', 'creator request timed out');
     const address = addresses[0];
     if (
       !address ||
@@ -247,7 +302,7 @@ async function resolveAndRequest(
           isForbiddenAddress(candidate),
         ))
     )
-      throw new Error('unsafe creator host');
+      throw new CreatorRequestError('unsafe_host', 'unsafe creator host');
     const lookupPinned: LookupFunction = (_hostname, options, callback) => {
       if (options?.all) {
         callback(null, [{ address: address.address, family: address.family }]);
@@ -256,26 +311,30 @@ async function resolveAndRequest(
       callback(null, address.address, address.family);
     };
     const timeout = Math.max(1, deadline - Date.now());
-    return await request(
-      url,
-      {
-        method: 'POST',
-        agent: false,
-        signal: controller.signal,
-        timeout,
-        maxHeaderSize: 8 * 1024,
-        rejectUnauthorized: true,
-        servername: isIP(url.hostname) ? undefined : url.hostname,
-        lookup: lookupPinned,
-        headers: {
-          authorization: `Bearer ${token}`,
-          'content-type': 'application/json',
-          accept: 'application/json',
-          ...(runId ? { 'x-run-id': runId } : {}),
+    try {
+      return await request(
+        url,
+        {
+          method: 'POST',
+          agent: false,
+          signal: controller.signal,
+          timeout,
+          maxHeaderSize: 8 * 1024,
+          rejectUnauthorized: true,
+          servername: isIP(url.hostname) ? undefined : url.hostname,
+          lookup: lookupPinned,
+          headers: {
+            authorization: `Bearer ${token}`,
+            'content-type': 'application/json',
+            accept: 'application/json',
+            ...(runId ? { 'x-run-id': runId } : {}),
+          },
         },
-      },
-      body,
-    );
+        body,
+      );
+    } catch (error) {
+      throw networkFailure(error);
+    }
   } finally {
     clearTimeout(timer);
   }
@@ -324,7 +383,7 @@ export function createCreatorService(
       base.password ||
       (base.protocol !== 'https:' && !allowlist.allows(base.origin))
     )
-      throw new Error('unsafe creator endpoint');
+      throw new CreatorRequestError('unsafe_host', 'unsafe creator endpoint');
     return base;
   }
 
@@ -338,7 +397,11 @@ export function createCreatorService(
 
   async function connection(id: string): Promise<Connection> {
     const found = await connections.forCreatorConnection(id);
-    if (!found) throw new Error('creator connection not found');
+    if (!found)
+      throw new CreatorRequestError(
+        'connection_not_found',
+        'creator connection not found',
+      );
     safeBase(found.endpointUrl);
     return found;
   }
@@ -438,8 +501,16 @@ export function createCreatorService(
         input.runId,
       );
       const parsed = creatorMetadata.safeParse(json);
-      if (!parsed.success || parsed.data.product_ref !== input.productRef)
-        throw new Error('invalid creator metadata response');
+      if (!parsed.success)
+        throw new CreatorRequestError(
+          'invalid_response',
+          'invalid creator metadata response',
+        );
+      if (parsed.data.product_ref !== input.productRef)
+        throw new CreatorRequestError(
+          'product_mismatch',
+          'creator metadata product reference does not match the item',
+        );
       logAnswer(input.runId, 'metadata', 'ok');
       return parsed.data;
     },

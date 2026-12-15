@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import { createCreatorService } from './creator-http.js';
+import { CreatorRequestError } from './commerce.js';
 import { parseCreatorEndpointAllowlist } from './creator-endpoint-allowlist.js';
 import type { RequestOptions } from 'node:https';
 
@@ -315,7 +316,11 @@ describe('providers creator http', () => {
         connectionId: 'connection-1',
         productRef: 'product-1',
       }),
-    ).rejects.toThrow('invalid creator metadata response');
+    ).rejects.toMatchObject({
+      name: 'CreatorRequestError',
+      kind: 'product_mismatch',
+      message: 'creator metadata product reference does not match the item',
+    });
   });
 
   it('rejects malformed metadata', async () => {
@@ -341,7 +346,90 @@ describe('providers creator http', () => {
         connectionId: 'connection-1',
         productRef: 'product-1',
       }),
-    ).rejects.toThrow('invalid creator metadata response');
+    ).rejects.toMatchObject({
+      name: 'CreatorRequestError',
+      kind: 'invalid_response',
+      message: 'invalid creator metadata response',
+    });
+  });
+
+  it.each([404, 401, 500])(
+    'carries the creator HTTP status %i out of the provider',
+    async (status) => {
+      const server = createServer((request, response) => {
+        request.resume();
+        request.on('end', () => {
+          response.writeHead(status, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ error: 'no' }));
+        });
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const { port } = server.address() as AddressInfo;
+      try {
+        const service = createCreatorService(
+          {
+            forCreatorConnection: vi.fn(async () => ({
+              endpointUrl: `http://127.0.0.1:${port}/creator`,
+              bearerToken: 'secret-token',
+            })),
+          },
+          {
+            allowlist: parseCreatorEndpointAllowlist(
+              `http://127.0.0.1:${port}`,
+            ),
+          },
+        );
+        const error = await service
+          .fetchMetadata({
+            connectionId: 'connection-1',
+            productRef: 'product-1',
+          })
+          .catch((failure: unknown) => failure);
+        expect(error).toBeInstanceOf(CreatorRequestError);
+        expect(error).toMatchObject({
+          kind: 'http_status',
+          status,
+          message: `creator request failed with status ${status}`,
+        });
+        expect(JSON.stringify(error)).not.toContain('secret-token');
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+  );
+
+  it('classifies a network failure as unreachable', async () => {
+    const request = vi.fn(async () => {
+      const error = new Error('connect ECONNREFUSED 93.184.216.34:443');
+      Object.assign(error, { code: 'ECONNREFUSED' });
+      throw error;
+    });
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'https://creator.example/api',
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+      },
+    );
+
+    await expect(
+      service.fetchMetadata({
+        connectionId: 'connection-1',
+        productRef: 'product-1',
+      }),
+    ).rejects.toMatchObject({
+      name: 'CreatorRequestError',
+      kind: 'unreachable',
+      message: 'could not reach creator service (ECONNREFUSED)',
+    });
   });
 
   it.each(['64:ff9b::1', '2001::1', '2002::1', '3fff::1'])(
