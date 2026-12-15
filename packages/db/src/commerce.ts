@@ -1740,6 +1740,7 @@ export class PostgresCommerceStore implements CommerceStore {
     codeHash: string;
     clientHash: string;
     accessSecretHash: string;
+    accessSecretCiphertext: string;
     now: Date;
     audit: RedemptionAudit;
   }): Promise<ClaimRedemptionResult> {
@@ -1762,15 +1763,20 @@ export class PostgresCommerceStore implements CommerceStore {
         plan_version_id: string;
         quota: string;
         validity_seconds: string;
+        service_url: string | null;
       }>(
         `SELECT claim.id, claim.creator_id, order_row.project_id, claim.redeemed_at,
                 order_row.id AS order_id, order_row.plan_version_id,
                 order_row.snapshot->>'quota' AS quota,
-                order_row.snapshot->>'validitySeconds' AS validity_seconds
+                order_row.snapshot->>'validitySeconds' AS validity_seconds,
+                item.service_url
          FROM claim_code AS claim
          JOIN commerce_order AS order_row
            ON order_row.creator_id = claim.creator_id
           AND order_row.id = claim.order_id
+         JOIN sellable_item AS item
+           ON item.creator_id = order_row.creator_id
+          AND item.id = order_row.sellable_item_id
          WHERE claim.code_hash = $1
          FOR UPDATE OF claim`,
         [input.codeHash],
@@ -1822,8 +1828,8 @@ export class PostgresCommerceStore implements CommerceStore {
       const entitlement = await client.query<{ id: string }>(
         `INSERT INTO entitlement
           (creator_id, project_id, order_id, plan_version_id, quota, expires_at,
-           access_secret_hash, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           access_secret_hash, access_secret_ciphertext, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING id`,
         [
           row.creator_id,
@@ -1833,6 +1839,7 @@ export class PostgresCommerceStore implements CommerceStore {
           row.quota,
           expiresAt,
           input.accessSecretHash,
+          input.accessSecretCiphertext,
           input.now,
         ],
       );
@@ -1877,6 +1884,7 @@ export class PostgresCommerceStore implements CommerceStore {
         orderId: row.order_id,
         entitlementId,
         expiresAt,
+        serviceUrl: row.service_url,
       };
     });
   }
@@ -2291,8 +2299,8 @@ export class PostgresCommerceStore implements CommerceStore {
         const entitlement = await client.query<{ id: string }>(
           `INSERT INTO entitlement
             (creator_id, project_id, order_id, plan_version_id, quota,
-             expires_at, access_secret_hash, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             expires_at, access_secret_hash, access_secret_ciphertext, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            RETURNING id`,
           [
             row.creator_id,
@@ -2302,6 +2310,7 @@ export class PostgresCommerceStore implements CommerceStore {
             row.quota,
             expiresAt,
             input.accessSecretHash,
+            input.accessSecretCiphertext ?? null,
             input.now,
           ],
         );
@@ -2409,11 +2418,18 @@ export class PostgresCommerceStore implements CommerceStore {
        LEFT JOIN claim_code AS claim
          ON claim.creator_id = order_row.creator_id
         AND claim.id = order_row.claim_id
+       LEFT JOIN entitlement AS ent
+         ON ent.creator_id = order_row.creator_id
+        AND ent.order_id = order_row.id
        WHERE order_row.recovery_email_hash = $1
          AND order_row.payment_status = 'paid'
          AND order_row.created_at > $2
          AND order_row.recovery_email_delete_at > $3
-         AND (claim.id IS NULL OR claim.redeemed_at IS NULL)
+         AND (
+           claim.id IS NULL
+           OR claim.redeemed_at IS NULL
+           OR (ent.id IS NOT NULL AND ent.revoked_at IS NULL AND ent.expires_at > $3)
+         )
        ORDER BY order_row.created_at`,
       [input.emailHash, input.since, input.now],
     );
@@ -2595,10 +2611,17 @@ export class PostgresCommerceStore implements CommerceStore {
        LEFT JOIN claim_code AS claim
          ON claim.creator_id = order_row.creator_id
         AND claim.id = order_row.claim_id
+       LEFT JOIN entitlement AS ent
+         ON ent.creator_id = order_row.creator_id
+        AND ent.order_id = order_row.id
        WHERE order_row.id = ANY($1::uuid[])
-         AND (claim.id IS NULL OR claim.redeemed_at IS NULL)
+         AND (
+           claim.id IS NULL
+           OR claim.redeemed_at IS NULL
+           OR (ent.id IS NOT NULL AND ent.revoked_at IS NULL AND ent.expires_at > $2)
+         )
        ORDER BY order_row.created_at`,
-      [input.orderIds],
+      [input.orderIds, input.now],
     );
     return result.rows.map((row) => ({
       orderId: row.id,
@@ -2640,7 +2663,17 @@ export class PostgresCommerceStore implements CommerceStore {
             [row.creator_id, row.claim_id],
           );
           const claimRow = claim.rows[0];
-          if (!claimRow || claimRow.redeemed_at) return 'claim_not_redeemable';
+          if (!claimRow) return 'claim_not_redeemable';
+          if (claimRow.redeemed_at) {
+            const active = await client.query<{ id: string }>(
+              `SELECT id FROM entitlement
+               WHERE creator_id = $1 AND order_id = $2
+                 AND revoked_at IS NULL AND expires_at > $3
+               LIMIT 1`,
+              [row.creator_id, input.orderId, input.now],
+            );
+            if (!active.rows[0]) return 'claim_not_redeemable';
+          }
         }
         const current = await client.query<{ handle_hash: string }>(
           `SELECT handle_hash FROM purchase_handle
@@ -2823,16 +2856,29 @@ export class PostgresCommerceStore implements CommerceStore {
       snapshot: PurchaseSnapshot;
       created_at: Date;
       redeemed_at: Date | null;
+      service_url: string | null;
+      entitlement_expires_at: Date | null;
+      entitlement_revoked_at: Date | null;
+      access_secret_ciphertext: string | null;
     }>(
       `SELECT order_row.id, order_row.payment_status,
               order_row.fulfillment_status, order_row.snapshot,
-              order_row.created_at, claim.code_ciphertext, claim.redeemed_at
+              order_row.created_at, claim.code_ciphertext, claim.redeemed_at,
+              item.service_url, ent.expires_at AS entitlement_expires_at,
+              ent.revoked_at AS entitlement_revoked_at,
+              ent.access_secret_ciphertext
        FROM purchase_handle AS handle
        JOIN commerce_order AS order_row
          ON order_row.creator_id = handle.creator_id AND order_row.id = handle.order_id
        LEFT JOIN claim_code AS claim
          ON claim.creator_id = order_row.creator_id
         AND claim.id = order_row.claim_id
+       LEFT JOIN entitlement AS ent
+         ON ent.creator_id = order_row.creator_id
+        AND ent.order_id = order_row.id
+       LEFT JOIN sellable_item AS item
+         ON item.creator_id = order_row.creator_id
+        AND item.id = order_row.sellable_item_id
        WHERE handle.handle_hash = $1 AND handle.expires_at > $2`,
       [handleHash, now],
     );
@@ -2847,6 +2893,15 @@ export class PostgresCommerceStore implements CommerceStore {
       snapshot: row.snapshot,
       createdAt: row.created_at,
       redeemedAt: row.redeemed_at,
+      serviceUrl: row.service_url,
+      entitlement:
+        row.entitlement_expires_at === null
+          ? null
+          : {
+              expiresAt: row.entitlement_expires_at,
+              revokedAt: row.entitlement_revoked_at,
+              accessSecretCiphertext: row.access_secret_ciphertext,
+            },
     };
   }
 }

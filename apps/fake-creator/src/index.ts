@@ -18,10 +18,16 @@
 // finishes at that platform unless the handoff names another origin that is on
 // the allowlist, which is the platform's own origin plus any comma-separated
 // origin in FAKE_ALLOWED_PLATFORM_ORIGINS.
+//
+// Use face: set USAGE_BASE_URL and HUMMINGBIRD_SERVER_KEY to serve /use. Unset,
+// the routes answer 404. The page reads the use link's fragment in the browser
+// and sends the secret to this process in a request body; the process checks it
+// with the Usage API using the server key. FAKE_USAGE_OPERATION names the
+// operation (default answer).
 
 import type { PlatformTarget } from 'hummingbird-creator-sdk';
 import { createFakeCreator } from './server.js';
-import type { FakeCheckoutOptions } from './server.js';
+import type { FakeCheckoutOptions, FakeUsageOptions } from './server.js';
 
 function integer(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -83,6 +89,12 @@ const checkout: FakeCheckoutOptions | undefined =
         ...(allowedPlatformOrigins.length ? { allowedPlatformOrigins } : {}),
       }
     : undefined;
+const usageBaseUrl = text('USAGE_BASE_URL');
+const usageOperation = text('FAKE_USAGE_OPERATION') ?? 'answer';
+const usage: FakeUsageOptions | undefined =
+  usageBaseUrl && serverKey
+    ? { baseUrl: usageBaseUrl, serverKey, operation: usageOperation }
+    : undefined;
 
 const fake = createFakeCreator({
   ...(serverKey ? { serverKey } : {}),
@@ -90,6 +102,7 @@ const fake = createFakeCreator({
   reservationTtlSeconds: 3600,
   faults: true,
   ...(checkout ? { checkout } : {}),
+  ...(usage ? { usage } : {}),
   log: (line) => process.stdout.write(`${JSON.stringify(line)}\n`),
 });
 
@@ -98,8 +111,11 @@ try {
   const checkoutLine = !checkout
     ? 'checkout disabled, /checkout answers 404'
     : `checkout served at /checkout; Pay verifies the provider notice and posts to the ${platform} platform`;
+  const usageLine = usage
+    ? `use link served at /use using the ${usageOperation} operation`
+    : 'use disabled, /use answers 404';
   process.stdout.write(
-    `fake-creator listening on ${url} (faults served at /fake/* behind the server key; ${checkoutLine})\n`,
+    `fake-creator listening on ${url} (faults served at /fake/* behind the server key; ${checkoutLine}; ${usageLine})\n`,
   );
 } catch (error) {
   process.stderr.write(

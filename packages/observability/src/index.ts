@@ -40,6 +40,10 @@ export const logEventNames = [
   'run.failed',
   // The platform's outbound request to a creator service.
   'creator.request',
+  // The fake creator's use page: verification and hold outcomes, no secret.
+  'creator.use.authorized',
+  'creator.use.settled',
+  'creator.use.released',
   // A fake buyer's run steps. The journal and the service log share them.
   'creator.provisioned',
   'provider.connection.created',

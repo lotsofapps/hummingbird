@@ -479,10 +479,11 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | Variable                     | Staging (`deploy/env/staging.env`)                                                                        | Production (`/etc/flea-market/prd.env`) | If wrong                                                                                                |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `BASE_URL`                   | Set to the edge URL for a run                                                                             | not used                                | The smoke or load check targets the wrong host.                                                         |
-| `USAGE_BASE_URL`             | Set to the edge URL for a run                                                                             | not used                                | The metering phase targets the wrong host.                                                              |
+| `USAGE_BASE_URL`             | Set to the edge URL for a run; for the fake creator's `/use` page, the origin that proxies `/v1/usage/*`   | not used                                | The metering phase or the fake creator's use face targets the wrong host.                              |
 | `FAKE_PORT`                  | Fake creator port, default `4100`                                                                         | not used                                | The smoke check reaches nothing or the wrong process.                                                   |
 | `HOST`                       | Fake creator bind address; unset means `127.0.0.1`, and `deploy/creator-test/compose.yaml` sets `0.0.0.0` | not used                                | The loopback default answers only inside the container, so a published port reaches nothing.            |
-| `HUMMINGBIRD_SERVER_KEY`     | Fake creator, checkout face and contract-check bearer; unset outside production means `dev-server-key`    | not used                                | The fake creator rejects the request with 401; unset in production refuses every request.               |
+| `HUMMINGBIRD_SERVER_KEY`     | Fake creator, checkout and use faces and contract-check bearer; unset outside production means `dev-server-key` | not used                         | The fake creator rejects the request with 401; unset in production refuses every request.               |
+| `FAKE_USAGE_OPERATION`       | Fake creator use face: the plan operation its `/use` page charges; unset means `answer`                   | not used                                | The Usage API denies the operation, or the fake charges a different plan operation than expected.        |
 | `CAPACITY`                   | Contract-check assumed capacity; the fake creator is fixed at `1000`                                      | not used                                | The check reserves against a capacity the endpoint does not have.                                       |
 | `CREATOR_ENDPOINT`           | Contract-check creator origin                                                                             | not used                                | The contract check calls the wrong endpoint.                                                            |
 | `PRODUCT_REF`                | Contract-check product reference                                                                          | not used                                | The contract check reserves an unknown product.                                                         |
@@ -1476,11 +1477,15 @@ notice. No provider webhook secret is set anywhere.
 
 To drive the same phases by hand, start the pieces yourself.
 `apps/fake-creator` answers the creator endpoint contract and serves the fake
-checkout page on the loopback interface:
+checkout and use pages on the loopback interface:
 
 ```bash
-PORT=4100 HUMMINGBIRD_SERVER_KEY=dev-server-key node apps/fake-creator/dist/index.js   # 127.0.0.1:4100
+PORT=4100 HUMMINGBIRD_SERVER_KEY=dev-server-key USAGE_BASE_URL=http://127.0.0.1:3001 node apps/fake-creator/dist/index.js   # 127.0.0.1:4100
 ```
+
+The use page is at `/use`; the buyer's use link puts the access secret in the
+fragment, which the page reads in the browser and sends only in a request body
+to the Usage API. Leave `USAGE_BASE_URL` unset and `/use` answers 404.
 
 To run it as its own container instead, with its own project name, image and
 log, see [`deploy/creator-test/README.md`](../deploy/creator-test/README.md).

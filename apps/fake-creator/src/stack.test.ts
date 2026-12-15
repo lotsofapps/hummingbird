@@ -468,6 +468,9 @@ describe('stack contract', () => {
     expect(fixture).toMatch(/- key: HOST\n\s+value: 0\.0\.0\.0/);
     expect(fixture).toMatch(/- key: HUMMINGBIRD_SERVER_KEY\n\s+sync: false/);
     expect(fixture).toMatch(
+      /- key: USAGE_BASE_URL\n\s+value: https:\/\/flea-market-dashboard\.onrender\.com/,
+    );
+    expect(fixture).toMatch(
       /- key: PADDLE_NOTIFICATION_SECRET\n\s+sync: false/,
     );
     // The retired knobs are gone: capacity and the reservation lifetime are

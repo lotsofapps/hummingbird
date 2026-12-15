@@ -8,6 +8,25 @@ const httpsCheckoutUrl = z
   .max(2000)
   .refine((value) => value.startsWith('https://'), 'https only');
 
+const httpsServiceUrl = z
+  .string()
+  .url()
+  .max(2000)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return (
+        url.protocol === 'https:' &&
+        url.username === '' &&
+        url.password === '' &&
+        url.hash === '' &&
+        !value.includes('#')
+      );
+    } catch {
+      return false;
+    }
+  }, 'https without credentials or fragment');
+
 export const createProjectRequest = z.object({
   name: z.string().trim().min(1).max(200),
 });
@@ -104,6 +123,7 @@ export const createItemRequest = z.object({
   provider: z.enum(['stripe', 'paddle', 'paypal']),
   product_ref: z.string().min(1).max(255),
   endpoint_url: z.string().url().max(2000),
+  service_url: httpsServiceUrl.nullable().optional(),
   creator_connection_id: z.string().uuid(),
   provider_connection_id: z.string().uuid(),
   display_metadata: displayMetadata,
@@ -143,6 +163,7 @@ export const updateItemRequest = z.object({
   provider: z.enum(['stripe', 'paddle', 'paypal']).optional(),
   product_ref: z.string().min(1).max(255).optional(),
   endpoint_url: z.string().url().max(2000).optional(),
+  service_url: httpsServiceUrl.nullable().optional(),
   creator_connection_id: z.string().uuid().optional(),
   provider_connection_id: z.string().uuid().optional(),
   display_metadata: displayMetadata.optional(),
@@ -295,6 +316,7 @@ export type ItemView = {
   provider: 'stripe' | 'paddle' | 'paypal';
   product_ref: string;
   endpoint_url: string;
+  service_url: string | null;
   creator_connection_id: string | null;
   provider_connection_id: string | null;
   display_metadata: {

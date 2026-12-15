@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,6 +51,7 @@ const pool = createPool();
 const encryption = createAesGcmEncryption('11'.repeat(32));
 const operatorToken = 'fake-buyer-operator';
 const creatorToken = 'fake-token';
+const usageKey = 'test-usage-key';
 
 const expectedEvents = [
   'creator.provisioned',
@@ -99,6 +101,7 @@ let allowlist: CreatorEndpointAllowlist;
 let serviceLines: string[] = [];
 let usageLines: string[] = [];
 let fakeLines: string[] = [];
+let sentEmails: { to: string; subject: string; text: string }[] = [];
 
 function parseLines(lines: string[]): Record<string, unknown>[] {
   const parsed: Record<string, unknown>[] = [];
@@ -151,6 +154,54 @@ function buyerOptions(
   };
 }
 
+type JsonResponse = {
+  status: number;
+  body: Record<string, unknown>;
+  headers: Headers;
+};
+
+async function httpJson(
+  base: string,
+  method: string,
+  path: string,
+  input: {
+    body?: unknown;
+    headers?: Record<string, string>;
+  } = {},
+): Promise<JsonResponse> {
+  const headers: Record<string, string> = { ...input.headers };
+  let body: string | undefined;
+  if (input.body !== undefined) {
+    headers['content-type'] = 'application/json';
+    body = JSON.stringify(input.body);
+  }
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers,
+    ...(body === undefined ? {} : { body }),
+  });
+  const text = await response.text();
+  let parsed: unknown = {};
+  try {
+    parsed = text ? JSON.parse(text) : {};
+  } catch {
+    parsed = {};
+  }
+  const object =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  return { status: response.status, body: object, headers: response.headers };
+}
+
+function purchaseCookie(headers: Headers): string | null {
+  for (const entry of headers.getSetCookie()) {
+    const match = /(?:^|;\s*)fm_purchase=([^;]+)/.exec(entry);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
 suite('fake-buyer server', () => {
   beforeAll(async () => {
     await applyMigrations(pool);
@@ -163,11 +214,26 @@ suite('fake-buyer server', () => {
     serviceLines = [];
     usageLines = [];
     fakeLines = [];
+    sentEmails = [];
+
+    usageApi = createUsageApi(
+      new PostgresLedger(pool),
+      new PostgresCreatorKeyReader(pool),
+      new PostgresOperationPolicies(pool),
+      undefined,
+      {
+        level: 'info',
+        stream: { write: (line: string) => usageLines.push(line) },
+      },
+    );
+    await usageApi.ready();
+    usageApiUrl = await usageApi.listen({ port: 0, host: '127.0.0.1' });
 
     fake = createFakeCreator({
       serverKey: creatorToken,
       capacity: 10,
       faults: true,
+      usage: { baseUrl: usageApiUrl, serverKey: usageKey },
       log: (line) => fakeLines.push(JSON.stringify(line)),
     });
     const listening = await fake.listen();
@@ -197,6 +263,11 @@ suite('fake-buyer server', () => {
       hashKey: hashCreatorKey,
       creatorEndpoints: allowlist,
       operatorToken,
+      email: {
+        send: async (message) => {
+          sentEmails.push(message);
+        },
+      },
       logger: {
         level: 'info',
         stream: { write: (line: string) => serviceLines.push(line) },
@@ -204,19 +275,6 @@ suite('fake-buyer server', () => {
     });
     await creatorApi.ready();
     creatorApiUrl = await creatorApi.listen({ port: 0, host: '127.0.0.1' });
-
-    usageApi = createUsageApi(
-      new PostgresLedger(pool),
-      new PostgresCreatorKeyReader(pool),
-      new PostgresOperationPolicies(pool),
-      undefined,
-      {
-        level: 'info',
-        stream: { write: (line: string) => usageLines.push(line) },
-      },
-    );
-    await usageApi.ready();
-    usageApiUrl = await usageApi.listen({ port: 0, host: '127.0.0.1' });
   });
 
   afterEach(async () => {
@@ -346,6 +404,391 @@ suite('fake-buyer server', () => {
           typeof line.run_id === 'string' && line.run_id !== result.runId,
       ),
     ).toEqual([]);
+  });
+
+  it('serves a direct use link through the fake creator and recovers it', async () => {
+    const key = usageKey;
+    const creatorAuth = { authorization: `Bearer ${key}` };
+    const operatorAuth = { authorization: `Bearer ${operatorToken}` };
+    const email = 'direct-use@example.com';
+    const serviceUrl = 'https://creator.example/use';
+    const planName = 'direct-use-plan';
+    const slug = 'direct-use-item';
+
+    const offersStore = new PostgresOfferStore(pool);
+    const seeded = await offersStore.provisionCreator({
+      issuer: 'https://issuer.example',
+      subject: `direct-use-${Date.now()}`,
+      keyHash: hashCreatorKey(key),
+      actorId: 'operator-test',
+      now: new Date(),
+    });
+    const project = await httpJson(creatorApiUrl, 'POST', '/v1/projects', {
+      headers: creatorAuth,
+      body: { name: 'direct-use' },
+    });
+    expect(project.status).toBe(201);
+    const projectId = String(project.body.id);
+
+    const providerConnection = await httpJson(
+      creatorApiUrl,
+      'POST',
+      '/v1/provider-connections',
+      {
+        headers: creatorAuth,
+        body: {
+          provider: 'paddle',
+          provider_account_id: 'seller_direct_use',
+          checkout_url: 'https://checkout.example/checkout',
+        },
+      },
+    );
+    expect(providerConnection.status).toBe(201);
+    const providerConnectionId = String(providerConnection.body.connection_id);
+
+    const endpoint = await httpJson(
+      creatorApiUrl,
+      'POST',
+      `/v1/operator/creators/${seeded.creatorId}/endpoint`,
+      {
+        headers: operatorAuth,
+        body: {
+          project_id: projectId,
+          url: fakeUrl,
+          bearer_token: creatorToken,
+        },
+      },
+    );
+    expect(endpoint.status).toBe(201);
+    const creatorConnectionId = String(endpoint.body.connection_id);
+
+    const plan = await httpJson(creatorApiUrl, 'POST', '/v1/plans', {
+      headers: creatorAuth,
+      body: {
+        project_id: projectId,
+        name: planName,
+        price_minor: 500,
+        currency: 'USD',
+        quota: 5,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: { answer: 1 },
+      },
+    });
+    expect(plan.status).toBe(201);
+    const planVersion = await httpJson(
+      creatorApiUrl,
+      'POST',
+      `/v1/plans/${encodeURIComponent(planName)}/versions`,
+      {
+        headers: creatorAuth,
+        body: {
+          project_id: projectId,
+          price_minor: 500,
+          currency: 'USD',
+          quota: 5,
+          quota_unit: 'credits',
+          validity_seconds: 86_400,
+          operations: { answer: 1 },
+        },
+      },
+    );
+    expect(planVersion.status).toBe(201);
+    const planVersionId = String(planVersion.body.id);
+
+    const item = await httpJson(creatorApiUrl, 'POST', '/v1/items', {
+      headers: creatorAuth,
+      body: {
+        project_id: projectId,
+        slug,
+        plan_version_id: planVersionId,
+        provider: 'paddle',
+        product_ref: 'direct-use-product',
+        endpoint_url: fakeUrl,
+        service_url: serviceUrl,
+        creator_connection_id: creatorConnectionId,
+        provider_connection_id: providerConnectionId,
+        display_metadata: {
+          name: 'Direct use item',
+          description: 'Item with a creator service URL.',
+          image_url: 'https://img.example/direct-use.png',
+        },
+      },
+    });
+    expect(item.status).toBe(201);
+    expect(item.body.service_url).toBe(serviceUrl);
+    const itemId = String(item.body.id);
+    const linkId = String(item.body.link_id);
+
+    expect(
+      (
+        await httpJson(
+          creatorApiUrl,
+          'PUT',
+          `/v1/items/${itemId}/provider-price`,
+          {
+            headers: creatorAuth,
+            body: {
+              plan_version_id: planVersionId,
+              provider_price_id: 'pri_direct_use',
+            },
+          },
+        )
+      ).status,
+    ).toBe(200);
+    const publish = await httpJson(
+      creatorApiUrl,
+      'POST',
+      `/v1/items/${itemId}/publish?project_id=${projectId}`,
+      { headers: creatorAuth },
+    );
+    expect(publish.status).toBe(200);
+
+    const checkout = await httpJson(
+      creatorApiUrl,
+      'POST',
+      '/v1/public/checkouts',
+      {
+        body: {
+          sellable_item_link_id: linkId,
+          idempotency_key: randomUUID(),
+          recovery_email: email,
+        },
+      },
+    );
+    expect(checkout.status).toBe(200);
+    const purchaseHandle = purchaseCookie(checkout.headers);
+    expect(purchaseHandle).toBeTruthy();
+    const orderId = String(checkout.body.order_id);
+    const checkoutUrl = new URL(String(checkout.body.checkout_url));
+    const checkoutKey = checkoutUrl.searchParams.get('checkout_key');
+    expect(checkoutKey).toBeTruthy();
+
+    const paid = await httpJson(
+      creatorApiUrl,
+      'POST',
+      `/v1/orders/${orderId}/paid-notice`,
+      {
+        headers: creatorAuth,
+        body: {
+          checkout_key: checkoutKey,
+          amount_minor: 500,
+          currency: 'USD',
+        },
+      },
+    );
+    expect(paid.status).toBe(200);
+    expect(paid.body.outcome).toBe('paid');
+
+    let claimCode = '';
+    const deadline = Date.now() + 45_000;
+    for (;;) {
+      const status = await httpJson(
+        creatorApiUrl,
+        'GET',
+        '/v1/public/purchase',
+        { headers: { authorization: `Bearer ${purchaseHandle}` } },
+      );
+      expect(status.status).toBe(200);
+      if (
+        status.body.payment_status === 'paid' &&
+        status.body.fulfillment_status === 'fulfilled' &&
+        typeof status.body.claim_code === 'string'
+      ) {
+        claimCode = status.body.claim_code;
+        break;
+      }
+      if (Date.now() > deadline)
+        throw new Error('purchase did not become fulfilled in 45 seconds');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    const redemption = await httpJson(
+      creatorApiUrl,
+      'POST',
+      '/v1/public/claims/redeem',
+      { body: { claim_code: claimCode } },
+    );
+    expect(redemption.status).toBe(200);
+    const entitlementId = String(redemption.body.entitlement_id);
+    const accessSecret = String(redemption.body.access_secret);
+    const useLink = `${serviceUrl}#hb_use=${accessSecret}`;
+    expect(redemption.body.use_link).toBe(useLink);
+
+    const active = await httpJson(creatorApiUrl, 'GET', '/v1/public/purchase', {
+      headers: { authorization: `Bearer ${purchaseHandle}` },
+    });
+    expect(active.body.payment_status).toBe('paid');
+    expect(active.body.use_link).toBe(useLink);
+
+    const recoveryRequest = await httpJson(
+      creatorApiUrl,
+      'POST',
+      '/v1/public/purchase-recovery',
+      { body: { email } },
+    );
+    expect(recoveryRequest.status).toBe(202);
+    const recoveryEmails = () =>
+      sentEmails.filter(
+        (message) => message.subject === 'Your purchase recovery code',
+      );
+    for (
+      let attempt = 0;
+      attempt < 100 && recoveryEmails().length === 0;
+      attempt++
+    )
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(recoveryEmails()).toHaveLength(1);
+    expect(recoveryEmails()[0]?.to).toBe(email);
+    const code = /code is (\d{6})/.exec(recoveryEmails()[0]?.text ?? '')?.[1];
+    expect(code).toBeTruthy();
+
+    const verified = await httpJson(
+      creatorApiUrl,
+      'POST',
+      '/v1/public/purchase-recovery/verify',
+      { body: { email, code } },
+    );
+    expect(verified.status).toBe(200);
+    const session = String(verified.body.recovery_session);
+    const recovered = await httpJson(
+      creatorApiUrl,
+      'GET',
+      '/v1/public/purchase-recovery/orders',
+      { headers: { authorization: `Bearer ${session}` } },
+    );
+    expect(recovered.status).toBe(200);
+    expect(recovered.body.orders).toEqual([
+      expect.objectContaining({ order_id: orderId, item_slug: slug }),
+    ]);
+    const recoveredHandle = await httpJson(
+      creatorApiUrl,
+      'POST',
+      '/v1/public/purchase-recovery/handle',
+      {
+        headers: { authorization: `Bearer ${session}` },
+        body: { order_id: orderId },
+      },
+    );
+    expect(recoveredHandle.status).toBe(200);
+    const replacement = purchaseCookie(recoveredHandle.headers);
+    expect(replacement).toBeTruthy();
+    const recoveredStatus = await httpJson(
+      creatorApiUrl,
+      'GET',
+      '/v1/public/purchase',
+      { headers: { cookie: `fm_purchase=${replacement}` } },
+    );
+    expect(recoveredStatus.status).toBe(200);
+    expect(recoveredStatus.body.payment_status).toBe('paid');
+    expect(recoveredStatus.body.use_link).toBe(useLink);
+
+    const authorized = await httpJson(fakeUrl, 'POST', '/use/authorize', {
+      body: { access_secret: accessSecret },
+    });
+    expect(authorized.status).toBe(200);
+    expect(authorized.body.decision).toBe('allowed');
+    expect(authorized.body.units_held).toBe(1);
+    const holdId = String(authorized.body.hold_id);
+    const settled = await httpJson(fakeUrl, 'POST', '/use/settle', {
+      body: { hold_id: holdId, actual_units: 1 },
+    });
+    expect(settled.status).toBe(200);
+    expect(settled.body.settled).toBe(1);
+    const remainingAfterSettle = Number(settled.body.remaining);
+    expect(remainingAfterSettle).toBe(4);
+
+    const second = await httpJson(fakeUrl, 'POST', '/use/authorize', {
+      body: { access_secret: accessSecret },
+    });
+    expect(second.status).toBe(200);
+    expect(second.body.decision).toBe('allowed');
+    const released = await httpJson(fakeUrl, 'POST', '/use/release', {
+      body: { hold_id: second.body.hold_id },
+    });
+    expect(released.status).toBe(200);
+    expect(released.body.released).toBe(true);
+    expect(released.body.remaining).toBe(remainingAfterSettle);
+
+    for (let count = 0; count < remainingAfterSettle; count += 1) {
+      const next = await httpJson(fakeUrl, 'POST', '/use/authorize', {
+        body: { access_secret: accessSecret },
+      });
+      expect(next.status).toBe(200);
+      expect(next.body.decision).toBe('allowed');
+      const nextSettled = await httpJson(fakeUrl, 'POST', '/use/settle', {
+        body: { hold_id: next.body.hold_id, actual_units: 1 },
+      });
+      expect(nextSettled.status).toBe(200);
+    }
+    const exhausted = await httpJson(fakeUrl, 'POST', '/use/authorize', {
+      body: { access_secret: accessSecret },
+    });
+    expect(exhausted.status).toBe(200);
+    expect(exhausted.body).toMatchObject({
+      decision: 'denied',
+      hold_id: null,
+      units_held: 0,
+      remaining: 0,
+    });
+
+    const stored = await pool.query<{
+      access_secret_hash: string | null;
+      access_secret_ciphertext: string | null;
+    }>(
+      'SELECT access_secret_hash, access_secret_ciphertext FROM entitlement WHERE id = $1',
+      [entitlementId],
+    );
+    expect(stored.rows[0]?.access_secret_hash).not.toBeNull();
+    expect(stored.rows[0]?.access_secret_ciphertext).not.toBeNull();
+    expect(stored.rows[0]?.access_secret_ciphertext).not.toBe(accessSecret);
+
+    const revoked = await httpJson(
+      creatorApiUrl,
+      'POST',
+      `/v1/operator/entitlements/${entitlementId}/revoke`,
+      { headers: operatorAuth },
+    );
+    expect(revoked.status).toBe(204);
+    const purged = await pool.query<{
+      access_secret_hash: string | null;
+      access_secret_ciphertext: string | null;
+    }>(
+      'SELECT access_secret_hash, access_secret_ciphertext FROM entitlement WHERE id = $1',
+      [entitlementId],
+    );
+    expect(purged.rows[0]).toEqual({
+      access_secret_hash: null,
+      access_secret_ciphertext: null,
+    });
+
+    const afterRevoke = await httpJson(
+      creatorApiUrl,
+      'GET',
+      '/v1/public/purchase',
+      { headers: { cookie: `fm_purchase=${replacement}` } },
+    );
+    expect(afterRevoke.status).toBe(200);
+    expect(afterRevoke.body.use_link).toBeNull();
+    const denied = await httpJson(fakeUrl, 'POST', '/use/authorize', {
+      body: { access_secret: accessSecret },
+    });
+    expect(denied.status).toBe(403);
+    const afterRevokeOrders = await httpJson(
+      creatorApiUrl,
+      'GET',
+      '/v1/public/purchase-recovery/orders',
+      { headers: { authorization: `Bearer ${session}` } },
+    );
+    expect(afterRevokeOrders.status).toBe(200);
+    expect(afterRevokeOrders.body.orders).toEqual([]);
+
+    const allLogs = [...serviceLines, ...usageLines, ...fakeLines].join('\n');
+    expect(allLogs).not.toContain(accessSecret);
+    expect(allLogs).not.toContain('hb_use');
+    expect(fakeLines.join('\n')).toContain('"event":"creator.use.authorized"');
+    expect(fakeLines.join('\n')).toContain('"event":"creator.use.settled"');
+    expect(fakeLines.join('\n')).toContain('"event":"creator.use.released"');
   });
 
   it('reports a failing step with its cause and leaves the stack up', async () => {

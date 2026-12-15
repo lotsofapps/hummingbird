@@ -198,6 +198,7 @@ type ItemRow = {
   provider: ItemView['provider'];
   product_ref: string;
   endpoint_url: string;
+  service_url: string | null;
   creator_connection_id: string | null;
   provider_connection_id: string | null;
   display_metadata: ItemView['display_metadata'];
@@ -216,6 +217,7 @@ function itemRecord(row: ItemRow): ItemRecord {
     provider: row.provider,
     productRef: row.product_ref,
     endpointUrl: row.endpoint_url,
+    serviceUrl: row.service_url,
     creatorConnectionId: row.creator_connection_id,
     providerConnectionId: row.provider_connection_id,
     displayMetadata: row.display_metadata,
@@ -277,7 +279,7 @@ function couponError(error: unknown): never {
 }
 
 const itemColumns = `id, project_id, slug, link_id, plan_version_id, provider, product_ref,
-  endpoint_url, creator_connection_id, provider_connection_id,
+  endpoint_url, service_url, creator_connection_id, provider_connection_id,
   display_metadata, presentation, published_at, created_at`;
 
 function itemColumnValue(
@@ -293,6 +295,8 @@ function itemColumnValue(
       return row.product_ref;
     case 'endpoint_url':
       return row.endpoint_url;
+    case 'service_url':
+      return row.service_url;
     case 'creator_connection_id':
       return row.creator_connection_id;
     case 'provider_connection_id':
@@ -414,9 +418,9 @@ async function insertItemRow(
   const inserted = await client.query<ItemRow>(
     `INSERT INTO sellable_item
       (creator_id, project_id, slug, link_id, plan_version_id, provider,
-       product_ref, endpoint_url, creator_connection_id,
+       product_ref, endpoint_url, service_url, creator_connection_id,
        provider_connection_id, display_metadata, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING ${itemColumns}`,
     [
       creatorId,
@@ -427,6 +431,7 @@ async function insertItemRow(
       item.provider,
       item.product_ref,
       endpointUrl,
+      item.service_url ?? null,
       item.creator_connection_id,
       item.provider_connection_id,
       item.display_metadata,
@@ -989,6 +994,7 @@ export class PostgresOfferStore implements OfferStore {
           ['provider', 'provider'],
           ['product_ref', 'product_ref'],
           ['endpoint_url', 'endpoint_url'],
+          ['service_url', 'service_url'],
           ['creator_connection_id', 'creator_connection_id'],
           ['provider_connection_id', 'provider_connection_id'],
           ['display_metadata', 'display_metadata'],

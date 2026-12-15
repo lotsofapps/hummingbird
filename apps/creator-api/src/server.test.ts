@@ -119,6 +119,7 @@ function offers(): OfferStore {
           hero_url: null,
           gallery_urls: [],
         },
+        serviceUrl: null,
         publishedAt: null,
         createdAt: new Date('2026-01-01T00:00:00Z'),
       },
@@ -3814,6 +3815,7 @@ describe('creator-api server', () => {
                 hero_url: null,
                 gallery_urls: [],
               },
+              serviceUrl: null,
               publishedAt: null,
               createdAt: new Date('2026-01-01T00:00:00Z'),
             }
@@ -3895,6 +3897,7 @@ describe('creator-api server', () => {
         hero_url: null,
         gallery_urls: [],
       },
+      serviceUrl: null,
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
     });
@@ -3978,6 +3981,77 @@ describe('creator-api server', () => {
     expect(store.updateItem).not.toHaveBeenCalled();
   });
 
+  it('accepts an https service URL on an item and refuses unsafe ones', async () => {
+    const store = offers();
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    vi.mocked(store.updateItem).mockImplementation(async (input) => ({
+      id: itemId,
+      projectId,
+      slug: 'item-one',
+      linkId: 'link-one',
+      planVersionId: plan.id,
+      provider: 'stripe',
+      productRef: 'product-1',
+      endpointUrl: 'https://creator.example/api',
+      creatorConnectionId: null,
+      providerConnectionId: null,
+      displayMetadata: {
+        name: 'Starter',
+        description: 'A starter item',
+        image_url: 'https://creator.example/image.png',
+      },
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
+      serviceUrl: input.changes.service_url ?? null,
+      publishedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    }));
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+
+    for (const serviceUrl of [
+      'http://creator.example/use',
+      'https://user:pass@creator.example/use',
+      'https://creator.example/use#hb_use=secret',
+    ]) {
+      const refused = await server.inject({
+        method: 'PATCH',
+        url: `/v1/items/${itemId}`,
+        headers,
+        payload: { project_id: projectId, service_url: serviceUrl },
+      });
+      expect(refused.statusCode).toBe(400);
+    }
+    expect(store.updateItem).not.toHaveBeenCalled();
+
+    const accepted = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: {
+        project_id: projectId,
+        service_url: 'https://creator.example/use',
+      },
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json()).toMatchObject({
+      service_url: 'https://creator.example/use',
+    });
+
+    const cleared = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: { project_id: projectId, service_url: null },
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json()).toMatchObject({ service_url: null });
+  });
+
   it("another creator's item cannot be edited", async () => {
     const store = offers();
     const ownItemId = '22222222-2222-4222-8222-222222222222';
@@ -4008,6 +4082,7 @@ describe('creator-api server', () => {
           hero_url: null,
           gallery_urls: [],
         },
+        serviceUrl: null,
         publishedAt: null,
         createdAt: new Date('2026-01-01T00:00:00Z'),
       };
@@ -4279,6 +4354,12 @@ function purchaseServer(
     purchaseStatus?: Awaited<
       ReturnType<CommerceStore['getPurchaseStatus']>
     > | null;
+    useSecret?: {
+      serviceUrl: string;
+      secret: string;
+      expiresAt?: Date;
+      revokedAt?: Date | null;
+    };
   } = {},
 ) {
   const encryption = createAesGcmEncryption('55'.repeat(32));
@@ -4356,6 +4437,18 @@ function purchaseServer(
               snapshot,
               createdAt: new Date('2026-03-01T00:00:00Z'),
               redeemedAt: null,
+              serviceUrl: options.useSecret?.serviceUrl ?? null,
+              entitlement: options.useSecret
+                ? {
+                    expiresAt:
+                      options.useSecret.expiresAt ??
+                      new Date(Date.now() + 60_000),
+                    revokedAt: options.useSecret.revokedAt ?? null,
+                    accessSecretCiphertext: encryption.encrypt(
+                      options.useSecret.secret,
+                    ),
+                  }
+                : null,
             }
           : options.purchaseStatus
         : null,
@@ -4495,6 +4588,66 @@ describe('purchase handle cookie transport', () => {
       headers: { authorization: `Bearer ${fixture.statusHandle}` },
     });
     expect(header.statusCode).toBe(200);
+  });
+
+  it('returns the use link while active and omits it after revocation or expiry', async () => {
+    const active = purchaseServer({
+      useSecret: {
+        serviceUrl: 'https://creator.example/use',
+        secret: 'use-secret-1',
+      },
+    });
+    server = active.server;
+    const activeStatus = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(active.statusHandle)}`,
+      },
+    });
+    expect(activeStatus.statusCode).toBe(200);
+    expect(activeStatus.json()).toMatchObject({
+      payment_status: 'paid',
+      use_link: 'https://creator.example/use#hb_use=use-secret-1',
+    });
+    await server.close();
+
+    const revoked = purchaseServer({
+      useSecret: {
+        serviceUrl: 'https://creator.example/use',
+        secret: 'use-secret-2',
+        revokedAt: new Date(),
+      },
+    });
+    server = revoked.server;
+    const revokedStatus = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(revoked.statusHandle)}`,
+      },
+    });
+    expect(revokedStatus.statusCode).toBe(200);
+    expect(revokedStatus.json().use_link).toBeNull();
+    await server.close();
+
+    const expired = purchaseServer({
+      useSecret: {
+        serviceUrl: 'https://creator.example/use',
+        secret: 'use-secret-3',
+        expiresAt: new Date(Date.now() - 60_000),
+      },
+    });
+    server = expired.server;
+    const expiredStatus = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(expired.statusHandle)}`,
+      },
+    });
+    expect(expiredStatus.statusCode).toBe(200);
+    expect(expiredStatus.json().use_link).toBeNull();
   });
 
   it('rejects a cookie and authorization header that disagree', async () => {

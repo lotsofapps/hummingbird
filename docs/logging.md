@@ -41,7 +41,11 @@ Never written: claim codes, access secrets, API keys, creator keys, provider
 keys, webhook secrets, OIDC secrets, passwords, tokens, authorization headers,
 buyer or recovery email addresses, and ticket links or ticket tokens. A ticket
 token appears only in the mint response that created it; the platform stores its
-hash and never reads the token back into a log, a read or an error. Two layers guard it, and they act
+hash and never reads the token back into a log, a read or an error. A paid
+buyer's use link puts the access secret in the browser fragment
+(`#hb_use=<secret>`); the creator's page reads it client-side and sends it only
+in a request body to the Usage API, so neither the link nor its fragment ever
+belongs in a server URL, a request log or a log field. Two layers guard it, and they act
 differently on purpose:
 
 - **The writer drops the field and keeps the event.** A caller who passes a

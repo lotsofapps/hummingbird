@@ -45,6 +45,11 @@ export type AuditContext = {
 };
 
 export type Ledger = {
+  /** Resolve the one entitlement for a presented access secret hash. */
+  resolveEntitlementBySecret(input: {
+    creatorId: string;
+    accessSecretHash: string;
+  }): Promise<string | null>;
   authorize(input: {
     creatorId: string;
     entitlementId: string;
@@ -199,17 +204,28 @@ export function createLedgerUseCases(
       request: AuthorizeRequest,
       run: RunLog = noRunLog,
     ) {
+      const accessSecretHash = hashAccessSecret(request.access_secret);
+      const entitlementId =
+        request.entitlement_id ??
+        (await ledger.resolveEntitlementBySecret({
+          creatorId: creator.creatorId,
+          accessSecretHash,
+        }));
+      if (!entitlementId) {
+        const error = new LedgerError('forbidden', 'invalid access secret');
+        run.event('run.failed', { cause: error.message });
+        throw error;
+      }
       const cost = await operationPolicies.operationCost({
         creatorId: creator.creatorId,
-        entitlementId: request.entitlement_id,
+        entitlementId,
         operation: request.operation,
       });
       if (!cost) throw new LedgerError('not_found', 'entitlement not found');
       const at = now();
       const idempotencyKeyHash = hashIdempotencyKey(request.idempotency_key);
-      const accessSecretHash = hashAccessSecret(request.access_secret);
       const payloadHash = hashPayload({
-        entitlementId: request.entitlement_id,
+        entitlementId,
         operation: request.operation,
         accessSecretHash,
       });
@@ -217,7 +233,7 @@ export function createLedgerUseCases(
         creator.creatorId,
         'authorize',
         'entitlement',
-        request.entitlement_id,
+        entitlementId,
         { remaining: null },
         { operation: request.operation },
         idempotencyKeyHash,
@@ -230,7 +246,7 @@ export function createLedgerUseCases(
       // never reported as a plan or operation problem.
       const result = await ledger.authorize({
         creatorId: creator.creatorId,
-        entitlementId: request.entitlement_id,
+        entitlementId,
         accessSecretHash,
         operation: request.operation,
         cost,
@@ -244,13 +260,13 @@ export function createLedgerUseCases(
       if (error) {
         run.event('run.failed', {
           cause: error.message,
-          entitlement_id: request.entitlement_id,
+          entitlement_id: entitlementId,
         });
         throw error;
       }
       run.event('usage.authorized', {
         outcome: result.decision,
-        entitlement_id: request.entitlement_id,
+        entitlement_id: entitlementId,
         hold_id: result.holdId,
         operation: request.operation,
       });

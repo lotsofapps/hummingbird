@@ -206,3 +206,135 @@ export async function postPaidNotice({
     ...(signal ? { signal } : {}),
   });
 }
+
+/** Shared options for the Usage API calls. */
+export type UsageApiOptions = {
+  target?: PlatformTarget;
+  /** An exact platform origin, for a caller that already checked it. */
+  origin?: string;
+  /** The creator server API key that proves the creator tenant. */
+  apiKey: string;
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+};
+
+export type AuthorizeUsageOptions = UsageApiOptions & {
+  /** Optional when the access secret alone identifies the entitlement. */
+  entitlementId?: string;
+  accessSecret: string;
+  operation: string;
+  idempotencyKey: string;
+};
+
+export type UsageAuthorization = {
+  decision: 'allowed' | 'denied';
+  hold_id: string | null;
+  units_held: number;
+  remaining: number;
+  expires_at: string | null;
+};
+
+export type SettleUsageOptions = UsageApiOptions & {
+  holdId: string;
+  actualUnits: number;
+  idempotencyKey: string;
+};
+
+export type UsageSettlement = {
+  settled: number;
+  units_returned: number;
+  remaining: number;
+};
+
+export type ReleaseUsageOptions = UsageApiOptions & {
+  holdId: string;
+  idempotencyKey: string;
+};
+
+export type UsageRelease = {
+  released: boolean;
+  remaining: number;
+};
+
+export class UsageApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'UsageApiError';
+  }
+}
+
+async function postUsage<T>(
+  options: UsageApiOptions,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<T> {
+  const response = await postToPlatform({
+    ...(options.target ? { target: options.target } : {}),
+    ...(options.origin ? { origin: options.origin } : {}),
+    path,
+    body: JSON.stringify(body),
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${options.apiKey}`,
+    },
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+  const text = await response.text();
+  let payload: unknown = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const message = record(payload)?.message;
+    throw new UsageApiError(
+      response.status,
+      `creator-sdk: usage API answered ${response.status}${
+        typeof message === 'string' ? `: ${message}` : ''
+      }`,
+    );
+  }
+  return payload as T;
+}
+
+/**
+ * Asks the Usage API to hold quota for one operation. The access secret alone
+ * resolves the entitlement; pass `entitlementId` too when the creator already
+ * knows it.
+ */
+export function authorizeUsage(
+  options: AuthorizeUsageOptions,
+): Promise<UsageAuthorization> {
+  return postUsage(options, '/v1/usage/authorize', {
+    ...(options.entitlementId ? { entitlement_id: options.entitlementId } : {}),
+    access_secret: options.accessSecret,
+    operation: options.operation,
+    idempotency_key: options.idempotencyKey,
+  });
+}
+
+/** Settles an open hold with the units the operation actually used. */
+export function settleUsage(
+  options: SettleUsageOptions,
+): Promise<UsageSettlement> {
+  return postUsage(options, '/v1/usage/settle', {
+    hold_id: options.holdId,
+    actual_units: options.actualUnits,
+    idempotency_key: options.idempotencyKey,
+  });
+}
+
+/** Releases an open hold and returns all its units. */
+export function releaseUsage(
+  options: ReleaseUsageOptions,
+): Promise<UsageRelease> {
+  return postUsage(options, '/v1/usage/release', {
+    hold_id: options.holdId,
+    idempotency_key: options.idempotencyKey,
+  });
+}

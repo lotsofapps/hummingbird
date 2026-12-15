@@ -256,6 +256,19 @@ async function recordExpirations(
 export class PostgresLedger implements Ledger {
   constructor(private readonly pool: Pool) {}
 
+  async resolveEntitlementBySecret(input: {
+    creatorId: string;
+    accessSecretHash: string;
+  }): Promise<string | null> {
+    const result = await this.pool.query<{ id: string }>(
+      `SELECT id FROM entitlement
+       WHERE creator_id = $1 AND access_secret_hash = $2
+       LIMIT 2`,
+      [input.creatorId, input.accessSecretHash],
+    );
+    return result.rows.length === 1 ? result.rows[0]!.id : null;
+  }
+
   async expireDue(now = new Date(), batchSize = 100): Promise<number> {
     if (!Number.isSafeInteger(batchSize) || batchSize < 1)
       throw new RangeError('batchSize must be a positive safe integer');
@@ -452,8 +465,11 @@ export class PostgresLedger implements Ledger {
         creator_id: string;
         revoked_at: Date | null;
         access_secret_hash: string | null;
+        access_secret_ciphertext: string | null;
       }>(
-        `SELECT creator_id, revoked_at, access_secret_hash FROM entitlement
+        `SELECT creator_id, revoked_at, access_secret_hash,
+                access_secret_ciphertext
+         FROM entitlement
          WHERE id = $1 FOR UPDATE`,
         [input.entitlementId],
       );
@@ -462,7 +478,9 @@ export class PostgresLedger implements Ledger {
       if (row.revoked_at)
         return { creatorId: row.creator_id, revokedAt: row.revoked_at };
       await client.query(
-        `UPDATE entitlement SET revoked_at = $2, access_secret_hash = NULL
+        `UPDATE entitlement
+         SET revoked_at = $2, access_secret_hash = NULL,
+             access_secret_ciphertext = NULL
          WHERE id = $1`,
         [input.entitlementId, input.now],
       );
@@ -472,7 +490,9 @@ export class PostgresLedger implements Ledger {
           ...input.audit,
           before: {
             revoked: false,
-            secret_purged: row.access_secret_hash === null,
+            secret_purged:
+              row.access_secret_hash === null &&
+              row.access_secret_ciphertext === null,
           },
           after: { revoked: true, secret_purged: true },
         },

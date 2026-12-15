@@ -100,6 +100,10 @@ export function PurchasePage() {
   const claimReady = paid && status.fulfillment_status === 'fulfilled';
   const claimCode = status?.claim_code ?? null;
   const claimed = secret !== null || status?.claimed_at != null;
+  const hasServiceUrl = status?.service_url != null;
+  const useLink = secret?.use_link ?? status?.use_link ?? null;
+  const accessActive = secret !== null || status?.access_active === true;
+  const live = accessActive && (useLink !== null || !hasServiceUrl);
 
   return (
     <BuyerShell provider={status?.provider}>
@@ -128,12 +132,22 @@ export function PurchasePage() {
           </header>
 
           <h1 className="receipt-title">
-            {claimed ? 'Your access is live.' : 'Payment received.'}
+            {!paid
+              ? 'Payment received.'
+              : claimed && live
+                ? 'Your access is live.'
+                : claimed
+                  ? 'Your order is paid.'
+                  : 'Payment received.'}
           </h1>
           <p className="receipt-sub">
-            {claimed
-              ? 'Use this key with the endpoint.'
-              : 'Keep this page. It is your receipt.'}
+            {!paid || !claimed
+              ? 'Keep this page. It is your receipt.'
+              : live
+                ? useLink
+                  ? 'Your order is paid. Use the link below to open the service.'
+                  : 'Use this key with the endpoint.'
+                : 'Your order is paid. This access is no longer active.'}
           </p>
 
           {!paid ? (
@@ -163,8 +177,37 @@ export function PurchasePage() {
 
           {claimed ? (
             <section className="receipt-access" data-receipt-access>
-              <span className="label">ACCESS KEY</span>
-              {secret ? (
+              <span className="label">
+                {hasServiceUrl ? 'USE LINK' : 'ACCESS KEY'}
+              </span>
+              {useLink ? (
+                <>
+                  <div className="receipt-secret" data-receipt-use-link>
+                    <span className="mono">{useLink}</span>
+                    <CopySecret secret={useLink} />
+                  </div>
+                  <p className="receipt-note">
+                    Open this link to use {status.offer_name}. Keep it private;
+                    it works while your access is active.
+                  </p>
+                  <dl className="receipt-facts">
+                    <div>
+                      <dt>Included</dt>
+                      <dd className="mono">
+                        {status.quota} {status.quota_unit}
+                      </dd>
+                    </div>
+                    {secret ? (
+                      <div>
+                        <dt>Expires</dt>
+                        <dd className="mono">
+                          {formatDate(secret.expires_at)}
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                </>
+              ) : secret ? (
                 <>
                   <div className="receipt-secret">
                     <span className="mono">
@@ -191,6 +234,11 @@ export function PurchasePage() {
                     </div>
                   </dl>
                 </>
+              ) : hasServiceUrl ? (
+                <p className="receipt-note">
+                  Your order is paid. The use link is shown only while your
+                  access is active. Ask the seller for support if you need it.
+                </p>
               ) : (
                 <p className="receipt-note">
                   This key was shown once when you claimed it. It cannot be
@@ -245,9 +293,9 @@ export function PurchasePage() {
           </div>
 
           <p className="receipt-lost">
-            Lost the link? Recover this purchase with the email you entered.
-            Codes cannot be recovered after you claim; ask the seller for
-            support.
+            {hasServiceUrl
+              ? 'Lost the link? Recover this purchase with the email you entered to open this page again while access is active. Ask the seller for support if access has ended.'
+              : 'Lost the link? Recover this purchase with the email you entered. Codes cannot be recovered after you claim; ask the seller for support.'}
           </p>
 
           <div className="receipt-actions">

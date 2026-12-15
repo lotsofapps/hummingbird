@@ -33,6 +33,7 @@ const ledger = {
     creatorId: 'creator-1',
     revokedAt: new Date('2026-10-27T12:00:00Z'),
   })),
+  resolveEntitlementBySecret: vi.fn(async () => entitlementId),
 } satisfies Ledger;
 const creatorKeys: CreatorKeyReader = {
   findActiveCreatorKey: vi.fn(async (keyHash) =>

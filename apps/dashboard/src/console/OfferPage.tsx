@@ -97,6 +97,7 @@ function OfferEditSheet({
   const [iconUrl, setIconUrl] = useState(item.presentation.icon_url ?? '');
   const [heroUrl, setHeroUrl] = useState(item.presentation.hero_url ?? '');
   const [gallery, setGallery] = useState(item.presentation.gallery_urls);
+  const [serviceUrl, setServiceUrl] = useState(item.service_url ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -118,6 +119,7 @@ function OfferEditSheet({
           hero_url: heroUrl.trim() || null,
           gallery_urls: gallery.map((url) => url.trim()).filter(Boolean),
         },
+        service_url: serviceUrl.trim() || null,
       });
       onSaved();
       onClose();
@@ -167,6 +169,17 @@ function OfferEditSheet({
                 </option>
               ))}
             </select>
+          </Field>
+          <Field
+            label="Service URL"
+            hint="optional HTTPS page the buyer's use link opens"
+          >
+            <input
+              value={serviceUrl}
+              onChange={(event) => setServiceUrl(event.target.value)}
+              maxLength={2000}
+              placeholder="https://…"
+            />
           </Field>
           <div className="layout-block">
             <div className="label">Layout</div>
@@ -292,11 +305,12 @@ function PreviewSheet({
         <div className="n">{plan?.quota ?? 0}</div>
         <div className="u">{plan?.quota_unit ?? 'credits'}</div>
         <div className="pane">
-          <div className="plabel">Access key</div>
-          <div className="pkey">shown once after purchase</div>
+          <div className="plabel">Use link</div>
+          <div className="pkey">shown while access is active</div>
           <div className="pnote">
-            The key is issued on the buyer page after payment. It is never shown
-            on this console page.
+            The use link is issued on the buyer page after payment and can be
+            shown again while access is active. It is never shown on this
+            console page.
           </div>
         </div>
       </div>
@@ -792,6 +806,7 @@ export function OfferPage({
         provider: item.provider,
         product_ref: item.product_ref,
         endpoint_url: item.endpoint_url,
+        service_url: item.service_url,
         creator_connection_id: creatorConnectionId,
         provider_connection_id: providerConnectionId,
         display_metadata: {
@@ -947,6 +962,10 @@ export function OfferPage({
             <div className="v">{item.product_ref}</div>
             <div className="k">Endpoint</div>
             <div className="v">{shortUrl(item.endpoint_url)}</div>
+            <div className="k">Service URL</div>
+            <div className="v">
+              {item.service_url ? shortUrl(item.service_url) : '—'}
+            </div>
             <div className="k">Display</div>
             <div className="v">
               {item.display_metadata.name} <i>· from your endpoint</i>

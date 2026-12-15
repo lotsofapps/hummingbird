@@ -71,6 +71,7 @@ const item = {
   provider: 'stripe',
   product_ref: 'prod_demo_1',
   endpoint_url: 'https://creator.example/metadata',
+  service_url: null,
   creator_connection_id: 'connection_1',
   provider_connection_id: 'provider_connection_1',
   display_metadata: {
@@ -285,6 +286,9 @@ const stubs: Record<string, unknown> = {
     validity_seconds: order.validity_seconds,
     created_at: fixtureTime,
     claimed_at: null,
+    service_url: null,
+    access_active: false,
+    use_link: null,
   },
 };
 
@@ -2274,6 +2278,193 @@ describe('dashboard visual', () => {
         expect(await purchase.page.locator('.receipt-code').innerText()).toBe(
           'CLAIM-ABCD1234',
         );
+        expect(purchase.failures).toEqual([]);
+      } finally {
+        await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the paid use link on the purchase page while access is active',
+    { timeout: 120_000 },
+    async () => {
+      const useLink = 'https://creator.example/use#hb_use=test-secret';
+      const purchase = await openPage(browser!, 390, origin, '/purchase', {
+        overrides: {
+          '/v1/public/purchase': {
+            ...(stubs['/v1/public/purchase'] as Record<string, unknown>),
+            claim_code: null,
+            claimed_at: fixtureTime,
+            service_url: 'https://creator.example/use',
+            access_active: true,
+            use_link: useLink,
+          },
+        },
+      });
+      try {
+        await visible(
+          purchase.page.getByRole('heading', {
+            level: 1,
+            name: 'Your access is live.',
+          }),
+          'purchase live heading',
+        );
+        expect(
+          (
+            await purchase.page.locator('[data-receipt-use-link]').innerText()
+          ).trim(),
+        ).toContain(useLink);
+        await visible(
+          purchase.page.getByRole('button', { name: 'Copy' }),
+          'copy use link',
+        );
+        expect(
+          await purchase.page.locator('.receipt-access .label').innerText(),
+        ).toBe('USE LINK');
+        expect(purchase.failures).toEqual([]);
+      } finally {
+        await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps the access-key wording when a no-service-URL order is claimed again',
+    { timeout: 120_000 },
+    async () => {
+      const purchase = await openPage(browser!, 390, origin, '/purchase', {
+        overrides: {
+          '/v1/public/purchase': {
+            ...(stubs['/v1/public/purchase'] as Record<string, unknown>),
+            claim_code: null,
+            claimed_at: fixtureTime,
+            service_url: null,
+            access_active: true,
+            use_link: null,
+          },
+        },
+      });
+      try {
+        await visible(
+          purchase.page.getByRole('heading', {
+            level: 1,
+            name: 'Your access is live.',
+          }),
+          'purchase access-key heading',
+        );
+        expect(
+          (await purchase.page.locator('.receipt-sub').innerText()).trim(),
+        ).toBe('Use this key with the endpoint.');
+        expect(
+          await purchase.page.locator('.receipt-access .label').innerText(),
+        ).toBe('ACCESS KEY');
+        expect(
+          await purchase.page.locator('[data-receipt-use-link]').count(),
+        ).toBe(0);
+        expect(
+          (await purchase.page.locator('.receipt-note').innerText()).trim(),
+        ).toContain('This key was shown once when you claimed it.');
+        expect(
+          await purchase.page.locator('[data-receipt]').innerText(),
+        ).not.toContain('no longer active');
+        expect(purchase.failures).toEqual([]);
+      } finally {
+        await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the access key with no link right after claiming a no-service-URL order',
+    { timeout: 120_000 },
+    async () => {
+      const purchase = await openPage(browser!, 390, origin, '/purchase', {
+        replies: {
+          '/v1/public/claims/redeem': {
+            status: 200,
+            body: {
+              entitlement_id: 'entitlement_1',
+              access_secret: 'fm_paid_secret_shown_once',
+              expires_at: fixtureTime,
+              use_link: null,
+            },
+          },
+        },
+      });
+      try {
+        await visible(
+          purchase.page.getByRole('button', { name: 'Claim this code' }),
+          'claim button',
+        );
+        await purchase.page
+          .getByRole('button', { name: 'Claim this code' })
+          .click();
+        await visible(
+          purchase.page.getByRole('heading', {
+            level: 1,
+            name: 'Your access is live.',
+          }),
+          'purchase claimed access-key heading',
+        );
+        expect(
+          (await purchase.page.locator('.receipt-sub').innerText()).trim(),
+        ).toBe('Use this key with the endpoint.');
+        expect(
+          await purchase.page.locator('.receipt-access .label').innerText(),
+        ).toBe('ACCESS KEY');
+        expect(
+          await purchase.page.locator('[data-receipt-access]').innerText(),
+        ).toContain('fm_paid_••••••once');
+        expect(
+          await purchase.page.locator('[data-receipt-use-link]').count(),
+        ).toBe(0);
+        expect(
+          await purchase.page.locator('[data-receipt]').innerText(),
+        ).not.toContain('Use the link below');
+        expect(purchase.failures).toEqual([]);
+      } finally {
+        await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows a no-longer-active message after a service-URL order ends',
+    { timeout: 120_000 },
+    async () => {
+      const purchase = await openPage(browser!, 390, origin, '/purchase', {
+        overrides: {
+          '/v1/public/purchase': {
+            ...(stubs['/v1/public/purchase'] as Record<string, unknown>),
+            claim_code: null,
+            claimed_at: fixtureTime,
+            service_url: 'https://creator.example/use',
+            access_active: false,
+            use_link: null,
+          },
+        },
+      });
+      try {
+        await visible(
+          purchase.page.getByRole('heading', {
+            level: 1,
+            name: 'Your order is paid.',
+          }),
+          'purchase ended heading',
+        );
+        expect(
+          (await purchase.page.locator('.receipt-sub').innerText()).trim(),
+        ).toBe('Your order is paid. This access is no longer active.');
+        expect(
+          await purchase.page.locator('.receipt-access .label').innerText(),
+        ).toBe('USE LINK');
+        expect(
+          (await purchase.page.locator('.receipt-access').innerText()).trim(),
+        ).toContain('The use link is shown only while your access is active.');
+        expect(
+          await purchase.page.locator('[data-receipt-use-link]').count(),
+        ).toBe(0);
         expect(purchase.failures).toEqual([]);
       } finally {
         await purchase.page.context().close();

@@ -40,6 +40,12 @@ services:
       PADDLE_NOTIFICATION_SECRET: '${PADDLE_NOTIFICATION_SECRET:-}'
       HUMMINGBIRD_PLATFORM: '${HUMMINGBIRD_PLATFORM:-development}'
       FAKE_ALLOWED_PLATFORM_ORIGINS: '${FAKE_ALLOWED_PLATFORM_ORIGINS:-}'
+      # Empty serves no use page. Set USAGE_BASE_URL and HUMMINGBIRD_SERVER_KEY
+      # to serve GET /use, which reads the buyer's secret from the link fragment
+      # and checks quota through the Usage API. FAKE_USAGE_OPERATION names the
+      # operation the page charges; unset is answer.
+      USAGE_BASE_URL: '${USAGE_BASE_URL:-}'
+      FAKE_USAGE_OPERATION: '${FAKE_USAGE_OPERATION:-answer}'
     # /health is unconditional: it answers 200 without a bearer. The probe
     # follows PORT; the interpreter is the image's own node.
     healthcheck:
