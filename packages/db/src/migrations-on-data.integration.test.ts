@@ -153,6 +153,17 @@ suite('migrations against rows', () => {
       'SELECT count(*)::int AS orders FROM commerce_order',
     );
     expect(counts.rows[0]?.orders).toBe(1);
+
+    // Keep both the project-service audit type from PR #102 and the integration
+    // link type, whichever migration number lands last.
+    const constraint = await pool.query<{ definition: string }>(
+      `SELECT pg_get_constraintdef(oid) AS definition
+       FROM pg_constraint
+       WHERE conrelid = 'audit_log'::regclass
+         AND conname = 'audit_log_entity_type_check'`,
+    );
+    expect(constraint.rows[0]?.definition).toContain("'project_service'");
+    expect(constraint.rows[0]?.definition).toContain("'integration_link'");
   });
 
   it('holds provider connections and coupons to tenant and value constraints', async () => {

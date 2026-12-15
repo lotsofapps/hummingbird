@@ -1456,7 +1456,8 @@ Unknown, malformed and revoked links all answer the generic
 `404 {"code":"not_found","message":"integration link not found"}`. The route
 is limited to 60 requests per minute per client IP and answers `Cache-Control:
 no-store` and `Referrer-Policy: no-referrer`. Revoke a link as soon as the
-outside system should stop; no server key is needed to use or revoke it.
+outside system should stop; calling the link needs no server key, while
+revoking it needs creator auth.
 
 ### Console button and API choice
 
@@ -2076,14 +2077,13 @@ carry the ticket token or claim code.
 | --- | --- | --- | --- |
 | `POST /v1/tickets` | Strict `{project_id, sellable_item_id, idempotency_key (uuid), payment_code?, channel?, amount_minor?}` | `200 MintedTicket` with one-time link, `state:"active"`, `expires_at`, `payment_code` | `400` body/key; `401`; `404` item/project; `409` spent/expired repeat; `503` reservation unavailable. Retry same key. |
 | `POST /v1/items/:id/claim-code` | Strict `{project_id, idempotency_key (8-128 printable ASCII), payment_code?, channel?, amount_minor?}` | `200 {"claim_code"}` | `400`, `401`, `404`, `409`, `503` as detailed in [Claim code](#claim-code). Retry same key after `503`. |
-| `POST /v1/items/:id/integration-links` | Strict `{project_id}` | `201 {id, link, created_at}`; link shown once | `400`, `401`, `404` item/project, `409` item not ready. |
+| `POST /v1/items/:id/integration-links` | Strict `{project_id}` | `201 {id, link, created_at}`; link shown once | `400` body/item not ready, `401`, `404` item/project. |
 | `GET /v1/items/:id/integration-links?project_id=` | Query `project_id` | `{integration_links:[{id, created_at, revoked_at}]}`; never a token or link | `400`, `401`, `404`. |
 | `DELETE /v1/integration-links/:id?project_id=` | Query `project_id` | `204` | `400`, `401`, `404` unknown/foreign/already revoked. |
 | `POST /v1/public/integrations/:token/claim-code` | Strict `{idempotency_key (8-128 printable ASCII), payment_code?, channel?, amount_minor?}`; no key | `200 {"claim_code"}` | Generic `404 not_found integration link not found` for unknown/malformed/revoked token; `400`; `429` over 60/min/IP. Retry same key after `503`. |
 | `GET /v1/public/tickets/:token` | Path token | `TicketView`: `{name, description, image_url, price_minor, currency, quota, quota_unit, validity_seconds, seller_name, channel, expires_at}` | Unknown/spent/expired/invalid token: `404 not_found ticket not found` with no-store and no-referrer. `429 rate_limited` over 60/min/IP. |
 | `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at}`; no `use_link` | Same generic `404` after spend/expiry; `429`. One spend wins. |
 | `POST /v1/public/tickets/:token/claim-code` | None | `{claim_code}` | Same generic `404` after spend/expiry; `429`. One spend wins. |
-| `POST /v1/public/integrations/:token/claim-code` | Strict `{idempotency_key, payment_code?, channel?, amount_minor?}` | `{claim_code}` | Generic `404 integration link not found`; `400`; `429`. Token scoped to one live item. |
 | `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` (`use_link` is `<service_url>?hb_use=<secret>` or `&hb_use=<secret>` when present) | `400` invalid body; `404` unknown/invalid code (generic); `409` claim not redeemable; `429` rate limit. Never log the code or the use link. Show secret once. |
 
 ### Paid notice

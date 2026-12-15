@@ -27,4 +27,4 @@ ALTER TABLE audit_log ADD CONSTRAINT audit_log_entity_type_check
     'creator_key', 'plan_version', 'sellable_item', 'coupon',
     'coupon_redemption', 'provider_secret', 'project',
     'provider_price_link', 'payment_proof', 'paid_notice', 'offer_option',
-    'ticket', 'integration_link'));
+    'project_service', 'ticket', 'integration_link'));
