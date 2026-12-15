@@ -451,6 +451,8 @@ type PageOptions = {
   replies?: Record<string, { status: number; body: unknown }>;
   /** A specific answer for a GET, so a page's signed-out state can render. */
   getReplies?: Record<string, { status: number; body: unknown }>;
+  /** A GET body computed on each request, so a write can change the next read. */
+  bodies?: Record<string, () => unknown>;
 };
 
 async function openPage(
@@ -563,6 +565,17 @@ async function openPage(
         status: getReply.status,
         contentType: 'application/json',
         body: JSON.stringify(getReply.body),
+      });
+      return;
+    }
+    const bodyReply =
+      options.bodies?.[`${pathname}${url.search}`] ??
+      options.bodies?.[pathname];
+    if (bodyReply) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(bodyReply()),
       });
       return;
     }
@@ -2841,6 +2854,290 @@ describe('dashboard visual', () => {
         expect(failures.filter((failure) => !failure.includes('400'))).toEqual(
           [],
         );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'switches projects and reloads on the new project without old content',
+    { timeout: 120_000 },
+    async () => {
+      const secondProject = { ...project, id: 'project_2', name: 'Second' };
+      const secondOrder = {
+        ...order,
+        id: 'order_2',
+        project_id: secondProject.id,
+        slug: 'second-offer',
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          overrides: {
+            '/v1/projects': [project, secondProject],
+            '/v1/orders?project_id=project_2&limit=100': [secondOrder],
+            '/v1/claims?project_id=project_2&limit=100': [],
+            '/v1/entitlements?project_id=project_2&limit=100': [],
+            '/v1/items?project_id=project_2': [],
+            '/v1/connections?project_id=project_2': {
+              display_name: 'Acme Studio',
+              creator_connections: [],
+              provider_connections: connections.provider_connections,
+            },
+            '/v1/audit?project_id=project_2&limit=100': [],
+          },
+          delaysAfterFirst: { '/v1/orders': 2000 },
+        },
+      );
+      try {
+        const chip = page.locator('.f-chip');
+        const firstSale = page.locator('.sale').first();
+        await visible(firstSale, 'first project sale');
+        expect(await text(firstSale)).toContain('demo-item');
+        expect(await text(chip)).toContain('default');
+
+        await chip.click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'project sheet');
+        expect(await sheet.locator('.orow').count()).toBe(2);
+        await sheet.locator('.orow', { hasText: 'Second' }).first().click();
+
+        await expect
+          .poll(() => text(chip), { timeout: 15_000 })
+          .toContain('second');
+        await expect
+          .poll(() => page.evaluate(() => localStorage.getItem('hb.project')), {
+            timeout: 15_000,
+          })
+          .toBe('project_2');
+        expect(
+          await page.locator('.sale', { hasText: 'demo-item' }).count(),
+        ).toBe(0);
+        await visible(page.getByText('Reading sales…'), 'new project loading');
+        await expect
+          .poll(() => text(page.locator('.sale').first()), { timeout: 15_000 })
+          .toContain('second-offer');
+        expect(
+          await page.locator('.sale', { hasText: 'demo-item' }).count(),
+        ).toBe(0);
+
+        await page.reload({ waitUntil: 'load' });
+        await expect
+          .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
+          .toContain('second');
+        await expect
+          .poll(() => text(page.locator('.sale').first()), { timeout: 15_000 })
+          .toContain('second-offer');
+        expect(
+          await page.evaluate(() => localStorage.getItem('hb.project')),
+        ).toBe('project_2');
+        expect(
+          await page.locator('.sale', { hasText: 'demo-item' }).count(),
+        ).toBe(0);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'creates a new project, shows it, and keeps it after reload',
+    { timeout: 120_000 },
+    async () => {
+      const createdProject = {
+        ...project,
+        id: 'project_2',
+        name: 'Second',
+        endpoint_count: 0,
+        plan_count: 0,
+        item_count: 0,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          written,
+          bodies: {
+            '/v1/projects': () =>
+              written.some(
+                (entry) =>
+                  entry.method === 'POST' && entry.path === '/v1/projects',
+              )
+                ? [project, createdProject]
+                : [project],
+          },
+          replies: {
+            '/v1/projects': { status: 201, body: createdProject },
+          },
+          overrides: {
+            '/v1/orders?project_id=project_2&limit=100': [],
+            '/v1/claims?project_id=project_2&limit=100': [],
+            '/v1/entitlements?project_id=project_2&limit=100': [],
+            '/v1/items?project_id=project_2': [],
+            '/v1/connections?project_id=project_2': {
+              display_name: 'Acme Studio',
+              creator_connections: [],
+              provider_connections: connections.provider_connections,
+            },
+          },
+        },
+      );
+      try {
+        await visible(page.locator('.sale').first(), 'first project sale');
+        expect(await text(page.locator('.sale').first())).toContain(
+          'demo-item',
+        );
+        await page.locator('.f-chip').click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'project sheet');
+        await sheet.getByLabel('Name').fill('Second');
+        await sheet.getByRole('button', { name: 'Create project' }).click();
+        await expect
+          .poll(() => written.at(-1), { timeout: 15_000 })
+          .toMatchObject({
+            path: '/v1/projects',
+            method: 'POST',
+            body: { name: 'Second' },
+          });
+        await expect
+          .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
+          .toContain('second');
+        await expect
+          .poll(() => page.evaluate(() => localStorage.getItem('hb.project')), {
+            timeout: 15_000,
+          })
+          .toBe('project_2');
+        const empty = page.locator('.empty');
+        await visible(empty, 'new project empty sales');
+        expect(await text(empty)).toContain('no sales yet');
+        expect(await page.locator('.sale').count()).toBe(0);
+
+        await page.reload({ waitUntil: 'load' });
+        await expect
+          .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
+          .toContain('second');
+        await visible(page.locator('.empty'), 'empty sales after reload');
+        expect(await text(page.locator('.empty'))).toContain('no sales yet');
+        expect(await page.locator('.sale').count()).toBe(0);
+        expect(
+          await page.evaluate(() => localStorage.getItem('hb.project')),
+        ).toBe('project_2');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'folds archived projects and confirms unarchive from the project list',
+    { timeout: 120_000 },
+    async () => {
+      const archivedProject = {
+        ...project,
+        id: 'project_old',
+        name: 'Old',
+        state: 'archived',
+      };
+      const unarchived = { ...archivedProject, state: 'live' };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          written,
+          bodies: {
+            '/v1/projects': () =>
+              written.some(
+                (entry) =>
+                  entry.method === 'POST' &&
+                  entry.path === '/v1/projects/project_old/unarchive',
+              )
+                ? [project, unarchived]
+                : [project, archivedProject],
+          },
+          replies: {
+            '/v1/projects/project_old/unarchive': {
+              status: 200,
+              body: unarchived,
+            },
+          },
+        },
+      );
+      try {
+        await visible(page.locator('.sale').first(), 'live project sale');
+        await page.locator('.f-chip').click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'project sheet');
+        expect(await sheet.getByText('Default', { exact: true }).count()).toBe(
+          1,
+        );
+        expect(await sheet.getByText('Old', { exact: true }).count()).toBe(0);
+
+        const toggle = sheet.locator('.arch-toggle');
+        await visible(toggle, 'archived group toggle');
+        expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(await text(toggle)).toContain('archived');
+        await toggle.click();
+        expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+
+        const row = sheet.locator('.orow.archived');
+        await visible(row, 'archived project row');
+        expect(await text(row)).toContain('old');
+        expect(await text(row)).toContain('archived ·');
+        expect(await text(row)).toContain('unarchive');
+        await page.mouse.move(0, 0);
+        expect(
+          await row.evaluate((node) => Number(getComputedStyle(node).opacity)),
+        ).toBeLessThan(1);
+
+        await row.getByRole('button', { name: 'Unarchive' }).click();
+        const confirm = sheet.locator('.confirm');
+        await visible(confirm, 'unarchive confirmation');
+        expect(await text(confirm)).toContain('unarchive old?');
+        expect(written.some((entry) => entry.path.endsWith('/unarchive'))).toBe(
+          false,
+        );
+        await confirm.getByRole('button', { name: 'Cancel' }).click();
+        await expect.poll(() => sheet.locator('.confirm').count()).toBe(0);
+        expect(written.some((entry) => entry.path.endsWith('/unarchive'))).toBe(
+          false,
+        );
+
+        await row.getByRole('button', { name: 'Unarchive' }).click();
+        await visible(sheet.locator('.confirm'), 'unarchive confirmation');
+        await sheet
+          .locator('.confirm')
+          .getByRole('button', { name: 'Unarchive Old' })
+          .click();
+        await expect
+          .poll(() => written.at(-1), { timeout: 15_000 })
+          .toMatchObject({
+            path: '/v1/projects/project_old/unarchive',
+            method: 'POST',
+          });
+        await expect
+          .poll(() => sheet.locator('.orow.archived').count(), {
+            timeout: 15_000,
+          })
+          .toBe(0);
+        const liveOld = sheet.locator('.orow', { hasText: 'Old' }).first();
+        await visible(liveOld, 'unarchived project row');
+        expect(
+          await liveOld.getByRole('button', { name: 'Unarchive' }).count(),
+        ).toBe(0);
+        expect(await text(liveOld)).toContain('switch');
+        expect(failures).toEqual([]);
       } finally {
         await page.context().close();
       }

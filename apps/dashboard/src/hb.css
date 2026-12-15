@@ -477,6 +477,14 @@
   background: var(--hb-orange); color: var(--hb-ink);
   padding: .2cqw .45cqw;
 }
+.hb .orow.archived { opacity: .55; }
+.hb .orow.archived:hover, .hb .orow.archived:focus-within { opacity: 1; }
+.hb .orow button.orow-act {
+  background: none; border: 0; border-bottom: 1px solid var(--hb-ink);
+  padding: 0 0 .12cqw; cursor: pointer;
+}
+.hb .orow button.orow-act:hover { border-bottom-color: var(--hb-orange); }
+.hb .archived-list { margin-top: .3cqw; }
 .hb .listacts { display: flex; flex-wrap: wrap; gap: 1.6cqw; margin-top: 1.6cqw; }
 
 /* ---------- text action ---------- */
