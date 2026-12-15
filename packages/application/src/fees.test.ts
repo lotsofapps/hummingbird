@@ -45,14 +45,11 @@ const paypalMicropayments = model({
   sourceUrl: 'https://www.paypal.com/us/business/paypal-business-fees',
 });
 
-const allProviders = ['stripe', 'paddle', 'paypal'] as const;
-
 function quote(
   models: FeeModelRecord[],
   input: {
     priceMinor: number;
     currency?: string;
-    connectedProviders?: ('stripe' | 'paddle' | 'paypal')[];
     creatorCountry?: string;
     buyerRegion?: string;
   },
@@ -61,7 +58,6 @@ function quote(
   return createFeeQuoteUseCases(store).quote({
     priceMinor: input.priceMinor,
     currency: input.currency ?? 'USD',
-    connectedProviders: [...(input.connectedProviders ?? allProviders)],
     ...(input.creatorCountry === undefined
       ? {}
       : { creatorCountry: input.creatorCountry }),
@@ -72,7 +68,7 @@ function quote(
 }
 
 describe('provider fee quotes', () => {
-  it('ranks connected providers by real money and marks the cheapest', async () => {
+  it('ranks providers by real money and marks the cheapest', async () => {
     const result = await quote(
       [stripe, paddle, paypalStandard, paypalMicropayments],
       { priceMinor: 500 },
@@ -138,18 +134,6 @@ describe('provider fee quotes', () => {
     expect(result.quotes[0]?.suggested).toBe(true);
   });
 
-  it('only ranks providers the creator has connected', async () => {
-    const result = await quote([stripe, paddle, paypalStandard], {
-      priceMinor: 500,
-      connectedProviders: ['paddle'],
-    });
-    expect(result.quotes).toHaveLength(1);
-    expect(result.quotes[0]).toMatchObject({
-      provider: 'paddle',
-      suggested: true,
-    });
-  });
-
   it('filters by currency, creator country and buyer region', async () => {
     const restricted = model({
       provider: 'paddle',
@@ -203,17 +187,5 @@ describe('provider fee quotes', () => {
     expect(byProvider.get('paypal')?.minimum_for_under_10_percent_minor).toBe(
       111,
     );
-  });
-
-  it('returns no quotes when nothing is connected', async () => {
-    const result = await quote([stripe], {
-      priceMinor: 500,
-      connectedProviders: [],
-    });
-    expect(result).toEqual({
-      price_minor: 500,
-      currency: 'USD',
-      quotes: [],
-    });
   });
 });

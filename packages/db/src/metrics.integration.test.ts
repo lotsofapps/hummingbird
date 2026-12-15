@@ -76,13 +76,6 @@ suite('operational counts', () => {
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
     });
-    const providerConnectionId = await store.attachOwnedConnection({
-      creatorId,
-      provider: 'paddle',
-      providerAccountId: 'seller-1',
-      checkoutUrl: 'https://creator.example/checkout',
-      actorId: creatorId,
-    });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
          (creator_id, project_id, version, name, price_minor, currency, quota,
@@ -95,18 +88,11 @@ suite('operational counts', () => {
     const item = await pool.query<{ id: string }>(
       `INSERT INTO sellable_item
          (creator_id, project_id, slug, plan_version_id, provider, product_ref,
-          endpoint_url, creator_connection_id, provider_connection_id,
-          display_metadata)
+          endpoint_url, creator_connection_id, display_metadata)
        VALUES ($1, $2, 'item', $3, 'paddle', 'product-1',
-         'https://creator.example/api', $4, $5, '{"name":"Item"}')
+         'https://creator.example/api', $4, '{"name":"Item"}')
        RETURNING id`,
-      [
-        creatorId,
-        projectId,
-        planVersionId,
-        creatorConnectionId,
-        providerConnectionId,
-      ],
+      [creatorId, projectId, planVersionId, creatorConnectionId],
     );
     sellableItemId = item.rows[0]!.id;
   });

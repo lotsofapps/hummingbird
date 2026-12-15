@@ -61,7 +61,6 @@ const item = {
   endpoint_url: 'https://creator.example/metadata',
   service_url: null,
   creator_connection_id: 'connection_1',
-  provider_connection_id: 'provider_connection_1',
   display_metadata: {
     name: 'Demo item',
     description: 'A sellable item served from the stub Creator API.',

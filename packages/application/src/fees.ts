@@ -26,7 +26,6 @@ export type FeeModelStore = {
 export type FeeQuoteInput = {
   priceMinor: number;
   currency: string;
-  connectedProviders: ProviderName[];
   creatorCountry?: string | undefined;
   buyerRegion?: string | undefined;
 };
@@ -63,14 +62,12 @@ function minimumForUnderTenPercent(model: FeeModelRecord): number | null {
 export function createFeeQuoteUseCases(store: FeeModelStore) {
   return {
     async quote(input: FeeQuoteInput): Promise<ProviderFeesView> {
-      const connected = new Set(input.connectedProviders);
       const best = new Map<
         ProviderName,
         { model: FeeModelRecord; feeMinor: number }
       >();
       for (const model of await store.listFeeModels()) {
         if (model.currency !== input.currency) continue;
-        if (!connected.has(model.provider)) continue;
         if (!eligible(model, input)) continue;
         const feeMinor = feeFor(model, input.priceMinor);
         const current = best.get(model.provider);

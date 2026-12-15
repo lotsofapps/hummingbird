@@ -214,7 +214,6 @@ type ItemRow = {
   endpoint_url: string;
   service_url: string | null;
   creator_connection_id: string | null;
-  provider_connection_id: string | null;
   display_metadata: ItemView['display_metadata'];
   presentation: unknown;
   published_at: Date | null;
@@ -233,7 +232,6 @@ function itemRecord(row: ItemRow): ItemRecord {
     endpointUrl: row.endpoint_url,
     serviceUrl: row.service_url,
     creatorConnectionId: row.creator_connection_id,
-    providerConnectionId: row.provider_connection_id,
     displayMetadata: row.display_metadata,
     presentation: presentationView(row.presentation),
     publishedAt: row.published_at,
@@ -293,7 +291,7 @@ function couponError(error: unknown): never {
 }
 
 const itemColumns = `id, project_id, slug, link_id, plan_version_id, provider, product_ref,
-  endpoint_url, service_url, creator_connection_id, provider_connection_id,
+  endpoint_url, service_url, creator_connection_id,
   display_metadata, presentation, published_at, created_at`;
 
 function itemColumnValue(
@@ -313,8 +311,6 @@ function itemColumnValue(
       return row.service_url;
     case 'creator_connection_id':
       return row.creator_connection_id;
-    case 'provider_connection_id':
-      return row.provider_connection_id;
     case 'display_metadata':
       return row.display_metadata;
     case 'presentation':
@@ -433,8 +429,8 @@ async function insertItemRow(
     `INSERT INTO sellable_item
       (creator_id, project_id, slug, link_id, plan_version_id, provider,
        product_ref, endpoint_url, service_url, creator_connection_id,
-       provider_connection_id, display_metadata, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       display_metadata, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING ${itemColumns}`,
     [
       creatorId,
@@ -447,7 +443,6 @@ async function insertItemRow(
       endpointUrl,
       item.service_url ?? null,
       item.creator_connection_id,
-      item.provider_connection_id,
       item.display_metadata,
       now,
     ],
@@ -1037,7 +1032,6 @@ export class PostgresOfferStore implements OfferStore {
           ['endpoint_url', 'endpoint_url'],
           ['service_url', 'service_url'],
           ['creator_connection_id', 'creator_connection_id'],
-          ['provider_connection_id', 'provider_connection_id'],
           ['display_metadata', 'display_metadata'],
           ['presentation', 'presentation'],
         ];
@@ -1157,9 +1151,6 @@ export class PostgresOfferStore implements OfferStore {
       }>(
         `SELECT item.plan_version_id, item.provider
          FROM sellable_item AS item
-         JOIN provider_connection AS provider
-           ON provider.creator_id = item.creator_id
-          AND provider.id = item.provider_connection_id
          WHERE item.creator_id = $1 AND item.id = $2
          FOR UPDATE OF item`,
         [input.creatorId, input.itemId],

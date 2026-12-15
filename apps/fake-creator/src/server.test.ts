@@ -489,7 +489,6 @@ describe('fake-creator checkout face', () => {
     expect(html).toContain('name="amount_minor" value="500"');
     expect(html).toContain('name="currency" value="USD"');
     expect(html).not.toContain('name="platform_base_url"');
-    expect(html).not.toContain('name="provider_connection_id"');
     expect(html).toContain('USD 5.00');
     expect(html).toContain('>Pay</button>');
     expect(html).not.toContain('whsec_test');

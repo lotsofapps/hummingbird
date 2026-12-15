@@ -25,12 +25,6 @@ import {
   CreatorEndpointUnreachableError,
   createCreatorEndpointUseCases,
 } from '@hummingbird/application/creator-endpoints';
-import {
-  ProviderConnectionInUseError,
-  ProviderConnectionInputError,
-  ProviderConnectionNotFoundError,
-  createProviderConnectionUseCases,
-} from '@hummingbird/application/provider-connections';
 import { createFeeQuoteUseCases } from '@hummingbird/application/fees';
 import type { OfferStore } from '@hummingbird/application/offers';
 import { createOfferUseCases } from '@hummingbird/application/offers';
@@ -60,8 +54,6 @@ import {
 import {
   acknowledgeProviderPriceRequest,
   attachCreatorEndpointRequest,
-  attachOwnedProviderConnectionRequest,
-  rotateProviderConnectionRequest,
   saveCreatorEndpointRequest,
   saveOfferOptionsRequest,
   saveProfileRequest,
@@ -1615,116 +1607,6 @@ export function createServer({
     creator,
   });
 
-  const providerConnectionUseCases = createProviderConnectionUseCases({
-    store: {
-      attachOwnedConnection: async (input) => {
-        if (!connections.attachOwnedConnection)
-          throw new ConnectionInputError(
-            'provider connections are unavailable in this build',
-          );
-        return connections.attachOwnedConnection(input);
-      },
-      retireOwnedConnection: async (input) => {
-        if (!connections.retireOwnedConnection)
-          throw new ConnectionInputError(
-            'provider connections are unavailable in this build',
-          );
-        return connections.retireOwnedConnection(input);
-      },
-      rotateOwnedConnection: async (input) => {
-        if (!connections.rotateOwnedConnection)
-          throw new ConnectionInputError(
-            'provider connections are unavailable in this build',
-          );
-        return connections.rotateOwnedConnection(input);
-      },
-    },
-  });
-
-  app.get('/v1/provider-connections', async (request, reply) => {
-    const creatorId = await creatorIdFrom(
-      request.headers.authorization,
-      request.headers.cookie,
-    );
-    if (!creatorId) return unauthorized(reply, 'creator key');
-    try {
-      return await readUseCases.listProviderConnections(creatorId);
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
-  app.post('/v1/provider-connections', async (request, reply) => {
-    const creatorId = await creatorIdFrom(
-      request.headers.authorization,
-      request.headers.cookie,
-    );
-    if (!creatorId) return unauthorized(reply, 'creator key');
-    const parsed = attachOwnedProviderConnectionRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
-    try {
-      const attached = await providerConnectionUseCases.attach({
-        creatorId,
-        provider: parsed.data.provider,
-        providerAccountId: parsed.data.provider_account_id,
-        checkoutUrl: parsed.data.checkout_url,
-        actorId: creatorId,
-      });
-      return reply.code(201).send({ connection_id: attached.id });
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
-  app.post<{ Params: { id: string } }>(
-    '/v1/provider-connections/:id/rotate',
-    async (request, reply) => {
-      const creatorId = await creatorIdFrom(
-        request.headers.authorization,
-        request.headers.cookie,
-      );
-      if (!creatorId) return unauthorized(reply, 'creator key');
-      if (!uuidPattern.test(request.params.id))
-        return notFound(reply, 'provider connection');
-      const parsed = rotateProviderConnectionRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
-      try {
-        const rotated = await providerConnectionUseCases.rotate({
-          creatorId,
-          connectionId: request.params.id,
-          providerAccountId: parsed.data.provider_account_id,
-          checkoutUrl: parsed.data.checkout_url,
-          actorId: creatorId,
-        });
-        return reply.code(201).send({ connection_id: rotated.id });
-      } catch (error) {
-        return sendError(reply, error);
-      }
-    },
-  );
-
-  app.post<{ Params: { id: string } }>(
-    '/v1/provider-connections/:id/retire',
-    async (request, reply) => {
-      const creatorId = await creatorIdFrom(
-        request.headers.authorization,
-        request.headers.cookie,
-      );
-      if (!creatorId) return unauthorized(reply, 'creator key');
-      if (!uuidPattern.test(request.params.id))
-        return notFound(reply, 'provider connection');
-      try {
-        return await providerConnectionUseCases.retire({
-          creatorId,
-          connectionId: request.params.id,
-          actorId: creatorId,
-        });
-      } catch (error) {
-        return sendError(reply, error);
-      }
-    },
-  );
-
   app.post('/v1/connections', async (request, reply) => {
     const creatorId = await creatorIdFrom(
       request.headers.authorization,
@@ -1954,14 +1836,9 @@ export function createServer({
     const parsed = providerFeeQuery.safeParse(request.query);
     if (!parsed.success) return invalid(reply);
     try {
-      const providerConnections =
-        await reads.listProviderConnections(creatorId);
       const quote: FeeQuoteInput = {
         priceMinor: parsed.data.price_minor,
         currency: parsed.data.currency,
-        connectedProviders: providerConnections.map(
-          (connection) => connection.provider,
-        ),
         creatorCountry: parsed.data.country,
         buyerRegion: parsed.data.buyer_region,
       };
@@ -2065,35 +1942,6 @@ export function createServer({
                 actorId: operatorId,
               });
               return reply.code(201).send({ connection_id: connectionId });
-            } catch (error) {
-              return sendError(reply, error);
-            }
-          },
-        );
-
-        operator.post<{ Params: { creatorId: string } }>(
-          '/creators/:creatorId/connections',
-          async (request, reply) => {
-            if (!uuidPattern.test(request.params.creatorId))
-              return notFound(reply, 'creator');
-            const parsed = attachOwnedProviderConnectionRequest.safeParse(
-              request.body,
-            );
-            if (!parsed.success) return invalid(reply);
-            if (
-              connections.creatorExists &&
-              !(await connections.creatorExists(request.params.creatorId))
-            )
-              return notFound(reply, 'creator');
-            try {
-              const attached = await providerConnectionUseCases.attach({
-                creatorId: request.params.creatorId,
-                provider: parsed.data.provider,
-                providerAccountId: parsed.data.provider_account_id,
-                checkoutUrl: parsed.data.checkout_url,
-                actorId: operatorId,
-              });
-              return reply.code(201).send({ connection_id: attached.id });
             } catch (error) {
               return sendError(reply, error);
             }
@@ -2618,18 +2466,6 @@ function sendError(
       code: 'conflict',
       message: error.message,
       connection_id: error.connectionId,
-    });
-  if (error instanceof ProviderConnectionInputError)
-    return reply
-      .code(400)
-      .send({ code: 'invalid_request', message: error.message });
-  if (error instanceof ProviderConnectionNotFoundError)
-    return notFound(reply, 'provider connection');
-  if (error instanceof ProviderConnectionInUseError)
-    return reply.code(409).send({
-      code: 'conflict',
-      message: error.message,
-      item_slugs: [...error.itemSlugs],
     });
   if (error instanceof CreatorEndpointNotFoundError)
     return notFound(reply, 'creator endpoint');

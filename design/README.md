@@ -1,4 +1,4 @@
-<!-- design:locked:169c16f 2026-12-13 -->
+<!-- design:locked:dc97995 2026-12-15 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -8,7 +8,7 @@
 
 Locked with `design-system.md` and `ux.md` on 2026-12-11.
 This folder holds the three locked documents, the approved function map and the parts they
-name, ready to use: tokens, CSS, an icon set, eleven page mocks, four documentation pages and a
+name, ready to use: tokens, CSS, an icon set, ten page mocks, four documentation pages and a
 sheet of components.
 
 ## What is here
@@ -18,18 +18,18 @@ sheet of components.
 - `function-map.html` — the approved map: every creator function, the unit it belongs to, its grain test, the journeys, and what changed. It is the source the locked UX now follows.
 - `tokens.css` — every colour, type family, layout value and the motion value. No value outside `design-system.md` belongs here.
 - `components.css` — the frame, header, rail, trail, flat orange band, alert strip, table, live pane, offer head, sign-in entry, index and section rows, actions, steps, sheets, icons, and the 620 breakpoint.
-- `icons.svg` — the sprite. 20 symbols, one per term in the map in `ux.md`.
+- `icons.svg` — the sprite. 19 symbols, one per term in the map in `ux.md`.
 - `app-icon.svg` — the app mark: the approved designer hummingbird silhouette alone, one flat ink `#191a1b`, on a transparent background; no tile, disc, ring, ticks, grid or gradient. `app-icon-maskable.svg` is the same shape scaled for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
 - `hummingbird-shape.svg` — the raw bird shape, separate from the locked app icon: no background, `currentColor`, cropped to the bird. `hummingbird-shape-4096.png` is the same shape at 3704×4096, transparent, ink `#191a1b`.
-- `sales.html`, `offers.html`, `offer.html`, `plans.html`, `setup.html`, `project.html`, `your-service.html`, `payments.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.
+- `sales.html`, `offers.html`, `offer.html`, `plans.html`, `setup.html`, `project.html`, `your-service.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.
 - `login.html` — the sign-in entry: the provider set, the handoff, the four callback errors, the no-provider line and the Sales landing. No rail, no trail, no pane.
 - `mock-sales.html` — the proposed login landing: returning and new creator, two states on one page. It uses the kit's tokens and components; it is a mock, not a locked page.
 - `mock-offers.html` — the Offers concept: the index, one live offer, and a plan sheet with a version-change confirm over Plans. Same kit; a mock, not a locked page.
-- `mock-setup.html` — the Setup concept: the index, self-service Payments, and Project. Same kit; a mock, not a locked page.
+- `mock-setup.html` — the Setup concept: the index and Project. Same kit; a mock, not a locked page.
 - `index.html` — the pack: page links, palette, type.
 - `function-map.html` — the approved map as a page: the three places, the units, and the state words.
 - `components.html` — every part, drawn at 900 px, with its class names, including the sheet.
-- `icons.html` — all 20 terms and the app icon on one sheet.
+- `icons.html` — all 19 terms and the app icon on one sheet.
 - `doc.css` — styles for the four documentation pages only. Not part of the product.
 
 Open `index.html` in a browser to see the pack.
@@ -55,8 +55,9 @@ Open `index.html` in a browser to see the pack.
 ## Verification
 
 - Re-locked on 2026-12-11 to the approved function map. The structure changed: Sales opens,
-  Plans is a page under Offers, Payments is self-service, and the sale pane offers Reveal
-  code and Resend paid notice.
+  Plans is a page under Offers, and the sale pane offers Reveal code and Resend paid notice.
+- Re-locked on 2026-12-15 to remove the Payments setup page and provider connections
+  (`<!-- design:locked:dc97995 2026-12-15 -->`).
 - Rendered at 1280 and 390 on 2026-12-11, every changed page. Screenshots are in
   `docs/evidence/design-kit-hummingbird-map/`.
 - The sign-in entry and its states were added on 2026-12-11 and rendered at 1280 and 390:

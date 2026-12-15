@@ -13,7 +13,6 @@ import type {
   ItemView,
   OrderView,
   ProjectView,
-  ProviderConnectionView,
 } from '@hummingbird/contracts';
 import { api } from '../api';
 import { formatMoney, majorToMinor, shortId } from '../format';
@@ -38,7 +37,6 @@ type SalesData = {
   entitlements: EntitlementView[];
   items: ItemView[];
   connections: CreatorConnectionView[];
-  providers: ProviderConnectionView[];
 };
 
 const filters: { id: Stage | 'all'; label: string }[] = [
@@ -257,7 +255,6 @@ function SalePane({
   order,
   claim,
   entitlement,
-  provider,
   reveal,
   onReveal,
   onHistory,
@@ -268,7 +265,6 @@ function SalePane({
   order: OrderView;
   claim: ClaimView | undefined;
   entitlement: EntitlementView | undefined;
-  provider: ProviderConnectionView | undefined;
   reveal: string | null;
   onReveal: () => void;
   onHistory: () => void;
@@ -315,7 +311,7 @@ function SalePane({
       <div className={claim ? 'facts six' : 'facts'}>
         {fact(
           'Payment',
-          `${provider ? provider.provider : order.provider} · ${order.payment_status}`,
+          `${order.provider} · ${order.payment_status}`,
           order.source === 'off_platform'
             ? ['paid elsewhere', order.channel ?? 'channel not named']
             : ['hosted checkout'],
@@ -424,14 +420,13 @@ export function SalesPage({
   onProjectReload: () => void;
 }) {
   const load = useCallback(async (): Promise<SalesData> => {
-    const [orders, claims, entitlements, items, connections, providers] =
+    const [orders, claims, entitlements, items, connections] =
       await Promise.all([
         api.listOrders(project.id, 100),
         api.listClaims(project.id, 100),
         api.listEntitlements(project.id, 100),
         api.listItems(project.id),
         api.listConnections(project.id),
-        api.listProviderConnections(),
       ]);
     return {
       orders,
@@ -439,7 +434,6 @@ export function SalesPage({
       entitlements,
       items,
       connections: connections.creator_connections,
-      providers: providers.connections,
     };
   }, [project.id]);
   const remote = useRemote(load);
@@ -513,14 +507,6 @@ export function SalesPage({
         body: 'Paste the URL your service listens on. You will use it to fetch entitlements for every sale.',
         link: '/setup/your-service',
         label: 'Open Your service',
-      };
-    if (!data.providers.some((provider) => !provider.retired_at))
-      return {
-        step: 3,
-        title: 'Connect a payment provider',
-        body: 'Attach the account that takes the money. Buyers pay on the provider page.',
-        link: '/setup/payments',
-        label: 'Open Payments',
       };
     if (data.items.length === 0)
       return {
@@ -727,10 +713,6 @@ export function SalesPage({
                 order={order}
                 claim={claim}
                 entitlement={entitlement}
-                provider={(data?.providers ?? []).find(
-                  (entry) =>
-                    entry.provider === order.provider && !entry.retired_at,
-                )}
                 reveal={revealed[order.id] ?? null}
                 onReveal={() => void reveal(order)}
                 onHistory={() => setHistoryId(order.id)}

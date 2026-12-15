@@ -55,7 +55,6 @@ const usageKey = 'test-usage-key';
 
 const expectedEvents = [
   'creator.provisioned',
-  'provider.connection.created',
   'creator.endpoint.attached',
   'plan.created',
   'plan.version.created',
@@ -148,7 +147,6 @@ function buyerOptions(
     operatorToken,
     creatorEndpoint: fakeUrl,
     creatorBearerToken: creatorToken,
-    paddleBusinessId: 'seller_fake_buyer',
     journalDir,
     ...overrides,
   };
@@ -443,22 +441,6 @@ suite('fake-buyer server', () => {
     expect(project.status).toBe(201);
     const projectId = String(project.body.id);
 
-    const providerConnection = await httpJson(
-      creatorApiUrl,
-      'POST',
-      '/v1/provider-connections',
-      {
-        headers: creatorAuth,
-        body: {
-          provider: 'paddle',
-          provider_account_id: 'seller_direct_use',
-          checkout_url: 'https://checkout.example/checkout',
-        },
-      },
-    );
-    expect(providerConnection.status).toBe(201);
-    const providerConnectionId = String(providerConnection.body.connection_id);
-
     const endpoint = await httpJson(
       creatorApiUrl,
       'POST',
@@ -486,6 +468,7 @@ suite('fake-buyer server', () => {
         quota_unit: 'credits',
         validity_seconds: 86_400,
         operations: { answer: 1 },
+        checkout_url: 'https://checkout.example/checkout',
       },
     });
     expect(plan.status).toBe(201);
@@ -503,6 +486,7 @@ suite('fake-buyer server', () => {
           quota_unit: 'credits',
           validity_seconds: 86_400,
           operations: { answer: 1 },
+          checkout_url: 'https://checkout.example/checkout',
         },
       },
     );
@@ -520,7 +504,6 @@ suite('fake-buyer server', () => {
         endpoint_url: fakeUrl,
         service_url: serviceUrl,
         creator_connection_id: creatorConnectionId,
-        provider_connection_id: providerConnectionId,
         display_metadata: {
           name: 'Direct use item',
           description: 'Item with a creator service URL.',

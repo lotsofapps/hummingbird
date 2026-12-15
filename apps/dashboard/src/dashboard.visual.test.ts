@@ -73,7 +73,6 @@ const item = {
   endpoint_url: 'https://creator.example/metadata',
   service_url: null,
   creator_connection_id: 'connection_1',
-  provider_connection_id: 'provider_connection_1',
   display_metadata: {
     name: 'Demo item',
     description: 'A sellable item served from the stub Creator API.',
@@ -98,17 +97,6 @@ const connections = {
       endpoint_url: 'https://creator.example/metadata',
       created_at: fixtureTime,
       updated_at: fixtureTime,
-    },
-  ],
-  provider_connections: [
-    {
-      id: 'provider_connection_1',
-      provider: 'stripe',
-      provider_account_id: 'acct_demo_1',
-      checkout_url: 'https://creator.example/checkout',
-      verification_state: 'verified',
-      retired_at: null,
-      created_at: fixtureTime,
     },
   ],
 };
@@ -247,10 +235,6 @@ const stubs: Record<string, unknown> = {
       { id: 'key_revoked_1', created_at: fixtureTime, revoked_at: fixtureTime },
     ],
   },
-  '/v1/provider-connections': {
-    display_name: 'Acme Studio',
-    connections: connections.provider_connections,
-  },
   '/v1/coupons': { coupons: [coupon] },
   '/v1/orders': [order],
   '/v1/public/config': { buyer_url: null },
@@ -323,15 +307,6 @@ const cases: Case[] = [
     heading: 'Your service',
     level: 2,
     content: '.steps',
-  },
-  {
-    name: 'payments',
-    path: '/setup/payments',
-    heading: 'Payments',
-    level: 2,
-    content: '.conn',
-    trail: 'Setup / Payments',
-    screenshot: true,
   },
   {
     name: 'server-keys',
@@ -2177,7 +2152,6 @@ describe('dashboard visual', () => {
             '/v1/connections': {
               display_name: 'Acme Studio',
               creator_connections: [],
-              provider_connections: [],
             },
           },
         },
@@ -2203,109 +2177,6 @@ describe('dashboard visual', () => {
           sheet.getByRole('button', { name: 'Go to Server keys' }),
           'the Server keys link',
         );
-        expect(failures).toEqual([]);
-      } finally {
-        await page.context().close();
-      }
-    },
-  );
-
-  it(
-    'shows the refusal when a payment connection is retired while an offer uses it',
-    { timeout: 120_000 },
-    async () => {
-      const path = '/v1/provider-connections/provider_connection_1/retire';
-      const { page, failures } = await openPage(
-        browser!,
-        1280,
-        origin,
-        '/setup/payments',
-        {
-          replies: {
-            [path]: {
-              status: 409,
-              body: {
-                code: 'connection_in_use',
-                message: 'Offer demo-item still uses this connection.',
-              },
-            },
-          },
-        },
-      );
-      try {
-        const card = page.locator('.conn', { hasText: 'Stripe' }).first();
-        await visible(card, 'Stripe card');
-        await visible(
-          page.getByText('used by 1 offer', { exact: false }).first(),
-          'the offer count',
-        );
-        const cardText = (await card.innerText()).toLowerCase();
-        expect(cardText).toContain('verified');
-        expect(cardText).toContain('used by 1 offer');
-
-        await card.getByRole('button', { name: 'Retire' }).click();
-        const confirm = page.locator('.sheet');
-        await visible(confirm, 'retire confirm');
-        await confirm
-          .getByRole('button', { name: 'Retire connection' })
-          .click();
-        await visible(
-          page.getByText('Offer demo-item still uses this connection.', {
-            exact: false,
-          }),
-          'the refusal',
-        );
-        // The 409 is the expected answer here; Chromium logs it as a failed
-        // resource, so this flow does not use the strict console list.
-        expect(
-          failures.filter((failure) => !failure.includes('409 (Conflict)')),
-        ).toEqual([]);
-      } finally {
-        await page.context().close();
-      }
-    },
-  );
-
-  it(
-    'saves the checkout URL from the change-details sheet',
-    { timeout: 120_000 },
-    async () => {
-      const written: { path: string; method: string; body: unknown }[] = [];
-      const { page, failures } = await openPage(
-        browser!,
-        1280,
-        origin,
-        '/setup/payments',
-        {
-          written,
-          replies: {
-            '/v1/provider-connections/provider_connection_1/rotate': {
-              status: 200,
-              body: { connection_id: 'provider_connection_2' },
-            },
-          },
-        },
-      );
-      try {
-        const card = page.locator('.conn', { hasText: 'Stripe' }).first();
-        await visible(card, 'Stripe card');
-        await card.getByRole('button', { name: 'Change details' }).click();
-        const sheet = page.locator('.sheet');
-        await visible(sheet, 'change details sheet');
-        expect(await sheet.getByLabel('Account reference').count()).toBe(0);
-        const checkout = sheet.getByLabel('Checkout URL');
-        expect(await checkout.inputValue()).toBe(
-          'https://creator.example/checkout',
-        );
-        await checkout.fill('https://creator.example/pay');
-        await sheet.getByRole('button', { name: 'Save details' }).click();
-        await expect
-          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
-          .toEqual({ checkout_url: 'https://creator.example/pay' });
-        expect(written.at(-1)).toMatchObject({
-          path: '/v1/provider-connections/provider_connection_1/rotate',
-          method: 'POST',
-        });
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();

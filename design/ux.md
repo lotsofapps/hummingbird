@@ -1,4 +1,4 @@
-<!-- design:locked:7245803 2026-12-14 -->
+<!-- design:locked:dc97995 2026-12-15 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -6,8 +6,7 @@ Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function m
 verified-email creator accounts (owner decision 2026-12-10), the SDK section of the
 Your service guide (owner decision 2026-12-12) and the flat header band (owner decision
 2026-12-12). The owner approved the three
-places, the login landing, the sale pane and its actions, Plans under Offers, and self-service
-Payments.
+places, the login landing, the sale pane and its actions and Plans under Offers.
 Every console page here is drawn in this folder (open `index.html`). The earlier one-page
 mocks were retired and removed; git history holds them.
 
@@ -75,7 +74,7 @@ The three words, always in this order: **Sales**, **Offers**, **Setup**.
 
 Both landings come after the entry above. A returning creator sees:
 
-1. A two-count band: **N needs you** (paid notice to resend, a connection to fix) and
+1. A two-count band: **N needs you** (paid notice to resend, an endpoint to fix) and
    **M we are retrying** (payment confirmation, a replacement that is not available). Each
    count has its own `Show`. Retrying asks for nothing, so it is a separate count.
 2. A stage filter and a search field above the list.
@@ -136,17 +135,15 @@ A new creator sees:
   - A plan has one active version. An offer reads that live version; there is no per-offer
     version pin.
   - A plan version may name its own HTTPS checkout page. When it does, buyers of every
-    offer using the plan pay there; when it does not, the provider connection's page is
-    used, and when neither names one, the platform purchase page.
+    offer using the plan pay there; when it does not name one, the platform purchase page is used.
   - Adding a version or rolling back moves every offer using the plan.
   - Before it applies, a loud confirm names every affected offer and the new price. A plan
     opens as a sheet over Plans, so the trail stays `Offers / Plans`.
 
 ## Setup
 
-- A short index of five small pages, one question each, each with its state in plain words:
-  `Project`, `Your service`, `Payments`, `Server keys`, `Activity`. No tables, no routes on
-  the index.
+- A short index of four small pages, one question each, each with its state in plain words:
+  `Project`, `Your service`, `Server keys`, `Activity`. No tables, no routes on the index.
 - Every page under Setup opens with the trail `Setup / <page>` above its title; the trail is
   the way back.
 - Project: name, buyer-facing name, the offer options the plan editor reads (currencies,
@@ -158,13 +155,6 @@ A new creator sees:
   holds it. The integration guide lives here: the routes the service answers, the
   creator-facing calls (the catalog read, the provider price ack) and an SDK section for the
   paid notice with install and use steps. No stored secret is shown.
-- Payments: self-service. Attach a provider, change its checkout URL, retire one. A plan's
-  own checkout page, when set, wins over the connection's. A
-  checkout URL change is a rotation, written once, in four steps (add connection, repoint
-  offers, verify one event, retire the old row), because a connection's identity fields are
-  immutable. A connection carries no provider secret and the platform stores none.
-  Retiring is refused while an offer still uses the connection. No operator route in the
-  copy and no read-only page.
 - Server keys: key id, created time and state, with `Issue key` and `Revoke`, and a plain
   statement that the key goes in the service's `HUMMINGBIRD_SERVER_KEY`. A new key is shown
   once, in a sheet with `Copy`, and closing the sheet ends the only view. There is no
@@ -198,7 +188,7 @@ A new creator sees:
 - A sale opens in place. A `?order=` URL may open the same pane for a support link. A plan
   sheet may be `/offers/plans?plan=starter`, opened over Plans. Neither adds a trail level.
 - Dangerous acts sit at the bottom of the object's page or sheet, two-step, with the
-  consequence named: archive project, revoke key, retire connection, roll back plan,
+  consequence named: archive project, revoke key, remove endpoint, roll back plan,
   deactivate coupon.
 
 ## Terms and icons
@@ -219,7 +209,6 @@ A new creator sees:
 | Setup | sliders | rail |
 | Project | folder | Setup row |
 | Your service | server | Setup row |
-| Payments | card | Setup row |
 | Server keys | key | Setup row |
 | Activity | pulse | Setup row |
 | Claim | ticket | sale pane |
@@ -275,9 +264,11 @@ A new creator sees:
   lockup (`<!-- design:locked:169c16f 2026-12-13 -->`).
 - Re-locked again on 2026-12-14 to remove the fee breakdown card from the offer page
   (`<!-- design:locked:7245803 2026-12-14 -->`).
+- Re-locked again on 2026-12-15 to remove the Payments setup page and provider
+  connections (`<!-- design:locked:dc97995 2026-12-15 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
-  Offers, Offer, Plans, Setup, Project, Your service, Payments, Server keys, Activity.
+  Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
 - The icons are a first sheet and may be redrawn before implementation; the term map is
   fixed.
 - Create and edit sheets (new offer, issue key, rename, coupon) are named and drawn as the

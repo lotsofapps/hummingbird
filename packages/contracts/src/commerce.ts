@@ -277,10 +277,9 @@ export type PurchaseStatus = {
 
 /**
  * Operator request types. The operator side is a separate surface: it reads
- * across creators, never stores a buyer email or a provider secret, and masks
- * every provider account id before it reaches the page.
+ * across creators and never stores a buyer email or a provider secret.
  */
-export type OperatorRequestKind = 'verification' | 'support';
+export type OperatorRequestKind = 'support';
 
 export type OperatorRequestView = {
   id: string;

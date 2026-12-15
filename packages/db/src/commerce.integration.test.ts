@@ -433,12 +433,6 @@ suite('Postgres commerce store', () => {
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
     });
-    const providerConnectionId = await connections.attachOwnedConnection({
-      creatorId,
-      provider: 'stripe',
-      providerAccountId: 'acct_test',
-      actorId: 'operator-test',
-    });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
         (creator_id, project_id, version, name, price_minor, currency, quota,
@@ -452,17 +446,11 @@ suite('Postgres commerce store', () => {
       `INSERT INTO sellable_item
         (creator_id, project_id, slug, link_id, plan_version_id, provider,
          product_ref, endpoint_url, creator_connection_id,
-         provider_connection_id, display_metadata, published_at)
+         display_metadata, published_at)
        VALUES ($1, $2, 'item-one', 'commerce0001', $3, 'stripe', 'product-1',
-         'https://creator.example/api', $4, $5, '{"name":"Starter"}', now())
+         'https://creator.example/api', $4, '{"name":"Starter"}', now())
        RETURNING id`,
-      [
-        creatorId,
-        projectId,
-        plan.rows[0]!.id,
-        creatorConnectionId,
-        providerConnectionId,
-      ],
+      [creatorId, projectId, plan.rows[0]!.id, creatorConnectionId],
     );
     snapshot = {
       sellableItemId: item.rows[0]!.id,
@@ -473,7 +461,6 @@ suite('Postgres commerce store', () => {
       planVersionId: plan.rows[0]!.id,
       provider: 'stripe',
       creatorConnectionId,
-      providerConnectionId,
       endpointUrl: 'https://creator.example/api',
       priceMinor: 500,
       currency: 'USD',
@@ -502,7 +489,6 @@ suite('Postgres commerce store', () => {
       snapshot,
       metadataExpiresAt: null,
       providerPriceId: 'price_test',
-      providerVerificationState: 'pending',
       sellerName: 'Default',
       operations: { call: 3 },
       presentation: {
@@ -524,42 +510,7 @@ suite('Postgres commerce store', () => {
     expect(await store.findPublishedItem('item-one')).toBeNull();
   });
 
-  it('treats an empty creator-owned connection as having no checkout page', async () => {
-    const paddle = await pool.query<{ id: string }>(
-      `INSERT INTO provider_connection (creator_id, provider)
-       VALUES ($1, 'paddle') RETURNING id`,
-      [creatorId],
-    );
-    await pool.query(
-      `UPDATE sellable_item
-       SET provider = 'paddle', provider_connection_id = $3
-       WHERE creator_id = $1 AND id = $2`,
-      [creatorId, snapshot.sellableItemId, paddle.rows[0]!.id],
-    );
-    await pool.query(
-      `UPDATE provider_price_link SET provider = 'paddle'
-       WHERE creator_id = $1 AND sellable_item_id = $2`,
-      [creatorId, snapshot.sellableItemId],
-    );
-
-    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
-      snapshot: { provider: 'paddle', checkoutUrl: null },
-    });
-  });
-
-  it('uses the plan checkout page over the connection page, then the connection page, then none', async () => {
-    const connectionWithPage = await pool.query<{ id: string }>(
-      `INSERT INTO provider_connection (creator_id, provider, checkout_url)
-       VALUES ($1, 'paypal', $2) RETURNING id`,
-      [creatorId, 'https://connection.example/pay'],
-    );
-    await pool.query(
-      `UPDATE sellable_item
-       SET provider = 'paypal', provider_connection_id = $3
-       WHERE creator_id = $1 AND id = $2`,
-      [creatorId, snapshot.sellableItemId, connectionWithPage.rows[0]!.id],
-    );
-
+  it('uses the plan checkout page and falls back to none', async () => {
     const planWithPage = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
         (creator_id, project_id, version, name, price_minor, currency, quota,
@@ -593,16 +544,6 @@ suite('Postgres commerce store', () => {
       [creatorId, snapshot.sellableItemId, planWithoutPage.rows[0]!.id],
     );
     expect(await store.findPublishedItem('commerce0001')).toMatchObject({
-      snapshot: { checkoutUrl: 'https://connection.example/pay' },
-    });
-
-    await pool.query(
-      `UPDATE sellable_item
-       SET provider = 'stripe', provider_connection_id = $3
-       WHERE creator_id = $1 AND id = $2`,
-      [creatorId, snapshot.sellableItemId, snapshot.providerConnectionId],
-    );
-    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
       snapshot: { checkoutUrl: null },
     });
   });
@@ -634,7 +575,6 @@ suite('Postgres commerce store', () => {
       },
       metadataExpiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
       providerPriceId: 'price_test',
-      providerVerificationState: 'pending',
       sellerName: 'Default',
       operations: { call: 3 },
       presentation: {
@@ -673,7 +613,6 @@ suite('Postgres commerce store', () => {
       },
       metadataExpiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
       providerPriceId: 'price_test',
-      providerVerificationState: 'pending',
       sellerName: 'Default',
       operations: { call: 3 },
       presentation: {
@@ -2146,49 +2085,13 @@ suite('Postgres commerce store', () => {
     });
   });
 
-  it('refuses new checkout for an invalid provider connection', async () => {
-    const paddle = await pool.query<{ id: string }>(
-      `INSERT INTO provider_connection
-        (creator_id, provider, provider_account_id, checkout_url,
-         verification_state)
-       VALUES ($1, 'paddle', 'seller_test', 'https://seller.example/checkout',
-         'invalid')
-       RETURNING id`,
-      [creatorId],
-    );
-    await pool.query(
-      `UPDATE sellable_item SET provider = 'paddle', provider_connection_id = $3
-       WHERE creator_id = $1 AND id = $2`,
-      [creatorId, snapshot.sellableItemId, paddle.rows[0]!.id],
-    );
-    snapshot.provider = 'paddle';
-    snapshot.providerConnectionId = paddle.rows[0]!.id;
-
-    await expect(
-      createCheckoutRecord('unverified-seller'),
-    ).rejects.toMatchObject({
-      code: 'unavailable',
-      message: 'provider connection is not verified',
-    });
-  });
-
   it('requires a price link for the item current plan version', async () => {
-    const paddle = await pool.query<{ id: string }>(
-      `INSERT INTO provider_connection
-        (creator_id, provider, provider_account_id, checkout_url,
-         verification_state, verified_at)
-       VALUES ($1, 'paddle', 'seller_test', 'https://seller.example/checkout',
-         'verified', now())
-       RETURNING id`,
-      [creatorId],
-    );
     await pool.query(
-      `UPDATE sellable_item SET provider = 'paddle', provider_connection_id = $3
+      `UPDATE sellable_item SET provider = 'paddle'
        WHERE creator_id = $1 AND id = $2`,
-      [creatorId, snapshot.sellableItemId, paddle.rows[0]!.id],
+      [creatorId, snapshot.sellableItemId],
     );
     snapshot.provider = 'paddle';
-    snapshot.providerConnectionId = paddle.rows[0]!.id;
 
     await expect(createCheckoutRecord('seller-no-price')).rejects.toMatchObject(
       {
@@ -2243,7 +2146,6 @@ suite('Postgres commerce store', () => {
 
     expect(await store.findPublishedItem('commerce0001')).toMatchObject({
       providerPriceId: null,
-      providerVerificationState: 'pending',
     });
     await expect(createCheckoutRecord('stripe-no-price')).rejects.toMatchObject(
       {
@@ -2328,32 +2230,6 @@ suite('Postgres commerce store', () => {
     await expect(
       createCheckoutRecord('stripe-next-price'),
     ).resolves.toMatchObject({ orderId: expect.any(String) });
-  });
-
-  it('moves a provider connection from pending to verified on a matching payment', async () => {
-    const before = await pool.query<{ verification_state: string }>(
-      'SELECT verification_state FROM provider_connection WHERE id = $1',
-      [snapshot.providerConnectionId],
-    );
-    expect(before.rows[0]?.verification_state).toBe('pending');
-
-    const keyed = await createKeyedOrder('verify-key', 'checkout-key');
-    const recorded = await paidNotice(
-      { orderId: keyed.order.orderId, checkoutKey: 'checkout-key' },
-      keyed.paymentOrder,
-    );
-    expect(recorded.outcome).toBe('paid');
-
-    const after = await pool.query<{
-      verification_state: string;
-      verified_at: Date | null;
-    }>(
-      `SELECT verification_state, verified_at FROM provider_connection
-       WHERE id = $1`,
-      [snapshot.providerConnectionId],
-    );
-    expect(after.rows[0]?.verification_state).toBe('verified');
-    expect(after.rows[0]?.verified_at).not.toBeNull();
   });
 
   it('refuses a forged, mismatched, other-tenant or expired paid notice and keeps one claim', async () => {

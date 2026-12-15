@@ -36,7 +36,6 @@ const item: ItemRecord = {
   endpointUrl: 'https://creator.example/api',
   serviceUrl: 'https://creator.example/use',
   creatorConnectionId: 'creator-connection-1',
-  providerConnectionId: 'provider-connection-1',
   displayMetadata: {
     name: 'Starter',
     description: 'A starter item',
@@ -217,7 +216,6 @@ function itemRequest() {
     endpoint_url: 'https://creator.example/api',
     service_url: 'https://creator.example/use',
     creator_connection_id: 'creator-connection-1',
-    provider_connection_id: 'provider-connection-1',
     display_metadata: item.displayMetadata,
   };
 }
@@ -371,7 +369,6 @@ describe('offer use cases', () => {
         endpoint_url: 'https://creator.example/api',
         service_url: 'https://creator.example/use',
         creator_connection_id: 'creator-connection-1',
-        provider_connection_id: 'provider-connection-1',
         display_metadata: item.displayMetadata,
       },
     });
@@ -417,7 +414,6 @@ describe('offer use cases', () => {
           endpoint_url: 'https://creator.example/api',
           service_url: 'https://creator.example/use',
           creator_connection_id: 'creator-connection-1',
-          provider_connection_id: 'provider-connection-1',
           display_metadata: item.displayMetadata,
         },
       }),
@@ -463,7 +459,6 @@ describe('offer use cases', () => {
           endpoint_url: 'https://creator.example/api',
           service_url: '',
           creator_connection_id: 'creator-connection-1',
-          provider_connection_id: 'provider-connection-1',
           display_metadata: item.displayMetadata,
         },
       }),
@@ -675,7 +670,7 @@ describe('offer use cases', () => {
     expect(store.publishItem).not.toHaveBeenCalled();
   });
 
-  it('refuses to publish an item without both connections', async () => {
+  it('refuses to publish an item without a creator connection', async () => {
     const { useCases, store } = fixture();
     vi.mocked(store.findItem).mockResolvedValueOnce({
       ...item,
@@ -926,7 +921,6 @@ describe('offer use cases', () => {
           endpoint_url: 'https://creator.example/api',
           service_url: 'https://creator.example/use',
           creator_connection_id: 'creator-connection-1',
-          provider_connection_id: 'provider-connection-1',
           display_metadata: item.displayMetadata,
         },
       }),

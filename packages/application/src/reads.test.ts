@@ -101,31 +101,7 @@ function fixture() {
           updatedAt: new Date('2026-02-01T00:00:00Z'),
         },
       ],
-      providerConnections: [
-        {
-          id: 'provider-connection-1',
-          provider: 'stripe',
-          providerAccountId: 'acct_1',
-          checkoutUrl: 'https://creator.example/checkout',
-          verificationState: 'verified',
-          retiredAt: null,
-          createdAt: new Date('2026-02-02T00:00:00Z'),
-        },
-      ],
     })),
-    listProviderConnections: vi.fn<CreatorReadStore['listProviderConnections']>(
-      async () => [
-        {
-          id: 'provider-connection-1',
-          provider: 'stripe',
-          providerAccountId: 'acct_1',
-          checkoutUrl: 'https://creator.example/checkout',
-          verificationState: 'verified',
-          retiredAt: null,
-          createdAt: new Date('2026-02-02T00:00:00Z'),
-        },
-      ],
-    ),
     listAudit: vi.fn<CreatorReadStore['listAudit']>(async () => [audit]),
     listAlerts: vi.fn<CreatorReadStore['listAlerts']>(async () => []),
     listClaims: vi.fn<CreatorReadStore['listClaims']>(async () => [claim]),
@@ -335,17 +311,6 @@ describe('creator read use cases', () => {
           endpoint_url: 'https://creator.example/api',
           created_at: '2026-02-01T00:00:00.000Z',
           updated_at: '2026-02-01T00:00:00.000Z',
-        },
-      ],
-      provider_connections: [
-        {
-          id: 'provider-connection-1',
-          provider: 'stripe',
-          provider_account_id: 'acct_1',
-          checkout_url: 'https://creator.example/checkout',
-          verification_state: 'verified',
-          retired_at: null,
-          created_at: '2026-02-02T00:00:00.000Z',
         },
       ],
     });

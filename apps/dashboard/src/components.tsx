@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import type { ProjectView } from '@hummingbird/contracts';
-import type { PaymentBlocker } from './payments';
 
 /**
  * The caption under a data heading that names the working project (§9.5).
@@ -90,46 +89,6 @@ export function Status({ value, label }: { value: string; label?: string }) {
     <span className={`status status-${state}`} data-status={value}>
       {label ?? value.replaceAll('_', ' ')}
     </span>
-  );
-}
-
-/**
- * One blocking warning per screen. It names the object, the consequence, the
- * owner and the next step. There is no dismiss control.
- */
-export function PaymentsWarning({
-  blocker,
-  onFix,
-}: {
-  blocker: PaymentBlocker;
-  onFix: () => void;
-}) {
-  const support = (
-    import.meta.env.VITE_SUPPORT_URL as string | undefined
-  )?.trim();
-  return (
-    <aside
-      className={`payment-warning payment-warning-${blocker.tone}`}
-      data-payment-warning={blocker.tone}
-      aria-label={blocker.heading}
-    >
-      <p className="payment-warning-owner">{blocker.owner}</p>
-      <h2>{blocker.heading}</h2>
-      <p>{blocker.body}</p>
-      {blocker.second ? (
-        <p className="payment-warning-second">{blocker.second}</p>
-      ) : null}
-      <div className="payment-warning-foot">
-        {blocker.action ? (
-          <button type="button" onClick={onFix}>
-            {blocker.next}
-          </button>
-        ) : (
-          <p className="payment-warning-next">{blocker.next}</p>
-        )}
-        {support ? <a href={support}>Contact support</a> : null}
-      </div>
-    </aside>
   );
 }
 

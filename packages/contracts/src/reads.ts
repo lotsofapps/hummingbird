@@ -117,22 +117,6 @@ export type CreatorConnectionView = {
   updated_at: string;
 };
 
-export type ProviderConnectionView = {
-  id: string;
-  provider: ProviderName;
-  provider_account_id: string | null;
-  checkout_url: string | null;
-  verification_state: 'pending' | 'verified' | 'invalid';
-  retired_at: string | null;
-  created_at: string;
-};
-
-/** Provider accounts are creator-wide; endpoints are scoped to a project. */
-export type ProviderConnectionsView = {
-  display_name: string | null;
-  connections: ProviderConnectionView[];
-};
-
 export type ConnectionsView = {
   /**
    * The tenant's own name for itself, or null when it never set one. The page
@@ -140,7 +124,6 @@ export type ConnectionsView = {
    */
   display_name: string | null;
   creator_connections: CreatorConnectionView[];
-  provider_connections: ProviderConnectionView[];
 };
 
 /**

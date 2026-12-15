@@ -22,7 +22,6 @@ import { createServiceLog } from '@hummingbird/observability';
 
 export const buyerSteps = [
   'creator.provisioned',
-  'provider.connection.created',
   'creator.endpoint.attached',
   'plan.created',
   'plan.version.created',
@@ -53,8 +52,6 @@ export type FakeBuyerOptions = {
   creatorEndpoint: string;
   /** Bearer token the creator service expects. */
   creatorBearerToken: string;
-  /** Provider account id the connection names. Defaults to a fixture value. */
-  paddleBusinessId?: string;
   /** Where the run journal is written. Defaults to var/runs. */
   journalDir?: string;
   now?: (() => Date) | undefined;
@@ -78,7 +75,6 @@ export type FakeBuyerResult = {
 };
 
 const defaultJournalDir = 'var/runs';
-const defaultBusinessId = 'biz_fake_buyer';
 const defaultTimeoutMs = 15_000;
 // Fulfilment is driven by the Creator API's 30-second confirmation sweep, not
 // by the paid notice itself, so the wait must clear one full interval.
@@ -214,7 +210,6 @@ export async function runFakeBuyer(
   const write = options.write ?? ((line: string) => process.stdout.write(line));
   const timeoutMs = options.requestTimeoutMs ?? defaultTimeoutMs;
   const journalDir = options.journalDir ?? defaultJournalDir;
-  const businessId = options.paddleBusinessId ?? defaultBusinessId;
   const runId = newRunId(now().getTime());
   mkdirSync(journalDir, { recursive: true });
   const journalPath = join(journalDir, `${runId}.jsonl`);
@@ -372,31 +367,6 @@ export async function runFakeBuyer(
     const fakeUseUrl = new URL('/use', options.creatorEndpoint);
     fakeUseUrl.protocol = 'https:';
 
-    const providerConnectionId = await step(
-      'provider.connection.created',
-      async () => {
-        const result = accepted(
-          await request(
-            options.creatorApiUrl,
-            'POST',
-            '/v1/provider-connections',
-            {
-              body: {
-                provider: 'paddle',
-                provider_account_id: businessId,
-                checkout_url: fakeCheckoutUrl.toString(),
-              },
-              headers: creatorAuth,
-            },
-          ),
-          'POST',
-          '/v1/provider-connections',
-        );
-        return stringField(result.payload, 'connection_id');
-      },
-      (value) => ({ connection_id: value }),
-    );
-
     const creatorConnectionId = await step(
       'creator.endpoint.attached',
       async () => {
@@ -435,6 +405,7 @@ export async function runFakeBuyer(
             quota_unit: 'credits',
             validity_seconds: 86_400,
             operations,
+            checkout_url: fakeCheckoutUrl.toString(),
           },
           headers: creatorAuth,
         }),
@@ -461,6 +432,7 @@ export async function runFakeBuyer(
                 quota_unit: 'credits',
                 validity_seconds: 86_400,
                 operations,
+                checkout_url: fakeCheckoutUrl.toString(),
               },
               headers: creatorAuth,
             },
@@ -488,7 +460,6 @@ export async function runFakeBuyer(
               endpoint_url: options.creatorEndpoint,
               service_url: fakeUseUrl.toString(),
               creator_connection_id: creatorConnectionId,
-              provider_connection_id: providerConnectionId,
               display_metadata: {
                 name: 'Fake buyer item',
                 description: 'Replaced by the creator endpoint on publish.',

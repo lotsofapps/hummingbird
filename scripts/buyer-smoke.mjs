@@ -5,10 +5,9 @@
 //   OPERATOR_TOKEN=<token> DATABASE_URL=<url> COMMERCE_ENCRYPTION_KEY=<hex> \
 //   node scripts/buyer-smoke.mjs
 //
-// The script provisions a fresh creator and its creator connection, attaches a
-// creator-owned Paddle connection with a hosted checkout page, creates and
-// publishes an item, reads it as a buyer, and drives checkout to the creator's
-// page handoff. It then sends the paid notice the creator's service would send
+// The script provisions a fresh creator and its creator connection, creates a
+// plan whose checkout page is the fake creator, creates and publishes an item,
+// reads it as a buyer, and drives checkout to the creator's page handoff. It then sends the paid notice the creator's service would send
 // after verifying Paddle's webhook, and repeats it. It redeems the claim code
 // for an entitlement, repeats the redemption to prove the refusal, and drives
 // the Usage API through authorize, settle and release. The Creator API must run
@@ -34,7 +33,6 @@ const usageBaseUrl = (
 const operatorToken = process.env.OPERATOR_TOKEN;
 const fakePort = Number(process.env.FAKE_PORT ?? 4100);
 const fakeToken = 'dev-server-key';
-const paddleAccountId = 'seller_local_smoke';
 const fakeCheckoutUrl = `https://127.0.0.1:${fakePort}/checkout`;
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const quota = 100;
@@ -235,21 +233,6 @@ try {
   );
   pass('creator connection', creatorConnectionId);
 
-  const providerConnection = (
-    await call(
-      'POST',
-      '/v1/provider-connections',
-      {
-        provider: 'paddle',
-        provider_account_id: paddleAccountId,
-        checkout_url: fakeCheckoutUrl,
-      },
-      creatorAuth,
-    )
-  ).payload;
-  const providerConnectionId = providerConnection.connection_id;
-  pass('paddle connection', providerConnectionId);
-
   const plan = (
     await call(
       'POST',
@@ -266,6 +249,7 @@ try {
         // more than the entitlement can ever hold, and `answer` is the cheap
         // operation the settle and release phases use.
         operations: { answer: 1, maximum: quota, over_budget: quota + 1 },
+        checkout_url: fakeCheckoutUrl,
       },
       creatorAuth,
     )
@@ -285,7 +269,6 @@ try {
         endpoint_url: creatorEndpoint,
         service_url: `${fakeUseUrl.toString()}?channel=smoke`,
         creator_connection_id: creatorConnectionId,
-        provider_connection_id: providerConnectionId,
         display_metadata: {
           name: 'Placeholder item',
           description: 'Replaced by the creator endpoint on publish.',

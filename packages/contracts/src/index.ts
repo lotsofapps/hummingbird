@@ -87,8 +87,6 @@ export type {
 } from './commerce.js';
 export {
   attachCreatorEndpointRequest,
-  attachOwnedProviderConnectionRequest,
-  rotateProviderConnectionRequest,
   saveCreatorEndpointRequest,
   saveOfferOptionsRequest,
   saveProfileRequest,
@@ -109,9 +107,7 @@ export {
 } from './offers.js';
 export type {
   AttachCreatorEndpointRequest,
-  AttachOwnedProviderConnectionRequest,
   OfferOptionsView,
-  RotateProviderConnectionRequest,
   SaveOfferOptionsRequest,
   CreateItemRequest,
   CreateOfferRequest,
@@ -160,8 +156,6 @@ export type {
   EntitlementView,
   NotificationView,
   OrderView,
-  ProviderConnectionView,
-  ProviderConnectionsView,
   ProviderFeeQuoteView,
   ProviderFeesView,
   UpdateNotificationRequest,

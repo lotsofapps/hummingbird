@@ -1,5 +1,4 @@
 import { useCallback, useState } from 'react';
-import type { OperatorRequestView } from '@hummingbird/contracts';
 import { api } from '../api';
 import { Empty, ErrorBanner, Loading, TableWrap } from '../components';
 import { formatDate } from '../format';
@@ -22,10 +21,6 @@ function storeToken(value: string): void {
   } catch {
     // Storage can be blocked; the token still works for this page view.
   }
-}
-
-function kindLabel(kind: OperatorRequestView['kind']): string {
-  return kind === 'verification' ? 'Verification' : 'Support';
 }
 
 function OperatorBoard({
@@ -89,7 +84,7 @@ function OperatorBoard({
             <tbody>
               {requests.map((request) => (
                 <tr key={`${request.kind}-${request.id}`}>
-                  <td data-label="kind">{kindLabel(request.kind)}</td>
+                  <td data-label="kind">Support</td>
                   <td data-label="creator">
                     {request.creator_name ?? request.creator_id.slice(0, 8)}
                   </td>
@@ -120,8 +115,7 @@ function OperatorBoard({
       ) : null}
 
       <p className="operator-foot">
-        Subjects are masked. This page never shows a provider secret or a buyer
-        email.
+        Subjects are masked. This page never shows a secret or a buyer email.
       </p>
     </>
   );
@@ -129,8 +123,8 @@ function OperatorBoard({
 
 /**
  * The operator side of the request queue. It reads across creators, shows the
- * masked subject only, and offers no write action: verification and support
- * are handled in the provider and support tools the operator already has.
+ * masked subject only, and offers no write action: support is handled in the
+ * support tools the operator already has.
  */
 export function OperatorRequestsPage() {
   const [token, setToken] = useState(readToken);
@@ -144,8 +138,8 @@ export function OperatorRequestsPage() {
           <p className="label">operator console</p>
           <h1>Requests</h1>
           <p className="muted">
-            Verification and support requests across creators. The token opens
-            this page only; it is kept for this browser session.
+            Support requests across creators. The token opens this page only; it
+            is kept for this browser session.
           </p>
           <form
             onSubmit={(event) => {

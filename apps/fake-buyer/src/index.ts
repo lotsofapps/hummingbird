@@ -7,9 +7,8 @@
 //   node apps/fake-buyer/dist/index.js
 //
 // Environment: BASE_URL (3000), USAGE_BASE_URL (3001), OPERATOR_TOKEN,
-// CREATOR_ENDPOINT, CREATOR_BEARER_TOKEN (all required), PADDLE_BUSINESS_ID,
-// JOURNAL_DIR (default var/runs). scripts/demo.sh starts the stack and runs
-// this once.
+// CREATOR_ENDPOINT, CREATOR_BEARER_TOKEN (all required), JOURNAL_DIR (default
+// var/runs). scripts/demo.sh starts the stack and runs this once.
 //
 // It is a development and test tool. NODE_ENV=production is refused. A failing
 // step exits non-zero and never stops the stack it drove.
@@ -44,9 +43,6 @@ const result = await runFakeBuyer({
   operatorToken: required('OPERATOR_TOKEN'),
   creatorEndpoint: required('CREATOR_ENDPOINT'),
   creatorBearerToken: required('CREATOR_BEARER_TOKEN'),
-  ...(process.env.PADDLE_BUSINESS_ID
-    ? { paddleBusinessId: process.env.PADDLE_BUSINESS_ID }
-    : {}),
   ...(process.env.JOURNAL_DIR ? { journalDir: process.env.JOURNAL_DIR } : {}),
 });
 

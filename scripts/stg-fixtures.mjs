@@ -21,28 +21,26 @@
 // fake's HUMMINGBIRD_SERVER_KEY must be set to that key or its endpoint check
 // answers 401. The key is never printed.
 //
-// The connection is creator-owned: it stores the checkout page above and no
-// provider credential. Point the fake's env at the same creator so it can
-// send the paid notice:
+// The plan carries the fake checkout page above. Point the fake's env at the
+// same creator so it can send the paid notice:
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
 //   HUMMINGBIRD_SERVER_KEY=<the creator's server key>
 //
-// The fake picks the staging platform when it runs with NODE_ENV=production;
-// only the connection id reaches it in the checkout link. The fake ignores
-// platform_base_url. The platform never receives a Paddle event.
+// The fake picks the staging platform when it runs with NODE_ENV=production.
+// The fake ignores platform_base_url. The platform never receives a Paddle
+// event.
 //
 // Everything goes through the public HTTP routes; the script never runs SQL.
 // DATABASE_URL is required so a run names the database it prepares, but the
 // script never connects to it.
 //
 // With no supplied key it provisions a creator (or reuses --creator) and a
-// fresh key. Either way it then provisions a project, a Paddle connection, a
-// creator endpoint, a plan, a second plan version and a sellable item,
-// acknowledges the provider price and publishes the item. A second run
-// against the same creator reuses the existing Paddle connection and creator
-// endpoint, and stops only when the stored checkout is set and differs from
-// FAKE_CHECKOUT_URL.
+// fresh key. Either way it then provisions a project, a creator endpoint, a
+// plan whose checkout page is the fake creator, a second plan version and a
+// sellable item, acknowledges the provider price and publishes the item. A
+// second run against the same creator reuses the existing creator endpoint,
+// updating it when its URL moved.
 //
 // --verify drives one buyer: it starts a checkout and clicks Pay on the fake
 // creator's page. It waits for the order to become paid and fulfilled, redeems
@@ -79,10 +77,6 @@ const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
 );
 const operatorToken = process.env.OPERATOR_TOKEN;
 const creatorEndpoint = process.env.CREATOR_ENDPOINT;
-// A real connection needs the real business id. The staging fixture names a
-// placeholder, so the value is the same on every run and nothing has to be
-// supplied.
-const businessId = 'biz_stgplaceholder';
 const productRef = process.env.PRODUCT_REF ?? 'stg-fixture';
 const priceMinor = 500;
 const currency = 'USD';
@@ -247,10 +241,6 @@ async function payOnFake(checkoutUrl) {
   });
   if (!fields.get('order_id') || !fields.get('checkout_key'))
     throw new Error('the handoff URL is missing the order id or checkout key');
-  fields.set(
-    'provider_connection_id',
-    handoff.searchParams.get('provider_connection_id') ?? '',
-  );
   const response = await fetch(`${handoff.origin}/checkout/pay`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -351,53 +341,6 @@ try {
     )
   ).payload;
 
-  const connection = await send('POST', '/v1/provider-connections', {
-    body: {
-      provider: 'paddle',
-      provider_account_id: businessId,
-      checkout_url: fakeCheckoutUrl,
-    },
-    headers: creatorAuth,
-  });
-  let connectionId;
-  if (connection.status === 201) {
-    connectionId = connection.payload.connection_id;
-  } else if (
-    connection.status === 409 &&
-    typeof connection.payload?.connection_id === 'string'
-  ) {
-    // A rerun reuses the creator's existing Paddle connection instead of
-    // refusing. The fake is already that connection's checkout only when the
-    // stored URL matches, so a mismatch stops the run by name.
-    connectionId = connection.payload.connection_id;
-    const existing = await call(
-      'GET',
-      '/v1/provider-connections',
-      undefined,
-      creatorAuth,
-    );
-    const found = existing.payload.connections.find(
-      (entry) => entry.id === connectionId,
-    );
-    if (!found)
-      throw new Error(
-        `the platform named paddle connection ${connectionId} as existing but did not list it`,
-      );
-    // An unset checkout is normal on a connection made before the checkout
-    // moved to the creator endpoint, so only a set, different URL stops it.
-    const storedCheckout = found.checkout_url;
-    if (storedCheckout && storedCheckout !== fakeCheckoutUrl)
-      throw new Error(
-        `the existing paddle connection ${connectionId} has checkout ${storedCheckout}, not FAKE_CHECKOUT_URL ${fakeCheckoutUrl}`,
-      );
-  } else {
-    throw new Error(
-      `the paddle connection route returned ${connection.status}: ${
-        connection.payload?.message ?? ''
-      }`,
-    );
-  }
-
   // A supplied key reaches the same save route the dashboard uses for Add
   // endpoint; the operator route is only for a run with no supplied key.
   const endpointPath = providedServerKey
@@ -467,6 +410,7 @@ try {
         quota_unit: 'credits',
         validity_seconds: 86_400,
         operations,
+        checkout_url: fakeCheckoutUrl,
       },
       creatorAuth,
     )
@@ -483,6 +427,7 @@ try {
         quota_unit: 'credits',
         validity_seconds: 86_400,
         operations,
+        checkout_url: fakeCheckoutUrl,
       },
       creatorAuth,
     )
@@ -501,7 +446,6 @@ try {
         endpoint_url: creatorEndpoint,
         service_url: new URL('/use', creatorEndpoint).toString(),
         creator_connection_id: creatorConnectionId,
-        provider_connection_id: connectionId,
         display_metadata: {
           name: 'Staging fixture item',
           description: 'Replaced by the creator endpoint on publish.',
@@ -531,7 +475,7 @@ try {
 
   console.log(`creator    ${creatorId ?? '(from the supplied server key)'}`);
   console.log(`project    ${project.id}`);
-  console.log(`connection ${connectionId}`);
+  console.log(`connection ${creatorConnectionId}`);
   console.log(`item       ${item.slug}`);
   console.log(`checkout   ${fakeCheckoutUrl}`);
   console.log('fake env   PADDLE_NOTIFICATION_SECRET, HUMMINGBIRD_SERVER_KEY');

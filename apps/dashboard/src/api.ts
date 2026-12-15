@@ -26,7 +26,6 @@ import type {
   OrderView,
   PlanView,
   ProjectView,
-  ProviderConnectionsView,
   SaveOfferOptionsRequest,
   UpdateCouponRequest,
   RenameProjectRequest,
@@ -257,44 +256,6 @@ export const api = {
       `/v1/connections/${encodeURIComponent(id)}/test?project_id=${encodeURIComponent(projectId)}`,
     ),
 
-  /** Provider accounts are creator-wide, so this read names no project. */
-  listProviderConnections: () =>
-    request<ProviderConnectionsView>('GET', '/v1/provider-connections'),
-  attachProviderConnection: (input: {
-    provider: 'stripe' | 'paddle' | 'paypal';
-    providerAccountId?: string;
-    checkoutUrl?: string;
-  }) =>
-    request<{ connection_id: string }>('POST', '/v1/provider-connections', {
-      provider: input.provider,
-      ...(input.providerAccountId
-        ? { provider_account_id: input.providerAccountId }
-        : {}),
-      ...(input.checkoutUrl ? { checkout_url: input.checkoutUrl } : {}),
-    }),
-  retireProviderConnection: (id: string) =>
-    request<{ id: string }>(
-      'POST',
-      `/v1/provider-connections/${encodeURIComponent(id)}/retire`,
-    ),
-  /** Rotation replaces the identity fields; the old row stays for history. */
-  rotateProviderConnection: (
-    id: string,
-    input: {
-      checkoutUrl?: string;
-      providerAccountId?: string;
-    },
-  ) =>
-    request<{ connection_id: string }>(
-      'POST',
-      `/v1/provider-connections/${encodeURIComponent(id)}/rotate`,
-      {
-        ...(input.checkoutUrl ? { checkout_url: input.checkoutUrl } : {}),
-        ...(input.providerAccountId
-          ? { provider_account_id: input.providerAccountId }
-          : {}),
-      },
-    ),
   paidNotice: (
     orderId: string,
     input: { checkout_key?: string; amount_minor: number; currency: string },

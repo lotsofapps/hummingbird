@@ -43,7 +43,6 @@ let offers: PostgresOfferStore;
 let creatorId = '';
 let projectId = '';
 let creatorConnectionId = '';
-let providerConnectionId = '';
 let server: FastifyInstance | undefined;
 let baseUrl = '';
 
@@ -66,7 +65,6 @@ function startOffer(slug = 'item-one', planName = 'starter') {
       endpoint_url: endpointUrl,
       service_url: 'https://creator.example/use',
       creator_connection_id: creatorConnectionId,
-      provider_connection_id: providerConnectionId,
       display_metadata: {
         name: 'Starter',
         description: 'A starter item',
@@ -133,12 +131,6 @@ async function startHarness(): Promise<void> {
     endpointUrl,
     bearerToken: 'creator-secret-fixture',
     actorId: 'operator-test',
-  });
-  providerConnectionId = await connections.attachOwnedConnection({
-    creatorId,
-    provider: 'stripe',
-    providerAccountId: 'acct_test',
-    actorId: creatorId,
   });
 
   server = createServer({
@@ -209,7 +201,6 @@ suite('creator-api combined offer integration', () => {
       endpoint_url: endpointUrl,
       service_url: 'https://creator.example/use',
       creator_connection_id: creatorConnectionId,
-      provider_connection_id: providerConnectionId,
       display_metadata: {
         name: 'Starter',
         description: 'A starter item',
@@ -268,13 +259,12 @@ suite('creator-api combined offer integration', () => {
       product_ref: string;
       endpoint_url: string;
       creator_connection_id: string;
-      provider_connection_id: string;
       display_metadata: Record<string, string>;
       published_at: Date | null;
     }>(
       `SELECT creator_id, project_id, slug, plan_version_id, provider,
               product_ref, endpoint_url, creator_connection_id,
-              provider_connection_id, display_metadata, published_at
+              display_metadata, published_at
          FROM sellable_item WHERE id = $1`,
       [offer.item.id],
     );
@@ -288,7 +278,6 @@ suite('creator-api combined offer integration', () => {
         product_ref: 'product-1',
         endpoint_url: endpointUrl,
         creator_connection_id: creatorConnectionId,
-        provider_connection_id: providerConnectionId,
         display_metadata: {
           name: 'Starter',
           description: 'A starter item',

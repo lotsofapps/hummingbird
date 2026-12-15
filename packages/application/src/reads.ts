@@ -7,8 +7,6 @@ import type {
   EntitlementState,
   EntitlementView,
   OrderView,
-  ProviderConnectionView,
-  ProviderConnectionsView,
 } from '@hummingbird/contracts';
 import type { CommerceEncryption } from './commerce.js';
 import type { SessionStore } from './session.js';
@@ -58,20 +56,9 @@ export type CreatorConnectionRecord = {
   updatedAt: Date;
 };
 
-export type ProviderConnectionRecord = {
-  id: string;
-  provider: ProviderConnectionView['provider'];
-  providerAccountId: string | null;
-  checkoutUrl: string | null;
-  verificationState: ProviderConnectionView['verification_state'];
-  retiredAt: Date | null;
-  createdAt: Date;
-};
-
 export type ConnectionsRecord = {
   displayName: string | null;
   creatorConnections: CreatorConnectionRecord[];
-  providerConnections: ProviderConnectionRecord[];
 };
 
 export type AlertRecord = {
@@ -140,9 +127,6 @@ export type CreatorReadStore = SessionStore & {
     creatorId: string,
     projectId: string,
   ): Promise<ConnectionsRecord>;
-  listProviderConnections(
-    creatorId: string,
-  ): Promise<ProviderConnectionRecord[]>;
   listAudit(
     creatorId: string,
     projectId: string,
@@ -252,20 +236,6 @@ function entitlementView(
   };
 }
 
-function providerConnectionView(
-  connection: ProviderConnectionRecord,
-): ProviderConnectionView {
-  return {
-    id: connection.id,
-    provider: connection.provider,
-    provider_account_id: connection.providerAccountId,
-    checkout_url: connection.checkoutUrl,
-    verification_state: connection.verificationState,
-    retired_at: connection.retiredAt?.toISOString() ?? null,
-    created_at: connection.createdAt.toISOString(),
-  };
-}
-
 function connectionsView(connections: ConnectionsRecord): ConnectionsView {
   return {
     display_name: connections.displayName,
@@ -276,9 +246,6 @@ function connectionsView(connections: ConnectionsRecord): ConnectionsView {
       created_at: connection.createdAt.toISOString(),
       updated_at: connection.updatedAt.toISOString(),
     })),
-    provider_connections: connections.providerConnections.map(
-      providerConnectionView,
-    ),
   };
 }
 
@@ -390,19 +357,6 @@ export function createReadUseCases(
       projectId: string,
     ): Promise<ConnectionsView> {
       return connectionsView(await store.listConnections(creatorId, projectId));
-    },
-
-    /** Provider accounts are creator-wide, so no project scopes this read. */
-    async listProviderConnections(
-      creatorId: string,
-    ): Promise<ProviderConnectionsView> {
-      const connections = await store.listProviderConnections(creatorId);
-      return {
-        display_name: null,
-        connections: connections
-          .filter((connection) => connection.retiredAt === null)
-          .map(providerConnectionView),
-      };
     },
 
     async listAudit(

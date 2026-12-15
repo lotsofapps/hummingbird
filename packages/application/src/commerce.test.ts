@@ -22,7 +22,6 @@ const snapshot: PurchaseSnapshot = {
   planVersionId: 'plan-1',
   provider: 'stripe',
   creatorConnectionId: 'creator-connection-1',
-  providerConnectionId: 'provider-connection-1',
   endpointUrl: 'https://creator.example/api',
   priceMinor: 500,
   currency: 'USD',
@@ -52,7 +51,6 @@ function fixture(
       snapshot: { ...snapshot, metadata: cachedMetadata },
       metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
       providerPriceId: 'price-1',
-      providerVerificationState: 'verified' as const,
     })),
     saveItemMetadata: vi.fn(async () => undefined),
     findCheckout: vi.fn(async () => record),
@@ -118,7 +116,6 @@ function fixture(
       currency: 'USD',
       reservationId: 'reservation-1',
       creatorConnectionId: snapshot.creatorConnectionId,
-      providerConnectionId: snapshot.providerConnectionId,
       confirmationKey: 'confirm:order-1',
       providerSessionId: 'session-1',
       productRef: snapshot.productRef,
@@ -282,7 +279,7 @@ describe('commerce use cases', () => {
     expect(f.store.saveProviderCheckout).toHaveBeenCalledTimes(1);
   });
 
-  it('puts the platform origin and connection id on the creator checkout handoff', async () => {
+  it('puts the platform origin on the creator checkout handoff', async () => {
     const f = fixture({
       checkoutUrl: 'https://creator.example/checkout',
       platformBaseUrl: 'https://platform.example//',
@@ -299,9 +296,6 @@ describe('commerce use cases', () => {
     expect(handoff.searchParams.get('platform_base_url')).toBe(
       'https://platform.example',
     );
-    expect(handoff.searchParams.get('provider_connection_id')).toBe(
-      'provider-connection-1',
-    );
   });
 
   it('omits the platform origin from the handoff when none is configured', async () => {
@@ -312,9 +306,6 @@ describe('commerce use cases', () => {
     });
     const handoff = new URL(result.checkout_url);
     expect(handoff.searchParams.has('platform_base_url')).toBe(false);
-    expect(handoff.searchParams.get('provider_connection_id')).toBe(
-      'provider-connection-1',
-    );
   });
 
   it('reuses the stored snapshot on retry while metadata is unavailable', async () => {
@@ -333,7 +324,6 @@ describe('commerce use cases', () => {
       },
       metadataExpiresAt: new Date('2026-10-29T11:00:00Z'),
       providerPriceId: 'price-1',
-      providerVerificationState: 'verified',
     });
     const retry = await f.useCases.checkout(request);
     expect(retry.order_id).toBe(first.order_id);
@@ -906,7 +896,6 @@ describe('commerce use cases', () => {
       snapshot: { ...snapshot, metadata: cachedMetadata },
       metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
       providerPriceId: null,
-      providerVerificationState: 'verified',
     });
 
     await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
@@ -930,7 +919,6 @@ describe('commerce use cases', () => {
       snapshot: { ...snapshot, metadata: { name: 'Old' } },
       metadataExpiresAt: new Date('2026-10-29T11:59:00Z'),
       providerPriceId: 'price-1',
-      providerVerificationState: 'verified',
     });
 
     await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
@@ -962,7 +950,6 @@ describe('commerce use cases', () => {
       snapshot: { ...snapshot, metadata: cachedMetadata },
       metadataExpiresAt: new Date('2026-10-29T11:59:00Z'),
       providerPriceId: 'price-1',
-      providerVerificationState: 'verified',
     });
     f.fetchMetadata.mockRejectedValue(new Error('creator request failed'));
 
@@ -1012,6 +999,7 @@ describe('commerce use cases', () => {
     vi.mocked(f.store.findPublishedItem).mockResolvedValue({
       snapshot: { ...snapshot, metadata: {} },
       metadataExpiresAt: null,
+      providerPriceId: 'price-1',
     });
     f.fetchMetadata.mockRejectedValue(new Error('creator request failed'));
 
