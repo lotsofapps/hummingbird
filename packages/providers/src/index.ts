@@ -12,6 +12,8 @@ export {
 } from './creator-endpoint-allowlist.js';
 export {
   type ConfirmInput,
+  type CreatorFailureKind,
+  CreatorRequestError,
   type CreatorService,
   type ReservationService,
   type ReserveInput,

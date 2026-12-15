@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CouponView } from '@hummingbird/contracts';
-import type { CreatorService } from '@hummingbird/providers/commerce';
+import {
+  CreatorRequestError,
+  type CreatorService,
+} from '@hummingbird/providers/commerce';
 import { CommerceError } from '@hummingbird/domain/errors';
 import type { ItemRecord, OfferStore, PlanRecord } from './offers.js';
 import { createOfferUseCases } from './offers.js';
@@ -441,7 +444,8 @@ describe('offer use cases', () => {
   });
 
   it('refuses metadata for a different product reference', async () => {
-    const { useCases, store, fetchMetadata } = fixture();
+    const warn = vi.fn();
+    const { useCases, store, fetchMetadata } = fixture({ warn });
     fetchMetadata.mockResolvedValueOnce({
       product_ref: 'another-product',
       name: 'Fetched',
@@ -450,7 +454,18 @@ describe('offer use cases', () => {
     });
     await expect(
       useCases.publishItem('creator-1', 'project-1', 'item-1'),
-    ).rejects.toThrow('item metadata unavailable');
+    ).rejects.toThrow(
+      'Creator metadata came back for a different product reference. Check the item product reference and the creator service.',
+    );
+    expect(warn).toHaveBeenCalledWith(
+      {
+        event: 'metadata.fetch.failed',
+        creator_connection_id: 'creator-connection-1',
+        cause: 'creator metadata product reference does not match the item',
+        failure_kind: 'product_mismatch',
+      },
+      'creator metadata fetch failed during publish',
+    );
     expect(store.publishItem).not.toHaveBeenCalled();
   });
 
@@ -462,13 +477,107 @@ describe('offer use cases', () => {
     );
     await expect(
       useCases.publishItem('creator-1', 'project-1', 'item-1'),
-    ).rejects.toThrow('item metadata unavailable');
+    ).rejects.toThrow(
+      'Creator metadata response was invalid. Check that the creator service answers /v1/metadata in the expected format.',
+    );
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
       {
         event: 'metadata.fetch.failed',
         creator_connection_id: 'creator-connection-1',
         cause: 'invalid creator metadata response',
+        failure_kind: 'invalid_response',
+      },
+      'creator metadata fetch failed during publish',
+    );
+    expect(store.publishItem).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      404,
+      'Creator metadata endpoint returned 404 (not found). Check the creator connection endpoint URL in Setup.',
+    ],
+    [
+      401,
+      'Creator metadata endpoint returned 401 (unauthorized). Check the creator connection server key in Setup.',
+    ],
+    [
+      500,
+      'Creator metadata endpoint returned 500. Check the creator service health and the creator connection in Setup.',
+    ],
+  ])(
+    'names the creator HTTP status when metadata answers %i',
+    async (status, message) => {
+      const warn = vi.fn();
+      const { useCases, store, fetchMetadata } = fixture({ warn });
+      fetchMetadata.mockRejectedValueOnce(
+        new CreatorRequestError(
+          'http_status',
+          `creator request failed with status ${status}`,
+          status,
+        ),
+      );
+      await expect(
+        useCases.publishItem('creator-1', 'project-1', 'item-1'),
+      ).rejects.toThrow(message);
+      expect(warn).toHaveBeenCalledWith(
+        {
+          event: 'metadata.fetch.failed',
+          creator_connection_id: 'creator-connection-1',
+          cause: `creator request failed with status ${status}`,
+          failure_kind: 'http_status',
+          http_status: status,
+        },
+        'creator metadata fetch failed during publish',
+      );
+      expect(store.publishItem).not.toHaveBeenCalled();
+    },
+  );
+
+  it('names a timeout in the publish error and log', async () => {
+    const warn = vi.fn();
+    const { useCases, store, fetchMetadata } = fixture({ warn });
+    fetchMetadata.mockRejectedValueOnce(
+      new CreatorRequestError('timeout', 'creator request timed out'),
+    );
+    await expect(
+      useCases.publishItem('creator-1', 'project-1', 'item-1'),
+    ).rejects.toThrow(
+      'Creator metadata request timed out. Check that the creator service is running and reachable.',
+    );
+    expect(warn).toHaveBeenCalledWith(
+      {
+        event: 'metadata.fetch.failed',
+        creator_connection_id: 'creator-connection-1',
+        cause: 'creator request timed out',
+        failure_kind: 'timeout',
+      },
+      'creator metadata fetch failed during publish',
+    );
+    expect(store.publishItem).not.toHaveBeenCalled();
+  });
+
+  it('names an unreachable creator endpoint in the publish error and log', async () => {
+    const warn = vi.fn();
+    const { useCases, store, fetchMetadata } = fixture({ warn });
+    fetchMetadata.mockRejectedValueOnce(
+      new CreatorRequestError(
+        'unreachable',
+        'could not reach creator service (ECONNREFUSED)',
+      ),
+    );
+    await expect(
+      useCases.publishItem('creator-1', 'project-1', 'item-1'),
+    ).rejects.toThrow(
+      'Could not reach the creator metadata endpoint. Check the creator connection endpoint URL in Setup.',
+    );
+    expect(warn).toHaveBeenCalledWith(
+      {
+        event: 'metadata.fetch.failed',
+        creator_connection_id: 'creator-connection-1',
+        cause: 'could not reach creator service (ECONNREFUSED)',
+        failure_kind: 'unreachable',
       },
       'creator metadata fetch failed during publish',
     );

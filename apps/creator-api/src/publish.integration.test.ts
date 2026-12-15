@@ -446,13 +446,15 @@ suite('publish against the fake creator', () => {
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({
       code: 'unavailable',
-      message: 'item metadata unavailable',
+      message:
+        'Creator metadata response was invalid. Check that the creator service answers /v1/metadata in the expected format.',
     });
     const logged = warnings();
     expect(logged).toHaveLength(1);
     expect(logged[0]).toMatchObject({
       creator_connection_id: creatorConnectionId,
       cause: 'invalid creator metadata response',
+      failure_kind: 'invalid_response',
     });
   });
 
@@ -462,13 +464,16 @@ suite('publish against the fake creator', () => {
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({
       code: 'unavailable',
-      message: 'item metadata unavailable',
+      message:
+        'Creator metadata endpoint returned 500. Check the creator service health and the creator connection in Setup.',
     });
     const logged = warnings();
     expect(logged).toHaveLength(1);
     expect(logged[0]).toMatchObject({
       creator_connection_id: creatorConnectionId,
-      cause: 'creator request failed',
+      cause: 'creator request failed with status 500',
+      failure_kind: 'http_status',
+      http_status: 500,
     });
   });
 
@@ -476,10 +481,18 @@ suite('publish against the fake creator', () => {
     await armFault('slow');
     const response = await publish();
     expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({
+      code: 'unavailable',
+      message:
+        'Creator metadata request timed out. Check that the creator service is running and reachable.',
+    });
     const logged = warnings();
     expect(logged).toHaveLength(1);
     expect(logged[0]!.cause).toContain('timed out');
-    expect(logged[0]!.creator_connection_id).toBe(creatorConnectionId);
+    expect(logged[0]).toMatchObject({
+      creator_connection_id: creatorConnectionId,
+      failure_kind: 'timeout',
+    });
   });
 
   it('serves the last good metadata and warns once when a stale refresh gets a 500', async () => {
@@ -514,7 +527,7 @@ suite('publish against the fake creator', () => {
     expect(logged[0]).toMatchObject({
       slug: 'item-one',
       product_ref: 'product-1',
-      cause: 'creator request failed',
+      cause: 'creator request failed with status 500',
     });
   });
 

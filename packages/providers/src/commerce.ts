@@ -1,5 +1,29 @@
 import type { CreatorMetadata } from '@hummingbird/contracts/commerce';
 
+export type CreatorFailureKind =
+  | 'http_status'
+  | 'timeout'
+  | 'unreachable'
+  | 'invalid_response'
+  | 'product_mismatch'
+  | 'unsafe_host'
+  | 'connection_not_found';
+
+/**
+ * A creator call that did not produce a usable answer. The message stays safe
+ * to log and show; the kind and HTTP status let callers name the real cause.
+ */
+export class CreatorRequestError extends Error {
+  constructor(
+    readonly kind: CreatorFailureKind,
+    message: string,
+    readonly status?: number | undefined,
+  ) {
+    super(message);
+    this.name = 'CreatorRequestError';
+  }
+}
+
 export type ReserveInput = {
   connectionId: string;
   productRef: string;
