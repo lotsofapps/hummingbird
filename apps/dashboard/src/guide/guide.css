@@ -46,6 +46,101 @@
   padding: 2.2cqw 2.4cqw 3.2cqw;
 }
 
+.hb .guide-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+.hb .guide-toc {
+  min-width: 0;
+  font-family: var(--hb-ui);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.hb .guide-toc-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--hb-rule);
+  background: var(--hb-paper);
+  font-family: var(--hb-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--hb-ink);
+  cursor: pointer;
+}
+
+.hb .guide-toc-toggle:hover {
+  color: var(--hb-orange);
+  border-color: var(--hb-orange);
+}
+
+.hb .guide-toc-list {
+  display: none;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  border-left: 1px solid var(--hb-rule-soft);
+}
+
+.hb .guide-toc.is-open .guide-toc-list {
+  display: block;
+}
+
+.hb .guide-toc-list li {
+  margin: 0;
+}
+
+.hb .guide-toc-list a {
+  display: block;
+  padding: 4px 0 4px 10px;
+  color: var(--hb-ink-2);
+  text-decoration: none;
+}
+
+.hb .guide-toc-list a:hover {
+  color: var(--hb-orange);
+}
+
+.hb .guide-toc-list .guide-toc-sub a {
+  padding-left: 20px;
+  font-size: 11px;
+  color: var(--hb-muted);
+}
+
+@media (min-width: 900px) {
+  .hb .guide-frame {
+    overflow: clip;
+  }
+
+  .hb .guide-layout {
+    grid-template-columns: 190px minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .hb .guide-toc {
+    position: sticky;
+    top: 16px;
+    align-self: start;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+  }
+
+  .hb .guide-toc-toggle {
+    display: none;
+  }
+
+  .hb .guide-toc .guide-toc-list {
+    display: block;
+    margin-top: 0;
+  }
+}
+
 .hb .guide-doc {
   min-width: 0;
   font-family: var(--hb-ui);
