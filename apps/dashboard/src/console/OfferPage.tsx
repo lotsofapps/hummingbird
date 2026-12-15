@@ -8,8 +8,10 @@ import {
 import type {
   ClaimView,
   CouponView,
+  CreatedIntegrationLink,
   CreatorConnectionView,
   EntitlementView,
+  IntegrationLinkView,
   ItemView,
   OrderView,
   PlanView,
@@ -23,6 +25,7 @@ import {
   formatMoney,
   majorToMinor,
   minorToMajor,
+  shortId,
 } from '../format';
 import { useRemote } from '../useRemote';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
@@ -35,6 +38,7 @@ import {
   LoadingNote,
   RefreshStatus,
   Sheet,
+  dayLabel,
 } from './ui';
 
 type OfferData = {
@@ -46,6 +50,7 @@ type OfferData = {
   entitlements: EntitlementView[];
   coupons: CouponView[];
   connections: CreatorConnectionView[];
+  integrationLinks: IntegrationLinkView[];
 };
 
 function shortUrl(url: string): string {
@@ -593,6 +598,7 @@ function ClaimCodeSheet({
   onIssued: () => void;
 }) {
   const currency = plan?.currency ?? 'USD';
+  const [paymentCode, setPaymentCode] = useState('');
   const [channel, setChannel] = useState('');
   const [amount, setAmount] = useState(
     plan ? String(minorToMajor(plan.price_minor, plan.currency)) : '',
@@ -601,6 +607,9 @@ function ClaimCodeSheet({
   // platform returns the same code instead of recording a second sale.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [code, setCode] = useState<string | null>(null);
+  const [issuedPaymentCode, setIssuedPaymentCode] = useState<string | null>(
+    null,
+  );
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -611,16 +620,19 @@ function ClaimCodeSheet({
     setError(null);
     try {
       const label = channel.trim();
+      const reference = paymentCode.trim();
       const paid = Number(amount);
       const issued = await api.issueClaimCode(item.id, {
         project_id: project.id,
         idempotency_key: idempotencyKey,
+        ...(reference ? { payment_code: reference } : {}),
         ...(label ? { channel: label } : {}),
         ...(amount.trim() && Number.isFinite(paid) && paid > 0
           ? { amount_minor: majorToMinor(paid, currency) }
           : {}),
       });
       setCode(issued.claim_code);
+      setIssuedPaymentCode(reference || null);
       onIssued();
     } catch (failure) {
       setError(failure);
@@ -649,25 +661,53 @@ function ClaimCodeSheet({
       onClose={onClose}
     >
       {code ? (
-        <div className="sect first">
-          <div className="k">Claim code</div>
-          <div className="v">
-            <code className="claim-code">{code}</code>
-            <div className="acts">
-              <button type="button" className="lnk" onClick={() => void copy()}>
-                {copied ? 'Copied' : 'Copy code'}
-              </button>
+        <>
+          <div className="sect first">
+            <div className="k">Claim code</div>
+            <div className="v">
+              <code className="claim-code">{code}</code>
+              <div className="acts">
+                <button
+                  type="button"
+                  className="lnk"
+                  onClick={() => void copy()}
+                >
+                  {copied ? 'Copied' : 'Copy code'}
+                </button>
+              </div>
+              <p className="note">
+                This code is single-use, is shown only once here, and the buyer
+                redeems it on the buy page's claim form.
+              </p>
             </div>
-            <p className="note">
-              This code is single-use, is shown only once here, and the buyer
-              redeems it on the buy page's claim form.
-            </p>
           </div>
-        </div>
+          {issuedPaymentCode ? (
+            <div className="sect">
+              <div className="k">Payment code</div>
+              <div className="v">
+                <code>{issuedPaymentCode}</code>
+                <p className="note">
+                  This claim code is bound to this external payment reference.
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </>
       ) : (
         <form className="sect first" onSubmit={generate}>
           <div className="k">Sale</div>
           <div className="v">
+            <Field
+              label="Payment code"
+              hint="optional; the other platform's transaction or receipt number"
+            >
+              <input
+                value={paymentCode}
+                maxLength={128}
+                onChange={(event) => setPaymentCode(event.target.value)}
+                placeholder="WeChat transaction id, invoice number"
+              />
+            </Field>
             <Field
               label="Where did you sell it?"
               hint="optional; for your own records"
@@ -705,6 +745,105 @@ function ClaimCodeSheet({
             <ErrorNote error={error} label="Could not issue a claim code" />
           </div>
         </form>
+      )}
+    </Sheet>
+  );
+}
+
+function IntegrationLinkSheet({
+  project,
+  item,
+  onClose,
+  onChanged,
+}: {
+  project: ProjectView;
+  item: ItemView;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const [created, setCreated] = useState<CreatedIntegrationLink | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function create() {
+    setBusy(true);
+    setError(null);
+    try {
+      const link = await api.createIntegrationLink(project.id, item.id);
+      setCreated(link);
+      onChanged();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    if (!created) return;
+    try {
+      await navigator.clipboard.writeText(created.link);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Integration link"
+      name={created ? 'Link created' : 'New integration link'}
+      meta={`${item.slug} · this item only`}
+      onClose={onClose}
+    >
+      {created ? (
+        <div className="sect first">
+          <div className="k">Integration link</div>
+          <div className="v">
+            <code className="claim-code">{created.link}</code>
+            <div className="acts">
+              <button type="button" className="lnk" onClick={() => void copy()}>
+                {copied ? 'Copied' : 'Copy link'}
+              </button>
+            </div>
+            <p className="note">
+              This link is shown only once. It can issue claim codes for this
+              item and nothing else, carries no API key, and can be revoked here
+              if it leaks.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="confirm">
+          <div className="clab">Create a link for this item</div>
+          <p className="cline">
+            An outside system can call{' '}
+            <code>POST /v1/public/integrations/</code>
+            with this link to issue claim codes for <b>{item.slug}</b>.
+          </p>
+          <p className="csub">
+            The link is shown once. It names only this item and can be revoked.
+          </p>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => void create()}
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              Create link
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote
+            error={error}
+            label="Could not create an integration link"
+          />
+        </div>
       )}
     </Sheet>
   );
@@ -853,6 +992,9 @@ export function OfferPage({
     const plan = item
       ? plans.find((entry) => entry.id === item.plan_version_id)
       : undefined;
+    const integrationLinks = item
+      ? (await api.listIntegrationLinks(project.id, item.id)).integration_links
+      : [];
     return {
       item,
       plan,
@@ -864,6 +1006,7 @@ export function OfferPage({
         (coupon) => item && coupon.sellable_item_id === item.id,
       ),
       connections: connections.creator_connections,
+      integrationLinks,
     };
   }, [project.id, offerId]);
   const remote = useRemote(load);
@@ -872,9 +1015,12 @@ export function OfferPage({
   const [preview, setPreview] = useState(false);
   const [duplicate, setDuplicate] = useState(false);
   const [claimSheet, setClaimSheet] = useState(false);
+  const [integrationSheet, setIntegrationSheet] = useState(false);
   const [couponSheet, setCouponSheet] = useState<CouponView | 'new' | null>(
     null,
   );
+  const [revoking, setRevoking] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [buyerOrigin, setBuyerOrigin] = useState(() =>
@@ -945,6 +1091,19 @@ export function OfferPage({
       setError(failure);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function revokeLink(linkId: string) {
+    setRevoking(linkId);
+    setLinkError(null);
+    try {
+      await api.revokeIntegrationLink(project.id, linkId);
+      remote.reload();
+    } catch (failure) {
+      setLinkError(failure);
+    } finally {
+      setRevoking(null);
     }
   }
 
@@ -1198,6 +1357,82 @@ export function OfferPage({
         </div>
       </section>
 
+      <section className="coupons api">
+        <div className="shead">
+          <span className="lab">API</span>
+          <button
+            type="button"
+            className="lnk"
+            disabled={Boolean(claimRefusal)}
+            title={claimRefusal ?? 'Create an item-scoped integration link'}
+            onClick={() => setIntegrationSheet(true)}
+          >
+            New integration link
+          </button>
+        </div>
+        <p className="note">
+          Call the claim code route from your server with a creator API key, or
+          give an outside system an item-scoped integration link. Each call
+          records one off-platform sale and returns one claim code.
+        </p>
+        <div className="kv api-kv">
+          <div className="k">Item ID</div>
+          <div className="v">
+            <code>{item.id}</code>
+          </div>
+          <div className="k">Project ID</div>
+          <div className="v">
+            <code>{project.id}</code>
+          </div>
+          <div className="k">Claim code API</div>
+          <div className="v">
+            <code>POST /v1/items/{item.id}/claim-code</code>{' '}
+            <i>
+              · server key · body: project_id, idempotency_key, optional
+              payment_code, channel, amount_minor · returns claim_code
+            </i>
+          </div>
+          <div className="k">Public item API</div>
+          <div className="v">
+            <code>GET /v1/public/items/{item.link_id}</code>
+          </div>
+        </div>
+        <div className="olist">
+          {(data?.integrationLinks ?? []).map((link) => (
+            <div className="orow" key={link.id}>
+              <span className="n">{shortId(link.id)}</span>
+              <span className="p">
+                {link.revoked_at
+                  ? `revoked ${dayLabel(link.revoked_at)}`
+                  : `created ${dayLabel(link.created_at)}`}
+              </span>
+              {link.revoked_at ? (
+                <span className="s mut">revoked</span>
+              ) : (
+                <span className="s">
+                  <button
+                    type="button"
+                    className="orow-act"
+                    disabled={revoking === link.id}
+                    aria-busy={revoking === link.id || undefined}
+                    onClick={() => void revokeLink(link.id)}
+                  >
+                    {revoking === link.id ? 'Revoking…' : 'Revoke'}
+                  </button>
+                </span>
+              )}
+            </div>
+          ))}
+          {(data?.integrationLinks ?? []).length === 0 ? (
+            <EmptyNote>No integration links for this offer.</EmptyNote>
+          ) : null}
+        </div>
+        <ErrorNote
+          error={linkError}
+          label="Could not update integration links"
+        />
+      </section>
+
       {edit ? (
         <OfferEditSheet
           project={project}
@@ -1272,6 +1507,14 @@ export function OfferPage({
           plan={plan}
           onClose={() => setClaimSheet(false)}
           onIssued={remote.reload}
+        />
+      ) : null}
+      {integrationSheet ? (
+        <IntegrationLinkSheet
+          project={project}
+          item={item}
+          onClose={() => setIntegrationSheet(false)}
+          onChanged={remote.reload}
         />
       ) : null}
     </>

@@ -103,6 +103,7 @@ export type OrderView = {
   };
   /** Present only on an off-platform sale; a card sale's row is unchanged. */
   source?: 'off_platform';
+  payment_code?: string | null;
   channel?: string | null;
   ticket_state?: 'active' | 'spent' | 'expired' | null;
   created_at: string;
@@ -148,6 +149,8 @@ export type ClaimView = {
   remaining: number | null;
   total: number | null;
   state: ClaimState;
+  /** The external payment reference, only on an off-platform claim. */
+  payment_code?: string | null;
 };
 
 /** The one response that carries a code. It is never written to a cache. */

@@ -233,11 +233,15 @@ export type IssueClaimCodeOptions = {
   /** The project that owns the item. */
   projectId: string;
   /**
-   * The other channel's transaction number, or any caller-chosen key. Kept
-   * opaque: printable ASCII, 8 to 128 characters. A repeat returns the same
-   * claim code without recording a second sale.
+   * Caller-chosen retry key. Kept opaque: printable ASCII, 8 to 128 characters.
+   * A repeat returns the same claim code without recording a second sale.
    */
   idempotencyKey: string;
+  /**
+   * Optional external payment reference, such as the other platform's
+   * transaction or receipt number. Printable ASCII, 1 to 128 characters.
+   */
+  paymentCode?: string;
   /** Optional label for where the payment happened. */
   channel?: string;
   /** The amount paid in minor units. Defaults to the item's price. */
@@ -378,6 +382,7 @@ export async function issueClaimCode({
   itemId,
   projectId,
   idempotencyKey,
+  paymentCode,
   channel,
   amountMinor,
   fetch: send,
@@ -390,6 +395,7 @@ export async function issueClaimCode({
     body: JSON.stringify({
       project_id: projectId,
       idempotency_key: idempotencyKey,
+      ...(paymentCode !== undefined ? { payment_code: paymentCode } : {}),
       ...(channel !== undefined ? { channel } : {}),
       ...(amountMinor !== undefined ? { amount_minor: amountMinor } : {}),
     }),

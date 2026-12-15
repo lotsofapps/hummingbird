@@ -61,11 +61,13 @@ import {
   claimRedemption,
   couponQuoteRequest,
   createCouponRequest,
+  createIntegrationLinkRequest,
   createItemRequest,
   createOfferRequest,
   createPlanRequest,
   createPlanVersionRequest,
   createProjectRequest,
+  integrationClaimCodeRequest,
   itemMetadataPreviewRequest,
   issueClaimCodeRequest,
   mintTicketRequest,
@@ -834,6 +836,93 @@ export function createServer({
           creatorId,
           runLogFor(request),
         );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/items/:id/integration-links',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
+      const parsed = createIntegrationLinkRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return reply.code(201).send(
+          await commerce.createIntegrationLink(
+            {
+              project_id: parsed.data.project_id,
+              sellable_item_id: request.params.id,
+            },
+            creatorId,
+            runLogFor(request),
+          ),
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string }; Querystring: { project_id?: string } }>(
+    '/v1/items/:id/integration-links',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return await commerce.listIntegrationLinks(
+          {
+            project_id: parsed.data.project_id,
+            sellable_item_id: request.params.id,
+          },
+          creatorId,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.delete<{ Params: { id: string }; Querystring: { project_id?: string } }>(
+    '/v1/integration-links/:id',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'integration link');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        await commerce.revokeIntegrationLink(
+          {
+            project_id: parsed.data.project_id,
+            link_id: request.params.id,
+          },
+          creatorId,
+          runLogFor(request),
+        );
+        return reply.code(204).send();
       } catch (error) {
         return sendError(reply, error);
       }
@@ -2079,6 +2168,32 @@ export function createServer({
     }
   });
 
+  app.post<{ Params: { token: string } }>(
+    '/v1/public/integrations/:token/claim-code',
+    async (request, reply) => {
+      reply.header('referrer-policy', 'no-referrer');
+      if (!ticketAllowed(request.ip))
+        return reply
+          .code(429)
+          .send({ code: 'rate_limited', message: 'Too many requests' });
+      if (!ticketTokenPattern.test(request.params.token))
+        return integrationRefused(reply);
+      const parsed = integrationClaimCodeRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      try {
+        return await commerce.claimCodeWithIntegrationLink(
+          request.params.token,
+          parsed.data,
+          runLogFor(request),
+        );
+      } catch (error) {
+        if (error instanceof CommerceError && error.code === 'not_found')
+          return integrationRefused(reply);
+        return sendError(reply, error);
+      }
+    },
+  );
+
   app.get<{ Params: { token: string } }>(
     '/v1/public/tickets/:token',
     async (request, reply) => {
@@ -2451,6 +2566,15 @@ function ticketRefused(reply: {
   return reply
     .code(404)
     .send({ code: 'not_found', message: 'ticket not found' });
+}
+
+/** Unknown and revoked integration links answer the same refusal. */
+function integrationRefused(reply: {
+  code: (status: number) => { send: (body: object) => unknown };
+}) {
+  return reply
+    .code(404)
+    .send({ code: 'not_found', message: 'integration link not found' });
 }
 
 function sendError(

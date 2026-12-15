@@ -5,12 +5,15 @@ import {
   createHmac,
   hkdfSync,
   randomBytes,
+  randomUUID,
 } from 'node:crypto';
 import type {
   CheckoutRequest,
   CheckoutResponse,
   ClaimRedemptionRequest,
   ClaimRedemptionResponse,
+  CreatedIntegrationLink,
+  IntegrationLinksView,
   IssueClaimCodeRequest,
   ItemPresentation,
   MintedTicket,
@@ -66,7 +69,8 @@ export type CommerceAudit = {
     | 'coupon'
     | 'coupon_redemption'
     | 'payment_proof'
-    | 'ticket';
+    | 'ticket'
+    | 'integration_link';
   entityId: string;
   action: string;
   before: object;
@@ -253,6 +257,7 @@ export type TicketRecord = {
   attestorId: string;
   amountMinor: number;
   currency: string;
+  paymentCode: string | null;
   channel: string | null;
   reservationId: string;
   reservationExpiresAt: Date;
@@ -269,6 +274,15 @@ export type TicketRecord = {
   itemDescription: string;
   itemImageUrl: string;
   sellerName: string;
+};
+
+export type IntegrationLinkRecord = {
+  id: string;
+  creatorId: string;
+  projectId: string;
+  sellableItemId: string;
+  createdAt: Date;
+  revokedAt: Date | null;
 };
 
 export type TicketMintClaim =
@@ -527,6 +541,7 @@ export type CommerceStore = {
     tokenHash: string;
     tokenNonce: string;
     amountMinor: number;
+    paymentCode: string | null;
     channel: string | null;
     attestorId: string;
     reservationId: string;
@@ -585,6 +600,30 @@ export type CommerceStore = {
     creatorId: string,
     orderId: string,
   ): Promise<{ id: string; ciphertext: string } | null>;
+  createIntegrationLink?(input: {
+    id: string;
+    creatorId: string;
+    projectId: string;
+    sellableItemId: string;
+    tokenHash: string;
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<IntegrationLinkRecord>;
+  listIntegrationLinks?(input: {
+    creatorId: string;
+    projectId: string;
+    sellableItemId: string;
+  }): Promise<IntegrationLinkRecord[]>;
+  revokeIntegrationLink?(input: {
+    creatorId: string;
+    projectId: string;
+    linkId: string;
+    now: Date;
+    audit: CommerceAudit;
+  }): Promise<IntegrationLinkRecord | null>;
+  findIntegrationLinkByTokenHash?(
+    tokenHash: string,
+  ): Promise<IntegrationLinkRecord | null>;
 };
 
 export type PurchaseHandleSigner = {
@@ -1318,6 +1357,53 @@ export function createCommerceUseCases({
     return `${ticketBase()}/ticket/${encodeURIComponent(token)}`;
   }
 
+  function integrationStore(): Required<
+    Pick<
+      CommerceStore,
+      | 'findTicketItem'
+      | 'createIntegrationLink'
+      | 'listIntegrationLinks'
+      | 'revokeIntegrationLink'
+      | 'findIntegrationLinkByTokenHash'
+    >
+  > {
+    if (
+      !store.findTicketItem ||
+      !store.createIntegrationLink ||
+      !store.listIntegrationLinks ||
+      !store.revokeIntegrationLink ||
+      !store.findIntegrationLinkByTokenHash
+    )
+      throw new CommerceError(
+        'misconfigured',
+        'integration store is unavailable',
+      );
+    return store as Required<
+      Pick<
+        CommerceStore,
+        | 'findTicketItem'
+        | 'createIntegrationLink'
+        | 'listIntegrationLinks'
+        | 'revokeIntegrationLink'
+        | 'findIntegrationLinkByTokenHash'
+      >
+    >;
+  }
+
+  function integrationBase(): string {
+    const base = (platformBaseUrl ?? ticketBaseUrl)?.replace(/\/+$/, '');
+    if (!base)
+      throw new CommerceError(
+        'misconfigured',
+        'integration link base is missing',
+      );
+    return base;
+  }
+
+  function integrationLink(token: string): string {
+    return `${integrationBase()}/v1/public/integrations/${encodeURIComponent(token)}/claim-code`;
+  }
+
   function mintedTicket(ticket: TicketRecord): MintedTicket {
     if (ticket.state !== 'active' || !ticket.tokenNonce)
       throw new CommerceError('conflict', 'ticket link is no longer available');
@@ -1328,6 +1414,7 @@ export function createCommerceUseCases({
       state: 'active',
       amount_minor: ticket.amountMinor,
       currency: ticket.currency,
+      payment_code: ticket.paymentCode,
       channel: ticket.channel,
       expires_at: ticket.expiresAt.toISOString(),
     };
@@ -1621,6 +1708,7 @@ export function createCommerceUseCases({
         tokenHash: sha256(encryption.deriveTicketToken(tokenNonce)),
         tokenNonce,
         amountMinor,
+        paymentCode: request.payment_code ?? null,
         channel: request.channel ?? null,
         attestorId: creatorId,
         reservationId: reservation.reservationId,
@@ -1640,6 +1728,7 @@ export function createCommerceUseCases({
               state: 'active',
               source: 'off_platform',
               amountMinor,
+              paymentCode: request.payment_code ?? null,
               channel: request.channel ?? null,
               reservationId: reservation.reservationId,
               expiresAt,
@@ -2132,6 +2221,155 @@ export function createCommerceUseCases({
         idempotencyKeyHash: sha256(request.idempotency_key),
       };
       const ticket = await mintTicketRecord(request, creatorId, run);
+      return claimCodeForTicket(ticket, key, run);
+    },
+
+    /**
+     * Mint one integration link for one item. The link is a bearer secret for
+     * that item alone; only its hash is stored and the token is shown once.
+     */
+    async createIntegrationLink(
+      request: { project_id: string; sellable_item_id: string },
+      creatorId: string,
+      run: RunLog = noRunLog,
+    ): Promise<CreatedIntegrationLink> {
+      const links = integrationStore();
+      const item = await links.findTicketItem({
+        creatorId,
+        projectId: request.project_id,
+        sellableItemId: request.sellable_item_id,
+      });
+      if (!item || item.projectState !== 'live')
+        throw new CommerceError('not_found', 'item not found');
+      if (
+        !knownDisplayMetadata(item.displayMetadata) ||
+        !item.publishedAt ||
+        !item.planCurrent ||
+        !item.creatorConnectionId
+      )
+        throw new CommerceError(
+          'invalid_request',
+          'item is not ready for claim codes',
+        );
+      integrationBase();
+      const token = random();
+      const id = randomUUID();
+      const at = now();
+      const created = await links.createIntegrationLink({
+        id,
+        creatorId,
+        projectId: request.project_id,
+        sellableItemId: request.sellable_item_id,
+        tokenHash: sha256(token),
+        now: at,
+        audit: withRun(
+          audit(
+            'creator_service',
+            creatorId,
+            'integration_link',
+            id,
+            'integration_link_created',
+            {},
+            {
+              sellableItemId: request.sellable_item_id,
+              projectId: request.project_id,
+            },
+            sha256(token),
+            sha256(id),
+            at,
+          ),
+          run,
+        ),
+      });
+      return {
+        id: created.id,
+        link: integrationLink(token),
+        created_at: created.createdAt.toISOString(),
+      };
+    },
+
+    async listIntegrationLinks(
+      request: { project_id: string; sellable_item_id: string },
+      creatorId: string,
+    ): Promise<IntegrationLinksView> {
+      const links = integrationStore();
+      return {
+        integration_links: (
+          await links.listIntegrationLinks({
+            creatorId,
+            projectId: request.project_id,
+            sellableItemId: request.sellable_item_id,
+          })
+        ).map((link) => ({
+          id: link.id,
+          created_at: link.createdAt.toISOString(),
+          revoked_at: link.revokedAt?.toISOString() ?? null,
+        })),
+      };
+    },
+
+    async revokeIntegrationLink(
+      request: { project_id: string; link_id: string },
+      creatorId: string,
+      run: RunLog = noRunLog,
+    ): Promise<void> {
+      const links = integrationStore();
+      const at = now();
+      const revoked = await links.revokeIntegrationLink({
+        creatorId,
+        projectId: request.project_id,
+        linkId: request.link_id,
+        now: at,
+        audit: withRun(
+          audit(
+            'creator_service',
+            creatorId,
+            'integration_link',
+            request.link_id,
+            'integration_link_revoked',
+            { revokedAt: null },
+            { revokedAt: at },
+            sha256(request.link_id),
+            sha256(request.link_id),
+            at,
+          ),
+          run,
+        ),
+      });
+      if (!revoked)
+        throw new CommerceError('not_found', 'integration link not found');
+    },
+
+    /**
+     * A public caller presents an item-scoped integration link. The token
+     * names the tenant, project and item, so the body cannot choose them.
+     */
+    async claimCodeWithIntegrationLink(
+      token: string,
+      request: Omit<IssueClaimCodeRequest, 'sellable_item_id' | 'project_id'>,
+      run: RunLog = noRunLog,
+    ): Promise<TicketClaimCodeResponse> {
+      const links = integrationStore();
+      const found = await links.findIntegrationLinkByTokenHash(sha256(token));
+      if (!found || found.revokedAt !== null)
+        throw new CommerceError('not_found', 'integration link not found');
+      // Namespace the retry key by link so one item's link cannot collide
+      // with another item's sale or with the creator API's own key.
+      const namespacedKey = `${found.id}:${request.idempotency_key}`;
+      const key = {
+        creatorId: found.creatorId,
+        idempotencyKeyHash: sha256(namespacedKey),
+      };
+      const ticket = await mintTicketRecord(
+        {
+          ...request,
+          idempotency_key: namespacedKey,
+          project_id: found.projectId,
+          sellable_item_id: found.sellableItemId,
+        },
+        found.creatorId,
+        run,
+      );
       return claimCodeForTicket(ticket, key, run);
     },
 

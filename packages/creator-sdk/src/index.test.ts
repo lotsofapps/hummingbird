@@ -650,7 +650,7 @@ describe('creator SDK claim code', () => {
     );
   });
 
-  it('includes the optional channel and amount when given', async () => {
+  it('includes the optional payment code, channel and amount when given', async () => {
     let init: RequestInit | undefined;
 
     await issueClaimCode({
@@ -659,6 +659,7 @@ describe('creator SDK claim code', () => {
       itemId: 'item-1',
       projectId: 'project-1',
       idempotencyKey: 'SHOP-2026-000124',
+      paymentCode: 'WX-2026-000123',
       channel: 'wechat',
       amountMinor: 1999,
       fetch: async (_input, requestInit) => {
@@ -668,7 +669,7 @@ describe('creator SDK claim code', () => {
     });
 
     expect(init?.body).toBe(
-      '{"project_id":"project-1","idempotency_key":"SHOP-2026-000124","channel":"wechat","amount_minor":1999}',
+      '{"project_id":"project-1","idempotency_key":"SHOP-2026-000124","payment_code":"WX-2026-000123","channel":"wechat","amount_minor":1999}',
     );
   });
 

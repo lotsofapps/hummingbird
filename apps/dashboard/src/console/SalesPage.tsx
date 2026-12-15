@@ -133,6 +133,7 @@ function MintSheet({
 }) {
   const [itemId, setItemId] = useState(items[0]?.id ?? '');
   const [amount, setAmount] = useState('');
+  const [paymentCode, setPaymentCode] = useState('');
   const [channel, setChannel] = useState('');
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -152,6 +153,7 @@ function MintSheet({
         project_id: project.id,
         sellable_item_id: itemId,
         idempotency_key: crypto.randomUUID(),
+        ...(paymentCode.trim() ? { payment_code: paymentCode.trim() } : {}),
         ...(channel.trim() ? { channel: channel.trim() } : {}),
         ...(minor > 0 ? { amount_minor: minor } : {}),
       });
@@ -201,6 +203,18 @@ function MintSheet({
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
               placeholder="12.00"
+            />
+          </Field>
+          <Field
+            label="Payment code"
+            hint="optional; the other platform's transaction or receipt number"
+          >
+            <input
+              type="text"
+              value={paymentCode}
+              maxLength={128}
+              onChange={(event) => setPaymentCode(event.target.value)}
+              placeholder="bank transfer id, invoice number"
             />
           </Field>
           <Field
@@ -313,7 +327,13 @@ function SalePane({
           'Payment',
           `${order.provider} · ${order.payment_status}`,
           order.source === 'off_platform'
-            ? ['paid elsewhere', order.channel ?? 'channel not named']
+            ? [
+                'paid elsewhere',
+                order.channel ?? 'channel not named',
+                ...(order.payment_code
+                  ? [`payment code ${order.payment_code}`]
+                  : []),
+              ]
             : ['hosted checkout'],
         )}
         {fact(

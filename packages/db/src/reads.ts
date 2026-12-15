@@ -51,6 +51,7 @@ type OrderRow = {
   product_ref: string;
   display_metadata: OrderView['display_metadata'];
   source: 'platform_checkout' | 'off_platform';
+  payment_code: string | null;
   channel: string | null;
   ticket_state: 'active' | 'spent' | 'expired' | null;
   created_at: Date;
@@ -74,6 +75,7 @@ function orderRecord(row: OrderRow): OrderRecord {
     productRef: row.product_ref,
     displayMetadata: row.display_metadata,
     source: row.source,
+    paymentCode: row.payment_code,
     channel: row.channel,
     ticketState: row.ticket_state,
     createdAt: row.created_at,
@@ -92,7 +94,7 @@ const orderColumns = `commerce_order.id, commerce_order.project_id,
   (commerce_order.snapshot->>'validitySeconds')::bigint AS validity_seconds,
   commerce_order.snapshot->>'productRef' AS product_ref,
   commerce_order.snapshot->'metadata' AS display_metadata,
-  commerce_order.source, commerce_order.channel,
+  commerce_order.source, commerce_order.payment_code, commerce_order.channel,
   ticket.state AS ticket_state, commerce_order.created_at`;
 
 export class PostgresCreatorReadStore implements CreatorReadStore {
@@ -467,6 +469,8 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       revoked_at: Date | null;
       payment_status: ClaimRecord['paymentStatus'];
       fulfillment_status: ClaimRecord['fulfillmentStatus'];
+      source: ClaimRecord['source'];
+      payment_code: string | null;
     }>(
       `SELECT claim.id, order_row.project_id, claim.order_id, item.slug,
               claim.created_at AS issued_at,
@@ -481,7 +485,8 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
               END AS remaining,
               entitlement.quota AS total,
               entitlement.revoked_at,
-              order_row.payment_status, order_row.fulfillment_status
+              order_row.payment_status, order_row.fulfillment_status,
+              order_row.source, order_row.payment_code
        FROM claim_code AS claim
        JOIN commerce_order AS order_row
          ON order_row.creator_id = claim.creator_id
@@ -522,6 +527,8 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       paymentStatus: row.payment_status,
       fulfillmentStatus: row.fulfillment_status,
       revokedAt: row.revoked_at,
+      source: row.source,
+      paymentCode: row.payment_code,
     }));
   }
 

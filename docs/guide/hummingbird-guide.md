@@ -41,9 +41,9 @@ full text, examples, and endpoint details.
   `access_secret` with `POST /v1/usage/authorize`, then settles or releases the
   hold.
 - **Never log:** server keys, access secrets, claim codes, purchase handles,
-  ticket tokens or links, recovery sessions or codes, checkout keys, provider
-  webhook secrets, use links or their `hb_use` code, `Authorization` or cookie
-  headers, or buyer emails.
+  ticket tokens or links, integration links or tokens, recovery sessions or
+  codes, checkout keys, provider webhook secrets, use links or their `hb_use`
+  code, `Authorization` or cookie headers, or buyer emails.
 - **Public publish locations:** `/guide`, `/guide.md`, `/llms.txt` — all public,
   no sign-in route gate, served from the dashboard origin.
 
@@ -82,10 +82,10 @@ Raw guide files:
 | Creator endpoint | `GET /v1/connections?project_id=`, `POST /v1/connections`, `PUT /v1/connections/:id`, `DELETE /v1/connections/:id?project_id=`, `POST /v1/connections/:id/test?project_id=` |
 | Profile and notifications | `PUT /v1/profile`, `PUT /v1/notifications` |
 | Coupons | `GET /v1/coupons`, `POST /v1/coupons`, `PATCH /v1/coupons/:id`, `POST /v1/coupons/:id/deactivate` |
-| Off-platform | `POST /v1/tickets`, `POST /v1/items/:id/claim-code` |
+| Off-platform | `POST /v1/tickets`, `POST /v1/items/:id/claim-code`, `POST /v1/items/:id/integration-links`, `GET /v1/items/:id/integration-links?project_id=`, `DELETE /v1/integration-links/:id?project_id=` |
 | Paid notice | `POST /v1/orders/:id/paid-notice` |
 | Orders and creator reads | `GET /v1/orders?project_id=&limit=`, `GET /v1/orders/:id?project_id=`, `GET /v1/entitlements?project_id=&limit=`, `GET /v1/claims?project_id=&limit=`, `POST /v1/claims/:id/reveal?project_id=`, `GET /v1/entitlements/:id/balance?project_id=`, `GET /v1/audit?project_id=&limit=`, `GET /v1/alerts?project_id=&limit=`, `GET /v1/provider-fees` |
-| Public buyer | `GET /v1/public/config`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code` |
+| Public buyer | `GET /v1/public/config`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code`, `POST /v1/public/integrations/:token/claim-code` |
 | Purchase recovery | `POST /v1/public/purchase-recovery`, `POST /v1/public/purchase-recovery/verify`, `GET /v1/public/purchase-recovery/orders`, `POST /v1/public/purchase-recovery/handle` |
 | Usage API | `POST /v1/usage/authorize`, `POST /v1/usage/settle`, `POST /v1/usage/release`, `GET /v1/entitlements/:id/balance` |
 | Operator | `/v1/operator/creators`, `/v1/operator/creators/:creatorId/verified-email`, `/v1/operator/creators/:creatorId/keys`, `/v1/operator/creators/:creatorId/endpoint`, `/v1/operator/creators/:creatorId/keys/:keyId`, `/v1/operator/entitlements/:entitlementId/revoke`, `/v1/operator/requests`, `/v1/operator/orders/:orderId/support-handle` |
@@ -102,7 +102,9 @@ calls.
 3. For usage, call `POST /v1/usage/authorize` before doing work. Treat every
    non-`allowed` answer, timeout, or transport error as refusal.
 4. For an off-platform sale, call `POST /v1/items/<item_id>/claim-code` with a
-   fresh `idempotency_key` or the other channel's transaction number.
+   fresh `idempotency_key` (a retry key) and, when you have one, the other
+   channel's transaction number in `payment_code`. Keep the two separate: the
+   key makes retries safe, and the payment code names the external payment.
 5. On a timeout, retry with the same idempotency key. Never retry a new key for
    the same logical operation.
 
@@ -239,11 +241,13 @@ use link. See [Recover a purchase](#6-recover-a-purchase).
 ### Workflow 4: Off-platform sale
 
 1. **Record the sale.** `POST /v1/tickets` with
-   `{project_id, sellable_item_id, idempotency_key, channel?, amount_minor?}`
-   returns a one-time ticket link; alternatively
-   `POST /v1/items/:id/claim-code` with `{project_id, idempotency_key, ...}`
-   returns `{claim_code}` directly. Both reserve one unit and appear in
-   `GET /v1/orders` with `source: "off_platform"`. Next: link or code.
+   `{project_id, sellable_item_id, idempotency_key, payment_code?, channel?,
+   amount_minor?}` returns a one-time ticket link; alternatively
+   `POST /v1/items/:id/claim-code` with `{project_id, idempotency_key,
+   payment_code?, ...}` returns `{claim_code}` directly. Both reserve one unit
+   and appear in `GET /v1/orders` with `source: "off_platform"`. For an
+   outside system that should record sales for one item without a creator API
+   key, create an item-scoped integration link first. Next: link or code.
 2. **Deliver access.** For a ticket link the buyer opens `/ticket/<token>` and
    chooses `POST /v1/public/tickets/:token/redeem` (returns
    `{entitlement_id, access_secret, expires_at}`) or
@@ -276,7 +280,7 @@ explicit origin you already checked against an allowlist.
 | --- | --- | --- | --- |
 | Creator service | Creator API key (server key) | `Authorization: Bearer <key>` | Creator routes except `/v1/keys`; Usage API. |
 | Signed-in creator browser | Session cookie `hb_session` | `Cookie` (HttpOnly, server-managed) | Creator routes including `/v1/keys`. |
-| Public buyer | None, or purchase cookie / handle | `fm_purchase` cookie scoped to `/v1/public/purchase` | Public item, checkout, purchase status, ticket, claim redemption, recovery. |
+| Public buyer | None, or purchase cookie / handle, or ticket / integration-link token | `fm_purchase` cookie scoped to `/v1/public/purchase`; token in the ticket or integration-link path | Public item, checkout, purchase status, ticket, claim redemption, recovery; an integration-link token authorizes sales for its one item only. |
 | Operator | `OPERATOR_TOKEN` | `Authorization: Bearer <token>` | `/v1/operator/*` only. |
 | Payment provider | Provider webhook signed with creator's own provider secret | Sent to the creator service, not to Hummingbird | The creator service verifies it and sends a paid notice. |
 
@@ -310,6 +314,7 @@ Never log or cache:
 - claim codes;
 - purchase handles or the `fm_purchase` cookie;
 - ticket links or tokens;
+- integration links or their tokens (the link is shown once; do not log or share it);
 - recovery sessions or six-digit recovery codes;
 - checkout keys (`checkout_nonce` / `checkout_key`);
 - provider webhook secrets, signatures, or full provider payloads;
@@ -1313,14 +1318,18 @@ There are two ways to deliver the sale.
   "project_id": "<uuid>",
   "sellable_item_id": "<uuid>",
   "idempotency_key": "<uuid>",
+  "payment_code": "WX-2026-000123",
   "channel": "bank-transfer",
   "amount_minor": 2000
 }
 ```
 
-`channel` (trimmed 1-100) and `amount_minor` (positive integer) are optional;
-the amount defaults to the item's price. `idempotency_key` must be a UUID.
-Response:
+`channel` (trimmed 1-100), `amount_minor` (positive integer) and `payment_code`
+(trimmed 1-128 printable ASCII characters, the other platform's transaction or
+receipt reference) are optional; the amount defaults to the item's price.
+`idempotency_key` must be a UUID and is only the retry key. `payment_code` is
+kept on the order and ticket and returned in the response; it is never used as
+the idempotency key. Response:
 
 ```json
 {
@@ -1330,6 +1339,7 @@ Response:
   "state": "active",
   "amount_minor": 2000,
   "currency": "USD",
+  "payment_code": "WX-2026-000123",
   "channel": "bank-transfer",
   "expires_at": "2027-01-14T10:00:00.000Z"
 }
@@ -1366,16 +1376,23 @@ Request body (strict):
 ```json
 {
   "project_id": "<uuid>",
-  "idempotency_key": "WX-2026-000123",
+  "idempotency_key": "shop-sale-2026-000123",
+  "payment_code": "WX-2026-000123",
   "channel": "wechat",
   "amount_minor": 2000
 }
 ```
 
 - `project_id` is required.
-- `idempotency_key` is required, 8-128 printable ASCII characters. Use the
-  other channel's transaction number. Repeating the same key returns the same
-  claim code and creates no second order, reservation, or spend.
+- `idempotency_key` is required, 8-128 printable ASCII characters. Use a
+  fresh value per sale or a retry key for this request. Repeating the same key
+  returns the same claim code and creates no second order, reservation, or
+  spend.
+- `payment_code` is optional, trimmed 1-128 printable ASCII characters, for
+  example the other platform's transaction id or receipt number. It is stored
+  on the order and ticket and returned on the off-platform order and claim
+  views. It binds the claim code to the external payment and is separate from
+  `idempotency_key`; changing it does not change retries.
 - `channel` is optional, trimmed 1-100 characters.
 - `amount_minor` is optional positive integer; omit to use the item's price.
 - The item id is a UUID in the path. The item must belong to the creator and
@@ -1392,7 +1409,7 @@ Errors and remedies:
 
 | Status | Meaning | Remedy |
 | --- | --- | --- |
-| `400 invalid_request` | Key outside 8-128 printable ASCII, bad project id, bad channel or amount, or strict body has extra fields | Fix the body; remove extra fields. |
+| `400 invalid_request` | Key outside 8-128 printable ASCII, bad project id, bad `payment_code`, channel or amount, or strict body has extra fields | Fix the body; remove extra fields. |
 | `401 unauthorized` | Missing or revoked server key or session | Check auth. |
 | `404 not_found` | Item missing, foreign, archived, or not live; path id not a UUID | Use the published item's UUID in the item's project. |
 | `409 conflict` | Same idempotency key was already spent or expired, or item state changed | Use a fresh key for a new sale; for an old sale look up the order or claim. |
@@ -1402,13 +1419,61 @@ A 503 response writes no code. The ticket may remain active until a retry
 confirms or it expires. Retrying with the same idempotency key is the correct
 recovery.
 
+### Item integration links
+
+An item-scoped integration link lets an outside system record off-platform
+sales for one item without a creator API key. Create, list and revoke links
+with creator auth:
+
+- `POST /v1/items/:id/integration-links` with strict `{project_id}` returns
+  `201 {id, link, created_at}`. `link` is the full callable endpoint
+  `<platform-origin>/v1/public/integrations/<token>/claim-code`. The token is
+  256 random bits, is shown only in this response, and is stored as its SHA-256
+  hash. The item must be live, ready and in the selected project.
+- `GET /v1/items/:id/integration-links?project_id=` returns
+  `{integration_links: [{id, created_at, revoked_at}]}` newest first. No read
+  returns a token, hash or link.
+- `DELETE /v1/integration-links/:id?project_id=` revokes a link with `204`;
+  repeats answer `404 not_found`.
+
+The outside system calls the link as a public endpoint:
+
+```json
+{
+  "idempotency_key": "shop-sale-2026-000123",
+  "payment_code": "WX-2026-000123",
+  "channel": "wechat",
+  "amount_minor": 2000
+}
+```
+
+`POST /v1/public/integrations/:token/claim-code` takes this strict body (no
+`project_id` or item id) and returns only `{claim_code}`. The token alone
+selects the creator, project and item, so send no server key and give the link
+only to the system that needs it. Retry keys are namespaced by the link id, so
+the same key through a link and through the creator API are different sales.
+Unknown, malformed and revoked links all answer the generic
+`404 {"code":"not_found","message":"integration link not found"}`. The route
+is limited to 60 requests per minute per client IP and answers `Cache-Control:
+no-store` and `Referrer-Policy: no-referrer`. Revoke a link as soon as the
+outside system should stop; no server key is needed to use or revoke it.
+
 ### Console button and API choice
 
 In the console, open an offer and click **Issue claim code** ("Sold elsewhere?").
-Enter an optional channel and amount, then generate. The console reuses one
-idempotency key for retries of the same attempt, shows the code once, and gives
-a Copy code control. The console calls the same
-`POST /v1/items/:id/claim-code` route.
+Enter an optional **Payment code** (the other platform's transaction or
+receipt number), channel and amount, then generate. The issued code shows the
+bound payment code, the sale pane and order read include it, and reopening the
+sheet starts with empty fields. The console reuses one idempotency key for
+retries of the same attempt, shows the code once, and gives a Copy code
+control. The console calls the same `POST /v1/items/:id/claim-code` route.
+
+The offer page also has an **API** section for the selected item. It shows the
+item and project ids, the creator-auth `POST /v1/items/{id}/claim-code` route,
+the public item route, and the item's integration links. **New integration
+link** creates one link, shows it once with Copy, and lists each link's short
+id, creation or revocation date and **Revoke** control. The link is a
+capability for that one item, not a creator API key.
 
 Use a **claim code** when you will send the buyer one code directly (for
 example in a chat or invoice) and the buyer will redeem it on `/purchase` or
@@ -1496,12 +1561,14 @@ Field meanings:
 | `payment_status` | `pending`, `paid`, or `failed`. |
 | `fulfillment_status` | `awaiting_reservation`, `awaiting_payment`, `pending_confirmation`, `fulfilled`, or `resolution_required`. |
 | `source` | Present only on an off-platform sale, with value `off_platform`. |
+| `payment_code` | Off-platform external payment reference (transaction or receipt code), or `null`. |
 | `channel` | Off-platform channel text, or `null`. |
 | `ticket_state` | Off-platform ticket state: `active`, `spent`, `expired`, or `null`. |
 | `display_metadata` | Offer name, description, and image URL snapshot. |
 
 `OrderView` carries no buyer email. For an off-platform sale, `source`,
-`channel`, and `ticket_state` are present; a card sale omits them.
+`payment_code`, `channel`, and `ticket_state` are present; a card sale omits
+them.
 
 ### Entitlements
 
@@ -1569,7 +1636,9 @@ the claim code:
 
 `state` is `issued`, `redeemed`, `expired`, or `void`. `remaining` and `total`
 are null until the buyer redeems the code; after redemption they mirror the
-entitlement's budget. `void` means the order never completed.
+entitlement's budget. `void` means the order never completed. An off-platform
+claim also carries `payment_code` (the external payment reference, or `null`);
+a card-sale claim omits it.
 
 `POST /v1/claims/:id/reveal?project_id=<uuid>` returns the only response that
 contains a claim code:
@@ -1752,7 +1821,8 @@ issueClaimCode({
   apiKey: string,           // creator server key
   itemId: string,
   projectId: string,
-  idempotencyKey: string,   // 8-128 printable ASCII; use other channel's txn number
+  idempotencyKey: string,   // 8-128 printable ASCII retry key
+  paymentCode?: string,     // optional external transaction or receipt code
   channel?: string,
   amountMinor?: number,     // defaults to item price
   fetch?: typeof fetch,
@@ -1760,9 +1830,11 @@ issueClaimCode({
 }): Promise<Response>
 ```
 
-It posts `{"project_id","idempotency_key"}` plus optional `"channel"` and
-`"amount_minor"` to
+It posts `{"project_id","idempotency_key"}` plus optional `"payment_code"`,
+`"channel"` and `"amount_minor"` to
 `POST /v1/items/<itemId>/claim-code` with `Authorization: Bearer <apiKey>`.
+`paymentCode` is stored on the sale and claim and shown to the creator; it is
+not the idempotency key.
 The response is the raw `fetch` response with body `{"claim_code":"..."}`. A
 repeat with the same key returns the same code without a second order or
 reservation. A `503` means the reservation was unavailable; no code was issued.
@@ -1781,7 +1853,8 @@ const response = await fetch(
     },
     body: JSON.stringify({
       project_id: projectId,
-      idempotency_key: otherChannelTransactionNumber,
+      idempotency_key: crypto.randomUUID(),
+      payment_code: otherChannelTransactionNumber,
       channel: 'wechat',
       amount_minor: 1999,
     }),
@@ -1840,10 +1913,10 @@ Error responses have `code`, `message`, and `request_id`:
 | `400` | `invalid_request` | Body failed validation, strict route saw extra fields, amount/currency mismatch, or invalid transition input. | Read `message`, match the schema, use minor-unit integers and three-letter uppercase currency. Do not send extra fields to strict routes. |
 | `401` | `unauthorized` | Missing, malformed, or revoked key or session. | Recheck `Authorization: Bearer` or sign-in cookie; issue a new server key in the console if revoked. |
 | `403` | `forbidden` | Cross-origin unsafe request, wrong checkout key, bad access secret, unknown operation, or session-only route called with a key. | Use same-origin browser calls, the correct checkout key, valid access secret and operation, or the dashboard session for key management. |
-| `404` | `not_found` | Resource does not exist in this tenant, project is foreign/archived, or token/handle/ticket is unknown or spent (often deliberately generic). | Verify ids and tenant, use the item's `link_id` for buy links, do not guess expired tokens. Refresh reads. |
+| `404` | `not_found` | Resource does not exist in this tenant, project is foreign/archived, or token/handle/ticket/integration link is unknown, revoked or spent (often deliberately generic). | Verify ids and tenant, use the item's `link_id` for buy links, do not guess expired tokens. Refresh reads. |
 | `409` | `conflict` | State conflict: order already closed, late paid notice, spent/expired ticket, or hold already closed. | Read current state; reuse the same idempotency key when retrying the original operation. |
 | `422` | `endpoint_unreachable` | Creator endpoint did not answer the probe within the deadline. | Check HTTPS public host, DNS/TLS, route and bearer token; wake a sleeping staging service; then retry save or test. |
-| `429` | `rate_limited` | Public ticket route exceeded 60 requests per minute per IP, or a locked operation rained in. | Wait and retry with backoff. Do not parallelize guesses. |
+| `429` | `rate_limited` | Public ticket or integration-link route exceeded 60 requests per minute per IP, or a locked operation rained in. | Wait and retry with backoff. Do not parallelize guesses. |
 | `500` | `misconfigured` | Server configuration or unexpected internal failure. | Treat as fail closed; retry only after backoff for transient paths, and report the `request_id` to the operator. |
 | `503` | `unavailable` | Dependency unavailable, reservation unavailable, ledger timeout, or feature disabled in this build. | Retry idempotently; for usage and endpoint calls fail closed. For claim codes reuse the same idempotency key. |
 
@@ -2001,11 +2074,16 @@ carry the ticket token or claim code.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
-| `POST /v1/tickets` | Strict `{project_id, sellable_item_id, idempotency_key (uuid), channel?, amount_minor?}` | `200 MintedTicket` with one-time link, `state:"active"`, `expires_at` | `400` body/key; `401`; `404` item/project; `409` spent/expired repeat; `503` reservation unavailable. Retry same key. |
-| `POST /v1/items/:id/claim-code` | Strict `{project_id, idempotency_key (8-128 printable ASCII), channel?, amount_minor?}` | `200 {"claim_code"}` | `400`, `401`, `404`, `409`, `503` as detailed in [Claim code](#claim-code). Retry same key after `503`. |
+| `POST /v1/tickets` | Strict `{project_id, sellable_item_id, idempotency_key (uuid), payment_code?, channel?, amount_minor?}` | `200 MintedTicket` with one-time link, `state:"active"`, `expires_at`, `payment_code` | `400` body/key; `401`; `404` item/project; `409` spent/expired repeat; `503` reservation unavailable. Retry same key. |
+| `POST /v1/items/:id/claim-code` | Strict `{project_id, idempotency_key (8-128 printable ASCII), payment_code?, channel?, amount_minor?}` | `200 {"claim_code"}` | `400`, `401`, `404`, `409`, `503` as detailed in [Claim code](#claim-code). Retry same key after `503`. |
+| `POST /v1/items/:id/integration-links` | Strict `{project_id}` | `201 {id, link, created_at}`; link shown once | `400`, `401`, `404` item/project, `409` item not ready. |
+| `GET /v1/items/:id/integration-links?project_id=` | Query `project_id` | `{integration_links:[{id, created_at, revoked_at}]}`; never a token or link | `400`, `401`, `404`. |
+| `DELETE /v1/integration-links/:id?project_id=` | Query `project_id` | `204` | `400`, `401`, `404` unknown/foreign/already revoked. |
+| `POST /v1/public/integrations/:token/claim-code` | Strict `{idempotency_key (8-128 printable ASCII), payment_code?, channel?, amount_minor?}`; no key | `200 {"claim_code"}` | Generic `404 not_found integration link not found` for unknown/malformed/revoked token; `400`; `429` over 60/min/IP. Retry same key after `503`. |
 | `GET /v1/public/tickets/:token` | Path token | `TicketView`: `{name, description, image_url, price_minor, currency, quota, quota_unit, validity_seconds, seller_name, channel, expires_at}` | Unknown/spent/expired/invalid token: `404 not_found ticket not found` with no-store and no-referrer. `429 rate_limited` over 60/min/IP. |
 | `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at}`; no `use_link` | Same generic `404` after spend/expiry; `429`. One spend wins. |
 | `POST /v1/public/tickets/:token/claim-code` | None | `{claim_code}` | Same generic `404` after spend/expiry; `429`. One spend wins. |
+| `POST /v1/public/integrations/:token/claim-code` | Strict `{idempotency_key, payment_code?, channel?, amount_minor?}` | `{claim_code}` | Generic `404 integration link not found`; `400`; `429`. Token scoped to one live item. |
 | `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` (`use_link` is `<service_url>?hb_use=<secret>` or `&hb_use=<secret>` when present) | `400` invalid body; `404` unknown/invalid code (generic); `409` claim not redeemable; `429` rate limit. Never log the code or the use link. Show secret once. |
 
 ### Paid notice
@@ -2096,10 +2174,10 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
 | Paid notice window | While order is pending, within 7 days of checkout start |
 | Checkout idempotency key | UUID |
 | Ticket idempotency key | UUID |
-| Claim-code idempotency key | 8-128 printable ASCII characters |
+| Claim-code and integration-link idempotency key | 8-128 printable ASCII characters (link calls namespaced by link id) |
 | Purchase cookie / handle | 30 days |
 | Ticket link lifetime | 30 days |
-| Public ticket routes | 60 requests per minute per client IP |
+| Public ticket and integration-link routes | 60 requests per minute per client IP |
 | Recovery code | 6 digits, 15 minutes, single-use, 5 attempts |
 | Recovery session | 10 minutes |
 | Recovery email retention | Deleted no later than 30 days after checkout |
@@ -2131,9 +2209,11 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
   and revocation purges both stored copies. Treat the full URL as a bearer
   secret: do not log query strings or send the URL to a third party, and drop
   `hb_use` after the page reads it.
-- Ticket tokens and purchase handles are bearer secrets: store hashes, send
-  no-store and no-referrer on ticket routes, and never put them in URLs you log
-  or share.
+- Ticket tokens, integration-link tokens and purchase handles are bearer
+  secrets: store hashes, send no-store and no-referrer on ticket and
+  integration-link routes, and never put them in URLs you log or share. An
+  integration link is shown once, is scoped to one item, and is revoked from
+  the item's offer page or its revoke route.
 - Provider credentials never reach Hummingbird. The creator service verifies
   its provider webhook and authenticates the paid notice with its server key.
 - Checkout email is optional and used only for disclosed purchase recovery;
@@ -2142,7 +2222,7 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
   values shaped like a use-link query (`hb_use=`). Do not log API keys, access
   secrets, claim codes, provider keys, webhook secrets, OIDC secrets,
   passwords, tokens, authorization headers, emails, ticket links or tokens,
-  use links or `hb_use` codes, or recovery data. Use `run_id` and entity ids to
+  integration links or tokens, use links or `hb_use` codes, or recovery data. Use `run_id` and entity ids to
   correlate.
 
 ## Testing on staging
@@ -2207,7 +2287,7 @@ production use different databases and keys.
 | Usage `decision: "denied"` | Expired/revoked entitlement, insufficient remaining budget, or hold consumed budget. | Read `GET /v1/entitlements/:id/balance`; ask buyer to purchase or wait for the hold to settle/expire. Never ignore `denied`. |
 | Use link denied or shows no quota | Missing `hb_use` query, invalid or revoked code (`403`), exhausted quota, or expired entitlement (`denied`). | Open the link from `/purchase` while access is active; the creator server reads `hb_use` and passes it as `access_secret` to `POST /v1/usage/authorize`. Check the code is not logged or altered in transit. |
 | Usage `503` or timeout | Ledger/storage slow past 250 ms or unavailable. | Fail closed; do not run metered work; retry authorize with the same key after backoff. |
-| `429 rate_limited` on ticket page | More than 60 public ticket requests per minute from one IP. | Back off; do not brute-force tokens. |
+| `429 rate_limited` on ticket page | More than 60 public ticket or integration-link requests per minute from one IP. | Back off; do not brute-force tokens. |
 | Staging call fails immediately after idle | Render free instance cold start exceeds the 5s endpoint deadline. | Wake `/health` first and wait for readiness, then retry. |
 | Page shows old claim or stale state | No-store responses are live; cached reads are not authoritative. | Refresh from the API; do not cache purchase, claim, or usage decisions. |
 | `409` deleting an endpoint | An item still references it; response includes `item_slugs`. | Edit the listed items to use another endpoint, then retry. |

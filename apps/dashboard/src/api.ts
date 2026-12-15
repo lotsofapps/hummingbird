@@ -13,10 +13,12 @@ import type {
   CreatePlanVersionRequest,
   CouponView,
   CreateProjectRequest,
+  CreatedIntegrationLink,
   CreatorKeysView,
   EntitlementView,
   ItemMetadataPreview,
   ItemMetadataPreviewRequest,
+  IntegrationLinksView,
   ItemView,
   MintedTicket,
   MintTicketRequest,
@@ -274,6 +276,7 @@ export const api = {
     input: {
       project_id: string;
       idempotency_key: string;
+      payment_code?: string;
       channel?: string;
       amount_minor?: number;
     },
@@ -282,6 +285,22 @@ export const api = {
       'POST',
       `/v1/items/${encodeURIComponent(itemId)}/claim-code`,
       input,
+    ),
+  listIntegrationLinks: (projectId: string, itemId: string) =>
+    request<IntegrationLinksView>(
+      'GET',
+      `/v1/items/${encodeURIComponent(itemId)}/integration-links?project_id=${encodeURIComponent(projectId)}`,
+    ),
+  createIntegrationLink: (projectId: string, itemId: string) =>
+    request<CreatedIntegrationLink>(
+      'POST',
+      `/v1/items/${encodeURIComponent(itemId)}/integration-links`,
+      { project_id: projectId },
+    ),
+  revokeIntegrationLink: (projectId: string, linkId: string) =>
+    request<void>(
+      'DELETE',
+      `/v1/integration-links/${encodeURIComponent(linkId)}?project_id=${encodeURIComponent(projectId)}`,
     ),
   listAudit: (projectId: string, limit = 50) =>
     request<AuditEntryView[]>(

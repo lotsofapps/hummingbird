@@ -166,7 +166,7 @@ const allowedRunFields = new Set([
 // A defence in depth beside the field allowlist: a secret-shaped key is never
 // copied, whatever a future caller passes.
 const secretFieldPattern =
-  /(claim.?code|access.?secret|api.?key|creator.?key|provider.?key|webhook.?secret|oidc.?secret|buyer.?email|recovery.?email|password|token|authorization|hb.?use|use.?link)/i;
+  /(claim.?code|access.?secret|api.?key|creator.?key|provider.?key|webhook.?secret|oidc.?secret|buyer.?email|recovery.?email|password|token|authorization|hb.?use|use.?link|integration.?link)/i;
 
 const emailValuePattern = /[\w.+-]+@[\w-]+\.[\w.-]+/;
 // A use link carries its secret in the hb_use query parameter. The code must

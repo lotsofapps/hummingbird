@@ -30,6 +30,7 @@ const order: OrderRecord = {
     image_url: 'https://creator.example/image.png',
   },
   source: 'platform_checkout',
+  paymentCode: null,
   channel: null,
   ticketState: null,
   createdAt: new Date('2026-03-01T00:00:00Z'),
@@ -76,6 +77,8 @@ function fixture() {
     paymentStatus: 'paid',
     fulfillmentStatus: 'fulfilled',
     revokedAt: null,
+    source: 'platform_checkout',
+    paymentCode: null,
   };
   const encryption = createAesGcmEncryption('11'.repeat(32));
   const store: CreatorReadStore = {
@@ -151,6 +154,7 @@ describe('creator read use cases', () => {
       {
         ...order,
         source: 'off_platform',
+        paymentCode: 'WX-2026-000123',
         channel: 'wechat',
         ticketState: 'active',
       },
@@ -159,12 +163,30 @@ describe('creator read use cases', () => {
     const views = await useCases.listOrders('creator-1', 'project-1', 10);
     expect(views[0]).toMatchObject({
       source: 'off_platform',
+      payment_code: 'WX-2026-000123',
       channel: 'wechat',
       ticket_state: 'active',
     });
     expect(views[1]).not.toHaveProperty('source');
+    expect(views[1]).not.toHaveProperty('payment_code');
     expect(views[1]).not.toHaveProperty('channel');
     expect(views[1]).not.toHaveProperty('ticket_state');
+  });
+
+  it('shows a payment code only on an off-platform claim', async () => {
+    const { useCases, store, claim } = fixture();
+    vi.mocked(store.listClaims).mockResolvedValueOnce([
+      {
+        ...claim,
+        id: 'off-platform-claim',
+        source: 'off_platform',
+        paymentCode: 'WX-2026-000123',
+      },
+      claim,
+    ]);
+    const views = await useCases.listClaims('creator-1', 'project-1', 10);
+    expect(views[0]).toMatchObject({ payment_code: 'WX-2026-000123' });
+    expect(views[1]).not.toHaveProperty('payment_code');
   });
 
   it('scopes every read to the creator and the requested limit', async () => {
