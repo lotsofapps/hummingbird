@@ -1,4 +1,4 @@
-<!-- design:locked:169c16f 2026-12-13 -->
+<!-- design:locked:05485ad 2026-12-15 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. This file replaces the v3 paper-and-glass direction. The structure
@@ -200,5 +200,6 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
   copy and the flat header band (`<!-- design:locked:ce9ebd4 2026-12-12 -->`).
 - Re-locked again on 2026-12-13 to the shape-only ink app icon and the header bird-and-word
   lockup (`<!-- design:locked:169c16f 2026-12-13 -->`).
-- Re-locked again on 2026-12-15 to the console loading and reduced-motion states.
+- Re-locked again on 2026-12-15 to the console loading and reduced-motion states
+  (`<!-- design:locked:05485ad 2026-12-15 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
