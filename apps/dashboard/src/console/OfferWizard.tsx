@@ -202,6 +202,7 @@ export function OfferWizard({
       onClose={onClose}
     >
       <form onSubmit={next}>
+        <ErrorNote error={error} />
         {step === 1 ? (
           <div className="sect first">
             <div className="k">Price</div>
@@ -441,7 +442,6 @@ export function OfferWizard({
         ) : null}
 
         {inline ? <div className="mut">{inline}</div> : null}
-        <ErrorNote error={error} />
         <div className="acts">
           {step > 1 ? (
             <button

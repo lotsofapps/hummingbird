@@ -71,14 +71,30 @@ export function isToday(iso: string): boolean {
   return new Date(iso).toDateString() === new Date().toDateString();
 }
 
-export function ErrorNote({ error }: { error: unknown }) {
-  if (!error) return null;
+export function ErrorAlert({
+  label,
+  message,
+}: {
+  label?: string;
+  message: string;
+}) {
   return (
-    <div className="callout" role="alert">
-      <div className="clab">Could not save</div>
-      <p>{errorMessage(error)}</p>
+    <div className="error-note" role="alert">
+      {label ? <div className="clab">{label}</div> : null}
+      <p>{message}</p>
     </div>
   );
+}
+
+export function ErrorNote({
+  error,
+  label = 'Could not save',
+}: {
+  error: unknown;
+  label?: string;
+}) {
+  if (!error) return null;
+  return <ErrorAlert label={label} message={errorMessage(error)} />;
 }
 
 export function LoadingNote({ what = 'the page' }: { what?: string }) {

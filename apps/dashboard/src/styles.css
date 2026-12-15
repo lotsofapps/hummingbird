@@ -927,9 +927,11 @@ legend {
 }
 
 .error {
-  border-color: color-mix(in srgb, var(--red) 35%, transparent);
-  background: color-mix(in srgb, var(--red) 8%, var(--paper));
+  border-color: var(--red);
+  background: var(--broken-fill);
+  box-shadow: inset 4px 0 0 var(--red);
   color: var(--red);
+  font-weight: 600;
 }
 
 .warning {
