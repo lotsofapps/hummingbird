@@ -2547,8 +2547,16 @@ tbody tr.ledger-row {
   }
 
   .live-dot,
-  .loading-dot {
+  .loading-dot,
+  .hb .sk-bone,
+  .hb .loading-mark,
+  .hb .updating-mark,
+  .hb button[aria-busy="true"]::before {
     animation: none !important;
+  }
+
+  .hb .view > :not(.sheetlayer) {
+    animation: interruptible 120ms ease-out !important;
   }
 }
 

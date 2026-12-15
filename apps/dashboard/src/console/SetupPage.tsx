@@ -15,10 +15,12 @@ import { useRemote } from '../useRemote';
 import {
   clock,
   dayLabel,
+  DoneNote,
   ErrorAlert,
   ErrorNote,
   Field,
   LoadingNote,
+  RefreshStatus,
   Sheet,
 } from './ui';
 
@@ -36,6 +38,39 @@ type SetupView =
   | 'payments'
   | 'server-keys'
   | 'activity';
+
+function SectionHead({
+  title,
+  now,
+  band,
+  navigate,
+}: {
+  title: string;
+  now: string;
+  band: string;
+  navigate: (next: string) => void;
+}) {
+  return (
+    <>
+      <div className="trail">
+        <a
+          href="/setup"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup');
+          }}
+        >
+          Setup
+        </a>
+        <span className="sep">/</span>
+        <span className="now">{now}</span>
+      </div>
+      <div className={`head ${band}`}>
+        <h2>{title}</h2>
+      </div>
+    </>
+  );
+}
 
 function hostOf(url: string | null | undefined): string {
   if (!url) return 'No endpoint';
@@ -66,8 +101,28 @@ function SetupIndex({
   }, [project.id]);
   const remote = useRemote(load);
 
-  if (remote.loading && !remote.data) return <LoadingNote what="setup" />;
-  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+  const header = (
+    <div className="head band-setup">
+      <h2>Setup</h2>
+    </div>
+  );
+
+  if (remote.loading && !remote.data && !remote.error) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="setup" layout="setup" rows={5} />
+      </>
+    );
+  }
+  if (remote.error && !remote.data) {
+    return (
+      <>
+        {header}
+        <ErrorNote error={remote.error} label="Could not read setup" />
+      </>
+    );
+  }
 
   const endpoint = remote.data?.connections.creator_connections[0];
   const provider = remote.data?.providers.connections.find(
@@ -84,9 +139,8 @@ function SetupIndex({
 
   return (
     <>
-      <div className="head band-setup">
-        <h2>Setup</h2>
-      </div>
+      {header}
+      <RefreshStatus loading={remote.loading} error={remote.error} />
       <div className="slist">
         <a
           className="srow"
@@ -259,8 +313,9 @@ export function ProjectLifecycle({
                 className="lnk"
                 onClick={() => void unarchive()}
                 disabled={busy}
+                aria-busy={busy || undefined}
               >
-                {busy ? 'Unarchiving…' : `Unarchive ${project.name}`}
+                {`Unarchive ${project.name}`}
               </button>
               <button
                 type="button"
@@ -313,8 +368,9 @@ export function ProjectLifecycle({
               className="lnk"
               onClick={() => void archive()}
               disabled={busy}
+              aria-busy={busy || undefined}
             >
-              {busy ? 'Archiving…' : `Archive ${project.name}`}
+              {`Archive ${project.name}`}
             </button>
             <button
               type="button"
@@ -369,8 +425,31 @@ function ProjectSection({
   const [profile, setProfile] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
 
-  if (remote.loading && !remote.data) return <LoadingNote what="the project" />;
-  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+  const header = (
+    <SectionHead
+      title="Project"
+      now="Project"
+      band="band-project"
+      navigate={navigate}
+    />
+  );
+
+  if (remote.loading && !remote.data && !remote.error) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="the project" layout="sections" rows={5} />
+      </>
+    );
+  }
+  if (remote.error && !remote.data) {
+    return (
+      <>
+        {header}
+        <ErrorNote error={remote.error} label="Could not read the project" />
+      </>
+    );
+  }
 
   const options = remote.data!.options;
   const displayName = remote.data!.connections.display_name;
@@ -378,22 +457,8 @@ function ProjectSection({
 
   return (
     <>
-      <div className="trail">
-        <a
-          href="/setup"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup');
-          }}
-        >
-          Setup
-        </a>
-        <span className="sep">/</span>
-        <span className="now">Project</span>
-      </div>
-      <div className="head band-project">
-        <h2>Project</h2>
-      </div>
+      {header}
+      <RefreshStatus loading={remote.loading} error={remote.error} />
       <ProjectStatus project={project} />
       <div className="sect">
         <div className="k">Name</div>
@@ -563,8 +628,13 @@ function SimpleNameSheet({
             />
           </Field>
           <div className="acts">
-            <button type="submit" className="btn" disabled={busy}>
-              {busy ? 'Saving…' : 'Save'}
+            <button
+              type="submit"
+              className="btn"
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              Save
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -654,8 +724,13 @@ function OfferOptionsSheet({
             />
           </Field>
           <div className="acts">
-            <button type="submit" className="btn" disabled={busy}>
-              {busy ? 'Saving…' : 'Save'}
+            <button
+              type="submit"
+              className="btn"
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              Save
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -693,9 +768,31 @@ function YourServiceSection({
     text: string;
   } | null>(null);
 
-  if (remote.loading && !remote.data)
-    return <LoadingNote what="your service" />;
-  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+  const header = (
+    <SectionHead
+      title="Your service"
+      now="Your service"
+      band="band-service"
+      navigate={navigate}
+    />
+  );
+
+  if (remote.loading && !remote.data && !remote.error) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="your service" layout="sections" rows={5} />
+      </>
+    );
+  }
+  if (remote.error && !remote.data) {
+    return (
+      <>
+        {header}
+        <ErrorNote error={remote.error} label="Could not read your service" />
+      </>
+    );
+  }
 
   const connection: CreatorConnectionView | undefined =
     remote.data!.connections.creator_connections[0];
@@ -771,22 +868,8 @@ export async function notifyPaid(event) {
 
   return (
     <>
-      <div className="trail">
-        <a
-          href="/setup"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup');
-          }}
-        >
-          Setup
-        </a>
-        <span className="sep">/</span>
-        <span className="now">Your service</span>
-      </div>
-      <div className="head band-service">
-        <h2>Your service</h2>
-      </div>
+      {header}
+      <RefreshStatus loading={remote.loading} error={remote.error} />
       <div className="sect first">
         <div className="k">Host</div>
         <div className="v">
@@ -799,13 +882,14 @@ export async function notifyPaid(event) {
                   className="lnk"
                   onClick={() => void testEndpoint()}
                   disabled={testing}
+                  aria-busy={testing || undefined}
                 >
-                  {testing ? 'Testing…' : 'Test'}
+                  Test
                 </button>
               </div>
               {testNote ? (
                 testNote.ok ? (
-                  <div className="note">{testNote.text}</div>
+                  <DoneNote label="Endpoint test" message={testNote.text} />
                 ) : (
                   <ErrorAlert message={testNote.text} />
                 )
@@ -1080,8 +1164,9 @@ export async function notifyPaid(event) {
                 className="lnk"
                 onClick={() => void removeEndpoint()}
                 disabled={busy}
+                aria-busy={busy || undefined}
               >
-                {busy ? 'Removing…' : 'Remove endpoint'}
+                Remove endpoint
               </button>
               <button
                 type="button"
@@ -1182,8 +1267,9 @@ function EndpointSheet({
               type="submit"
               className="btn"
               disabled={busy || !url.trim() || !canSave}
+              aria-busy={busy || undefined}
             >
-              {busy ? 'Saving…' : 'Save endpoint'}
+              Save endpoint
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -1219,8 +1305,37 @@ function PaymentsSection({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  if (remote.loading && !remote.data) return <LoadingNote what="payments" />;
-  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+  const header = (
+    <>
+      <SectionHead
+        title="Payments"
+        now="Payments"
+        band="band-payments"
+        navigate={navigate}
+      />
+      <p className="lead">
+        Connect the provider account that takes the money. Buyers see the
+        provider's payment page, not this one.
+      </p>
+    </>
+  );
+
+  if (remote.loading && !remote.data && !remote.error) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="payments" layout="connections" rows={3} />
+      </>
+    );
+  }
+  if (remote.error && !remote.data) {
+    return (
+      <>
+        {header}
+        <ErrorNote error={remote.error} label="Could not read payments" />
+      </>
+    );
+  }
 
   const connections = remote.data!.providers.connections;
   const items = remote.data!.items;
@@ -1248,26 +1363,8 @@ function PaymentsSection({
 
   return (
     <>
-      <div className="trail">
-        <a
-          href="/setup"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup');
-          }}
-        >
-          Setup
-        </a>
-        <span className="sep">/</span>
-        <span className="now">Payments</span>
-      </div>
-      <div className="head band-payments">
-        <h2>Payments</h2>
-      </div>
-      <p className="lead">
-        Connect the provider account that takes the money. Buyers see the
-        provider's payment page, not this one.
-      </p>
+      {header}
+      <RefreshStatus loading={remote.loading} error={remote.error} />
       <div className="conns">
         {providers.map((name) => {
           const connection = active.find((entry) => entry.provider === name);
@@ -1397,8 +1494,9 @@ function PaymentsSection({
                 className="lnk"
                 onClick={() => void retireConnection()}
                 disabled={busy}
+                aria-busy={busy || undefined}
               >
-                {busy ? 'Retiring…' : 'Retire connection'}
+                Retire connection
               </button>
               <button
                 type="button"
@@ -1482,12 +1580,13 @@ function ProviderSheet({
             </div>
           )}
           <div className="acts">
-            <button type="submit" className="btn" disabled={busy}>
-              {busy
-                ? 'Saving…'
-                : connection
-                  ? 'Save details'
-                  : `Attach ${providerName(provider)}`}
+            <button
+              type="submit"
+              className="btn"
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              {connection ? 'Save details' : `Attach ${providerName(provider)}`}
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -1508,8 +1607,31 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  if (remote.loading && !remote.data) return <LoadingNote what="server keys" />;
-  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+  const header = (
+    <SectionHead
+      title="Server keys"
+      now="Server keys"
+      band="band-keys"
+      navigate={navigate}
+    />
+  );
+
+  if (remote.loading && !remote.data && !remote.error) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="server keys" layout="rows" rows={4} />
+      </>
+    );
+  }
+  if (remote.error && !remote.data) {
+    return (
+      <>
+        {header}
+        <ErrorNote error={remote.error} label="Could not read server keys" />
+      </>
+    );
+  }
 
   const keys = remote.data!.keys;
 
@@ -1531,22 +1653,8 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
 
   return (
     <>
-      <div className="trail">
-        <a
-          href="/setup"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup');
-          }}
-        >
-          Setup
-        </a>
-        <span className="sep">/</span>
-        <span className="now">Server keys</span>
-      </div>
-      <div className="head band-keys">
-        <h2>Server keys</h2>
-      </div>
+      {header}
+      <RefreshStatus loading={remote.loading} error={remote.error} />
       <div className="olist">
         {keys.map((key) => (
           <div className="orow" key={key.id}>
@@ -1643,8 +1751,9 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
                 className="lnk"
                 onClick={() => void revokeKey()}
                 disabled={busy}
+                aria-busy={busy || undefined}
               >
-                {busy ? 'Revoking…' : 'Revoke key'}
+                Revoke key
               </button>
               <button
                 type="button"
@@ -1771,8 +1880,9 @@ function IssueKeySheet({
                   className="btn"
                   onClick={() => void issue()}
                   disabled={busy}
+                  aria-busy={busy || undefined}
                 >
-                  {busy ? 'Issuing…' : 'Issue key'}
+                  Issue key
                 </button>
                 <button type="button" className="lnk" onClick={onClose}>
                   Cancel
@@ -1799,8 +1909,31 @@ function ActivitySection({
   const [sevenDays, setSevenDays] = useState(false);
   const [open, setOpen] = useState<AuditEntryView | null>(null);
 
-  if (remote.loading && !remote.data) return <LoadingNote what="activity" />;
-  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+  const header = (
+    <SectionHead
+      title="Activity"
+      now="Activity"
+      band="band-activity"
+      navigate={navigate}
+    />
+  );
+
+  if (remote.loading && !remote.data && !remote.error) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="activity" layout="rows" rows={5} />
+      </>
+    );
+  }
+  if (remote.error && !remote.data) {
+    return (
+      <>
+        {header}
+        <ErrorNote error={remote.error} label="Could not read activity" />
+      </>
+    );
+  }
 
   const all = remote.data ?? [];
   const cutoff = Date.now() - 7 * 86_400_000;
@@ -1819,22 +1952,8 @@ function ActivitySection({
 
   return (
     <>
-      <div className="trail">
-        <a
-          href="/setup"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup');
-          }}
-        >
-          Setup
-        </a>
-        <span className="sep">/</span>
-        <span className="now">Activity</span>
-      </div>
-      <div className="head band-activity">
-        <h2>Activity</h2>
-      </div>
+      {header}
+      <RefreshStatus loading={remote.loading} error={remote.error} />
       <div className="olist">
         {entries.map((entry) => (
           <button

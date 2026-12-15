@@ -11,7 +11,7 @@ import { api } from '../api';
 import { formatDuration, formatMoney, pluralize } from '../format';
 import { useRemote } from '../useRemote';
 import { OfferWizard } from './OfferWizard';
-import { EmptyNote, ErrorNote, LoadingNote } from './ui';
+import { EmptyNote, ErrorNote, LoadingNote, RefreshStatus } from './ui';
 
 type OffersData = {
   items: ItemView[];
@@ -144,8 +144,28 @@ export function OffersPage({
   const remote = useRemote(load);
   const [wizard, setWizard] = useState(false);
 
-  if (remote.loading && !remote.data) return <LoadingNote what="offers" />;
-  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
+  const header = (
+    <div className="head band-offers">
+      <h2>Offers</h2>
+    </div>
+  );
+
+  if (remote.loading && !remote.data && !remote.error) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="offers" layout="rows" />
+      </>
+    );
+  }
+  if (remote.error && !remote.data) {
+    return (
+      <>
+        {header}
+        <ErrorNote error={remote.error} label="Could not read offers" />
+      </>
+    );
+  }
 
   const data = remote.data;
   const items = data?.items ?? [];
@@ -154,9 +174,8 @@ export function OffersPage({
 
   return (
     <>
-      <div className="head band-offers">
-        <h2>Offers</h2>
-      </div>
+      {header}
+      <RefreshStatus loading={remote.loading} error={remote.error} />
 
       <OfferList
         project={project}

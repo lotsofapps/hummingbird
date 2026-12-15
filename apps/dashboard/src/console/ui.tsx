@@ -97,8 +97,185 @@ export function ErrorNote({
   return <ErrorAlert label={label} message={errorMessage(error)} />;
 }
 
-export function LoadingNote({ what = 'the page' }: { what?: string }) {
-  return <div className="empty">Reading {what}…</div>;
+export function LoadingNote({
+  what = 'the page',
+  layout = 'rows',
+  rows = 4,
+}: {
+  what?: string;
+  layout?: LoadingLayout;
+  rows?: number;
+}) {
+  return (
+    <div className="loading-note">
+      <p className="loading-status" role="status" aria-live="polite">
+        <span className="loading-mark" aria-hidden="true" />
+        Reading {what}…
+      </p>
+      <div className="sk-body" aria-hidden="true">
+        <SkeletonBody layout={layout} rows={rows} />
+      </div>
+    </div>
+  );
+}
+
+export type LoadingLayout =
+  'rows' | 'sales' | 'sections' | 'setup' | 'connections' | 'offer';
+
+function Bone({ className }: { className?: string }) {
+  return <span className={['sk-bone', className].filter(Boolean).join(' ')} />;
+}
+
+function OfferRowSkeleton({ count }: { count: number }) {
+  return (
+    <>
+      {Array.from({ length: count }, (_, index) => (
+        <div className="sk-row sk-orow" key={index}>
+          <Bone />
+          <Bone />
+          <Bone />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function SkeletonBody({
+  layout,
+  rows,
+}: {
+  layout: LoadingLayout;
+  rows: number;
+}) {
+  if (layout === 'sales') {
+    return (
+      <div className="sk-sales">
+        <div className="sk-controls">
+          {Array.from({ length: 5 }, (_, index) => (
+            <Bone key={index} />
+          ))}
+        </div>
+        {Array.from({ length: rows }, (_, index) => (
+          <div className="sk-row sk-sale" key={index}>
+            {Array.from({ length: 5 }, (_, cell) => (
+              <Bone key={cell} />
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (layout === 'sections') {
+    return (
+      <div className="sk-sections">
+        {Array.from({ length: rows }, (_, index) => (
+          <div className="sk-row sk-sect" key={index}>
+            <Bone />
+            <Bone />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (layout === 'setup') {
+    return (
+      <div className="sk-list sk-setup">
+        {Array.from({ length: rows }, (_, index) => (
+          <div className="sk-row sk-srow" key={index}>
+            <Bone />
+            <Bone />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (layout === 'connections') {
+    return (
+      <div className="sk-conns">
+        {Array.from({ length: rows }, (_, index) => (
+          <div className="sk-row sk-conn" key={index}>
+            {Array.from({ length: 4 }, (_, cell) => (
+              <Bone key={cell} />
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (layout === 'offer') {
+    return (
+      <>
+        <div className="sk-offer">
+          <div className="sk-offer-left">
+            <Bone className="sk-name" />
+            <Bone className="sk-chip" />
+            <Bone className="sk-price" />
+            <Bone className="sk-line" />
+            <div className="sk-kv">
+              {Array.from({ length: 4 }, (_, index) => (
+                <div className="sk-kvrow" key={index}>
+                  <Bone />
+                  <Bone />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="sk-buy">
+            <Bone />
+            <Bone />
+            <Bone />
+          </div>
+        </div>
+        <div className="sk-offer-coupons">
+          <div className="sk-row sk-coupon-label">
+            <Bone />
+          </div>
+          <OfferRowSkeleton count={rows > 2 ? 2 : rows} />
+        </div>
+      </>
+    );
+  }
+  return (
+    <div className="sk-list">
+      <OfferRowSkeleton count={rows} />
+    </div>
+  );
+}
+
+/** Keeps existing data on screen during a reload and reports a failed refresh. */
+export function RefreshStatus({
+  loading,
+  error,
+}: {
+  loading: boolean;
+  error: string | null;
+}) {
+  return (
+    <>
+      {loading ? (
+        <p className="updating" role="status" aria-live="polite">
+          <span className="updating-mark" aria-hidden="true" />
+          Updating…
+        </p>
+      ) : null}
+      {error ? <ErrorAlert label="Could not refresh" message={error} /> : null}
+    </>
+  );
+}
+
+export function DoneNote({
+  label,
+  message,
+}: {
+  label?: string;
+  message: string;
+}) {
+  return (
+    <div className="done-note" role="status">
+      {label ? <div className="clab">{label}</div> : null}
+      <p>{message}</p>
+    </div>
+  );
 }
 
 export function EmptyNote({ children }: { children: ReactNode }) {

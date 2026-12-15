@@ -14,7 +14,14 @@ import {
   pluralize,
 } from '../format';
 import { useRemote } from '../useRemote';
-import { dayLabel, ErrorNote, Field, LoadingNote, Sheet } from './ui';
+import {
+  dayLabel,
+  ErrorNote,
+  Field,
+  LoadingNote,
+  RefreshStatus,
+  Sheet,
+} from './ui';
 
 type PlansData = {
   plans: PlanView[];
@@ -189,8 +196,9 @@ function NewPlanSheet({
                 !(Number(price) > 0) ||
                 !(Number(quota) > 0)
               }
+              aria-busy={busy || undefined}
             >
-              {busy ? 'Creating…' : 'Create plan'}
+              Create plan
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -322,10 +330,9 @@ function PlanSheet({
               className="lnk"
               onClick={() => void rollbackTo()}
               disabled={busy}
+              aria-busy={busy || undefined}
             >
-              {busy
-                ? 'Rolling back…'
-                : `Confirm rollback to v${rollback.version}`}
+              {`Confirm rollback to v${rollback.version}`}
             </button>
             <button
               type="button"
@@ -410,8 +417,9 @@ function PlanSheet({
                       className="lnk"
                       onClick={() => void addVersion()}
                       disabled={busy}
+                      aria-busy={busy || undefined}
                     >
-                      {busy ? 'Adding…' : `Confirm v${nextVersion}`}
+                      {`Confirm v${nextVersion}`}
                     </button>
                     <button
                       type="button"
@@ -568,19 +576,7 @@ export function PlansPage({
   const params = new URLSearchParams(search);
   const selected = params.get('plan');
 
-  if (remote.loading && !remote.data) return <LoadingNote what="plans" />;
-  if (remote.error && !remote.data) return <ErrorNote error={remote.error} />;
-
-  const data = remote.data;
-  const plans = data?.plans ?? [];
-  const current = currentPlans(plans);
-  const archived = project.state === 'archived';
-
-  function open(name: string) {
-    navigate(`/offers/plans?plan=${encodeURIComponent(name)}`);
-  }
-
-  return (
+  const header = (
     <>
       <div className="trail">
         <a
@@ -598,6 +594,39 @@ export function PlansPage({
       <div className="head band-plans">
         <h2>Plans</h2>
       </div>
+    </>
+  );
+
+  if (remote.loading && !remote.data && !remote.error) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="plans" layout="rows" />
+      </>
+    );
+  }
+  if (remote.error && !remote.data) {
+    return (
+      <>
+        {header}
+        <ErrorNote error={remote.error} label="Could not read plans" />
+      </>
+    );
+  }
+
+  const data = remote.data;
+  const plans = data?.plans ?? [];
+  const current = currentPlans(plans);
+  const archived = project.state === 'archived';
+
+  function open(name: string) {
+    navigate(`/offers/plans?plan=${encodeURIComponent(name)}`);
+  }
+
+  return (
+    <>
+      {header}
+      <RefreshStatus loading={remote.loading} error={remote.error} />
       <div className="olist">
         {current.map((plan) => (
           <button

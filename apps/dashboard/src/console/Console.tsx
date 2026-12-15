@@ -15,7 +15,14 @@ import { OffersPage } from './OffersPage';
 import { OfferPage } from './OfferPage';
 import { PlansPage } from './PlansPage';
 import { SetupPage } from './SetupPage';
-import { ErrorNote, Field, Sheet } from './ui';
+import {
+  DoneNote,
+  ErrorNote,
+  Field,
+  LoadingNote,
+  Sheet,
+  type LoadingLayout,
+} from './ui';
 import { SignIn } from '../SignIn';
 import { SignInNotice } from '../components';
 
@@ -79,6 +86,37 @@ function initials(id: string): string {
   return letters.toUpperCase() || '—';
 }
 
+function placeHead(route: Route): { title: string; band: string } {
+  if (route.place === 'sales') return { title: 'Sales', band: 'band-sales' };
+  if (route.place === 'offers') {
+    return route.view.kind === 'plans'
+      ? { title: 'Plans', band: 'band-plans' }
+      : { title: 'Offers', band: 'band-offers' };
+  }
+  const heads: Record<string, { title: string; band: string }> = {
+    index: { title: 'Setup', band: 'band-setup' },
+    project: { title: 'Project', band: 'band-project' },
+    'your-service': { title: 'Your service', band: 'band-service' },
+    payments: { title: 'Payments', band: 'band-payments' },
+    'server-keys': { title: 'Server keys', band: 'band-keys' },
+    activity: { title: 'Activity', band: 'band-activity' },
+  };
+  return heads[route.view] ?? { title: 'Setup', band: 'band-setup' };
+}
+
+function loadingLayout(route: Route): LoadingLayout {
+  if (route.place === 'sales') return 'sales';
+  if (route.place === 'offers') {
+    return route.view.kind === 'offer' ? 'offer' : 'rows';
+  }
+  if (route.view === 'index') return 'setup';
+  if (route.view === 'payments') return 'connections';
+  if (route.view === 'project' || route.view === 'your-service') {
+    return 'sections';
+  }
+  return 'rows';
+}
+
 function NoProject({ onNamed }: { onNamed: () => void }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -121,7 +159,12 @@ function NoProject({ onNamed }: { onNamed: () => void }) {
             placeholder="Northline"
             aria-label="Project name"
           />
-          <button type="submit" className="btn" disabled={busy || !name.trim()}>
+          <button
+            type="submit"
+            className="btn"
+            disabled={busy || !name.trim()}
+            aria-busy={busy || undefined}
+          >
             Save
           </button>
         </form>
@@ -224,6 +267,7 @@ export function ProjectSheet({
               type="submit"
               className="lnk"
               disabled={busy || !name.trim()}
+              aria-busy={busy || undefined}
             >
               Create project
             </button>
@@ -282,7 +326,12 @@ function AccountSheet({
             />
           </Field>
           <div className="acts">
-            <button type="submit" className="lnk" disabled={busy}>
+            <button
+              type="submit"
+              className="lnk"
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
               {saved ? 'Change email' : 'Save email'}
             </button>
             {saved ? (
@@ -300,7 +349,12 @@ function AccountSheet({
               </button>
             ) : null}
           </div>
-          {saved ? <div className="mut">Saved as {saved}</div> : null}
+          {saved ? (
+            <DoneNote
+              label="Notification email"
+              message={`Saved as ${saved}`}
+            />
+          ) : null}
           <ErrorNote error={error} />
         </div>
       </form>
@@ -375,13 +429,30 @@ export function Console({
   }
 
   if (creatorId === undefined) {
+    const head = placeHead(route);
     return (
       <div className="hb">
         <IconSprite />
         <div className="hb-page">
           <div className="frame">
-            <div className="f-main">
-              <div className="empty">Opening the console…</div>
+            <div className="f-top">
+              <div className="f-brand">
+                <b>Hummingbird</b>
+                <span>Creator console · v3.1</span>
+              </div>
+              <div className="sp" />
+            </div>
+            <div className="f-body">
+              <main className="f-main">
+                <div className={`head ${head.band}`}>
+                  <h2>{head.title}</h2>
+                </div>
+                <LoadingNote
+                  what="the console"
+                  layout={loadingLayout(route)}
+                  rows={5}
+                />
+              </main>
             </div>
           </div>
         </div>
@@ -390,17 +461,37 @@ export function Console({
   }
 
   const place: Place = route.place;
+  const head = placeHead(route);
+  const viewKey =
+    route.place === 'offers'
+      ? route.view.kind === 'offer'
+        ? `offers:offer:${route.view.id}`
+        : `offers:${route.view.kind}`
+      : route.place === 'setup'
+        ? `setup:${route.view}`
+        : 'sales';
 
   let content: ReactNode = null;
   if (loading) {
-    content = <div className="empty">Reading your projects…</div>;
+    content = (
+      <>
+        <div className={`head ${head.band}`}>
+          <h2>{head.title}</h2>
+        </div>
+        <LoadingNote
+          what="your projects"
+          layout={loadingLayout(route)}
+          rows={5}
+        />
+      </>
+    );
   } else if (error) {
     content = (
       <>
-        <div className="head band-sales">
-          <h2>Sales</h2>
+        <div className={`head ${head.band}`}>
+          <h2>{head.title}</h2>
         </div>
-        <ErrorNote error={error} />
+        <ErrorNote error={error} label="Could not read your projects" />
       </>
     );
   } else if (!project) {
@@ -530,7 +621,9 @@ export function Console({
               }`}
             >
               <SignInNotice />
-              {content}
+              <div className="view" key={viewKey}>
+                {content}
+              </div>
             </main>
           </div>
           {sheet === 'projects' ? (
