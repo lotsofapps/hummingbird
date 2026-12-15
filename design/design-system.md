@@ -155,10 +155,8 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
   drawn to fill the gap.
 - **Hover**: links darken to ink; the active rail block stays orange. Motion is 160 ms.
 - **Focus**: 2 px ink ring, 3 px offset; never removed.
-- **Disabled and loading**: disabled actions are muted. A working action keeps its label and
-  adds a small spinning mark with `aria-busy`; status stays a word. Page loads use layout-shaped
-  skeleton rows in `--hb-rule-soft` with a gentle pulse and a visible `Reading …` status word; a
-  refresh keeps the existing data and shows `Updating…`. No new colour.
+- **Disabled and loading**: not drawn in v3.1; a page that needs them adds a muted stamp, not a
+  new colour.
 
 ## Accessibility
 
@@ -167,8 +165,7 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 - The band's title is the page `h2`; every page keeps one `h1` only in the doc pages.
 - Icons are decorative (`aria-hidden` via the sprite use); the label is the text beside them.
 - Tap targets on mobile are at least 40 px high (rail links 48 px).
-- Reduced motion: travel becomes a 120 ms crossfade; skeleton, status marks and busy spinners
-  rest; layout does not move. The sign-in handoff still has no spinner.
+- Reduced motion: the only transition is colour at 160 ms; it does not move layout.
 
 ## Verification
 

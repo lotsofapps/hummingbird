@@ -315,7 +315,7 @@ export function ProjectLifecycle({
                 disabled={busy}
                 aria-busy={busy || undefined}
               >
-                {busy ? 'Unarchiving…' : `Unarchive ${project.name}`}
+                {`Unarchive ${project.name}`}
               </button>
               <button
                 type="button"
@@ -370,7 +370,7 @@ export function ProjectLifecycle({
               disabled={busy}
               aria-busy={busy || undefined}
             >
-              {busy ? 'Archiving…' : `Archive ${project.name}`}
+              {`Archive ${project.name}`}
             </button>
             <button
               type="button"
@@ -634,7 +634,7 @@ function SimpleNameSheet({
               disabled={busy}
               aria-busy={busy || undefined}
             >
-              {busy ? 'Saving…' : 'Save'}
+              Save
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -730,7 +730,7 @@ function OfferOptionsSheet({
               disabled={busy}
               aria-busy={busy || undefined}
             >
-              {busy ? 'Saving…' : 'Save'}
+              Save
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -884,7 +884,7 @@ export async function notifyPaid(event) {
                   disabled={testing}
                   aria-busy={testing || undefined}
                 >
-                  {testing ? 'Testing…' : 'Test'}
+                  Test
                 </button>
               </div>
               {testNote ? (
@@ -1166,7 +1166,7 @@ export async function notifyPaid(event) {
                 disabled={busy}
                 aria-busy={busy || undefined}
               >
-                {busy ? 'Removing…' : 'Remove endpoint'}
+                Remove endpoint
               </button>
               <button
                 type="button"
@@ -1269,7 +1269,7 @@ function EndpointSheet({
               disabled={busy || !url.trim() || !canSave}
               aria-busy={busy || undefined}
             >
-              {busy ? 'Saving…' : 'Save endpoint'}
+              Save endpoint
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -1496,7 +1496,7 @@ function PaymentsSection({
                 disabled={busy}
                 aria-busy={busy || undefined}
               >
-                {busy ? 'Retiring…' : 'Retire connection'}
+                Retire connection
               </button>
               <button
                 type="button"
@@ -1586,11 +1586,7 @@ function ProviderSheet({
               disabled={busy}
               aria-busy={busy || undefined}
             >
-              {busy
-                ? 'Saving…'
-                : connection
-                  ? 'Save details'
-                  : `Attach ${providerName(provider)}`}
+              {connection ? 'Save details' : `Attach ${providerName(provider)}`}
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -1757,7 +1753,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
                 disabled={busy}
                 aria-busy={busy || undefined}
               >
-                {busy ? 'Revoking…' : 'Revoke key'}
+                Revoke key
               </button>
               <button
                 type="button"
@@ -1886,7 +1882,7 @@ function IssueKeySheet({
                   disabled={busy}
                   aria-busy={busy || undefined}
                 >
-                  {busy ? 'Issuing…' : 'Issue key'}
+                  Issue key
                 </button>
                 <button type="button" className="lnk" onClick={onClose}>
                   Cancel

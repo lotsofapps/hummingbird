@@ -1989,7 +1989,8 @@ describe('dashboard visual', () => {
           .getByRole('button', { name: 'Test', exact: true })
           .click();
         const testing = answered.page.getByRole('button', {
-          name: 'Testing…',
+          name: 'Test',
+          exact: true,
         });
         await visible(testing, 'the testing button');
         expect(await testing.getAttribute('aria-busy')).toBe('true');

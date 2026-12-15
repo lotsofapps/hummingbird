@@ -198,7 +198,7 @@ function NewPlanSheet({
               }
               aria-busy={busy || undefined}
             >
-              {busy ? 'Creating…' : 'Create plan'}
+              Create plan
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -332,9 +332,7 @@ function PlanSheet({
               disabled={busy}
               aria-busy={busy || undefined}
             >
-              {busy
-                ? 'Rolling back…'
-                : `Confirm rollback to v${rollback.version}`}
+              {`Confirm rollback to v${rollback.version}`}
             </button>
             <button
               type="button"
@@ -421,7 +419,7 @@ function PlanSheet({
                       disabled={busy}
                       aria-busy={busy || undefined}
                     >
-                      {busy ? 'Adding…' : `Confirm v${nextVersion}`}
+                      {`Confirm v${nextVersion}`}
                     </button>
                     <button
                       type="button"

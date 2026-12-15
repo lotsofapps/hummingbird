@@ -165,7 +165,7 @@ function NoProject({ onNamed }: { onNamed: () => void }) {
             disabled={busy || !name.trim()}
             aria-busy={busy || undefined}
           >
-            {busy ? 'Saving…' : 'Save'}
+            Save
           </button>
         </form>
         <ErrorNote error={error} />
@@ -269,7 +269,7 @@ export function ProjectSheet({
               disabled={busy || !name.trim()}
               aria-busy={busy || undefined}
             >
-              {busy ? 'Creating…' : 'Create project'}
+              Create project
             </button>
           </div>
           <ErrorNote error={error} />
@@ -332,7 +332,7 @@ function AccountSheet({
               disabled={busy}
               aria-busy={busy || undefined}
             >
-              {busy ? 'Saving…' : saved ? 'Change email' : 'Save email'}
+              {saved ? 'Change email' : 'Save email'}
             </button>
             {saved ? (
               <button

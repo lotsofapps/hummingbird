@@ -284,7 +284,7 @@ function OfferEditSheet({
               disabled={busy}
               aria-busy={busy || undefined}
             >
-              {busy ? 'Saving…' : 'Save'}
+              Save
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -512,7 +512,7 @@ function CouponSheet({
               }
               aria-busy={busy || undefined}
             >
-              {busy ? 'Saving…' : coupon ? 'Save coupon' : 'Create coupon'}
+              {coupon ? 'Save coupon' : 'Create coupon'}
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -539,7 +539,7 @@ function CouponSheet({
                 disabled={busy}
                 aria-busy={busy || undefined}
               >
-                {busy ? 'Deactivating…' : 'Deactivate coupon'}
+                Deactivate coupon
               </button>
               <button
                 type="button"
@@ -683,7 +683,7 @@ function ClaimCodeSheet({
                 disabled={busy}
                 aria-busy={busy || undefined}
               >
-                {busy ? 'Issuing…' : 'Generate code'}
+                Generate code
               </button>
               <button type="button" className="lnk" onClick={onClose}>
                 Cancel
@@ -789,7 +789,7 @@ export function OfferActions({
           aria-busy={busy || undefined}
           title={archived ? archivedReason : undefined}
         >
-          {busy ? 'Publishing…' : 'Publish'}
+          Publish
         </button>
       ) : (
         <span className="quiet">Publish appears on a draft.</span>
@@ -1199,7 +1199,7 @@ export function OfferPage({
                 disabled={busy}
                 aria-busy={busy || undefined}
               >
-                {busy ? 'Copying…' : 'Duplicate offer'}
+                Duplicate offer
               </button>
               <button
                 type="button"

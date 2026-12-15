@@ -223,7 +223,7 @@ function MintSheet({
               disabled={busy || !itemId || items.length === 0}
               aria-busy={busy || undefined}
             >
-              {busy ? 'Minting…' : 'Mint link'}
+              Mint link
             </button>
             <button type="button" className="lnk" onClick={onClose}>
               Cancel
@@ -377,7 +377,7 @@ function SalePane({
             disabled={resending}
             aria-busy={resending || undefined}
           >
-            {resending ? 'Revealing…' : 'Reveal code'}
+            Reveal code
           </button>
         ) : canResend ? (
           <button
@@ -387,7 +387,7 @@ function SalePane({
             disabled={resending}
             aria-busy={resending || undefined}
           >
-            {resending ? 'Resending…' : 'Resend paid notice'}
+            Resend paid notice
           </button>
         ) : (
           <button type="button" className="lnk" onClick={onHistory}>
