@@ -494,6 +494,13 @@
   letter-spacing: .08em; text-transform: uppercase;
   color: var(--hb-muted);
 }
+.hb .service-url-note {
+  margin-top: .9cqw; padding: .7cqw .95cqw;
+  border: 1px solid var(--hb-orange);
+  font-family: var(--hb-ui); font-weight: 400; font-size: 1.05cqw;
+  line-height: 1.45; color: var(--hb-ink);
+}
+.hb .service-url-note b { color: var(--hb-orange); font-weight: 600; }
 .hb button.lnk:disabled {
   color: var(--hb-muted); border-bottom-color: var(--hb-rule); cursor: default;
 }

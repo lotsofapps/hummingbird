@@ -51,6 +51,8 @@ if (!Number.isInteger(fakePort) || fakePort < 1 || fakePort > 65535)
 
 const fakeUrl = `http://127.0.0.1:${fakePort}`;
 const creatorEndpoint = fakeUrl;
+const fakeUseUrl = new URL('/use', creatorEndpoint);
+fakeUseUrl.protocol = 'https:';
 const runId = Date.now().toString(36);
 const failures = [];
 
@@ -281,6 +283,7 @@ try {
         provider: 'paddle',
         product_ref: 'product-1',
         endpoint_url: creatorEndpoint,
+        service_url: fakeUseUrl.toString(),
         creator_connection_id: creatorConnectionId,
         provider_connection_id: providerConnectionId,
         display_metadata: {

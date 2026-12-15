@@ -84,6 +84,7 @@ function item(planVersionId: string, slug = 'item-one') {
     provider: 'stripe' as const,
     product_ref: 'product-1',
     endpoint_url: 'https://creator.example/api',
+    service_url: 'https://creator.example/use',
     creator_connection_id: creatorConnectionId,
     provider_connection_id: providerConnectionId,
     display_metadata: {

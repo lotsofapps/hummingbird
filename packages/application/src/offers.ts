@@ -484,11 +484,9 @@ function itemView(item: ItemRecord): ItemView {
  * A buyer use link needs an HTTPS base with no credentials and no fragment of
  * its own, so the secret can be appended as the only fragment.
  */
-function serviceBaseUrl(
-  value: string | null | undefined,
-): string | null | undefined {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
+function serviceBaseUrl(value: string | null | undefined): string {
+  if (value === null || value === undefined || !value.trim())
+    throw new CommerceError('invalid_request', 'service URL is required');
   let url: URL;
   try {
     url = new URL(value);
@@ -925,7 +923,7 @@ export function createOfferUseCases({
           projectId,
           item: {
             ...request,
-            service_url: serviceBaseUrl(request.service_url) ?? null,
+            service_url: serviceBaseUrl(request.service_url),
           },
           linkId: newLinkId(),
           now: at,
@@ -962,7 +960,7 @@ export function createOfferUseCases({
         plan: planInput(request.plan),
         item: {
           ...request.item,
-          service_url: serviceBaseUrl(request.item.service_url) ?? null,
+          service_url: serviceBaseUrl(request.item.service_url),
         },
         linkId: newLinkId(),
         now: at,
@@ -1044,6 +1042,11 @@ export function createOfferUseCases({
       await requireLiveProject(creatorId, projectId);
       const item = await store.findItem(creatorId, projectId, itemId);
       if (!item) throw new CommerceError('not_found', 'item not found');
+      if (!item.serviceUrl)
+        throw new CommerceError(
+          'invalid_request',
+          'item needs an HTTPS service URL before publishing',
+        );
       if (!item.creatorConnectionId || !item.providerConnectionId)
         throw new CommerceError(
           'invalid_request',
