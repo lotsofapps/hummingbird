@@ -801,7 +801,18 @@ describe('commerce use cases', () => {
     };
     vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce(active);
     await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
+      service_url: 'https://creator.example/use',
+      access_active: true,
       use_link: 'https://creator.example/use#hb_use=random-1',
+    });
+    vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce({
+      ...active,
+      serviceUrl: null,
+    });
+    await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
+      service_url: null,
+      access_active: true,
+      use_link: null,
     });
     vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce({
       ...active,
@@ -811,6 +822,7 @@ describe('commerce use cases', () => {
       },
     });
     await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
+      access_active: false,
       use_link: null,
     });
     vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce({
@@ -821,6 +833,7 @@ describe('commerce use cases', () => {
       },
     });
     await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
+      access_active: false,
       use_link: null,
     });
   });

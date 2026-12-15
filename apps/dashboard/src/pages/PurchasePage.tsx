@@ -100,8 +100,10 @@ export function PurchasePage() {
   const claimReady = paid && status.fulfillment_status === 'fulfilled';
   const claimCode = status?.claim_code ?? null;
   const claimed = secret !== null || status?.claimed_at != null;
+  const hasServiceUrl = status?.service_url != null;
   const useLink = secret?.use_link ?? status?.use_link ?? null;
-  const accessLive = useLink !== null || secret !== null;
+  const accessActive = secret !== null || status?.access_active === true;
+  const live = accessActive && (useLink !== null || !hasServiceUrl);
 
   return (
     <BuyerShell provider={status?.provider}>
@@ -132,20 +134,20 @@ export function PurchasePage() {
           <h1 className="receipt-title">
             {!paid
               ? 'Payment received.'
-              : claimed && accessLive
+              : claimed && live
                 ? 'Your access is live.'
                 : claimed
                   ? 'Your order is paid.'
                   : 'Payment received.'}
           </h1>
           <p className="receipt-sub">
-            {!paid
+            {!paid || !claimed
               ? 'Keep this page. It is your receipt.'
-              : !claimed
-                ? 'Keep this page. It is your receipt.'
-                : accessLive
+              : live
+                ? useLink
                   ? 'Your order is paid. Use the link below to open the service.'
-                  : 'Your order is paid. This access is no longer active.'}
+                  : 'Use this key with the endpoint.'
+                : 'Your order is paid. This access is no longer active.'}
           </p>
 
           {!paid ? (
@@ -176,7 +178,7 @@ export function PurchasePage() {
           {claimed ? (
             <section className="receipt-access" data-receipt-access>
               <span className="label">
-                {useLink ? 'USE LINK' : 'ACCESS KEY'}
+                {hasServiceUrl ? 'USE LINK' : 'ACCESS KEY'}
               </span>
               {useLink ? (
                 <>
@@ -232,10 +234,15 @@ export function PurchasePage() {
                     </div>
                   </dl>
                 </>
-              ) : (
+              ) : hasServiceUrl ? (
                 <p className="receipt-note">
                   Your order is paid. The use link is shown only while your
                   access is active. Ask the seller for support if you need it.
+                </p>
+              ) : (
+                <p className="receipt-note">
+                  This key was shown once when you claimed it. It cannot be
+                  shown again. Ask the seller for support if you lost it.
                 </p>
               )}
             </section>
@@ -286,9 +293,9 @@ export function PurchasePage() {
           </div>
 
           <p className="receipt-lost">
-            Lost the link? Recover this purchase with the email you entered to
-            open this page again while access is active. Ask the seller for
-            support if access has ended.
+            {hasServiceUrl
+              ? 'Lost the link? Recover this purchase with the email you entered to open this page again while access is active. Ask the seller for support if access has ended.'
+              : 'Lost the link? Recover this purchase with the email you entered. Codes cannot be recovered after you claim; ask the seller for support.'}
           </p>
 
           <div className="receipt-actions">

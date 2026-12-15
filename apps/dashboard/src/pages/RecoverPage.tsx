@@ -59,8 +59,8 @@ export function RecoverPage() {
         <h1>Recover your purchase</h1>
         <p className="muted">
           Enter the email you used at checkout. We will send a one-time code
-          that lets you retrieve your purchase page, an active use link, and an
-          unredeemed claim.
+          that lets you retrieve your purchase page, an active use link when the
+          item has one, and an unredeemed claim.
         </p>
 
         {error ? <ErrorBanner message={error} /> : null}

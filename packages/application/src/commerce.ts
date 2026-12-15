@@ -2477,14 +2477,15 @@ export function createCommerceUseCases({
         status.fulfillmentStatus,
       );
       const metadata = status.snapshot.metadata as { name?: string };
+      const entitlement = status.entitlement;
+      const accessActive =
+        entitlement !== null &&
+        entitlement.revokedAt === null &&
+        at < entitlement.expiresAt;
       const activeUseLink =
-        status.serviceUrl &&
-        status.entitlement &&
-        status.entitlement.revokedAt === null &&
-        at < status.entitlement.expiresAt &&
-        status.entitlement.accessSecretCiphertext
+        status.serviceUrl && accessActive && entitlement?.accessSecretCiphertext
           ? `${status.serviceUrl}#hb_use=${encryption.decrypt(
-              status.entitlement.accessSecretCiphertext,
+              entitlement.accessSecretCiphertext,
             )}`
           : null;
       return {
@@ -2505,6 +2506,8 @@ export function createCommerceUseCases({
         validity_seconds: status.snapshot.validitySeconds,
         created_at: status.createdAt.toISOString(),
         claimed_at: status.redeemedAt?.toISOString() ?? null,
+        service_url: status.serviceUrl,
+        access_active: accessActive,
         use_link: activeUseLink,
       };
     },
