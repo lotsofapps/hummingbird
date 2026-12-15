@@ -1387,8 +1387,7 @@ suite('Off-platform tickets', () => {
     );
     expect(claims).toHaveLength(1);
     expect(claims[0]).toMatchObject({
-      payment_status: 'paid',
-      source: 'off_platform',
+      state: 'issued',
       payment_code: 'WX-2026-000123',
     });
 
