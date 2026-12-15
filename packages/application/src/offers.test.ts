@@ -120,6 +120,16 @@ function fixture(
       createdAt: new Date('2026-01-01T00:00:00Z'),
       updatedAt: new Date('2026-01-01T00:00:00Z'),
     })),
+    unarchiveProject: vi.fn<OfferStore['unarchiveProject']>(async () => ({
+      id: 'project-1',
+      name: 'Default',
+      state: 'live',
+      endpointCount: 0,
+      planCount: 0,
+      itemCount: 0,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    })),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
@@ -631,6 +641,167 @@ describe('offer use cases', () => {
       operation_names: ['generate', 'analyze', 'render'],
       updated_at: null,
     });
+  });
+
+  it('refuses every selling write in an archived project and writes nothing', async () => {
+    const { useCases, store, fetchMetadata } = fixture();
+    vi.mocked(store.findProject).mockResolvedValue({
+      id: 'project-1',
+      name: 'Default',
+      state: 'archived',
+      endpointCount: 1,
+      planCount: 1,
+      itemCount: 1,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    store.saveOfferOptions = vi.fn<NonNullable<OfferStore['saveOfferOptions']>>(
+      async ({ options }) => ({
+        currencies: options.currencies,
+        quotaUnits: options.quota_units,
+        validityPresets: options.validity_presets,
+        operationNames: options.operation_names,
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+      }),
+    );
+    const refused = {
+      code: 'project_archived',
+      message: 'The project is archived.',
+    };
+
+    await expect(
+      useCases.saveOfferOptions('creator-1', 'project-1', {
+        currencies: ['USD'],
+        quota_units: ['credits'],
+        validity_presets: [2_592_000],
+        operation_names: ['generate'],
+      }),
+    ).rejects.toMatchObject(refused);
+    expect(store.saveOfferOptions).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.createPlan('creator-1', 'project-1', planRequest),
+    ).rejects.toMatchObject(refused);
+    expect(store.createPlan).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.addPlanVersion('creator-1', 'project-1', 'starter', {
+        project_id: 'project-1',
+        price_minor: 900,
+        currency: 'USD',
+        quota: 200,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: {},
+      }),
+    ).rejects.toMatchObject(refused);
+    expect(store.addPlanVersion).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.rollbackPlan('creator-1', 'project-1', 'starter', 1),
+    ).rejects.toMatchObject(refused);
+    expect(store.rollbackPlan).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.createItem('creator-1', 'project-1', itemRequest()),
+    ).rejects.toMatchObject(refused);
+    expect(store.createItem).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.createOffer('creator-1', 'project-1', {
+        project_id: 'project-1',
+        plan: {
+          name: 'starter',
+          price_minor: 500,
+          currency: 'USD',
+          quota: 100,
+          quota_unit: 'credits',
+          validity_seconds: 86_400,
+          operations: { call: 3 },
+        },
+        item: {
+          slug: 'item-one',
+          provider: 'stripe',
+          product_ref: 'product-1',
+          endpoint_url: 'https://creator.example/api',
+          creator_connection_id: 'creator-connection-1',
+          provider_connection_id: 'provider-connection-1',
+          display_metadata: item.displayMetadata,
+        },
+      }),
+    ).rejects.toMatchObject(refused);
+    expect(store.createOffer).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.updateItem('creator-1', 'project-1', 'item-1', {
+        project_id: 'project-1',
+        product_ref: 'product-2',
+      }),
+    ).rejects.toMatchObject(refused);
+    expect(store.updateItem).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.publishItem('creator-1', 'project-1', 'item-1'),
+    ).rejects.toMatchObject(refused);
+    expect(store.publishItem).not.toHaveBeenCalled();
+    expect(fetchMetadata).not.toHaveBeenCalled();
+  });
+
+  it('keeps offer reads working in an archived project', async () => {
+    const { useCases, store } = fixture();
+    const archived = {
+      id: 'project-1',
+      name: 'Default',
+      state: 'archived' as const,
+      endpointCount: 1,
+      planCount: 1,
+      itemCount: 1,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    };
+    vi.mocked(store.findProject).mockResolvedValue(archived);
+    vi.mocked(store.listProjects).mockResolvedValue([archived]);
+
+    expect(await useCases.listProjects('creator-1')).toEqual([
+      expect.objectContaining({ id: 'project-1', state: 'archived' }),
+    ]);
+    expect(await useCases.getProject('creator-1', 'project-1')).toMatchObject({
+      id: 'project-1',
+      state: 'archived',
+    });
+    expect(await useCases.listPlans('creator-1', 'project-1')).toHaveLength(1);
+    expect(
+      await useCases.getPlan('creator-1', 'project-1', 'plan-1'),
+    ).toMatchObject({ plan: { id: 'plan-1' }, versions: [{ id: 'plan-1' }] });
+    expect(await useCases.listItems('creator-1', 'project-1')).toHaveLength(1);
+    expect(
+      await useCases.getItem('creator-1', 'project-1', 'item-1'),
+    ).toMatchObject({ item: { id: 'item-1' } });
+    expect(
+      await useCases.previewItem('creator-1', 'project-1', 'item-1'),
+    ).toMatchObject({ slug: 'item-one', seller_name: 'Default' });
+    expect(
+      await useCases.getOfferOptions('creator-1', 'project-1'),
+    ).toMatchObject({ currencies: expect.arrayContaining(['USD']) });
+  });
+
+  it('unarchives a project and records the live transition', async () => {
+    const { useCases, store } = fixture();
+    const view = await useCases.unarchiveProject('creator-1', 'project-1');
+    expect(view.state).toBe('live');
+    expect(store.unarchiveProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        audit: expect.objectContaining({
+          entityType: 'project',
+          entityId: 'project-1',
+          action: 'project_unarchived',
+          before: { state: 'archived' },
+          after: { state: 'live' },
+        }),
+      }),
+    );
   });
 
   it('saves the per-project picks whole, de-duplicated and sorted', async () => {

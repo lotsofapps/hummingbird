@@ -204,6 +204,7 @@ function NewPlanSheet({
 }
 
 function PlanSheet({
+  archived,
   plans,
   items,
   selected,
@@ -211,6 +212,7 @@ function PlanSheet({
   onChanged,
   options,
 }: {
+  archived: boolean;
   plans: PlanView[];
   items: ItemView[];
   selected: string;
@@ -490,7 +492,12 @@ function PlanSheet({
                         <button
                           type="button"
                           className="lnk"
+                          disabled={archived}
+                          title={
+                            archived ? 'The project is archived.' : undefined
+                          }
                           onClick={() => {
+                            if (archived) return;
                             setRollback(version);
                             setMode('rollback');
                           }}
@@ -506,13 +513,19 @@ function PlanSheet({
                 <button
                   type="button"
                   className="lnk"
+                  disabled={archived}
+                  title={archived ? 'The project is archived.' : undefined}
                   onClick={() => {
+                    if (archived) return;
                     setMode('add');
                     setConfirmAdd(false);
                   }}
                 >
                   Add version
                 </button>
+                {archived ? (
+                  <span className="quiet">The project is archived.</span>
+                ) : null}
               </div>
               <div className="note">
                 {offers.length > 0
@@ -561,6 +574,7 @@ export function PlansPage({
   const data = remote.data;
   const plans = data?.plans ?? [];
   const current = currentPlans(plans);
+  const archived = project.state === 'archived';
 
   function open(name: string) {
     navigate(`/offers/plans?plan=${encodeURIComponent(name)}`);
@@ -605,16 +619,30 @@ export function PlansPage({
         ) : null}
       </div>
       <div className="listacts">
-        <a
-          className="lnk"
-          href="#"
-          onClick={(event) => {
-            event.preventDefault();
-            setCreating(true);
-          }}
-        >
-          New plan
-        </a>
+        {archived ? (
+          <>
+            <button
+              type="button"
+              className="lnk"
+              disabled
+              title="The project is archived."
+            >
+              New plan
+            </button>
+            <span className="quiet">The project is archived.</span>
+          </>
+        ) : (
+          <a
+            className="lnk"
+            href="#"
+            onClick={(event) => {
+              event.preventDefault();
+              setCreating(true);
+            }}
+          >
+            New plan
+          </a>
+        )}
       </div>
       <p className="planhint">
         Each plan has one active version. Adding a version or rolling back moves
@@ -623,6 +651,7 @@ export function PlansPage({
 
       {selected && data ? (
         <PlanSheet
+          archived={archived}
           plans={plans}
           items={data.items}
           selected={selected}
@@ -631,7 +660,7 @@ export function PlansPage({
           options={data.options}
         />
       ) : null}
-      {creating && data ? (
+      {creating && data && !archived ? (
         <NewPlanSheet
           project={project}
           options={data.options}

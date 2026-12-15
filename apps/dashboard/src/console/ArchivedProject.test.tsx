@@ -1,0 +1,193 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { ItemView, PlanView, ProjectView } from '@hummingbird/contracts';
+import { ApiError } from '../api';
+import { ProjectSheet } from './Console';
+import { ProjectLifecycle, ProjectStatus } from './SetupPage';
+import { NewOfferAction, OfferList } from './OffersPage';
+import { OfferActions, OfferStateLabel } from './OfferPage';
+import { ErrorNote } from './ui';
+
+const time = '2026-11-18T08:00:00.000Z';
+
+function project(state: ProjectView['state']): ProjectView {
+  return {
+    id: 'project_1',
+    name: 'Default',
+    state,
+    endpoint_count: 1,
+    plan_count: 1,
+    item_count: 1,
+    created_at: time,
+    updated_at: time,
+  };
+}
+
+const plan: PlanView = {
+  id: 'plan_version_1',
+  project_id: 'project_1',
+  name: 'Starter',
+  version: 1,
+  price_minor: 2000,
+  currency: 'USD',
+  quota: 100,
+  quota_unit: 'requests',
+  validity_seconds: 2_592_000,
+  operations: { generate: 1 },
+  checkout_url: null,
+  created_at: time,
+  current: true,
+  items: 1,
+};
+
+const publishedItem: ItemView = {
+  id: 'item_1',
+  project_id: 'project_1',
+  slug: 'demo-item',
+  link_id: 'demoLink1234',
+  plan_version_id: plan.id,
+  provider: 'stripe',
+  product_ref: 'prod_demo_1',
+  endpoint_url: 'https://creator.example/metadata',
+  service_url: null,
+  creator_connection_id: 'connection_1',
+  provider_connection_id: 'provider_connection_1',
+  display_metadata: {
+    name: 'Demo item',
+    description: 'A sellable item.',
+    image_url: 'https://creator.example/image.png',
+  },
+  presentation: {
+    layout: 'classic',
+    icon_url: null,
+    hero_url: null,
+    gallery_urls: [],
+  },
+  published_at: time,
+  created_at: time,
+};
+
+const draftItem: ItemView = { ...publishedItem, published_at: null };
+
+const noop = () => undefined;
+
+describe('archived project console', () => {
+  it('marks an archived project in the Projects list', () => {
+    const html = renderToStaticMarkup(
+      <ProjectSheet
+        projects={[project('live'), { ...project('archived'), name: 'Old' }]}
+        selectedId="project_1"
+        onSelect={noop}
+        onClose={noop}
+        onCreated={noop}
+      />,
+    );
+    expect(html).toContain('Old');
+    expect(html).toContain('archived ·');
+  });
+
+  it('shows Archived on the project Setup page and offers Unarchive', () => {
+    const archived = project('archived');
+    const status = renderToStaticMarkup(<ProjectStatus project={archived} />);
+    expect(status).toContain('Archived');
+    expect(status).toContain('selling is stopped');
+    const lifecycle = renderToStaticMarkup(
+      <ProjectLifecycle
+        project={archived}
+        navigate={noop}
+        onProjectsChanged={noop}
+        onChanged={noop}
+      />,
+    );
+    expect(lifecycle).toContain('Unarchive project');
+    expect(lifecycle).not.toContain('Archive project');
+    const live = renderToStaticMarkup(
+      <ProjectLifecycle
+        project={project('live')}
+        navigate={noop}
+        onProjectsChanged={noop}
+        onChanged={noop}
+      />,
+    );
+    expect(live).toContain('Archive project');
+  });
+
+  it('shows archived instead of live in the offer list and disables New offer', () => {
+    const archived = project('archived');
+    const list = renderToStaticMarkup(
+      <OfferList
+        project={archived}
+        items={[publishedItem]}
+        plans={[plan]}
+        onOpen={noop}
+      />,
+    );
+    expect(list).toContain('demo-item');
+    expect(list).toContain('>archived<');
+    expect(list).not.toContain('>live<');
+    const action = renderToStaticMarkup(
+      <NewOfferAction project={archived} onNew={noop} />,
+    );
+    expect(action).toMatch(/<button[^>]*disabled[^>]*>New offer<\/button>/);
+    expect(action).toContain('The project is archived.');
+    const live = renderToStaticMarkup(
+      <NewOfferAction project={project('live')} onNew={noop} />,
+    );
+    expect(live).toContain('href="#"');
+    expect(live).not.toContain('disabled');
+  });
+
+  it('shows archived on an item detail and disables edit, duplicate and publish', () => {
+    const archived = project('archived');
+    const state = renderToStaticMarkup(
+      <OfferStateLabel project={archived} item={publishedItem} />,
+    );
+    expect(state).toContain('archived');
+    expect(state).not.toContain('live');
+    const actions = renderToStaticMarkup(
+      <OfferActions
+        project={archived}
+        item={draftItem}
+        busy={false}
+        claimRefusal="The project is archived."
+        onEdit={noop}
+        onDuplicate={noop}
+        onClaimCode={noop}
+        onPublish={noop}
+      />,
+    );
+    expect(actions).toMatch(/<button[^>]*disabled[^>]*>Edit<\/button>/);
+    expect(actions).toMatch(/<button[^>]*disabled[^>]*>Duplicate<\/button>/);
+    expect(actions).toMatch(/<button[^>]*disabled[^>]*>Publish<\/button>/);
+    expect(actions).not.toContain('href="#"');
+    expect(actions).toContain('The project is archived.');
+    const live = renderToStaticMarkup(
+      <OfferActions
+        project={project('live')}
+        item={draftItem}
+        busy={false}
+        claimRefusal={null}
+        onEdit={noop}
+        onDuplicate={noop}
+        onClaimCode={noop}
+        onPublish={noop}
+      />,
+    );
+    expect(live).toContain('>Edit</a>');
+    expect(live).toContain('>Duplicate</a>');
+    expect(live).not.toMatch(/<button[^>]*disabled[^>]*>Publish<\/button>/);
+  });
+
+  it('renders an API project_archived refusal in the console error style', () => {
+    const html = renderToStaticMarkup(
+      <ErrorNote
+        error={
+          new ApiError(409, 'project_archived', 'The project is archived.')
+        }
+      />,
+    );
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('error-note');
+    expect(html).toContain('The project is archived.');
+  });
+});

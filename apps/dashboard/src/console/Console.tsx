@@ -141,7 +141,7 @@ function NoProject({ onNamed }: { onNamed: () => void }) {
   );
 }
 
-function ProjectSheet({
+export function ProjectSheet({
   projects,
   selectedId,
   onSelect,
@@ -194,6 +194,7 @@ function ProjectSheet({
               >
                 <span className="n">{project.name}</span>
                 <span className="p">
+                  {project.state === 'archived' ? 'archived · ' : ''}
                   {project.item_count} offers · {project.plan_count} plans
                 </span>
                 <span className={project.id === selectedId ? 's' : 's mut'}>

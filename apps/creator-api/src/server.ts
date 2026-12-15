@@ -764,8 +764,8 @@ export function createServer({
 
   /**
    * The project a scoped route names, resolved inside the signed-in creator.
-   * A missing, archived-out-of-sight, foreign or other creator's id all answer
-   * the same 404: the request never learns which of those it was.
+   * A missing, foreign or other creator's id all answer the same 404: the
+   * request never learns which of those it was.
    */
   async function projectExists(
     creatorId: string,
@@ -904,6 +904,27 @@ export function createServer({
         return notFound(reply, 'project');
       try {
         return await offersUseCases.archiveProject(
+          creatorId,
+          request.params.id,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/projects/:id/unarchive',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.unarchiveProject(
           creatorId,
           request.params.id,
         );
@@ -2609,6 +2630,7 @@ function sendError(
       unavailable: 503,
       rate_limited: 429,
       locked: 429,
+      project_archived: 409,
       misconfigured: 500,
     }[error.code];
     return reply

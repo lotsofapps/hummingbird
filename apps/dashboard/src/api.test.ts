@@ -333,6 +333,24 @@ describe('dashboard API client', () => {
       '/v1/projects/project-1/archive',
       expect.objectContaining({ method: 'POST' }),
     );
+
+    fetchMock.mockReturnValueOnce(
+      json(200, {
+        id: 'project-1',
+        name: 'Renamed',
+        state: 'live',
+        endpoint_count: 0,
+        plan_count: 0,
+        item_count: 0,
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      }),
+    );
+    await api.unarchiveProject('project-1');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/projects/project-1/unarchive',
+      expect.objectContaining({ method: 'POST' }),
+    );
   });
 
   it('reads a public item and starts checkout', async () => {
