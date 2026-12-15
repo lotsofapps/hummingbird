@@ -39,6 +39,37 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@24.19.2)(supports-color@7.2.0)(tsx@4.23.15)
 
+  apps/buyer:
+    dependencies:
+      '@hummingbird/buyer-ui':
+        specifier: workspace:*
+        version: link:../../packages/buyer-ui
+      '@hummingbird/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@vitejs/plugin-react':
+        specifier: ^5.0.4
+        version: 5.2.0(supports-color@7.2.0)(vite@7.3.7(@types/node@24.19.2)(tsx@4.23.15))
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
+      vite:
+        specifier: ^7.1.12
+        version: 7.3.7(@types/node@24.19.2)(tsx@4.23.15)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.2
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.2.2
+        version: 19.3.0(@types/react@19.3.0)
+      playwright-core:
+        specifier: ^1.65.1
+        version: 1.65.1
+
   apps/creator-api:
     dependencies:
       '@fastify/cors':
@@ -72,6 +103,9 @@ importers:
 
   apps/dashboard:
     dependencies:
+      '@hummingbird/buyer-ui':
+        specifier: workspace:*
+        version: link:../../packages/buyer-ui
       '@hummingbird/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -175,6 +209,19 @@ importers:
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.2
+
+  packages/buyer-ui:
+    dependencies:
+      '@hummingbird/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.2
+        version: 19.3.0
 
   packages/config: {}
 

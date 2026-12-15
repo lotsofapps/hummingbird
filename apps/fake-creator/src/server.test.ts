@@ -604,27 +604,27 @@ describe('fake-creator checkout face', () => {
     );
   });
 
-  it('accepts the staging dashboard handoff origin without an extra allowlist', async () => {
+  it('accepts the staging buyer handoff origin without an extra allowlist', async () => {
     const { checkout, notices } = checkoutSetup();
     const url = await start({
       checkout: { ...checkout, platform: 'staging' },
     });
-    const dashboard = platformOrigins.staging;
-    expect(dashboard).toBe('https://flea-market-dashboard.onrender.com');
+    const buyer = platformOrigins.staging;
+    expect(buyer).toBe('https://hummingbird-buyer-sg.onrender.com');
 
     const response = await pay(url, {
       order_id: 'order-2',
       checkout_key: 'checkout-key-2',
       amount_minor: '900',
       currency: 'USD',
-      platform_base_url: `${dashboard}/buy/order-2`,
+      platform_base_url: `${buyer}/buy/order-2`,
     });
     expect(response.status).toBe(303);
-    expect(response.headers.get('location')).toBe(`${dashboard}/purchase`);
+    expect(response.headers.get('location')).toBe(`${buyer}/purchase`);
     expect(response.headers.get('content-security-policy')).toContain(
-      `form-action 'self' ${dashboard};`,
+      `form-action 'self' ${buyer};`,
     );
-    expect(notices[0]?.url).toBe(`${dashboard}/v1/orders/order-2/paid-notice`);
+    expect(notices[0]?.url).toBe(`${buyer}/v1/orders/order-2/paid-notice`);
   });
 
   it('verifies the provider notice and sends the paid notice with the creator key', async () => {
@@ -714,7 +714,7 @@ describe('fake-creator checkout face', () => {
     expect(paid).toHaveLength(1);
     expect(paid[0]).toMatchObject({
       order_id: 'order-1',
-      target_host: '127.0.0.1:8080',
+      target_host: 'buyer.localhost:8080',
       outcome: 'delivered',
     });
   });
@@ -738,7 +738,7 @@ describe('fake-creator checkout face', () => {
     expect(paid).toHaveLength(1);
     expect(paid[0]).toMatchObject({
       order_id: 'order-1',
-      target_host: '127.0.0.1:8080',
+      target_host: 'buyer.localhost:8080',
       outcome: 'refused',
       status: 400,
     });
@@ -767,7 +767,7 @@ describe('fake-creator checkout face', () => {
     expect(paid).toHaveLength(1);
     expect(paid[0]).toMatchObject({
       order_id: 'order-1',
-      target_host: '127.0.0.1:8080',
+      target_host: 'buyer.localhost:8080',
       outcome: 'timeout',
     });
   });

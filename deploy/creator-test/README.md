@@ -101,7 +101,7 @@ The fake then verifies that notice, converts it with
 platform at `/v1/orders/<order id>/paid-notice` with the server key. The
 platform never receives a Paddle event. The fake chooses the platform:
 `HUMMINGBIRD_PLATFORM=production|staging` names it, and an unset value uses the
-local platform (`http://127.0.0.1:8080`). A Pay uses the handoff's
+local platform (`http://buyer.localhost:8080`). A Pay uses the handoff's
 `platform_base_url` instead when its origin is the platform's own or one named
 in `FAKE_ALLOWED_PLATFORM_ORIGINS`; the buyer then returns to that origin's
 `/purchase`, where the purchase cookie lives. Any other origin is ignored, so a

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { EmailRecoveryDisclosure } from './BuyPage';
+import { EmailRecoveryDisclosure } from '@hummingbird/buyer-ui';
 
 const approvedText =
   'We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.';

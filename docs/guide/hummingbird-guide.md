@@ -209,7 +209,10 @@ the platform stores hashes or ciphertext and cannot show an access secret again.
 ## Buyer journey
 
 Buyers do not have platform accounts. A buyer can buy a card sale from a public
-buy link, redeem a claim code, or spend an off-platform ticket link.
+buy link, redeem a claim code, or spend an off-platform ticket link. Buyer
+pages are served by the buyer host (`https://hummingbird-buyer-sg.onrender.com`
+on staging, `http://buyer.localhost:8080` in development), separate from the
+dashboard origin used for API calls below.
 
 ### 1. Open the offer
 
@@ -1048,7 +1051,7 @@ Response:
 {
   "ticket_id": "<uuid>",
   "order_id": "<uuid>",
-  "link": "https://flea-market-dashboard.onrender.com/ticket/<token>",
+  "link": "https://hummingbird-buyer-sg.onrender.com/ticket/<token>",
   "state": "active",
   "amount_minor": 2000,
   "currency": "USD",

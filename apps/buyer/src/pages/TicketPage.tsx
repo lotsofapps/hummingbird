@@ -3,11 +3,11 @@ import type {
   TicketClaimCodeResponse,
   TicketRedeemResponse,
 } from '@hummingbird/contracts';
-import { api, errorMessage } from '../api';
-import { ErrorBanner, Loading } from '../components';
-import { formatDate, formatDuration, formatMoney } from '../format';
-import { useRemote } from '../useRemote';
-import { BuyerShell } from './BuyerShell';
+import { api, errorMessage } from '@hummingbird/buyer-ui';
+import { ErrorBanner, Loading } from '@hummingbird/buyer-ui';
+import { formatDate, formatDuration, formatMoney } from '@hummingbird/buyer-ui';
+import { useRemote } from '@hummingbird/buyer-ui';
+import { BuyerShell } from '@hummingbird/buyer-ui';
 
 type Outcome =
   | { kind: 'access'; result: TicketRedeemResponse }

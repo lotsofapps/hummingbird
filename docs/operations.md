@@ -1,25 +1,26 @@
 # Operations
 
-V1 runs as three artifacts: the Creator API, the Usage API and the static
-dashboard. PostgreSQL is the only stateful dependency.
+V1 runs as four artifacts: the Creator API, the Usage API, the buyer host and
+the static dashboard. PostgreSQL is the only stateful dependency.
 
 ## Build
 
 ```bash
-nix build 'path:.#creator-api' 'path:.#usage-api' 'path:.#db-migrate' 'path:.#expire-holds' 'path:.#dashboard'
+nix build 'path:.#creator-api' 'path:.#usage-api' 'path:.#buyer' 'path:.#db-migrate' 'path:.#expire-holds' 'path:.#dashboard'
 ```
 
 Each output is a store path. The API outputs contain `bin/creator-api`,
 `bin/creator-provision`, `bin/usage-api`, `bin/db-migrate` and
-`bin/expire-holds`; the dashboard output is the static build.
+`bin/expire-holds`; the buyer output contains `bin/buyer`; the dashboard output
+is the static build.
 Use `path:.` for an uncommitted working tree. A clean, committed tree also
 builds with `nix build .#creator-api`.
 
 `nix build .#default` produces one directory with all binaries in `bin/` and the
 dashboard at its root.
 
-The four container images (`creator-api-image`, `usage-api-image`, `jobs-image`,
-`edge-image`) are Linux artifacts. The flake declares `aarch64-linux` and
+The five container images (`creator-api-image`, `usage-api-image`,
+`buyer-image`, `jobs-image`, `edge-image`) are Linux artifacts. The flake declares `aarch64-linux` and
 `x86_64-linux` for them, so `nix build .#creator-api-image` on a Mac reports a
 missing Linux builder rather than producing a Darwin image that cannot run.
 Build them the way the stack does:
@@ -82,7 +83,8 @@ an arm64 host finds nothing under that tag and says so at pull time.
 
 Every architecture that is built is then **started**, on a runner of that same
 architecture, before the manifest list is written: a Postgres container, the
-migrations through the jobs image, then both APIs probed on `/readyz`. The
+migrations through the jobs image, then both APIs and the buyer server probed
+on `/readyz`. The
 manifest job waits for that, so a tag that cannot run is never a tag a host can
 pull. It is the cheapest way to close the gap between "the build exited 0" and
 "the image serves" without a deployment.
@@ -188,9 +190,10 @@ the release job to the last N tags. GHCR container storage is free today, with
 notice required before that changes, so a retention habit costs nothing and
 does not depend on that staying true.
 
-The four names are `creator-api`, `usage-api`, `jobs` and `edge`. The jobs image
-runs `migrate`, `expire-holds` and `purge-run-events`; compose selects the
-binary with `command:`.
+The five names are `creator-api`, `usage-api`, `buyer`, `jobs` and `edge`. The
+jobs image runs `migrate`, `expire-holds` and `purge-run-events`; compose
+selects the binary with `command:`. The buyer image serves the buyer build and
+proxies its public API paths to the Creator API same-origin.
 
 ### Without a hosted registry
 
@@ -229,9 +232,9 @@ this order in executable form, and `scripts/stack.sh up` runs it:
    else. The packaged migration binary reads the SQL files from its own package.
 3. `expire-holds` starts its one-sweep-per-minute loop; it is safe to start
    before or after the APIs, see _Expiring open holds_.
-4. The Creator API and Usage API start and answer `/readyz`.
-5. The edge starts once both `/readyz` probes pass, and the tunnel joins if the
-   env file selects its profile.
+4. The Creator API, Usage API and buyer server start and answer `/readyz`.
+5. The edge starts once all three `/readyz` probes pass, and the tunnel joins
+   if the env file selects its profile.
 6. Move traffic to the edge.
 
 Migrations are additive and tracked in `schema_migration`; a second run is a
@@ -249,11 +252,12 @@ never listens on a public address.
   `CLOUDFLARE_TUNNEL_TOKEN`.
 - **TLS mode.** Set the zone's SSL/TLS mode to **Full (strict)**. Cloudflare
   verifies the connection to the origin; the origin never terminates TLS itself.
-- **Proxy contract.** Set `TRUST_PROXY` to the _edge's_ address, which
-  `compose.yaml` pins for every host (`10.231.7.10`). The edge is the one proxy
-  the Creator API trusts, and the edge trusts only the tunnel, pinned at
-  `10.231.7.11` in `Caddyfile`. That chain is what carries the client address
-  and the real protocol from the tunnel to the API. Every example env file sets
+- **Proxy contract.** Set `TRUST_PROXY` to the edge's and buyer server's
+  addresses, which `compose.yaml` pins (`10.231.7.10,10.231.7.12`). The edge
+  and the buyer server are the two proxies the Creator API trusts, and the edge
+  trusts only the tunnel, pinned at `10.231.7.11` in `Caddyfile`. That chain is
+  what carries the client address and the real protocol from the tunnel to the
+  API. Every example env file sets
   the same value; it is not a per-host difference. `NODE_ENV=production` with
   `TRUST_PROXY` unset refuses to start. `TRUST_PROXY=none` is the explicit
   no-proxy answer and is wrong behind the edge; `TRUST_PROXY=true` is refused in
@@ -268,15 +272,16 @@ never listens on a public address.
   add Cloudflare Cache Rules that bypass `/v1/*`, `/auth/*`, `/healthz`,
   `/readyz`, `/metrics`, `/buy/*`, `/purchase`, `/recover`, `/ticket/*` and
   `/index.html`.
-  Only the dashboard's content-hashed `/assets/*` files are cached, with a
-  one-year immutable lifetime. A cached purchase status or claim response leaks
-  one buyer's access to another.
+  Only the dashboard's and buyer host's content-hashed `/assets/*` files are
+  cached, with a one-year immutable lifetime. A cached purchase status or claim
+  response leaks one buyer's access to another.
 - **Metrics.** `/metrics` is never published. Return 404 for it at the edge and
   scrape it from the private network. The API also refuses a scrape that
   carries a forwarded client address, so a misrouted edge rule does not expose
   it.
-- **Health.** Move traffic only after `/readyz` answers 200 on both APIs. It
-  queries PostgreSQL; `/healthz` proves only that the process answers.
+- **Health.** Move traffic only after `/readyz` answers 200 on the Creator API,
+  Usage API and buyer server. The APIs query PostgreSQL; `/healthz` proves only
+  that the process answers.
 - **Access.** Put Cloudflare Access in front of the **staging** dashboard only.
   Production creator access is the OIDC sign-in plus the operator-provisioned
   creator keyed by the provider-verified email, and staging is the environment Access protects by hand. Never
@@ -297,12 +302,17 @@ any provider webhook to this API.
 ```text
 browser ──TLS──> reverse proxy ─┬─ /v1/usage/*, /v1/entitlements/* ─> usage-api :3001
                                 ├─ /v1/*, /auth/* ──────────────────> creator-api :3000
+                                ├─ buyer host ──────────────────────> buyer :3002
+                                │    └─ /v1/public/*, paid-notice ──> creator-api :3000
                                 └─ everything else ─────────────────> dashboard static files
 ```
 
-Route by path prefix. The two APIs share the `/v1` prefix, so route
-`/v1/usage/` and `/v1/entitlements/` to the Usage API first, then all other
-`/v1` paths to the Creator API.
+Route the buyer host to the buyer server first. It serves the buyer build and
+proxies `/v1/public/*` and exact `POST /v1/orders/<id>/paid-notice` to the
+Creator API same-origin, so the HttpOnly purchase cookie stays first-party. On
+the dashboard host, route by path prefix. The two APIs share the `/v1` prefix,
+so route `/v1/usage/` and `/v1/entitlements/` to the Usage API first, then all
+other `/v1` paths to the Creator API.
 
 `/metrics` is not published. Return 404 for it at the edge and scrape it from
 the private network; the API refuses a scrape that carries a forwarded client
@@ -310,16 +320,18 @@ address. `/healthz` and `/readyz` are safe to expose to
 the load balancer only.
 
 The dashboard must be served same-origin with the Creator API, or
-`DASHBOARD_ORIGIN` must name its origin. Static hosting must rewrite `/buy/*`,
-`/purchase`, `/recover` and `/ticket/*` to `index.html`.
+`DASHBOARD_ORIGIN` must name its origin. Static hosting must rewrite console
+routes to `index.html`.
 
-Prefer same-origin. When the API sits on a different host from the dashboard, a
-cookie the API sets for its own host is third-party to the dashboard, and mobile
-browsers withhold third-party cookies even with `SameSite=None; Secure`. The
-Render target avoids this without a third instance: the static host's rewrite
-rules proxy `/v1/*` and `/auth/*` to the APIs, so the browser stays on the
-dashboard's origin for every request. See [A target with a control
-plane](#a-target-with-a-control-plane).
+Prefer same-origin on both the console and buyer hosts. When the API sits on a
+different host from a page, a cookie the API sets for its own host is
+third-party to that page, and mobile browsers withhold third-party cookies even
+with `SameSite=None; Secure`. The Render target avoids this without a proxy of
+ours for the console: the static host's rewrite rules proxy `/v1/*` and
+`/auth/*` to the APIs, so the browser stays on the dashboard's origin for
+console and sign-in requests. The buyer service serves the buyer build and
+proxies `/v1/public/*` and `POST /v1/orders/<id>/paid-notice` same-origin. See
+[A target with a control plane](#a-target-with-a-control-plane).
 
 ## Health and metrics
 
@@ -330,6 +342,10 @@ Both APIs expose:
 | `GET /healthz` | 200 while the process answers. No dependency check.       |
 | `GET /readyz`  | Queries PostgreSQL. 503 when the database is unreachable. |
 | `GET /metrics` | Prometheus text format.                                   |
+
+The buyer server exposes `GET /healthz`, `GET /readyz` and `GET /version`. It
+holds no database, so its readiness proves the process answers and the built
+buyer page is present.
 
 Metrics:
 
@@ -408,8 +424,8 @@ script reads must appear here, and a test fails the build when one is missing
 (`env.test.ts`). The `deploy/env/*.example.env` files carry values only and
 mirror this list; read this table to learn what a variable means, where it is
 read, and what it costs to get it wrong. Deployed processes
-(`apps/creator-api`, `apps/usage-api`, `packages/db`, `apps/dashboard`) and the
-provisioning CLI:
+(`apps/creator-api`, `apps/usage-api`, `apps/buyer`, `packages/db`,
+`apps/dashboard`) and the provisioning CLI:
 
 | Variable                        | Staging (`deploy/env/staging.env`)                        | Production (`/etc/flea-market/prd.env`)                                              | If wrong                                                                                                                                                                                                                                     |
 | ------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -419,10 +435,12 @@ provisioning CLI:
 | `PURCHASE_HANDLE_KEY`           | 32-byte hex generated for staging                         | A different 32-byte hex                                                              | Unset: startup throws. Wrong: every purchase handle is unverifiable, so buyers cannot recover a purchase.                                                                                                                                    |
 | `PURCHASE_HANDLE_PREVIOUS_KEYS` | unset                                                     | unset                                                                                | Invalid JSON or a non-string value throws at startup. A missing previous key makes handles signed by that version unverifiable during rotation.                                                                                              |
 | `CREATOR_BEARER_TOKEN`          | Per-creator token in the environment or on standard input | Per-creator token in the environment or on standard input                            | Empty: the provisioning CLI throws `creator bearer token is required`. Wrong: the creator endpoint rejects metadata and reservation calls.                                                                                                   |
-| `TRUST_PROXY`                   | `10.231.7.10`, the edge's pinned address                  | `10.231.7.10`, same                                                                  | Unset in production: refuses to start. `true`: refused everywhere. `none`: every client is seen as the edge, so one rate-limit bucket is shared and the purchase cookie loses `Secure`.                                                      |
+| `TRUST_PROXY`                   | `10.231.7.10,10.231.7.12`, the edge's and buyer server's pinned addresses | `10.231.7.10,10.231.7.12`, same                                      | Unset in production: refuses to start. `true`: refused everywhere. `none`: every client is seen as the edge, so one rate-limit bucket is shared and the purchase cookie loses `Secure`.                                                      |
 | `NODE_ENV`                      | `production` under `up`; `development` under `check`      | `production`                                                                         | Anything other than exactly `development` or `test`, including unset, keeps the production rule for the allowlist. The proxy requirement still keys off exactly `production`.                                                                |
 | `CREATOR_ENDPOINT_ALLOWLIST`    | unset                                                     | unset                                                                                | Set unless `NODE_ENV` is exactly `development` or `test`: refuses to start. A non-empty value permits plain HTTP and loopback or private creator endpoints.                                                                                  |
-| `DASHBOARD_ORIGIN`              | unset, same origin                                        | unset, same origin                                                                   | Unset disables credentialed CORS; a wrong origin blocks the dashboard or allows the wrong one.                                                                                                                                               |
+| `DASHBOARD_ORIGIN`              | `https://<dashboard-host>` or unset, same origin          | `https://<dashboard-host>`                                                           | Unset disables credentialed CORS to the dashboard; a wrong origin blocks the console or allows the wrong one.                                                                                                                               |
+| `BUYER_URL`                     | `https://<buyer-host>`                                    | `https://<buyer-host>`                                                               | Checkout returns, ticket links and the creator handoff base name the wrong host. Unset falls back to `DASHBOARD_URL` for ticket links and `CREATOR_API_PUBLIC_URL` for the handoff base.                                                      |
+| `BUYER_ORIGIN`                  | `https://<buyer-host>`                                    | `https://<buyer-host>`                                                               | The origin guard and credentialed CORS allow the wrong buyer origin. Unset defaults to `BUYER_URL`'s origin.                                                                                                                                  |
 | `ALERT_WEBHOOK_URL`             | unset                                                     | HTTPS operations webhook, or unset                                                   | Unset stores alerts but delivers none. A wrong or non-HTTPS URL drops deliveries with capped backoff.                                                                                                                                        |
 | `SMTP_URL`                      | unset                                                     | SMTP URL, or unset                                                                   | Recovery email is sent only when `SMTP_URL` and `SMTP_FROM` are both set. A wrong URL drops every recovery email.                                                                                                                            |
 | `SMTP_FROM`                     | unset                                                     | A verified sender address, or unset                                                  | A missing or unverified sender makes the SMTP server reject the message.                                                                                                                                                                     |
@@ -433,22 +451,25 @@ provisioning CLI:
 | `GITHUB_CLIENT_ID`              | unset                                                     | GitHub OAuth app client ID, set with the secret                                      | A partial set refuses at startup. Both unset removes GitHub from `/auth/providers`; `/auth/login/github` and `/auth/github/callback` answer 404. A wrong ID fails every GitHub sign-in at the authorization request.                         |
 | `GITHUB_CLIENT_SECRET`          | unset                                                     | GitHub OAuth app client secret, set with the ID                                      | A partial set refuses at startup. Both unset removes GitHub from `/auth/providers`; its login and callback paths answer 404. A wrong secret fails the token exchange, so GitHub sign-in returns `signin_failed`.                             |
 | `SESSION_KEY`                   | 32-byte hex generated for staging                         | A different 32-byte hex                                                              | Missing while a provider is complete disables sign-in with one warning naming the variable. A wrong key invalidates every session cookie.                                                                                                    |
-| `CREATOR_API_PUBLIC_URL`        | unset                                                     | `https://<api-host>` with the sign-in group                                          | A wrong value registers the wrong redirect URI, so the callback fails. With one provider the redirect URI is `<url>/auth/callback` for OIDC or `<url>/auth/github/callback` for GitHub; with several it is `<url>/auth/<provider>/callback`. |
-| `DASHBOARD_URL`                 | unset                                                     | `https://<dashboard-host>` with the sign-in group                                    | A wrong value sends a signed-in user to the wrong host.                                                                                                                                                                                      |
+| `CREATOR_API_PUBLIC_URL`        | unset                                                     | `https://<api-host>` with the sign-in group                                          | A wrong value registers the wrong redirect URI, so the callback fails. With one provider the redirect URI is `<url>/auth/callback` for OIDC or `<url>/auth/github/callback` for GitHub; with several it is `<url>/auth/<provider>/callback`. It is also the fallback handoff base when `BUYER_URL` is unset. |
+| `DASHBOARD_URL`                 | unset                                                     | `https://<dashboard-host>` with the sign-in group                                    | A wrong value sends a signed-in user to the wrong host. It is also the fallback ticket link base when `BUYER_URL` is unset.                                                                                                                  |
 | `OPERATOR_TOKEN`                | 32-byte hex generated for staging                         | A different 32-byte hex                                                              | Unset leaves every operator route closed. Reusing the staging token gives staging credentials operator access to production.                                                                                                                 |
 | `OPERATOR_ID`                   | `stg-operator`                                            | `prd-operator` or the named operator                                                 | Audit rows name the wrong actor.                                                                                                                                                                                                             |
-| `PORT`                          | `3000` Creator API, `3001` Usage API                      | `3000` Creator API, `3001` Usage API                                                 | A wrong port makes the edge and healthcheck call nothing; a non-numeric value fails to bind.                                                                                                                                                 |
+| `PORT`                          | `3000` Creator API, `3001` Usage API, `3002` buyer server | `3000` Creator API, `3001` Usage API, `3002` buyer server                             | A wrong port makes the edge and healthcheck call nothing; a non-numeric value fails to bind.                                                                                                                                                 |
 
 The staging and production columns describe an env file that a fleet host
 renders. The Render target keeps its environment in the provider instead, so it
 is the one place where a value differs: `DASHBOARD_ORIGIN`,
-`CREATOR_API_PUBLIC_URL` and `DASHBOARD_URL` all name the static site's origin,
-because the static host proxies `/v1/*` and `/auth/*` there. See [The dashboard
-is the one artifact Render
+`CREATOR_API_PUBLIC_URL` and `DASHBOARD_URL` all name the static dashboard
+site's origin, because the static host proxies `/v1/*` and `/auth/*` there.
+`BUYER_URL` and `BUYER_ORIGIN` name the buyer service's origin, because that
+service serves the buyer build and proxies its public API paths. See [The
+dashboard is the one artifact Render
 builds](#the-dashboard-is-the-one-artifact-render-builds).
 
 Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
-`scripts/stg.sh`, `apps/dashboard/vite.config.ts`):
+`scripts/stg.sh`, `apps/dashboard/vite.config.ts`, `apps/buyer/vite.config.ts`,
+`apps/buyer/src/server/index.ts`):
 
 | Variable                  | Staging (`deploy/env/staging.env`)                        | Production (`/etc/flea-market/prd.env`)                               | If wrong                                                                                                                                                                          |
 | ------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -461,16 +482,18 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
 | `HB_PROFILE`              | `tunnel`                                                  | `tunnel`                                                              | Empty, the tunnel service never starts and the public hostname answers nothing. It is a space-separated list: `local` selects the bundled database, `tunnel` selects cloudflared. |
 | `CLOUDFLARE_TUNNEL_TOKEN` | The named tunnel's token                                  | The production tunnel's token                                         | Empty: cloudflared exits and the stack is unreachable from outside the host.                                                                                                      |
 | `HB_EDGE_PORT`            | `8080`                                                    | `8080`                                                                | The edge publishes a port the tunnel or firewall does not expect.                                                                                                                 |
-| `CREATOR_API_UPSTREAM`    | unset, the edge uses the compose service name             | unset, same                                                           | A wrong upstream makes the edge proxy to nothing and `/readyz` fails.                                                                                                             |
+| `CREATOR_API_UPSTREAM`    | `http://creator-api:3000`                                 | `https://<creator-api-host>` on Render; unset uses the compose service | A wrong upstream makes the edge or buyer proxy reach nothing and `/readyz` fails. On Render it is set on the buyer service to the Creator API's public host.                    |
 | `USAGE_API_UPSTREAM`      | unset, the edge uses the compose service name             | unset, same                                                           | Usage and entitlement routes return 502.                                                                                                                                          |
+| `BUYER_HOST`              | `buyer.localhost`                                         | `buyer.<domain>`                                                      | The edge does not match the buyer host and serves the dashboard instead.                                                                                                          |
+| `BUYER_UPSTREAM`          | `buyer:3002`                                              | `buyer:3002`                                                          | The buyer host proxies to nothing.                                                                                                                                                |
 | `DASHBOARD_ROOT`          | unset, the edge image serves `/srv/dashboard`             | unset, same                                                           | The edge serves 404s instead of the dashboard.                                                                                                                                    |
 | `HB_ENV_FILE`             | `~/.local/state/flea-market/stg.env`                      | `/etc/flea-market/prd.env`                                            | `up` reads the wrong source file. `stack.sh` falls back to `deploy/env/local.example.env` when neither the flag nor this variable is set.                                         |
 | `HB_STG_STATE`            | `~/.local/state/flea-market/stg`                          | not used                                                              | `down` cannot find the derived runtime environment file, so it is left behind.                                                                                                    |
 | `HB_VERSION`              | Baked into the image by the release; unset in development | Baked into the image by the release                                   | `GET /version` answers `null`, and the deploy job's commit check fails: a rollout cannot be proved, so it is refused.                                                             |
 | `HB_COMMIT`               | Baked into the image by the release; unset in development | Baked into the image by the release                                   | Same: the rollout poll cannot tell the new container from the old one, which is exactly how `v0.0.12` shipped while the fleet kept serving `v0.0.11`.                             |
-| `VITE_CREATOR_API_URL`    | unset, same origin                                        | unset, same origin                                                    | The dashboard calls the wrong API origin or breaks same-origin routing.                                                                                                           |
+| `VITE_CREATOR_API_URL`    | unset, same origin                                        | unset, same origin                                                    | The dashboard calls the wrong API origin or breaks same-origin routing. The buyer bundle always calls its own host.                                                                |
 | `VITE_SUPPORT_URL`        | unset, the warning has no `Contact support` link          | unset, the warning has no `Contact support` link                      | Baked into the bundle at build. Unset omits the link; a wrong URL sends a blocked seller nowhere.                                                                                 |
-| `CREATOR_API_PROXY`       | unset, Vite dev server default                            | unset, not part of a deployment                                       | The dev server proxies to the wrong port.                                                                                                                                         |
+| `CREATOR_API_PROXY`       | unset, Vite dev server default                            | unset, not part of a deployment                                       | The dashboard or buyer Vite dev server proxies to the wrong port.                                                                                                                 |
 
 Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 `scripts/stg-fixtures.mjs`, `apps/fake-creator`, `apps/fake-buyer`,
@@ -885,7 +908,7 @@ scripts/stack.sh status --env-file deploy/env/local.example.env
 scripts/stack.sh down   --env-file deploy/env/local.example.env
 ```
 
-- `build` builds the four platform images from the flake for
+- `build` builds the five platform images from the flake for
   `HB_IMAGE_PLATFORM` (default: the engine's platform) inside a Linux nix
   container, then loads them into podman. See _Build_ for the platform rule.
 - `up` starts postgres and waits for it to report healthy, runs the one-shot
@@ -921,10 +944,10 @@ running.
 ### The role contract
 
 [`deploy/roles.json`](../deploy/roles.json) names what the platform runs,
-independent of where. Four roles: `creator-api` and `usage-api` are web roles,
-each stating its port and that readiness is proved by `/readyz`; `jobs` is one
-task role whose three commands run and exit; `edge` is a proxy, marked optional,
-for a target that does not route traffic itself.
+independent of where. Five roles: `creator-api`, `usage-api` and `buyer` are
+web roles, each stating its port and that readiness is proved by `/readyz`;
+`jobs` is one task role whose three commands run and exit; `edge` is a proxy,
+marked optional, for a target that does not route traffic itself.
 
 A target implements the contract: `compose.yaml` on a VM, image-backed services
 on a PaaS, a deployment on a cluster. A target may change how a role is scheduled
@@ -979,23 +1002,26 @@ gh workflow run deploy-render.yml -f tag=v1.4.0 -f environment=stg
 ```
 
 [`deploy/targets/stg/render.yaml`](../deploy/targets/stg/render.yaml) declares
-the fleet: two web services for the two web roles, on the free plan, a static
-site for the dashboard, a fixture service for the fake creator, and nothing
-else. There is no database, because staging's database is Neon; there is no
-`edge`, because the platform terminates TLS and routes; and there are no task
-services, because Render's cron services are paid-only. `deploy/targets/stg/adapter` says `render`, which is how the
-renderer knows not to produce an env file for it — a file no process on that
-target would read.
+the fleet: three web services for the three web roles, on the free plan, a
+static site for the dashboard, a fixture service for the fake creator, and
+nothing else. There is no database, because staging's database is Neon; there
+is no `edge`, because the platform terminates TLS and routes; and there are no
+task services, because Render's cron services are paid-only.
+`deploy/targets/stg/adapter` says `render`, which is how the renderer knows not
+to produce an env file for it — a file no process on that target would read.
 
-The static site is not a fifth role. The `edge` role's job — routing, plus
-serving the dashboard build — splits on this target. The platform terminates TLS
-and routes to each service's own host; the static host serves the same build and
-also proxies the API paths, so the browser never leaves the dashboard's origin.
-Neither half runs a process of ours, so the contract's rule (a target may not add
-a process the file does not name) is intact.
+The static site is not a role. The `edge` role's job — routing, plus serving
+the dashboard build — splits on this target. The platform terminates TLS and
+routes to each service's own host; the static host serves the dashboard build
+and proxies the API paths for the console, so its browser never leaves the
+dashboard's origin. The buyer role is a real image service: it serves the buyer
+build and proxies `/v1/public/*` and `POST /v1/orders/<id>/paid-notice` to the
+Creator API same-origin, so the purchase cookie stays first-party there. The
+static host runs no process of ours, so the contract's rule (a target may not
+add a process the file does not name) is intact.
 
-The API rewrites are what make sign-in work. `onrender.com` is on the public
-suffix list, so `flea-market-dashboard.onrender.com` and
+The API rewrites are what make console sign-in work. `onrender.com` is on the
+public suffix list, so `flea-market-dashboard.onrender.com` and
 `flea-market-creator-api-sg.onrender.com` are different sites: a cookie the API
 sets on its own host is third-party to the dashboard, and a mobile browser
 withholds it, so the redirect back from Google lands on the login page again.
@@ -1004,8 +1030,9 @@ Five ordered rewrites fix this with no application change. `/v1/usage/*` and
 API, and `/*` falls back to `index.html`. Each destination repeats its source
 prefix, because `*` carries only the part after the prefix. The bundle names no
 API base (`VITE_CREATOR_API_URL` is unset), so it calls those same-origin paths.
-The `hb_oidc`, `hb_session` and `fm_purchase` cookies are then first-party to
-the browser, which stores them.
+The `hb_oidc`, `hb_session` and `hb_github` cookies are then first-party to the
+browser, which stores them. The buyer service's proxy keeps the public purchase
+cookie first-party on the buyer host instead.
 
 Render does not document whether an external rewrite returns the upstream's
 `Set-Cookie` response header. Sign-in depends on it, so verify it after the
@@ -1056,8 +1083,8 @@ restart. Three properties keep that honest:
   moves.
   The face is off unless both values are set. `HUMMINGBIRD_PLATFORM` names the
   platform: `production` or `staging` (both
-  `https://flea-market-dashboard.onrender.com`, the fleet's public face) or
-  `development` (`http://127.0.0.1:8080`, the default). A Pay uses the handoff's
+  `https://hummingbird-buyer-sg.onrender.com`, the buyer host) or `development`
+  (`http://buyer.localhost:8080`, the default). A Pay uses the handoff's
   `platform_base_url` instead when its origin is the platform's own or one named
   in `FAKE_ALLOWED_PLATFORM_ORIGINS`; any other origin is ignored, so a crafted
   checkout link cannot make the fake send the server key to a stranger. The
@@ -1078,13 +1105,14 @@ The free plan is its own shape rather than the paid one with a smaller bill:
 
 - A workspace gets 750 instance hours a month and a month is about 744, so one
   service can stay awake. `creator-api` awake all month leaves roughly 6 hours
-  for `usage-api`, which therefore fits only while it is mostly idle.
+  for the other services, so `usage-api`, `buyer` and the fixture fit only
+  while they are mostly idle.
 - A free service stops after 15 idle minutes and takes about a minute to wake.
   A cold start is part of the request budget, not a defect.
-- The fake creator is a third instance, and it is affordable only because it
-  sleeps: a few hours of manual testing a day is tens of hours a month. A
-  schedule that pings it would hold 730 hours by itself and suspend the
-  workspace.
+- The buyer service is a third image instance, and the fake creator is a fourth
+  service. They are affordable only because they sleep: a few hours of manual
+  testing a day is tens of hours a month. A schedule that pings one would hold
+  730 hours by itself and suspend the workspace.
 - No `preDeployCommand` and no cron service. The first absence is why the
   migration runs inside each service; the second is why the sweep is scheduled
   by `.github/workflows/sweep-stg.yml` instead of by a process here.
@@ -1101,7 +1129,7 @@ target to decide:
 **The sweep is scheduled off the target.**
 [`.github/workflows/sweep-stg.yml`](../.github/workflows/sweep-stg.yml) runs one
 `/bin/expire-holds` every ten minutes. The run pulls the promoted
-`hummingbird-jobs:stg` image, which `promote.yml` moves with the two web
+`hummingbird-jobs:stg` image, which `promote.yml` moves with the three web
 services, so the sweep is the same release staging serves; it reaches Neon with
 `DATABASE_URL` from the `stg` environment secret `STG_DATABASE_URL`. That is the
 one copy of the database URL outside the services — `deploy-render.yml` still
@@ -1167,8 +1195,10 @@ What must exist before the first deploy, once per workspace:
 | GHCR credential named `ghcr` | Render workspace — required while the packages are private |
 | `RENDER_HOOK_CREATOR_API`    | GitHub environment `stg`, secret — the hook URL            |
 | `RENDER_HOOK_USAGE_API`      | GitHub environment `stg`, secret — the hook URL            |
+| `RENDER_HOOK_BUYER`          | GitHub environment `stg`, secret — the hook URL            |
 | `RENDER_HOOK_DASHBOARD`      | GitHub environment `stg`, secret — the hook URL            |
 | `RENDER_READY_URL`           | environment `stg` variable, the creator API's URL          |
+| `RENDER_BUYER_URL`           | environment `stg` variable, the buyer service's URL        |
 | `RENDER_DASHBOARD_URL`       | environment `stg` variable, the static site's URL          |
 | `STG_DATABASE_URL`           | environment `stg`, secret — the Neon URL                   |
 | a `:stg` tag in the registry | `promote.yml`, run once before the first sync              |
@@ -1182,10 +1212,10 @@ not that the path is wrong. Promote a release before the first sync:
 gh workflow run promote.yml -f tag=v0.0.4 -f environment=stg
 ```
 
-That run re-points `:stg` for all four images, then its deploy job refuses
+That run re-points `:stg` for all five images, then its deploy job refuses
 because no hook exists yet. The refusal is the expected end of the first run,
 and the tag is left in place. Sync the blueprint next, copy each service's
-deploy hook from its Settings page into the three secrets above, and every
+deploy hook from its Settings page into the four hook secrets above, and every
 promote after that deploys.
 
 A deploy hook is a secret: it authorises a deploy with no other authentication,
@@ -1198,18 +1228,19 @@ has to wake, and the window allows for it.
 ### The dashboard is the one artifact Render builds
 
 The dashboard is a static site in the same blueprint. It is not an instance, so
-it costs no instance hours — which is the only reason a third service fits in a
+it costs no instance hours — which keeps the fleet to five services in a
 750-hour workspace — and it is the one artifact here whose bytes a release did
-not smoke. The images are built once by Nix and deployed by digest; the static
-site is built by Render on every deploy, from the same lockfile. `pnpm check`
-builds the same app on every push, so a broken build never reaches Render, but
-the bytes are not the ones a release produced. Recording the exception is the
-point: the alternative is a third instance, which the free plan cannot run.
+not smoke. The images (including the buyer image) are built once by Nix and
+deployed by digest; the static site is built by Render on every deploy, from the
+same lockfile. `pnpm check` builds the same app on every push, so a broken build
+never reaches Render, but the bytes are not the ones a release produced.
+Recording the exception is the point: the alternative is a fourth image
+instance, which the free plan cannot run.
 
-The deploy workflow owns it too. It holds a third hook,
-`RENDER_HOOK_DASHBOARD`, and `deploy-render.yml` POSTs it after the two APIs
-with no `imgURL`: a static site has no image digest, so the deploy builds
-`master` from the same commit CI just verified. The blueprint still sets
+The deploy workflow owns it too. It holds its own hook,
+`RENDER_HOOK_DASHBOARD`, and `deploy-render.yml` POSTs it after the three image
+services with no `imgURL`: a static site has no image digest, so the deploy
+builds `master` from the same commit CI just verified. The blueprint still sets
 `autoDeploy: true`, but its commit trigger stopped reaching this site after the
 repository moved to the `lotsofapps` org, so relying on it left the dashboard
 at an old build. One verified deploy path beats a silent second build that may
@@ -1223,19 +1254,23 @@ The fake creator has the same story and its own optional hook,
 service after the repository move, so `deploy-render.yml` POSTs the hook when
 the secret exists and otherwise warns and leaves the fixture at its last build.
 Optional on purpose: the fixture is a test double built from the branch, not a
-release, so a fleet without the secret still deploys the three platform roles.
+release, so a fleet without the secret still deploys the four platform roles.
 A hook that answers other than 2xx is an error, because a stale service id or
 key would otherwise look like a successful deploy.
 
-The site is same-origin with the API, so these values have to agree, or the page
-loads and then fails silently:
+The console site is same-origin with the API, and the buyer service is
+same-origin with its public API proxy, so these values have to agree, or the
+pages load and then fail silently:
 
-| value                             | lives in                           | names                            |
-| --------------------------------- | ---------------------------------- | -------------------------------- |
-| `DASHBOARD_ORIGIN`                | creator API env, `sync: false`     | the static site's origin exactly |
-| `CREATOR_API_PUBLIC_URL`          | creator API env, `sync: false`     | the static site's origin         |
-| `DASHBOARD_URL`                   | creator API env, `sync: false`     | the static site's origin         |
-| `VITE_CREATOR_API_URL`            | nowhere; the bundle calls the site | the API paths the rewrites proxy |
+| value                             | lives in                           | names                                       |
+| --------------------------------- | ---------------------------------- | ------------------------------------------- |
+| `DASHBOARD_ORIGIN`                | creator API env, `sync: false`     | the static site's origin exactly            |
+| `CREATOR_API_PUBLIC_URL`          | creator API env, `sync: false`     | the static site's origin                    |
+| `DASHBOARD_URL`                   | creator API env, `sync: false`     | the static site's origin                    |
+| `BUYER_URL`                       | creator API env, `sync: false`     | the buyer service's origin                  |
+| `BUYER_ORIGIN`                    | creator API env, `sync: false`     | the buyer service's origin                  |
+| `CREATOR_API_UPSTREAM`            | buyer service blueprint value      | the Creator API's public origin             |
+| `VITE_CREATOR_API_URL`            | nowhere; the bundle calls the site | the API paths the console's rewrites proxy  |
 
 `CREATOR_API_PUBLIC_URL` sets the OAuth redirect base, so the callback
 registered with Google is `<site>/auth/callback` — the dashboard's host, not the
@@ -1247,9 +1282,9 @@ origin guard's same-host check does not match and the named origin is what
 allows the request. The session cookie therefore stays `SameSite=None; Secure`,
 which is correct and now first-party.
 
-The static site is the only place on this target that renders the bundle. The
-creator's API key never reaches the browser. A changed setting needs a site
-rebuild, not a service restart.
+The static site renders the console bundle and the buyer service renders the
+buyer bundle. The creator's API key never reaches the browser. A changed
+console setting needs a site rebuild, not a service restart.
 
 `VITE_SUPPORT_URL` is optional. Set it to the support page's URL and the
 payment warning shows a `Contact support` link; leave it unset and the link is
@@ -1257,8 +1292,8 @@ omitted.
 
 The creator's checkout page takes the payment; the platform renders no payment
 form and loads no provider script. When the creator returns the buyer to
-`<site>/purchase`, the page shows the order status and, once the paid notice
-arrives, the claim code.
+`<buyer-host>/purchase`, the page shows the order status and, once the paid
+notice arrives, the claim code.
 
 A dashboard on a different origin than the API remains a supported shape in the
 code: the session cookie switches to `SameSite=None` when `DASHBOARD_ORIGIN`
@@ -1266,7 +1301,9 @@ names an origin other than the API's own, and the API allows exactly that origin
 Staging does not use it, because `SameSite=None` is not enough on mobile: Safari
 blocks third-party cookies by default, and sign-in silently returns to the login
 page. Same-origin, either through the static host's rewrites or through one host
-serving both, is the shape that works on a phone.
+serving both, is the shape that works on a phone. The buyer host meets the same
+rule through its own same-origin public proxy, so the purchase cookie stays
+first-party there.
 
 GitHub holds no database credential for this target: migrations run inside the
 services, which already carry `DATABASE_URL` to serve. No Render Postgres is
@@ -1312,7 +1349,7 @@ same variables. Only values differ:
 | `NODE_ENV`                     | `development`                            | `production`                           |
 | `HB_PROFILE`                   | empty                                    | `tunnel`                               |
 | `HB_IMAGE_PLATFORM`            | the laptop's architecture, `linux/arm64` | the cloud host's, `linux/amd64`        |
-| Public hostname, checkout URLs | `127.0.0.1`                              | the tunnel hostname                    |
+| Public hostnames, checkout URLs | `127.0.0.1` and `buyer.localhost`        | the dashboard and buyer tunnel hosts   |
 | Secrets                        | clearly fake placeholders                | real values from the secret store      |
 | `CLOUDFLARE_TUNNEL_TOKEN`      | empty; the profile is off                | the named tunnel's token               |
 
@@ -1362,6 +1399,7 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
    mkdir -p ~/.local/state/flea-market
    install -m 600 deploy/env/staging.example.env ~/.local/state/flea-market/stg.env
    # then replace the values: DATABASE_URL, CREATOR_API_PUBLIC_URL,
+   # DASHBOARD_ORIGIN, DASHBOARD_URL, BUYER_URL, BUYER_ORIGIN, BUYER_HOST,
    # CLOUDFLARE_TUNNEL_TOKEN,
    # COMMERCE_ENCRYPTION_KEY, PURCHASE_HANDLE_KEY, SESSION_KEY, OPERATOR_TOKEN
    ```
@@ -1375,10 +1413,13 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
    every missing variable. It never prints a value.
 
 2. Create the named tunnel in the Cloudflare dashboard, point its public
-   hostname at `http://edge:8080` (the compose service name, reachable on the
-   compose network), and put the tunnel token in `CLOUDFLARE_TUNNEL_TOKEN`.
-   The tunnel is a container in the stack, so there is nothing to start beside
-   it. Set `CREATOR_API_PUBLIC_URL` to that public hostname.
+   hostnames for the API, dashboard and buyer pages at `http://edge:8080` (the
+   compose service name, reachable on the compose network), and put the tunnel
+   token in `CLOUDFLARE_TUNNEL_TOKEN`. The edge routes the buyer host by its
+   `Host` header, so set `BUYER_HOST` to that public hostname. The tunnel is a
+   container in the stack, so there is nothing to start beside it. Set
+   `CREATOR_API_PUBLIC_URL`, `DASHBOARD_URL`, `DASHBOARD_ORIGIN`, `BUYER_URL`
+   and `BUYER_ORIGIN` to the matching public hosts.
 
 3. Build and start. `up` refuses a missing variable from the set it needs and
    starts the stack with the source file itself; no value is printed:
@@ -1410,9 +1451,9 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
 
 Two limits to know. The edge publishes its port on the host, so on a shared
 network it is reachable from other hosts; use a firewall or a trusted network.
-The APIs themselves publish nothing. `check` states `NODE_ENV=development`
-because it uses the stack's compose postgres and the dashboard origin on
-loopback; every mode except `development` and `test` refuses the creator
+The APIs and buyer server publish nothing. `check` states
+`NODE_ENV=development` because it uses the stack's compose postgres and the
+dashboard and buyer origins on loopback; every mode except `development` and `test` refuses the creator
 endpoint allowlist. `up` runs in production mode and sets no allowlist.
 
 ### Logs
@@ -1444,8 +1485,9 @@ The wrapper creates a temporary PostgreSQL cluster on free loopback ports,
 applies the migrations, builds the workspace, starts `apps/fake-creator`, the
 Creator API and the Usage API, runs `scripts/buyer-smoke.mjs` against them,
 and tears everything down. It exits non-zero on the first failure and prints
-the tail of each process log when it fails. The dashboard is static files and
-no smoke step reads it, so the wrapper does not start it.
+the tail of each process log when it fails. The dashboard and buyer page
+builds are static files and no smoke step reads them, so the wrapper does not
+start the dashboard or buyer server.
 
 This is a test fixture on the host, not a deploy path. It runs the built
 binaries directly so the money path can be driven without a container build.
@@ -1589,8 +1631,9 @@ non-zero and names the step and its cause; the buyer itself never stops the
 stack, so a hand-run fake buyer leaves the stack up.
 
 The fake buyer reads `BASE_URL`, `USAGE_BASE_URL`, `OPERATOR_TOKEN`,
-`CREATOR_ENDPOINT`, `CREATOR_BEARER_TOKEN`, optional `PADDLE_BUSINESS_ID` and
-optional `JOURNAL_DIR` (default `var/runs`). It refuses to run with
+`CREATOR_ENDPOINT`, `CREATOR_BEARER_TOKEN`, optional `BUYER_URL` (defaults to
+the SDK's platform buyer origin), optional `PADDLE_BUSINESS_ID` and optional
+`JOURNAL_DIR` (default `var/runs`). It refuses to run with
 `NODE_ENV=production`, and no production entrypoint imports it.
 
 ## Staging money-path fixture

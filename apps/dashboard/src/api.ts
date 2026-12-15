@@ -2,8 +2,6 @@ import type {
   AlertsView,
   AuditEntryView,
   BalanceView,
-  CheckoutResponse,
-  ClaimRedemptionResponse,
   ClaimRevealView,
   ClaimView,
   ConnectionsView,
@@ -29,18 +27,11 @@ import type {
   PlanView,
   ProjectView,
   ProviderConnectionsView,
-  PublicItem,
-  PurchaseStatus,
-  RecoveryHandleResponse,
-  RecoveryOrders,
-  RecoveryVerified,
   SaveOfferOptionsRequest,
   UpdateCouponRequest,
   RenameProjectRequest,
   RollbackPlanRequest,
   TicketClaimCodeResponse,
-  TicketRedeemResponse,
-  TicketView,
   UpdateItemRequest,
 } from '@hummingbird/contracts';
 
@@ -349,82 +340,13 @@ export const api = {
       display_name: displayName,
     }),
 
-  publicItem: (linkId: string) =>
-    request<PublicItem>(
-      'GET',
-      `/v1/public/items/${encodeURIComponent(linkId)}`,
-    ),
-
-  beginCheckout: (input: {
-    sellable_item_link_id: string;
-    idempotency_key: string;
-    recovery_email?: string | undefined;
-    coupon_code?: string | undefined;
-  }) => request<CheckoutResponse>('POST', '/v1/public/checkouts', input),
-
-  quoteCoupon: (input: { sellable_item_link_id: string; code: string }) =>
-    request<{
-      valid: boolean;
-      discount_minor?: number;
-      final_price_minor?: number;
-    }>('POST', '/v1/public/coupons/quote', input),
+  publicConfig: () =>
+    request<{ buyer_url: string | null }>('GET', '/v1/public/config'),
 
   operatorRequests: (token: string) =>
     request<OperatorRequestsView>('GET', '/v1/operator/requests', undefined, {
       authorization: `Bearer ${token}`,
     }),
-
-  purchaseStatus: () => request<PurchaseStatus>('GET', '/v1/public/purchase'),
-
-  redeemClaim: (claim_code: string) =>
-    request<ClaimRedemptionResponse>('POST', '/v1/public/claims/redeem', {
-      claim_code,
-    }),
-
-  ticket: (token: string) =>
-    request<TicketView>(
-      'GET',
-      `/v1/public/tickets/${encodeURIComponent(token)}`,
-    ),
-
-  redeemTicket: (token: string) =>
-    request<TicketRedeemResponse>(
-      'POST',
-      `/v1/public/tickets/${encodeURIComponent(token)}/redeem`,
-    ),
-
-  claimTicketCode: (token: string) =>
-    request<TicketClaimCodeResponse>(
-      'POST',
-      `/v1/public/tickets/${encodeURIComponent(token)}/claim-code`,
-    ),
-
-  requestRecovery: (email: string) =>
-    request<{ received: boolean }>('POST', '/v1/public/purchase-recovery', {
-      email,
-    }),
-
-  verifyRecovery: (email: string, code: string) =>
-    request<RecoveryVerified>('POST', '/v1/public/purchase-recovery/verify', {
-      email,
-      code,
-    }),
-
-  recoveryOrders: (session: string) =>
-    request<RecoveryOrders>(
-      'GET',
-      '/v1/public/purchase-recovery/orders',
-      undefined,
-      { authorization: `Bearer ${session}` },
-    ),
-
-  recoveryHandle: (session: string, order_id: string) =>
-    request<RecoveryHandleResponse>(
-      'POST',
-      '/v1/public/purchase-recovery/handle',
-      { order_id },
-      { authorization: `Bearer ${session}` },
-    ),
 };
 
 export function errorMessage(error: unknown): string {

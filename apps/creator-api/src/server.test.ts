@@ -4559,6 +4559,8 @@ function hash(value: string): string {
 function purchaseServer(
   options: {
     dashboardOrigin?: string;
+    buyerOrigin?: string;
+    ticketBaseUrl?: string;
     trustProxy?: CreatorApiDependencies['trustProxy'];
     purchaseStatus?: Awaited<
       ReturnType<CommerceStore['getPurchaseStatus']>
@@ -4682,6 +4684,8 @@ function purchaseServer(
     encryption,
     hashKey: (raw) => `hashed:${raw}`,
     dashboardOrigin: options.dashboardOrigin,
+    buyerOrigin: options.buyerOrigin,
+    ticketBaseUrl: options.ticketBaseUrl,
     trustProxy: options.trustProxy ?? true,
   });
   return { server, store, checkoutHandle, statusHandle, recoverySession };
@@ -4940,6 +4944,56 @@ describe('purchase handle cookie transport', () => {
     expect(denied.headers['access-control-allow-origin']).not.toBe(
       'https://attacker.example',
     );
+  });
+
+  it('keeps the purchase cookie first-party on the buyer host', async () => {
+    const fixture = purchaseServer({
+      buyerOrigin: 'https://buyer.example',
+      ticketBaseUrl: 'https://buyer.example/',
+    });
+    server = fixture.server;
+    const checkout = await server.inject({
+      method: 'POST',
+      url: '/v1/public/checkouts',
+      headers: {
+        origin: 'https://buyer.example',
+        'sec-fetch-site': 'same-origin',
+        'x-forwarded-proto': 'https',
+      },
+      payload: {
+        sellable_item_link_id: 'starter-pack',
+        idempotency_key: '11111111-1111-4111-8111-111111111111',
+      },
+    });
+    expect(checkout.statusCode).toBe(200);
+    const cookie = responseCookies(checkout).find((value) =>
+      value.startsWith('fm_purchase='),
+    );
+    expect(cookie).toContain('Path=/v1/public/purchase');
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('SameSite=Lax');
+    expect(cookie).toContain('Secure');
+
+    const preflight = await server.inject({
+      method: 'OPTIONS',
+      url: '/v1/public/checkouts',
+      headers: {
+        origin: 'https://buyer.example',
+        'access-control-request-method': 'POST',
+      },
+    });
+    expect(preflight.headers['access-control-allow-origin']).toBe(
+      'https://buyer.example',
+    );
+    expect(preflight.headers['access-control-allow-credentials']).toBe('true');
+
+    const config = await server.inject({
+      method: 'GET',
+      url: '/v1/public/config',
+    });
+    expect(config.statusCode).toBe(200);
+    expect(config.json()).toEqual({ buyer_url: 'https://buyer.example' });
+    expect(config.headers['cache-control']).toBe('no-store');
   });
 });
 

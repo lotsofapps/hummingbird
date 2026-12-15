@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import guideMarkdown from '../../../../docs/guide/hummingbird-guide.md?raw';
 import { SignInOptions } from '../App';
-import { BuyerShell } from '../pages/BuyerShell';
+import { BuyerShell } from '@hummingbird/buyer-ui';
 import { GuidePage } from './GuidePage';
 import { buildLlmsTxt } from './llms';
 import { renderMarkdown } from './markdown';

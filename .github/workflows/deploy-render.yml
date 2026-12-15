@@ -45,6 +45,9 @@ on:
       usageDigest:
         required: false
         type: string
+      buyerDigest:
+        required: false
+        type: string
 
 # The images are read to prove the tag exists; Render holds the write credential.
 permissions:
@@ -72,14 +75,16 @@ jobs:
       # promotion re-points before this job runs. Used when no digest arrived.
       ENVIRONMENT_TAG: ${{ inputs.environment }}
       # A hook is per service, so it already names the service and carries the
-      # token. Four secrets, no ids, no account key. The fake creator's is
+      # token. Five secrets, no ids, no account key. The fake creator's is
       # optional: it is a test double built from the branch, not a release.
       CREATOR_HOOK: ${{ secrets.RENDER_HOOK_CREATOR_API }}
       USAGE_HOOK: ${{ secrets.RENDER_HOOK_USAGE_API }}
+      BUYER_HOOK: ${{ secrets.RENDER_HOOK_BUYER }}
       DASHBOARD_HOOK: ${{ secrets.RENDER_HOOK_DASHBOARD }}
       FAKE_CREATOR_HOOK: ${{ secrets.RENDER_HOOK_FAKE_CREATOR }}
       CREATOR_DIGEST: ${{ inputs.creatorDigest }}
       USAGE_DIGEST: ${{ inputs.usageDigest }}
+      BUYER_DIGEST: ${{ inputs.buyerDigest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -126,6 +131,7 @@ jobs:
         shell: bash
         env:
           READY_URL: ${{ vars.RENDER_READY_URL }}
+          BUYER_URL: ${{ vars.RENDER_BUYER_URL }}
           DASHBOARD_URL: ${{ vars.RENDER_DASHBOARD_URL }}
         run: |
           set -euo pipefail
@@ -134,6 +140,10 @@ jobs:
           # still ends red.
           if [[ -z "${READY_URL:-}" ]]; then
             echo "::error::RENDER_READY_URL is unset; nothing would prove the deploy"
+            exit 1
+          fi
+          if [[ -z "${BUYER_URL:-}" ]]; then
+            echo "::error::RENDER_BUYER_URL is unset; nothing would prove the buyer host is served"
             exit 1
           fi
           if [[ -z "${DASHBOARD_URL:-}" ]]; then
@@ -191,6 +201,7 @@ jobs:
           # their boot order harmless.
           deploy creator-api "$CREATOR_HOOK" "${CREATOR_DIGEST:-}"
           deploy usage-api "$USAGE_HOOK" "${USAGE_DIGEST:-}"
+          deploy buyer "$BUYER_HOOK" "${BUYER_DIGEST:-}"
           # The dashboard last. It is a static site with no image digest, so the
           # hook takes no imgURL and builds master when the deploy starts.
           # autoDeploy used to do this, but its commit trigger stopped reaching
@@ -203,7 +214,7 @@ jobs:
           # Its commit trigger stopped reaching the service after the
           # repository moved to the lotsofapps org, like the dashboard's.
           # Optional on purpose: a fleet without the secret still deploys the
-          # three platform roles, but the fixture stays at its last build.
+          # four platform roles, but the fixture stays at its last build.
           if [[ -z "${FAKE_CREATOR_HOOK:-}" ]]; then
             echo "::warning::no RENDER_HOOK_FAKE_CREATOR; the staging fixture keeps its previous build"
           else
@@ -221,6 +232,7 @@ jobs:
         shell: bash
         env:
           READY_URL: ${{ vars.RENDER_READY_URL }}
+          BUYER_URL: ${{ vars.RENDER_BUYER_URL }}
           DASHBOARD_URL: ${{ vars.RENDER_DASHBOARD_URL }}
           EXPECTED_COMMIT: ${{ steps.release.outputs.commit }}
         run: |
@@ -280,6 +292,45 @@ jobs:
           fi
           echo "${version_url} reports ${EXPECTED_COMMIT}"
 
+          # The buyer host is its own service and its own rollout. Prove both
+          # readiness and that the new image, not the old one, answers.
+          buyer_url="${BUYER_URL%/}"
+          url="${buyer_url}/readyz"
+          code=""
+          reason=""
+          served=0
+          for attempt in $(seq 1 96); do
+            code=$(curl --silent --show-error \
+              --output /dev/null --write-out '%{http_code}' \
+              --max-time 10 "$url" 2>/tmp/curl-reason) || true
+            reason=$(tr -d '\n' </tmp/curl-reason)
+            if [[ "$code" == '200' ]]; then
+              echo "${url} 200 after ${attempt} attempt(s)"
+              served=1
+              break
+            fi
+            sleep 5
+          done
+          if [[ "$served" != 1 ]]; then
+            echo "::error::${url} never answered 200 within 8 minutes (last ${code:-no answer}: ${reason:-no reason}); check the buyer service's log or whether it was ever created"
+            exit 1
+          fi
+          version_url="${buyer_url}/version"
+          serving=""
+          for attempt in $(seq 1 60); do
+            serving=$(curl --silent --show-error --max-time 10 \
+              "${version_url}" 2>/dev/null || true)
+            case "$serving" in
+              *"\"commit\":\"${EXPECTED_COMMIT}\""*) serving=matched; break ;;
+            esac
+            sleep 5
+          done
+          if [[ "$serving" != 'matched' ]]; then
+            echo "::error::${version_url} never reported commit ${EXPECTED_COMMIT} within 5 minutes (last answer: ${serving:-none}); the old buyer container is still serving, so this deploy did not take"
+            exit 1
+          fi
+          echo "${version_url} reports ${EXPECTED_COMMIT}"
+
           # The dashboard was deployed above, but a 200 only proves a build is
           # served, not that it is this commit's - Render keeps the previous one
           # live until the new one publishes.
@@ -296,6 +347,7 @@ jobs:
         shell: bash
         env:
           READY_URL: ${{ vars.RENDER_READY_URL }}
+          BUYER_URL: ${{ vars.RENDER_BUYER_URL }}
         run: |
           set -euo pipefail
           {
@@ -305,10 +357,11 @@ jobs:
             echo "| --- | --- |"
             echo "| \`creator-api\` | \`hummingbird-creator-api\` |"
             echo "| \`usage-api\` | \`hummingbird-usage-api\` |"
+            echo "| \`buyer\` | \`hummingbird-buyer\` |"
             echo "| \`dashboard\` | \`hummingbird-dashboard\` |"
             echo "| \`jobs\` (migrate) | runs in each service at startup |"
             echo "| \`jobs\` (sweep) | \`.github/workflows/sweep-stg.yml\`, every ten minutes |"
             echo "| \`jobs\` (purge) | not scheduled on this target |"
             echo
-            echo "Proven by \`/readyz\` and \`/version\` on \`${READY_URL:-unset}\`."
+            echo "Proven by \`/readyz\` and \`/version\` on \`${READY_URL:-unset}\` and \`${BUYER_URL:-unset}\`."
           } >> "$GITHUB_STEP_SUMMARY"

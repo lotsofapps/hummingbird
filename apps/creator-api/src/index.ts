@@ -108,6 +108,10 @@ const email =
 
 const signIn = createSignInAuth(process.env);
 const auth = signIn.auth;
+const buyerUrl = process.env.BUYER_URL?.trim() || undefined;
+const buyerOrigin =
+  process.env.BUYER_ORIGIN?.trim() ||
+  (buyerUrl ? new URL(buyerUrl).origin : undefined);
 
 const operatorRequests = createOperatorUseCases({
   store: new PostgresOperatorStore(pool),
@@ -137,9 +141,10 @@ const app = createServer({
   auth,
   creatorEndpoints,
   dashboardOrigin: process.env.DASHBOARD_ORIGIN,
+  buyerOrigin,
   ticketBaseUrl:
-    process.env.DASHBOARD_URL ?? process.env.CREATOR_API_PUBLIC_URL,
-  platformBaseUrl: process.env.CREATOR_API_PUBLIC_URL,
+    buyerUrl ?? process.env.DASHBOARD_URL ?? process.env.CREATOR_API_PUBLIC_URL,
+  platformBaseUrl: buyerUrl ?? process.env.CREATOR_API_PUBLIC_URL,
   trustProxy,
   runEvents,
   readiness: async () => {

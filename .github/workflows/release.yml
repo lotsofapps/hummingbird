@@ -1,6 +1,6 @@
 name: Release
 
-# One tag. The full release builds four images for two architectures; a caller
+# One tag. The full release builds five images for two architectures; a caller
 # that already built the bytes (the staging lane) skips the build and smokes
 # what it was given. The artifacts are built on a runner of the architecture
 # they run on, never under emulation, and pushed once. A host pulls; it never
@@ -114,7 +114,7 @@ jobs:
       ARCH: ${{ matrix.arch }}
       SYSTEM: ${{ matrix.system }}
       PLATFORM: ${{ matrix.platform }}
-      ROLES: ${{ inputs.roles || 'creator-api usage-api jobs edge' }}
+      ROLES: ${{ inputs.roles || 'creator-api usage-api buyer jobs edge' }}
     steps:
       # The tag, not whatever the caller's ref happens to be: a release builds
       # the commit the tag names, and nothing else.
@@ -187,7 +187,7 @@ jobs:
       TAG: ${{ needs.prepare.outputs.tag }}
       ARCH: ${{ matrix.arch }}
       PREBUILT: ${{ inputs.prebuilt }}
-      ROLES: ${{ inputs.roles || 'creator-api usage-api jobs edge' }}
+      ROLES: ${{ inputs.roles || 'creator-api usage-api buyer jobs edge' }}
       DATABASE_URL: postgresql://flea:smoke@postgres:5432/flea
     steps:
       - uses: docker/login-action@v3
@@ -220,8 +220,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # A staging caller ships only the two web roles; the creator API
-          # applies its own migrations before it listens.
+          # A staging caller ships the web roles; the creator and usage APIs
+          # apply their own migrations before they listen.
           if [[ " ${ROLES} " != *" jobs "* ]]; then
             echo "no jobs image in ${ROLES}; the web roles migrate on boot"
             exit 0
@@ -238,7 +238,7 @@ jobs:
           echo "migrations applied: ${applied}"
           [[ "${applied}" -gt 0 ]] || { echo "::error::the schema is still empty" >&2; exit 1; }
 
-      - name: Start the two web roles and wait for readiness
+      - name: Start the three web roles and wait for readiness
         shell: bash
         run: |
           set -euo pipefail
@@ -258,10 +258,15 @@ jobs:
             --env DATABASE_URL="${DATABASE_URL}" \
             "${REGISTRY}/${OWNER}/hummingbird-usage-api:${stem}-${ARCH}"
 
-          # Readiness, not liveness: /readyz queries the database on every call,
-          # so a 200 here means the image, its configuration and its schema all
-          # agree.
-          for port in 3000 3001; do
+          docker run --detach --name buyer --network smoke --publish 3002:3002 \
+            --env PORT=3002 \
+            --env CREATOR_API_UPSTREAM=http://creator-api:3000 \
+            "${REGISTRY}/${OWNER}/hummingbird-buyer:${stem}-${ARCH}"
+
+          # Readiness, not liveness: the APIs query the database on every call,
+          # and the buyer server proves its static bundle and proxy answer. A
+          # 200 here means the image and its configuration agree.
+          for port in 3000 3001 3002; do
             for _ in $(seq 1 30); do
               code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
                 --max-time 5 "http://127.0.0.1:${port}/readyz" || true)
@@ -284,6 +289,7 @@ jobs:
           docker logs postgres || true
           docker logs creator-api || true
           docker logs usage-api || true
+          docker logs buyer || true
 
   manifest:
     needs: [prepare, build, smoke]
@@ -293,7 +299,7 @@ jobs:
       OWNER: ${{ needs.prepare.outputs.owner }}
       TAG: ${{ needs.prepare.outputs.tag }}
       PREBUILT: ${{ inputs.prebuilt }}
-      ROLES: ${{ inputs.roles || 'creator-api usage-api jobs edge' }}
+      ROLES: ${{ inputs.roles || 'creator-api usage-api buyer jobs edge' }}
     steps:
       - uses: docker/login-action@v3
         with:

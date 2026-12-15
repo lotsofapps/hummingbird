@@ -15,12 +15,12 @@ describe('creator SDK platform target', () => {
   });
 
   it('uses the configured environment origins', () => {
-    expect(platformOrigins.development).toBe('http://127.0.0.1:8080');
+    expect(platformOrigins.development).toBe('http://buyer.localhost:8080');
     expect(platformOrigins.staging).toBe(
-      'https://flea-market-dashboard.onrender.com',
+      'https://hummingbird-buyer-sg.onrender.com',
     );
     expect(platformOrigins.production).toBe(
-      'https://flea-market-dashboard.onrender.com',
+      'https://hummingbird-buyer-sg.onrender.com',
     );
   });
 
@@ -72,7 +72,7 @@ describe('creator SDK platform target', () => {
     expect(posted).toBe(`${platformOrigins.staging}/v1/ping`);
   });
 
-  it('posts to the production dashboard in production', async () => {
+  it('posts to the production buyer host in production', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     let posted: string | undefined;
     await postToPlatform({

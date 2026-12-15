@@ -88,9 +88,9 @@ jobs:
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           # jobs is built here because staging schedules it: a GitHub Actions
           # run pulls the promoted jobs image and runs /bin/expire-holds against
-          # the Neon database. edge stays on the full release path: Render
-          # terminates TLS and runs no proxy of ours.
-          for name in creator-api usage-api jobs; do
+          # the Neon database. buyer is the third web role; edge stays on the
+          # full release path: Render terminates TLS and runs no proxy of ours.
+          for name in creator-api usage-api buyer jobs; do
             # --impure so the image bakes the commit it was built from. The
             # release consumes this tag; it does not rebuild.
             archive=$(HB_BUILD_COMMIT="$GITHUB_SHA" nix build --print-out-paths \

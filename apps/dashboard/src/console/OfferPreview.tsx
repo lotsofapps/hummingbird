@@ -1,5 +1,5 @@
 import type { ItemView, PlanView, PublicItem } from '@hummingbird/contracts';
-import { BuyerOffer } from '../pages/BuyerOffer';
+import { BuyerOffer } from '@hummingbird/buyer-ui';
 
 /** The draft item as the buyer page will see it after a save. */
 export function draftPublicItem(

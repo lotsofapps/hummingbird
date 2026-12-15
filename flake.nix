@@ -98,7 +98,7 @@
             pnpmDeps = pkgs.fetchPnpmDeps {
               inherit (finalAttrs) pname version src;
               fetcherVersion = 3;
-              hash = "sha256-Wb/bAijr2wDjo3FsgNfdVSxEEN5WhyrW+bl6SpWrV4c=";
+              hash = "sha256-uf8lEHZt0+PBFaQfKxaEluAypSw1Dg5HO2v4w8pf/CE=";
               # The fetch runs in a builder, often in a container network, with
               # a default of 16 parallel connections. A network that drops a few
               # turns that into a failed build, so fetch with fewer connections
@@ -135,6 +135,7 @@
           creator-api = service "creator-api" "apps/creator-api/dist/index.js";
           creator-provision = service "creator-provision" "apps/creator-api/dist/provision-connection.js";
           usage-api = service "usage-api" "apps/usage-api/dist/index.js";
+          buyer = service "buyer" "apps/buyer/dist/server/index.js";
           db-migrate = service "db-migrate" "packages/db/dist/migrate.js";
           expire-holds = service "expire-holds" "packages/db/dist/expire-holds.js";
           purge-run-events = service "purge-run-events" "packages/db/dist/purge-run-events.js";
@@ -206,6 +207,19 @@
             entrypoint = [ "/bin/usage-api" ];
             ports = [ 3001 ];
           };
+          buyer-image = image {
+            name = "buyer";
+            env = [
+              "HB_VERSION=${version}"
+              "HB_COMMIT=${builtins.getEnv "HB_BUILD_COMMIT"}"
+            ];
+            contents = [
+              buyer
+              nodejs
+            ];
+            entrypoint = [ "/bin/buyer" ];
+            ports = [ 3002 ];
+          };
           # The creator-side deployable. Deliberately absent from `default` and
           # from the platform compose file: deploy/creator-test starts it.
           fake-creator-image = image {
@@ -267,6 +281,7 @@
               creator-api
               creator-provision
               usage-api
+              buyer
               db-migrate
               expire-holds
               purge-run-events
@@ -279,6 +294,7 @@
             creator-api
             creator-provision
             usage-api
+            buyer
             db-migrate
             expire-holds
             purge-run-events
@@ -287,6 +303,7 @@
             default
             creator-api-image
             usage-api-image
+            buyer-image
             fake-creator-image
             jobs-image
             edge-image

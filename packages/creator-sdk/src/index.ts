@@ -1,11 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const platformOrigins = {
-  development: 'http://127.0.0.1:8080',
-  // The dashboard is the staging fleet's public face: it rewrites /v1/* and
-  // /auth/* to the creator and usage APIs, so buyers return there.
-  staging: 'https://flea-market-dashboard.onrender.com',
-  production: 'https://flea-market-dashboard.onrender.com',
+  development: 'http://buyer.localhost:8080',
+  // The buyer host is the staging fleet's public buyer face: its server
+  // proxies /v1/public/* and the paid notice to the Creator API, so buyers
+  // return there and keep a first-party purchase cookie.
+  staging: 'https://hummingbird-buyer-sg.onrender.com',
+  production: 'https://hummingbird-buyer-sg.onrender.com',
 } as const;
 
 export type PlatformTarget = keyof typeof platformOrigins;
