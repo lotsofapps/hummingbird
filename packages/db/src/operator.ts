@@ -6,32 +6,12 @@ import type {
 
 /**
  * The operator queue is a read across creators. It selects only what the
- * queue needs to name the wait: no secret, no buyer email, no full provider
- * account id (the application masks it).
+ * queue needs to name the wait: no secret and no buyer email.
  */
 export class PostgresOperatorStore implements OperatorStore {
   constructor(private readonly pool: Pool) {}
 
   async listRequests(): Promise<OperatorRequestRecord[]> {
-    const verification = await this.pool.query<{
-      id: string;
-      creator_id: string;
-      creator_name: string | null;
-      provider: string;
-      provider_account_id: string;
-      verification_state: 'pending' | 'invalid';
-      created_at: Date;
-    }>(
-      `SELECT connection.id, connection.creator_id,
-              creator.display_name AS creator_name,
-              connection.provider, connection.provider_account_id,
-              connection.verification_state, connection.created_at
-       FROM provider_connection AS connection
-       JOIN creator ON creator.id = connection.creator_id
-       WHERE connection.retired_at IS NULL
-         AND connection.verification_state IN ('pending', 'invalid')`,
-    );
-
     const support = await this.pool.query<{
       id: string;
       creator_id: string;
@@ -53,29 +33,18 @@ export class PostgresOperatorStore implements OperatorStore {
            ('pending_confirmation', 'resolution_required')`,
     );
 
-    return [
-      ...verification.rows.map((row) => ({
-        id: row.id,
-        kind: 'verification' as const,
-        creatorId: row.creator_id,
-        creatorName: row.creator_name,
-        provider: row.provider,
-        subject: row.provider_account_id,
-        state: row.verification_state,
-        occurredAt: row.created_at,
-      })),
-      ...support.rows.map((row) => ({
+    return support.rows
+      .map((row) => ({
         id: row.id,
         kind: 'support' as const,
         creatorId: row.creator_id,
         creatorName: row.creator_name,
-        provider: null,
         subject: `${row.slug} · ${row.id.slice(0, 8)}`,
         state: row.fulfillment_status,
         occurredAt: row.created_at,
-      })),
-    ].sort(
-      (left, right) => right.occurredAt.getTime() - left.occurredAt.getTime(),
-    );
+      }))
+      .sort(
+        (left, right) => right.occurredAt.getTime() - left.occurredAt.getTime(),
+      );
   }
 }

@@ -14,7 +14,6 @@ import type {
   OrderView,
   PlanView,
   ProjectView,
-  ProviderConnectionView,
   PresentationLayout,
 } from '@hummingbird/contracts';
 import { api } from '../api';
@@ -47,7 +46,6 @@ type OfferData = {
   entitlements: EntitlementView[];
   coupons: CouponView[];
   connections: CreatorConnectionView[];
-  providers: ProviderConnectionView[];
 };
 
 function shortUrl(url: string): string {
@@ -835,25 +833,16 @@ export function OfferPage({
   navigate: (next: string) => void;
 }) {
   const load = useCallback(async (): Promise<OfferData> => {
-    const [
-      items,
-      plans,
-      orders,
-      claims,
-      entitlements,
-      coupons,
-      connections,
-      providers,
-    ] = await Promise.all([
-      api.listItems(project.id),
-      api.listPlans(project.id),
-      api.listOrders(project.id, 100),
-      api.listClaims(project.id, 100),
-      api.listEntitlements(project.id, 100),
-      api.listCoupons(),
-      api.listConnections(project.id),
-      api.listProviderConnections(),
-    ]);
+    const [items, plans, orders, claims, entitlements, coupons, connections] =
+      await Promise.all([
+        api.listItems(project.id),
+        api.listPlans(project.id),
+        api.listOrders(project.id, 100),
+        api.listClaims(project.id, 100),
+        api.listEntitlements(project.id, 100),
+        api.listCoupons(),
+        api.listConnections(project.id),
+      ]);
     // Offer pages link by item id. An old slug link still opens, but only
     // within the selected project, so a name shared with another project never
     // opens the wrong item.
@@ -875,7 +864,6 @@ export function OfferPage({
         (coupon) => item && coupon.sellable_item_id === item.id,
       ),
       connections: connections.creator_connections,
-      providers: providers.connections,
     };
   }, [project.id, offerId]);
   const remote = useRemote(load);
@@ -969,11 +957,8 @@ export function OfferPage({
       return;
     }
     const creatorConnectionId = item.creator_connection_id;
-    const providerConnectionId = item.provider_connection_id;
-    if (!creatorConnectionId || !providerConnectionId) {
-      setError(
-        new Error('This offer has no endpoint or payment connection to copy.'),
-      );
+    if (!creatorConnectionId) {
+      setError(new Error('This offer has no endpoint to copy.'));
       return;
     }
     setBusy(true);
@@ -988,7 +973,6 @@ export function OfferPage({
         endpoint_url: item.endpoint_url,
         service_url: item.service_url,
         creator_connection_id: creatorConnectionId,
-        provider_connection_id: providerConnectionId,
         display_metadata: {
           ...item.display_metadata,
           name: `${item.display_metadata.name} copy`.slice(0, 200),

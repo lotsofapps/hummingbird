@@ -164,7 +164,6 @@ export type ItemRecord = {
   endpointUrl: string;
   serviceUrl: string | null;
   creatorConnectionId: string | null;
-  providerConnectionId: string | null;
   displayMetadata: ItemView['display_metadata'];
   presentation: ItemPresentation;
   publishedAt: Date | null;
@@ -472,7 +471,6 @@ function itemView(item: ItemRecord): ItemView {
     endpoint_url: item.endpointUrl,
     service_url: item.serviceUrl,
     creator_connection_id: item.creatorConnectionId,
-    provider_connection_id: item.providerConnectionId,
     display_metadata: item.displayMetadata,
     presentation: item.presentation,
     published_at: item.publishedAt?.toISOString() ?? null,
@@ -1047,10 +1045,10 @@ export function createOfferUseCases({
           'invalid_request',
           'item needs an HTTPS service URL before publishing',
         );
-      if (!item.creatorConnectionId || !item.providerConnectionId)
+      if (!item.creatorConnectionId)
         throw new CommerceError(
           'invalid_request',
-          'item needs creator and provider connections before publishing',
+          'item needs a creator connection before publishing',
         );
       let metadata: ItemView['display_metadata'];
       try {

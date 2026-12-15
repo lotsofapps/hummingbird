@@ -10,8 +10,8 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="components.css">
 <style>
-  /* Mock page only. Three Setup surfaces, captions, self-service provider
-     connections and a two-step archive. Every colour and type value comes
+  /* Mock page only. Two Setup surfaces, captions and a two-step archive.
+     Every colour and type value comes
      from tokens.css; every size follows the kit's cqw scale so a frame
      still scales as one piece. */
 
@@ -33,7 +33,6 @@
     font-size: 1.15cqw; line-height: 1.5; color: var(--hb-muted);
   }
 
-  /* provider connections: one row per account, actions as text */
   .conns { margin-top: 1.4cqw; border-top: 1px solid var(--hb-ink); }
   .conn {
     display: grid; grid-template-columns: 1fr auto;
@@ -154,13 +153,6 @@
     <circle cx="17" cy="16.6" r=".9"/>
   </symbol>
 
-  <symbol id="i-payments" viewBox="0 0 24 24">
-    <rect x="3.2" y="5.8" width="17.6" height="12.4" rx="1.6"/>
-    <path d="M3.2 9.2h17.6"/>
-    <path d="M6.4 12.4h3M6.4 15h2.2M12.4 12.4h2M12.4 15h3.4"/>
-    <circle cx="17.6" cy="15" r="1"/>
-  </symbol>
-
   <symbol id="i-keys" viewBox="0 0 24 24">
     <ellipse cx="12" cy="5.9" rx="3.1" ry="3.3"/>
     <ellipse cx="12" cy="5.9" rx="1.1" ry="1.2"/>
@@ -179,7 +171,7 @@
 <div class="hb-page">
 <div class="mockwrap">
 
-  <div class="cap" id="setup"><b>1</b>Setup index<span>Five small pages. Each row names one page and gives its state in one sentence; none of them opens a pane.</span></div>
+  <div class="cap" id="setup"><b>1</b>Setup index<span>Four small pages. Each row names one page and gives its state in one sentence; none of them opens a pane.</span></div>
   <div class="frame">
     <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
     <div class="f-body">
@@ -189,7 +181,6 @@
         <div class="slist">
           <a class="srow" href="#project"><span class="n"><svg class="ic"><use href="#i-project"/></svg>Project</span><span class="d">Northline · 3 currencies · 2 units</span></a>
           <a class="srow" href="#"><span class="n"><svg class="ic"><use href="#i-service"/></svg>Your service</span><span class="d">api.northline.dev</span></a>
-          <a class="srow" href="#payments"><span class="n"><svg class="ic"><use href="#i-payments"/></svg>Payments</span><span class="d">Paddle · verified</span></a>
           <a class="srow" href="#"><span class="n"><svg class="ic"><use href="#i-keys"/></svg>Server keys</span><span class="d">3 keys</span></a>
           <a class="srow" href="#"><span class="n"><svg class="ic"><use href="#i-activity"/></svg>Activity</span><span class="d">last change 14:02</span></a>
         </div>
@@ -197,43 +188,7 @@
     </div>
   </div>
 
-  <div class="cap" id="payments"><b>2</b>Payments<span>Self-service connections. Paddle is attached; Stripe can be attached here. Secrets are write-only, and retiring is at the bottom because it stops new payments.</span></div>
-  <div class="frame">
-    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
-    <div class="f-body">
-      <nav class="f-rail"><a href="mock-sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="mock-offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a class="on"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
-      <main class="f-main">
-        <div class="trail"><a href="#setup">Setup</a><span class="sep">/</span><span class="now">Payments</span></div>
-        <div class="head band-payments"><h2>Payments</h2></div>
-        <p class="lead">Connect the provider account that takes the money. Buyers see the provider's payment page, not this one.</p>
-        <div class="conns">
-          <div class="conn">
-            <div class="cname">Paddle</div>
-            <div class="cstate">verified</div>
-            <div class="cmeta">acct_01j8…c4 · used by 2 offers</div>
-            <div class="cacts"><a class="lnk" href="#">Change details</a><a class="lnk" href="#">Retire</a></div>
-          </div>
-          <div class="conn">
-            <div class="cname">Stripe</div>
-            <div class="cstate quiet">not attached</div>
-            <div class="cmeta">No account connected. Attach one to take card payments.</div>
-            <div class="cacts"><a class="lnk" href="#">Attach</a></div>
-          </div>
-        </div>
-        <div class="callout">
-          <div class="clab">Secrets</div>
-          <p>Keys are write-only. You paste a secret once; the console never shows it again. To change it, paste a new one.</p>
-        </div>
-        <div class="danger">
-          <div class="dhead">Retire Paddle</div>
-          <p>Retiring stops new payments through Paddle. It is refused while an offer still uses the connection, so repoint the 2 offers first.</p>
-          <div class="acts"><a class="lnk" href="#">Retire Paddle</a><a class="lnk" href="#">Cancel</a></div>
-        </div>
-      </main>
-    </div>
-  </div>
-
-  <div class="cap" id="project"><b>3</b>Project<span>The two names, the offer options the plan editor reads, Rename, and Archive at the bottom. Archive shows its confirm step and names what buyers lose.</span></div>
+  <div class="cap" id="project"><b>2</b>Project<span>The two names, the offer options the plan editor reads, Rename, and Archive at the bottom. Archive shows its confirm step and names what buyers lose.</span></div>
   <div class="frame">
     <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
     <div class="f-body">

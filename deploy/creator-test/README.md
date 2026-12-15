@@ -92,8 +92,8 @@ carrying the run id the platform sent and the answer it gave.
 
 ## The checkout face
 
-A creator-owned Paddle connection hands the buyer to the creator's own checkout
-page. The fake serves one. `GET /checkout` renders the order from the handoff
+A Plan version's optional checkout URL hands the buyer to the creator's own
+checkout page. The fake serves one. `GET /checkout` renders the order from the handoff
 link; `POST /checkout/pay` builds a Paddle `transaction.completed` notice and
 signs it (HMAC-SHA256 over `<ts>:<raw body>`) with Paddle's notification secret.
 The fake then verifies that notice, converts it with
@@ -127,10 +127,9 @@ With either of the first two values unset, both routes answer 404 like any
 unknown route. The page carries no script and no external asset, never shows
 either secret, and no log line carries a secret or the checkout key.
 
-The connection's checkout URL must be HTTPS, so use this face through a tunnel
-or on staging, not on a plain loopback address. To attach the creator-owned
-connection on staging, run `scripts/stg-fixtures.mjs` with
-`FAKE_CHECKOUT_URL=https://<fake>/checkout`; it prints the connection id.
+The Plan checkout URL must be HTTPS, so use this face through a tunnel or on
+staging, not on a plain loopback address. To store it on the staging Plan, run
+`scripts/stg-fixtures.mjs` with `FAKE_CHECKOUT_URL=https://<fake>/checkout`.
 
 ## The use face
 
@@ -178,7 +177,7 @@ NODE_ENV=development
 CREATOR_ENDPOINT_ALLOWLIST=http://127.0.0.1:4100
 ```
 
-Register the creator endpoint on the creator's connection. The endpoint URL is
+Provision the creator endpoint. The endpoint URL is
 the fake's creator face, and the bearer token is the container's
 `HUMMINGBIRD_SERVER_KEY`. The command reads the platform's `DATABASE_URL`,
 `COMMERCE_ENCRYPTION_KEY` and `CREATOR_ENDPOINT_ALLOWLIST` like any other
@@ -197,19 +196,19 @@ origin. The unsafe-address guard still runs on every call, so a published
 name that resolves to a loopback or private address is refused at checkout even
 with the allowlist entry.
 
-Register the creator-owned Paddle connection whose hosted checkout URL is this
-fake's `/checkout`. Attach it with the creator's key:
+Set the Plan version's `checkout_url` to this fake's `/checkout` when creating
+the plan or a new version, for example:
 
 ```bash
-curl -fsS -X POST http://127.0.0.1:3000/v1/provider-connections \
+curl -fsS -X POST http://127.0.0.1:3000/v1/plans \
   -H "authorization: Bearer <creator key>" \
   -H 'content-type: application/json' \
-  -d '{"provider":"paddle","provider_account_id":"<seller id>","checkout_url":"https://<fake>/checkout"}'
+  -d '{"project_id":"<project id>","name":"<plan name>","price_minor":2000,"currency":"USD","quota":100,"quota_unit":"calls","validity_seconds":2592000,"operations":{"answer":1},"checkout_url":"https://<fake>/checkout"}'
 ```
 
 The platform sends the buyer there and stores no provider credential. It never
 receives a Paddle webhook; the fake verifies the notice and posts the paid
-notice itself. The provider account id is the seller id Paddle signs for.
+notice itself.
 
 ## Read the log
 

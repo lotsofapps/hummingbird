@@ -9,7 +9,7 @@
 //
 // Environment: PORT (3002), HOST (0.0.0.0), SMOKE_TOKEN (required, 16+ chars),
 // BUYER_URL (optional buyer page link), SMOKE_REQUEST_TIMEOUT_MS (75000),
-// JOURNAL_DIR (var/runs), PADDLE_BUSINESS_ID (optional), plus the five values
+// JOURNAL_DIR (var/runs), plus the five values
 // runFakeBuyer needs.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -215,9 +215,6 @@ function start(): void {
     operatorToken: process.env.OPERATOR_TOKEN ?? '',
     creatorEndpoint: process.env.CREATOR_ENDPOINT ?? '',
     creatorBearerToken: process.env.CREATOR_BEARER_TOKEN ?? '',
-    ...(process.env.PADDLE_BUSINESS_ID
-      ? { paddleBusinessId: process.env.PADDLE_BUSINESS_ID }
-      : {}),
     ...(process.env.JOURNAL_DIR ? { journalDir: process.env.JOURNAL_DIR } : {}),
     requestTimeoutMs: integer('SMOKE_REQUEST_TIMEOUT_MS', 75_000),
   };

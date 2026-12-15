@@ -5,7 +5,6 @@ import type {
   OfferOptionsView,
   PlanView,
   ProjectView,
-  ProviderConnectionView,
 } from '@hummingbird/contracts';
 import { api } from '../api';
 import {
@@ -23,7 +22,6 @@ type Props = {
   plans: PlanView[];
   items: ItemView[];
   connections: CreatorConnectionView[];
-  providers: ProviderConnectionView[];
   options: OfferOptionsView;
   navigate: (next: string) => void;
   onClose: () => void;
@@ -62,13 +60,11 @@ export function OfferWizard({
   plans,
   items,
   connections,
-  providers,
   options,
   navigate,
   onClose,
   onCreated,
 }: Props) {
-  const activeProviders = providers.filter((provider) => !provider.retired_at);
   const livePlans = useMemo(() => currentPlans(plans), [plans]);
   const [step, setStep] = useState(1);
   const [mode, setMode] = useState<'new' | 'existing'>(
@@ -91,13 +87,14 @@ export function OfferWizard({
   const [productRef, setProductRef] = useState('');
   const [serviceUrl, setServiceUrl] = useState('');
   const [endpointId, setEndpointId] = useState(connections[0]?.id ?? '');
-  const [providerId, setProviderId] = useState(activeProviders[0]?.id ?? '');
+  const [provider, setProvider] = useState<'stripe' | 'paddle' | 'paypal'>(
+    'stripe',
+  );
   const [error, setError] = useState<unknown>(null);
   const [inline, setInline] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const endpoint = connections.find((entry) => entry.id === endpointId);
-  const provider = activeProviders.find((entry) => entry.id === providerId);
   const selectedPlan = livePlans.find((plan) => plan.name === planName);
 
   function next(event: FormEvent) {
@@ -124,7 +121,6 @@ export function OfferWizard({
       const urlProblem = serviceUrlProblem(serviceUrl);
       if (urlProblem) return setInline(urlProblem);
       if (!endpoint) return setInline('Choose the service endpoint.');
-      if (!provider) return setInline('Choose the payment provider.');
       setStep(3);
       return;
     }
@@ -139,12 +135,11 @@ export function OfferWizard({
       const slug = uniqueSlug(slugify(displayName), items);
       const shared = {
         slug,
-        provider: provider!.provider,
+        provider,
         product_ref: productRef.trim(),
         endpoint_url: endpoint!.endpoint_url,
         service_url: serviceUrl.trim(),
         creator_connection_id: endpoint!.id,
-        provider_connection_id: provider!.id,
         display_metadata: {
           name: displayName.trim(),
           description: description.trim(),
@@ -381,35 +376,20 @@ export function OfferWizard({
                 )}
               </Field>
               <Field label="Payment provider">
-                {activeProviders.length > 0 ? (
-                  <select
-                    value={providerId}
-                    onChange={(event) => setProviderId(event.target.value)}
-                  >
-                    {activeProviders.map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {providerName(entry.provider)}
-                        {entry.provider_account_id
-                          ? ` · ${entry.provider_account_id}`
-                          : ''}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="mut">
-                    No provider connected.{' '}
-                    <a
-                      href="/setup/payments"
-                      onClick={(event) => {
-                        event.preventDefault();
-                        navigate('/setup/payments');
-                        onClose();
-                      }}
-                    >
-                      Open Payments
-                    </a>
-                  </span>
-                )}
+                <select
+                  value={provider}
+                  onChange={(event) =>
+                    setProvider(
+                      event.target.value as 'stripe' | 'paddle' | 'paypal',
+                    )
+                  }
+                >
+                  {(['stripe', 'paddle', 'paypal'] as const).map((name) => (
+                    <option key={name} value={name}>
+                      {providerName(name)}
+                    </option>
+                  ))}
+                </select>
               </Field>
             </div>
           </div>
@@ -444,8 +424,7 @@ export function OfferWizard({
                 {endpoint?.endpoint_url}
                 <div className="mut">{serviceUrl.trim()}</div>
                 <div className="mut">
-                  {provider ? providerName(provider.provider) : '—'} ·{' '}
-                  {productRef || '—'}
+                  {providerName(provider)} · {productRef || '—'}
                 </div>
               </div>
             </div>
@@ -477,7 +456,7 @@ export function OfferWizard({
           <button
             type="submit"
             className="btn"
-            disabled={busy || (step === 2 && (!endpoint || !provider))}
+            disabled={busy || (step === 2 && !endpoint)}
             aria-busy={busy || undefined}
           >
             {step === 3 ? 'Create & publish' : 'Next'}

@@ -18,7 +18,6 @@ let itemId = '';
 let orderId = '';
 let entitlementId = '';
 let creatorConnectionId = '';
-let providerConnectionId = '';
 
 function snapshot(slug: string) {
   return {
@@ -30,7 +29,6 @@ function snapshot(slug: string) {
     planVersionId,
     provider: 'stripe',
     creatorConnectionId: 'creator-connection-1',
-    providerConnectionId: 'provider-connection-1',
     endpointUrl: 'https://creator.example/api',
     priceMinor: 500,
     currency: 'USD',
@@ -74,12 +72,6 @@ suite('Postgres creator read store', () => {
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
     });
-    providerConnectionId = await connections.attachOwnedConnection({
-      creatorId,
-      provider: 'stripe',
-      providerAccountId: 'acct_test',
-      actorId: creatorId,
-    });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
         (creator_id, project_id, version, name, price_minor, currency, quota,
@@ -93,18 +85,11 @@ suite('Postgres creator read store', () => {
     const item = await pool.query<{ id: string }>(
       `INSERT INTO sellable_item
         (creator_id, project_id, slug, plan_version_id, provider, product_ref,
-         endpoint_url, creator_connection_id, provider_connection_id,
-         display_metadata, published_at)
+         endpoint_url, creator_connection_id, display_metadata, published_at)
        VALUES ($1, $2, 'item-one', $3, 'stripe', 'product-1',
-         'https://creator.example/api', $4, $5, '{"name":"Starter"}', now())
+         'https://creator.example/api', $4, '{"name":"Starter"}', now())
        RETURNING id`,
-      [
-        creatorId,
-        projectId,
-        planVersionId,
-        creatorConnectionId,
-        providerConnectionId,
-      ],
+      [creatorId, projectId, planVersionId, creatorConnectionId],
     );
     itemId = item.rows[0]!.id;
     const order = await pool.query<{ id: string }>(
@@ -294,17 +279,6 @@ suite('Postgres creator read store', () => {
         updatedAt: expect.any(Date),
       },
     ]);
-    expect(connections.providerConnections).toEqual([
-      {
-        id: providerConnectionId,
-        provider: 'stripe',
-        providerAccountId: 'acct_test',
-        checkoutUrl: null,
-        verificationState: 'pending',
-        retiredAt: null,
-        createdAt: expect.any(Date),
-      },
-    ]);
     expect(JSON.stringify(connections)).not.toContain('sk_test_fixture');
     expect(JSON.stringify(connections)).not.toContain('whsec_fixture');
     expect(JSON.stringify(connections)).not.toContain('creator-secret-fixture');
@@ -332,7 +306,6 @@ suite('Postgres creator read store', () => {
     expect(otherConnections.creatorConnections[0]!.endpointUrl).toBe(
       'https://other.example/api',
     );
-    expect(otherConnections.providerConnections).toEqual([]);
     expect(
       (await store.listConnections(creatorId, projectId)).creatorConnections,
     ).toHaveLength(1);

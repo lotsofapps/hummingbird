@@ -17,7 +17,6 @@ const keys = new PostgresCreatorKeyReader(pool);
 let creatorId = '';
 let projectId = '';
 let creatorConnectionId = '';
-let providerConnectionId = '';
 const now = new Date('2026-02-01T00:00:00Z');
 
 function audit(
@@ -86,7 +85,6 @@ function item(planVersionId: string, slug = 'item-one') {
     endpoint_url: 'https://creator.example/api',
     service_url: 'https://creator.example/use',
     creator_connection_id: creatorConnectionId,
-    provider_connection_id: providerConnectionId,
     display_metadata: {
       name: 'Starter',
       description: 'A starter item',
@@ -117,13 +115,6 @@ beforeEach(async () => {
     endpointUrl: 'https://creator.example/api',
     bearerToken: 'creator-secret-fixture',
     actorId: 'operator-test',
-  });
-  providerConnectionId = await connections.attachOwnedConnection({
-    creatorId,
-    provider: 'stripe',
-    providerAccountId: 'acct_test',
-    checkoutUrl: 'https://creator.example/checkout',
-    actorId: creatorId,
   });
 });
 
@@ -558,15 +549,6 @@ suite('Postgres offer store', () => {
     );
     const secondCreatorId = secondCreator.rows[0]!.id;
     const secondProjectId = await createDefaultProject(secondCreatorId);
-    const secondProviderConnectionId = await new PostgresConnectionStore(
-      pool,
-      createAesGcmEncryption('11'.repeat(32)),
-    ).attachOwnedConnection({
-      creatorId: secondCreatorId,
-      provider: 'stripe',
-      providerAccountId: 'acct_second',
-      actorId: secondCreatorId,
-    });
     const secondConnection = await pool.query<{ id: string }>(
       `INSERT INTO creator_connection
          (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
@@ -592,7 +574,6 @@ suite('Postgres offer store', () => {
         ...item(secondVersion.rows[0]!.id),
         project_id: secondProjectId,
         creator_connection_id: secondConnection.rows[0]!.id,
-        provider_connection_id: secondProviderConnectionId,
       },
       now,
       audit: {

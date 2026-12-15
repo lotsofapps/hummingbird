@@ -50,19 +50,12 @@ suite('db run events integration', () => {
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
     });
-    const providerConnectionId = await connections.attachOwnedConnection({
-      creatorId,
-      provider: 'stripe',
-      providerAccountId: 'acct_test',
-      checkoutUrl: 'https://creator.example/checkout',
-      actorId: creatorId,
-    });
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
         (creator_id, project_id, version, name, price_minor, currency, quota,
-         quota_unit, validity_seconds, operation_costs)
+         quota_unit, validity_seconds, operation_costs, checkout_url)
        VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
-         '{"call":3}')
+         '{"call":3}', 'https://creator.example/checkout')
        RETURNING id`,
       [creatorId, projectId],
     );
@@ -70,17 +63,11 @@ suite('db run events integration', () => {
       `INSERT INTO sellable_item
         (creator_id, project_id, slug, link_id, plan_version_id, provider,
          product_ref, endpoint_url, creator_connection_id,
-         provider_connection_id, display_metadata, published_at)
+         display_metadata, published_at)
        VALUES ($1, $2, 'item-one', 'runEvent0001', $3, 'stripe', 'product-1',
-         'https://creator.example/api', $4, $5, '{"name":"Starter"}', now())
+         'https://creator.example/api', $4, '{"name":"Starter"}', now())
        RETURNING id`,
-      [
-        creatorId,
-        projectId,
-        plan.rows[0]!.id,
-        creatorConnectionId,
-        providerConnectionId,
-      ],
+      [creatorId, projectId, plan.rows[0]!.id, creatorConnectionId],
     );
     await pool.query(
       `INSERT INTO provider_price_link

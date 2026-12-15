@@ -125,7 +125,6 @@ export const createItemRequest = z.object({
   endpoint_url: z.string().url().max(2000),
   service_url: httpsServiceUrl,
   creator_connection_id: z.string().uuid(),
-  provider_connection_id: z.string().uuid(),
   display_metadata: displayMetadata,
 });
 
@@ -165,7 +164,6 @@ export const updateItemRequest = z.object({
   endpoint_url: z.string().url().max(2000).optional(),
   service_url: httpsServiceUrl.optional(),
   creator_connection_id: z.string().uuid().optional(),
-  provider_connection_id: z.string().uuid().optional(),
   display_metadata: displayMetadata.optional(),
   presentation: itemPresentation.optional(),
 });
@@ -180,7 +178,6 @@ export const setCreatorVerifiedEmailRequest = z.object({
   email: z.string().trim().email().max(320),
 });
 
-const providerAccountId = z.string().min(1).max(255);
 const providerSecret = z.string().min(1).max(2000);
 
 export const attachCreatorEndpointRequest = z.object({
@@ -188,28 +185,6 @@ export const attachCreatorEndpointRequest = z.object({
   url: z.string().url().max(2000),
   bearer_token: providerSecret,
 });
-
-/**
- * A creator-owned connection carries no write credential and no provider
- * webhook secret. The checkout page is the handoff; the creator verifies its
- * own provider notice and sends the platform a paid notice with creator
- * credentials. Strict: a body naming a write key or webhook secret is refused
- * rather than ignored.
- */
-export const attachOwnedProviderConnectionRequest = z
-  .object({
-    provider: z.enum(['stripe', 'paddle', 'paypal']),
-    provider_account_id: providerAccountId.optional(),
-    checkout_url: httpsCheckoutUrl.optional(),
-  })
-  .strict();
-
-export const rotateProviderConnectionRequest = z
-  .object({
-    provider_account_id: providerAccountId.optional(),
-    checkout_url: httpsCheckoutUrl.optional(),
-  })
-  .strict();
 
 export const saveOfferOptionsRequest = z.object({
   currencies: z
@@ -256,12 +231,6 @@ export type SetCreatorVerifiedEmailRequest = z.infer<
 >;
 export type AttachCreatorEndpointRequest = z.infer<
   typeof attachCreatorEndpointRequest
->;
-export type AttachOwnedProviderConnectionRequest = z.infer<
-  typeof attachOwnedProviderConnectionRequest
->;
-export type RotateProviderConnectionRequest = z.infer<
-  typeof rotateProviderConnectionRequest
 >;
 export type SaveOfferOptionsRequest = z.infer<typeof saveOfferOptionsRequest>;
 
@@ -318,7 +287,6 @@ export type ItemView = {
   endpoint_url: string;
   service_url: string | null;
   creator_connection_id: string | null;
-  provider_connection_id: string | null;
   display_metadata: {
     name: string;
     description: string;

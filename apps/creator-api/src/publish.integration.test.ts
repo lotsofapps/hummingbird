@@ -54,7 +54,6 @@ const rawKey = 'raw-creator-key';
 let creatorId = '';
 let projectId = '';
 let creatorConnectionId = '';
-let providerConnectionId = '';
 let itemId = '';
 let linkId = '';
 let allowlist: CreatorEndpointAllowlist;
@@ -307,13 +306,6 @@ async function startHarness(): Promise<void> {
     bearerToken: 'fake-token',
     actorId: 'operator-test',
   });
-  providerConnectionId = await connections.attachOwnedConnection({
-    creatorId,
-    provider: 'paddle',
-    providerAccountId: 'seller_test',
-    checkoutUrl: 'https://creator.example/checkout',
-    actorId: creatorId,
-  });
 
   const plan = await offers.createPlan({
     creatorId,
@@ -326,7 +318,7 @@ async function startHarness(): Promise<void> {
       quotaUnit: 'credits',
       validitySeconds: 86_400,
       operations: { call: 3 },
-      checkoutUrl: null,
+      checkoutUrl: 'https://creator.example/checkout',
     },
     now,
     audit: audit('plan_created', 'plan_version', 'starter'),
@@ -344,7 +336,6 @@ async function startHarness(): Promise<void> {
       endpoint_url: url,
       service_url: 'https://creator.example/use',
       creator_connection_id: creatorConnectionId,
-      provider_connection_id: providerConnectionId,
       display_metadata: {
         name: 'Placeholder',
         description: 'Replaced on publish.',

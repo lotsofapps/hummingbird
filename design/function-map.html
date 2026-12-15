@@ -326,10 +326,6 @@
     <rect x="3.9" y="4" width="16.2" height="6.8" rx="1.2"/><rect x="3.9" y="13.2" width="16.2" height="6.8" rx="1.2"/>
     <path d="M7.2 7.4h2M12.2 7.4h2M7.2 16.6h6.6"/><circle cx="17" cy="16.6" r=".9"/>
   </symbol>
-  <symbol id="i-payments" viewBox="0 0 24 24">
-    <rect x="3.2" y="5.8" width="17.6" height="12.4" rx="1.6"/><path d="M3.2 9.2h17.6"/>
-    <path d="M6.4 12.4h3M6.4 15h2.2M12.4 12.4h2M12.4 15h3.4"/><circle cx="17.6" cy="15" r="1"/>
-  </symbol>
   <symbol id="i-keys" viewBox="0 0 24 24">
     <ellipse cx="12" cy="5.9" rx="3.1" ry="3.3"/><ellipse cx="12" cy="5.9" rx="1.1" ry="1.2"/>
     <path d="M12 9.2v11.4M12 13.8h3.4v2.3H12M12 18.3h2.2v1.9H12M10.7 9.2h2.6"/>
@@ -462,24 +458,21 @@
           <div class="pagehead"><h4>Setup</h4><span class="tag page">page</span></div>
           <div class="setuprow"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-project"/></svg>Project<span>name · options</span></div>
           <div class="setuprow"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-service"/></svg>Your service<span>api.northline.dev</span></div>
-          <div class="setuprow"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-payments"/></svg>Payments<span>Paddle · verified</span></div>
           <div class="setuprow"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-keys"/></svg>Server keys<span>3 keys</span></div>
           <div class="setuprow"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-activity"/></svg>Activity<span>last change 14:02</span></div>
           <div class="mapnote">Each row opens a page. No pane anywhere in Setup. Dangerous acts sit at the bottom of their page.</div>
         </div>
 
         <div class="sheetline"><span class="tag sheet">sheet</span> Add endpoint · URL + token, shown once</div>
-        <div class="sheetline"><span class="tag sheet">sheet</span> Attach provider · secrets write-only</div>
         <div class="sheetline"><span class="tag sheet">sheet</span> Issue key · shown once, copy</div>
-        <div class="sheetline"><span class="tag sheet">sheet</span> Confirm · revoke, retire, archive, rollback</div>
-        <div class="mapnote">Payments is self-service in the spec and the code: attach, rotate, retire. The locked read-only page is a contradiction, not a constraint.</div>
+        <div class="sheetline"><span class="tag sheet">sheet</span> Confirm · revoke, remove, archive, rollback</div>
       </section>
     </div>
   </div>
 
   <div class="counts">
     <div><b>3</b><span>places</span></div>
-    <div><b>10</b><span>pages</span></div>
+    <div><b>9</b><span>pages</span></div>
     <div><b>2</b><span>panes</span></div>
     <div><b>10</b><span>sheets drawn</span></div>
     <div><b>1</b><span>card</span></div>
@@ -488,7 +481,7 @@
 
   <h2>Six journeys</h2>
   <div class="journeys">
-    <article class="jcard"><div class="jn">01</div><h4>First login</h4><ol><li><b>Name project</b> in the Sales card.</li><li><b>Wire service</b> · endpoint, guide.</li><li><b>Attach provider</b> · Payments.</li><li><b>Plan, offer, publish</b> · Offers.</li><li><b>Copy buy link</b> · share.</li></ol></article>
+    <article class="jcard"><div class="jn">01</div><h4>First login</h4><ol><li><b>Name project</b> in the Sales card.</li><li><b>Wire service</b> · endpoint, guide.</li><li><b>Plan, offer, publish</b> · Offers.</li><li><b>Copy buy link</b> · share.</li></ol></article>
     <article class="jcard"><div class="jn">02</div><h4>First sale</h4><ol><li>Buyer pays; notice arrives.</li><li><b>Sales</b> opens; band counts it retrying.</li><li>Row shows <b>confirming</b>.</li><li>Open the pane; platform confirms.</li><li>Claim issued. No creator fulfil action.</li></ol></article>
     <article class="jcard"><div class="jn">03</div><h4>Lost code</h4><ol><li>Find the sale.</li><li>Claim <b>issued</b>: <b>Reveal code</b>.</li><li>Code once, audit row, clears.</li><li>Claim <b>redeemed</b>: no recovery.</li><li>Support. No reissue exists.</li></ol></article>
     <article class="jcard"><div class="jn">04</div><h4>Create offer</h4><ol><li>Price · options or existing plan.</li><li>Service · provider, ref, endpoint.</li><li>Read metadata · display · image.</li><li>Review money line, buyer preview.</li><li>Publish · copy link.</li></ol></article>
@@ -503,9 +496,8 @@
     <article class="flaw"><h4>“Revoke access”</h4><p><span>Lock</span>The sale pane offers Revoke access.</p><p><span>Spec</span>Only the platform operator revokes an entitlement, through an audited route.</p><p class="call"><span>Call</span>Remove it. Support is the path.</p></article>
     <article class="flaw"><h4>The missing resend</h4><p><span>Lock</span>The strip says “to resend”; the pane has no resend.</p><p><span>Spec</span>Orders waiting on the paid notice must offer a resend. The API already supports a dashboard source.</p><p class="call"><span>Call</span>Add Resend paid notice to the pending pane.</p></article>
     <article class="flaw"><h4>Plans inside an offer</h4><p><span>Lock</span>Plans live inside their offer.</p><p><span>Code</span>Plans are project-scoped and can be shared by items.</p><p class="call"><span>Call</span>A Plans page under Offers; one plan is a sheet.</p></article>
-    <article class="flaw"><h4>Payments read-only</h4><p><span>Lock</span>The Payments page is read-only.</p><p><span>Spec</span>Creators attach, rotate and retire their own provider connections.</p><p class="call"><span>Call</span>Self-service. The lock changes.</p></article>
-    <article class="flaw"><h4>“Held” and “claimed”</h4><p><span>Lock</span>Sale stages: paid, claimed, in use, failed, held.</p><p><span>Model</span>Three payment words, five fulfilment words; <code>held</code> is a ledger number; the claim state is <code>redeemed</code>.</p><p class="call"><span>Call</span>Derive one stage. Use <code>redeemed</code>. No held sale.</p></article>
-    <article class="flaw"><h4>First run says “operator”</h4><p><span>Code</span>FirstRun labels endpoint and provider as operator-owned.</p><p><span>Spec</span>Both are creator self-service.</p><p class="call"><span>Call</span>Say “you”; put the next step on Sales.</p></article>
+        <article class="flaw"><h4>“Held” and “claimed”</h4><p><span>Lock</span>Sale stages: paid, claimed, in use, failed, held.</p><p><span>Model</span>Three payment words, five fulfilment words; <code>held</code> is a ledger number; the claim state is <code>redeemed</code>.</p><p class="call"><span>Call</span>Derive one stage. Use <code>redeemed</code>. No held sale.</p></article>
+    <article class="flaw"><h4>First run says “operator”</h4><p><span>Code</span>FirstRun labels the endpoint as operator-owned.</p><p><span>Spec</span>The endpoint is creator self-service.</p><p class="call"><span>Call</span>Say “you”; put the next step on Sales.</p></article>
   </div>
 
   <h2>The first 30 seconds</h2>

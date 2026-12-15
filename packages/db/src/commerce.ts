@@ -248,7 +248,6 @@ type TicketItemRow = {
   plan_current: boolean;
   provider: TicketItemRecord['provider'];
   creator_connection_id: string | null;
-  provider_connection_id: string | null;
   endpoint_url: string;
   price_minor: string;
   currency: string;
@@ -263,7 +262,7 @@ const ticketItemSelect = `SELECT item.creator_id, item.project_id,
   project.state AS project_state, item.id, item.slug, item.product_ref,
   item.plan_version_id,
   (pointer.plan_version_id IS NOT NULL) AS plan_current,
-  item.provider, item.creator_connection_id, item.provider_connection_id,
+  item.provider, item.creator_connection_id,
   item.endpoint_url, plan.price_minor, plan.currency, plan.quota,
   plan.quota_unit, plan.validity_seconds, item.display_metadata,
   item.published_at
@@ -292,7 +291,6 @@ function ticketItemRecord(row: TicketItemRow): TicketItemRecord {
     planCurrent: row.plan_current,
     provider: row.provider,
     creatorConnectionId: row.creator_connection_id,
-    providerConnectionId: row.provider_connection_id,
     endpointUrl: row.endpoint_url,
     priceMinor: Number(row.price_minor),
     currency: row.currency,
@@ -505,7 +503,6 @@ export class PostgresCommerceStore implements CommerceStore {
       plan_version_id: string;
       provider: PurchaseSnapshot['provider'];
       creator_connection_id: string;
-      provider_connection_id: string;
       endpoint_url: string;
       price_minor: string;
       currency: string;
@@ -518,7 +515,6 @@ export class PostgresCommerceStore implements CommerceStore {
       cached_description: string | null;
       cached_image_url: string | null;
       metadata_expires_at: Date | null;
-      verification_state: 'pending' | 'verified' | 'invalid';
       checkout_url: string | null;
       provider_price_id: string | null;
       seller_name: string | null;
@@ -528,7 +524,7 @@ export class PostgresCommerceStore implements CommerceStore {
       `SELECT item.id AS sellable_item_id, item.creator_id, item.project_id,
               item.slug,
               item.product_ref, item.plan_version_id, item.provider,
-              item.creator_connection_id, item.provider_connection_id,
+              item.creator_connection_id,
               connection.endpoint_url, item.display_metadata,
               item.presentation,
               cache.name AS cached_name,
@@ -540,8 +536,7 @@ export class PostgresCommerceStore implements CommerceStore {
               plan.operation_costs AS operations,
               creator.display_name AS seller_name,
               project.name AS project_name,
-              provider.verification_state,
-              COALESCE(plan.checkout_url, provider.checkout_url) AS checkout_url,
+              plan.checkout_url AS checkout_url,
               price_link.provider_price_id
        FROM sellable_item AS item
        JOIN project
@@ -554,8 +549,6 @@ export class PostgresCommerceStore implements CommerceStore {
          ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
        JOIN creator_connection AS connection
          ON connection.creator_id = item.creator_id AND connection.id = item.creator_connection_id
-       JOIN provider_connection AS provider
-         ON provider.creator_id = item.creator_id AND provider.id = item.provider_connection_id
        LEFT JOIN provider_price_link AS price_link
          ON price_link.creator_id = item.creator_id
         AND price_link.sellable_item_id = item.id
@@ -586,7 +579,6 @@ export class PostgresCommerceStore implements CommerceStore {
         planVersionId: row.plan_version_id,
         provider: row.provider,
         creatorConnectionId: row.creator_connection_id,
-        providerConnectionId: row.provider_connection_id,
         endpointUrl: row.endpoint_url,
         priceMinor: Number(row.price_minor),
         currency: row.currency,
@@ -602,7 +594,6 @@ export class PostgresCommerceStore implements CommerceStore {
       presentation: presentationView(row.presentation),
     };
     published.providerPriceId = row.provider_price_id;
-    published.providerVerificationState = row.verification_state;
     return published;
   }
 
@@ -672,15 +663,9 @@ export class PostgresCommerceStore implements CommerceStore {
       const item = await client.query<{
         provider: PurchaseSnapshot['provider'];
         plan_version_id: string;
-        provider_connection_id: string;
-        verification_state: 'pending' | 'verified' | 'invalid';
       }>(
-        `SELECT item.provider, item.plan_version_id, item.provider_connection_id,
-                provider.verification_state
+        `SELECT item.provider, item.plan_version_id
          FROM sellable_item AS item
-         JOIN provider_connection AS provider
-           ON provider.creator_id = item.creator_id
-          AND provider.id = item.provider_connection_id
          WHERE item.creator_id = $1 AND item.id = $2
          FOR SHARE OF item`,
         [input.snapshot.creatorId, input.snapshot.sellableItemId],
@@ -689,18 +674,9 @@ export class PostgresCommerceStore implements CommerceStore {
       if (!current) throw new CommerceError('not_found', 'item not found');
       if (
         current.provider !== input.snapshot.provider ||
-        current.plan_version_id !== input.snapshot.planVersionId ||
-        current.provider_connection_id !== input.snapshot.providerConnectionId
+        current.plan_version_id !== input.snapshot.planVersionId
       )
         throw new CommerceError('conflict', 'item changed during checkout');
-      if (
-        current.verification_state !== 'pending' &&
-        current.verification_state !== 'verified'
-      )
-        throw new CommerceError(
-          'unavailable',
-          'provider connection is not verified',
-        );
       const link = await client.query<{ provider_price_id: string }>(
         `SELECT provider_price_id FROM provider_price_link
          WHERE creator_id = $1 AND sellable_item_id = $2
@@ -745,12 +721,12 @@ export class PostgresCommerceStore implements CommerceStore {
       const order = await client.query<{ id: string }>(
         `INSERT INTO commerce_order
           (creator_id, project_id, sellable_item_id, plan_version_id,
-           creator_connection_id, provider_connection_id, snapshot,
+           creator_connection_id, snapshot,
            payment_status, fulfillment_status,
            recovery_email_ciphertext, recovery_email_hash, recovery_email_delete_at,
            created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', 'awaiting_reservation',
-           $8, $9, $10, $11, $11)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'awaiting_reservation',
+           $7, $8, $9, $10, $10)
          RETURNING id`,
         [
           input.snapshot.creatorId,
@@ -758,7 +734,6 @@ export class PostgresCommerceStore implements CommerceStore {
           input.snapshot.sellableItemId,
           input.snapshot.planVersionId,
           input.snapshot.creatorConnectionId,
-          input.snapshot.providerConnectionId,
           snapshot,
           input.recoveryEmail?.ciphertext ?? null,
           input.recoveryEmail?.hash ?? null,
@@ -982,7 +957,6 @@ export class PostgresCommerceStore implements CommerceStore {
       fulfillment_status: FulfillmentStatus;
       reservation_id: string | null;
       creator_connection_id: string;
-      provider_connection_id: string;
       confirmation_key: string | null;
       provider_session_id: string | null;
       checkout_nonce_hash: string | null;
@@ -991,7 +965,7 @@ export class PostgresCommerceStore implements CommerceStore {
       `SELECT order_row.creator_id, order_row.project_id, order_row.snapshot,
               order_row.snapshot->>'productRef' AS product_ref,
               order_row.payment_status, order_row.fulfillment_status, order_row.reservation_id,
-              order_row.creator_connection_id, order_row.provider_connection_id,
+              order_row.creator_connection_id,
               order_row.confirmation_key, session.provider_session_id,
               session.checkout_nonce_hash, order_row.created_at
        FROM commerce_order AS order_row
@@ -1013,7 +987,6 @@ export class PostgresCommerceStore implements CommerceStore {
       currency: row.snapshot.currency,
       reservationId: row.reservation_id,
       creatorConnectionId: row.creator_connection_id,
-      providerConnectionId: row.provider_connection_id,
       confirmationKey: row.confirmation_key,
       providerSessionId: row.provider_session_id,
       productRef: row.product_ref,
@@ -1094,13 +1067,6 @@ export class PostgresCommerceStore implements CommerceStore {
           input.actorId,
           order.orderId,
         ],
-      );
-      // The first matching notice is the verification for this connection.
-      await client.query(
-        `UPDATE provider_connection
-         SET verification_state = 'verified', verified_at = $2
-         WHERE creator_id = $1 AND id = $3 AND verification_state = 'pending'`,
-        [order.creatorId, input.now, order.providerConnectionId],
       );
       await client.query(
         `INSERT INTO commerce_confirmation_audit
@@ -1947,7 +1913,6 @@ export class PostgresCommerceStore implements CommerceStore {
         planVersionId: item.planVersionId,
         provider: item.provider,
         creatorConnectionId: item.creatorConnectionId,
-        providerConnectionId: item.providerConnectionId ?? '',
         endpointUrl: item.endpointUrl,
         priceMinor: input.amountMinor,
         currency: item.currency,
@@ -1965,12 +1930,12 @@ export class PostgresCommerceStore implements CommerceStore {
       const order = await client.query<{ id: string }>(
         `INSERT INTO commerce_order
           (creator_id, project_id, sellable_item_id, plan_version_id,
-           creator_connection_id, provider_connection_id, snapshot,
+           creator_connection_id, snapshot,
            payment_status, fulfillment_status, reservation_id,
            reservation_expires_at, confirmation_key, source, attestor_id,
            attested_at, channel, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'paid', 'awaiting_reservation',
-           $8, $9, $10, 'off_platform', $11, $12, $13, $12, $12)
+         VALUES ($1, $2, $3, $4, $5, $6, 'paid', 'awaiting_reservation',
+           $7, $8, $9, 'off_platform', $10, $11, $12, $11, $11)
          RETURNING id`,
         [
           item.creatorId,
@@ -1978,7 +1943,6 @@ export class PostgresCommerceStore implements CommerceStore {
           item.sellableItemId,
           item.planVersionId,
           item.creatorConnectionId,
-          item.providerConnectionId,
           snapshot,
           input.reservationId,
           input.reservationExpiresAt,

@@ -6,10 +6,9 @@ import type {
   ItemView,
   OfferOptionsView,
   ProjectView,
-  ProviderConnectionView,
 } from '@hummingbird/contracts';
 import { api, ApiError, creatorApiBase } from '../api';
-import { formatDate, maskAccount, providerName, shortId } from '../format';
+import { formatDate, shortId } from '../format';
 import { Icon } from '../icons';
 import { useRemote } from '../useRemote';
 import {
@@ -32,12 +31,7 @@ import {
 let issuedServerKey: { keyId: string; value: string } | null = null;
 
 type SetupView =
-  | 'index'
-  | 'project'
-  | 'your-service'
-  | 'payments'
-  | 'server-keys'
-  | 'activity';
+  'index' | 'project' | 'your-service' | 'server-keys' | 'activity';
 
 function SectionHead({
   title,
@@ -90,14 +84,13 @@ function SetupIndex({
   navigate: (next: string) => void;
 }) {
   const load = useCallback(async () => {
-    const [connections, providers, keys, audit, items] = await Promise.all([
+    const [connections, keys, audit, items] = await Promise.all([
       api.listConnections(project.id),
-      api.listProviderConnections(),
       api.listCreatorKeys(),
       api.listAudit(project.id, 100),
       api.listItems(project.id),
     ]);
-    return { connections, providers, keys, audit, items };
+    return { connections, keys, audit, items };
   }, [project.id]);
   const remote = useRemote(load);
 
@@ -125,9 +118,6 @@ function SetupIndex({
   }
 
   const endpoint = remote.data?.connections.creator_connections[0];
-  const provider = remote.data?.providers.connections.find(
-    (entry) => !entry.retired_at,
-  );
   const activeKeys = (remote.data?.keys.keys ?? []).filter(
     (key) => key.revoked_at === null,
   ).length;
@@ -174,24 +164,6 @@ function SetupIndex({
           <span className="d">
             {endpoint ? hostOf(endpoint.endpoint_url) : 'No endpoint'}
             {offerName ? ` · used by ${offerName}` : ''}
-          </span>
-        </a>
-        <a
-          className="srow"
-          href="/setup/payments"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup/payments');
-          }}
-        >
-          <span className="n">
-            <Icon name="payments" />
-            Payments
-          </span>
-          <span className="d">
-            {provider
-              ? `${providerName(provider.provider)} · ${provider.verification_state}`
-              : 'No provider connected'}
           </span>
         </a>
         <a
@@ -1282,323 +1254,6 @@ function EndpointSheet({
   );
 }
 
-function PaymentsSection({
-  project,
-  navigate,
-}: {
-  project: ProjectView;
-  navigate: (next: string) => void;
-}) {
-  const load = useCallback(async () => {
-    const [providers, items] = await Promise.all([
-      api.listProviderConnections(),
-      api.listItems(project.id),
-    ]);
-    return { providers, items };
-  }, [project.id]);
-  const remote = useRemote(load);
-  const [attach, setAttach] = useState<'stripe' | 'paddle' | 'paypal' | null>(
-    null,
-  );
-  const [rotate, setRotate] = useState<ProviderConnectionView | null>(null);
-  const [retire, setRetire] = useState<ProviderConnectionView | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  const header = (
-    <>
-      <SectionHead
-        title="Payments"
-        now="Payments"
-        band="band-payments"
-        navigate={navigate}
-      />
-      <p className="lead">
-        Connect the provider account that takes the money. Buyers see the
-        provider's payment page, not this one.
-      </p>
-    </>
-  );
-
-  if (remote.loading && !remote.data && !remote.error) {
-    return (
-      <>
-        {header}
-        <LoadingNote what="payments" layout="connections" rows={3} />
-      </>
-    );
-  }
-  if (remote.error && !remote.data) {
-    return (
-      <>
-        {header}
-        <ErrorNote error={remote.error} label="Could not read payments" />
-      </>
-    );
-  }
-
-  const connections = remote.data!.providers.connections;
-  const items = remote.data!.items;
-  const active = connections.filter((entry) => !entry.retired_at);
-  const providers: ('stripe' | 'paddle' | 'paypal')[] = [
-    'paddle',
-    'stripe',
-    'paypal',
-  ];
-
-  async function retireConnection() {
-    if (!retire) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.retireProviderConnection(retire.id);
-      remote.reload();
-      setRetire(null);
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <>
-      {header}
-      <RefreshStatus loading={remote.loading} error={remote.error} />
-      <div className="conns">
-        {providers.map((name) => {
-          const connection = active.find((entry) => entry.provider === name);
-          const used = items.filter((item) => item.provider === name).length;
-          return (
-            <div className="conn" key={name}>
-              <div className="cname">{providerName(name)}</div>
-              <div className={connection ? 'cstate' : 'cstate quiet'}>
-                {connection ? connection.verification_state : 'not attached'}
-              </div>
-              <div className="cmeta">
-                {connection
-                  ? `${
-                      connection.provider_account_id
-                        ? `${maskAccount(connection.provider_account_id)} · `
-                        : ''
-                    }used by ${used} ${used === 1 ? 'offer' : 'offers'}`
-                  : 'Not attached. Attach one to take payments.'}
-              </div>
-              <div className="cacts">
-                {connection ? (
-                  <>
-                    <button
-                      type="button"
-                      className="lnk"
-                      onClick={() => setRotate(connection)}
-                    >
-                      Change details
-                    </button>
-                    <button
-                      type="button"
-                      className="lnk"
-                      onClick={() => setRetire(connection)}
-                    >
-                      Retire
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="lnk"
-                    onClick={() => setAttach(name)}
-                  >
-                    Attach
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <div className="callout">
-        <div className="clab">Handoff</div>
-        <p>
-          The platform stores no provider key. Buyers are sent to the checkout
-          URL you enter here. Your own service verifies the provider notice and
-          posts the paid notice to the platform.
-        </p>
-      </div>
-      {active[0] ? (
-        <div className="danger">
-          <div className="dhead">Retire {providerName(active[0].provider)}</div>
-          <p>
-            Retiring stops new payments through{' '}
-            {providerName(active[0].provider)}. It is refused while an offer
-            still uses the connection, so repoint the{' '}
-            {
-              items.filter((item) => item.provider === active[0]!.provider)
-                .length
-            }{' '}
-            offers first.
-          </p>
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => setRetire(active[0]!)}
-            >
-              Retire {providerName(active[0].provider)}
-            </button>
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => setRetire(null)}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {attach ? (
-        <ProviderSheet
-          provider={attach}
-          connection={null}
-          onClose={() => setAttach(null)}
-          onSaved={remote.reload}
-        />
-      ) : null}
-      {rotate ? (
-        <ProviderSheet
-          provider={rotate.provider}
-          connection={rotate}
-          onClose={() => setRotate(null)}
-          onSaved={remote.reload}
-        />
-      ) : null}
-      {retire ? (
-        <Sheet
-          label="Payments"
-          name={`Retire ${providerName(retire.provider)}`}
-          meta={providerName(retire.provider)}
-          onClose={() => setRetire(null)}
-        >
-          <div className="confirm">
-            <div className="clab">Confirm retire</div>
-            <p className="cline">
-              Stop new payments through {providerName(retire.provider)}.
-            </p>
-            <p className="csub">
-              Refused while an offer still uses the connection. Existing orders
-              are not changed.
-            </p>
-            <div className="acts">
-              <button
-                type="button"
-                className="lnk"
-                onClick={() => void retireConnection()}
-                disabled={busy}
-                aria-busy={busy || undefined}
-              >
-                Retire connection
-              </button>
-              <button
-                type="button"
-                className="lnk"
-                onClick={() => setRetire(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-          <ErrorNote error={error} />
-        </Sheet>
-      ) : null}
-    </>
-  );
-}
-
-function ProviderSheet({
-  provider,
-  connection,
-  onClose,
-  onSaved,
-}: {
-  provider: 'stripe' | 'paddle' | 'paypal';
-  connection: ProviderConnectionView | null;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [checkout, setCheckout] = useState(connection?.checkout_url ?? '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const input = {
-        ...(checkout.trim() ? { checkoutUrl: checkout.trim() } : {}),
-      };
-      if (connection) {
-        await api.rotateProviderConnection(connection.id, input);
-      } else {
-        await api.attachProviderConnection({ provider, ...input });
-      }
-      onSaved();
-      onClose();
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet
-      label="Payments"
-      name={connection ? 'Change details' : `Attach ${providerName(provider)}`}
-      meta={
-        connection
-          ? maskAccount(connection.provider_account_id)
-          : 'no account details needed'
-      }
-      onClose={onClose}
-    >
-      <form className="sect first" onSubmit={save}>
-        <div className="k">Connection</div>
-        <div className="v">
-          <Field label="Checkout URL" hint="optional; where buyers pay">
-            <input
-              type="url"
-              value={checkout}
-              onChange={(event) => setCheckout(event.target.value)}
-              placeholder="https://…"
-            />
-          </Field>
-          {connection ? null : (
-            <div className="note">
-              The platform stores no provider key. Your service verifies the
-              provider notice and posts the paid notice.
-            </div>
-          )}
-          <div className="acts">
-            <button
-              type="submit"
-              className="btn"
-              disabled={busy}
-              aria-busy={busy || undefined}
-            >
-              {connection ? 'Save details' : `Attach ${providerName(provider)}`}
-            </button>
-            <button type="button" className="lnk" onClick={onClose}>
-              Cancel
-            </button>
-          </div>
-          <ErrorNote error={error} />
-        </div>
-      </form>
-    </Sheet>
-  );
-}
-
 function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
   const load = useCallback(async () => api.listCreatorKeys(), []);
   const remote = useRemote(load);
@@ -2049,9 +1704,6 @@ export function SetupPage({
   }
   if (view === 'your-service') {
     return <YourServiceSection project={project} navigate={navigate} />;
-  }
-  if (view === 'payments') {
-    return <PaymentsSection project={project} navigate={navigate} />;
   }
   if (view === 'server-keys') {
     return <ServerKeysSection navigate={navigate} />;

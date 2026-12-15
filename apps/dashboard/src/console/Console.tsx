@@ -104,7 +104,6 @@ function placeHead(route: Route): { title: string; band: string } {
     index: { title: 'Setup', band: 'band-setup' },
     project: { title: 'Project', band: 'band-project' },
     'your-service': { title: 'Your service', band: 'band-service' },
-    payments: { title: 'Payments', band: 'band-payments' },
     'server-keys': { title: 'Server keys', band: 'band-keys' },
     activity: { title: 'Activity', band: 'band-activity' },
   };
@@ -117,7 +116,6 @@ function loadingLayout(route: Route): LoadingLayout {
     return route.view.kind === 'offer' ? 'offer' : 'rows';
   }
   if (route.view === 'index') return 'setup';
-  if (route.view === 'payments') return 'connections';
   if (route.view === 'project' || route.view === 'your-service') {
     return 'sections';
   }

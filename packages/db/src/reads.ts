@@ -9,7 +9,6 @@ import type {
   CreatorReadStore,
   EntitlementRecord,
   OrderRecord,
-  ProviderConnectionRecord,
 } from '@hummingbird/application/reads';
 import type { OrderView } from '@hummingbird/contracts';
 
@@ -341,7 +340,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
     creatorId: string,
     projectId: string,
   ): Promise<ConnectionsRecord> {
-    const [tenant, creator, provider] = await Promise.all([
+    const [tenant, creator] = await Promise.all([
       this.pool.query<{ display_name: string | null }>(
         'SELECT display_name FROM creator WHERE id = $1',
         [creatorId],
@@ -359,21 +358,6 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
          ORDER BY created_at DESC, id DESC`,
         [creatorId, projectId],
       ),
-      this.pool.query<{
-        id: string;
-        provider: ProviderConnectionRecord['provider'];
-        provider_account_id: string | null;
-        checkout_url: string | null;
-        verification_state: ProviderConnectionRecord['verificationState'];
-        retired_at: Date | null;
-        created_at: Date;
-      }>(
-        `SELECT id, provider, provider_account_id, checkout_url,
-                verification_state, retired_at, created_at
-         FROM provider_connection
-         WHERE creator_id = $1 ORDER BY created_at DESC, id DESC`,
-        [creatorId],
-      ),
     ]);
     return {
       displayName: tenant.rows[0]?.display_name ?? null,
@@ -384,45 +368,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       })),
-      providerConnections: provider.rows.map((row) => ({
-        id: row.id,
-        provider: row.provider,
-        providerAccountId: row.provider_account_id,
-        checkoutUrl: row.checkout_url,
-        verificationState: row.verification_state,
-        retiredAt: row.retired_at,
-        createdAt: row.created_at,
-      })),
     };
-  }
-
-  async listProviderConnections(
-    creatorId: string,
-  ): Promise<ProviderConnectionRecord[]> {
-    const provider = await this.pool.query<{
-      id: string;
-      provider: ProviderConnectionRecord['provider'];
-      provider_account_id: string | null;
-      checkout_url: string | null;
-      verification_state: ProviderConnectionRecord['verificationState'];
-      retired_at: Date | null;
-      created_at: Date;
-    }>(
-      `SELECT id, provider, provider_account_id, checkout_url,
-              verification_state, retired_at, created_at
-       FROM provider_connection
-       WHERE creator_id = $1 ORDER BY created_at DESC, id DESC`,
-      [creatorId],
-    );
-    return provider.rows.map((row) => ({
-      id: row.id,
-      provider: row.provider,
-      providerAccountId: row.provider_account_id,
-      checkoutUrl: row.checkout_url,
-      verificationState: row.verification_state,
-      retiredAt: row.retired_at,
-      createdAt: row.created_at,
-    }));
   }
 
   async listAudit(

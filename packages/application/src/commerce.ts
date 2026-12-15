@@ -89,7 +89,6 @@ export type PurchaseSnapshot = {
   planVersionId: string;
   provider: 'stripe' | 'paddle' | 'paypal';
   creatorConnectionId: string;
-  providerConnectionId: string;
   endpointUrl: string;
   priceMinor: number;
   currency: string;
@@ -152,7 +151,6 @@ export type PublishedItem = {
   metadataExpiresAt: Date | null;
   providerPriceId?: string | null;
   checkoutUrl?: string | null;
-  providerVerificationState?: 'pending' | 'verified' | 'invalid';
   /** Display name for the buyer page; the project name is the fallback. */
   sellerName?: string;
   /** Operation names the plan meters, for the sample request block. */
@@ -209,7 +207,6 @@ export type PaymentOrder = {
   currency: string;
   reservationId: string | null;
   creatorConnectionId: string;
-  providerConnectionId: string;
   confirmationKey: string | null;
   providerSessionId: string | null;
   productRef: string;
@@ -229,7 +226,6 @@ export type TicketItemRecord = {
   planCurrent: boolean;
   provider: PurchaseSnapshot['provider'];
   creatorConnectionId: string | null;
-  providerConnectionId: string | null;
   endpointUrl: string;
   priceMinor: number;
   currency: string;
@@ -1265,9 +1261,7 @@ export function createCommerceUseCases({
       endpoint_url: snapshot.endpointUrl,
       seller_name: published.sellerName ?? 'the seller',
       operations: published.operations ?? {},
-      purchasable:
-        published.providerVerificationState !== 'invalid' &&
-        Boolean(published.providerPriceId),
+      purchasable: Boolean(published.providerPriceId),
     };
   }
 
@@ -1718,14 +1712,6 @@ export function createCommerceUseCases({
         idempotencyKeyHash,
       });
       if (!created) {
-        if (
-          published.providerVerificationState !== 'pending' &&
-          published.providerVerificationState !== 'verified'
-        )
-          throw new CommerceError(
-            'unavailable',
-            'provider connection is not verified',
-          );
         if (!published.providerPriceId)
           throw new CommerceError(
             'invalid_request',
@@ -1944,10 +1930,6 @@ export function createCommerceUseCases({
             'platform_base_url',
             platformBaseUrl.replace(/\/+$/, ''),
           );
-        handoff.searchParams.set(
-          'provider_connection_id',
-          created.snapshot.providerConnectionId,
-        );
         checkoutUrl = handoff.toString();
         if (!created.providerCheckoutUrlCiphertext)
           await store.saveProviderCheckout({

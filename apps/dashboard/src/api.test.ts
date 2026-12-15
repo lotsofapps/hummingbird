@@ -263,9 +263,7 @@ describe('dashboard API client', () => {
       expect.objectContaining({ method: 'GET' }),
     );
 
-    fetchMock.mockReturnValueOnce(
-      json(200, { creator_connections: [], provider_connections: [] }),
-    );
+    fetchMock.mockReturnValueOnce(json(200, { creator_connections: [] }));
     await api.listConnections('project-1');
     expect(fetchMock).toHaveBeenLastCalledWith(
       '/v1/connections?project_id=project-1',
