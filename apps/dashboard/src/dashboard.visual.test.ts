@@ -1466,6 +1466,78 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'shows a failed save as a loud alert at the top of the offer sheet',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers',
+        {
+          replies: {
+            '/v1/items': {
+              status: 409,
+              body: {
+                code: 'item_name_taken',
+                message:
+                  'an item with this name already exists in this project',
+              },
+            },
+          },
+        },
+      );
+      try {
+        await page.getByRole('link', { name: 'New offer' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Price' }),
+          'price step',
+        );
+        await page.getByRole('button', { name: 'Next' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Service' }),
+          'service step',
+        );
+        await page.getByLabel('Display name').fill('Demo item');
+        await page
+          .getByLabel('Provider product reference')
+          .fill('prod_demo_new');
+        await page.getByRole('button', { name: 'Next' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Review' }),
+          'review step',
+        );
+        await page.getByRole('button', { name: 'Create & publish' }).click();
+
+        const alert = page.locator('.sheet .error-note');
+        await visible(alert, 'failed-save alert');
+        expect(await alert.getAttribute('role')).toBe('alert');
+        const alertText = await text(alert);
+        expect(alertText).toContain('could not save');
+        expect(alertText).toContain(
+          'an item with this name already exists in this project',
+        );
+        expect(
+          await alert.evaluate(
+            (node) => getComputedStyle(node).backgroundColor,
+          ),
+        ).toBe('rgb(242, 107, 33)');
+        const alertBox = await alert.boundingBox();
+        const firstSectionBox = await page
+          .locator('.sheet .sect.first')
+          .boundingBox();
+        expect(alertBox!.y).toBeLessThan(firstSectionBox!.y);
+        await captureLocator(alert, 'offer-wizard-save-error.png');
+        expect(failures.filter((failure) => !failure.includes('409'))).toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'opens an offer from the list by its item id',
     { timeout: 120_000 },
     async () => {
@@ -1845,6 +1917,12 @@ describe('dashboard visual', () => {
             { exact: true },
           ),
           'the test failure',
+        );
+        const testAlert = failed.page.locator('.error-note');
+        await visible(testAlert, 'the test failure alert');
+        expect(await testAlert.getAttribute('role')).toBe('alert');
+        expect(await text(testAlert)).toContain(
+          'failed · 422 · creator endpoint did not answer',
         );
         expect(
           failed.failures.filter((failure) => !failure.includes('422')),

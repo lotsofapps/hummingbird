@@ -12,7 +12,15 @@ import { api, ApiError, creatorApiBase } from '../api';
 import { formatDate, maskAccount, providerName, shortId } from '../format';
 import { Icon } from '../icons';
 import { useRemote } from '../useRemote';
-import { clock, dayLabel, ErrorNote, Field, LoadingNote, Sheet } from './ui';
+import {
+  clock,
+  dayLabel,
+  ErrorAlert,
+  ErrorNote,
+  Field,
+  LoadingNote,
+  Sheet,
+} from './ui';
 
 /**
  * The server key issued in this tab, held in memory only. It is the bearer the
@@ -559,7 +567,10 @@ function YourServiceSection({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [testing, setTesting] = useState(false);
-  const [testNote, setTestNote] = useState<string | null>(null);
+  const [testNote, setTestNote] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   if (remote.loading && !remote.data)
     return <LoadingNote what="your service" />;
@@ -582,13 +593,15 @@ function YourServiceSection({
     setTestNote(null);
     try {
       await api.testCreatorEndpoint(project.id, connection.id);
-      setTestNote('Answered · 200');
+      setTestNote({ ok: true, text: 'Answered · 200' });
     } catch (failure) {
-      setTestNote(
-        failure instanceof ApiError
-          ? `Failed · ${failure.status} · ${failure.message}`
-          : 'Failed · the platform did not answer',
-      );
+      setTestNote({
+        ok: false,
+        text:
+          failure instanceof ApiError
+            ? `Failed · ${failure.status} · ${failure.message}`
+            : 'Failed · the platform did not answer',
+      });
     } finally {
       setTesting(false);
     }
@@ -669,7 +682,13 @@ export async function notifyPaid(event) {
                   {testing ? 'Testing…' : 'Test'}
                 </button>
               </div>
-              {testNote ? <div className="note">{testNote}</div> : null}
+              {testNote ? (
+                testNote.ok ? (
+                  <div className="note">{testNote.text}</div>
+                ) : (
+                  <ErrorAlert message={testNote.text} />
+                )
+              ) : null}
             </>
           ) : (
             'No endpoint yet'

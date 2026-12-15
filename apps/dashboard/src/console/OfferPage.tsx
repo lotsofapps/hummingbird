@@ -11,7 +11,7 @@ import type {
   ProviderConnectionView,
   PresentationLayout,
 } from '@hummingbird/contracts';
-import { api, errorMessage } from '../api';
+import { api } from '../api';
 import {
   buyLink,
   formatDuration,
@@ -650,12 +650,7 @@ function ClaimCodeSheet({
                 Cancel
               </button>
             </div>
-            {error ? (
-              <div className="callout" role="alert">
-                <div className="clab">Could not issue a claim code</div>
-                <p>{errorMessage(error)}</p>
-              </div>
-            ) : null}
+            <ErrorNote error={error} label="Could not issue a claim code" />
           </div>
         </form>
       )}
