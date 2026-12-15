@@ -8,7 +8,7 @@
 //   node apps/fake-buyer/dist/web.js
 //
 // Environment: PORT (3002), HOST (0.0.0.0), SMOKE_TOKEN (required, 16+ chars),
-// DASHBOARD_URL (optional buyer page link), SMOKE_REQUEST_TIMEOUT_MS (75000),
+// BUYER_URL (optional buyer page link), SMOKE_REQUEST_TIMEOUT_MS (75000),
 // JOURNAL_DIR (var/runs), PADDLE_BUSINESS_ID (optional), plus the five values
 // runFakeBuyer needs.
 
@@ -47,7 +47,7 @@ export type SmokeState =
 
 export type SmokeConfig = {
   token: string;
-  dashboardUrl?: string | undefined;
+  buyerUrl?: string | undefined;
   options: FakeBuyerOptions;
   run?: SmokeRun | undefined;
 };
@@ -127,8 +127,8 @@ export function createSmokeServer(config: SmokeConfig): Server {
       })
         .then((result) => {
           const itemLink =
-            result.ok && result.linkId && config.dashboardUrl
-              ? `${config.dashboardUrl.replace(/\/+$/, '')}/buy/${encodeURIComponent(result.linkId)}`
+            result.ok && result.linkId && config.buyerUrl
+              ? `${config.buyerUrl.replace(/\/+$/, '')}/buy/${encodeURIComponent(result.linkId)}`
               : null;
           state = {
             status: 'done',
@@ -223,9 +223,7 @@ function start(): void {
   };
   const server = createSmokeServer({
     token,
-    ...(process.env.DASHBOARD_URL
-      ? { dashboardUrl: process.env.DASHBOARD_URL }
-      : {}),
+    ...(process.env.BUYER_URL ? { buyerUrl: process.env.BUYER_URL } : {}),
     options,
   });
   const port = integer('PORT', 3002);

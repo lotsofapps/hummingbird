@@ -253,43 +253,10 @@ const stubs: Record<string, unknown> = {
   },
   '/v1/coupons': { coupons: [coupon] },
   '/v1/orders': [order],
+  '/v1/public/config': { buyer_url: null },
   '/v1/claims': [issuedClaim],
   '/v1/entitlements': [entitlement],
   '/v1/audit': [auditEntry, auditEntry2],
-  [`/v1/public/items/${item.link_id}`]: {
-    slug: item.slug,
-    ...item.display_metadata,
-    presentation: item.presentation,
-    price_minor: order.price_minor,
-    currency: order.currency,
-    quota: order.quota,
-    quota_unit: order.quota_unit,
-    validity_seconds: order.validity_seconds,
-    provider: item.provider,
-    endpoint_url: item.endpoint_url,
-    seller_name: 'Willow Labs',
-    operations: { classify: 1 },
-    purchasable: true,
-  },
-  '/v1/public/purchase': {
-    payment_status: 'paid',
-    fulfillment_status: 'fulfilled',
-    claim_code: 'CLAIM-ABCD1234',
-    order_id: order.id,
-    offer_name: item.display_metadata.name,
-    provider: item.provider,
-    endpoint_url: item.endpoint_url,
-    price_minor: order.price_minor,
-    currency: order.currency,
-    quota: order.quota,
-    quota_unit: order.quota_unit,
-    validity_seconds: order.validity_seconds,
-    created_at: fixtureTime,
-    claimed_at: null,
-    service_url: null,
-    access_active: false,
-    use_link: null,
-  },
 };
 
 type Case = {
@@ -380,27 +347,6 @@ const cases: Case[] = [
     heading: 'Activity',
     level: 2,
     content: '.orow',
-  },
-  {
-    name: 'buy',
-    path: `/buy/${item.link_id}`,
-    heading: 'Demo item',
-    level: 1,
-    content: 'button:has-text("Buy now")',
-  },
-  {
-    name: 'purchase',
-    path: '/purchase',
-    heading: 'Payment received.',
-    level: 1,
-    content: '[data-receipt-claim]',
-  },
-  {
-    name: 'recover',
-    path: '/recover',
-    heading: 'Recover your purchase',
-    level: 1,
-    content: 'button:has-text("Send code")',
   },
 ];
 
@@ -710,15 +656,6 @@ async function capture(page: Page, name: string): Promise<void> {
       path: join(evidenceDir, name),
       fullPage: true,
     });
-  }
-}
-
-/** Keep a viewport-sized screenshot at the width and height under test. */
-async function captureViewport(page: Page, name: string): Promise<void> {
-  await page.screenshot({ path: join(screenshotDir, name) });
-  if (evidenceDir) {
-    mkdirSync(evidenceDir, { recursive: true });
-    await page.screenshot({ path: join(evidenceDir, name) });
   }
 }
 
@@ -2382,234 +2319,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'keeps the buy, receipt and recovery pages on their old contracts',
-    { timeout: 120_000 },
-    async () => {
-      const buy = await openPage(browser!, 390, origin, `/buy/${item.link_id}`);
-      try {
-        await visible(
-          buy.page.getByRole('heading', { level: 1, name: 'Demo item' }),
-          'buy heading',
-        );
-        await visible(
-          buy.page.getByRole('button', { name: 'Buy now' }),
-          'buy action',
-        );
-        expect(buy.failures).toEqual([]);
-      } finally {
-        await buy.page.context().close();
-      }
-
-      const purchase = await openPage(browser!, 390, origin, '/purchase');
-      try {
-        await visible(
-          purchase.page.locator('[data-receipt]'),
-          'purchase receipt',
-        );
-        expect(
-          (await purchase.page.locator('.receipt-stamp').innerText())
-            .trim()
-            .toLowerCase(),
-        ).toMatch(/^paid · /);
-        expect(await purchase.page.locator('.receipt-code').innerText()).toBe(
-          'CLAIM-ABCD1234',
-        );
-        expect(purchase.failures).toEqual([]);
-      } finally {
-        await purchase.page.context().close();
-      }
-    },
-  );
-
-  it(
-    'shows the paid use link on the purchase page while access is active',
-    { timeout: 120_000 },
-    async () => {
-      const useLink = 'https://creator.example/use#hb_use=test-secret';
-      const purchase = await openPage(browser!, 390, origin, '/purchase', {
-        overrides: {
-          '/v1/public/purchase': {
-            ...(stubs['/v1/public/purchase'] as Record<string, unknown>),
-            claim_code: null,
-            claimed_at: fixtureTime,
-            service_url: 'https://creator.example/use',
-            access_active: true,
-            use_link: useLink,
-          },
-        },
-      });
-      try {
-        await visible(
-          purchase.page.getByRole('heading', {
-            level: 1,
-            name: 'Your access is live.',
-          }),
-          'purchase live heading',
-        );
-        expect(
-          (
-            await purchase.page.locator('[data-receipt-use-link]').innerText()
-          ).trim(),
-        ).toContain(useLink);
-        await visible(
-          purchase.page.getByRole('button', { name: 'Copy' }),
-          'copy use link',
-        );
-        expect(
-          await purchase.page.locator('.receipt-access .label').innerText(),
-        ).toBe('USE LINK');
-        expect(purchase.failures).toEqual([]);
-      } finally {
-        await purchase.page.context().close();
-      }
-    },
-  );
-
-  it(
-    'keeps the access-key wording when a no-service-URL order is claimed again',
-    { timeout: 120_000 },
-    async () => {
-      const purchase = await openPage(browser!, 390, origin, '/purchase', {
-        overrides: {
-          '/v1/public/purchase': {
-            ...(stubs['/v1/public/purchase'] as Record<string, unknown>),
-            claim_code: null,
-            claimed_at: fixtureTime,
-            service_url: null,
-            access_active: true,
-            use_link: null,
-          },
-        },
-      });
-      try {
-        await visible(
-          purchase.page.getByRole('heading', {
-            level: 1,
-            name: 'Your access is live.',
-          }),
-          'purchase access-key heading',
-        );
-        expect(
-          (await purchase.page.locator('.receipt-sub').innerText()).trim(),
-        ).toBe('Use this key with the endpoint.');
-        expect(
-          await purchase.page.locator('.receipt-access .label').innerText(),
-        ).toBe('ACCESS KEY');
-        expect(
-          await purchase.page.locator('[data-receipt-use-link]').count(),
-        ).toBe(0);
-        expect(
-          (await purchase.page.locator('.receipt-note').innerText()).trim(),
-        ).toContain('This key was shown once when you claimed it.');
-        expect(
-          await purchase.page.locator('[data-receipt]').innerText(),
-        ).not.toContain('no longer active');
-        expect(purchase.failures).toEqual([]);
-      } finally {
-        await purchase.page.context().close();
-      }
-    },
-  );
-
-  it(
-    'shows the access key with no link right after claiming a no-service-URL order',
-    { timeout: 120_000 },
-    async () => {
-      const purchase = await openPage(browser!, 390, origin, '/purchase', {
-        replies: {
-          '/v1/public/claims/redeem': {
-            status: 200,
-            body: {
-              entitlement_id: 'entitlement_1',
-              access_secret: 'fm_paid_secret_shown_once',
-              expires_at: fixtureTime,
-              use_link: null,
-            },
-          },
-        },
-      });
-      try {
-        await visible(
-          purchase.page.getByRole('button', { name: 'Claim this code' }),
-          'claim button',
-        );
-        await purchase.page
-          .getByRole('button', { name: 'Claim this code' })
-          .click();
-        await visible(
-          purchase.page.getByRole('heading', {
-            level: 1,
-            name: 'Your access is live.',
-          }),
-          'purchase claimed access-key heading',
-        );
-        expect(
-          (await purchase.page.locator('.receipt-sub').innerText()).trim(),
-        ).toBe('Use this key with the endpoint.');
-        expect(
-          await purchase.page.locator('.receipt-access .label').innerText(),
-        ).toBe('ACCESS KEY');
-        expect(
-          await purchase.page.locator('[data-receipt-access]').innerText(),
-        ).toContain('fm_paid_••••••once');
-        expect(
-          await purchase.page.locator('[data-receipt-use-link]').count(),
-        ).toBe(0);
-        expect(
-          await purchase.page.locator('[data-receipt]').innerText(),
-        ).not.toContain('Use the link below');
-        expect(purchase.failures).toEqual([]);
-      } finally {
-        await purchase.page.context().close();
-      }
-    },
-  );
-
-  it(
-    'shows a no-longer-active message after a service-URL order ends',
-    { timeout: 120_000 },
-    async () => {
-      const purchase = await openPage(browser!, 390, origin, '/purchase', {
-        overrides: {
-          '/v1/public/purchase': {
-            ...(stubs['/v1/public/purchase'] as Record<string, unknown>),
-            claim_code: null,
-            claimed_at: fixtureTime,
-            service_url: 'https://creator.example/use',
-            access_active: false,
-            use_link: null,
-          },
-        },
-      });
-      try {
-        await visible(
-          purchase.page.getByRole('heading', {
-            level: 1,
-            name: 'Your order is paid.',
-          }),
-          'purchase ended heading',
-        );
-        expect(
-          (await purchase.page.locator('.receipt-sub').innerText()).trim(),
-        ).toBe('Your order is paid. This access is no longer active.');
-        expect(
-          await purchase.page.locator('.receipt-access .label').innerText(),
-        ).toBe('USE LINK');
-        expect(
-          (await purchase.page.locator('.receipt-access').innerText()).trim(),
-        ).toContain('The use link is shown only while your access is active.');
-        expect(
-          await purchase.page.locator('[data-receipt-use-link]').count(),
-        ).toBe(0);
-        expect(purchase.failures).toEqual([]);
-      } finally {
-        await purchase.page.context().close();
-      }
-    },
-  );
-
-  it(
-    'renders the three buyer layouts and the draft preview at both widths',
+    'renders the three draft buyer layouts at both widths',
     { timeout: 240_000 },
     async () => {
       const image = {
@@ -2620,47 +2330,7 @@ describe('dashboard visual', () => {
           'https://img.example/grove.svg',
         ],
       };
-      const publicItem = (layout: 'classic' | 'split' | 'poster') => ({
-        slug: item.slug,
-        ...item.display_metadata,
-        presentation: { layout, ...image },
-        price_minor: order.price_minor,
-        currency: order.currency,
-        quota: order.quota,
-        quota_unit: order.quota_unit,
-        validity_seconds: order.validity_seconds,
-        provider: item.provider,
-        endpoint_url: item.endpoint_url,
-        seller_name: 'Willow Labs',
-        operations: { classify: 1 },
-        purchasable: true,
-      });
-
       for (const width of [1440, 390]) {
-        for (const layout of ['classic', 'split', 'poster'] as const) {
-          const path = `/v1/public/items/${item.slug}`;
-          const { page, failures } = await openPage(
-            browser!,
-            width,
-            origin,
-            `/buy/${item.slug}`,
-            { overrides: { [path]: publicItem(layout) } },
-          );
-          try {
-            await visible(
-              page.locator(`[data-presentation-layout="${layout}"]`),
-              `${layout} buyer page`,
-            );
-            await page.waitForFunction(() =>
-              Array.from(document.images).every((entry) => entry.complete),
-            );
-            expect(failures).toEqual([]);
-            await captureViewport(page, `buyer-${layout}-${width}.png`);
-          } finally {
-            await page.context().close();
-          }
-        }
-
         const draft = {
           ...item,
           display_metadata: {

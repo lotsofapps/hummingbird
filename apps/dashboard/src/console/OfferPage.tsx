@@ -1,4 +1,10 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from 'react';
 import type {
   ClaimView,
   CouponView,
@@ -301,11 +307,13 @@ function PreviewSheet({
   project,
   item,
   plan,
+  buyerOrigin,
   onClose,
 }: {
   project: ProjectView;
   item: ItemView;
   plan: PlanView | undefined;
+  buyerOrigin: string;
   onClose: () => void;
 }) {
   return (
@@ -335,7 +343,7 @@ function PreviewSheet({
       <div className="sect first">
         <div className="k">Buy link</div>
         <div className="v">
-          {shortUrl(buyLink(item.link_id, window.location.origin))}{' '}
+          {shortUrl(buyLink(item.link_id, buyerOrigin))}{' '}
           <span className="mut">same link for every buyer</span>
         </div>
       </div>
@@ -862,6 +870,22 @@ export function OfferPage({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [buyerOrigin, setBuyerOrigin] = useState(() =>
+    typeof window === 'undefined' ? '' : window.location.origin,
+  );
+  useEffect(() => {
+    let active = true;
+    api
+      .publicConfig()
+      .then((config) => {
+        if (active && config.buyer_url)
+          setBuyerOrigin(config.buyer_url.replace(/\/+$/, ''));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const data = remote.data;
   const item = data?.item ?? null;
@@ -884,7 +908,7 @@ export function OfferPage({
       (entitlement.state === 'active' || entitlement.state === 'nearly_spent')
     );
   }).length;
-  const buy = item ? buyLink(item.link_id, window.location.origin) : '';
+  const buy = item ? buyLink(item.link_id, buyerOrigin) : '';
   // The API refuses these before it writes anything, so say why up front.
   const archivedReason =
     project.state === 'archived' ? 'The project is archived.' : null;
@@ -1173,6 +1197,7 @@ export function OfferPage({
           project={project}
           item={item}
           plan={plan}
+          buyerOrigin={buyerOrigin}
           onClose={() => setPreview(false)}
         />
       ) : null}

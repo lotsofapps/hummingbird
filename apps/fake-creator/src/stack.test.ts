@@ -32,6 +32,7 @@ const platformServices = [
   'expire-holds',
   'creator-api',
   'usage-api',
+  'buyer',
   'edge',
   'cloudflared',
 ];
@@ -206,8 +207,8 @@ describe('stack contract', () => {
         (line) => line.startsWith('image:') && line.includes('hummingbird-'),
       );
 
-    // Four services, five image lines: the jobs image runs two commands.
-    expect(platformImages).toHaveLength(5);
+    // Five services, six image lines: the jobs image runs two commands.
+    expect(platformImages).toHaveLength(6);
     for (const line of platformImages) {
       // The registry is a value in the env file, empty on a laptop that
       // builds its own images and named on a host that pulls them.
@@ -307,11 +308,11 @@ describe('stack contract', () => {
     expect(workflow).toMatch(/is not a release/);
 
     // Re-pointing a manifest is registry to registry: no build, no push, and
-    // the default set is the four images the contract names. A staging caller
+    // the default set is the five images the contract names. A staging caller
     // narrows it to the roles that fleet runs.
     expect(workflow).not.toMatch(/nix build|docker push/);
     expect(workflow).toMatch(
-      /ROLES: \$\{\{ inputs\.roles \|\| 'creator-api usage-api jobs edge' \}\}/,
+      /ROLES: \$\{\{ inputs\.roles \|\| 'creator-api usage-api buyer jobs edge' \}\}/,
     );
     expect(workflow).toMatch(/for name in \$\{ROLES\}; do/);
     expect(workflow).toMatch(/--tag "\$\{image\}:\$\{ENVIRONMENT\}"/);
@@ -368,7 +369,7 @@ describe('stack contract', () => {
     // platform pulls it. The two builds in this file belong to the static site
     // and to the fixture below, neither of which has an image to run.
     const images = entries.filter((e) => e.includes('runtime: image'));
-    expect(images).toHaveLength(2);
+    expect(images).toHaveLength(3);
     for (const service of images) {
       expect(service).not.toMatch(/buildCommand|dockerfilePath|dockerContext/);
     }
@@ -497,14 +498,15 @@ describe('stack contract', () => {
     expect(blueprint).not.toContain('fromDatabase');
     expect(blueprint).not.toContain('postgresMajorVersion');
     const consumers = withText('key: DATABASE_URL');
-    // One per instance, and none for the static site.
-    expect(consumers.length).toBe(images.length);
+    // One per database-backed service; the buyer image and the static site hold
+    // no database credential.
+    expect(consumers.length).toBe(2);
     for (const consumer of consumers) expect(consumer).toContain('sync: false');
 
     // Every image is pinned to the one tag this target moves, so a promotion is
     // a single predicate rather than two coordinated edits.
     const urls = [...blueprint.matchAll(/url: (\S+)/g)].map((m) => m[1] ?? '');
-    expect(urls).toHaveLength(2);
+    expect(urls).toHaveLength(3);
     for (const url of urls) {
       expect(url).toMatch(/^ghcr\.io\/lotsofapps\/hummingbird-[a-z-]+:stg$/);
     }
@@ -513,7 +515,7 @@ describe('stack contract', () => {
   it('schedules the hold sweep from GitHub Actions, not from the target', () => {
     // Render's free plan has no cron service, so something off the target has
     // to run the task role. The schedule pulls the promoted jobs image - the
-    // same release the two web services serve - and gives it the Neon URL from
+    // same release the three web services serve - and gives it the Neon URL from
     // a secret in the stg environment.
     const workflow = read('.github/workflows/sweep-stg.yml');
     expect(workflow).toMatch(/cron: '\*\/10 \* \* \* \*'/);
@@ -525,12 +527,12 @@ describe('stack contract', () => {
     expect(workflow).not.toMatch(/nix build|RENDER_HOOK/);
 
     // The tag the sweep pulls has to exist and has to move. CI builds the jobs
-    // image on every merge, and the staging lane promotes it with the two web
+    // image on every merge, and the staging lane promotes it with the three web
     // services, so the sweep never runs a binary older than the deployed one.
     const ci = read('.github/workflows/ci.yml');
-    expect(ci).toMatch(/for name in creator-api usage-api jobs; do/);
+    expect(ci).toMatch(/for name in creator-api usage-api buyer jobs; do/);
     const pipeline = read('.github/workflows/pipeline.yml');
-    expect(pipeline).toMatch(/roles: creator-api usage-api jobs/);
+    expect(pipeline).toMatch(/roles: creator-api usage-api buyer jobs/);
   });
 
   it('carries the whole env inventory, and gives each role what compose gives it', () => {
@@ -551,7 +553,10 @@ describe('stack contract', () => {
       // The bundled database and the compose knobs are the target's own
       // business; a platform supplies both itself.
       .filter((key) => !key.startsWith('POSTGRES_') && !key.startsWith('HB_'))
-      .filter((key) => key !== 'CLOUDFLARE_TUNNEL_TOKEN');
+      .filter((key) => key !== 'CLOUDFLARE_TUNNEL_TOKEN')
+      // Compose edge host routing is the compose target's own wiring; Render
+      // routes the buyer service by its own service hostname.
+      .filter((key) => key !== 'BUYER_HOST' && key !== 'BUYER_UPSTREAM');
 
     // The inventory must reach a service somewhere, or a host would render a
     // file with a value nothing can read.
@@ -588,6 +593,9 @@ describe('stack contract', () => {
     );
     expect(keysOf(entryNamed('hummingbird-usage-api-sg')).sort()).toEqual(
       composeEnvKeys('usage-api').sort(),
+    );
+    expect(keysOf(entryNamed('hummingbird-buyer-sg')).sort()).toEqual(
+      composeEnvKeys('buyer').sort(),
     );
     // The task role is not deployed here at all, so there is no per-role
     // comparison to make: no cron service, and the migration runs in the deploy
@@ -638,6 +646,7 @@ describe('stack contract', () => {
     // the one thing this job needs to do.
     expect(workflow).toMatch(/secrets\.RENDER_HOOK_CREATOR_API/);
     expect(workflow).toMatch(/secrets\.RENDER_HOOK_USAGE_API/);
+    expect(workflow).toMatch(/secrets\.RENDER_HOOK_BUYER/);
     expect(workflow).not.toMatch(/RENDER_API_KEY/);
     expect(workflow).not.toMatch(/api\.render\.com\/v1\/services/);
 
@@ -666,42 +675,50 @@ describe('stack contract', () => {
       expect(read(bootstrap)).toMatch(/await applyMigrations\(pool\)/);
     }
 
-    // creator-api before usage-api: the API that reads the schema first is the
-    // one a buyer reaches.
+    // creator-api and usage-api before buyer: the APIs that read the schema
+    // first are the ones a buyer reaches.
     const creator = workflow.indexOf('deploy creator-api');
     expect(creator).toBeGreaterThan(-1);
     expect(creator).toBeLessThan(workflow.indexOf('deploy usage-api'));
+    expect(workflow.indexOf('deploy usage-api')).toBeLessThan(
+      workflow.indexOf('deploy buyer'),
+    );
 
-    // Three services are pulled by a hook. The dashboard is a static site with
-    // no image digest, so it is POSTed with no imgURL and builds master from
-    // the commit CI just verified. The run still probes the site, because a
-    // hook only says the build was accepted.
+    // Three image services are pulled by a hook. The dashboard is a static site
+    // with no image digest, so it is POSTed with no imgURL and builds master
+    // from the commit CI just verified. The run still probes the site, because
+    // a hook only says the build was accepted.
     expect(workflow).toMatch(
       /DASHBOARD_HOOK: \$\{\{ secrets\.RENDER_HOOK_DASHBOARD \}\}/,
     );
     expect(workflow.indexOf('deploy dashboard')).toBeGreaterThan(
-      workflow.indexOf('deploy usage-api'),
+      workflow.indexOf('deploy buyer'),
     );
     expect(workflow).toMatch(/deploy dashboard "\$DASHBOARD_HOOK" "" master/);
     expect(workflow).toMatch(/vars\.RENDER_DASHBOARD_URL/);
+    expect(workflow).toMatch(/vars\.RENDER_BUYER_URL/);
 
     // Three hooks, so a hook for a role this target does not
     // run would name a service that does not exist.
     expect(workflow).not.toMatch(/RENDER_HOOK_EXPIRE_HOLDS/);
     expect(workflow).not.toMatch(/RENDER_HOOK_PURGE_RUN_EVENTS/);
 
-    // An unset hook fails the run instead of deploying two services of three.
+    // An unset hook fails the run instead of deploying only some services.
     expect(workflow).toMatch(/no deploy hook for/);
     // A tag that was never released is refused before anything moves.
     expect(workflow).toMatch(/is not a release/);
 
-    // And the deploy is only as exact as what the promotion hands it: the two
-    // web digests cross the boundary, so the hook cannot deploy a tag that
-    // moved after the release was smoke-started.
+    // And the deploy is only as exact as what the promotion hands it: the
+    // web-service digests cross the boundary, so the hook cannot deploy a tag
+    // that moved after the release was smoke-started.
     const promote = read('.github/workflows/promote.yml');
     expect(promote).toMatch(/creator_digest: \$\{\{ steps\.point\.outputs/);
     expect(promote).toMatch(
       /creatorDigest: \$\{\{ needs\.promote\.outputs\.creator_digest \}\}/,
+    );
+    expect(promote).toMatch(/buyer_digest: \$\{\{ steps\.point\.outputs/);
+    expect(promote).toMatch(
+      /buyerDigest: \$\{\{ needs\.promote\.outputs\.buyer_digest \}\}/,
     );
   });
 
@@ -730,12 +747,12 @@ describe('stack contract', () => {
 
     expect(contract.rule).toMatch(/may change how a role is scheduled/);
 
-    // The images are the four the release builds and pushes, one per role.
+    // The images are the five the release builds and pushes, one per role.
     expect(
       Object.values(contract.roles)
         .map((role) => role.image)
         .sort(),
-    ).toEqual(['creator-api', 'edge', 'jobs', 'usage-api']);
+    ).toEqual(['buyer', 'creator-api', 'edge', 'jobs', 'usage-api']);
 
     // A web role says where it answers and how readiness is proved, and the
     // compose target proves it through the port the role declares. Readiness,
@@ -778,6 +795,7 @@ describe('stack contract', () => {
         ![
           'creator-api',
           'usage-api',
+          'buyer',
           'edge',
           'migrate',
           'expire-holds',
@@ -824,11 +842,11 @@ describe('stack contract', () => {
     // Pushing needs the one permission; reading the repository is all else.
     expect(workflow).toMatch(/packages: write/);
 
-    // The default set is the four names the compose file asks for, built from
+    // The default set is the five names the compose file asks for, built from
     // the flake rather than from a Dockerfile that could drift from it. A
     // staging caller names only the roles that fleet runs.
     expect(workflow).toMatch(
-      /ROLES: \$\{\{ inputs\.roles \|\| 'creator-api usage-api jobs edge' \}\}/,
+      /ROLES: \$\{\{ inputs\.roles \|\| 'creator-api usage-api buyer jobs edge' \}\}/,
     );
     expect(workflow).toMatch(/for name in \$\{ROLES\}; do/);
     expect(workflow).toMatch(
@@ -863,8 +881,9 @@ describe('stack contract', () => {
     expect(smoke).toMatch(/\/bin\/db-migrate/);
     expect(smoke).toMatch(/select count\(\*\) from schema_migration/);
 
-    // Readiness, not liveness, for both web roles: /readyz queries the database.
-    expect(smoke).toMatch(/for port in 3000 3001; do/);
+    // Readiness, not liveness, for all three web roles: /readyz proves each
+    // server can serve its contract, and the APIs query the database.
+    expect(smoke).toMatch(/for port in 3000 3001 3002; do/);
     expect(smoke).toMatch(/\/readyz/);
 
     // And it holds no credential beyond the registry login: the database is the
@@ -1109,7 +1128,7 @@ describe('a deployment target', () => {
       expect(written).toContain('HB_IMAGE_TAG=v9.9.9'); // from the run
       expect(written).toContain('HB_PROFILE=tunnel'); // from the target
       expect(written).toContain('DATABASE_URL=dummy-database_url'); // secret
-      expect(written).toContain('TRUST_PROXY=10.231.7.10');
+      expect(written).toContain('TRUST_PROXY=10.231.7.10,10.231.7.12');
 
       // The file a host holds is readable by root alone.
       expect(statSync(out).mode & 0o777).toBe(0o600);

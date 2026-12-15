@@ -134,10 +134,15 @@ COMMERCE_ENCRYPTION_KEY=$(random_hex)
 PURCHASE_HANDLE_KEY_VERSION=1
 PURCHASE_HANDLE_KEY=$(random_hex)
 PURCHASE_HANDLE_PREVIOUS_KEYS=
-TRUST_PROXY=10.231.7.10
+TRUST_PROXY=10.231.7.10,10.231.7.12
 DASHBOARD_ORIGIN=http://127.0.0.1:${edge_port}
 DASHBOARD_URL=http://127.0.0.1:${edge_port}
+BUYER_URL=http://buyer.localhost:${edge_port}
+BUYER_ORIGIN=http://buyer.localhost:${edge_port}
 CREATOR_API_PUBLIC_URL=http://127.0.0.1:${edge_port}
+BUYER_HOST=buyer.localhost
+BUYER_UPSTREAM=buyer:3002
+CREATOR_API_UPSTREAM=http://creator-api:3000
 OPERATOR_TOKEN=stg-check-operator
 OPERATOR_ID=operator
 ALERT_WEBHOOK_URL=
@@ -175,6 +180,11 @@ EOF
   status=$(curl -sS -o /dev/null -w '%{http_code}' "$edge/metrics")
   [[ "$status" == 404 ]] || die "/metrics through the edge returned $status, want 404"
   echo "stg: PASS /metrics through the edge: $status"
+
+  status=$(curl -sS -o /dev/null -w '%{http_code}'     -H "Host: buyer.localhost" "$edge/readyz") ||
+    die "buyer /readyz through the edge did not answer at $edge"
+  [[ "$status" == 200 ]] || die "buyer /readyz through the edge returned $status, want 200"
+  echo "stg: PASS buyer /readyz through the edge: $status"
 
   cache_control=$(curl -sS -o /dev/null -D - "$edge/v1/public/items/stg-probe" |
     tr -d '\r' | awk -F': ' 'tolower($1) == "cache-control" { print $2; exit }')

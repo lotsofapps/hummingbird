@@ -1,4 +1,6 @@
-# Edge for the V1 topology in docs/operations.md: one hostname, three backends.
+# Edge for the V1 topology in docs/operations.md: the dashboard host serves
+# creator and usage routes, and the buyer host serves buyer pages and their same-origin
+# public API proxy.
 #
 # The first matching `handle` answers, so the Usage API's prefixes are matched
 # before the Creator API's catch-all `/v1`. Upstreams default to the compose
@@ -29,6 +31,14 @@
 		respond 404
 	}
 
+	# The buyer host is separate from the dashboard/console host. It serves only
+	# the buyer single-page app and proxies its public API paths to the Creator
+	# API same-origin, so the HttpOnly purchase cookie stays first-party.
+	@buyer host {$BUYER_HOST:buyer.localhost}
+	handle @buyer {
+		reverse_proxy {$BUYER_UPSTREAM:buyer:3002}
+	}
+
 	# Health for the load balancer. The Creator API is the deployable that owns
 	# the public hostname; the Usage API's readiness is checked inside the stack
 	# (compose healthcheck) and on its own port.
@@ -54,9 +64,9 @@
 	}
 
 	# Everything else is the static dashboard build. The single-page app reads
-	# window.location, so /buy/*, /purchase and /recover need index.html too;
-	# try_files is that rewrite. Only the content-hashed /assets/* files are
-	# cached, for the one-year immutable lifetime docs/operations.md states.
+	# window.location, so fallback routes need index.html too; try_files is that
+	# rewrite. Only the content-hashed /assets/* files are cached, for the
+	# one-year immutable lifetime docs/operations.md states.
 	handle {
 		root * {$DASHBOARD_ROOT:/srv/dashboard}
 		@hashed path /assets/*

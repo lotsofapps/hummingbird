@@ -16,6 +16,13 @@
       "health": "/readyz",
       "needs": ["database"]
     },
+    "buyer": {
+      "kind": "web",
+      "image": "buyer",
+      "port": 3002,
+      "health": "/readyz",
+      "needs": []
+    },
     "jobs": {
       "kind": "task",
       "image": "jobs",

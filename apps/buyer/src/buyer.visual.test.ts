@@ -1,0 +1,711 @@
+// Browser test for the buyer pages, at phone and desktop width.
+//
+// It builds the buyer app exactly as `pnpm build` does, serves the static
+// output from a loopback server, stubs the public Creator API routes, and
+// loads the buy, purchase and recovery pages in Chromium. Screenshots land in
+// apps/buyer/test-results/buyer-visual/.
+//
+// The browser is a system Chrome, or a Chromium installed by
+// `pnpm exec playwright install chromium`, or the executable named in
+// BUYER_TEST_CHROMIUM. Only playwright-core is installed; the browser is not
+// vendored.
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join, normalize, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { build } from 'vite';
+
+const buyerRoot = fileURLToPath(new URL('..', import.meta.url));
+const defaultsDir = fileURLToPath(
+  new URL('../../dashboard/public/defaults', import.meta.url),
+);
+const screenshotDir = join(buyerRoot, 'test-results', 'buyer-visual');
+/** Set to a folder to also keep review screenshots there (for docs/evidence). */
+const evidenceDir = process.env.BUYER_EVIDENCE_DIR;
+const fixtureTime = '2026-11-18T08:00:00.000Z';
+const onePixelGif =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+const order = {
+  id: 'order_1',
+  project_id: 'project_1',
+  sellable_item_id: 'item_1',
+  slug: 'demo-item',
+  plan_version_id: 'plan_version_1',
+  provider: 'stripe',
+  payment_status: 'paid',
+  fulfillment_status: 'fulfilled',
+  price_minor: 2000,
+  currency: 'USD',
+  quota: 100,
+  quota_unit: 'requests',
+  validity_seconds: 2_592_000,
+  product_ref: 'prod_demo_1',
+  created_at: fixtureTime,
+};
+
+const item = {
+  id: 'item_1',
+  project_id: 'project_1',
+  slug: 'demo-item',
+  link_id: 'demoLink1234',
+  plan_version_id: 'plan_version_1',
+  provider: 'stripe',
+  product_ref: 'prod_demo_1',
+  endpoint_url: 'https://creator.example/metadata',
+  service_url: null,
+  creator_connection_id: 'connection_1',
+  provider_connection_id: 'provider_connection_1',
+  display_metadata: {
+    name: 'Demo item',
+    description: 'A sellable item served from the stub Creator API.',
+    image_url: onePixelGif,
+  },
+  presentation: {
+    layout: 'classic',
+    icon_url: null,
+    hero_url: null,
+    gallery_urls: [],
+  },
+  published_at: fixtureTime,
+  created_at: fixtureTime,
+};
+
+const stubs: Record<string, unknown> = {
+  [`/v1/public/items/${item.link_id}`]: {
+    slug: item.slug,
+    ...item.display_metadata,
+    presentation: item.presentation,
+    price_minor: order.price_minor,
+    currency: order.currency,
+    quota: order.quota,
+    quota_unit: order.quota_unit,
+    validity_seconds: order.validity_seconds,
+    provider: item.provider,
+    endpoint_url: item.endpoint_url,
+    seller_name: 'Willow Labs',
+    operations: { classify: 1 },
+    purchasable: true,
+  },
+  '/v1/public/purchase': {
+    payment_status: 'paid',
+    fulfillment_status: 'fulfilled',
+    claim_code: 'CLAIM-ABCD1234',
+    order_id: order.id,
+    offer_name: item.display_metadata.name,
+    provider: item.provider,
+    endpoint_url: item.endpoint_url,
+    price_minor: order.price_minor,
+    currency: order.currency,
+    quota: order.quota,
+    quota_unit: order.quota_unit,
+    validity_seconds: order.validity_seconds,
+    created_at: fixtureTime,
+    claimed_at: null,
+    service_url: null,
+    access_active: false,
+    use_link: null,
+  },
+};
+
+const mimeTypes: Record<string, string> = {
+  '.css': 'text/css',
+  '.html': 'text/html',
+  '.ico': 'image/x-icon',
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
+
+function staticServer(root: string): Promise<{ server: Server; url: string }> {
+  const server = createServer((request, response) => {
+    const pathname = decodeURIComponent(
+      new URL(request.url ?? '/', 'http://127.0.0.1').pathname,
+    );
+    const target = normalize(join(root, pathname));
+    const insideRoot = target === root || target.startsWith(root + sep);
+    const candidate = insideRoot ? target : '';
+    const file =
+      candidate && existsSync(candidate) && statSync(candidate).isFile()
+        ? candidate
+        : extname(pathname)
+          ? ''
+          : join(root, 'index.html');
+    if (!file) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, {
+      'content-type': mimeTypes[extname(file)] ?? 'application/octet-stream',
+    });
+    response.end(readFileSync(file));
+  });
+  return new Promise((ok, fail) => {
+    server.once('error', fail);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        fail(new Error('static server did not get a port'));
+        return;
+      }
+      ok({ server, url: `http://127.0.0.1:${address.port}` });
+    });
+  });
+}
+
+function chromiumExecutable(): string {
+  const candidates = [
+    process.env.BUYER_TEST_CHROMIUM,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/opt/google/chrome/chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ].filter((entry): entry is string => Boolean(entry));
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  try {
+    const installed = chromium.executablePath();
+    if (installed && existsSync(installed)) return installed;
+  } catch {
+    // No Playwright browser is installed.
+  }
+  try {
+    const found = execFileSync('which', ['chromium'], {
+      encoding: 'utf8',
+    }).trim();
+    if (found) return found;
+  } catch {
+    // No Chromium on PATH.
+  }
+  throw new Error(
+    'No Chromium found. Install Chrome, run `pnpm exec playwright install chromium`, or set BUYER_TEST_CHROMIUM.',
+  );
+}
+
+type PageOptions = {
+  /** Replaces a global stub for one path; looked up on every request. */
+  overrides?: Record<string, unknown>;
+  /** A non-GET answer, keyed by path. */
+  replies?: Record<string, { status: number; body: unknown }>;
+};
+
+async function openPage(
+  browser: Browser,
+  width: number,
+  origin: string,
+  path: string,
+  options: PageOptions = {},
+): Promise<{ page: Page; failures: string[] }> {
+  const context = await browser.newContext({
+    viewport: { width, height: width === 390 ? 844 : 900 },
+    reducedMotion: 'no-preference',
+  });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await context.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    // Keep the test off the network: the font stylesheet appears, but empty.
+    if (url.hostname === 'fonts.googleapis.com') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/css',
+        body: '',
+      });
+      return;
+    }
+    if (url.hostname === 'fonts.gstatic.com') {
+      await route.fulfill({ status: 404 });
+      return;
+    }
+    if (url.hostname === 'img.example') {
+      const name = url.pathname.replace(/^\/+/, '');
+      const file = join(defaultsDir, name);
+      if (
+        name.endsWith('.svg') &&
+        existsSync(file) &&
+        normalize(file).startsWith(normalize(defaultsDir) + sep)
+      ) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'image/svg+xml',
+          body: readFileSync(file),
+        });
+      } else {
+        await route.fulfill({ status: 404 });
+      }
+      return;
+    }
+    const pathname = url.pathname;
+    if (!pathname.startsWith('/v1/')) {
+      await route.continue();
+      return;
+    }
+    const method = route.request().method();
+    if (method !== 'GET') {
+      const reply = options.replies?.[pathname];
+      if (reply) {
+        await route.fulfill({
+          status: reply.status,
+          contentType: 'application/json',
+          body: JSON.stringify(reply.body),
+        });
+        return;
+      }
+    }
+    const overridden = options.overrides;
+    const body =
+      overridden && pathname in overridden
+        ? overridden[pathname]
+        : stubs[pathname];
+    if (body === undefined) {
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'not_found',
+          message: `No stub for ${pathname}`,
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+  });
+  const page = await context.newPage();
+  const failures: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      failures.push(`console error: ${message.text()}`);
+    }
+  });
+  page.on('pageerror', (error) => {
+    failures.push(`uncaught error: ${error.message}`);
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 500) {
+      failures.push(`HTTP ${response.status()}: ${response.request().url()}`);
+    }
+  });
+  await page.goto(`${origin}${path}`, { waitUntil: 'load' });
+  return { page, failures };
+}
+
+async function visible(
+  locator: ReturnType<Page['locator']>,
+  label: string,
+): Promise<void> {
+  try {
+    await locator.waitFor({ state: 'visible', timeout: 15_000 });
+  } catch {
+    throw new Error(`${label} did not become visible`);
+  }
+}
+
+/** Keep a viewport-sized screenshot at the width and height under test. */
+async function captureViewport(page: Page, name: string): Promise<void> {
+  await page.screenshot({ path: join(screenshotDir, name) });
+  if (evidenceDir) {
+    mkdirSync(evidenceDir, { recursive: true });
+    await page.screenshot({ path: join(evidenceDir, name) });
+  }
+}
+
+describe('buyer visual', () => {
+  let browser: Browser | undefined;
+  let server: Server | undefined;
+  let origin = '';
+  let output = '';
+
+  beforeAll(async () => {
+    output = await mkdtemp(join(tmpdir(), 'hummingbird-buyer-'));
+    await build({
+      root: buyerRoot,
+      logLevel: 'silent',
+      build: { outDir: output, emptyOutDir: true },
+    });
+    ({ server, url: origin } = await staticServer(output));
+    await rm(screenshotDir, { recursive: true, force: true });
+    mkdirSync(screenshotDir, { recursive: true });
+    browser = await chromium.launch({
+      executablePath: chromiumExecutable(),
+      headless: true,
+    });
+  }, 180_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await new Promise<void>((closed) => {
+      if (!server) {
+        closed();
+        return;
+      }
+      server.close(() => closed());
+    });
+    if (output) await rm(output, { recursive: true, force: true });
+  }, 60_000);
+
+  it(
+    'every buyer page renders at 390 and 1280 px without console error or 5xx',
+    { timeout: 240_000 },
+    async () => {
+      const pages = [
+        {
+          name: 'buy',
+          path: `/buy/${item.link_id}`,
+          heading: 'Demo item',
+          content: 'button:has-text("Buy now")',
+        },
+        {
+          name: 'purchase',
+          path: '/purchase',
+          heading: 'Payment received.',
+          content: '[data-receipt-claim]',
+        },
+        {
+          name: 'recover',
+          path: '/recover',
+          heading: 'Recover your purchase',
+          content: 'button:has-text("Send code")',
+        },
+      ];
+      for (const width of [390, 1280]) {
+        for (const entry of pages) {
+          const label = `${entry.name} at ${width}px`;
+          const { page, failures } = await openPage(
+            browser!,
+            width,
+            origin,
+            entry.path,
+          );
+          try {
+            await visible(
+              page.getByRole('heading', {
+                level: 1,
+                name: entry.heading,
+                exact: true,
+              }),
+              `${label}: heading "${entry.heading}"`,
+            );
+            await visible(
+              page.locator(entry.content).first(),
+              `${label}: content "${entry.content}"`,
+            );
+            const overflow = await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            );
+            expect(
+              overflow,
+              `${label}: page does not overflow horizontally`,
+            ).toBeLessThanOrEqual(1);
+            await page.waitForTimeout(250);
+            await page.screenshot({
+              path: join(screenshotDir, `${width}-${entry.name}.png`),
+              fullPage: true,
+            });
+            expect(
+              failures,
+              `${label}: no console error, uncaught error, or 5xx`,
+            ).toEqual([]);
+          } finally {
+            await page.context().close();
+          }
+        }
+      }
+    },
+  );
+
+  it(
+    'keeps the buy, receipt and recovery pages on their old contracts',
+    { timeout: 120_000 },
+    async () => {
+      const buy = await openPage(browser!, 390, origin, `/buy/${item.link_id}`);
+      try {
+        await visible(
+          buy.page.getByRole('heading', { level: 1, name: 'Demo item' }),
+          'buy heading',
+        );
+        await visible(
+          buy.page.getByRole('button', { name: 'Buy now' }),
+          'buy action',
+        );
+        expect(buy.failures).toEqual([]);
+      } finally {
+        await buy.page.context().close();
+      }
+
+      const purchase = await openPage(browser!, 390, origin, '/purchase');
+      try {
+        await visible(
+          purchase.page.locator('[data-receipt]'),
+          'purchase receipt',
+        );
+        expect(
+          (await purchase.page.locator('.receipt-stamp').innerText())
+            .trim()
+            .toLowerCase(),
+        ).toMatch(/^paid · /);
+        expect(await purchase.page.locator('.receipt-code').innerText()).toBe(
+          'CLAIM-ABCD1234',
+        );
+        expect(purchase.failures).toEqual([]);
+      } finally {
+        await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the paid use link on the purchase page while access is active',
+    { timeout: 120_000 },
+    async () => {
+      const useLink = 'https://creator.example/use#hb_use=test-secret';
+      const purchase = await openPage(browser!, 390, origin, '/purchase', {
+        overrides: {
+          '/v1/public/purchase': {
+            ...(stubs['/v1/public/purchase'] as Record<string, unknown>),
+            claim_code: null,
+            claimed_at: fixtureTime,
+            service_url: 'https://creator.example/use',
+            access_active: true,
+            use_link: useLink,
+          },
+        },
+      });
+      try {
+        await visible(
+          purchase.page.getByRole('heading', {
+            level: 1,
+            name: 'Your access is live.',
+          }),
+          'purchase live heading',
+        );
+        expect(
+          (
+            await purchase.page.locator('[data-receipt-use-link]').innerText()
+          ).trim(),
+        ).toContain(useLink);
+        await visible(
+          purchase.page.getByRole('button', { name: 'Copy' }),
+          'copy use link',
+        );
+        expect(
+          await purchase.page.locator('.receipt-access .label').innerText(),
+        ).toBe('USE LINK');
+        expect(purchase.failures).toEqual([]);
+      } finally {
+        await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps the access-key wording when a no-service-URL order is claimed again',
+    { timeout: 120_000 },
+    async () => {
+      const purchase = await openPage(browser!, 390, origin, '/purchase', {
+        overrides: {
+          '/v1/public/purchase': {
+            ...(stubs['/v1/public/purchase'] as Record<string, unknown>),
+            claim_code: null,
+            claimed_at: fixtureTime,
+            service_url: null,
+            access_active: true,
+            use_link: null,
+          },
+        },
+      });
+      try {
+        await visible(
+          purchase.page.getByRole('heading', {
+            level: 1,
+            name: 'Your access is live.',
+          }),
+          'purchase access-key heading',
+        );
+        expect(
+          (await purchase.page.locator('.receipt-sub').innerText()).trim(),
+        ).toBe('Use this key with the endpoint.');
+        expect(
+          await purchase.page.locator('.receipt-access .label').innerText(),
+        ).toBe('ACCESS KEY');
+        expect(
+          await purchase.page.locator('[data-receipt-use-link]').count(),
+        ).toBe(0);
+        expect(
+          (await purchase.page.locator('.receipt-note').innerText()).trim(),
+        ).toContain('This key was shown once when you claimed it.');
+        expect(
+          await purchase.page.locator('[data-receipt]').innerText(),
+        ).not.toContain('no longer active');
+        expect(purchase.failures).toEqual([]);
+      } finally {
+        await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the access key with no link right after claiming a no-service-URL order',
+    { timeout: 120_000 },
+    async () => {
+      const purchase = await openPage(browser!, 390, origin, '/purchase', {
+        replies: {
+          '/v1/public/claims/redeem': {
+            status: 200,
+            body: {
+              entitlement_id: 'entitlement_1',
+              access_secret: 'fm_paid_secret_shown_once',
+              expires_at: fixtureTime,
+              use_link: null,
+            },
+          },
+        },
+      });
+      try {
+        await visible(
+          purchase.page.getByRole('button', { name: 'Claim this code' }),
+          'claim button',
+        );
+        await purchase.page
+          .getByRole('button', { name: 'Claim this code' })
+          .click();
+        await visible(
+          purchase.page.getByRole('heading', {
+            level: 1,
+            name: 'Your access is live.',
+          }),
+          'purchase claimed access-key heading',
+        );
+        expect(
+          (await purchase.page.locator('.receipt-sub').innerText()).trim(),
+        ).toBe('Use this key with the endpoint.');
+        expect(
+          await purchase.page.locator('.receipt-access .label').innerText(),
+        ).toBe('ACCESS KEY');
+        expect(
+          await purchase.page.locator('[data-receipt-access]').innerText(),
+        ).toContain('fm_paid_••••••once');
+        expect(
+          await purchase.page.locator('[data-receipt-use-link]').count(),
+        ).toBe(0);
+        expect(
+          await purchase.page.locator('[data-receipt]').innerText(),
+        ).not.toContain('Use the link below');
+        expect(purchase.failures).toEqual([]);
+      } finally {
+        await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows a no-longer-active message after a service-URL order ends',
+    { timeout: 120_000 },
+    async () => {
+      const purchase = await openPage(browser!, 390, origin, '/purchase', {
+        overrides: {
+          '/v1/public/purchase': {
+            ...(stubs['/v1/public/purchase'] as Record<string, unknown>),
+            claim_code: null,
+            claimed_at: fixtureTime,
+            service_url: 'https://creator.example/use',
+            access_active: false,
+            use_link: null,
+          },
+        },
+      });
+      try {
+        await visible(
+          purchase.page.getByRole('heading', {
+            level: 1,
+            name: 'Your order is paid.',
+          }),
+          'purchase ended heading',
+        );
+        expect(
+          (await purchase.page.locator('.receipt-sub').innerText()).trim(),
+        ).toBe('Your order is paid. This access is no longer active.');
+        expect(
+          await purchase.page.locator('.receipt-access .label').innerText(),
+        ).toBe('USE LINK');
+        expect(
+          (await purchase.page.locator('.receipt-access').innerText()).trim(),
+        ).toContain('The use link is shown only while your access is active.');
+        expect(
+          await purchase.page.locator('[data-receipt-use-link]').count(),
+        ).toBe(0);
+        expect(purchase.failures).toEqual([]);
+      } finally {
+        await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'renders the three buyer layouts at both widths',
+    { timeout: 180_000 },
+    async () => {
+      const image = {
+        icon_url: 'https://img.example/ember.svg',
+        hero_url: 'https://img.example/aurora.svg',
+        gallery_urls: [
+          'https://img.example/tide.svg',
+          'https://img.example/grove.svg',
+        ],
+      };
+      const publicItem = (layout: 'classic' | 'split' | 'poster') => ({
+        slug: item.slug,
+        ...item.display_metadata,
+        presentation: { layout, ...image },
+        price_minor: order.price_minor,
+        currency: order.currency,
+        quota: order.quota,
+        quota_unit: order.quota_unit,
+        validity_seconds: order.validity_seconds,
+        provider: item.provider,
+        endpoint_url: item.endpoint_url,
+        seller_name: 'Willow Labs',
+        operations: { classify: 1 },
+        purchasable: true,
+      });
+
+      for (const width of [1440, 390]) {
+        for (const layout of ['classic', 'split', 'poster'] as const) {
+          const path = `/v1/public/items/${item.slug}`;
+          const { page, failures } = await openPage(
+            browser!,
+            width,
+            origin,
+            `/buy/${item.slug}`,
+            { overrides: { [path]: publicItem(layout) } },
+          );
+          try {
+            await visible(
+              page.locator(`[data-presentation-layout="${layout}"]`),
+              `${layout} buyer page`,
+            );
+            await page.waitForFunction(() =>
+              Array.from(document.images).every((entry) => entry.complete),
+            );
+            expect(failures).toEqual([]);
+            await captureViewport(page, `buyer-${layout}-${width}.png`);
+          } finally {
+            await page.context().close();
+          }
+        }
+      }
+    },
+  );
+});

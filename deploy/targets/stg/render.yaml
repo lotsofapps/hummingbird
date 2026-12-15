@@ -1,16 +1,16 @@
 # The staging fleet, on a platform that terminates TLS and routes traffic itself.
 #
 # deploy/roles.json is the contract; this file is one implementation of it:
-#   creator-api, usage-api  → two web services running the published images
+#   creator-api, usage-api, buyer → three web services running published images
 #   jobs                    → absent; Render's cron services are paid-only
 #   edge                    → absent, because Render terminates TLS and routes
 #   postgres                → absent; staging's database is Neon
 #
 # This is the free plan, and the free plan is its own shape. A workspace gets
 # 750 instance hours a month and a month is about 744, so one service can stay
-# awake and the second fits only while it is idle. A free service stops after 15
-# idle minutes and takes about a minute to wake. Two things free instances do
-# not have are the two absences below.
+# awake and the others fit only while they are idle. A free service stops after
+# 15 idle minutes and takes about a minute to wake. Two things free instances
+# do not have are the two absences below.
 #
 #   the migration   A free instance runs no preDeployCommand, so each API image
 #                   applies pending migrations itself, before it opens its
@@ -136,6 +136,14 @@ services:
       # Where: the same dashboard host.
       - key: DASHBOARD_URL
         sync: false
+      # Where: the buyer page host. Public buyer links, checkout returns and
+      # same-origin purchase requests use this host.
+      - key: BUYER_URL
+        sync: false
+      # Where: the same buyer host. The API allows this origin by name for the
+      # purchase cookie and credentialed public requests.
+      - key: BUYER_ORIGIN
+        sync: false
 
   - type: web
     name: hummingbird-usage-api-sg
@@ -153,8 +161,26 @@ services:
       - key: DATABASE_URL
         sync: false
 
+  - type: web
+    name: hummingbird-buyer-sg
+    runtime: image
+    plan: free
+    region: singapore
+    image:
+      url: ghcr.io/lotsofapps/hummingbird-buyer:stg
+      creds:
+        fromRegistryCreds:
+          name: ghcr
+    healthCheckPath: /readyz
+    envVars:
+      # The Creator API's live host. The buyer server serves the buyer SPA and
+      # proxies /v1/public/* and POST /v1/orders/:id/paid-notice here same-origin,
+      # so the HttpOnly purchase cookie stays first-party to the buyer host.
+      - key: CREATOR_API_UPSTREAM
+        value: https://flea-market-creator-api-sg.onrender.com
+
   # The dashboard, as a static site rather than an instance: it costs no
-  # instance hours, which is the only reason a third service fits here. Render
+  # instance hours, which is one reason the free plan carries this fleet. Render
   # builds it from this repository, so these are not the bytes a release
   # smoked - the exception is recorded in docs/operations.md, and `pnpm check`
   # builds the same app on every push so a broken build never reaches Render.
@@ -169,7 +195,7 @@ services:
     name: hummingbird-dashboard
     runtime: static
     # Render rebuilds this on every commit to master, so the deploy workflow
-    # does not deploy it and there is no hook secret for it. The two image
+    # does not deploy it and there is no hook secret for it. The three image
     # services are autoDeploy=off: their images are pushed by a hook, and a
     # branch trigger would only re-pull a tag that did not move.
     branch: master
@@ -203,8 +229,8 @@ services:
       - type: rewrite
         source: /auth/*
         destination: https://flea-market-creator-api-sg.onrender.com/auth/*
-      # A single-page app reads window.location, so /buy/*, /purchase and
-      # /recover all need index.html. One rewrite covers every path.
+      # A single-page app reads window.location, so every console route needs
+      # index.html. One rewrite covers every path.
       - type: rewrite
         source: /*
         destination: /index.html
@@ -242,9 +268,9 @@ services:
       - key: HUMMINGBIRD_PLATFORM
         value: staging
       # Extra handoff origins the fake may post the paid notice to, beyond the
-      # chosen platform's own origin. Set it to the static site's origin, the
-      # same value as DASHBOARD_URL: the buyer returns there and the purchase
-      # cookie lives there. Comma-separated. Not a secret.
+      # chosen platform's own origin. Set it to the buyer host's origin, the
+      # same value as BUYER_URL: the buyer returns there and the purchase cookie
+      # lives there. Comma-separated. Not a secret.
       - key: FAKE_ALLOWED_PLATFORM_ORIGINS
         sync: false
       # Render assigns the port. The host must not stay loopback, or the
@@ -260,8 +286,8 @@ services:
       # Use face: the fake verifies a buyer's use-link secret with the Usage API
       # at this public origin, presenting HUMMINGBIRD_SERVER_KEY. The dashboard
       # host proxies /v1/usage/* to the Usage API, so it is the platform's
-      # staging edge. Not a secret. Unset this or the server key and /use
-      # answers 404.
+      # staging usage origin. Not a secret. Unset this or the server key and
+      # /use answers 404.
       - key: USAGE_BASE_URL
         value: https://flea-market-dashboard.onrender.com
       # Checkout face: the fake serves the seller's page and verifies the signed

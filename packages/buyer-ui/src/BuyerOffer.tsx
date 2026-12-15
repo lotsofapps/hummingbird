@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { PublicItem } from '@hummingbird/contracts';
 import { presentationView } from '@hummingbird/contracts';
-import { api, errorMessage } from '../api';
-import { ErrorBanner } from '../components';
-import { formatDuration, formatMoney, providerName } from '../format';
+import { api, errorMessage } from './api';
+import { ErrorBanner } from './components';
+import { formatDuration, formatMoney, providerName } from './format';
 
 export function EmailRecoveryDisclosure() {
   return (

@@ -1,5 +1,16 @@
 import type { ReactNode } from 'react';
-import { providerName } from '../format';
+import { providerName } from './format';
+
+// The guide stays on the dashboard host. Buyer pages are served by the buyer
+// host, so a same-path link would land on the buyer SPA's not-found view.
+function guideHref(): string {
+  if (typeof window === 'undefined') return '/guide';
+  const host = window.location.hostname;
+  if (host === 'buyer.localhost') return 'http://localhost:8080/guide';
+  if (host.endsWith('.onrender.com'))
+    return 'https://flea-market-dashboard.onrender.com/guide';
+  return '/guide';
+}
 
 /**
  * The buyer frame. It is not the console shell: no rail, no project, no
@@ -19,7 +30,7 @@ export function BuyerShell({
           HUMMINGBIRD
         </a>
         <div className="buyer-band-right">
-          <a className="buyer-guide" href="/guide">
+          <a className="buyer-guide" href={guideHref()}>
             Guide
           </a>
           <span className="buyer-secure">

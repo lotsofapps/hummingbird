@@ -25,7 +25,7 @@ const passed: FakeBuyerResult = {
 };
 
 async function start(
-  overrides: { run?: SmokeRun; dashboardUrl?: string } = {},
+  overrides: { run?: SmokeRun; buyerUrl?: string } = {},
 ): Promise<{ server: Server; base: string }> {
   const server = createSmokeServer({ token, options, ...overrides });
   await new Promise<void>((resolve, reject) => {
@@ -106,7 +106,7 @@ describe('smoke page', () => {
     };
     const { server, base } = await start({
       run,
-      dashboardUrl: 'https://dash.example/',
+      buyerUrl: 'https://buyer.example/',
     });
     try {
       const started = await runRequest(base, `Bearer ${token}`);
@@ -117,7 +117,7 @@ describe('smoke page', () => {
       expect(state.ok).toBe(true);
       expect(state.steps).toBe(18);
       expect(state.lines).toHaveLength(1);
-      expect(state.itemLink).toBe('https://dash.example/buy/abc123DEF456');
+      expect(state.itemLink).toBe('https://buyer.example/buy/abc123DEF456');
     } finally {
       await stop(server);
     }

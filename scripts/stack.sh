@@ -14,7 +14,7 @@
 # profile and the platform; compose reads the rest. It prints the env file PATH
 # it was given and never a value from inside it.
 #
-# build builds the four platform images from the flake, for the platform named
+# build builds the five platform images from the flake, for the platform named
 # by HB_IMAGE_PLATFORM (default: the engine's platform), inside a Linux nix
 # container, then loads the archives into podman. A local arm64 image and a
 # cloud amd64 image are different artifacts, built by this same command with a
@@ -30,7 +30,7 @@ usage() {
   cat >&2 <<'EOF'
 usage: stack.sh <build|push|pull|up|down|logs|status> [--env-file FILE] [options] [service...]
 
-  build   build the four platform images for HB_IMAGE_PLATFORM and load them
+  build   build the five platform images for HB_IMAGE_PLATFORM and load them
   push    push the images this host built to HB_IMAGE_REGISTRY
   pull    pull the platform images from HB_IMAGE_REGISTRY (a host that does not build)
   up      create and start the stack, detached
@@ -270,6 +270,7 @@ cmd_build() {
         --option extra-platforms '$system' \
         'path:/src#packages.$system.creator-api-image' \
         'path:/src#packages.$system.usage-api-image' \
+        'path:/src#packages.$system.buyer-image' \
         'path:/src#packages.$system.jobs-image' \
         'path:/src#packages.$system.edge-image' |
       while read -r path; do

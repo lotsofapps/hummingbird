@@ -8,10 +8,11 @@
 # tag, the tunnel profile and the image platform. Nothing host-specific lives
 # here, and there is no second compose file for a laptop.
 #
-# Order: postgres, then `migrate` runs to completion, then `expire-holds` and
-# both APIs, then the edge once both /readyz probes pass. The edge is the only
-# published port; everything else is reachable on the compose network only. The
-# tunnel is a profile: staging sets HB_PROFILE=tunnel and cloudflared joins.
+# Order: postgres, then `migrate` runs to completion, then `expire-holds`, both
+# APIs and the buyer page server, then the edge once their /readyz probes pass.
+# The edge is the only published port; everything else is reachable on the
+# compose network only. The tunnel is a profile: staging sets HB_PROFILE=tunnel
+# and cloudflared joins.
 #
 # The bundled database is the `local` profile: a laptop runs it, a fleet host
 # points DATABASE_URL at a managed server and the profile stays off. No service
@@ -84,7 +85,8 @@ services:
       RETENTION_RUN_EVENT_DAYS: '${RETENTION_RUN_EVENT_DAYS:-400}'
     logging: *logging
 
-  # Step 3: the two APIs, each on its own port and readiness probe.
+  # Step 3: the two APIs and the buyer page server, each on its own port and
+  # readiness probe.
   creator-api:
     image: '${HB_IMAGE_REGISTRY:-}hummingbird-creator-api:${HB_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
@@ -106,6 +108,8 @@ services:
       OPERATOR_TOKEN: '${OPERATOR_TOKEN:-}'
       OPERATOR_ID: '${OPERATOR_ID:-operator}'
       DASHBOARD_ORIGIN: '${DASHBOARD_ORIGIN:-}'
+      BUYER_ORIGIN: '${BUYER_ORIGIN:-}'
+      BUYER_URL: '${BUYER_URL:-}'
       ALERT_WEBHOOK_URL: '${ALERT_WEBHOOK_URL:-}'
       SMTP_URL: '${SMTP_URL:-}'
       SMTP_FROM: '${SMTP_FROM:-}'
@@ -149,13 +153,40 @@ services:
       retries: 20
     logging: *logging
 
-  # Step 4: move traffic. Caddy holds the routing rules and the dashboard
-  # build; docs/operations.md explains the TLS tunnel in front of it.
+  buyer:
+    image: '${HB_IMAGE_REGISTRY:-}hummingbird-buyer:${HB_IMAGE_TAG:-0.1.0}'
+    restart: unless-stopped
+    environment:
+      PORT: '3002'
+      CREATOR_API_UPSTREAM: '${CREATOR_API_UPSTREAM:-http://creator-api:3000}'
+    # Pinned so the Creator API can trust the buyer proxy's forwarded headers.
+    networks:
+      default:
+        ipv4_address: 10.231.7.12
+    depends_on:
+      creator-api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - /bin/node
+        - -e
+        - 'fetch("http://127.0.0.1:3002/readyz").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logging
+
+  # Step 4: move traffic. Caddy holds the routing rules and the dashboard and
+  # buyer builds; docs/operations.md explains the TLS tunnel in front of it.
   edge:
     image: '${HB_IMAGE_REGISTRY:-}hummingbird-edge:${HB_IMAGE_TAG:-0.1.0}'
     restart: unless-stopped
     ports:
       - '${HB_EDGE_PORT:-8080}:8080'
+    environment:
+      BUYER_HOST: '${BUYER_HOST:-buyer.localhost}'
+      BUYER_UPSTREAM: '${BUYER_UPSTREAM:-buyer:3002}'
     # Pinned so the Creator API can trust exactly this address as its proxy
     # (TRUST_PROXY in the env file) instead of a whole subnet. Caddy itself
     # trusts only the tunnel, at its pinned address below.
@@ -166,6 +197,8 @@ services:
       creator-api:
         condition: service_healthy
       usage-api:
+        condition: service_healthy
+      buyer:
         condition: service_healthy
     logging: *logging
 
@@ -192,8 +225,8 @@ volumes:
   postgres-data:
 
 # A fixed subnet is host-independent: it is part of the one stack, not a value
-# for one machine. The two pinned addresses above are the proxy chain, and the
-# env file's TRUST_PROXY names the edge.
+# for one machine. The pinned addresses above are the proxy chain, and the env
+# file's TRUST_PROXY names the edge and the buyer page server.
 networks:
   default:
     ipam:

@@ -147,6 +147,8 @@ export type CreatorApiDependencies = {
   auth?: DashboardAuth | undefined;
   creatorEndpoints?: CreatorEndpointAllowlist | undefined;
   dashboardOrigin?: string | undefined;
+  /** The buyer host origin allowed to hold the purchase cookie. */
+  buyerOrigin?: string | undefined;
   /** The public page a minted ticket link points at. */
   ticketBaseUrl?: string | undefined;
   /** This deployment's own public origin, handed to creator checkout pages. */
@@ -219,6 +221,7 @@ export function createServer({
   auth,
   creatorEndpoints = noCreatorEndpoints,
   dashboardOrigin,
+  buyerOrigin,
   ticketBaseUrl,
   platformBaseUrl,
   trustProxy = false,
@@ -384,9 +387,12 @@ export function createServer({
       .type('text/plain; version=0.0.4; charset=utf-8')
       .send(metrics.render(businessGauges));
   });
-  if (dashboardOrigin) {
+  const corsOrigins = [dashboardOrigin, buyerOrigin].filter(
+    (origin): origin is string => Boolean(origin),
+  );
+  if (corsOrigins.length > 0) {
     app.register(cors, {
-      origin: dashboardOrigin,
+      origin: corsOrigins,
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['authorization', 'content-type'],
@@ -397,7 +403,11 @@ export function createServer({
     if (request.headers.authorization || !request.headers.cookie) return;
     if (request.headers['sec-fetch-site'] === 'same-origin') return;
     const origin = request.headers.origin;
-    if (origin && isSameOrigin(origin, request.host, dashboardOrigin)) return;
+    if (
+      origin &&
+      isSameOrigin(origin, request.host, dashboardOrigin, buyerOrigin)
+    )
+      return;
     return reply
       .code(403)
       .send({ code: 'forbidden', message: 'cross-origin request rejected' });
@@ -2165,6 +2175,13 @@ export function createServer({
     );
   }
 
+  app.get('/v1/public/config', async (_request, reply) => {
+    const base = ticketBaseUrl ?? platformBaseUrl;
+    return reply.send({
+      buyer_url: base ? base.replace(/\/+$/, '') : null,
+    });
+  });
+
   app.post('/v1/public/checkouts', async (request, reply) => {
     const parsed = checkoutRequest.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
@@ -2176,7 +2193,7 @@ export function createServer({
           serializeCookie(
             'fm_purchase',
             checkout.purchase_handle,
-            purchaseCookieAttributes(request, dashboardOrigin),
+            purchaseCookieAttributes(request, dashboardOrigin, buyerOrigin),
           ),
         )
         .send({
@@ -2337,7 +2354,7 @@ export function createServer({
           serializeCookie(
             'fm_purchase',
             issued.purchase_handle,
-            purchaseCookieAttributes(request, dashboardOrigin),
+            purchaseCookieAttributes(request, dashboardOrigin, buyerOrigin),
           ),
         )
         .send({ received: true });
@@ -2361,7 +2378,7 @@ export function createServer({
           clearCookie(
             'fm_purchase',
             '/v1/public/purchase',
-            purchaseCookieAttributes(request, dashboardOrigin),
+            purchaseCookieAttributes(request, dashboardOrigin, buyerOrigin),
           ),
         );
       return notFound(reply, 'purchase');
@@ -2375,7 +2392,7 @@ export function createServer({
             clearCookie(
               'fm_purchase',
               '/v1/public/purchase',
-              purchaseCookieAttributes(request, dashboardOrigin),
+              purchaseCookieAttributes(request, dashboardOrigin, buyerOrigin),
             ),
           );
         return notFound(reply, 'purchase');
@@ -2465,16 +2482,32 @@ function purchaseCookieAttributes(
     headers: Record<string, string | string[] | undefined>;
   },
   dashboardOrigin: string | undefined,
+  buyerOrigin: string | undefined,
 ) {
-  const crossSiteDashboard =
-    dashboardOrigin === headerValue(request.headers, 'origin') &&
-    headerValue(request.headers, 'sec-fetch-site') === 'cross-site';
+  const origin = headerValue(request.headers, 'origin');
+  const crossSite =
+    (dashboardOrigin !== undefined &&
+      dashboardOrigin === origin &&
+      headerValue(request.headers, 'sec-fetch-site') === 'cross-site') ||
+    (buyerOrigin !== undefined &&
+      buyerOrigin === origin &&
+      headerValue(request.headers, 'sec-fetch-site') === 'cross-site');
   return {
     path: '/v1/public/purchase',
     maxAgeSeconds: 30 * 24 * 60 * 60,
-    sameSite: crossSiteDashboard ? ('None' as const) : ('Lax' as const),
-    secure: request.protocol === 'https' || crossSiteDashboard,
+    sameSite: crossSite ? ('None' as const) : ('Lax' as const),
+    secure:
+      request.protocol === 'https' || crossSite || isHttpsOrigin(buyerOrigin),
   };
+}
+
+function isHttpsOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  try {
+    return new URL(origin).protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function hasCookie(header: string | undefined, name: string): boolean {
@@ -2526,8 +2559,10 @@ function isSameOrigin(
   origin: string,
   host: string,
   dashboardOrigin: string | undefined,
+  buyerOrigin: string | undefined,
 ): boolean {
   if (dashboardOrigin && origin === dashboardOrigin) return true;
+  if (buyerOrigin && origin === buyerOrigin) return true;
   try {
     return new URL(origin).host === host;
   } catch {

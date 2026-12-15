@@ -1,16 +1,16 @@
 import { useCallback, useState } from 'react';
 import type { ClaimRedemptionResponse } from '@hummingbird/contracts';
-import { api, errorMessage } from '../api';
-import { ErrorBanner, Loading } from '../components';
+import { api, errorMessage } from '@hummingbird/buyer-ui';
+import { ErrorBanner, Loading } from '@hummingbird/buyer-ui';
 import {
   formatDate,
   formatDuration,
   formatMoney,
   providerName,
   shortId,
-} from '../format';
-import { useRemote } from '../useRemote';
-import { BuyerShell } from './BuyerShell';
+} from '@hummingbird/buyer-ui';
+import { useRemote } from '@hummingbird/buyer-ui';
+import { BuyerShell } from '@hummingbird/buyer-ui';
 
 function endpointHost(url: string): string {
   try {

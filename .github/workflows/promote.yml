@@ -65,11 +65,12 @@ jobs:
       # the bytes the release smoke-started, not whatever the tag says later.
       creator_digest: ${{ steps.point.outputs.creator_digest }}
       usage_digest: ${{ steps.point.outputs.usage_digest }}
+      buyer_digest: ${{ steps.point.outputs.buyer_digest }}
     env:
       OWNER: ${{ github.repository_owner }}
       ENVIRONMENT: ${{ inputs.environment }}
       TAG: ${{ inputs.tag }}
-      ROLES: ${{ inputs.roles || 'creator-api usage-api jobs edge' }}
+      ROLES: ${{ inputs.roles || 'creator-api usage-api buyer jobs edge' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -137,13 +138,14 @@ jobs:
               "${image}:${ENVIRONMENT}" --format '{{json .Manifest.Digest}}' | tr -d '"')
             echo "| \`hummingbird-${name}\` | \`${ENVIRONMENT}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
             echo "${image}:${ENVIRONMENT} -> ${TAG} ${digest}"
-            # Only the two web roles are handed to the deploy. The jobs image
-            # is moved so the staging sweep runs this release's binary, but no
+            # Only the web roles are handed to the deploy. The jobs image is
+            # moved so the staging sweep runs this release's binary, but no
             # digest of it crosses to the deploy. Edge belongs to a host, and
             # this target has none.
             case "$name" in
               creator-api) echo "creator_digest=${digest}" >>"$GITHUB_OUTPUT" ;;
               usage-api) echo "usage_digest=${digest}" >>"$GITHUB_OUTPUT" ;;
+              buyer) echo "buyer_digest=${digest}" >>"$GITHUB_OUTPUT" ;;
             esac
           done
 
@@ -173,4 +175,5 @@ jobs:
       environment: ${{ inputs.environment }}
       creatorDigest: ${{ needs.promote.outputs.creator_digest }}
       usageDigest: ${{ needs.promote.outputs.usage_digest }}
+      buyerDigest: ${{ needs.promote.outputs.buyer_digest }}
     secrets: inherit

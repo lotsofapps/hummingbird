@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { RecoveryOrder } from '@hummingbird/contracts';
-import { api, errorMessage } from '../api';
-import { ErrorBanner, Empty, Loading } from '../components';
-import { formatDate } from '../format';
-import { BuyerShell } from './BuyerShell';
+import { api, errorMessage } from '@hummingbird/buyer-ui';
+import { ErrorBanner, Empty, Loading } from '@hummingbird/buyer-ui';
+import { formatDate } from '@hummingbird/buyer-ui';
+import { BuyerShell } from '@hummingbird/buyer-ui';
 
 type Stage = 'request' | 'verify' | 'orders' | 'done';
 

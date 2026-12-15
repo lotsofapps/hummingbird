@@ -34,7 +34,7 @@ services:
       # Empty serves no checkout page. Set PADDLE_NOTIFICATION_SECRET and
       # HUMMINGBIRD_SERVER_KEY to serve GET /checkout and POST /checkout/pay.
       # HUMMINGBIRD_PLATFORM names the platform Pay finishes on; unset is the
-      # local platform at 127.0.0.1:8080, which is this container, so Pay
+      # local platform at buyer.localhost:8080, which is not the host, so Pay
       # answers 502 here. Run the fake on the host, or name staging or
       # production, for Pay.
       PADDLE_NOTIFICATION_SECRET: '${PADDLE_NOTIFICATION_SECRET:-}'
