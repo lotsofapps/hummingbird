@@ -137,6 +137,7 @@ export type {
   PlanView,
   PresentationLayout,
   ProjectState,
+  ProjectEnvironment,
   ProjectView,
   ProjectServiceView,
   ProvisionedCreator,
@@ -152,6 +153,14 @@ export type {
   ProviderCatalogItem,
   ProviderPriceLinkView,
 } from './offers.js';
+export { servicePlanCheckoutRequest } from './service-plan.js';
+export type {
+  ServicePlanCheckoutRequest,
+  ServicePlanCheckoutView,
+  ServicePlanNotice,
+  ServicePlanStatus,
+  ServicePlanView,
+} from './service-plan.js';
 export type {
   AlertView,
   AlertsView,

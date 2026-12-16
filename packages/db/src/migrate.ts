@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import type { Pool, PoolClient } from 'pg';
+import { servicePlanLaunchGraceMs } from '@hummingbird/domain/service-plan';
 import { createPool } from './pool.js';
 
 const migrationDirectory = new URL('../migrations/', import.meta.url);
@@ -21,6 +22,10 @@ export async function applyMigration(
   const client: PoolClient = await pool.connect();
   try {
     await client.query('BEGIN');
+    await client.query(
+      `SELECT set_config('hummingbird.launch_grace_ms', $1, true)`,
+      [String(servicePlanLaunchGraceMs)],
+    );
     // Taken after BEGIN and before the marker is read, so the check and the
     // apply cannot be interleaved by another migrator: the second one waits
     // here, then finds the marker and does nothing.

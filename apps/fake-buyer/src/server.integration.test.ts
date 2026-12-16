@@ -16,6 +16,10 @@ import {
   createPurchaseHandleSigner,
 } from '@hummingbird/application/commerce';
 import {
+  createServicePlanUseCases,
+  createUnavailableServicePlanBilling,
+} from '@hummingbird/application/service-plan';
+import {
   createPool,
   hashCreatorKey,
   PostgresCommerceStore,
@@ -26,6 +30,7 @@ import {
   PostgresLedger,
   PostgresOfferStore,
   PostgresOperationPolicies,
+  PostgresServicePlanStore,
 } from '@hummingbird/db';
 import { applyMigrations } from '@hummingbird/db/migrate';
 import type { CreatorEndpointAllowlist } from '@hummingbird/providers';
@@ -55,6 +60,7 @@ const usageKey = 'test-usage-key';
 
 const expectedEvents = [
   'creator.provisioned',
+  'project.promoted',
   'creator.endpoint.attached',
   'plan.created',
   'plan.version.created',
@@ -216,6 +222,21 @@ async function usePage(base: string, path: string) {
 suite('fake-buyer server', () => {
   beforeAll(async () => {
     await applyMigrations(pool);
+    // Every creator provisioned by a run gets a paid plan so the fake buyer
+    // can promote its sandbox project and drive the public sale path.
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION fake_buyer_paid_plan() RETURNS trigger AS $$
+      BEGIN
+        INSERT INTO creator_service_plan (creator_id, status, paid_live_slots)
+        VALUES (NEW.id, 'active', 10)
+        ON CONFLICT (creator_id) DO NOTHING;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+      DROP TRIGGER IF EXISTS fake_buyer_paid_plan ON creator;
+      CREATE TRIGGER fake_buyer_paid_plan AFTER INSERT ON creator
+      FOR EACH ROW EXECUTE FUNCTION fake_buyer_paid_plan();
+    `);
   });
 
   beforeEach(async () => {
@@ -260,6 +281,19 @@ suite('fake-buyer server', () => {
       allowlist,
       log: (line) => serviceLines.push(JSON.stringify(line)),
     });
+    const sendEmail = async (message: {
+      to: string;
+      subject: string;
+      text: string;
+    }) => {
+      sentEmails.push(message);
+    };
+    const servicePlan = createServicePlanUseCases({
+      store: new PostgresServicePlanStore(pool),
+      billing: createUnavailableServicePlanBilling(),
+      encryption,
+      email: { send: sendEmail },
+    });
     creatorApi = createCreatorApi({
       store: new PostgresCommerceStore(pool),
       offers: new PostgresOfferStore(pool),
@@ -267,6 +301,7 @@ suite('fake-buyer server', () => {
       ledger: new PostgresLedger(pool),
       fees: new PostgresFeeModelStore(pool),
       notifications: { set: async () => ({ email: null }) },
+      servicePlan,
       creator,
       connections,
       handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
@@ -274,11 +309,7 @@ suite('fake-buyer server', () => {
       hashKey: hashCreatorKey,
       creatorEndpoints: allowlist,
       operatorToken,
-      email: {
-        send: async (message) => {
-          sentEmails.push(message);
-        },
-      },
+      email: { send: sendEmail },
       logger: {
         level: 'info',
         stream: { write: (line: string) => serviceLines.push(line) },
@@ -299,6 +330,8 @@ suite('fake-buyer server', () => {
   });
 
   afterAll(async () => {
+    await pool.query('DROP TRIGGER IF EXISTS fake_buyer_paid_plan ON creator');
+    await pool.query('DROP FUNCTION IF EXISTS fake_buyer_paid_plan()');
     await pool.end();
   });
 
@@ -440,6 +473,14 @@ suite('fake-buyer server', () => {
     });
     expect(project.status).toBe(201);
     const projectId = String(project.body.id);
+    const promoted = await httpJson(
+      creatorApiUrl,
+      'POST',
+      `/v1/projects/${projectId}/promote`,
+      { headers: creatorAuth },
+    );
+    expect(promoted.status).toBe(200);
+    expect(promoted.body.environment).toBe('live');
 
     const endpoint = await httpJson(
       creatorApiUrl,

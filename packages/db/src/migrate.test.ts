@@ -29,9 +29,10 @@ describe('applyMigration', () => {
       'CREATE TABLE test_table (id int)',
     );
     expect(pool.connect).toHaveBeenCalledTimes(1);
-    expect(client.query).toHaveBeenCalledTimes(6);
+    expect(client.query).toHaveBeenCalledTimes(7);
     expect(calls).toEqual([
       'BEGIN',
+      `SELECT set_config('hummingbird.launch_grace_ms', $1, true)`,
       // The lock is taken before the marker is read, so two migrators cannot
       // both see a file as unapplied.
       'SELECT pg_advisory_xact_lock($1)',
@@ -65,6 +66,7 @@ describe('applyMigration', () => {
     // Waited on the lock, found the marker, committed nothing.
     expect(calls).toEqual([
       'BEGIN',
+      `SELECT set_config('hummingbird.launch_grace_ms', $1, true)`,
       'SELECT pg_advisory_xact_lock($1)',
       'SELECT 1 FROM schema_migration WHERE name = $1',
       'COMMIT',

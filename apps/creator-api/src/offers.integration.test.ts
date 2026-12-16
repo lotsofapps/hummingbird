@@ -125,6 +125,16 @@ async function startHarness(): Promise<void> {
       },
     })
   ).id;
+  await pool.query(
+    `UPDATE project SET environment = 'live', made_live_at = $3
+     WHERE creator_id = $1 AND id = $2`,
+    [creatorId, projectId, now],
+  );
+  await pool.query(
+    `UPDATE creator_service_plan
+     SET status = 'active', paid_live_slots = 10 WHERE creator_id = $1`,
+    [creatorId],
+  );
   creatorConnectionId = await connections.provisionCreator({
     creatorId,
     projectId,

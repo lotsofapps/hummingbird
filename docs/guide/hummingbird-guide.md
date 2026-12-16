@@ -77,6 +77,7 @@ Raw guide files:
 | Server keys | `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/:keyId` (session cookie only) |
 | Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
 | Project services | `GET /v1/services?project_id=`, `POST /v1/services`, `PUT /v1/services/:id`, `DELETE /v1/services/:id?project_id=` |
+| Service plan | `GET /v1/service-plan`, `POST /v1/service-plan/checkout`, `POST /v1/projects/:id/promote`, `POST /v1/billing/paddle/webhook` |
 | Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
 | Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id?project_id=`, `GET /v1/items/:id/preview?project_id=`, `POST /v1/items/metadata-preview`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
 | Provider price | `GET /v1/provider/catalog`, `PUT /v1/items/:id/provider-price` |
@@ -166,8 +167,11 @@ step needs; full request and response shapes are in the linked sections.
    session, or receive one from the operator (`POST /v1/operator/creators`).
    Next: `Authorization: Bearer <server key>`.
 2. **Create a project.** `POST /v1/projects` with `{"name":"..."}` returns a
-   `project_id`; `GET /v1/projects` lists projects. Optionally set pick lists
-   with `PUT /v1/projects/:id/offer-options` and the seller name with
+   `project_id`; `GET /v1/projects` lists projects. A new project starts in
+   `sandbox`: set it up and test it, but it cannot sell until it is promoted to
+   `live`. The first sandbox project is free; each paid live slot adds one
+   sandbox slot. Optionally set pick lists with
+   `PUT /v1/projects/:id/offer-options` and the seller name with
    `PUT /v1/profile`. Next: `project_id`.
 3. **Connect the service endpoint.** `POST /v1/connections` with
    `{project_id, url, bearer_token}` returns `connection_id`. The endpoint
@@ -187,7 +191,16 @@ step needs; full request and response shapes are in the linked sections.
 6. **Publish the item.** `POST /v1/items/:id/publish?project_id=` fetches
    display metadata from the creator endpoint and marks the item live. The
    public buy link is `/buy/<link_id>`, read by
-   `GET /v1/public/items/:linkId`. Next: a published item with a buy link.
+   `GET /v1/public/items/:linkId`. A sandbox item stays unavailable to buyers.
+   Next: a published item with a buy link.
+7. **Buy live slots and promote the project.** `GET /v1/service-plan` shows
+   the account plan. `POST /v1/service-plan/checkout` with `{"live_slots":N}`
+   returns a platform Paddle `checkout_url`. After Paddle sends a verified
+   signed subscription webhook, the account has N paid live slots.
+   `POST /v1/projects/:id/promote` moves the sandbox project to `live` when a
+   live slot is available. Promotion checks only the account's slot count; no
+   project stores a paid flag. Next: a live project whose published item can
+   sell.
 
 ### Workflow 2: Buyer purchase, claim, use link, and usage
 
@@ -648,7 +661,9 @@ The response is a project view:
 {
   "id": "<uuid>",
   "name": "Northline",
+  "environment": "sandbox",
   "state": "live",
+  "restricted": false,
   "endpoint_count": 0,
   "plan_count": 0,
   "item_count": 0,
@@ -656,6 +671,38 @@ The response is a project view:
   "updated_at": "..."
 }
 ```
+
+A new project starts in `sandbox`. A sandbox project can be set up and tested,
+but it never sells: its public item view answers unavailable, and checkout,
+ticket mint and claim-code calls are refused. One sandbox project is free, and
+each paid live slot adds one sandbox slot. Buy live slots through the platform
+Paddle checkout:
+
+```bash
+curl -s "$PLATFORM/v1/service-plan" \
+  -H "authorization: Bearer $KEY"
+
+curl -s -X POST "$PLATFORM/v1/service-plan/checkout" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{"live_slots":1}'
+```
+
+The checkout returns a Paddle `checkout_url`. A verified signed Paddle webhook
+grants the slots; a browser return alone grants nothing. Promote the project
+once an available live slot exists:
+
+```bash
+curl -s -X POST "$PLATFORM/v1/projects/<project_id>/promote" \
+  -H "authorization: Bearer $KEY"
+```
+
+`GET /v1/service-plan` also returns `paid_live_slots`, `live_projects`,
+`available_live_slots`, `sandbox_limit`, `sandbox_projects`, `locked_projects`
+and any dashboard `notices`. Archiving a live project frees its live slot. If
+a renewal stays unpaid after 7 days past due, the account becomes `restricted`:
+live projects stop new sales and lock, extra sandbox projects are read-only,
+and existing buyers keep access. A later verified payment restores the plan.
 
 Optionally set the short pick lists used by editors:
 
@@ -2050,10 +2097,13 @@ creator. Unknown, foreign, or malformed project ids answer `404`.
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
 | `GET /v1/projects` | None | `[ProjectView]` | `401` auth. |
-| `POST /v1/projects` | `{"name":"1-200 chars trimmed"}` | `201 ProjectView` | `400` bad name; `401` auth. |
+| `POST /v1/projects` | `{"name":"1-200 chars trimmed"}` | `201 ProjectView` starting in `environment: "sandbox"` | `400` bad name; `401` auth; `409 sandbox_limit` when the sandbox quota is full. |
 | `PATCH /v1/projects/:id` | `{"name":"..."}` | `200 ProjectView` | `404` project; `400` bad name. |
-| `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `state: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. |
-| `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `state: "live"` | `404` project. Restores selling writes. |
+| `POST /v1/projects/:id/promote` | None | `200 ProjectView` with `environment: "live"` | `404` project; `409 no_live_slot` when no slot is available; `409 service_plan_restricted` when the plan is restricted. |
+| `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `state: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. Archiving a live project frees a live slot. |
+| `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `state: "live"` | `404` project; `409 no_live_slot` for a live project without a slot; `409 sandbox_limit` for a sandbox project over the quota. Restores selling writes. |
+| `GET /v1/service-plan` | None | `ServicePlanView` | `401` auth. |
+| `POST /v1/service-plan/checkout` | `{"live_slots": positive int}` | `200 {"checkout_url": "..."}` | `400` schema; `401` auth; `409 service_plan_restricted`; `503` Paddle unavailable. |
 | `GET /v1/projects/:id/offer-options` | None | `OfferOptionsView`: `{currencies, quota_units, validity_presets, operation_names, updated_at}` | `404` project. |
 | `PUT /v1/projects/:id/offer-options` | All four arrays: `currencies` 1-12, `quota_units` 1-20, `validity_presets` 1-20 positive ints, `operation_names` up to 50 | `200 OfferOptionsView` | `400` schema; `404` project; `503` options unavailable. |
 

@@ -223,6 +223,8 @@ export type TicketItemRecord = {
   creatorId: string;
   projectId: string;
   projectState: 'live' | 'archived';
+  projectEnvironment?: 'sandbox' | 'live';
+  projectRestricted?: boolean;
   sellableItemId: string;
   slug: string;
   productRef: string;
@@ -1659,7 +1661,12 @@ export function createCommerceUseCases({
       projectId: request.project_id,
       sellableItemId: request.sellable_item_id,
     });
-    if (!item || item.projectState !== 'live')
+    if (
+      !item ||
+      item.projectState !== 'live' ||
+      item.projectEnvironment === 'sandbox' ||
+      item.projectRestricted === true
+    )
       throw new CommerceError('not_found', 'item not found');
     if (!knownDisplayMetadata(item.displayMetadata) || !item.publishedAt)
       throw new CommerceError(
@@ -2239,7 +2246,12 @@ export function createCommerceUseCases({
         projectId: request.project_id,
         sellableItemId: request.sellable_item_id,
       });
-      if (!item || item.projectState !== 'live')
+      if (
+        !item ||
+        item.projectState !== 'live' ||
+        item.projectEnvironment === 'sandbox' ||
+        item.projectRestricted === true
+      )
         throw new CommerceError('not_found', 'item not found');
       if (
         !knownDisplayMetadata(item.displayMetadata) ||
