@@ -6,7 +6,7 @@
 //   node scripts/buyer-smoke.mjs
 //
 // The script provisions a fresh creator and its creator connection, creates a
-// plan whose checkout page is the fake creator, creates and publishes an item,
+// project whose checkout page is the fake creator, creates a plan and publishes an item,
 // reads it as a buyer, and drives checkout to the creator's page handoff. It then sends the paid notice the creator's service would send
 // after verifying Paddle's webhook, and repeats it. It redeems the claim code
 // for an entitlement, repeats the redemption to prove the refusal, and drives
@@ -231,6 +231,12 @@ try {
     undefined,
     creatorAuth,
   );
+  await call(
+    'PUT',
+    `/v1/projects/${project.id}/checkout-url`,
+    { checkout_url: fakeCheckoutUrl },
+    creatorAuth,
+  );
   pass('project', project.id);
 
   const creatorConnectionId = provision(
@@ -255,7 +261,6 @@ try {
         // more than the entitlement can ever hold, and `answer` is the cheap
         // operation the settle and release phases use.
         operations: { answer: 1, maximum: quota, over_budget: quota + 1 },
-        checkout_url: fakeCheckoutUrl,
       },
       creatorAuth,
     )

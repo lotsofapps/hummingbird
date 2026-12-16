@@ -20,6 +20,7 @@ function project(state: ProjectView['state']): ProjectView {
     endpoint_count: 1,
     plan_count: 1,
     item_count: 1,
+    checkout_url: null,
     created_at: time,
     updated_at: time,
   };
@@ -36,7 +37,6 @@ const plan: PlanView = {
   quota_unit: 'requests',
   validity_seconds: 2_592_000,
   operations: { generate: 1 },
-  checkout_url: null,
   created_at: time,
   current: true,
   items: 1,

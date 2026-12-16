@@ -32,6 +32,7 @@ import type {
   ProjectServiceView,
   ProjectView,
   SaveOfferOptionsRequest,
+  SaveProjectCheckoutUrlRequest,
   ServicePlanCheckoutRequest,
   ServicePlanCheckoutView,
   ServicePlanView,
@@ -155,6 +156,12 @@ export const api = {
     request<ProjectView>(
       'PATCH',
       `/v1/projects/${encodeURIComponent(id)}`,
+      input,
+    ),
+  saveProjectCheckoutUrl: (id: string, input: SaveProjectCheckoutUrlRequest) =>
+    request<ProjectView>(
+      'PUT',
+      `/v1/projects/${encodeURIComponent(id)}/checkout-url`,
       input,
     ),
   archiveProject: (id: string) =>

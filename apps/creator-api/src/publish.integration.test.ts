@@ -316,6 +316,13 @@ async function startHarness(): Promise<void> {
     bearerToken: 'fake-token',
     actorId: 'operator-test',
   });
+  await offers.saveProjectCheckoutUrl({
+    creatorId,
+    projectId,
+    checkoutUrl: 'https://creator.example/checkout',
+    now,
+    audit: audit('project_checkout_url_saved', 'project', projectId),
+  });
 
   const plan = await offers.createPlan({
     creatorId,
@@ -328,7 +335,6 @@ async function startHarness(): Promise<void> {
       quotaUnit: 'credits',
       validitySeconds: 86_400,
       operations: { call: 3 },
-      checkoutUrl: 'https://creator.example/checkout',
     },
     now,
     audit: audit('plan_created', 'plan_version', 'starter'),

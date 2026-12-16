@@ -522,7 +522,7 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `PADDLE_NOTIFICATION_SECRET` | Fake creator checkout face: the secret Paddle signs its notice with                                       | not used                                | The fake cannot verify the signed notice, so the checkout face stays closed and no paid notice is sent. |
 | `HUMMINGBIRD_PLATFORM`       | Fake creator checkout face: the platform whose links it completes, `development`, `staging` or `production`; unset means `development` | `production` for a production sale | The paid notice and the buyer's return go to the wrong platform, and the sale never completes.          |
 | `FAKE_ALLOWED_PLATFORM_ORIGINS` | Fake creator checkout face: extra handoff origins it may finish on, comma separated                     | Same as the platform base URL           | A handoff from the platform that made the sale is ignored, so the buyer returns to the configured platform instead. |
-| `FAKE_CHECKOUT_URL`          | Staging fixture: the fake creator's `/checkout` page, stored as the plan version's checkout URL           | not used                                | The item has no checkout page, so the buyer lands on the platform purchase page and pays nothing.       |
+| `FAKE_CHECKOUT_URL`          | Staging fixture: the fake creator's `/checkout` page, stored as the project's checkout URL                | not used                                | The project has no checkout page, so the buyer lands on the platform purchase page and pays nothing.    |
 | `JOURNAL_DIR`                | `var/runs` for the demo                                                                                   | not used                                | The fake buyer writes its journal somewhere the demo does not print.                                    |
 | `SMOKE_TOKEN`                | A random value of at least 16 characters on the smoke page service                                        | not used                                | Every run is refused, or a weak value makes the page a public trigger.                                  |
 | `SMOKE_REQUEST_TIMEOUT_MS`   | `75000`                                                                                                   | not used                                | A cold service takes longer than the timeout, so the wake fails the run.                                |
@@ -540,9 +540,10 @@ The Creator API refuses a mixed environment at startup: a
 adapter is built. The error names the variable, the stated mode and the reason.
 A successful start writes one line naming the mode and the active relaxations.
 
-The Plan version names the creator's own hosted checkout page in its optional
-`checkout_url`. When it is unset, checkout sends the buyer to the platform
-purchase page. The platform stores the item's provider name and acknowledged
+The project names the creator's own hosted checkout page in its optional
+`checkout_url`, shared by every offer in that project. When it is unset,
+checkout sends the buyer to the platform purchase page. The platform stores the
+item's provider name and acknowledged
 price link, and no provider API key, webhook secret, provider account id or
 read key. Checkout appends the order, amount and checkout key to that page. The
 provider notifies the creator service, not the platform: the creator verifies
@@ -794,10 +795,13 @@ key after the client or the operator fixes the cause is judged again.
 
 ## Connection provisioning
 
-The operator plane attaches a creator endpoint. Provider checkout pages are Plan
-settings: a Plan version's optional HTTPS `checkout_url` names the creator's
-hosted checkout page, and checkout falls back to the platform purchase page when
-it is unset. The creator's service receives its provider's webhook, verifies it
+The operator plane attaches a creator endpoint. Provider checkout pages are
+project settings: a project's optional HTTPS `checkout_url` names the creator's
+hosted checkout page for every offer in the project, and checkout falls back to
+the platform purchase page when it is unset. Migration `0042_project_checkout_url`
+backfills each project from its newest non-null plan-version `checkout_url`
+(latest `created_at`, then highest `version`, then `id`), leaves the immutable
+plan versions unchanged, and checkout reads only the project URL. The creator's service receives its provider's webhook, verifies it
 with its own notification secret, and posts the paid notice with its creator
 credentials.
 
@@ -1050,9 +1054,9 @@ restart. Three properties keep that honest:
   requires `Authorization: Bearer <HUMMINGBIRD_SERVER_KEY>`; a wrong or missing
   bearer answers 401 without saying whether a key is set. A public host is safe
   because the key is a secret, not because the routes are absent.
-- Its **checkout face completes the buyer path**. A Plan version's
-  `checkout_url` names `<fake>/checkout` as its hosted checkout page; the page
-  renders the order from the handoff link. Pay builds a Paddle
+- Its **checkout face completes the buyer path**. A project's `checkout_url`
+  names `<fake>/checkout` as its hosted checkout page for every offer in the
+  project; the page renders the order from the handoff link. Pay builds a Paddle
   `transaction.completed` notice and signs it with
   `PADDLE_NOTIFICATION_SECRET`; the fake verifies that signature, converts the
   event, and posts the paid notice to the platform with
@@ -1070,7 +1074,7 @@ restart. Three properties keep that honest:
   of this face belongs on the host. The fake never shows or logs a secret or the
   checkout key; one line per Pay names the order id, the target host and the
   outcome. `scripts/stg-fixtures.mjs` with `FAKE_CHECKOUT_URL` stores that
-  page on the plan.
+  page on the project.
 
 Attach the service URL to a creator once, with the same `HUMMINGBIRD_SERVER_KEY`
 the service holds, and it stays attached: a stable host is the reason this
@@ -1597,8 +1601,9 @@ nix develop -c bash scripts/demo.sh
 
 The fake buyer walks the whole money path against the real Creator API and
 Usage API: it provisions a creator and a creator endpoint through the operator
-routes, creates a plan with the fake checkout URL, a plan version and an item,
-publishes the item, reads it as a buyer, starts checkout, sends the creator's
+routes, creates a project and sets its checkout URL, creates a plan, a plan
+version and an item, publishes the item, reads it as a buyer, starts checkout,
+sends the creator's
 paid notice twice, redeems the claim twice (the second must be refused) and
 drives usage authorize, settle and release. It carries one run id on every request, prints
 one line per step and writes the same lines to `var/runs/<run-id>.jsonl`.
@@ -1617,11 +1622,11 @@ the SDK's platform buyer origin), optional `JOURNAL_DIR` (default `var/runs`). I
 
 ## Staging money-path fixture
 
-Staging needs a checkout page before a buyer can pay. A Plan version names the
-creator's HTTPS hosted checkout page in its optional `checkout_url`. The
-platform accepts no provider webhook, so the paid notice comes from the
-creator's service. `scripts/stg-fixtures.mjs` stores the fake page on the plan
-and its new version and, with `--verify`, drives that notice:
+Staging needs a checkout page before a buyer can pay. A project names the
+creator's HTTPS hosted checkout page in its optional `checkout_url`, shared by
+every offer in the project. The platform accepts no provider webhook, so the
+paid notice comes from the creator's service. `scripts/stg-fixtures.mjs` stores
+the fake page on the project and, with `--verify`, drives that notice:
 
 ```bash
 DATABASE_URL=<Neon URL> \
@@ -1632,8 +1637,8 @@ BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --verify
 ```
 
 The script uses only the public HTTP routes and no SQL. It provisions a
-project, a creator endpoint, a plan, a second plan version and a sellable item,
-with the fake page stored as each Plan version's `checkout_url`. The creator
+project, saves the fake page as the project's `checkout_url`, attaches a creator
+endpoint, and creates a plan, a second plan version and a sellable item. The creator
 endpoint's bearer is the creator's existing server key, passed as
 `HUMMINGBIRD_SERVER_KEY`. The key names the creator, so the run needs no
 creator id and no operator token, calls no `/v1/operator` route, and registers
@@ -1641,7 +1646,11 @@ the endpoint through `POST /v1/connections` with the creator key. Without that
 variable the run needs `OPERATOR_TOKEN`, provisions or reuses a creator, issues
 a fresh key, and prints a note that the fake's `HUMMINGBIRD_SERVER_KEY` must be
 set to that key or the endpoint check answers 401. The key is never printed.
-It acknowledges the provider price and publishes the item.
+It acknowledges the provider price and publishes the item. An existing project
+created before the migration is backfilled from its newest non-null legacy plan
+URL; a fixture project with no legacy URL keeps the platform purchase-page
+fallback until its creator sets the project checkout URL in Setup → Project or
+with `PUT /v1/projects/:id/checkout-url`.
 
 The fake creator verifies the signed Paddle notice and sends the paid notice
 itself, so its env needs the signing secret and the same creator's server key:

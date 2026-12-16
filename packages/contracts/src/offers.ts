@@ -33,6 +33,10 @@ export const createProjectRequest = z.object({
 
 export const renameProjectRequest = createProjectRequest;
 
+export const saveProjectCheckoutUrlRequest = z.object({
+  checkout_url: httpsCheckoutUrl.nullable(),
+});
+
 const planFields = {
   price_minor: z.number().int().positive().safe(),
   currency: z.string().regex(/^[A-Z]{3}$/),
@@ -42,7 +46,6 @@ const planFields = {
   operations: z
     .record(z.string().min(1).max(64), z.number().int().positive().safe())
     .default({}),
-  checkout_url: httpsCheckoutUrl.optional(),
 };
 
 export const createPlanRequest = z.object({
@@ -256,6 +259,9 @@ export const saveCreatorEndpointRequest = z.object({
 
 export type CreateProjectRequest = z.infer<typeof createProjectRequest>;
 export type RenameProjectRequest = z.infer<typeof renameProjectRequest>;
+export type SaveProjectCheckoutUrlRequest = z.infer<
+  typeof saveProjectCheckoutUrlRequest
+>;
 export type CreatePlanRequest = z.infer<typeof createPlanRequest>;
 export type CreatePlanVersionRequest = z.infer<typeof createPlanVersionRequest>;
 export type CreateOfferRequest = z.infer<typeof createOfferRequest>;
@@ -309,6 +315,7 @@ export type ProjectView = {
   endpoint_count: number;
   plan_count: number;
   item_count: number;
+  checkout_url: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -324,7 +331,6 @@ export type PlanView = {
   quota_unit: string;
   validity_seconds: number;
   operations: Record<string, number>;
-  checkout_url: string | null;
   created_at: string;
   current: boolean;
   items: number;

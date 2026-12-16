@@ -75,7 +75,7 @@ Raw guide files:
 | --- | --- |
 | Auth | `GET /auth/providers`, `GET /auth/login`, `GET /auth/login/<provider>`, `GET /auth/me`, `POST /auth/logout`, provider callback `GET /auth/<provider>/callback` (OIDC also `/auth/callback`) |
 | Server keys | `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/:keyId` (session cookie only) |
-| Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
+| Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `PUT /v1/projects/:id/checkout-url`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
 | Project services | `GET /v1/services?project_id=`, `POST /v1/services`, `PUT /v1/services/:id`, `DELETE /v1/services/:id?project_id=` |
 | Service plan | `GET /v1/service-plan`, `POST /v1/service-plan/checkout`, `POST /v1/projects/:id/promote`, `POST /v1/billing/paddle/webhook` |
 | Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
@@ -122,7 +122,7 @@ ledger.
 | Term | Meaning |
 | --- | --- |
 | Creator account | A tenant provisioned by the platform operator. One creator can link several sign-in identities that share a verified email. |
-| Project | A creator-owned grouping of plans, offers, and a service endpoint. Buyers do not see the project name except as seller context. |
+| Project | A creator-owned grouping of plans, offers, one optional checkout URL, and a service endpoint. Buyers do not see the project name except as seller context. |
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. Plan versions are immutable. |
 | Offer / item | A sellable item that names a plan version, provider, product reference, service endpoint, display metadata, and an optional presentation layout. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that creates an order, reserves one fulfillment unit, and sends the buyer to the provider checkout URL. |
@@ -171,8 +171,9 @@ step needs; full request and response shapes are in the linked sections.
    `sandbox`: set it up and test it, but it cannot sell until it is promoted to
    `live`. The first sandbox project is free; each paid live slot adds one
    sandbox slot. Optionally set pick lists with
-   `PUT /v1/projects/:id/offer-options` and the seller name with
-   `PUT /v1/profile`. Next: `project_id`.
+   `PUT /v1/projects/:id/offer-options`, the checkout page with
+   `PUT /v1/projects/:id/checkout-url` (or Setup → Project), and the seller name
+   with `PUT /v1/profile`. Next: `project_id`.
 3. **Connect the service endpoint.** `POST /v1/connections` with
    `{project_id, url, bearer_token}` returns `connection_id`. The endpoint
    answers `POST /v1/metadata`, `POST /v1/reservations`, and
@@ -449,7 +450,8 @@ curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/checkouts \
 The browser is sent to `checkout_url`. The checkout page receives the order,
 creator, amount, currency, provider, price/discount references, and custom data
 including `order_id`, `checkout_nonce` (the checkout key), and `creator_id` as
-query parameters or provider metadata. If no custom checkout URL is configured,
+query parameters or provider metadata. The handoff uses the project's checkout
+URL, shared by every offer in that project. If the project has no checkout URL,
 the platform `/purchase` page is the fallback handoff.
 
 The purchase cookie has path `/v1/public/purchase`, life 30 days, `SameSite=Lax`
@@ -697,10 +699,18 @@ The response is a project view:
   "endpoint_count": 0,
   "plan_count": 0,
   "item_count": 0,
+  "checkout_url": null,
   "created_at": "...",
   "updated_at": "..."
 }
 ```
+
+A project has one optional checkout URL shared by every offer in the project.
+Set it in Setup → Project or with `PUT /v1/projects/:id/checkout-url` and
+`{"checkout_url": "https://creator.example/checkout"}`. The URL must be HTTPS
+without credentials. Send `{"checkout_url": null}` or save an empty value to
+clear it; offers then hand buyers to the platform `/purchase` page. Archived
+projects refuse checkout URL writes.
 
 A new project starts in `sandbox`. A sandbox project can be set up and tested,
 but it never sells: its public item view answers unavailable, and checkout,
@@ -804,10 +814,10 @@ existing offers keep working.
 
 ### 5. Create plans and offers
 
-A plan defines price, currency, quota, quota unit, validity, operations, and an
-optional checkout URL. Plan versions are immutable. Changing a plan adds a new
-version or rolls back to an old version; existing orders keep the plan version
-they bought.
+A plan defines price, currency, quota, quota unit, validity, and operations.
+Plan versions are immutable. Changing a plan adds a new version or rolls back to
+an old version; existing orders keep the plan version they bought. The checkout
+URL is set once on the project in Setup, not on a plan version.
 
 Create a plan:
 
@@ -2147,6 +2157,7 @@ creator. Unknown, foreign, or malformed project ids answer `404`.
 | `GET /v1/projects` | None | `[ProjectView]` | `401` auth. |
 | `POST /v1/projects` | `{"name":"1-200 chars trimmed"}` | `201 ProjectView` starting in `environment: "sandbox"` | `400` bad name; `401` auth; `409 sandbox_limit` when the sandbox quota is full. |
 | `PATCH /v1/projects/:id` | `{"name":"..."}` | `200 ProjectView` | `404` project; `400` bad name. |
+| `PUT /v1/projects/:id/checkout-url` | `{"checkout_url":"https://..."\|null}` | `200 ProjectView` with the saved `checkout_url` | `400` not HTTPS, credentials, or bad URL; `404` project; `409 project_archived` while archived. |
 | `POST /v1/projects/:id/promote` | None | `200 ProjectView` with `environment: "live"` | `404` project; `409 no_live_slot` when no slot is available; `409 service_plan_restricted` when the plan is restricted. |
 | `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `state: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. Archiving a live project frees a live slot. |
 | `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `state: "live"` | `404` project; `409 no_live_slot` for a live project without a slot; `409 sandbox_limit` for a sandbox project over the quota. Restores selling writes. |
@@ -2199,16 +2210,15 @@ Creator auth. Plan fields:
   "quota": 100,
   "quota_unit": "requests",
   "validity_seconds": 2592000,
-  "operations": { "generate": 1 },
-  "checkout_url": "https://creator.example/checkout"
+  "operations": { "generate": 1 }
 }
 ```
 
 `price_minor`, `quota`, and every operation cost are positive safe integers.
 `currency` is three uppercase letters. `quota_unit` is 1-64 characters.
 `validity_seconds` is a positive integer; the window starts at redemption.
-`checkout_url` is optional and must be HTTPS without credentials. Operation
-names are 1-64 characters.
+Operation names are 1-64 characters. A plan version has no checkout URL; the
+project's `checkout_url` applies to every offer in the project.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
@@ -2220,7 +2230,7 @@ names are 1-64 characters.
 
 `PlanView` includes `id`, `project_id`, `name`, `version`, `price_minor`,
 `currency`, `quota`, `quota_unit`, `validity_seconds`, `operations`,
-`checkout_url`, `created_at`, `current`, and `items`.
+`created_at`, `current`, and `items`.
 
 ### Offers and items
 
@@ -2468,7 +2478,9 @@ paths to the staging fleet.
    `422 endpoint_unreachable`. Request the service `/health` (or the fake
    creator fixture's `/health`) first, wait for `200`, then run your test.
 2. **Sign in and create a project.** Use the staging dashboard origin and
-   sign-in provider configured for staging. Create or select a project.
+   sign-in provider configured for staging. Create or select a project, and set
+   its one checkout URL in Setup → Project if buyers should pay on a creator
+   checkout page.
 3. **Issue a server key.** Setup → Server keys → Issue key. Put it in your test
    service as `HUMMINGBIRD_SERVER_KEY`; never commit it or paste it into logs.
 4. **Configure your test service endpoint.** Setup → Your service → Add

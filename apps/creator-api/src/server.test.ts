@@ -51,6 +51,7 @@ const project = {
   id: projectId,
   name: 'Default',
   state: 'live' as const,
+  checkoutUrl: null,
   endpointCount: 0,
   planCount: 0,
   itemCount: 0,
@@ -69,7 +70,6 @@ const plan = {
   quotaUnit: 'credits',
   validitySeconds: 86_400,
   operations: {},
-  checkoutUrl: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   current: true,
   items: 0,
@@ -86,6 +86,9 @@ function offers(): OfferStore {
     findProject: vi.fn<OfferStore['findProject']>(async () => project),
     createProject: vi.fn<OfferStore['createProject']>(async () => project),
     renameProject: vi.fn<OfferStore['renameProject']>(async () => project),
+    saveProjectCheckoutUrl: vi.fn<OfferStore['saveProjectCheckoutUrl']>(
+      async ({ checkoutUrl }) => ({ ...project, checkoutUrl }),
+    ),
     archiveProject: vi.fn<OfferStore['archiveProject']>(async () => ({
       ...project,
       state: 'archived',
@@ -502,6 +505,11 @@ describe('creator API routes', () => {
     const requests = [
       {
         method: 'PUT' as const,
+        url: `/v1/projects/${projectId}/checkout-url`,
+        payload: { checkout_url: 'https://creator.example/checkout' },
+      },
+      {
+        method: 'PUT' as const,
         url: `/v1/projects/${projectId}/offer-options`,
         payload: {
           currencies: ['USD'],
@@ -605,6 +613,7 @@ describe('creator API routes', () => {
         message: 'The project is archived.',
       });
     }
+    expect(store.saveProjectCheckoutUrl).not.toHaveBeenCalled();
     expect(store.saveOfferOptions).not.toHaveBeenCalled();
     expect(store.createProjectService).not.toHaveBeenCalled();
     expect(store.updateProjectService).not.toHaveBeenCalled();
@@ -655,52 +664,58 @@ describe('creator API routes', () => {
     }
   });
 
-  it('takes an HTTPS checkout page on a plan and refuses any other', async () => {
+  it('takes one HTTPS checkout page on a project and refuses any other', async () => {
     const store = offers();
     server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
     const accepted = await server.inject({
-      method: 'POST',
-      url: '/v1/plans',
-      headers: { authorization: 'Bearer creator-key' },
-      payload: {
-        project_id: projectId,
-        name: 'starter',
-        price_minor: 500,
-        currency: 'USD',
-        quota: 100,
-        quota_unit: 'credits',
-        validity_seconds: 86_400,
-        operations: {},
-        checkout_url: 'https://creator.example/plan-pay',
-      },
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/checkout-url`,
+      headers,
+      payload: { checkout_url: 'https://creator.example/checkout' },
     });
-    expect(accepted.statusCode).toBe(201);
-    expect(store.createPlan).toHaveBeenCalledWith(
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json()).toMatchObject({
+      id: projectId,
+      checkout_url: 'https://creator.example/checkout',
+    });
+    expect(store.saveProjectCheckoutUrl).toHaveBeenCalledWith(
       expect.objectContaining({
-        plan: expect.objectContaining({
-          checkoutUrl: 'https://creator.example/plan-pay',
+        creatorId: 'creator-1',
+        projectId,
+        checkoutUrl: 'https://creator.example/checkout',
+        audit: expect.objectContaining({
+          action: 'project_checkout_url_saved',
         }),
       }),
     );
 
+    const cleared = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/checkout-url`,
+      headers,
+      payload: { checkout_url: null },
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json()).toMatchObject({ checkout_url: null });
+
     const refused = await server.inject({
-      method: 'POST',
-      url: '/v1/plans',
-      headers: { authorization: 'Bearer creator-key' },
-      payload: {
-        project_id: projectId,
-        name: 'starter',
-        price_minor: 500,
-        currency: 'USD',
-        quota: 100,
-        quota_unit: 'credits',
-        validity_seconds: 86_400,
-        operations: {},
-        checkout_url: 'http://creator.example/plan-pay',
-      },
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/checkout-url`,
+      headers,
+      payload: { checkout_url: 'http://creator.example/checkout' },
     });
     expect(refused.statusCode).toBe(400);
     expect(refused.json()).toMatchObject({ code: 'invalid_request' });
+
+    vi.mocked(store.findProject).mockResolvedValueOnce(null);
+    const missing = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/22222222-2222-4222-8222-222222222222/checkout-url`,
+      headers,
+      payload: { checkout_url: 'https://creator.example/checkout' },
+    });
+    expect(missing.statusCode).toBe(404);
   });
 
   it('creates the plan version and the item in one offer request', async () => {

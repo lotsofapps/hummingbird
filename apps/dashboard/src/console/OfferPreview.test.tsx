@@ -40,7 +40,6 @@ const plan: PlanView = {
   quota_unit: 'credits',
   validity_seconds: 86_400,
   operations: { call: 1 },
-  checkout_url: null,
   created_at: '2026-01-01T00:00:00.000Z',
   current: true,
   items: 1,

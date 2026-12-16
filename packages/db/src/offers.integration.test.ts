@@ -44,7 +44,6 @@ function plan() {
     quotaUnit: 'credits',
     validitySeconds: 86_400,
     operations: { call: 3 },
-    checkoutUrl: null,
   };
 }
 
@@ -453,38 +452,45 @@ suite('Postgres offer store', () => {
     ).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it('stores an HTTPS checkout page on a plan version', async () => {
-    const withPage = await store.createPlan({
+  it('stores one HTTPS checkout page on the project', async () => {
+    const saved = await store.saveProjectCheckoutUrl({
       creatorId,
       projectId,
-      name: 'with-page',
-      plan: {
-        ...plan(),
-        checkoutUrl: 'https://creator.example/plan-pay',
-      },
+      checkoutUrl: 'https://creator.example/checkout',
       now,
-      audit: audit('plan_created', 'plan_version', 'with-page'),
+      audit: audit('project_checkout_url_saved', 'project', projectId),
     });
-    expect(withPage.checkoutUrl).toBe('https://creator.example/plan-pay');
-    expect(
-      (await store.listPlans(creatorId, projectId)).find(
-        (record) => record.id === withPage.id,
-      )?.checkoutUrl,
-    ).toBe('https://creator.example/plan-pay');
+    expect(saved.checkoutUrl).toBe('https://creator.example/checkout');
+    expect((await store.findProject(creatorId, projectId))?.checkoutUrl).toBe(
+      'https://creator.example/checkout',
+    );
 
-    await expect(
-      store.createPlan({
-        creatorId,
-        projectId,
-        name: 'plain-page',
-        plan: { ...plan(), checkoutUrl: 'http://creator.example/plan-pay' },
-        now,
-        audit: audit('plan_created', 'plan_version', 'plain-page'),
-      }),
-    ).rejects.toMatchObject({
-      code: 'invalid_request',
-      message: 'checkout page must be HTTPS',
+    const cleared = await store.saveProjectCheckoutUrl({
+      creatorId,
+      projectId,
+      checkoutUrl: null,
+      now,
+      audit: audit('project_checkout_url_saved', 'project', projectId),
     });
+    expect(cleared.checkoutUrl).toBeNull();
+
+    for (const checkoutUrl of [
+      'http://creator.example/checkout',
+      'https://user:secret@creator.example/checkout',
+    ]) {
+      await expect(
+        store.saveProjectCheckoutUrl({
+          creatorId,
+          projectId,
+          checkoutUrl,
+          now,
+          audit: audit('project_checkout_url_saved', 'project', projectId),
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid_request',
+        message: 'checkout page must be HTTPS without credentials',
+      });
+    }
   });
 
   it('creates, updates, publishes and lists tenant-scoped items', async () => {

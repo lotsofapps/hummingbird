@@ -43,6 +43,7 @@ const project = {
   endpoint_count: 1,
   plan_count: 1,
   item_count: 1,
+  checkout_url: null,
   created_at: fixtureTime,
   updated_at: fixtureTime,
 };
@@ -58,7 +59,6 @@ const plan = {
   quota_unit: 'requests',
   validity_seconds: 2_592_000,
   operations: { generate: 1 },
-  checkout_url: null,
   created_at: fixtureTime,
   current: true,
   items: 1,
@@ -2151,7 +2151,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'takes a checkout URL on a plan version',
+    'saves one checkout URL on the project in Setup',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -2159,37 +2159,43 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/offers/plans',
+        '/setup/project',
         {
           written,
-          overrides: { '/v1/plans': [plan] },
           replies: {
-            '/v1/plans/Starter/versions': {
-              status: 201,
-              body: { ...plan, id: 'plan_version_2', version: 2 },
+            [`/v1/projects/${project.id}/checkout-url`]: {
+              status: 200,
+              body: {
+                ...project,
+                checkout_url: 'https://creator.example/checkout',
+              },
             },
           },
         },
       );
       try {
-        await page.locator('.olist .orow').first().click();
         await visible(
-          page.getByRole('heading', { level: 3, name: 'Starter' }),
-          'plan sheet',
+          page.getByText('Checkout URL', { exact: true }),
+          'checkout URL row',
         );
-        await page.getByRole('button', { name: 'Add version' }).click();
-        await page
+        await visible(
+          page.getByText('buyers use the platform purchase page'),
+          'checkout URL fallback',
+        );
+        await page.getByRole('button', { name: 'Edit checkout URL' }).click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'checkout URL sheet');
+        await sheet
           .getByLabel('Checkout URL')
-          .fill('https://creator.example/plan-pay');
-        await page.getByRole('button', { name: 'Review change' }).click();
-        await page.getByRole('button', { name: 'Confirm v2' }).click();
+          .fill('https://creator.example/checkout');
+        await sheet.getByRole('button', { name: 'Save' }).click();
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
-          .toMatchObject({
-            project_id: project.id,
-            checkout_url: 'https://creator.example/plan-pay',
-          });
-        expect(written.at(-1)?.path).toBe('/v1/plans/Starter/versions');
+          .toEqual({ checkout_url: 'https://creator.example/checkout' });
+        expect(written.at(-1)).toMatchObject({
+          path: `/v1/projects/${project.id}/checkout-url`,
+          method: 'PUT',
+        });
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();

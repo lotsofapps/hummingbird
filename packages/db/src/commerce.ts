@@ -585,7 +585,7 @@ export class PostgresCommerceStore implements CommerceStore {
               plan.operation_costs AS operations,
               creator.display_name AS seller_name,
               project.name AS project_name,
-              plan.checkout_url AS checkout_url,
+              project.checkout_url AS checkout_url,
               price_link.provider_price_id
        FROM sellable_item AS item
        JOIN project
