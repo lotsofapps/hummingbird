@@ -65,7 +65,13 @@ export function stageHelp(
     case 'code_issued':
       return 'The claim code is issued and waiting for the buyer to redeem it.';
     case 'in_use':
-      return 'The buyer redeemed the code. Access is in use.';
+      if (order.source !== 'off_platform')
+        return 'The buyer redeemed the code. Access is in use.';
+      if (claim?.state === 'issued')
+        return 'The buyer holds the claim code and has not redeemed it yet.';
+      if (claim?.state === 'redeemed')
+        return 'The buyer redeemed the code. Access is in use.';
+      return 'The buyer opened the sale link. Access is in use.';
     case 'failed':
       if (order.payment_status === 'failed') return 'Payment failed.';
       if (order.source === 'off_platform' && order.ticket_state === 'expired')

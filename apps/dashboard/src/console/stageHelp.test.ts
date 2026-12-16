@@ -106,6 +106,26 @@ describe('stageHelp', () => {
     );
   });
 
+  it('explains an off-platform spent ticket with an issued claim code', () => {
+    expect(
+      stageHelp(
+        { ...order, source: 'off_platform', ticket_state: 'spent' },
+        issuedClaim,
+        undefined,
+      ),
+    ).toBe('The buyer holds the claim code and has not redeemed it yet.');
+  });
+
+  it('explains an off-platform spent ticket redeemed from the sale link', () => {
+    expect(
+      stageHelp(
+        { ...order, source: 'off_platform', ticket_state: 'spent' },
+        undefined,
+        activeEntitlement,
+      ),
+    ).toBe('The buyer opened the sale link. Access is in use.');
+  });
+
   it('explains needs support', () => {
     expect(
       stageHelp(
