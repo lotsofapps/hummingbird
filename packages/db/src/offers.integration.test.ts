@@ -659,6 +659,38 @@ suite('Postgres offer store', () => {
     expect(second.linkId).not.toBe(first.linkId);
   });
 
+  it('finds an item by id without a project inside the creator only', async () => {
+    const planVersion = await createPlan();
+    const created = await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: item(planVersion.id),
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+    const otherProject = await store.createProject({
+      creatorId,
+      name: 'Second',
+      now,
+      audit: audit('project_created', 'project', creatorId),
+    });
+
+    expect((await store.findItem(creatorId, null, created.id))?.id).toBe(
+      created.id,
+    );
+    expect(
+      await store.findItem(creatorId, otherProject.id, created.id),
+    ).toBeNull();
+    expect(
+      await store.findItem(
+        '00000000-0000-0000-0000-000000000000',
+        null,
+        created.id,
+      ),
+    ).toBeNull();
+  });
+
   it('refuses a second item with the same name in one project', async () => {
     const planVersion = await createPlan();
     await store.createItem({

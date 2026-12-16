@@ -201,11 +201,11 @@ export function createBuyerServer(
 
     const headers: IncomingHttpHeaders = {};
     for (const [name, value] of Object.entries(request.headers)) {
-      if (value === undefined || hopByHop.has(name)) continue;
+      if (value === undefined || hopByHop.has(name) || name === 'host')
+        continue;
       headers[name] = value;
     }
     const originalHost = headerText(request.headers, 'host');
-    if (originalHost) headers.host = originalHost;
     headers['x-forwarded-proto'] = forwardedProto(request, request.socket);
     if (originalHost) headers['x-forwarded-host'] = originalHost;
     const priorFor = headerText(request.headers, 'x-forwarded-for');

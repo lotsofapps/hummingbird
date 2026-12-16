@@ -1968,6 +1968,77 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'opens an item-id offer from another project and selects its project',
+    { timeout: 120_000 },
+    async () => {
+      const secondProject = {
+        ...project,
+        id: 'project_2',
+        name: 'Second',
+      };
+      const secondPlan = {
+        ...plan,
+        id: 'plan_version_2',
+        project_id: secondProject.id,
+      };
+      const offerId = 'b26f3b1a-f981-41da-b5b3-2c1a4b24e048';
+      const secondItem = {
+        ...item,
+        id: offerId,
+        project_id: secondProject.id,
+        slug: 'second-item',
+        link_id: 'secondLink12',
+        plan_version_id: secondPlan.id,
+        display_metadata: {
+          ...item.display_metadata,
+          name: 'Second item',
+        },
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        `/offers/${offerId}`,
+        {
+          overrides: {
+            '/v1/projects': [project, secondProject],
+            '/v1/items?project_id=project_1': [],
+            '/v1/items?project_id=project_2': [secondItem],
+            [`/v1/items/${offerId}`]: {
+              item: secondItem,
+              plan_version: secondPlan,
+              provider_price_id: null,
+            },
+            '/v1/plans?project_id=project_2': [secondPlan],
+            '/v1/orders?project_id=project_2&limit=100': [],
+            '/v1/claims?project_id=project_2&limit=100': [],
+            '/v1/entitlements?project_id=project_2&limit=100': [],
+            '/v1/connections?project_id=project_2': {
+              display_name: 'Second',
+              creator_connections: [],
+            },
+            '/v1/services?project_id=project_2': [],
+          },
+        },
+      );
+      try {
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'second-item' }),
+          'offer heading',
+        );
+        expect(await text(page.locator('.f-chip'))).toContain('second');
+        expect(
+          await page.evaluate(() => localStorage.getItem('hb.project')),
+        ).toBe('project_2');
+        expect(new URL(page.url()).pathname).toBe(`/offers/${offerId}`);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'shows each plan once and rolls back to an older version after a confirm',
     { timeout: 120_000 },
     async () => {

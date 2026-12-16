@@ -1012,63 +1012,85 @@ export function ServiceUrlNotice({ item }: { item: ItemView }) {
   );
 }
 
+const itemIdPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function loadOffer(
+  projectId: string,
+  offerId: string,
+): Promise<OfferData> {
+  const [
+    items,
+    plans,
+    orders,
+    claims,
+    entitlements,
+    coupons,
+    connections,
+    services,
+  ] = await Promise.all([
+    api.listItems(projectId),
+    api.listPlans(projectId),
+    api.listOrders(projectId, 100),
+    api.listClaims(projectId, 100),
+    api.listEntitlements(projectId, 100),
+    api.listCoupons(),
+    api.listConnections(projectId),
+    api.listServices(projectId),
+  ]);
+  // Offer pages link by item id. An old slug link still opens, but only
+  // within the selected project, so a name shared with another project never
+  // opens the wrong item.
+  const item =
+    items.find((entry) => entry.id === offerId) ??
+    items.find((entry) => entry.slug === offerId) ??
+    null;
+  const plan = item
+    ? plans.find((entry) => entry.id === item.plan_version_id)
+    : undefined;
+  const integrationLinks = item
+    ? (await api.listIntegrationLinks(projectId, item.id)).integration_links
+    : [];
+  return {
+    item,
+    plan,
+    plans,
+    orders,
+    claims,
+    entitlements,
+    coupons: coupons.coupons.filter(
+      (coupon) => item && coupon.sellable_item_id === item.id,
+    ),
+    connections: connections.creator_connections,
+    integrationLinks,
+    services,
+  };
+}
+
 export function OfferPage({
   project,
   offerId,
   navigate,
+  onSelectProject,
 }: {
   project: ProjectView;
   offerId: string;
   navigate: (next: string) => void;
+  onSelectProject: (projectId: string) => void;
 }) {
   const load = useCallback(async (): Promise<OfferData> => {
-    const [
-      items,
-      plans,
-      orders,
-      claims,
-      entitlements,
-      coupons,
-      connections,
-      services,
-    ] = await Promise.all([
-      api.listItems(project.id),
-      api.listPlans(project.id),
-      api.listOrders(project.id, 100),
-      api.listClaims(project.id, 100),
-      api.listEntitlements(project.id, 100),
-      api.listCoupons(),
-      api.listConnections(project.id),
-      api.listServices(project.id),
-    ]);
-    // Offer pages link by item id. An old slug link still opens, but only
-    // within the selected project, so a name shared with another project never
-    // opens the wrong item.
-    const item =
-      items.find((entry) => entry.id === offerId) ??
-      items.find((entry) => entry.slug === offerId) ??
-      null;
-    const plan = item
-      ? plans.find((entry) => entry.id === item.plan_version_id)
-      : undefined;
-    const integrationLinks = item
-      ? (await api.listIntegrationLinks(project.id, item.id)).integration_links
-      : [];
-    return {
-      item,
-      plan,
-      plans,
-      orders,
-      claims,
-      entitlements,
-      coupons: coupons.coupons.filter(
-        (coupon) => item && coupon.sellable_item_id === item.id,
-      ),
-      connections: connections.creator_connections,
-      integrationLinks,
-      services,
-    };
-  }, [project.id, offerId]);
+    const data = await loadOffer(project.id, offerId);
+    if (data.item || !itemIdPattern.test(offerId)) return data;
+    let resolved;
+    try {
+      resolved = await api.getItem(offerId);
+    } catch {
+      return data;
+    }
+    if (resolved.item.project_id === project.id) return data;
+    onSelectProject(resolved.item.project_id);
+    return loadOffer(resolved.item.project_id, offerId);
+  }, [project.id, offerId, onSelectProject]);
   const remote = useRemote(load);
 
   const [edit, setEdit] = useState(false);
