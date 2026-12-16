@@ -182,6 +182,21 @@ export type ClaimRedemptionResponse = {
   use_link: string | null;
 };
 
+/** The item an unredeemed claim code names, shown before the buyer claims it. */
+export type ClaimPreview = {
+  name: string;
+  description: string;
+  image_url: string;
+  price_minor: number;
+  currency: string;
+  quota: number;
+  quota_unit: string;
+  validity_seconds: number;
+  seller_name: string;
+  endpoint_url: string;
+  created_at: string;
+};
+
 /** The mint response is the only place the one-time link appears. */
 export type MintedTicket = {
   ticket_id: string;

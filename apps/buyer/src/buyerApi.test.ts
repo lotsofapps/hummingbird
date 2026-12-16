@@ -128,6 +128,33 @@ describe('buyer API client', () => {
     );
   });
 
+  it('checks a claim code preview without redeeming it', async () => {
+    const preview = {
+      name: 'Starter',
+      description: 'A starter item',
+      image_url: 'https://example.com/item.png',
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      seller_name: 'Willow Labs',
+      endpoint_url: 'https://creator.example/api',
+      created_at: '2026-12-01T00:00:00.000Z',
+    };
+    fetchMock.mockReturnValueOnce(json(200, preview));
+    expect(await api.previewClaim('code-1')).toEqual(preview);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/public/claims/preview',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ claim_code: 'code-1' }),
+      }),
+    );
+  });
+
   it('drives the recovery flow with the session bearer token', async () => {
     fetchMock.mockReturnValueOnce(json(202, { received: true }));
     await api.requestRecovery('buyer@example.com');

@@ -111,6 +111,7 @@ describe('buyer server', () => {
         '/buy/item',
         '/purchase',
         '/recover',
+        '/redeem',
         '/ticket/token',
       ]) {
         const response = await fetch(`${url}${path}`);

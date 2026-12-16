@@ -10,6 +10,7 @@ import {
 import type {
   CheckoutRequest,
   CheckoutResponse,
+  ClaimPreview,
   ClaimRedemptionRequest,
   ClaimRedemptionResponse,
   CreatedIntegrationLink,
@@ -246,6 +247,21 @@ export type TicketItemRecord = {
   publishedAt: Date | null;
 };
 
+/** The item facts an unredeemed claim code names, read from its order. */
+export type ClaimPreviewRecord = {
+  itemName: string;
+  itemDescription: string;
+  itemImageUrl: string;
+  priceMinor: number;
+  currency: string;
+  quota: number;
+  quotaUnit: string;
+  validitySeconds: number;
+  sellerName: string;
+  endpointUrl: string;
+  createdAt: Date;
+};
+
 export type TicketRecord = {
   id: string;
   creatorId: string;
@@ -442,6 +458,9 @@ export type CommerceStore = {
     now: Date;
     audit: RedemptionAudit;
   }): Promise<ClaimRedemptionResult>;
+  findClaimPreview?(input: {
+    codeHash: string;
+  }): Promise<ClaimPreviewRecord | null>;
   findRecoverableOrders(input: {
     emailHash: string;
     since: Date;
@@ -2437,6 +2456,31 @@ export function createCommerceUseCases({
         client,
         run,
       ) as Promise<TicketClaimCodeResponse>;
+    },
+
+    async previewClaim(claimCode: string): Promise<ClaimPreview> {
+      if (!store.findClaimPreview)
+        throw new CommerceError(
+          'misconfigured',
+          'claim preview is unavailable',
+        );
+      const found = await store.findClaimPreview({
+        codeHash: sha256(claimCode),
+      });
+      if (!found) throw new CommerceError('not_found', 'claim not found');
+      return {
+        name: found.itemName,
+        description: found.itemDescription,
+        image_url: found.itemImageUrl,
+        price_minor: found.priceMinor,
+        currency: found.currency,
+        quota: found.quota,
+        quota_unit: found.quotaUnit,
+        validity_seconds: found.validitySeconds,
+        seller_name: found.sellerName,
+        endpoint_url: found.endpointUrl,
+        created_at: found.createdAt.toISOString(),
+      };
     },
 
     async redeemClaim(

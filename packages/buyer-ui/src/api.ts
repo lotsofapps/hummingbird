@@ -1,5 +1,6 @@
 import type {
   CheckoutResponse,
+  ClaimPreview,
   ClaimRedemptionResponse,
   PublicItem,
   PurchaseStatus,
@@ -78,6 +79,10 @@ export const api = {
       final_price_minor?: number;
     }>('POST', '/v1/public/coupons/quote', input),
   purchaseStatus: () => request<PurchaseStatus>('GET', '/v1/public/purchase'),
+  previewClaim: (claim_code: string) =>
+    request<ClaimPreview>('POST', '/v1/public/claims/preview', {
+      claim_code,
+    }),
   redeemClaim: (claim_code: string) =>
     request<ClaimRedemptionResponse>('POST', '/v1/public/claims/redeem', {
       claim_code,

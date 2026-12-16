@@ -56,6 +56,7 @@ export type {
   AcknowledgeProviderPriceRequest,
   CheckoutRequest,
   CheckoutResponse,
+  ClaimPreview,
   ClaimRedemptionRequest,
   ClaimRedemptionResponse,
   CouponQuoteRequest,

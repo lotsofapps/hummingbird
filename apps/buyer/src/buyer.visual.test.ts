@@ -378,6 +378,12 @@ describe('buyer visual', () => {
           heading: 'Recover your purchase',
           content: 'button:has-text("Send code")',
         },
+        {
+          name: 'redeem',
+          path: '/redeem',
+          heading: 'Redeem a claim code',
+          content: 'button:has-text("Check code")',
+        },
       ];
       for (const width of [390, 1280]) {
         for (const entry of pages) {
@@ -648,6 +654,211 @@ describe('buyer visual', () => {
         expect(purchase.failures).toEqual([]);
       } finally {
         await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'previews a claim code, claims it, and shows the live use link receipt',
+    { timeout: 120_000 },
+    async () => {
+      const useLink = 'https://creator.example/use?hb_use=fm_redeem_secret';
+      const redeem = await openPage(browser!, 390, origin, '/redeem', {
+        replies: {
+          '/v1/public/claims/preview': {
+            status: 200,
+            body: {
+              name: item.display_metadata.name,
+              description: item.display_metadata.description,
+              image_url: item.display_metadata.image_url,
+              price_minor: order.price_minor,
+              currency: order.currency,
+              quota: order.quota,
+              quota_unit: order.quota_unit,
+              validity_seconds: order.validity_seconds,
+              seller_name: 'Willow Labs',
+              endpoint_url: item.endpoint_url,
+              created_at: fixtureTime,
+            },
+          },
+          '/v1/public/claims/redeem': {
+            status: 200,
+            body: {
+              entitlement_id: 'entitlement_1',
+              access_secret: 'fm_redeem_secret',
+              expires_at: fixtureTime,
+              use_link: useLink,
+            },
+          },
+        },
+      });
+      try {
+        await visible(
+          redeem.page.getByRole('heading', {
+            level: 1,
+            name: 'Redeem a claim code',
+          }),
+          'redeem heading',
+        );
+        await redeem.page.getByLabel('Claim code').fill('CLAIM-ABCD1234');
+        await redeem.page.getByRole('button', { name: 'Check code' }).click();
+        await visible(
+          redeem.page.getByRole('heading', {
+            level: 1,
+            name: 'Demo item',
+          }),
+          'redeem preview heading',
+        );
+        expect(
+          (await redeem.page.locator('.buyer-seller').innerText()).trim(),
+        ).toContain('Willow Labs');
+        expect(
+          await redeem.page
+            .locator('[data-redeem-confirm] img.buyer-hero-image')
+            .getAttribute('src'),
+        ).toBe(item.display_metadata.image_url);
+        expect(
+          await redeem.page.locator('[data-redeem-confirm]').innerText(),
+        ).toContain('creator.example');
+        expect(redeem.page.url()).toContain('/redeem');
+        expect(redeem.page.url()).not.toContain('CLAIM-ABCD1234');
+        await redeem.page
+          .getByRole('button', { name: 'Claim this code' })
+          .click();
+        await visible(
+          redeem.page.locator('[data-redeem-receipt]'),
+          'redeem receipt',
+        );
+        await visible(
+          redeem.page.getByRole('heading', {
+            level: 1,
+            name: 'Your access is live.',
+          }),
+          'redeem live heading',
+        );
+        expect(
+          (
+            await redeem.page.locator('[data-receipt-use-link]').innerText()
+          ).trim(),
+        ).toContain(useLink);
+        expect(
+          await redeem.page.locator('.receipt-access .label').innerText(),
+        ).toBe('USE LINK');
+        expect(
+          await redeem.page.locator('[data-redeem-receipt]').innerText(),
+        ).not.toContain('CLAIM-ABCD1234');
+        expect(redeem.failures).toEqual([]);
+      } finally {
+        await redeem.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the access key once when a redeemed claim has no service URL',
+    { timeout: 120_000 },
+    async () => {
+      const redeem = await openPage(browser!, 390, origin, '/redeem', {
+        replies: {
+          '/v1/public/claims/preview': {
+            status: 200,
+            body: {
+              name: item.display_metadata.name,
+              description: item.display_metadata.description,
+              image_url: item.display_metadata.image_url,
+              price_minor: order.price_minor,
+              currency: order.currency,
+              quota: order.quota,
+              quota_unit: order.quota_unit,
+              validity_seconds: order.validity_seconds,
+              seller_name: 'Willow Labs',
+              endpoint_url: item.endpoint_url,
+              created_at: fixtureTime,
+            },
+          },
+          '/v1/public/claims/redeem': {
+            status: 200,
+            body: {
+              entitlement_id: 'entitlement_1',
+              access_secret: 'fm_redeem_secret',
+              expires_at: fixtureTime,
+              use_link: null,
+            },
+          },
+        },
+      });
+      try {
+        await redeem.page.getByLabel('Claim code').fill('CLAIM-ABCD1234');
+        await redeem.page.getByRole('button', { name: 'Check code' }).click();
+        await visible(
+          redeem.page.getByRole('heading', {
+            level: 1,
+            name: 'Demo item',
+          }),
+          'redeem preview heading',
+        );
+        await redeem.page
+          .getByRole('button', { name: 'Claim this code' })
+          .click();
+        await visible(
+          redeem.page.locator('[data-redeem-receipt]'),
+          'redeem receipt',
+        );
+        expect(
+          (await redeem.page.locator('.receipt-sub').innerText()).trim(),
+        ).toBe('Use this key with the endpoint.');
+        expect(
+          await redeem.page.locator('.receipt-access .label').innerText(),
+        ).toBe('ACCESS KEY');
+        expect(
+          (
+            await redeem.page.locator('[data-receipt-access]').innerText()
+          ).trim(),
+        ).toContain('fm_redee••••••cret');
+        expect(
+          await redeem.page.locator('[data-receipt-use-link]').count(),
+        ).toBe(0);
+        expect(redeem.failures).toEqual([]);
+      } finally {
+        await redeem.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps a buyer on the claim code form when the code is not found',
+    { timeout: 120_000 },
+    async () => {
+      const redeem = await openPage(browser!, 390, origin, '/redeem', {
+        replies: {
+          '/v1/public/claims/preview': {
+            status: 404,
+            body: { code: 'not_found', message: 'claim not found' },
+          },
+        },
+      });
+      try {
+        await redeem.page.getByLabel('Claim code').fill('NOPE');
+        await redeem.page.getByRole('button', { name: 'Check code' }).click();
+        await visible(
+          redeem.page.getByText(
+            'No unredeemed claim matches that code. Check the code and try again.',
+          ),
+          'redeem not found message',
+        );
+        expect(
+          await redeem.page
+            .getByRole('heading', {
+              level: 1,
+              name: 'Redeem a claim code',
+            })
+            .count(),
+        ).toBe(1);
+        expect(
+          redeem.failures.filter((line) => !line.includes('status of 404')),
+        ).toEqual([]);
+      } finally {
+        await redeem.page.context().close();
       }
     },
   );

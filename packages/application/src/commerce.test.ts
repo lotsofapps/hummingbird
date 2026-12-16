@@ -152,6 +152,19 @@ function fixture(
       expiresAt: new Date('2026-10-30T12:00:00Z'),
       serviceUrl: null,
     })),
+    findClaimPreview: vi.fn(async () => ({
+      itemName: 'Starter',
+      itemDescription: 'A starter plan',
+      itemImageUrl: 'https://img.example/starter.png',
+      priceMinor: 500,
+      currency: 'USD',
+      quota: 100,
+      quotaUnit: 'credits',
+      validitySeconds: 86400,
+      sellerName: 'Willow Labs',
+      endpointUrl: 'https://creator.example/api',
+      createdAt: new Date('2026-10-29T12:00:00Z'),
+    })),
     findRecoverableOrders: vi.fn(async () => [
       {
         orderId: 'order-1',
@@ -1014,6 +1027,37 @@ describe('commerce use cases', () => {
     ).rejects.toMatchObject({ code: 'unavailable' });
     expect(f.store.saveItemMetadata).not.toHaveBeenCalled();
     expect(f.log.warn).not.toHaveBeenCalled();
+  });
+
+  it('previews an unredeemed claim by hashed code without redeeming it', async () => {
+    const f = fixture();
+    await expect(f.useCases.previewClaim('code-1')).resolves.toEqual({
+      name: 'Starter',
+      description: 'A starter plan',
+      image_url: 'https://img.example/starter.png',
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86400,
+      seller_name: 'Willow Labs',
+      endpoint_url: 'https://creator.example/api',
+      created_at: '2026-10-29T12:00:00.000Z',
+    });
+    expect(f.store.findClaimPreview).toHaveBeenCalledWith({
+      codeHash: id('code-1'),
+    });
+    expect(f.store.redeemClaim).not.toHaveBeenCalled();
+  });
+
+  it('answers one generic not_found for an unknown or redeemed claim preview', async () => {
+    const f = fixture();
+    vi.mocked(f.store.findClaimPreview!).mockResolvedValueOnce(null);
+    await expect(f.useCases.previewClaim('missing')).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'claim not found',
+    });
+    expect(f.store.redeemClaim).not.toHaveBeenCalled();
   });
 
   it('redeems a claim with the code and client hashed', async () => {

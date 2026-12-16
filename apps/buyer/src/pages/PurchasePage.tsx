@@ -3,7 +3,6 @@ import type { ClaimRedemptionResponse } from '@hummingbird/contracts';
 import { api, errorMessage } from '@hummingbird/buyer-ui';
 import { ErrorBanner, Loading } from '@hummingbird/buyer-ui';
 import {
-  formatDate,
   formatDuration,
   formatMoney,
   providerName,
@@ -11,47 +10,7 @@ import {
 } from '@hummingbird/buyer-ui';
 import { useRemote } from '@hummingbird/buyer-ui';
 import { BuyerShell } from '@hummingbird/buyer-ui';
-
-function endpointHost(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-}
-
-function receiptDate(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleDateString(undefined, {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      });
-}
-
-function maskSecret(secret: string): string {
-  return `${secret.slice(0, 8)}••••••${secret.slice(-4)}`;
-}
-
-function CopySecret({ secret }: { secret: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      className="secondary copy-secret"
-      onClick={() => {
-        void navigator.clipboard?.writeText(secret).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1200);
-        });
-      }}
-    >
-      {copied ? 'Copied' : 'Copy'}
-    </button>
-  );
-}
+import { endpointHost, ReceiptAccess, ReceiptShell } from './Receipt';
 
 function ClaimForm({
   claimCode,
@@ -121,35 +80,75 @@ export function PurchasePage() {
       ) : null}
 
       {status ? (
-        <article className="receipt" data-receipt>
-          <header className="receipt-head">
-            <span className="label">RECEIPT</span>
-            {paid ? (
-              <span className="receipt-stamp">
-                PAID · {receiptDate(status.created_at)}
-              </span>
-            ) : null}
-          </header>
-
-          <h1 className="receipt-title">
-            {!paid
+        <ReceiptShell
+          paid={paid ?? false}
+          stampDate={status.created_at}
+          title={
+            !paid
               ? 'Payment received.'
               : claimed && live
                 ? 'Your access is live.'
                 : claimed
                   ? 'Your order is paid.'
-                  : 'Payment received.'}
-          </h1>
-          <p className="receipt-sub">
-            {!paid || !claimed
+                  : 'Payment received.'
+          }
+          subtitle={
+            !paid || !claimed
               ? 'Keep this page. It is your receipt.'
               : live
                 ? useLink
                   ? 'Your order is paid. Use the link below to open the service.'
                   : 'Use this key with the endpoint.'
-                : 'Your order is paid. This access is no longer active.'}
-          </p>
-
+                : 'Your order is paid. This access is no longer active.'
+          }
+          facts={[
+            { label: 'Offer', value: status.offer_name },
+            {
+              label: 'Quota',
+              value: `${status.quota} ${status.quota_unit}`,
+            },
+            {
+              label: 'Order',
+              value: shortId(status.order_id),
+              mono: true,
+            },
+            {
+              label: 'Price',
+              value: formatMoney(status.price_minor, status.currency),
+              mono: true,
+            },
+            { label: 'Provider', value: providerName(status.provider) },
+            {
+              label: 'Endpoint',
+              value: endpointHost(status.endpoint_url),
+              mono: true,
+            },
+          ]}
+          stateDetail={
+            claimed
+              ? 'Claimed'
+              : claimReady
+                ? 'Ready to claim'
+                : 'Awaiting delivery'
+          }
+          lost={
+            hasServiceUrl
+              ? 'Lost the link? Recover this purchase with the email you entered to open this page again while access is active. Ask the seller for support if access has ended.'
+              : 'Lost the link? Recover this purchase with the email you entered. Codes cannot be recovered after you claim; ask the seller for support.'
+          }
+          actions={
+            <>
+              <button
+                className="secondary"
+                type="button"
+                onClick={remote.reload}
+              >
+                Refresh
+              </button>
+              <a href="/recover">Recover purchase</a>
+            </>
+          }
+        >
           {!paid ? (
             <p className="receipt-wait">
               The payment provider has not confirmed this order yet. This page
@@ -176,135 +175,18 @@ export function PurchasePage() {
           ) : null}
 
           {claimed ? (
-            <section className="receipt-access" data-receipt-access>
-              <span className="label">
-                {hasServiceUrl ? 'USE LINK' : 'ACCESS KEY'}
-              </span>
-              {useLink ? (
-                <>
-                  <div className="receipt-secret" data-receipt-use-link>
-                    <span className="mono">{useLink}</span>
-                    <CopySecret secret={useLink} />
-                  </div>
-                  <p className="receipt-note">
-                    Open this link to use {status.offer_name}. Keep it private;
-                    it works while your access is active.
-                  </p>
-                  <dl className="receipt-facts">
-                    <div>
-                      <dt>Included</dt>
-                      <dd className="mono">
-                        {status.quota} {status.quota_unit}
-                      </dd>
-                    </div>
-                    {secret ? (
-                      <div>
-                        <dt>Expires</dt>
-                        <dd className="mono">
-                          {formatDate(secret.expires_at)}
-                        </dd>
-                      </div>
-                    ) : null}
-                  </dl>
-                </>
-              ) : secret ? (
-                <>
-                  <div className="receipt-secret">
-                    <span className="mono">
-                      {maskSecret(secret.access_secret)}
-                    </span>
-                    <CopySecret secret={secret.access_secret} />
-                  </div>
-                  <dl className="receipt-facts">
-                    <div>
-                      <dt>Endpoint</dt>
-                      <dd className="mono">
-                        {endpointHost(status.endpoint_url)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Included</dt>
-                      <dd className="mono">
-                        {status.quota} {status.quota_unit}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Expires</dt>
-                      <dd className="mono">{formatDate(secret.expires_at)}</dd>
-                    </div>
-                  </dl>
-                </>
-              ) : hasServiceUrl ? (
-                <p className="receipt-note">
-                  Your order is paid. The use link is shown only while your
-                  access is active. Ask the seller for support if you need it.
-                </p>
-              ) : (
-                <p className="receipt-note">
-                  This key was shown once when you claimed it. It cannot be
-                  shown again. Ask the seller for support if you lost it.
-                </p>
-              )}
-            </section>
+            <ReceiptAccess
+              hasServiceUrl={hasServiceUrl}
+              offerName={status.offer_name}
+              quota={status.quota}
+              quotaUnit={status.quota_unit}
+              useLink={useLink}
+              accessSecret={secret?.access_secret}
+              expiresAt={secret?.expires_at}
+              endpointUrl={status.endpoint_url}
+            />
           ) : null}
-
-          <dl className="receipt-facts">
-            <div>
-              <dt>Offer</dt>
-              <dd>{status.offer_name}</dd>
-            </div>
-            <div>
-              <dt>Quota</dt>
-              <dd>
-                {status.quota} {status.quota_unit}
-              </dd>
-            </div>
-            <div>
-              <dt>Order</dt>
-              <dd className="mono">{shortId(status.order_id)}</dd>
-            </div>
-            <div>
-              <dt>Price</dt>
-              <dd className="mono">
-                {formatMoney(status.price_minor, status.currency)}
-              </dd>
-            </div>
-            <div>
-              <dt>Provider</dt>
-              <dd>{providerName(status.provider)}</dd>
-            </div>
-            <div>
-              <dt>Endpoint</dt>
-              <dd className="mono">{endpointHost(status.endpoint_url)}</dd>
-            </div>
-          </dl>
-
-          <div className="receipt-state">
-            <span className={paid ? 'receipt-state-paid' : ''}>
-              {paid ? 'Paid' : 'Awaiting payment'}
-            </span>
-            <span>
-              {claimed
-                ? 'Claimed'
-                : claimReady
-                  ? 'Ready to claim'
-                  : 'Awaiting delivery'}
-            </span>
-          </div>
-
-          <p className="receipt-lost">
-            {hasServiceUrl
-              ? 'Lost the link? Recover this purchase with the email you entered to open this page again while access is active. Ask the seller for support if access has ended.'
-              : 'Lost the link? Recover this purchase with the email you entered. Codes cannot be recovered after you claim; ask the seller for support.'}
-          </p>
-
-          <div className="receipt-actions">
-            <button className="secondary" type="button" onClick={remote.reload}>
-              Refresh
-            </button>
-            <a href="/recover">Recover purchase</a>
-          </div>
-        </article>
+        </ReceiptShell>
       ) : null}
     </BuyerShell>
   );

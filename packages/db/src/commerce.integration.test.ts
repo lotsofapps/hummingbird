@@ -1412,6 +1412,53 @@ suite('Postgres commerce store', () => {
     ]);
   });
 
+  it('previews an unredeemed claim from its order snapshot and refuses after redemption', async () => {
+    await createClaimedOrder('event-preview', 'preview-code');
+    await pool.query(
+      `UPDATE sellable_item SET published_at = NULL,
+              display_metadata = '{"name":"Changed"}' WHERE id = $1`,
+      [snapshot.sellableItemId],
+    );
+    await pool.query(`UPDATE project SET state = 'archived' WHERE id = $1`, [
+      projectId,
+    ]);
+    expect(
+      await store.findClaimPreview({ codeHash: hash('preview-code') }),
+    ).toEqual({
+      itemName: 'Starter',
+      itemDescription: '',
+      itemImageUrl: '',
+      priceMinor: 500,
+      currency: 'USD',
+      quota: 100,
+      quotaUnit: 'credits',
+      validitySeconds: 86400,
+      sellerName: 'Default',
+      endpointUrl: 'https://creator.example/api',
+      createdAt: expect.any(Date),
+    });
+    expect(
+      await store.findClaimPreview({ codeHash: hash('missing-code') }),
+    ).toBeNull();
+
+    const now = new Date();
+    expect(
+      (
+        await store.redeemClaim({
+          codeHash: hash('preview-code'),
+          clientHash: hash('203.0.113.5'),
+          accessSecretHash: hash('secret-1'),
+          accessSecretCiphertext: 'cipher:secret-1',
+          now,
+          audit: redemptionAudit('preview-code', '203.0.113.5'),
+        })
+      ).status,
+    ).toBe('redeemed');
+    expect(
+      await store.findClaimPreview({ codeHash: hash('preview-code') }),
+    ).toBeNull();
+  });
+
   it('refuses a second redemption and keeps one entitlement', async () => {
     const { order } = await createClaimedOrder('event-twice', 'claim-code');
     const now = new Date();

@@ -4,6 +4,7 @@ import type {
   CommerceAlert,
   CommerceAudit,
   CommerceStore,
+  ClaimPreviewRecord,
   ClaimRedemptionResult,
   PublishedItem,
   PurchaseSnapshot,
@@ -1922,6 +1923,50 @@ export class PostgresCommerceStore implements CommerceStore {
         serviceUrl: row.service_url,
       };
     });
+  }
+
+  async findClaimPreview(input: {
+    codeHash: string;
+  }): Promise<ClaimPreviewRecord | null> {
+    const result = await this.pool.query<{
+      snapshot: PurchaseSnapshot;
+      created_at: Date;
+      seller_name: string | null;
+    }>(
+      `SELECT order_row.snapshot, order_row.created_at,
+              COALESCE(creator.display_name, project.name) AS seller_name
+       FROM claim_code AS claim
+       JOIN commerce_order AS order_row
+         ON order_row.creator_id = claim.creator_id
+        AND order_row.id = claim.order_id
+       JOIN creator ON creator.id = claim.creator_id
+       JOIN project
+         ON project.creator_id = claim.creator_id
+        AND project.id = order_row.project_id
+       WHERE claim.code_hash = $1 AND claim.redeemed_at IS NULL`,
+      [input.codeHash],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    const metadata = row.snapshot.metadata as {
+      name?: unknown;
+      description?: unknown;
+      image_url?: unknown;
+    };
+    const text = (value: unknown) => (typeof value === 'string' ? value : '');
+    return {
+      itemName: text(metadata.name) || row.snapshot.slug,
+      itemDescription: text(metadata.description),
+      itemImageUrl: text(metadata.image_url),
+      priceMinor: row.snapshot.priceMinor,
+      currency: row.snapshot.currency,
+      quota: row.snapshot.quota,
+      quotaUnit: row.snapshot.quotaUnit,
+      validitySeconds: row.snapshot.validitySeconds,
+      sellerName: row.seller_name ?? '',
+      endpointUrl: row.snapshot.endpointUrl,
+      createdAt: row.created_at,
+    };
   }
 
   async findTicketItem(input: {
