@@ -111,6 +111,8 @@ A new creator sees:
   - **Resend paid notice**: only while the payment waits on the creator's own notice. It
     records a payment; it never resends a claim code.
   - **History**: a sheet of that order's audit rows.
+  - **Open offer**: opens the sale's offer in the console.
+  - **Open buy page**: opens the offer's public buyer page in a new tab.
   - **Contact support**: for a failed payment, a mismatched amount, or a sale that needs
     support.
 - **Record an off-platform sale** is a sheet from Sales. It mints a ticket link for a buyer
