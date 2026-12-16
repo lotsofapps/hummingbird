@@ -4440,6 +4440,7 @@ function purchaseServer(
     })),
     issueReplacementHandle: vi.fn(async () => {}),
     redeemClaim: vi.fn(async () => ({ status: 'not_found' as const })),
+    findClaimPreview: vi.fn(async () => null),
     getPurchaseStatus: vi.fn(async (handleHash: string) =>
       handleHash === hash(statusHandle)
         ? options.purchaseStatus === undefined
@@ -5181,6 +5182,11 @@ describe('deployment contract', () => {
       }),
       server.inject({
         method: 'POST',
+        url: '/v1/public/claims/preview',
+        payload: { claim_code: 'ABCDEF' },
+      }),
+      server.inject({
+        method: 'POST',
         url: '/v1/public/claims/redeem',
         payload: { claim_code: 'ABCDEF' },
       }),
@@ -5319,6 +5325,8 @@ describe('off-platform ticket routes', () => {
       listIntegrationLinks: vi.fn(async () => []),
       revokeIntegrationLink: vi.fn(async () => null),
       findIntegrationLinkByTokenHash: vi.fn(async () => null),
+      findClaimPreview: vi.fn(async () => null),
+      redeemClaim: vi.fn(async () => ({ status: 'not_found' as const })),
       ...overrides,
     } as unknown as CommerceStore;
   }
@@ -5582,6 +5590,104 @@ describe('off-platform ticket routes', () => {
       expect(response.headers['referrer-policy']).toBe('no-referrer');
       expect(response.body).not.toContain(token);
     }
+  });
+
+  it("shows an unredeemed claim code's item and hidden facts without the code", async () => {
+    const store = ticketStore({
+      findClaimPreview: vi.fn(async () => ({
+        itemName: 'Starter',
+        itemDescription: 'A starter item',
+        itemImageUrl: 'https://creator.example/image.png',
+        priceMinor: 500,
+        currency: 'USD',
+        quota: 100,
+        quotaUnit: 'credits',
+        validitySeconds: 86_400,
+        sellerName: 'Seller',
+        endpointUrl: 'https://creator.example/api',
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+      })),
+    });
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/claims/preview',
+      payload: { claim_code: 'ABC-123' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      name: 'Starter',
+      description: 'A starter item',
+      image_url: 'https://creator.example/image.png',
+      price_minor: 500,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      seller_name: 'Seller',
+      endpoint_url: 'https://creator.example/api',
+      created_at: '2026-01-01T00:00:00.000Z',
+    });
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['referrer-policy']).toBe('no-referrer');
+    expect(response.body).not.toContain('ABC-123');
+    expect(response.body).not.toContain(
+      createHash('sha256').update('ABC-123').digest('hex'),
+    );
+    expect(store.findClaimPreview).toHaveBeenCalledWith({
+      codeHash: createHash('sha256').update('ABC-123').digest('hex'),
+    });
+    expect(store.redeemClaim).not.toHaveBeenCalled();
+  });
+
+  it('answers unknown and already redeemed claim previews with one generic refusal', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/claims/preview',
+      payload: { claim_code: 'MISSING' },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({
+      code: 'not_found',
+      message: 'claim not found',
+    });
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['referrer-policy']).toBe('no-referrer');
+    expect(store.redeemClaim).not.toHaveBeenCalled();
+  });
+
+  it('refuses a malformed claim preview body without a lookup', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const malformed = await server.inject({
+      method: 'POST',
+      url: '/v1/public/claims/preview',
+      payload: {},
+    });
+    expect(malformed.statusCode).toBe(400);
+    expect(store.findClaimPreview).not.toHaveBeenCalled();
+  });
+
+  it('limits claim preview requests to 60 a minute per client', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const response = await server.inject({
+        method: 'POST',
+        url: '/v1/public/claims/preview',
+        payload: { claim_code: 'MISSING' },
+      });
+      expect(response.statusCode, `attempt ${attempt}`).toBe(404);
+    }
+    const limited = await server.inject({
+      method: 'POST',
+      url: '/v1/public/claims/preview',
+      payload: { claim_code: 'MISSING' },
+    });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ code: 'rate_limited' });
   });
 
   it('refuses a malformed token without looking it up', async () => {

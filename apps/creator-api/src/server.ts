@@ -2359,6 +2359,23 @@ export function createServer({
     },
   );
 
+  app.post('/v1/public/claims/preview', async (request, reply) => {
+    reply.header('referrer-policy', 'no-referrer');
+    if (!ticketAllowed(request.ip))
+      return reply
+        .code(429)
+        .send({ code: 'rate_limited', message: 'Too many requests' });
+    const parsed = claimRedemption.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return await commerce.previewClaim(parsed.data.claim_code);
+    } catch (error) {
+      if (error instanceof CommerceError && error.code === 'not_found')
+        return claimRefused(reply);
+      return sendError(reply, error);
+    }
+  });
+
   app.post('/v1/public/claims/redeem', async (request, reply) => {
     const parsed = claimRedemption.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
@@ -2669,6 +2686,15 @@ function ticketRefused(reply: {
   return reply
     .code(404)
     .send({ code: 'not_found', message: 'ticket not found' });
+}
+
+/** Unknown and already redeemed claim codes answer the same refusal. */
+function claimRefused(reply: {
+  code: (status: number) => { send: (body: object) => unknown };
+}) {
+  return reply
+    .code(404)
+    .send({ code: 'not_found', message: 'claim not found' });
 }
 
 /** Unknown and revoked integration links answer the same refusal. */

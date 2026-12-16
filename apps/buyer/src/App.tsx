@@ -2,6 +2,7 @@ import { BuyerShell } from '@hummingbird/buyer-ui';
 import { BuyPage } from './pages/BuyPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { RecoverPage } from './pages/RecoverPage';
+import { RedeemPage } from './pages/RedeemPage';
 import { TicketPage } from './pages/TicketPage';
 
 function currentPath(): string {
@@ -25,6 +26,7 @@ export function App() {
   }
   if (path === '/purchase') return <PurchasePage />;
   if (path === '/recover') return <RecoverPage />;
+  if (path === '/redeem') return <RedeemPage />;
   return (
     <BuyerShell>
       <article className="buyer-offer" data-buyer-not-found>

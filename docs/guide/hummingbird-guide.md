@@ -86,7 +86,7 @@ Raw guide files:
 | Off-platform | `POST /v1/tickets`, `POST /v1/items/:id/claim-code`, `POST /v1/items/:id/integration-links`, `GET /v1/items/:id/integration-links?project_id=`, `DELETE /v1/integration-links/:id?project_id=` |
 | Paid notice | `POST /v1/orders/:id/paid-notice` |
 | Orders and creator reads | `GET /v1/orders?project_id=&limit=`, `GET /v1/orders/:id?project_id=`, `GET /v1/entitlements?project_id=&limit=`, `GET /v1/claims?project_id=&limit=`, `POST /v1/claims/:id/reveal?project_id=`, `GET /v1/entitlements/:id/balance?project_id=`, `GET /v1/audit?project_id=&limit=`, `GET /v1/alerts?project_id=&limit=`, `GET /v1/provider-fees` |
-| Public buyer | `GET /v1/public/config`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code`, `POST /v1/public/integrations/:token/claim-code` |
+| Public buyer | `GET /v1/public/config`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `POST /v1/public/claims/preview`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code`, `POST /v1/public/integrations/:token/claim-code` |
 | Purchase recovery | `POST /v1/public/purchase-recovery`, `POST /v1/public/purchase-recovery/verify`, `GET /v1/public/purchase-recovery/orders`, `POST /v1/public/purchase-recovery/handle` |
 | Usage API | `POST /v1/usage/authorize`, `POST /v1/usage/settle`, `POST /v1/usage/release`, `GET /v1/entitlements/:id/balance` |
 | Operator | `/v1/operator/creators`, `/v1/operator/creators/:creatorId/verified-email`, `/v1/operator/creators/:creatorId/keys`, `/v1/operator/creators/:creatorId/endpoint`, `/v1/operator/creators/:creatorId/keys/:keyId`, `/v1/operator/entitlements/:entitlementId/revoke`, `/v1/operator/requests`, `/v1/operator/orders/:orderId/support-handle` |
@@ -125,8 +125,8 @@ ledger.
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. Plan versions are immutable. |
 | Offer / item | A sellable item that names a plan version, provider, product reference, service endpoint, display metadata, and an optional presentation layout. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that creates an order, reserves one fulfillment unit, and sends the buyer to the provider checkout URL. |
-| Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code. |
-| Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or an off-platform sale. |
+| Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
+| Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or an off-platform sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
 | Claim link / ticket | An off-platform sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
 | Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the item names a `service_url`, a `use_link`. |
 | Use link | A buyer's link to the creator's own service. Its shape is `<service_url>?hb_use=<access_secret>`, or `<service_url>&hb_use=<access_secret>` when `service_url` already has a query string. The creator's server reads `hb_use` and validates it with the Usage API. |
@@ -212,8 +212,9 @@ step needs; full request and response shapes are in the linked sections.
    `access_active`, and `use_link` when access is active. The buyer redeems
    with `POST /v1/public/claims/redeem` and `{claim_code}`; the response has
    `entitlement_id`, `access_secret`, `expires_at`, and `use_link` when the
-   item names a `service_url`. Next: `access_secret` (and `entitlement_id` if
-   stored).
+   item names a `service_url`. A buyer who only has the code can open `/redeem`:
+   `POST /v1/public/claims/preview` shows the item before claiming. Next:
+   `access_secret` (and `entitlement_id` if stored).
 5. **Serve the use link and meter usage.** The use link is
    `<service_url>?hb_use=<secret>` (or `&hb_use=<secret>` when the service URL
    already has a query). The creator service reads `hb_use` on the server and
@@ -253,8 +254,8 @@ use link. See [Recover a purchase](#6-recover-a-purchase).
    chooses `POST /v1/public/tickets/:token/redeem` (returns
    `{entitlement_id, access_secret, expires_at}`) or
    `POST /v1/public/tickets/:token/claim-code` (returns `{claim_code}`); for a
-   claim code the buyer uses `POST /v1/public/claims/redeem` (returns
-   `{entitlement_id, access_secret, expires_at, use_link}`). Next: the service
+   claim code the buyer opens `/redeem` or calls `POST /v1/public/claims/redeem`
+   (returns `{entitlement_id, access_secret, expires_at, use_link}`). Next: the service
    calls the Usage API as in Workflow 2. See
    [Off-platform sales and claim codes](#off-platform-sales-and-claim-codes).
 
@@ -281,7 +282,7 @@ explicit origin you already checked against an allowlist.
 | --- | --- | --- | --- |
 | Creator service | Creator API key (server key) | `Authorization: Bearer <key>` | Creator routes except `/v1/keys`; Usage API. |
 | Signed-in creator browser | Session cookie `hb_session` | `Cookie` (HttpOnly, server-managed) | Creator routes including `/v1/keys`. |
-| Public buyer | None, or purchase cookie / handle, or ticket / integration-link token | `fm_purchase` cookie scoped to `/v1/public/purchase`; token in the ticket or integration-link path | Public item, checkout, purchase status, ticket, claim redemption, recovery; an integration-link token authorizes sales for its one item only. |
+| Public buyer | None, or purchase cookie / handle, or ticket / integration-link token | `fm_purchase` cookie scoped to `/v1/public/purchase`; token in the ticket or integration-link path | Public item, checkout, purchase status, ticket, claim preview and redemption, recovery; an integration-link token authorizes sales for its one item only. |
 | Operator | `OPERATOR_TOKEN` | `Authorization: Bearer <token>` | `/v1/operator/*` only. |
 | Payment provider | Provider webhook signed with creator's own provider secret | Sent to the creator service, not to Hummingbird | The creator service verifies it and sends a paid notice. |
 
@@ -334,10 +335,11 @@ use link, and revocation purges both the secret hash and the encrypted copy.
 ## Buyer journey
 
 Buyers do not have platform accounts. A buyer can buy a card sale from a public
-buy link, redeem a claim code, or spend an off-platform ticket link. Buyer
-pages are served by the buyer host (`https://hummingbird-buyer-sg.onrender.com`
-on staging, `http://buyer.localhost:8080` in development), separate from the
-dashboard origin used for API calls below.
+buy link, redeem a claim code on `/redeem` or `/purchase`, or spend an
+off-platform ticket link. Buyer pages are served by the buyer host
+(`https://hummingbird-buyer-sg.onrender.com` on staging,
+`http://buyer.localhost:8080` in development), separate from the dashboard
+origin used for API calls below.
 
 ### 1. Open the offer
 
@@ -499,8 +501,30 @@ unredeemed. `service_url` is the item's Service URL, or null for an older item
 stored without one. `access_active` is true while a redeemed entitlement is
 unrevoked and unexpired. `use_link` is present only while `access_active` is
 true and the item names a `service_url`. The `/purchase` page shows the code
-and a "Claim this code" button. Creator-side order and claim reads are in
+and a "Claim this code" button. A buyer who only has a claim code can open
+`/redeem`: the page takes the code in a form (not the URL), shows the item the
+code redeems, and asks the buyer to confirm before claiming. The code never
+appears in the URL or logs. Creator-side order and claim reads are in
 [Orders, entitlements, and claims API](#orders-entitlements-and-claims-api).
+
+To show the item without spending the code, call:
+
+```bash
+curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/claims/preview \
+  -H 'content-type: application/json' \
+  -d '{"claim_code":"<claim_code>"}'
+```
+
+The response is `ClaimPreview`: `{name, description, image_url, price_minor,
+currency, quota, quota_unit, validity_seconds, seller_name, endpoint_url,
+created_at}`. The item facts come from the paid order's snapshot, so a later
+item edit, unpublish or archive does not hide an issued code. The route writes
+nothing, never returns the code, its hash, the order id, the provider or the
+item id, and answers an unknown, redeemed or malformed-lookup code with one
+generic `404 {"code":"not_found","message":"claim not found"}`. Like the
+ticket routes, it shares a limit of 60 requests per minute per client IP and
+sends `Referrer-Policy: no-referrer` and no-store cache headers.
+
 Redeem with:
 
 ```bash
@@ -1459,10 +1483,11 @@ The buyer opens `/ticket/<token>`. That page can:
 
 Either choice spends the ticket exactly once; the other choice and later reads
 answer a generic `404 {"code":"not_found","message":"ticket not found"}`. The
-buyer can then redeem the claim code on `/purchase` or via
-`POST /v1/public/claims/redeem`. Public ticket routes are limited to 60
-requests per minute per client IP and answer `429 rate_limited` when exceeded;
-they also send `Referrer-Policy: no-referrer` and no-store cache headers.
+buyer can then redeem the claim code on `/redeem`, on `/purchase`, or via
+`POST /v1/public/claims/redeem`. The public claim preview and ticket routes are
+limited to 60 requests per minute per client IP and answer `429 rate_limited`
+when exceeded; they also send `Referrer-Policy: no-referrer` and no-store cache
+headers.
 
 ### Claim code
 
@@ -1576,11 +1601,11 @@ id, creation or revocation date and **Revoke** control. The link is a
 capability for that one item, not a creator API key.
 
 Use a **claim code** when you will send the buyer one code directly (for
-example in a chat or invoice) and the buyer will redeem it on `/purchase` or
-through `POST /v1/public/claims/redeem`. Use a **ticket link** when you want to
-send the buyer a single link where they choose between an access secret and a
-claim code, or when you want the link to be usable once without minting the
-code yourself.
+example in a chat or invoice) and the buyer will redeem it on `/redeem`, on
+`/purchase`, or through `POST /v1/public/claims/redeem`. Use a **ticket link**
+when you want to send the buyer a single link where they choose between an
+access secret and a claim code, or when you want the link to be usable once
+without minting the code yourself.
 
 Both methods reserve one unit before issuing anything; both produce the same
 entitlement after redemption; both appear in the creator's orders with the
@@ -1588,8 +1613,8 @@ off-platform source and optional channel.
 
 ### Buyer redemption
 
-The buyer can redeem a claim code with the purchase page's claim form or the
-API:
+The buyer can redeem a claim code on `/redeem` (which previews the item before
+claiming), with `/purchase`'s claim form, or through the API:
 
 ```bash
 curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/claims/redeem \
@@ -1604,6 +1629,9 @@ names a `service_url`, and null otherwise. The plan's validity window starts at
 redemption. The buyer can open the use link, and the creator's server reads
 `hb_use` and validates it with the Usage API. For non-URL flows the buyer gives
 the creator service both values, which it stores and uses only on the server.
+The `/redeem` page shows the same receipt and access controls as `/purchase`
+after a successful claim; the code is shown once in the form and is not kept
+in the URL.
 
 ## Orders, entitlements, and claims API
 
@@ -2013,10 +2041,10 @@ Error responses have `code`, `message`, and `request_id`:
 | `400` | `invalid_request` | Body failed validation, strict route saw extra fields, amount/currency mismatch, or invalid transition input. | Read `message`, match the schema, use minor-unit integers and three-letter uppercase currency. Do not send extra fields to strict routes. |
 | `401` | `unauthorized` | Missing, malformed, or revoked key or session. | Recheck `Authorization: Bearer` or sign-in cookie; issue a new server key in the console if revoked. |
 | `403` | `forbidden` | Cross-origin unsafe request, wrong checkout key, bad access secret, unknown operation, or session-only route called with a key. | Use same-origin browser calls, the correct checkout key, valid access secret and operation, or the dashboard session for key management. |
-| `404` | `not_found` | Resource does not exist in this tenant, project is foreign/archived, or token/handle/ticket/integration link is unknown, revoked or spent (often deliberately generic). | Verify ids and tenant, use the item's `link_id` for buy links, do not guess expired tokens. Refresh reads. |
+| `404` | `not_found` | Resource does not exist in this tenant, project is foreign/archived, or token/handle/ticket/integration link/claim is unknown, revoked, spent or redeemed (often deliberately generic). | Verify ids and tenant, use the item's `link_id` for buy links, do not guess expired tokens. Refresh reads. |
 | `409` | `conflict` | State conflict: order already closed, late paid notice, spent/expired ticket, or hold already closed. | Read current state; reuse the same idempotency key when retrying the original operation. |
 | `422` | `endpoint_unreachable` | Creator endpoint did not answer the probe within the deadline. | Check HTTPS public host, DNS/TLS, route and bearer token; wake a sleeping staging service; then retry save or test. |
-| `429` | `rate_limited` | Public ticket or integration-link route exceeded 60 requests per minute per IP, or a locked operation rained in. | Wait and retry with backoff. Do not parallelize guesses. |
+| `429` | `rate_limited` | Public claim preview, ticket or integration-link route exceeded 60 requests per minute per IP, or a locked operation rained in. | Wait and retry with backoff. Do not parallelize guesses. |
 | `500` | `misconfigured` | Server configuration or unexpected internal failure. | Treat as fail closed; retry only after backoff for transient paths, and report the `request_id` to the operator. |
 | `503` | `unavailable` | Dependency unavailable, reservation unavailable, ledger timeout, or feature disabled in this build. | Retry idempotently; for usage and endpoint calls fail closed. For claim codes reuse the same idempotency key. |
 
@@ -2214,6 +2242,7 @@ carry the ticket token or claim code.
 | `GET /v1/public/tickets/:token` | Path token | `TicketView`: `{name, description, image_url, price_minor, currency, quota, quota_unit, validity_seconds, seller_name, channel, expires_at}` | Unknown/spent/expired/invalid token: `404 not_found ticket not found` with no-store and no-referrer. `429 rate_limited` over 60/min/IP. |
 | `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at}`; no `use_link` | Same generic `404` after spend/expiry; `429`. One spend wins. |
 | `POST /v1/public/tickets/:token/claim-code` | None | `{claim_code}` | Same generic `404` after spend/expiry; `429`. One spend wins. |
+| `POST /v1/public/claims/preview` | `{claim_code}` | `ClaimPreview`: `{name, description, image_url, price_minor, currency, quota, quota_unit, validity_seconds, seller_name, endpoint_url, created_at}` | `400` invalid body; generic `404 not_found claim not found` for unknown/redeemed code; `429` over 60/min/IP. No write. No-store and no-referrer. Never log the code. |
 | `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` (`use_link` is `<service_url>?hb_use=<secret>` or `&hb_use=<secret>` when present) | `400` invalid body; `404` unknown/invalid code (generic); `409` claim not redeemable; `429` rate limit. Never log the code or the use link. Show secret once. |
 
 ### Paid notice
@@ -2240,6 +2269,7 @@ No auth unless noted.
 | `POST /v1/public/coupons/quote` | `{sellable_item_link_id, code}` | `{valid:true, discount_minor, final_price_minor}` or `{valid:false}` | `400` bad body; `404` unknown item; `409` unavailable coupon state. |
 | `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}`, sets `fm_purchase` cookie | `400` schema; `404` item; `409` not purchasable/idempotency conflict; `503` reservation unavailable. Retry same idempotency key; never log recovery email. |
 | `GET /v1/public/purchase` | Cookie or `Authorization: Bearer <purchase handle>` | `PurchaseStatus` including `service_url`, `access_active`, and `use_link` | `404` missing/unknown/mismatched handles; `401` never; clear cookie if stale. |
+| `POST /v1/public/claims/preview` | `{claim_code}` | `ClaimPreview`: item, price, quota, validity, seller and endpoint facts from the order snapshot | `400` bad body; generic `404 not_found` for unknown/redeemed code; `429` over 60/min/IP. No-store and no-referrer. |
 | `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` | `400`, `404` unknown/spent, `409` claim not redeemable, `429`. Never log the code or use link. Show secret once. |
 
 ### Purchase recovery
@@ -2307,7 +2337,7 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
 | Claim-code and integration-link idempotency key | 8-128 printable ASCII characters (link calls namespaced by link id) |
 | Purchase cookie / handle | 30 days |
 | Ticket link lifetime | 30 days |
-| Public ticket and integration-link routes | 60 requests per minute per client IP |
+| Public claim preview, ticket and integration-link routes | 60 requests per minute per client IP |
 | Recovery code | 6 digits, 15 minutes, single-use, 5 attempts |
 | Recovery session | 10 minutes |
 | Recovery email retention | Deleted no later than 30 days after checkout |
@@ -2387,8 +2417,9 @@ paths to the staging fleet.
    the returned `use_link`: its `hb_use` query code reaches your server, which
    authorizes, settles, or releases through the Usage API.
 7. **Run an off-platform test.** On the offer page click **Issue claim code**,
-   or call `POST /v1/items/<item_id>/claim-code` with a unique key. Redeem the
-   code at `/purchase` or `POST /v1/public/claims/redeem`. Repeat the same
+   or call `POST /v1/items/<item_id>/claim-code` with a unique key. Open
+   `/redeem`, enter the code, check the preview, and claim it, or use
+   `/purchase` or `POST /v1/public/claims/redeem`. Repeat the same
    request key to confirm you get the same code and no second order. Check
    `GET /v1/orders` for `source: "off_platform"`, `channel`, and `ticket_state`.
 8. **Check failure paths.** Stop your service and confirm endpoint save/test
@@ -2417,7 +2448,7 @@ production use different databases and keys.
 | Usage `decision: "denied"` | Expired/revoked entitlement, insufficient remaining budget, or hold consumed budget. | Read `GET /v1/entitlements/:id/balance`; ask buyer to purchase or wait for the hold to settle/expire. Never ignore `denied`. |
 | Use link denied or shows no quota | Missing `hb_use` query, invalid or revoked code (`403`), exhausted quota, or expired entitlement (`denied`). | Open the link from `/purchase` while access is active; the creator server reads `hb_use` and passes it as `access_secret` to `POST /v1/usage/authorize`. Check the code is not logged or altered in transit. |
 | Usage `503` or timeout | Ledger/storage slow past 250 ms or unavailable. | Fail closed; do not run metered work; retry authorize with the same key after backoff. |
-| `429 rate_limited` on ticket page | More than 60 public ticket or integration-link requests per minute from one IP. | Back off; do not brute-force tokens. |
+| `429 rate_limited` on ticket, claim preview or integration page | More than 60 public claim preview, ticket or integration-link requests per minute from one IP. | Back off; do not brute-force tokens or claim codes. |
 | Staging call fails immediately after idle | Render free instance cold start exceeds the 5s endpoint deadline. | Wake `/health` first and wait for readiness, then retry. |
 | Page shows old claim or stale state | No-store responses are live; cached reads are not authoritative. | Refresh from the API; do not cache purchase, claim, or usage decisions. |
 | `409` deleting an endpoint | An item still references it; response includes `item_slugs`. | Edit the listed items to use another endpoint, then retry. |
