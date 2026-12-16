@@ -1,75 +1,706 @@
-import { useState } from 'react';
-import guideMarkdown from '../../../../docs/guide/hummingbird-guide.md?raw';
-import { extractGuideHeadings, renderMarkdown } from './markdown';
+import appIcon from '../app-icon.svg';
+import {
+  ArchitectureDiagram,
+  ClaimPathsDiagram,
+  OffPlatformDiagram,
+  PurchaseSequenceDiagram,
+  RecoveryDiagram,
+  UsageHoldDiagram,
+} from './GuideDiagrams';
 
-const content = renderMarkdown(guideMarkdown);
-const headings = extractGuideHeadings(guideMarkdown);
-
-function tocLabel(text: string): string {
-  return text
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
-}
-
-/** The public guide page. It reads no session and calls no API. */
+/** The public human guide page. It reads no session and calls no API. */
 export function GuidePage() {
-  const [open, setOpen] = useState(
-    () =>
-      typeof window === 'undefined' ||
-      !window.matchMedia('(max-width: 899px)').matches,
-  );
-
   return (
-    <div className="hb">
-      <div className="hb-page">
-        <div className="frame guide-frame">
-          <div className="f-top">
-            <a className="f-brand" href="/">
-              <b>Hummingbird</b>
-              <span>Guide · public</span>
-            </a>
-            <div className="sp" />
-            <nav className="guide-top" aria-label="Guide files">
-              <a href="/guide.md">Markdown</a>
-              <a href="/llms.txt">llms.txt</a>
-              <a href="/">Console</a>
-            </nav>
+    <div className="guide-human">
+      <section className="frame">
+        <header className="top">
+          <img className="bird" src={appIcon} alt="" />
+          <div>
+            <div className="brand">Hummingbird</div>
+            <span className="sub">Guide · public</span>
           </div>
-          <main className="f-main guide-main">
-            <div className="guide-layout">
-              <nav
-                className={`guide-toc${open ? ' is-open' : ''}`}
-                aria-label="Guide contents"
+          <div className="sp" />
+          <a href="/guide.md">Markdown</a>
+          <a href="/llms.txt">llms.txt</a>
+          <a href="/">Console</a>
+        </header>
+        <div className="band">
+          <h1>Guide</h1>
+        </div>
+        <div className="layout">
+          <nav className="toc" aria-label="Guide contents">
+            <h2>Start</h2>
+            <a className="on" href="#start">
+              How it fits together
+            </a>
+            <h2>Paths</h2>
+            <a href="#setup">Set up an offer</a>
+            <a href="#buy">A buyer gets access</a>
+            <a href="#use">Meter usage</a>
+            <a href="#off">Sell off-platform</a>
+            <a href="#rec">Recover a purchase</a>
+            <h2>Reference</h2>
+            <a href="#keys">Keys and secrets</a>
+            <a href="#end">Endpoints</a>
+            <a href="#err">Errors</a>
+          </nav>
+          <main className="doc">
+            <section className="chapter" id="start">
+              <p className="kicker">
+                For a person setting up or connecting a service
+              </p>
+              <p className="lead">
+                A creator sells prepaid access to their own AI service. The
+                buyer pays, redeems a claim, and uses that service.{' '}
+                <b>Hummingbird keeps the books.</b> It does not run the model,
+                and a browser redirect is never proof of payment.
+              </p>
+
+              <div className="paths">
+                <div className="path">
+                  <div className="n">1</div>
+                  <h3>Set up an offer</h3>
+                  <p>Project, service endpoint, plan, price, then publish.</p>
+                </div>
+                <div className="path">
+                  <div className="n">2</div>
+                  <h3>A buyer gets access</h3>
+                  <p>Buy link, payment, claim code, then the use link.</p>
+                </div>
+                <div className="path">
+                  <div className="n">3</div>
+                  <h3>Meter usage</h3>
+                  <p>Authorize a hold, then settle it or release it.</p>
+                </div>
+              </div>
+
+              <h2 className="sec">How it fits together</h2>
+              <p className="note">
+                Four parties. The buyer never gets a Hummingbird account. The
+                payment provider talks to the creator’s service, not to
+                Hummingbird.
+              </p>
+              <div className="figure">
+                <ArchitectureDiagram />
+              </div>
+              <p className="caption">
+                <span>Solid lines are who talks to whom.</span>
+                <span>The ledger stays inside Hummingbird.</span>
+              </p>
+
+              <h2 className="sec" style={{ marginTop: 32 }}>
+                Set up an offer
+              </h2>
+              <p className="note">
+                A new project starts in sandbox. It can be set up and tested,
+                but it cannot sell until it is promoted to live.
+              </p>
+              <div className="track">
+                <div className="st">
+                  <div className="num">1</div>
+                  <h3>Sign in</h3>
+                  <p>Get a server key. It is shown once.</p>
+                </div>
+                <div className="st">
+                  <div className="num">2</div>
+                  <h3>Project</h3>
+                  <p>Starts in sandbox.</p>
+                  <span className="mark">Sandbox</span>
+                </div>
+                <div className="st">
+                  <div className="num">3</div>
+                  <h3>Endpoint</h3>
+                  <p>Connect the service and test it.</p>
+                </div>
+                <div className="st">
+                  <div className="num">4</div>
+                  <h3>Plan and offer</h3>
+                  <p>Price, quota, validity, buy link.</p>
+                </div>
+                <div className="st">
+                  <div className="num">5</div>
+                  <h3>Provider price</h3>
+                  <p>Record the price from the provider.</p>
+                </div>
+                <div className="st">
+                  <div className="num">6</div>
+                  <h3>Publish</h3>
+                  <p>The item gets its buy link.</p>
+                </div>
+                <div className="st">
+                  <div className="num">7</div>
+                  <h3>Promote</h3>
+                  <p>A live slot moves the project to live.</p>
+                  <span className="mark">Live</span>
+                </div>
+              </div>
+            </section>
+
+            <section className="chapter" id="setup">
+              <p className="kicker">
+                Path 1 · from an empty account to a live offer
+              </p>
+              <h2 className="sec">Set up an offer</h2>
+              <p className="note">
+                Each step leaves one value the next step needs. A sandbox
+                project can be set up and tested, but it never sells.
+              </p>
+              <div className="steps">
+                <div className="srow">
+                  <div className="num">1</div>
+                  <h3>Sign in</h3>
+                  <p>
+                    An operator provisions the creator. Sign-in is OIDC or
+                    GitHub, and the email must be verified. Issue a server key
+                    in the console. It is shown once.
+                  </p>
+                  <div className="next">Next: server key</div>
+                </div>
+                <div className="srow">
+                  <div className="num">2</div>
+                  <h3>Project</h3>
+                  <p>
+                    Create a project. It starts in sandbox. The first sandbox
+                    project is free. Each paid live slot adds one sandbox slot.
+                  </p>
+                  <div className="next">Next: project id</div>
+                </div>
+                <div className="srow">
+                  <div className="num">3</div>
+                  <h3>Endpoint</h3>
+                  <p>
+                    Connect the HTTPS service endpoint and test it. The platform
+                    calls this endpoint for metadata, reservations, and
+                    confirmation.
+                  </p>
+                  <div className="next">Next: connection id</div>
+                </div>
+                <div className="srow">
+                  <div className="num">4</div>
+                  <h3>Plan and offer</h3>
+                  <p>
+                    A plan version holds price, currency, quota, validity, and
+                    the cost of each operation. The item names that version, the
+                    connection, and the service URL.
+                  </p>
+                  <div className="next">Next: item id, link id</div>
+                </div>
+                <div className="srow">
+                  <div className="num">5</div>
+                  <h3>Provider price</h3>
+                  <p>
+                    Record the price id from the provider account on the current
+                    plan version. An off-platform sale does not need this.
+                  </p>
+                  <div className="next">Next: acknowledged price</div>
+                </div>
+                <div className="srow">
+                  <div className="num">6</div>
+                  <h3>Publish</h3>
+                  <p>
+                    Publishing fetches display metadata from the creator
+                    endpoint. The public buy link is {'/buy/<link_id>'}. A
+                    sandbox item stays unavailable to buyers.
+                  </p>
+                  <div className="next">Next: buy link</div>
+                </div>
+                <div className="srow">
+                  <div className="num">7</div>
+                  <h3>Promote</h3>
+                  <p>
+                    Buy live slots. After the platform subscription payment is
+                    verified, promote the project to live when a slot is
+                    available.
+                  </p>
+                  <div className="next">Next: a live offer</div>
+                </div>
+              </div>
+              <h2
+                className="sec"
+                id="your-service-endpoint-contract"
+                style={{ marginTop: 32 }}
               >
-                <button
-                  type="button"
-                  className="guide-toc-toggle"
-                  aria-expanded={open}
-                  aria-controls="guide-toc-list"
-                  onClick={() => setOpen((value) => !value)}
-                >
-                  Contents
-                  <span aria-hidden="true">{open ? '−' : '+'}</span>
-                </button>
-                <ol id="guide-toc-list" className="guide-toc-list">
-                  {headings.map((heading) => (
-                    <li
-                      key={heading.id}
-                      className={
-                        heading.level === 3 ? 'guide-toc-sub' : undefined
-                      }
-                    >
-                      <a href={`#${heading.id}`}>{tocLabel(heading.text)}</a>
+                What your endpoint answers
+              </h2>
+              <p className="note">
+                The platform calls your service with the bearer token saved on
+                the connection. The deadline is 5 seconds, and the response cap
+                is 16 KiB.
+              </p>
+              <div className="calls">
+                <div className="call">
+                  <span className="small">Metadata</span>
+                  <h3>POST /v1/metadata</h3>
+                  <p>
+                    Returns the name, description, and image for a product
+                    reference. The same route is the reachability probe.
+                  </p>
+                </div>
+                <div className="call">
+                  <span className="small">Reserve</span>
+                  <h3>POST /v1/reservations</h3>
+                  <p>
+                    Holds one fulfillment unit, or answers unavailable. The same
+                    attempt key must not reserve twice.
+                  </p>
+                </div>
+                <div className="call">
+                  <span className="small">Confirm</span>
+                  <h3>POST /v1/reservations/confirm</h3>
+                  <p>
+                    Answers consumed, expired, or unknown. A claim is issued
+                    only after consumed.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="chapter" id="buy">
+              <p className="kicker">Path 2 · card sale</p>
+              <h2 className="sec">A buyer gets access</h2>
+              <p className="note">
+                Read down. Each line is one handoff, and the label is what
+                moves. The calls stay in the reference under this diagram.
+              </p>
+              <div className="figure">
+                <PurchaseSequenceDiagram />
+              </div>
+              <p className="caption">
+                <span>
+                  The claim is issued only after the paid notice and the
+                  consumed reservation.
+                </span>
+                <span>Validity starts at redemption.</span>
+              </p>
+            </section>
+
+            <section className="chapter" id="use">
+              <p className="kicker">Path 3 · after the buyer has access</p>
+              <h2 className="sec">Meter usage</h2>
+              <p className="note">
+                The creator’s service reads <span className="mono">hb_use</span>{' '}
+                from the use link and asks Hummingbird before it does the work.
+                A timeout, or any answer other than allowed, is a refusal.
+              </p>
+
+              <div className="holds">
+                <div className="figure">
+                  <UsageHoldDiagram />
+                </div>
+                <div className="side">
+                  <div className="hd">
+                    <p className="small">What each answer does</p>
+                    <strong>The hold</strong>
+                  </div>
+                  <ol>
+                    <li>
+                      <b>Authorize</b> checks the budget and reserves the cost
+                      in one step. It returns a hold.
                     </li>
-                  ))}
-                </ol>
-              </nav>
-              <article className="guide-doc">{content}</article>
-            </div>
+                    <li>
+                      <b>Settle</b> spends the hold. If the work used less, the
+                      difference returns to the balance.
+                    </li>
+                    <li>
+                      <b>Release</b> puts the hold back when the work did not
+                      start. An unused hold releases itself after 5 minutes.
+                    </li>
+                    <li>
+                      <b>Denied</b> can still be a normal answer, with the
+                      remaining budget and no hold. Refuse the work.
+                    </li>
+                  </ol>
+                </div>
+              </div>
+
+              <h2 className="sec" style={{ marginTop: 36 }}>
+                Two ways a claim arrives
+              </h2>
+              <p className="note">
+                A card sale and an off-platform sale meet at redemption. After
+                that, usage is the same.
+              </p>
+              <div className="figure" style={{ marginTop: 8 }}>
+                <ClaimPathsDiagram />
+              </div>
+            </section>
+
+            <section className="chapter" id="off">
+              <p className="kicker">
+                Path 4 · paid outside the provider checkout
+              </p>
+              <h2 className="sec">Sell off-platform</h2>
+              <p className="note">
+                Use this when the buyer paid by bank transfer, chat, invoice, or
+                cash. Hummingbird does not see that money and does not verify a
+                provider. The creator records the sale. It still reserves one
+                unit, and it joins the same claim and ledger.
+              </p>
+              <div className="figure">
+                <OffPlatformDiagram />
+              </div>
+              <p className="caption">
+                <span>
+                  The ticket link is shown once. Either choice spends it once.
+                </span>
+                <span>Orders show source off_platform.</span>
+              </p>
+              <div className="calls" style={{ marginTop: 22 }}>
+                <div className="call">
+                  <span className="small">Send a link</span>
+                  <h3>Ticket link</h3>
+                  <p>
+                    Send one link. The buyer chooses an access secret or a claim
+                    code. The link lasts 30 days.
+                  </p>
+                </div>
+                <div className="call">
+                  <span className="small">Send a code</span>
+                  <h3>Claim code</h3>
+                  <p>
+                    Send one code, in a chat or an invoice. The buyer redeems it
+                    on /redeem. The console button Issue claim code uses this
+                    route.
+                  </p>
+                </div>
+                <div className="call">
+                  <span className="small">Let a system record sales</span>
+                  <h3>Integration link</h3>
+                  <p>
+                    Scoped to one item. It is not a creator API key, it is shown
+                    once, and revoking it stops that system.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="chapter" id="rec">
+              <p className="kicker">Path 5 · the purchase cookie is gone</p>
+              <h2 className="sec">Recover a purchase</h2>
+              <p className="note">
+                Buyers have no account. If the purchase cookie is gone, a buyer
+                can recover a paid, unredeemed purchase at /recover, using the
+                email given at checkout. That email is optional, and it is
+                deleted no later than 30 days after checkout.
+              </p>
+              <div className="figure">
+                <RecoveryDiagram />
+              </div>
+              <p className="caption">
+                <span>
+                  After the 30-day email window, support can issue a fresh
+                  purchase handle if the claim is unredeemed.
+                </span>
+              </p>
+            </section>
+
+            <section className="chapter" id="keys">
+              <p className="kicker">Reference</p>
+              <h2 className="sec">Keys and secrets</h2>
+              <p className="note">
+                Each caller has one credential. A project id only selects among
+                that creator’s projects. It is not proof of who the caller is.
+              </p>
+              <table className="ref">
+                <thead>
+                  <tr>
+                    <th>Caller</th>
+                    <th>Credential</th>
+                    <th>Used for</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="k">Creator service</td>
+                    <td>Server key, as Bearer</td>
+                    <td>
+                      Creator routes except key management, and the Usage API.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">Signed-in creator</td>
+                    <td>Session cookie</td>
+                    <td>
+                      Creator routes, including issuing and revoking keys.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">Buyer</td>
+                    <td>None, or the purchase cookie, handle, or ticket</td>
+                    <td>
+                      Offer, checkout, purchase status, claim, ticket, recovery.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">Operator</td>
+                    <td>Operator token</td>
+                    <td>Operator routes only.</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Payment provider</td>
+                    <td>Signed webhook, to the creator service</td>
+                    <td>
+                      The creator verifies it, then sends the paid notice.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <p className="note" style={{ marginTop: 18 }}>
+                The same server key goes both ways. Your service sends it to
+                Hummingbird. Hummingbird sends it when it calls your endpoint. A
+                key is shown once. Revoking it stops the next call, with no
+                grace period. Key routes accept only the session cookie, so a
+                leaked API key cannot mint or revoke keys.
+              </p>
+              <h2 className="sec" style={{ marginTop: 28 }}>
+                Never log or expose
+              </h2>
+              <ul className="never">
+                <li>Server keys</li>
+                <li>Access secrets</li>
+                <li>Use links and their hb_use code</li>
+                <li>Claim codes</li>
+                <li>Purchase handles and the purchase cookie</li>
+                <li>Ticket links and tokens</li>
+                <li>Integration links and tokens</li>
+                <li>Recovery sessions and codes</li>
+                <li>Checkout keys</li>
+                <li>Provider webhook secrets and payloads</li>
+                <li>Buyer or recovery email</li>
+                <li>Authorization and cookie headers</li>
+              </ul>
+              <p className="note" style={{ marginTop: 14 }}>
+                Use ids to correlate: order, claim, entitlement, hold, ticket,
+                connection.
+              </p>
+            </section>
+
+            <section className="chapter" id="end">
+              <span id="creator-api-base-url-and-auth" />
+              <p className="kicker">Reference</p>
+              <h2 className="sec">Endpoints</h2>
+              <p className="note">
+                Paths are relative to the environment’s base URL. The full
+                request and response shapes stay in the Markdown guide.
+              </p>
+              <table className="ref">
+                <thead>
+                  <tr>
+                    <th>Environment</th>
+                    <th>Base URL</th>
+                    <th>What to know</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="k">Production</td>
+                    <td>https://flea-market-dashboard.onrender.com</td>
+                    <td>
+                      Public dashboard origin. Use an origin you already
+                      checked.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">Staging</td>
+                    <td>https://flea-market-dashboard.onrender.com</td>
+                    <td>
+                      Test sales here. Free instances sleep, and can take about
+                      a minute to wake.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">Development</td>
+                    <td>http://127.0.0.1:8080</td>
+                    <td>Local stack. The dashboard proxies /v1 and /auth.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <table className="ref" style={{ marginTop: 22 }}>
+                <thead>
+                  <tr>
+                    <th>Area</th>
+                    <th>Who calls</th>
+                    <th>What it is for</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="k">Auth</td>
+                    <td>Creator browser</td>
+                    <td>Sign-in, the current creator, sign-out.</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Setup</td>
+                    <td>Creator</td>
+                    <td>
+                      Keys, projects, endpoints, plans, offers, provider price,
+                      coupons.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">Public buyer</td>
+                    <td>Buyer</td>
+                    <td>
+                      Offer, coupon quote, checkout, purchase status, claim,
+                      ticket.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">Recovery</td>
+                    <td>Buyer</td>
+                    <td>Email, code, recoverable orders, purchase handle.</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Off-platform</td>
+                    <td>Creator, or an integration link</td>
+                    <td>Ticket link, claim code, item integration links.</td>
+                  </tr>
+                  <tr id="paid-notice">
+                    <td className="k">Paid notice</td>
+                    <td>Creator service</td>
+                    <td>
+                      Authenticated statement that the provider payment
+                      completed.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">Usage</td>
+                    <td>Creator service</td>
+                    <td>Authorize, settle, release, balance.</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Records</td>
+                    <td>Creator</td>
+                    <td>
+                      Orders, entitlements, claims, audit, alerts, provider
+                      fees.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+
+            <section className="chapter" id="err">
+              <p className="kicker">Reference</p>
+              <h2 className="sec">Errors</h2>
+              <p className="note">
+                Every error body is a code, a message, and a request id. These
+                are the failures a person is most likely to meet. The full lists
+                stay in the Markdown guide.
+              </p>
+              <table className="ref">
+                <thead>
+                  <tr>
+                    <th>What you see</th>
+                    <th>Likely cause</th>
+                    <th>What to do</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="k">401</td>
+                    <td>
+                      Missing, malformed, or revoked key. A key route called
+                      with an API key.
+                    </td>
+                    <td>
+                      Send the server key as Bearer. Use the session to manage
+                      keys.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">Buyer paid, still pending</td>
+                    <td>
+                      Webhook not delivered, paid notice not sent, or
+                      confirmation still pending.
+                    </td>
+                    <td>
+                      Check the paid notice. A browser redirect is not proof.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">pending_confirmation</td>
+                    <td>Reservation confirm timed out or answered unknown.</td>
+                    <td>
+                      The platform retries. An alert fires once after 15
+                      minutes.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">422 endpoint</td>
+                    <td>
+                      Not public HTTPS, slower than 5 seconds, or the service is
+                      asleep.
+                    </td>
+                    <td>
+                      Wake staging, check the URL, and test from the console.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">409 on a retry</td>
+                    <td>The idempotency key was already spent or expired.</td>
+                    <td>
+                      Reuse the original key only for the same sale. A new sale
+                      needs a new key.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="k">Usage denied</td>
+                    <td>Expired, revoked, or not enough budget.</td>
+                    <td>Read the balance. Do not run the work.</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Usage timeout</td>
+                    <td>The ledger passed 250 ms or was unavailable.</td>
+                    <td>Fail closed. Retry authorize with the same key.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <h2 className="sec" style={{ marginTop: 28 }}>
+                Limits worth keeping nearby
+              </h2>
+              <table className="ref">
+                <thead>
+                  <tr>
+                    <th>Limit</th>
+                    <th>Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="k">Endpoint call</td>
+                    <td>5 seconds, response up to 16 KiB</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Usage budget</td>
+                    <td>250 ms, then deny</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Usage hold</td>
+                    <td>5 minutes, then it releases itself</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Ticket link</td>
+                    <td>30 days, shown once</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Recovery code</td>
+                    <td>6 digits, 15 minutes, five attempts</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Recovery session</td>
+                    <td>10 minutes</td>
+                  </tr>
+                  <tr>
+                    <td className="k">Recovery email</td>
+                    <td>Deleted no later than 30 days after checkout</td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
           </main>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

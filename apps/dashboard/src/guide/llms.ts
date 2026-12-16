@@ -55,7 +55,7 @@ function agentsSection(markdown: string): string {
   const rest = markdown.slice(start + marker.length);
   const next = rest.search(/\n## /);
   const body = (next < 0 ? rest : rest.slice(0, next)).trim();
-  return body.replace(/\]\(#([^)]+)\)/g, '](/guide#$1)');
+  return body.replace(/\]\(#([^)]+)\)/g, '](/guide.md#$1)');
 }
 
 function guideSections(markdown: string): { title: string; url: string }[] {
@@ -65,7 +65,7 @@ function guideSections(markdown: string): { title: string; url: string }[] {
     if (!match) continue;
     const title = match[1]!.trim();
     if (title === 'For agents') continue;
-    sections.push({ title, url: `/guide#${slugifyHeading(title)}` });
+    sections.push({ title, url: `/guide.md#${slugifyHeading(title)}` });
   }
   return sections;
 }
@@ -113,7 +113,7 @@ function structuredFacts(markdown: string) {
 /**
  * Build `/llms.txt` from the one canonical guide Markdown. The agent section
  * and the structured tables are extracted from the guide, so the index cannot
- * drift from the page or the raw Markdown.
+ * drift from the Markdown.
  */
 export function buildLlmsTxt(markdown: string): string {
   const facts = structuredFacts(markdown);
@@ -123,7 +123,7 @@ export function buildLlmsTxt(markdown: string): string {
   return [
     '# Hummingbird',
     '',
-    '> This file is the agent index for the Hummingbird public guide. It is built from the same canonical Markdown as /guide and /guide.md.',
+    '> This file is the agent index for the Hummingbird public guide. It is built from the canonical Markdown at /guide.md. The human guide is at /guide.',
     '',
     '- Public guide page: /guide',
     '- Canonical raw Markdown: /guide.md',
