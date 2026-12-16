@@ -15,6 +15,7 @@ function project(overrides: Partial<ProjectView> = {}): ProjectView {
     endpoint_count: 0,
     plan_count: 0,
     item_count: 0,
+    checkout_url: null,
     created_at: time,
     updated_at: time,
     ...overrides,

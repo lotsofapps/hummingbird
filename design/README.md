@@ -1,4 +1,4 @@
-<!-- design:locked:9ac3726 2026-12-16 -->
+<!-- design:locked:fcad016 2026-12-16 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -72,6 +72,9 @@ Open `index.html` in a browser to see the pack.
   preview of the composed URL (`<!-- design:locked:f5dc33b 2026-12-16 -->`).
 - Re-locked again on 2026-12-16 to name the sale pane's Open offer and Open buy
   page shortcuts (`<!-- design:locked:9ac3726 2026-12-16 -->`).
+- Re-locked again on 2026-12-16 to make the project's one HTTPS checkout page
+  in Setup → Project shared by every offer in that project
+  (`<!-- design:locked:fcad016 2026-12-16 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

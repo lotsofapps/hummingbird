@@ -145,7 +145,6 @@ type PlanRow = {
   quota_unit: string;
   validity_seconds: string;
   operation_costs: Record<string, number>;
-  checkout_url: string | null;
   created_at: Date;
 };
 
@@ -161,7 +160,6 @@ function planRecord(row: PlanRow, current: boolean, items: number): PlanRecord {
     quotaUnit: row.quota_unit,
     validitySeconds: Number(row.validity_seconds),
     operations: row.operation_costs,
-    checkoutUrl: row.checkout_url,
     createdAt: row.created_at,
     current,
     items,
@@ -169,11 +167,11 @@ function planRecord(row: PlanRow, current: boolean, items: number): PlanRecord {
 }
 
 const planColumns = `id, project_id, name, version, price_minor, currency, quota,
-  quota_unit, validity_seconds, operation_costs, checkout_url, created_at`;
+  quota_unit, validity_seconds, operation_costs, created_at`;
 
 const qualifiedPlanColumns = `plan.id, plan.project_id, plan.name, plan.version,
   plan.price_minor, plan.currency, plan.quota, plan.quota_unit,
-  plan.validity_seconds, plan.operation_costs, plan.checkout_url,
+  plan.validity_seconds, plan.operation_costs,
   plan.created_at`;
 
 type ProjectRow = {
@@ -185,6 +183,7 @@ type ProjectRow = {
   endpoint_count: number;
   plan_count: number;
   item_count: number;
+  checkout_url: string | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -230,6 +229,7 @@ function projectRecord(row: ProjectRow): ProjectRecord {
     endpointCount: row.endpoint_count,
     planCount: row.plan_count,
     itemCount: row.item_count,
+    checkoutUrl: row.checkout_url,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -290,7 +290,7 @@ const projectColumns = `project.id, project.name, project.environment,
     WHERE plan_version.project_id = project.id) AS plan_count,
   (SELECT count(*)::int FROM sellable_item
     WHERE sellable_item.project_id = project.id) AS item_count,
-  project.created_at, project.updated_at`;
+  project.checkout_url, project.created_at, project.updated_at`;
 
 async function requireLiveProject(
   client: PoolClient,
@@ -491,8 +491,6 @@ async function insertFirstPlanVersion(
   },
 ): Promise<PlanRecord> {
   const { creatorId, projectId, name, plan, now } = input;
-  if (plan.checkoutUrl && !/^https:\/\//.test(plan.checkoutUrl))
-    throw new CommerceError('invalid_request', 'checkout page must be HTTPS');
   const existing = await client.query(
     `SELECT 1 FROM plan_version
      WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
@@ -502,8 +500,8 @@ async function insertFirstPlanVersion(
   const inserted = await client.query<PlanRow>(
     `INSERT INTO plan_version
       (creator_id, project_id, version, name, price_minor, currency, quota,
-       quota_unit, validity_seconds, operation_costs, checkout_url, created_at)
-     VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       quota_unit, validity_seconds, operation_costs, created_at)
+     VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10)
      RETURNING ${planColumns}`,
     [
       creatorId,
@@ -515,7 +513,6 @@ async function insertFirstPlanVersion(
       plan.quotaUnit,
       plan.validitySeconds,
       plan.operations,
-      plan.checkoutUrl,
       now,
     ],
   );
@@ -713,6 +710,44 @@ export class PostgresOfferStore implements OfferStore {
     }
   }
 
+  async saveProjectCheckoutUrl(
+    input: Parameters<OfferStore['saveProjectCheckoutUrl']>[0],
+  ) {
+    const { creatorId, projectId, checkoutUrl, now, audit } = input;
+    if (
+      checkoutUrl !== null &&
+      (!/^https:\/\//.test(checkoutUrl) ||
+        /^https:\/\/[^/?#]*@/.test(checkoutUrl))
+    )
+      throw new CommerceError(
+        'invalid_request',
+        'checkout page must be HTTPS without credentials',
+      );
+    return transaction(this.pool, async (client) => {
+      await requireLiveProject(client, creatorId, projectId);
+      const current = await client.query<{ checkout_url: string | null }>(
+        `SELECT checkout_url FROM project
+         WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+        [creatorId, projectId],
+      );
+      const previous = current.rows[0];
+      if (!previous) throw new CommerceError('not_found', 'project not found');
+      await client.query(
+        `UPDATE project SET checkout_url = $3, updated_at = $4
+         WHERE creator_id = $1 AND id = $2`,
+        [creatorId, projectId, checkoutUrl, now],
+      );
+      const record = await countedProject(client, creatorId, projectId);
+      await appendAudit(client, creatorId, {
+        ...audit,
+        projectId,
+        before: { checkout_url: previous.checkout_url },
+        after: { checkout_url: checkoutUrl },
+      });
+      return record;
+    });
+  }
+
   async archiveProject(input: Parameters<OfferStore['archiveProject']>[0]) {
     const { creatorId, projectId, now, audit } = input;
     return transaction(this.pool, async (client) => {
@@ -864,8 +899,6 @@ export class PostgresOfferStore implements OfferStore {
 
   async addPlanVersion(input: Parameters<OfferStore['addPlanVersion']>[0]) {
     const { creatorId, projectId, name, plan, now, audit } = input;
-    if (plan.checkoutUrl && !/^https:\/\//.test(plan.checkoutUrl))
-      throw new CommerceError('invalid_request', 'checkout page must be HTTPS');
     try {
       return await transaction(this.pool, async (client) => {
         await requireLiveProject(client, creatorId, projectId);
@@ -894,9 +927,8 @@ export class PostgresOfferStore implements OfferStore {
         const inserted = await client.query<PlanRow>(
           `INSERT INTO plan_version
             (creator_id, project_id, version, name, price_minor, currency, quota,
-             quota_unit, validity_seconds, operation_costs, checkout_url,
-             created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             quota_unit, validity_seconds, operation_costs, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
            RETURNING ${planColumns}`,
           [
             creatorId,
@@ -909,7 +941,6 @@ export class PostgresOfferStore implements OfferStore {
             plan.quotaUnit,
             plan.validitySeconds,
             plan.operations,
-            plan.checkoutUrl,
             now,
           ],
         );

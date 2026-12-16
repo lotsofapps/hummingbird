@@ -413,6 +413,7 @@ function ProjectSection({
   }, [project.id]);
   const remote = useRemote(load);
   const [rename, setRename] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [profile, setProfile] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
 
@@ -472,6 +473,31 @@ function ProjectSection({
             >
               Rename
             </button>
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Checkout URL</div>
+        <div className="v">
+          {project.checkout_url ?? 'Not set'}{' '}
+          <span className="mut">
+            {project.checkout_url
+              ? 'every offer in this project sends buyers here'
+              : 'buyers use the platform purchase page'}
+          </span>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk"
+              disabled={archived}
+              title={archived ? 'The project is archived.' : undefined}
+              onClick={() => setCheckoutOpen(true)}
+            >
+              Edit checkout URL
+            </button>
+            {archived ? (
+              <span className="quiet">The project is archived.</span>
+            ) : null}
           </div>
         </div>
       </div>
@@ -569,6 +595,24 @@ function ProjectSection({
           onClose={() => setRename(false)}
           onSave={async (value) => {
             await api.renameProject(project.id, { name: value });
+            remote.reload();
+            onProjectsChanged();
+          }}
+        />
+      ) : null}
+      {checkoutOpen ? (
+        <SimpleNameSheet
+          title="Checkout URL"
+          label="Project"
+          initial={project.checkout_url ?? ''}
+          hint="every offer in this project sends buyers here; leave empty for the platform purchase page"
+          field="Checkout URL"
+          allowEmpty
+          onClose={() => setCheckoutOpen(false)}
+          onSave={async (value) => {
+            await api.saveProjectCheckoutUrl(project.id, {
+              checkout_url: value || null,
+            });
             remote.reload();
             onProjectsChanged();
           }}

@@ -422,4 +422,109 @@ suite('migrations against rows', () => {
 
     await insertPlan('clean', 'https://creator.example/other-plan-pay');
   });
+
+  it('backfills each project from its newest non-null plan checkout URL', async () => {
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+    await applyMigrations(pool, { until: '0041_service_plan.sql' });
+
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const creatorId = creator.rows[0]!.id;
+    const projects = await pool.query<{ id: string; name: string }>(
+      `INSERT INTO project (creator_id, name, state)
+       VALUES ($1, 'Latest', 'live'), ($1, 'Tie', 'live'), ($1, 'Empty', 'live')
+       RETURNING id, name`,
+      [creatorId],
+    );
+    const latestId = projects.rows.find((row) => row.name === 'Latest')!.id;
+    const tieId = projects.rows.find((row) => row.name === 'Tie')!.id;
+
+    const insertVersion = (
+      projectId: string,
+      name: string,
+      version: number,
+      checkoutUrl: string | null,
+      createdAt: string,
+    ) =>
+      pool.query(
+        `INSERT INTO plan_version
+           (creator_id, project_id, version, name, price_minor, currency,
+            quota, quota_unit, validity_seconds, operation_costs, checkout_url,
+            created_at)
+         VALUES ($1, $2, $3, $4, 500, 'USD', 100, 'credits', 86400, '{}',
+           $5, $6)`,
+        [creatorId, projectId, version, name, checkoutUrl, createdAt],
+      );
+
+    await insertVersion(
+      latestId,
+      'starter',
+      1,
+      'https://creator.example/old',
+      '2026-01-01T00:00:00Z',
+    );
+    await insertVersion(
+      latestId,
+      'starter',
+      2,
+      'https://creator.example/new',
+      '2026-01-02T00:00:00Z',
+    );
+    await insertVersion(latestId, 'starter', 3, null, '2026-01-03T00:00:00Z');
+    await insertVersion(
+      tieId,
+      'same-time',
+      1,
+      'https://creator.example/v1',
+      '2026-01-01T00:00:00Z',
+    );
+    await insertVersion(
+      tieId,
+      'same-time',
+      2,
+      'https://creator.example/v2',
+      '2026-01-01T00:00:00Z',
+    );
+
+    await applyMigrations(pool);
+
+    const backfilled = await pool.query<{
+      name: string;
+      checkout_url: string | null;
+    }>(
+      `SELECT name, checkout_url FROM project
+       WHERE creator_id = $1 ORDER BY name`,
+      [creatorId],
+    );
+    expect(backfilled.rows).toEqual([
+      { name: 'Empty', checkout_url: null },
+      { name: 'Latest', checkout_url: 'https://creator.example/new' },
+      { name: 'Tie', checkout_url: 'https://creator.example/v2' },
+    ]);
+
+    const legacy = await pool.query<{ checkout_url: string | null }>(
+      `SELECT checkout_url FROM plan_version
+       WHERE creator_id = $1 AND project_id = $2 ORDER BY version`,
+      [creatorId, latestId],
+    );
+    expect(legacy.rows.map((row) => row.checkout_url)).toEqual([
+      'https://creator.example/old',
+      'https://creator.example/new',
+      null,
+    ]);
+
+    for (const bad of [
+      'http://creator.example/checkout',
+      'https://user:pass@creator.example/checkout',
+    ]) {
+      await expect(
+        pool.query('UPDATE project SET checkout_url = $2 WHERE id = $1', [
+          latestId,
+          bad,
+        ]),
+      ).rejects.toThrow('project_checkout_url_check');
+    }
+  });
 });

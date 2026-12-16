@@ -347,6 +347,46 @@ suite('creator-api combined offer integration', () => {
     ]);
   });
 
+  it('stores one checkout URL on the project and returns it on project reads', async () => {
+    const saved = await request(
+      'PUT',
+      `/v1/projects/${projectId}/checkout-url`,
+      { checkout_url: 'https://creator.example/checkout' },
+    );
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({
+      id: projectId,
+      checkout_url: 'https://creator.example/checkout',
+    });
+
+    const projects = await request('GET', '/v1/projects');
+    expect(projects.status).toBe(200);
+    expect(projects.body).toEqual([
+      expect.objectContaining({
+        id: projectId,
+        checkout_url: 'https://creator.example/checkout',
+      }),
+    ]);
+
+    const audit = await pool.query<{ action: string; entity_type: string }>(
+      `SELECT action, entity_type FROM audit_log
+        WHERE creator_id = $1 AND project_id = $2
+          AND action = 'project_checkout_url_saved'`,
+      [creatorId, projectId],
+    );
+    expect(audit.rows).toEqual([
+      { action: 'project_checkout_url_saved', entity_type: 'project' },
+    ]);
+
+    const cleared = await request(
+      'PUT',
+      `/v1/projects/${projectId}/checkout-url`,
+      { checkout_url: null },
+    );
+    expect(cleared.status).toBe(200);
+    expect(cleared.body).toMatchObject({ checkout_url: null });
+  });
+
   it('refuses selling writes in an archived project and restores them on unarchive', async () => {
     const created = await request('POST', '/v1/offers', startOffer());
     expect(created.status).toBe(201);
@@ -412,6 +452,11 @@ suite('creator-api combined offer integration', () => {
       path: string;
       body?: unknown;
     }> = [
+      {
+        method: 'PUT',
+        path: `/v1/projects/${projectId}/checkout-url`,
+        body: { checkout_url: 'https://creator.example/checkout' },
+      },
       {
         method: 'PUT',
         path: `/v1/projects/${projectId}/offer-options`,

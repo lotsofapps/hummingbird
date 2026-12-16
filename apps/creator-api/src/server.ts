@@ -57,6 +57,7 @@ import {
   attachCreatorEndpointRequest,
   saveCreatorEndpointRequest,
   saveOfferOptionsRequest,
+  saveProjectCheckoutUrlRequest,
   saveProfileRequest,
   checkoutRequest,
   claimRedemption,
@@ -1104,6 +1105,32 @@ export function createServer({
       if (!parsed.success) return invalid(reply);
       try {
         return await offersUseCases.renameProject(
+          creatorId,
+          request.params.id,
+          parsed.data,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/v1/projects/:id/checkout-url',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'project');
+      const parsed = saveProjectCheckoutUrlRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, request.params.id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.saveProjectCheckoutUrl(
           creatorId,
           request.params.id,
           parsed.data,

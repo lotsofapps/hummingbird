@@ -19,6 +19,7 @@ import type {
   ProviderPriceLinkView,
   PublicItem,
   SaveOfferOptionsRequest,
+  SaveProjectCheckoutUrlRequest,
   UpdateCouponRequest,
   UpdateItemRequest,
 } from '@hummingbird/contracts';
@@ -136,6 +137,7 @@ export type ProjectRecord = {
   endpointCount: number;
   planCount: number;
   itemCount: number;
+  checkoutUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -151,7 +153,6 @@ export type PlanRecord = {
   quotaUnit: string;
   validitySeconds: number;
   operations: Record<string, number>;
-  checkoutUrl: string | null;
   createdAt: Date;
   current: boolean;
   items: number;
@@ -181,7 +182,6 @@ export type PlanInput = {
   quotaUnit: string;
   validitySeconds: number;
   operations: Record<string, number>;
-  checkoutUrl: string | null;
 };
 
 export type OfferOptionRecord = {
@@ -279,6 +279,13 @@ export type OfferStore = {
     creatorId: string;
     projectId: string;
     name: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ProjectRecord>;
+  saveProjectCheckoutUrl(input: {
+    creatorId: string;
+    projectId: string;
+    checkoutUrl: string | null;
     now: Date;
     audit: OfferAudit;
   }): Promise<ProjectRecord>;
@@ -496,6 +503,7 @@ function projectView(project: ProjectRecord): ProjectView {
     endpoint_count: project.endpointCount,
     plan_count: project.planCount,
     item_count: project.itemCount,
+    checkout_url: project.checkoutUrl,
     created_at: project.createdAt.toISOString(),
     updated_at: project.updatedAt.toISOString(),
   };
@@ -513,7 +521,6 @@ function planView(plan: PlanRecord): PlanView {
     quota_unit: plan.quotaUnit,
     validity_seconds: plan.validitySeconds,
     operations: plan.operations,
-    checkout_url: plan.checkoutUrl,
     created_at: plan.createdAt.toISOString(),
     current: plan.current,
     items: plan.items,
@@ -645,9 +652,9 @@ function composeServiceUrl(
   return composed;
 }
 
-/** A Plan may name its own checkout page; a supplied one must be usable. */
-function planCheckoutUrl(value: string | undefined): string | null {
-  if (value === undefined) return null;
+/** A project may name one checkout page for all its offers. */
+function projectCheckoutUrl(value: string | null): string | null {
+  if (value === null) return null;
   let url: URL;
   try {
     url = new URL(value);
@@ -669,7 +676,6 @@ function planInput(request: {
   quota_unit: string;
   validity_seconds: number;
   operations: Record<string, number>;
-  checkout_url?: string | undefined;
 }): PlanInput {
   return {
     priceMinor: request.price_minor,
@@ -678,7 +684,6 @@ function planInput(request: {
     quotaUnit: request.quota_unit,
     validitySeconds: request.validity_seconds,
     operations: request.operations,
-    checkoutUrl: planCheckoutUrl(request.checkout_url),
   };
 }
 
@@ -807,6 +812,33 @@ export function createOfferUseCases({
           'project_renamed',
           {},
           { name },
+          at,
+        ),
+      });
+      return projectView(project);
+    },
+
+    async saveProjectCheckoutUrl(
+      creatorId: string,
+      projectId: string,
+      request: SaveProjectCheckoutUrlRequest,
+    ): Promise<ProjectView> {
+      await requireLiveProject(creatorId, projectId);
+      const checkoutUrl = projectCheckoutUrl(request.checkout_url);
+      const at = now();
+      const project = await store.saveProjectCheckoutUrl({
+        creatorId,
+        projectId,
+        checkoutUrl,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'project',
+          projectId,
+          'project_checkout_url_saved',
+          {},
+          { checkout_url: checkoutUrl },
           at,
         ),
       });
