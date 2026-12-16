@@ -1,4 +1,4 @@
-<!-- design:locked:0ef2cae 2026-12-16 -->
+<!-- design:locked:cfbfbd0 2026-12-16 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -288,6 +288,9 @@ A new creator sees:
   off-platform sale sheets (`<!-- design:locked:6fea838 2026-12-16 -->`).
 - Re-locked again on 2026-12-16 to align the offer and sales mocks with those
   surfaces (`<!-- design:locked:0ef2cae 2026-12-16 -->`).
+- Re-locked again on 2026-12-16 to match Setup's creator endpoint URL wording,
+  project service list and public-guide links, and the structured offer option
+  row editors (`<!-- design:locked:cfbfbd0 2026-12-16 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
