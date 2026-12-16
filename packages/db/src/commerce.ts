@@ -9,6 +9,7 @@ import type {
   PurchaseSnapshot,
   CheckoutRecord,
   ConfirmationWork,
+  IntegrationLinkRecord,
   RecoveryChallengeResult,
   RecoveryOrder,
   RedemptionAudit,
@@ -162,6 +163,7 @@ type TicketRow = {
   attestor_id: string;
   amount_minor: string;
   currency: string;
+  payment_code: string | null;
   channel: string | null;
   reservation_id: string;
   reservation_expires_at: Date;
@@ -183,7 +185,8 @@ type TicketRow = {
 const ticketColumns = `ticket.id, ticket.creator_id, ticket.project_id,
   ticket.sellable_item_id, ticket.order_id, ticket.token_hash,
   ticket.token_nonce, ticket.state, ticket.spend_kind, ticket.attestor_id,
-  ticket.amount_minor, ticket.currency, ticket.channel, ticket.reservation_id,
+  ticket.amount_minor, ticket.currency, ticket.payment_code, ticket.channel,
+  ticket.reservation_id,
   ticket.reservation_expires_at, ticket.created_at, ticket.expires_at,
   ticket.spent_at, order_row.confirmation_key,
   order_row.snapshot->>'creatorConnectionId' AS creator_connection_id,
@@ -218,6 +221,7 @@ function ticketRecord(row: TicketRow): TicketRecord {
     attestorId: row.attestor_id,
     amountMinor: Number(row.amount_minor),
     currency: row.currency,
+    paymentCode: row.payment_code,
     channel: row.channel,
     reservationId: row.reservation_id,
     reservationExpiresAt: row.reservation_expires_at,
@@ -475,6 +479,26 @@ async function commitCoupon(
      WHERE order_id = $1`,
     [orderId, now],
   );
+}
+
+type IntegrationLinkRow = {
+  id: string;
+  creator_id: string;
+  project_id: string;
+  sellable_item_id: string;
+  created_at: Date;
+  revoked_at: Date | null;
+};
+
+function integrationLinkRecord(row: IntegrationLinkRow): IntegrationLinkRecord {
+  return {
+    id: row.id,
+    creatorId: row.creator_id,
+    projectId: row.project_id,
+    sellableItemId: row.sellable_item_id,
+    createdAt: row.created_at,
+    revokedAt: row.revoked_at,
+  };
 }
 
 export class PostgresCommerceStore implements CommerceStore {
@@ -1933,9 +1957,9 @@ export class PostgresCommerceStore implements CommerceStore {
            creator_connection_id, snapshot,
            payment_status, fulfillment_status, reservation_id,
            reservation_expires_at, confirmation_key, source, attestor_id,
-           attested_at, channel, created_at, updated_at)
+           attested_at, payment_code, channel, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, 'paid', 'awaiting_reservation',
-           $7, $8, $9, 'off_platform', $10, $11, $12, $11, $11)
+           $7, $8, $9, 'off_platform', $10, $11, $12, $13, $11, $11)
          RETURNING id`,
         [
           item.creatorId,
@@ -1949,6 +1973,7 @@ export class PostgresCommerceStore implements CommerceStore {
           input.confirmationKey,
           input.attestorId,
           input.now,
+          input.paymentCode,
           input.channel,
         ],
       );
@@ -1958,10 +1983,10 @@ export class PostgresCommerceStore implements CommerceStore {
         `INSERT INTO ticket
           (creator_id, project_id, sellable_item_id, order_id, token_hash,
            token_nonce, mint_idempotency_key_hash, state, attestor_id,
-           amount_minor, currency, channel, reservation_id,
+           amount_minor, currency, payment_code, channel, reservation_id,
            reservation_expires_at, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8, $9, $10, $11,
-           $12, $13, $14, $15)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8, $9, $10, $11, $12,
+           $13, $14, $15, $16)
          RETURNING id`,
         [
           item.creatorId,
@@ -1974,6 +1999,7 @@ export class PostgresCommerceStore implements CommerceStore {
           input.attestorId,
           input.amountMinor,
           item.currency,
+          input.paymentCode,
           input.channel,
           input.reservationId,
           input.reservationExpiresAt,
@@ -2867,5 +2893,89 @@ export class PostgresCommerceStore implements CommerceStore {
               accessSecretCiphertext: row.access_secret_ciphertext,
             },
     };
+  }
+
+  async createIntegrationLink(
+    input: Parameters<NonNullable<CommerceStore['createIntegrationLink']>>[0],
+  ): Promise<IntegrationLinkRecord> {
+    return transaction(this.pool, async (client) => {
+      const result = await client.query<IntegrationLinkRow>(
+        `INSERT INTO item_integration_link
+          (id, creator_id, project_id, sellable_item_id, token_hash, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, creator_id, project_id, sellable_item_id,
+           created_at, revoked_at`,
+        [
+          input.id,
+          input.creatorId,
+          input.projectId,
+          input.sellableItemId,
+          input.tokenHash,
+          input.now,
+        ],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error('integration link was not created');
+      await appendAudit(client, input.creatorId, {
+        ...input.audit,
+        entityId: row.id,
+        projectId: input.projectId,
+      });
+      return integrationLinkRecord(row);
+    });
+  }
+
+  async listIntegrationLinks(input: {
+    creatorId: string;
+    projectId: string;
+    sellableItemId: string;
+  }): Promise<IntegrationLinkRecord[]> {
+    const result = await this.pool.query<IntegrationLinkRow>(
+      `SELECT id, creator_id, project_id, sellable_item_id, created_at,
+              revoked_at
+       FROM item_integration_link
+       WHERE creator_id = $1 AND project_id = $2 AND sellable_item_id = $3
+       ORDER BY created_at DESC, id DESC`,
+      [input.creatorId, input.projectId, input.sellableItemId],
+    );
+    return result.rows.map(integrationLinkRecord);
+  }
+
+  async revokeIntegrationLink(
+    input: Parameters<NonNullable<CommerceStore['revokeIntegrationLink']>>[0],
+  ): Promise<IntegrationLinkRecord | null> {
+    return transaction(this.pool, async (client) => {
+      const result = await client.query<IntegrationLinkRow>(
+        `UPDATE item_integration_link
+         SET revoked_at = $4
+         WHERE id = $1 AND creator_id = $2 AND project_id = $3
+           AND revoked_at IS NULL
+         RETURNING id, creator_id, project_id, sellable_item_id,
+           created_at, revoked_at`,
+        [input.linkId, input.creatorId, input.projectId, input.now],
+      );
+      const row = result.rows[0];
+      if (!row) return null;
+      await appendAudit(client, input.creatorId, {
+        ...input.audit,
+        entityId: row.id,
+        projectId: input.projectId,
+      });
+      return integrationLinkRecord(row);
+    });
+  }
+
+  async findIntegrationLinkByTokenHash(
+    tokenHash: string,
+  ): Promise<IntegrationLinkRecord | null> {
+    const result = await this.pool.query<IntegrationLinkRow>(
+      `SELECT id, creator_id, project_id, sellable_item_id, created_at,
+              revoked_at
+       FROM item_integration_link
+       WHERE token_hash = $1`,
+      [tokenHash],
+    );
+    const row = result.rows[0];
+    return row ? integrationLinkRecord(row) : null;
   }
 }

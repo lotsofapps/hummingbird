@@ -564,9 +564,11 @@ async function openPage(
         : overridden && pathname in overridden
           ? overridden[pathname]
           : (stubs[pathname] ??
-            (/^\/v1\/projects\/[^/]+\/offer-options$/.test(pathname)
-              ? stubs[`/v1/projects/${project.id}/offer-options`]
-              : undefined));
+            (/^\/v1\/items\/[^/]+\/integration-links$/.test(pathname)
+              ? { integration_links: [] }
+              : /^\/v1\/projects\/[^/]+\/offer-options$/.test(pathname)
+                ? stubs[`/v1/projects/${project.id}/offer-options`]
+                : undefined));
     if (body === undefined) {
       await route.fulfill({
         status: 404,
@@ -2586,11 +2588,13 @@ describe('dashboard visual', () => {
         const sheet = page.locator('.sheet');
         await visible(sheet, 'claim code sheet');
         const first = (await sheet.innerText()).toLowerCase();
+        expect(first).toContain('payment code');
         expect(first).toContain('where did you sell it?');
         expect(first).toContain('amount paid (usd)');
         expect(
           await sheet.getByLabel(/Amount paid \(USD\)/i).inputValue(),
         ).toBe('20');
+        await sheet.getByLabel(/Payment code/i).fill('WX-2026-000123');
         await sheet.getByLabel(/Where did you sell it\?/i).fill('WeChat');
         await sheet.getByRole('button', { name: 'Generate code' }).click();
 
@@ -2602,6 +2606,8 @@ describe('dashboard visual', () => {
         expect(issued).toContain('single-use');
         expect(issued).toContain('shown only once');
         expect(issued).toContain("buy page's claim form");
+        expect(issued).toContain('payment code');
+        expect(issued).toContain('wx-2026-000123');
 
         expect(written).toHaveLength(1);
         expect(written[0]).toMatchObject({
@@ -2611,6 +2617,7 @@ describe('dashboard visual', () => {
         const body = written[0]!.body as Record<string, unknown>;
         expect(body).toMatchObject({
           project_id: project.id,
+          payment_code: 'WX-2026-000123',
           channel: 'WeChat',
           amount_minor: 2000,
         });
@@ -2643,9 +2650,191 @@ describe('dashboard visual', () => {
         const again = page.locator('.sheet');
         await visible(again, 'reopened claim code sheet');
         expect(await again.innerText()).not.toContain('HB-9F2C-4471');
+        expect(await again.innerText()).not.toContain('WX-2026-000123');
+        expect(await again.getByLabel(/Payment code/i).inputValue()).toBe('');
         expect(
           await again.getByLabel(/Where did you sell it\?/i).inputValue(),
         ).toBe('');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows per-item API use and manages one item-scoped integration link',
+    { timeout: 120_000 },
+    async () => {
+      const token = 'Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
+      const linkId = '9f2c0000-1111-4222-8333-444444444444';
+      const link = `https://api.example/v1/public/integrations/${token}/claim-code`;
+      const written: { path: string; method: string; body: unknown }[] = [];
+      let listed: {
+        id: string;
+        created_at: string;
+        revoked_at: string | null;
+      }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        {
+          written,
+          bodies: {
+            '/v1/items/item_1/integration-links': () => ({
+              integration_links: listed,
+            }),
+          },
+          replies: {
+            '/v1/items/item_1/integration-links': {
+              status: 201,
+              body: { id: linkId, link, created_at: fixtureTime },
+            },
+            [`/v1/integration-links/${linkId}`]: {
+              status: 204,
+              body: {},
+            },
+          },
+        },
+      );
+      try {
+        const api = page.locator('.coupons.api');
+        await visible(api, 'item API section');
+        const info = (await api.innerText()).toLowerCase();
+        for (const text of [
+          'API',
+          'Item ID',
+          item.id,
+          'Project ID',
+          project.id,
+          `POST /v1/items/${item.id}/claim-code`,
+          'payment_code',
+          `GET /v1/public/items/${item.link_id}`,
+          'No integration links for this offer.',
+        ])
+          expect(info, `the API section names ${text}`).toContain(
+            text.toLowerCase(),
+          );
+
+        await api.getByRole('button', { name: 'New integration link' }).click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'integration link sheet');
+        const confirm = (await sheet.innerText()).toLowerCase();
+        expect(confirm).toContain('create a link for this item');
+        expect(confirm).toContain('shown once');
+        expect(confirm).toContain('revoked');
+        expect(confirm).toContain(item.slug);
+
+        listed = [{ id: linkId, created_at: fixtureTime, revoked_at: null }];
+        await sheet.getByRole('button', { name: 'Create link' }).click();
+        await visible(
+          sheet.getByText(link, { exact: true }),
+          'the integration link',
+        );
+        const created = (await sheet.innerText()).toLowerCase();
+        expect(created).toContain('shown only once');
+        expect(created).toContain('carries no api key');
+        expect(created).toContain('revoked');
+        expect(written).toEqual([
+          {
+            path: '/v1/items/item_1/integration-links',
+            method: 'POST',
+            body: { project_id: project.id },
+          },
+        ]);
+
+        await sheet.getByRole('button', { name: 'Copy link' }).click();
+        await expect
+          .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+          .toBe(link);
+        await visible(
+          sheet.getByRole('button', { name: 'Copied' }),
+          'copy confirmation',
+        );
+        await capture(page, 'integration-link.png');
+        await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect.poll(() => page.locator('.sheet').count()).toBe(0);
+        expect(await page.locator('.f-main').innerText()).not.toContain(token);
+
+        const row = api.locator('.orow').first();
+        await visible(row, 'integration link row');
+        const rowText = (await row.innerText()).toLowerCase();
+        expect(rowText).toContain('9f2c0000');
+        expect(rowText).toContain('created');
+        expect(rowText).toContain('revoke');
+
+        listed = [
+          {
+            id: linkId,
+            created_at: fixtureTime,
+            revoked_at: fixtureTime,
+          },
+        ];
+        await row.getByRole('button', { name: 'Revoke' }).click();
+        await expect.poll(() => text(row)).toContain('revoked');
+        expect(await api.locator('.orow').first().innerText()).not.toContain(
+          token,
+        );
+        expect(written[1]).toEqual({
+          path: `/v1/integration-links/${linkId}`,
+          method: 'DELETE',
+          body: null,
+        });
+
+        // A closed sheet forgets the link; it is never shown a second time.
+        await api.getByRole('button', { name: 'New integration link' }).click();
+        const again = page.locator('.sheet');
+        await visible(again, 'reopened integration link sheet');
+        expect(await again.innerText()).not.toContain(token);
+        expect(
+          await again.getByRole('button', { name: 'Create link' }).count(),
+        ).toBe(1);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the external payment code on an off-platform sale',
+    { timeout: 120_000 },
+    async () => {
+      const offPlatform = {
+        ...order,
+        id: 'order_off_platform',
+        source: 'off_platform',
+        channel: 'WeChat',
+        payment_code: 'WX-2026-000123',
+        ticket_state: 'spent',
+        provider: 'stripe',
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          overrides: {
+            '/v1/orders': [offPlatform],
+            '/v1/claims': [],
+            '/v1/entitlements': [],
+          },
+        },
+      );
+      try {
+        const row = page.locator('.sale').first();
+        await visible(row, 'off-platform sale row');
+        await row.click();
+        const pane = page.locator('.f-main .pane').first();
+        await visible(pane, 'off-platform sale pane');
+        const facts = (await pane.innerText()).toLowerCase();
+        expect(facts).toContain('paid elsewhere');
+        expect(facts).toContain('wechat');
+        expect(facts).toContain('payment code wx-2026-000123');
+        expect(facts).toContain('off-platform');
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();

@@ -993,6 +993,7 @@ describe('creator-api server', () => {
       image_url: 'https://creator.example/image.png',
     },
     source: 'platform_checkout',
+    paymentCode: null,
     channel: null,
     ticketState: null,
     createdAt: new Date('2026-03-01T00:00:00Z'),
@@ -1024,6 +1025,8 @@ describe('creator-api server', () => {
     paymentStatus: 'paid',
     fulfillmentStatus: 'fulfilled',
     revokedAt: null,
+    source: 'platform_checkout',
+    paymentCode: null,
   };
 
   function reads(records: {
@@ -3303,6 +3306,7 @@ describe('creator-api server', () => {
         image_url: '',
       },
       source: 'platform_checkout',
+      paymentCode: null,
       channel: null,
       ticketState: null,
       createdAt: new Date('2026-03-01T00:00:00Z'),
@@ -4954,6 +4958,7 @@ describe('off-platform ticket routes', () => {
       attestorId: 'creator-1',
       amountMinor: 500,
       currency: 'USD',
+      paymentCode: null,
       channel: 'wechat',
       reservationId: 'reservation-1',
       reservationExpiresAt: new Date('2030-02-01T00:00:00Z'),
@@ -4986,13 +4991,27 @@ describe('off-platform ticket routes', () => {
       expireTickets: vi.fn(async () => 0),
       spendTicket: vi.fn(async () => ({ status: 'spent' as const })),
       findClaimCodeByOrder: vi.fn(async () => null),
+      createIntegrationLink: vi.fn(),
+      listIntegrationLinks: vi.fn(async () => []),
+      revokeIntegrationLink: vi.fn(async () => null),
+      findIntegrationLinkByTokenHash: vi.fn(async () => null),
       ...overrides,
     } as unknown as CommerceStore;
   }
 
   it('refuses a mint without a creator key and writes nothing', async () => {
     const store = ticketStore();
-    server = creatorServer(inMemoryConnections(), {}, { store });
+    server = creatorServer(
+      inMemoryConnections(),
+      {
+        reserve: vi.fn(async () => ({
+          status: 'reserved' as const,
+          reservationId: 'reservation-1',
+          expiresAt: new Date('2030-02-01T00:00:00Z'),
+        })),
+      },
+      { store },
+    );
     const response = await server.inject({
       method: 'POST',
       url: '/v1/tickets',
@@ -5296,7 +5315,14 @@ describe('off-platform ticket routes', () => {
     });
     server = creatorServer(
       inMemoryConnections(),
-      { confirm: vi.fn(async () => 'consumed' as const) },
+      {
+        reserve: vi.fn(async () => ({
+          status: 'reserved' as const,
+          reservationId: 'reservation-1',
+          expiresAt: new Date('2030-02-01T00:00:00Z'),
+        })),
+        confirm: vi.fn(async () => 'consumed' as const),
+      },
       { store },
     );
     const response = await server.inject({
@@ -5323,7 +5349,14 @@ describe('off-platform ticket routes', () => {
     });
     server = creatorServer(
       inMemoryConnections(),
-      { confirm: vi.fn(async () => 'consumed' as const) },
+      {
+        reserve: vi.fn(async () => ({
+          status: 'reserved' as const,
+          reservationId: 'reservation-1',
+          expiresAt: new Date('2030-02-01T00:00:00Z'),
+        })),
+        confirm: vi.fn(async () => 'consumed' as const),
+      },
       { store },
     );
     const response = await server.inject({
@@ -5335,5 +5368,508 @@ describe('off-platform ticket routes', () => {
     expect(response.json()).not.toHaveProperty('access_secret');
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).not.toContain(token);
+  });
+
+  it('records an external payment code on the sale and returns only the claim code', async () => {
+    const store = ticketStore({
+      findTicketItem: vi.fn(async () => ({
+        creatorId: 'creator-1',
+        projectId,
+        projectState: 'live' as const,
+        sellableItemId: '22222222-2222-4222-8222-222222222222',
+        slug: 'demo-item',
+        productRef: 'product-1',
+        planVersionId: '11111111-1111-4111-8111-111111111111',
+        planCurrent: true,
+        provider: 'stripe' as const,
+        creatorConnectionId: 'connection-1',
+        endpointUrl: 'https://creator.example/metadata',
+        priceMinor: 500,
+        currency: 'USD',
+        quota: 100,
+        quotaUnit: 'credits',
+        validitySeconds: 86_400,
+        displayMetadata: {
+          name: 'Starter',
+          description: 'A starter item',
+          image_url: 'https://creator.example/image.png',
+        },
+        publishedAt: new Date('2026-01-01T00:00:00Z'),
+      })),
+      createTicket: vi.fn(async () =>
+        ticket({ state: 'active', paymentCode: 'WX-2026-000123' }),
+      ),
+      findTicketByTokenHash: vi.fn(async () => ticket()),
+      spendTicket: vi.fn(async () => ({
+        status: 'spent' as const,
+        claimId: 'claim-1',
+      })),
+      findClaimCodeByOrder: vi.fn(async () => ({
+        id: 'claim-1',
+        ciphertext: claimEncryption.encrypt('HB-9F2C-4471'),
+      })),
+    });
+    server = creatorServer(
+      inMemoryConnections(),
+      {
+        reserve: vi.fn(async () => ({
+          status: 'reserved' as const,
+          reservationId: 'reservation-1',
+          expiresAt: new Date('2030-02-01T00:00:00Z'),
+        })),
+        confirm: vi.fn(async () => 'consumed' as const),
+      },
+      { store },
+    );
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        idempotency_key: '44444444-4444-4444-8444-444444444444',
+        payment_code: '  WX-2026-000123  ',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ claim_code: expect.any(String) });
+    expect(store.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ paymentCode: 'WX-2026-000123' }),
+    );
+    expect(response.body).not.toContain('WX-2026-000123');
+  });
+
+  it('refuses a payment code that is empty, too long or not printable ASCII', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    for (const paymentCode of [
+      '',
+      '   ',
+      'a'.repeat(129),
+      'code\nline',
+      'café',
+    ]) {
+      const response = await server.inject({
+        method: 'POST',
+        url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
+        headers: { authorization: 'Bearer creator-key' },
+        payload: {
+          project_id: projectId,
+          idempotency_key: '44444444-4444-4444-8444-444444444444',
+          payment_code: paymentCode,
+        },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(store.createTicket).not.toHaveBeenCalled();
+    }
+  });
+
+  it('returns the payment code on a minted ticket link', async () => {
+    const store = ticketStore({
+      findTicketItem: vi.fn(async () => ({
+        creatorId: 'creator-1',
+        projectId,
+        projectState: 'live' as const,
+        sellableItemId: '22222222-2222-4222-8222-222222222222',
+        slug: 'demo-item',
+        productRef: 'product-1',
+        planVersionId: '11111111-1111-4111-8111-111111111111',
+        planCurrent: true,
+        provider: 'stripe' as const,
+        creatorConnectionId: 'connection-1',
+        endpointUrl: 'https://creator.example/metadata',
+        priceMinor: 500,
+        currency: 'USD',
+        quota: 100,
+        quotaUnit: 'credits',
+        validitySeconds: 86_400,
+        displayMetadata: {
+          name: 'Starter',
+          description: 'A starter item',
+          image_url: 'https://creator.example/image.png',
+        },
+        publishedAt: new Date('2026-01-01T00:00:00Z'),
+      })),
+      createTicket: vi.fn(async () =>
+        ticket({ state: 'active', paymentCode: 'WX-2026-000123' }),
+      ),
+    });
+    server = creatorServer(
+      inMemoryConnections(),
+      {
+        reserve: vi.fn(async () => ({
+          status: 'reserved' as const,
+          reservationId: 'reservation-1',
+          expiresAt: new Date('2030-02-01T00:00:00Z'),
+        })),
+      },
+      { store },
+    );
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/tickets',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        sellable_item_id: '22222222-2222-4222-8222-222222222222',
+        idempotency_key: '44444444-4444-4444-8444-444444444444',
+        payment_code: 'WX-2026-000123',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      state: 'active',
+      payment_code: 'WX-2026-000123',
+    });
+    expect(store.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ paymentCode: 'WX-2026-000123' }),
+    );
+  });
+
+  const integrationItemId = '22222222-2222-4222-8222-222222222222';
+  const integrationLinkRecord = {
+    id: '55555555-5555-4555-8555-555555555555',
+    creatorId: 'creator-1',
+    projectId,
+    sellableItemId: integrationItemId,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    revokedAt: null,
+  };
+
+  it('requires a creator key and a valid body to manage integration links', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const unauthorized = await server.inject({
+      method: 'POST',
+      url: `/v1/items/${integrationItemId}/integration-links`,
+      payload: { project_id: projectId },
+    });
+    expect(unauthorized.statusCode).toBe(401);
+    expect(store.createIntegrationLink).not.toHaveBeenCalled();
+
+    for (const payload of [
+      {},
+      { project_id: 'not-a-uuid' },
+      { project_id: projectId, sellable_item_id: integrationItemId },
+    ]) {
+      const response = await server.inject({
+        method: 'POST',
+        url: `/v1/items/${integrationItemId}/integration-links`,
+        headers: { authorization: 'Bearer creator-key' },
+        payload,
+      });
+      expect(response.statusCode).toBe(400);
+    }
+    expect(store.createIntegrationLink).not.toHaveBeenCalled();
+
+    const malformed = await server.inject({
+      method: 'POST',
+      url: '/v1/items/not-an-item/integration-links',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { project_id: projectId },
+    });
+    expect(malformed.statusCode).toBe(404);
+    expect(store.createIntegrationLink).not.toHaveBeenCalled();
+
+    const list = await server.inject({
+      method: 'GET',
+      url: `/v1/items/${integrationItemId}/integration-links`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(list.statusCode).toBe(400);
+    expect(store.listIntegrationLinks).not.toHaveBeenCalled();
+
+    const revoke = await server.inject({
+      method: 'DELETE',
+      url: '/v1/integration-links/not-a-link?project_id=' + projectId,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(revoke.statusCode).toBe(404);
+    expect(store.revokeIntegrationLink).not.toHaveBeenCalled();
+  });
+
+  it('creates one link that is shown once and stores only its hash', async () => {
+    const store = ticketStore({
+      findTicketItem: vi.fn(async () => ({
+        creatorId: 'creator-1',
+        projectId,
+        projectState: 'live' as const,
+        sellableItemId: integrationItemId,
+        slug: 'demo-item',
+        productRef: 'product-1',
+        planVersionId: '11111111-1111-4111-8111-111111111111',
+        planCurrent: true,
+        provider: 'stripe' as const,
+        creatorConnectionId: 'connection-1',
+        endpointUrl: 'https://creator.example/metadata',
+        priceMinor: 500,
+        currency: 'USD',
+        quota: 100,
+        quotaUnit: 'credits',
+        validitySeconds: 86_400,
+        displayMetadata: {
+          name: 'Starter',
+          description: 'A starter item',
+          image_url: 'https://creator.example/image.png',
+        },
+        publishedAt: new Date('2026-01-01T00:00:00Z'),
+      })),
+      createIntegrationLink: vi.fn(async (input) => ({
+        ...integrationLinkRecord,
+        id: input.id,
+        creatorId: input.creatorId,
+        projectId: input.projectId,
+        sellableItemId: input.sellableItemId,
+        createdAt: input.now,
+      })),
+    });
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/items/${integrationItemId}/integration-links`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { project_id: projectId },
+    });
+    expect(response.statusCode).toBe(201);
+    const body = response.json();
+    expect(body).toMatchObject({
+      id: expect.any(String),
+      created_at: expect.any(String),
+    });
+    const match =
+      /^https:\/\/dash\.example\/v1\/public\/integrations\/([A-Za-z0-9_-]{20,128})\/claim-code$/.exec(
+        body.link,
+      );
+    expect(match).not.toBeNull();
+    const token = match![1]!;
+    expect(store.createIntegrationLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: body.id,
+        creatorId: 'creator-1',
+        projectId,
+        sellableItemId: integrationItemId,
+        tokenHash: createHash('sha256').update(token).digest('hex'),
+      }),
+    );
+    const stored = JSON.stringify(
+      vi.mocked(store.createIntegrationLink!).mock.calls,
+    );
+    expect(stored).not.toContain(token);
+  });
+
+  it('lists links without tokens and revokes one', async () => {
+    const store = ticketStore({
+      listIntegrationLinks: vi.fn(async () => [
+        integrationLinkRecord,
+        {
+          ...integrationLinkRecord,
+          id: '66666666-6666-4666-8666-666666666666',
+          revokedAt: new Date('2026-01-02T00:00:00Z'),
+        },
+      ]),
+      revokeIntegrationLink: vi
+        .fn()
+        .mockResolvedValueOnce({
+          ...integrationLinkRecord,
+          revokedAt: new Date(),
+        })
+        .mockResolvedValueOnce(null),
+    });
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    const listed = await server.inject({
+      method: 'GET',
+      url: `/v1/items/${integrationItemId}/integration-links?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json()).toEqual({
+      integration_links: [
+        {
+          id: integrationLinkRecord.id,
+          created_at: integrationLinkRecord.createdAt.toISOString(),
+          revoked_at: null,
+        },
+        {
+          id: '66666666-6666-4666-8666-666666666666',
+          created_at: integrationLinkRecord.createdAt.toISOString(),
+          revoked_at: '2026-01-02T00:00:00.000Z',
+        },
+      ],
+    });
+    expect(listed.body).not.toContain('https://');
+    expect(listed.body).not.toContain('token');
+
+    const revoked = await server.inject({
+      method: 'DELETE',
+      url: `/v1/integration-links/${integrationLinkRecord.id}?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(revoked.statusCode).toBe(204);
+    expect(store.revokeIntegrationLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId,
+        linkId: integrationLinkRecord.id,
+      }),
+    );
+
+    const missing = await server.inject({
+      method: 'DELETE',
+      url: `/v1/integration-links/${integrationLinkRecord.id}?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it('namespaces an integration link call by link, uses no key, and returns only the claim code', async () => {
+    const store = ticketStore({
+      findIntegrationLinkByTokenHash: vi.fn(async () => integrationLinkRecord),
+      findTicketItem: vi.fn(async () => ({
+        creatorId: 'creator-1',
+        projectId,
+        projectState: 'live' as const,
+        sellableItemId: integrationItemId,
+        slug: 'demo-item',
+        productRef: 'product-1',
+        planVersionId: '11111111-1111-4111-8111-111111111111',
+        planCurrent: true,
+        provider: 'stripe' as const,
+        creatorConnectionId: 'connection-1',
+        endpointUrl: 'https://creator.example/metadata',
+        priceMinor: 500,
+        currency: 'USD',
+        quota: 100,
+        quotaUnit: 'credits',
+        validitySeconds: 86_400,
+        displayMetadata: {
+          name: 'Starter',
+          description: 'A starter item',
+          image_url: 'https://creator.example/image.png',
+        },
+        publishedAt: new Date('2026-01-01T00:00:00Z'),
+      })),
+      createTicket: vi.fn(async () =>
+        ticket({ state: 'active', paymentCode: 'WX-2026-000123' }),
+      ),
+      findTicketByTokenHash: vi.fn(async () => ticket()),
+      spendTicket: vi.fn(async () => ({
+        status: 'spent' as const,
+        claimId: 'claim-1',
+      })),
+      findClaimCodeByOrder: vi.fn(async () => ({
+        id: 'claim-1',
+        ciphertext: claimEncryption.encrypt('HB-9F2C-4471'),
+      })),
+    });
+    server = creatorServer(
+      inMemoryConnections(),
+      {
+        reserve: vi.fn(async () => ({
+          status: 'reserved' as const,
+          reservationId: 'reservation-1',
+          expiresAt: new Date('2030-02-01T00:00:00Z'),
+        })),
+        confirm: vi.fn(async () => 'consumed' as const),
+      },
+      { store },
+    );
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/public/integrations/${token}/claim-code`,
+      payload: {
+        idempotency_key: 'SHOP-2026-000123',
+        payment_code: 'WX-2026-000123',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ claim_code: expect.any(String) });
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['referrer-policy']).toBe('no-referrer');
+    expect(response.body).not.toContain(token);
+    expect(store.findIntegrationLinkByTokenHash).toHaveBeenCalledWith(
+      tokenHash,
+    );
+    expect(store.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentCode: 'WX-2026-000123',
+        idempotencyKeyHash: createHash('sha256')
+          .update(`${integrationLinkRecord.id}:SHOP-2026-000123`)
+          .digest('hex'),
+      }),
+    );
+  });
+
+  it('refuses unknown, malformed and revoked integration links with one generic response', async () => {
+    const unknown = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store: unknown });
+    const unknownResponse = await server.inject({
+      method: 'POST',
+      url: `/v1/public/integrations/${token}/claim-code`,
+      payload: { idempotency_key: 'SHOP-2026-000123' },
+    });
+    expect(unknownResponse.statusCode).toBe(404);
+    expect(unknownResponse.json()).toMatchObject({
+      code: 'not_found',
+      message: 'integration link not found',
+    });
+    expect(unknown.findIntegrationLinkByTokenHash).toHaveBeenCalledWith(
+      tokenHash,
+    );
+    expect(unknownResponse.body).not.toContain(token);
+    await server.close();
+
+    const revoked = ticketStore({
+      findIntegrationLinkByTokenHash: vi.fn(async () => ({
+        ...integrationLinkRecord,
+        revokedAt: new Date('2026-01-02T00:00:00Z'),
+      })),
+    });
+    server = creatorServer(inMemoryConnections(), {}, { store: revoked });
+    const revokedResponse = await server.inject({
+      method: 'POST',
+      url: `/v1/public/integrations/${token}/claim-code`,
+      payload: { idempotency_key: 'SHOP-2026-000123' },
+    });
+    expect(revokedResponse.statusCode).toBe(404);
+    expect(revokedResponse.json()).toMatchObject({
+      code: 'not_found',
+      message: 'integration link not found',
+    });
+    expect(revoked.createTicket).not.toHaveBeenCalled();
+    await server.close();
+
+    const malformed = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store: malformed });
+    const malformedResponse = await server.inject({
+      method: 'POST',
+      url: '/v1/public/integrations/too-short/claim-code',
+      payload: { idempotency_key: 'SHOP-2026-000123' },
+    });
+    expect(malformedResponse.statusCode).toBe(404);
+    expect(malformedResponse.json()).toMatchObject({
+      code: 'not_found',
+      message: 'integration link not found',
+    });
+    expect(malformed.findIntegrationLinkByTokenHash).not.toHaveBeenCalled();
+  });
+
+  it('rate limits the public integration route after 60 requests a minute', async () => {
+    const store = ticketStore();
+    server = creatorServer(inMemoryConnections(), {}, { store });
+    for (let index = 0; index < 60; index += 1) {
+      const response = await server.inject({
+        method: 'POST',
+        url: '/v1/public/integrations/too-short/claim-code',
+        payload: { idempotency_key: 'SHOP-2026-000123' },
+      });
+      expect(response.statusCode).toBe(404);
+    }
+    const limited = await server.inject({
+      method: 'POST',
+      url: '/v1/public/integrations/too-short/claim-code',
+      payload: { idempotency_key: 'SHOP-2026-000123' },
+    });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ code: 'rate_limited' });
   });
 });

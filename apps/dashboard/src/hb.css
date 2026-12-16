@@ -1152,6 +1152,11 @@ body:has(.hb) { padding-bottom: 0; }
 .hb .shead .lab { font-family: var(--hb-mono); font-size: .8cqw; letter-spacing: .14em; text-transform: uppercase; color: var(--hb-muted); }
 .hb .shead .lnk { margin: 0; }
 .hb .coupons .olist { margin-top: .4cqw; }
+.hb .api .note { margin: .7cqw 0 0; font-family: var(--hb-ui); font-size: 1.05cqw; line-height: 1.5; color: var(--hb-muted); max-width: 76ch; }
+.hb .api .kv { margin-top: 1cqw; padding-top: 0; border-top: 0; gap: .8cqw 1.6cqw; font-size: 1.15cqw; }
+.hb .api .kv .v { overflow-wrap: anywhere; }
+.hb .api .kv .v code { font-family: var(--hb-mono); font-size: .88cqw; letter-spacing: 0; }
+.hb .api .orow .s .orow-act { font-family: var(--hb-mono); font-size: .78cqw; letter-spacing: .1em; text-transform: uppercase; }
 .hb .pvsheet .pv { margin: 0; }
 @media (max-width: 620px) {
   .hb .counts { font-size: 8.5px; margin-top: 6px; }
@@ -1162,6 +1167,11 @@ body:has(.hb) { padding-bottom: 0; }
   .hb .coupons { margin-top: 16px; }
   .hb .shead { padding-top: 10px; gap: 8px; }
   .hb .shead .lab { font-size: 8px; }
+  .hb .api .note { font-size: 9.5px; margin-top: 8px; }
+  .hb .api .kv { font-size: 11px; margin-top: 10px; }
+  .hb .api .kv .k { font-size: 7.5px; }
+  .hb .api .kv .v code { font-size: 9px; }
+  .hb .api .orow .s .orow-act { font-size: 8px; }
 }
 
 /* Plans */

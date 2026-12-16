@@ -1,4 +1,4 @@
-<!-- design:locked:dc97995 2026-12-15 -->
+<!-- design:locked:0ef2cae 2026-12-16 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -26,7 +26,8 @@ mocks were retired and removed; git history holds them.
   belongs to one order. A delivery belongs to one order. None of them is a list of its own.
 - Anything that is one-to-one with an order is shown inside that order, not on a page.
 - A sheet is a short write or a preview with no identity of its own: the new offer, one
-  coupon, one plan, one key, one project switch, one sale's history, the buyer preview.
+  coupon, one plan, one key, one project switch, one sale's history, one integration
+  link, the buyer preview.
 
 ## Three places, one header
 
@@ -100,7 +101,8 @@ A new creator sees:
   `code issued`, `in use`, `needs support`. There is no `held` and no `claimed`; neither is
   an order state.
 - A row opens in place, never a new page. The pane holds everything true of that order:
-  payment, fulfilment, claim, access, delivery and source. A timeout keeps the sale
+  payment, fulfilment, claim, access, delivery and source. An off-platform sale also
+  shows its external payment code when one was recorded. A timeout keeps the sale
   `confirming`; it never asks the creator for a support override.
 - Pane actions are text actions, never buttons:
   - **Reveal code**: only while the claim is `issued`. The code is returned once in that
@@ -112,7 +114,8 @@ A new creator sees:
   - **Contact support**: for a failed payment, a mismatched amount, or a sale that needs
     support.
 - **Record an off-platform sale** is a sheet from Sales. It mints a ticket link for a buyer
-  who paid elsewhere and says plainly that the link cannot be reissued if it is lost.
+  who paid elsewhere and says plainly that the link cannot be reissued if it is lost. The
+  sheet takes optional channel, amount and external payment code.
 - There is no creator `Revoke access` and no fulfil button. The platform confirms and
   retries; the operator is the only surface that revokes an entitlement.
 
@@ -130,6 +133,15 @@ A new creator sees:
   in use 1`.
 - Coupons are a section on the offer, one row per code, with a sheet for one coupon. There is
   no project-wide coupon page.
+- An **API** section on the offer shows how the API is used for the item: the item and
+  project ids, the creator-auth claim-code route and the public item route, plus the item's
+  integration links. **New integration link** opens a sheet that creates one link, shows the
+  link once with `Copy` and a plain note that it is scoped to this item, needs no server key
+  and can be revoked. Each link row shows its short id, created or revoked date, and
+  `Revoke` until revoked. The link is a capability for this item, not a creator API key.
+- **Issue claim code** ("Sold elsewhere?") is a sheet from the offer. It takes optional
+  payment code (the other platform's transaction or receipt number), channel and amount. The
+  issued code is shown once with `Copy` and states the payment code it is bound to.
 - **Plans** is its own page under Offers, one row per plan with its live version, live price
   and the count of offers that use it.
   - A plan has one active version. An offer reads that live version; there is no per-offer
@@ -266,6 +278,11 @@ A new creator sees:
   (`<!-- design:locked:7245803 2026-12-14 -->`).
 - Re-locked again on 2026-12-15 to remove the Payments setup page and provider
   connections (`<!-- design:locked:dc97995 2026-12-15 -->`).
+- Re-locked again on 2026-12-16 to add the offer API section with item
+  integration links and the external payment code on the claim-code and
+  off-platform sale sheets (`<!-- design:locked:6fea838 2026-12-16 -->`).
+- Re-locked again on 2026-12-16 to align the offer and sales mocks with those
+  surfaces (`<!-- design:locked:0ef2cae 2026-12-16 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.

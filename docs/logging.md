@@ -39,9 +39,13 @@ Identifiers allowed in a line: `order_id`, `item_id`, `claim_id`,
 
 Never written: claim codes, access secrets, API keys, creator keys, provider
 keys, webhook secrets, OIDC secrets, passwords, tokens, authorization headers,
-buyer or recovery email addresses, and ticket links or ticket tokens. A ticket
-token appears only in the mint response that created it; the platform stores its
-hash and never reads the token back into a log, a read or an error. A paid
+buyer or recovery email addresses, ticket links or ticket tokens, and item
+integration links or tokens. A ticket token appears only in the mint response
+that created it; the platform stores its hash and never reads the token back
+into a log, a read or an error. An integration-link token appears only in the
+create response that made it; the platform stores only its hash, lists links by
+id and dates without the token or link, and request logs record the route
+pattern, never the token. A paid
 buyer's use link carries the access secret in the `hb_use` query parameter
 (`<service_url>?hb_use=<secret>`, or `&hb_use=<secret>` when the service URL
 already has a query) because the creator's server must receive the code to

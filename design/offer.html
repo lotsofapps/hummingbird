@@ -53,6 +53,13 @@
   }
   .shead .lnk { margin: 0; }
   .coupons .olist { margin-top: .4cqw; }
+  .api .note { margin: .7cqw 0 0; font-family: var(--hb-ui); font-size: 1.05cqw; line-height: 1.5; color: var(--hb-muted); max-width: 76ch; }
+  .api .kv { margin-top: 1cqw; padding-top: 0; border-top: 0; gap: .8cqw 1.6cqw; font-size: 1.15cqw; }
+  .api .kv .v { overflow-wrap: anywhere; }
+  .api .kv .v code { font-family: var(--hb-mono); font-size: .88cqw; letter-spacing: 0; }
+  .api .orow .s .orow-act { font-family: var(--hb-mono); font-size: .78cqw; letter-spacing: .1em; text-transform: uppercase; text-decoration: none; border-bottom: 1px solid var(--hb-ink); padding-bottom: .1cqw; }
+  .sheet .sect .v code { font-family: var(--hb-mono); font-size: .95cqw; letter-spacing: 0; overflow-wrap: anywhere; }
+  .sheet .sect .v code.claim-code { display: block; margin: .45cqw 0 0; padding: .6cqw .75cqw; border: 1px solid var(--hb-rule); background: var(--hb-cream-2); }
   .pvsheet .pv { margin: 0; }
   @media (max-width: 620px) {
     .statewrap { gap: 22px; }
@@ -67,6 +74,13 @@
     .coupons { margin-top: 16px; }
     .shead { padding-top: 10px; gap: 8px; }
     .shead .lab { font-size: 8px; }
+    .api .note { font-size: 9.5px; margin-top: 8px; }
+    .api .kv { font-size: 11px; margin-top: 10px; }
+    .api .kv .k { font-size: 7.5px; }
+    .api .kv .v code { font-size: 9px; }
+    .api .orow .s .orow-act { font-size: 8px; }
+    .sheet .sect .v code { font-size: 9px; }
+    .sheet .sect .v code.claim-code { padding: 8px 9px; }
   }
 </style>
 </head>
@@ -207,7 +221,7 @@
 <div class="hb-page">
 <div class="statewrap">
 
-  <div class="cap"><b>1</b>Offer page<span>The buy link is the one live pane. Around it: one counts line for the filtered sale list, the real money, the plan, provider and display facts, and coupons as a section.</span></div>
+  <div class="cap"><b>1</b>Offer page<span>The buy link is the one live pane. Around it: one counts line for the filtered sale list, the real money, the plan, provider and display facts, coupons as a section, and the item's API routes and integration links.</span></div>
   <div class="frame">
     <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
     <div class="f-body">
@@ -221,7 +235,7 @@
             <div class="price"><span class="n">$12.00</span><span class="u">500 credits · 30 days</span></div>
             <div class="o-sub">Valid from the day the buyer redeems the code.</div>
             <a class="counts" href="sales.html" title="Open Sales filtered to this offer">Orders 3 · Paid 2 · Access in use 1</a>
-            <div class="pageacts"><a class="lnk" href="#">Edit</a><a class="lnk" href="#">Duplicate</a><span class="quiet">Publish appears on a draft.</span></div>
+            <div class="pageacts"><a class="lnk" href="#">Edit</a><a class="lnk" href="#">Duplicate</a><a class="lnk" href="#">Issue claim code</a><span class="quiet">Publish appears on a draft.</span></div>
             <div class="money">
               <div class="mrow"><span>Buyer pays</span><b>$12.00</b></div>
               <div class="mrow"><span>Paddle keeps</span><b>$1.10</b></div>
@@ -247,6 +261,24 @@
           <div class="olist">
             <a class="orow" href="#"><span class="n">EARLY</span><span class="p">20% off · 14 of 50 used</span><span class="s">active</span></a>
             <a class="orow" href="#"><span class="n">LAUNCH</span><span class="p">10% off · 3 of 25 used</span><span class="s">active</span></a>
+          </div>
+        </section>
+        <section class="coupons api">
+          <div class="shead"><span class="lab">API</span><a class="lnk" href="#">New integration link</a></div>
+          <p class="note">Call the claim code route from your server with a creator API key, or give an outside system an item-scoped integration link. Each call records one off-platform sale and returns one claim code.</p>
+          <div class="kv api-kv">
+            <div class="k">Item ID</div>
+            <div class="v"><code>7d2b0a41-4c1a-4e9b-9f2d-6e7a1b3c4d5e</code></div>
+            <div class="k">Project ID</div>
+            <div class="v"><code>3c8e5b21-9a4d-4f70-8c12-5b6d7e8f09aa</code></div>
+            <div class="k">Claim code API</div>
+            <div class="v"><code>POST /v1/items/7d2b0a41-4c1a-4e9b-9f2d-6e7a1b3c4d5e/claim-code</code> <i>· server key · body: project_id, idempotency_key, optional payment_code, channel, amount_minor · returns claim_code</i></div>
+            <div class="k">Public item API</div>
+            <div class="v"><code>GET /v1/public/items/xA568</code></div>
+          </div>
+          <div class="olist">
+            <div class="orow"><span class="n">5a1c9e40</span><span class="p">created 2026-12-16</span><span class="s"><a class="orow-act" href="#">Revoke</a></span></div>
+            <div class="orow"><span class="n">8e72b1d3</span><span class="p">revoked 2026-12-16</span><span class="s mut">revoked</span></div>
           </div>
         </section>
       </main>
@@ -280,6 +312,72 @@
             </div>
             <div class="sect first"><div class="k">Display</div><div class="v">500 Credits · valid 30 days <span class="mut">from the endpoint, checked 2 minutes ago</span></div></div>
             <div class="sect"><div class="k">Buy link</div><div class="v">hmb.sh/xA568 <span class="mut">same link for every buyer</span></div></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="cap"><b>3</b>Claim code sheet<span>Issue claim code ("Sold elsewhere?") takes optional payment code, channel and amount. The issued code states the external payment reference it is bound to.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a class="on" href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main offer sheetgrid"><div class="sheetpage">
+        <div class="trail"><a href="offers.html">Offers</a><span class="sep">/</span><span class="now">xA568</span></div>
+        <div class="o-top">
+          <div class="o-left">
+            <h2 class="o-name">xA568</h2>
+            <div class="o-state">live</div>
+            <div class="price"><span class="n">$12.00</span><span class="u">500 credits · 30 days</span></div>
+          </div>
+        </div>
+      </div>
+        <div class="sheetlayer">
+          <div class="sheet pvsheet" role="dialog" aria-modal="true" aria-labelledby="claimname">
+            <div class="stop">
+              <div><div class="slab">Claim code</div><h3 class="sname" id="claimname">Code issued</h3><div class="smeta">xA568 · $12.00</div></div>
+              <a class="lnk close" href="#">Close</a>
+            </div>
+            <div class="sect first">
+              <div class="k">Claim code</div>
+              <div class="v"><code class="claim-code">HB-7C4A-9F2C-1D30</code><div class="acts"><a href="#">Copy code</a></div><p class="note">This code is single-use, is shown only once here, and the buyer redeems it on the buy page's claim form.</p></div>
+            </div>
+            <div class="sect">
+              <div class="k">Payment code</div>
+              <div class="v">WX-2026-000123<p class="note">This claim code is bound to this external payment reference.</p></div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="cap"><b>4</b>Integration link sheet<span>New integration link creates one item-scoped link and shows it once with Copy. It carries no creator API key and can be revoked from the API section.</span></div>
+  <div class="frame">
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-body">
+      <nav class="f-rail"><a href="sales.html"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a class="on" href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <main class="f-main offer sheetgrid"><div class="sheetpage">
+        <div class="trail"><a href="offers.html">Offers</a><span class="sep">/</span><span class="now">xA568</span></div>
+        <div class="o-top">
+          <div class="o-left">
+            <h2 class="o-name">xA568</h2>
+            <div class="o-state">live</div>
+            <div class="price"><span class="n">$12.00</span><span class="u">500 credits · 30 days</span></div>
+          </div>
+        </div>
+      </div>
+        <div class="sheetlayer">
+          <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="linkname">
+            <div class="stop">
+              <div><div class="slab">Integration link</div><h3 class="sname" id="linkname">Link created</h3><div class="smeta">xA568 · this item only</div></div>
+              <a class="lnk close" href="#">Close</a>
+            </div>
+            <div class="sect first">
+              <div class="k">Integration link</div>
+              <div class="v"><code class="claim-code">https://hmb.sh/v1/public/integrations/9f3ac27e4b81d5069f3ac27e4b81d506/claim-code</code><div class="acts"><a href="#">Copy link</a></div><p class="note">This link is shown only once. It can issue claim codes for this item and nothing else, carries no API key, and can be revoked here if it leaks.</p></div>
+            </div>
           </div>
         </div>
       </main>

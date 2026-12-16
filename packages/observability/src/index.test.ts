@@ -165,6 +165,8 @@ describe('run log', () => {
       client_secret: 'client-secret-value',
       oidc_secret: 'oidc-value',
       buyer_email: 'buyer@example.com',
+      integration_link:
+        'https://buyer.example/v1/public/integrations/token/claim-code',
       order_id: 'buyer@example.com',
       cause: 'ok',
     } as unknown as RunEventFields;

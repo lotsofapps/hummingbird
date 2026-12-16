@@ -133,6 +133,7 @@ describe('dashboard API client', () => {
       await api.issueClaimCode('item-1', {
         project_id: 'project-1',
         idempotency_key: key,
+        payment_code: 'WX-2026-000123',
         channel: 'wechat',
         amount_minor: 450,
       }),
@@ -144,6 +145,7 @@ describe('dashboard API client', () => {
       body: JSON.stringify({
         project_id: 'project-1',
         idempotency_key: key,
+        payment_code: 'WX-2026-000123',
         channel: 'wechat',
         amount_minor: 450,
       }),
@@ -162,6 +164,58 @@ describe('dashboard API client', () => {
           idempotency_key: key,
         }),
       }),
+    );
+  });
+
+  it('creates, lists and revokes an item-scoped integration link', async () => {
+    fetchMock.mockReturnValueOnce(
+      json(201, {
+        id: 'link-1',
+        link: 'https://buyer.example/v1/public/integrations/token-12345678901234567890/claim-code',
+        created_at: '2026-12-16T10:00:00.000Z',
+      }),
+    );
+    await expect(
+      api.createIntegrationLink('project-1', 'item-1'),
+    ).resolves.toMatchObject({ id: 'link-1' });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/items/item-1/integration-links',
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ project_id: 'project-1' }),
+      },
+    );
+
+    fetchMock.mockReturnValueOnce(
+      json(200, {
+        integration_links: [
+          {
+            id: 'link-1',
+            created_at: '2026-12-16T10:00:00.000Z',
+            revoked_at: null,
+          },
+        ],
+      }),
+    );
+    await expect(
+      api.listIntegrationLinks('project-1', 'item-1'),
+    ).resolves.toMatchObject({ integration_links: [{ id: 'link-1' }] });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/items/item-1/integration-links?project_id=project-1',
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    );
+
+    fetchMock.mockReturnValueOnce({
+      ok: true,
+      status: 204,
+      json: async () => null,
+    } as Response);
+    await api.revokeIntegrationLink('project-1', 'link-1');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/integration-links/link-1?project_id=project-1',
+      expect.objectContaining({ method: 'DELETE', credentials: 'include' }),
     );
   });
 

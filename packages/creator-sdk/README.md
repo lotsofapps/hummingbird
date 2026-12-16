@@ -170,7 +170,8 @@ const response = await issueClaimCode({
   apiKey: process.env.HUMMINGBIRD_SERVER_KEY,
   itemId,
   projectId,
-  idempotencyKey: otherChannelTransactionNumber,
+  idempotencyKey: crypto.randomUUID(),
+  paymentCode: otherChannelTransactionNumber,
   channel: 'wechat',
   amountMinor: 1999,
 });
@@ -179,12 +180,15 @@ const { claim_code } = await response.json();
 ```
 
 `issueClaimCode` sends `{"project_id", "idempotency_key"}` plus the optional
-`"channel"` and `"amount_minor"` to `POST /v1/items/<itemId>/claim-code`.
-`idempotencyKey` is any printable ASCII string from 8 to 128 characters; use
-the other channel's transaction number. A repeat with the same key returns the
-same claim code and creates no second order or reservation. Omit `channel` and
-`amountMinor` when they are not needed: the amount defaults to the item's
-price.
+`"payment_code"`, `"channel"` and `"amount_minor"` to
+`POST /v1/items/<itemId>/claim-code`. `idempotencyKey` is the retry key: any
+printable ASCII string from 8 to 128 characters. A repeat with the same key
+returns the same claim code and creates no second order or reservation.
+`paymentCode` is the other platform's transaction or receipt reference (1 to
+128 printable ASCII characters after trimming). It is stored and shown on the
+sale and claim, and is never used as the idempotency key. Omit `paymentCode`,
+`channel` and `amountMinor` when they are not needed: the amount defaults to
+the item's price.
 
 The response is the raw `fetch` response, as with `postPaidNotice`. The body is
 `{ "claim_code": "..." }`. The platform reserves one fulfillment unit from the

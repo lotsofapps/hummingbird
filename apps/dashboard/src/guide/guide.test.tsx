@@ -100,6 +100,12 @@ describe('public Hummingbird guide', () => {
       'POST /v1/usage/release',
       'POST /v1/tickets',
       'POST /v1/items/:id/claim-code',
+      'POST /v1/items/:id/integration-links',
+      'GET /v1/items/:id/integration-links?project_id=',
+      'DELETE /v1/integration-links/:id?project_id=',
+      'POST /v1/public/integrations/:token/claim-code',
+      'payment_code',
+      'integration link not found',
       'POST /v1/orders/:id/paid-notice',
       'POST /v1/public/purchase-recovery',
       '<service_url>?hb_use=<secret>',
@@ -157,6 +163,15 @@ describe('public Hummingbird guide', () => {
     );
     expect(offPlatform?.routes).toContain('POST /v1/tickets');
     expect(offPlatform?.routes).toContain('POST /v1/items/:id/claim-code');
+    expect(offPlatform?.routes).toContain(
+      'POST /v1/items/:id/integration-links',
+    );
+    expect(offPlatform?.routes).toContain(
+      'GET /v1/items/:id/integration-links?project_id=',
+    );
+    expect(offPlatform?.routes).toContain(
+      'DELETE /v1/integration-links/:id?project_id=',
+    );
     const usage = facts.endpoints.find((entry) => entry.area === 'Usage API');
     expect(usage?.routes).toContain('POST /v1/usage/authorize');
     const orders = facts.endpoints.find(
@@ -168,6 +183,9 @@ describe('public Hummingbird guide', () => {
       (entry) => entry.area === 'Public buyer',
     );
     expect(buyer?.routes).toContain('GET /v1/public/config');
+    expect(buyer?.routes).toContain(
+      'POST /v1/public/integrations/:token/claim-code',
+    );
   });
 
   it('links the guide from the public buyer frame and sign-in landing', () => {

@@ -274,6 +274,7 @@ suite('Off-platform tickets', () => {
     const minted = await commerce.mintTicket(
       {
         ...request(seeded, '11111111-1111-4111-8111-111111111111'),
+        payment_code: 'WX-2026-000123',
         channel: 'wechat',
         amount_minor: 450,
       },
@@ -285,6 +286,7 @@ suite('Off-platform tickets', () => {
     expect(minted.state).toBe('active');
     expect(minted.amount_minor).toBe(450);
     expect(minted.currency).toBe('USD');
+    expect(minted.payment_code).toBe('WX-2026-000123');
     expect(minted.channel).toBe('wechat');
     expect(minted.expires_at).toBe(
       new Date(clock.now.getTime() + ticketLifetimeMs).toISOString(),
@@ -297,6 +299,7 @@ suite('Off-platform tickets', () => {
       attested_at: Date;
       channel: string;
       payment_status: string;
+      payment_code: string | null;
       fulfillment_status: string;
       reservation_id: string;
       reservation_expires_at: Date;
@@ -316,6 +319,7 @@ suite('Off-platform tickets', () => {
       source: 'off_platform',
       attestor_id: seeded.creatorId,
       channel: 'wechat',
+      payment_code: 'WX-2026-000123',
       payment_status: 'paid',
       fulfillment_status: 'awaiting_reservation',
       project_id: seeded.projectId,
@@ -337,6 +341,7 @@ suite('Off-platform tickets', () => {
       state: string;
       attestor_id: string;
       amount_minor: string;
+      payment_code: string | null;
       channel: string;
       reservation_id: string;
       expires_at: Date;
@@ -353,6 +358,7 @@ suite('Off-platform tickets', () => {
       state: 'active',
       attestor_id: seeded.creatorId,
       amount_minor: '450',
+      payment_code: 'WX-2026-000123',
       channel: 'wechat',
       reservation_id: order.rows[0]!.reservation_id,
     });
@@ -381,6 +387,7 @@ suite('Off-platform tickets', () => {
       id: minted.order_id,
       source: 'off_platform',
       channel: 'wechat',
+      paymentCode: 'WX-2026-000123',
       ticketState: 'active',
       planVersionId: seeded.planVersionId,
       priceMinor: 450,
@@ -1258,5 +1265,250 @@ suite('Off-platform tickets', () => {
       currency: 'USD',
       quota: 100,
     });
+  });
+
+  it('creates a revocable integration link for one item, stores only its hash, and issues one bound claim code', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({ capacity: 3, clock });
+    const commerce = useCases(fake.service, clock);
+
+    const created = await commerce.createIntegrationLink(
+      { project_id: seeded.projectId, sellable_item_id: seeded.itemId },
+      seeded.creatorId,
+    );
+    expect(created.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    const match =
+      /^https:\/\/dash\.example\/v1\/public\/integrations\/([A-Za-z0-9_-]{20,128})\/claim-code$/.exec(
+        created.link,
+      );
+    expect(match).not.toBeNull();
+    const token = match![1]!;
+
+    const row = await pool.query<{
+      token_hash: string;
+      revoked_at: Date | null;
+    }>(
+      `SELECT token_hash, revoked_at FROM item_integration_link WHERE id = $1`,
+      [created.id],
+    );
+    expect(row.rowCount).toBe(1);
+    expect(row.rows[0]!.token_hash).toBe(sha256(token));
+    expect(row.rows[0]!.revoked_at).toBeNull();
+    const stored = await pool.query(
+      'SELECT row_to_json(link) AS row FROM item_integration_link link',
+    );
+    expect(JSON.stringify(stored.rows)).not.toContain(token);
+    const audit = await pool.query(
+      'SELECT to_jsonb(audit_log) AS row FROM audit_log',
+    );
+    expect(JSON.stringify(audit.rows)).not.toContain(token);
+
+    const listed = await commerce.listIntegrationLinks(
+      { project_id: seeded.projectId, sellable_item_id: seeded.itemId },
+      seeded.creatorId,
+    );
+    expect(listed).toEqual({
+      integration_links: [
+        {
+          id: created.id,
+          created_at: created.created_at,
+          revoked_at: null,
+        },
+      ],
+    });
+    expect(JSON.stringify(listed)).not.toContain(token);
+
+    const requestBody = {
+      idempotency_key: 'SHOP-2026-000123',
+      payment_code: 'WX-2026-000123',
+      channel: 'wechat',
+      amount_minor: 450,
+    } as const;
+    const issued = await commerce.claimCodeWithIntegrationLink(
+      token,
+      requestBody,
+    );
+    expect(issued.claim_code.length).toBeGreaterThanOrEqual(32);
+    expect(Object.keys(issued)).toEqual(['claim_code']);
+    expect(fake.state.reserveCalls).toBe(1);
+    expect(fake.state.confirmCalls).toBe(1);
+
+    const order = await pool.query<{ id: string; payment_code: string }>(
+      'SELECT id, payment_code FROM commerce_order WHERE creator_id = $1',
+      [seeded.creatorId],
+    );
+    expect(order.rowCount).toBe(1);
+    expect(order.rows[0]!.payment_code).toBe('WX-2026-000123');
+    const ticket = await pool.query<{
+      payment_code: string;
+      state: string;
+      spend_kind: string;
+    }>(
+      'SELECT payment_code, state, spend_kind FROM ticket WHERE creator_id = $1',
+      [seeded.creatorId],
+    );
+    expect(ticket.rowCount).toBe(1);
+    expect(ticket.rows[0]).toMatchObject({
+      payment_code: 'WX-2026-000123',
+      state: 'spent',
+      spend_kind: 'claim_code',
+    });
+
+    const repeated = await commerce.claimCodeWithIntegrationLink(
+      token,
+      requestBody,
+    );
+    expect(repeated).toEqual(issued);
+    expect(fake.state.reserveCalls).toBe(1);
+    expect(await counts(seeded)).toEqual({
+      orders: 1,
+      tickets: 1,
+      reservations: 0,
+    });
+
+    const readsViews = createReadUseCases(reads, encryption);
+    const orders = await readsViews.listOrders(
+      seeded.creatorId,
+      seeded.projectId,
+      10,
+    );
+    expect(orders[0]).toMatchObject({
+      id: order.rows[0]!.id,
+      source: 'off_platform',
+      payment_code: 'WX-2026-000123',
+    });
+    const claims = await readsViews.listClaims(
+      seeded.creatorId,
+      seeded.projectId,
+      10,
+    );
+    expect(claims).toHaveLength(1);
+    expect(claims[0]).toMatchObject({
+      state: 'issued',
+      payment_code: 'WX-2026-000123',
+    });
+
+    // The same caller key through the creator API is a different namespace.
+    const direct = await commerce.issueClaimCode(
+      {
+        project_id: seeded.projectId,
+        sellable_item_id: seeded.itemId,
+        idempotency_key: 'SHOP-2026-000123',
+        payment_code: 'CARD-0001',
+      },
+      seeded.creatorId,
+    );
+    expect(direct.claim_code).not.toBe(issued.claim_code);
+    expect(await counts(seeded)).toEqual({
+      orders: 2,
+      tickets: 2,
+      reservations: 0,
+    });
+
+    await commerce.revokeIntegrationLink(
+      { project_id: seeded.projectId, link_id: created.id },
+      seeded.creatorId,
+    );
+    const afterRevoke = await commerce.listIntegrationLinks(
+      { project_id: seeded.projectId, sellable_item_id: seeded.itemId },
+      seeded.creatorId,
+    );
+    expect(afterRevoke.integration_links[0]!.revoked_at).not.toBeNull();
+    await expect(
+      commerce.claimCodeWithIntegrationLink(token, {
+        idempotency_key: 'SHOP-2026-000124',
+      }),
+    ).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'integration link not found',
+    });
+    await expect(
+      commerce.revokeIntegrationLink(
+        { project_id: seeded.projectId, link_id: created.id },
+        seeded.creatorId,
+      ),
+    ).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'integration link not found',
+    });
+    expect(await counts(seeded)).toEqual({
+      orders: 2,
+      tickets: 2,
+      reservations: 0,
+    });
+  });
+
+  it('scopes integration links to one live, ready item and refuses another tenant', async () => {
+    const owner = await seed();
+    const other = await seed();
+    const archived = await seed({ state: 'archived' });
+    const unpublished = await seed({ published: false });
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+
+    await expect(
+      commerce.createIntegrationLink(
+        { project_id: other.projectId, sellable_item_id: other.itemId },
+        owner.creatorId,
+      ),
+    ).rejects.toMatchObject({ code: 'not_found', message: 'item not found' });
+    await expect(
+      commerce.createIntegrationLink(
+        { project_id: archived.projectId, sellable_item_id: archived.itemId },
+        archived.creatorId,
+      ),
+    ).rejects.toMatchObject({ code: 'not_found', message: 'item not found' });
+    await expect(
+      commerce.createIntegrationLink(
+        {
+          project_id: unpublished.projectId,
+          sellable_item_id: unpublished.itemId,
+        },
+        unpublished.creatorId,
+      ),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'item is not ready for claim codes',
+    });
+
+    const created = await commerce.createIntegrationLink(
+      { project_id: owner.projectId, sellable_item_id: owner.itemId },
+      owner.creatorId,
+    );
+    await expect(
+      commerce.revokeIntegrationLink(
+        { project_id: other.projectId, link_id: created.id },
+        other.creatorId,
+      ),
+    ).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'integration link not found',
+    });
+    await expect(
+      commerce.claimCodeWithIntegrationLink('not-a-real-link-token-1234', {
+        idempotency_key: 'SHOP-2026-000125',
+      }),
+    ).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'integration link not found',
+    });
+    expect(await counts(owner)).toEqual({
+      orders: 0,
+      tickets: 0,
+      reservations: 0,
+    });
+    expect(fake.state.reserveCalls).toBe(0);
+    for (const seeded of [archived, unpublished]) {
+      expect(
+        await pool.query(
+          'SELECT 1 FROM item_integration_link WHERE creator_id = $1',
+          [seeded.creatorId],
+        ),
+      ).toMatchObject({ rowCount: 0 });
+    }
   });
 });

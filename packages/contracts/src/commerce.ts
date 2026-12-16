@@ -57,11 +57,19 @@ export const paidNoticeRequest = z
  * A creator attests an off-platform payment. The platform never sees the
  * money and no provider price, connection or coupon takes part.
  */
+const paymentCode = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[\x20-\x7E]+$/, 'printable ASCII only');
+
 export const mintTicketRequest = z
   .object({
     project_id: z.string().uuid(),
     sellable_item_id: z.string().uuid(),
     idempotency_key: z.string().uuid(),
+    payment_code: paymentCode.optional(),
     channel: z.string().trim().min(1).max(100).optional(),
     amount_minor: z.number().int().positive().safe().optional(),
   })
@@ -81,6 +89,20 @@ const opaqueIdempotencyKey = z
 export const issueClaimCodeRequest = mintTicketRequest
   .omit({ sellable_item_id: true })
   .extend({ idempotency_key: opaqueIdempotencyKey });
+
+/** An item-scoped integration link receives only this body, never a tenant id. */
+export const integrationClaimCodeRequest = z
+  .object({
+    idempotency_key: opaqueIdempotencyKey,
+    payment_code: paymentCode.optional(),
+    channel: z.string().trim().min(1).max(100).optional(),
+    amount_minor: z.number().int().positive().safe().optional(),
+  })
+  .strict();
+
+export const createIntegrationLinkRequest = z
+  .object({ project_id: z.string().uuid() })
+  .strict();
 
 export const recoveryRequest = z.object({
   email: z.string().email().max(320),
@@ -168,6 +190,7 @@ export type MintedTicket = {
   state: 'active';
   amount_minor: number;
   currency: string;
+  payment_code: string | null;
   channel: string | null;
   expires_at: string;
 };
@@ -196,6 +219,28 @@ export type TicketRedeemResponse = {
 export type TicketClaimCodeResponse = {
   claim_code: string;
 };
+
+/** An integration link is a bearer credential shown once at creation. */
+export type CreatedIntegrationLink = {
+  id: string;
+  link: string;
+  created_at: string;
+};
+
+/** A listed integration link never carries its token or URL. */
+export type IntegrationLinkView = {
+  id: string;
+  created_at: string;
+  revoked_at: string | null;
+};
+
+export type IntegrationLinksView = {
+  integration_links: IntegrationLinkView[];
+};
+
+export type IntegrationClaimCodeRequest = z.infer<
+  typeof integrationClaimCodeRequest
+>;
 
 export type RecoveryVerified = {
   recovery_session: string;
