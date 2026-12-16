@@ -158,15 +158,20 @@ A new creator sees:
   `Project`, `Your service`, `Server keys`, `Activity`. No tables, no routes on the index.
 - Every page under Setup opens with the trail `Setup / <page>` above its title; the trail is
   the way back.
-- Project: name, buyer-facing name, the offer options the plan editor reads (currencies,
-  units, operation names), `Rename`, and `Archive project` at the bottom as a two-step act
-  that names what buyers lose.
-- Your service: the creator endpoint. Host, which offers use it, when it last changed,
-  `Test`, `Replace`, `Remove`. Saving asks the service for metadata first and writes nothing
-  when it does not answer; `Test` asks again; a refused removal names the offer that still
-  holds it. The integration guide lives here: the routes the service answers, the
-  creator-facing calls (the catalog read, the provider price ack) and an SDK section for the
-  paid notice with install and use steps. No stored secret is shown.
+- Project: name, buyer-facing name, the offer options the plan editor reads — currencies,
+  units, validity presets and operation names — edited as one suite of structured lists
+  with one row per option, add and remove controls, inline validation and a clear empty
+  state, `Rename`, and `Archive project` at the bottom as a two-step act that names what
+  buyers lose.
+- Your service: the creator endpoint URL the platform calls, which offers use it, when it
+  last changed, `Test`, `Replace`, `Remove`. Saving asks the service for metadata first and
+  writes nothing when it does not answer; `Test` asks again; a refused removal names the
+  offer that still holds it. Below it, the project's service list holds each service name
+  and HTTPS URL with add, edit and remove; offers and items pick one and store its URL, and
+  editing or removing a service never changes what an offer already saved. A short link
+  opens the public guide for the Creator API base URL, server key auth, endpoint contract
+  and paid-notice integration; the long guide does not live on the page. No stored secret
+  is shown.
 - Server keys: key id, created time and state, with `Issue key` and `Revoke`, and a plain
   statement that the key goes in the service's `HUMMINGBIRD_SERVER_KEY`. A new key is shown
   once, in a sheet with `Copy`, and closing the sheet ends the only view. There is no

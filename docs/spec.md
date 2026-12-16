@@ -7,7 +7,7 @@
 # V1 Spec — Digital Product Distribution and Entitlement Platform
 
 **Status:** locked
-**Version:** 1.22
+**Version:** 1.23
 **Last owner decision:** 2026-12-16 — off-platform sales carry an optional external payment reference in `payment_code`, kept separate from the retry `idempotency_key` and stored and returned with the sale and claim. Each live sellable item can also issue revocable, item-scoped integration links so an outside system can record claim-code sales for that one item without a creator key: the token is shown once, stored hashed, limited to the one item's claim-code route, rate-limited, never logged and refused generically when unknown or revoked. Setup becomes the project configuration page for its services: a project keeps a service list (name and HTTPS URL) with add, edit and remove; offers and items pick a service and store its URL; the Setup integration guide moves to the public guide; and offer options are edited as one suite of structured lists. This revision was approved and locked on 2026-12-16.
 **Input:** none. The original draft was superseded by this spec and retired with the old design docs; `design/` is the only design. Git history holds the draft.
 

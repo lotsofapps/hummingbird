@@ -6,7 +6,7 @@
 
 # V1 System Design — Digital Product Distribution and Entitlement Platform
 **Status:** locked
-**Version:** 1.15
+**Version:** 1.16
 **Last owner decision:** 2026-12-16 — add an optional external `payment_code` to off-platform orders and tickets, distinct from `idempotency_key`, and add item-scoped revocable integration links whose public claim-code route derives the item from a hashed token without a creator key. Projects own a service list (name and HTTPS URL) with audited CRUD; items and offers store a snapshot of the picked service URL; Setup links to the public integration guide; and offer options are edited as structured lists. This revision was approved and locked on 2026-12-16.
 **Upstream:** `docs/spec.md`. This doc holds the component-level how. It never restates spec scope.
 **Scope note:** product rules, acceptance criteria and NFRs live in the spec. This doc covers components, data, interfaces, failure and scale.
