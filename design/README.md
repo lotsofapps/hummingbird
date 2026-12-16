@@ -1,4 +1,4 @@
-<!-- design:locked:cfbfbd0 2026-12-16 -->
+<!-- design:locked:f5dc33b 2026-12-16 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -67,6 +67,9 @@ Open `index.html` in a browser to see the pack.
 - Re-locked again on 2026-12-16 to show Setup's creator endpoint URL wording,
   project service list and public-guide links, and the structured offer option
   row editors (`<!-- design:locked:cfbfbd0 2026-12-16 -->`).
+- Re-locked again on 2026-12-16 to enter project services as paths on the fixed
+  Creator endpoint origin, with the base origin beside the Path field and a
+  preview of the composed URL (`<!-- design:locked:f5dc33b 2026-12-16 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).
