@@ -136,6 +136,9 @@ function fixture(
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
     listPlans: vi.fn<OfferStore['listPlans']>(async () => [plan]),
+    findCreatorEndpoint: vi.fn<NonNullable<OfferStore['findCreatorEndpoint']>>(
+      async () => 'https://creator.example/api',
+    ),
     createItem: vi.fn<OfferStore['createItem']>(async () => item),
     createOffer: vi.fn<NonNullable<OfferStore['createOffer']>>(async () => ({
       plan,
@@ -1079,7 +1082,7 @@ describe('offer use cases', () => {
     expect(
       await useCases.createProjectService('creator-1', 'project-1', {
         name: '  Credit lookup  ',
-        service_url: 'https://creator.example/use',
+        path: '  /use  ',
       }),
     ).toMatchObject({ id: 'service-1', name: 'Credit lookup' });
     expect(store.createProjectService).toHaveBeenCalledWith(
@@ -1115,7 +1118,7 @@ describe('offer use cases', () => {
         'service-1',
         {
           name: ' Lookup ',
-          service_url: 'https://creator.example/lookup',
+          path: '/lookup',
         },
       ),
     ).toMatchObject({
@@ -1166,7 +1169,50 @@ describe('offer use cases', () => {
     );
   });
 
-  it('validates service URLs and reports missing services', async () => {
+  it('composes service paths onto the Creator endpoint origin', async () => {
+    const { useCases, store } = fixture();
+    const recordedAt = new Date('2026-01-01T00:00:00Z');
+    const service = {
+      id: 'service-1',
+      projectId: 'project-1',
+      name: 'Credit lookup',
+      serviceUrl: 'https://creator.example/use',
+      createdAt: recordedAt,
+      updatedAt: recordedAt,
+    };
+    vi.mocked(store.findCreatorEndpoint!).mockResolvedValue(
+      'https://creator.example:8443/api',
+    );
+    store.createProjectService = vi.fn<
+      NonNullable<OfferStore['createProjectService']>
+    >(async ({ name, serviceUrl }) => ({
+      ...service,
+      name,
+      serviceUrl,
+    }));
+
+    await expect(
+      useCases.createProjectService('creator-1', 'project-1', {
+        name: 'Credit lookup',
+        path: '/use?plan=pro',
+      }),
+    ).resolves.toMatchObject({
+      service_url: 'https://creator.example:8443/use?plan=pro',
+    });
+    expect(store.createProjectService).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serviceUrl: 'https://creator.example:8443/use?plan=pro',
+        audit: expect.objectContaining({
+          after: {
+            name: 'Credit lookup',
+            service_url: 'https://creator.example:8443/use?plan=pro',
+          },
+        }),
+      }),
+    );
+  });
+
+  it('refuses invalid service paths and a project with no Creator endpoint', async () => {
     const { useCases, store } = fixture();
     store.createProjectService =
       vi.fn<NonNullable<OfferStore['createProjectService']>>();
@@ -1177,29 +1223,126 @@ describe('offer use cases', () => {
       NonNullable<OfferStore['removeProjectService']>
     >(async () => null);
 
-    for (const service_url of [
-      'http://creator.example/use',
-      'https://user:secret@creator.example/use',
-      'https://creator.example/use#fragment',
+    for (const path of [
+      '',
+      'use',
+      '//evil.example/use',
+      'https://creator.example/use',
+      '/use with space',
+      '/use#fragment',
+      '/\\evil.example/use',
     ]) {
       await expect(
         useCases.createProjectService('creator-1', 'project-1', {
           name: 'Credit lookup',
-          service_url,
+          path,
         }),
       ).rejects.toMatchObject({ code: 'invalid_request' });
     }
     expect(store.createProjectService).not.toHaveBeenCalled();
 
+    vi.mocked(store.findCreatorEndpoint!).mockResolvedValue(null);
+    await expect(
+      useCases.createProjectService('creator-1', 'project-1', {
+        name: 'Credit lookup',
+        path: '/use',
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Set the Creator endpoint URL first.',
+    });
+    await expect(
+      useCases.updateProjectService('creator-1', 'project-1', 'service-1', {
+        name: 'Credit lookup',
+        path: '/use',
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Set the Creator endpoint URL first.',
+    });
+    expect(store.createProjectService).not.toHaveBeenCalled();
+    expect(store.updateProjectService).not.toHaveBeenCalled();
+
+    vi.mocked(store.findCreatorEndpoint!).mockResolvedValue(
+      'https://creator.example/api',
+    );
     await expect(
       useCases.updateProjectService('creator-1', 'project-1', 'missing', {
         name: 'Credit lookup',
-        service_url: 'https://creator.example/use',
+        path: '/use',
       }),
     ).rejects.toMatchObject({ code: 'not_found' });
     await expect(
       useCases.removeProjectService('creator-1', 'project-1', 'missing'),
     ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('keeps stored services and item snapshots when the endpoint changes', async () => {
+    const { useCases, store } = fixture();
+    const recordedAt = new Date('2026-01-01T00:00:00Z');
+    const oldService = {
+      id: 'service-1',
+      projectId: 'project-1',
+      name: 'Credit lookup',
+      serviceUrl: 'https://old.example/use',
+      createdAt: recordedAt,
+      updatedAt: recordedAt,
+    };
+    vi.mocked(store.findCreatorEndpoint!).mockResolvedValue(
+      'https://new.example/api',
+    );
+    store.listProjectServices = vi.fn<
+      NonNullable<OfferStore['listProjectServices']>
+    >(async () => [oldService]);
+    store.updateProjectService = vi.fn<
+      NonNullable<OfferStore['updateProjectService']>
+    >(async ({ name, serviceUrl }) => ({
+      ...oldService,
+      name,
+      serviceUrl,
+    }));
+    store.listItems = vi.fn<OfferStore['listItems']>(async () => [
+      {
+        id: 'item-1',
+        projectId: 'project-1',
+        slug: 'item-one',
+        linkId: 'itemLink0001',
+        planVersionId: 'plan-1',
+        provider: 'stripe',
+        productRef: 'product-1',
+        endpointUrl: 'https://old.example/api',
+        creatorConnectionId: 'connection-1',
+        displayMetadata: {
+          name: 'Starter',
+          description: 'A starter item',
+          image_url: 'https://old.example/image.png',
+        },
+        presentation: {
+          layout: 'classic',
+          icon_url: null,
+          hero_url: null,
+          gallery_urls: [],
+        },
+        serviceUrl: 'https://old.example/use',
+        publishedAt: null,
+        createdAt: recordedAt,
+      },
+    ]);
+
+    expect(
+      await useCases.listProjectServices('creator-1', 'project-1'),
+    ).toMatchObject([{ service_url: 'https://old.example/use' }]);
+    await useCases.updateProjectService('creator-1', 'project-1', 'service-1', {
+      name: 'Credit lookup',
+      path: '/lookup',
+    });
+    expect(store.updateProjectService).toHaveBeenCalledWith(
+      expect.objectContaining({ serviceUrl: 'https://new.example/lookup' }),
+    );
+    expect(store.updateItem).not.toHaveBeenCalled();
+    expect(store.updateProjectService).not.toHaveBeenCalledWith(
+      expect.objectContaining({ item: expect.anything() }),
+    );
   });
 
   it('refuses service writes in an archived project but still lists them', async () => {
@@ -1234,13 +1377,13 @@ describe('offer use cases', () => {
     await expect(
       useCases.createProjectService('creator-1', 'project-1', {
         name: 'Credit lookup',
-        service_url: 'https://creator.example/use',
+        path: '/use',
       }),
     ).rejects.toMatchObject(refused);
     await expect(
       useCases.updateProjectService('creator-1', 'project-1', 'service-1', {
         name: 'Credit lookup',
-        service_url: 'https://creator.example/use',
+        path: '/use',
       }),
     ).rejects.toMatchObject(refused);
     await expect(

@@ -170,8 +170,9 @@
       <div class="orow"><span class="n">Lookup</span><span class="p">https://northline.dev/lookup</span><span class="s"><a class="lnk" href="#">Edit</a> · <a class="lnk" href="#">Remove</a></span></div>
       <div class="orow"><span class="n">Bulk</span><span class="p">https://northline.dev/bulk</span><span class="s"><a class="lnk" href="#">Edit</a> · <a class="lnk" href="#">Remove</a></span></div>
     </div>
-    <p class="note">When you create or edit an offer, you pick one of these services and the offer takes its Service URL. Editing or removing a service does not change offers that already saved it.</p>
+    <p class="note">Each service is a path on the Creator endpoint origin above, such as /lookup, so every service shares one domain. Saving composes and stores the full Service URL. When you create or edit an offer, you pick one of these services and the offer takes its Service URL. Editing or removing a service, or changing the Creator endpoint URL, does not change offers that already saved it.</p>
     <div class="acts"><a href="#">Add service</a></div>
+    <p class="note">Add and edit take a Path on the fixed Creator endpoint origin with the composed URL shown as you type. A project with no Creator endpoint URL must set it before adding or editing a service.</p>
   </div>
 </div>
 <div class="grouplab">Integration guide</div>

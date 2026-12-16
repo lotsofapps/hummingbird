@@ -98,6 +98,9 @@ function offers(): OfferStore {
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
     listPlans: vi.fn<OfferStore['listPlans']>(async () => []),
+    findCreatorEndpoint: vi.fn<NonNullable<OfferStore['findCreatorEndpoint']>>(
+      async () => 'https://creator.example/api',
+    ),
     createItem: vi.fn<OfferStore['createItem']>(),
     createOffer: vi.fn<NonNullable<OfferStore['createOffer']>>(async () => ({
       plan,
@@ -513,7 +516,7 @@ describe('creator API routes', () => {
         payload: {
           project_id: projectId,
           name: 'Credit lookup',
-          service_url: 'https://creator.example/use',
+          path: '/use',
         },
       },
       {
@@ -522,7 +525,7 @@ describe('creator API routes', () => {
         payload: {
           project_id: projectId,
           name: 'Credit lookup',
-          service_url: 'https://creator.example/use',
+          path: '/use',
         },
       },
       {
@@ -1783,8 +1786,10 @@ describe('creator-api server', () => {
     >(async () => [service]);
     store.createProjectService = vi.fn<
       NonNullable<OfferStore['createProjectService']>
-    >(async () => ({
+    >(async ({ name, serviceUrl }) => ({
       ...service,
+      name,
+      serviceUrl,
     }));
     store.updateProjectService = vi.fn<
       NonNullable<OfferStore['updateProjectService']>
@@ -1825,7 +1830,7 @@ describe('creator-api server', () => {
       payload: {
         project_id: projectId,
         name: 'Credit lookup',
-        service_url: 'https://creator.example/use',
+        path: '/use',
       },
     });
     expect(created.statusCode).toBe(201);
@@ -1851,7 +1856,7 @@ describe('creator-api server', () => {
       payload: {
         project_id: projectId,
         name: 'Lookup',
-        service_url: 'https://creator.example/lookup',
+        path: '/lookup',
       },
     });
     expect(updated.statusCode).toBe(200);
@@ -1906,17 +1911,38 @@ describe('creator-api server', () => {
     });
     expect(anonymous.statusCode).toBe(401);
 
-    const badUrl = await server.inject({
+    for (const path of [
+      'http://creator.example/use',
+      'use',
+      '//evil.example/use',
+      '/use with space',
+      '/use#fragment',
+      '/\\evil.example/use',
+    ]) {
+      const badPath = await server.inject({
+        method: 'POST',
+        url: '/v1/services',
+        headers,
+        payload: {
+          project_id: projectId,
+          name: 'Credit lookup',
+          path,
+        },
+      });
+      expect(badPath.statusCode, path).toBe(400);
+    }
+
+    const fullUrl = await server.inject({
       method: 'POST',
       url: '/v1/services',
       headers,
       payload: {
         project_id: projectId,
         name: 'Credit lookup',
-        service_url: 'http://creator.example/use',
+        service_url: 'https://creator.example/use',
       },
     });
-    expect(badUrl.statusCode).toBe(400);
+    expect(fullUrl.statusCode).toBe(400);
 
     const blankName = await server.inject({
       method: 'POST',
@@ -1925,7 +1951,7 @@ describe('creator-api server', () => {
       payload: {
         project_id: projectId,
         name: '   ',
-        service_url: 'https://creator.example/use',
+        path: '/use',
       },
     });
     expect(blankName.statusCode).toBe(400);
@@ -1939,7 +1965,7 @@ describe('creator-api server', () => {
       payload: {
         project_id: projectId,
         name: 'Credit lookup',
-        service_url: 'https://creator.example/use',
+        path: '/use',
       },
     });
     expect(unknownProject.statusCode).toBe(404);
@@ -1951,7 +1977,7 @@ describe('creator-api server', () => {
       payload: {
         project_id: projectId,
         name: 'Credit lookup',
-        service_url: 'https://creator.example/use',
+        path: '/use',
       },
     });
     expect(badId.statusCode).toBe(404);
@@ -1963,7 +1989,7 @@ describe('creator-api server', () => {
       payload: {
         project_id: projectId,
         name: 'Credit lookup',
-        service_url: 'https://creator.example/use',
+        path: '/use',
       },
     });
     expect(missing.statusCode).toBe(404);
@@ -1981,11 +2007,55 @@ describe('creator-api server', () => {
       payload: {
         project_id: projectId,
         name: 'Credit lookup',
-        service_url: 'https://creator.example/use',
+        path: '/use',
       },
     });
     expect(duplicate.statusCode).toBe(409);
     expect(duplicate.json()).toMatchObject({ code: 'conflict' });
+  });
+
+  it('refuses service writes when the project has no Creator endpoint', async () => {
+    const store = offers();
+    const serviceId = '33333333-3333-4333-8333-333333333333';
+    store.createProjectService =
+      vi.fn<NonNullable<OfferStore['createProjectService']>>();
+    store.updateProjectService =
+      vi.fn<NonNullable<OfferStore['updateProjectService']>>();
+    vi.mocked(store.findCreatorEndpoint!).mockResolvedValue(null);
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+    const refused = {
+      code: 'invalid_request',
+      message: 'Set the Creator endpoint URL first.',
+    };
+
+    const created = await server.inject({
+      method: 'POST',
+      url: '/v1/services',
+      headers,
+      payload: {
+        project_id: projectId,
+        name: 'Credit lookup',
+        path: '/use',
+      },
+    });
+    expect(created.statusCode).toBe(400);
+    expect(created.json()).toMatchObject(refused);
+
+    const updated = await server.inject({
+      method: 'PUT',
+      url: `/v1/services/${serviceId}`,
+      headers,
+      payload: {
+        project_id: projectId,
+        name: 'Credit lookup',
+        path: '/use',
+      },
+    });
+    expect(updated.statusCode).toBe(400);
+    expect(updated.json()).toMatchObject(refused);
+    expect(store.createProjectService).not.toHaveBeenCalled();
+    expect(store.updateProjectService).not.toHaveBeenCalled();
   });
 
   it('refuses offer options for a project outside the tenant', async () => {

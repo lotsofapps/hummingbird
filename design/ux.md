@@ -167,8 +167,12 @@ A new creator sees:
   last changed, `Test`, `Replace`, `Remove`. Saving asks the service for metadata first and
   writes nothing when it does not answer; `Test` asks again; a refused removal names the
   offer that still holds it. Below it, the project's service list holds each service name
-  and HTTPS URL with add, edit and remove; offers and items pick one and store its URL, and
-  editing or removing a service never changes what an offer already saved. A short link
+  and composed HTTPS URL with add, edit and remove. Adding or editing a service takes a
+  Path field with the fixed Creator endpoint origin shown beside it and a preview of the
+  composed URL, validates the path inline, and refuses add or edit with a clear message
+  when the project has no Creator endpoint URL. Offers and items pick one and store its
+  URL, and editing or removing a service or changing the endpoint never changes what an
+  offer already saved. A short link
   opens the public guide for the Creator API base URL, server key auth, endpoint contract
   and paid-notice integration; the long guide does not live on the page. No stored secret
   is shown.
