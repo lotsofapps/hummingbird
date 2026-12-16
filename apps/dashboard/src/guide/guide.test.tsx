@@ -5,51 +5,59 @@ import { SignInOptions } from '../App';
 import { BuyerShell } from '@hummingbird/buyer-ui';
 import { GuidePage } from './GuidePage';
 import { buildLlmsTxt } from './llms';
-import { extractGuideHeadings, renderMarkdown } from './markdown';
 
 describe('public Hummingbird guide', () => {
-  it('renders the canonical guide publicly with no session or API calls', () => {
+  it('renders the public human guide with no session or API calls', () => {
     const html = renderToStaticMarkup(<GuidePage />);
-    expect(html).toContain('<h1 id="hummingbird-guide"');
-    expect(html).toContain('Hummingbird guide');
-    expect(html).toContain('<h2 id="for-agents">');
-    expect(html).toContain('https://flea-market-dashboard.onrender.com');
-    expect(html).toContain('POST /v1/usage/authorize');
-    expect(html).toContain('POST /v1/items/:id/claim-code');
-    expect(html).toContain('POST /v1/orders/:id/paid-notice');
+    expect(html).toContain('class="guide-human"');
+    expect(html).toContain('<h1>Guide</h1>');
+    expect(html).toContain('How it fits together');
+    expect(html).toContain('Set up an offer');
+    expect(html).toContain('A buyer gets access');
+    expect(html).toContain('Meter usage');
+    expect(html).toContain('Sell off-platform');
+    expect(html).toContain('Recover a purchase');
+    expect(html).toContain('Keys and secrets');
+    expect(html).toContain('Endpoints');
+    expect(html).toContain('Errors');
+    expect(html).toContain('flea-market-dashboard.onrender.com');
+    expect(html).toContain('http://127.0.0.1:8080');
+    expect(html).toContain('POST /v1/metadata');
+    expect(html).toContain('POST /v1/reservations');
+    expect(html).toContain('POST /v1/reservations/confirm');
+    expect(html).toContain('hb_use');
     expect(html).toContain('href="/guide.md"');
     expect(html).toContain('href="/llms.txt"');
-    expect(html).toContain('href="#errors-and-remedies"');
-    expect(html).toContain('issueClaimCode');
-    expect(html).toContain('hb_use');
-    expect(html).toContain('id="serve-the-buyers-use-link"');
+    expect(html).toContain('href="/"');
     expect(html).toContain('aria-label="Guide contents"');
-    expect(html).toContain('href="#main-workflows"');
-    expect(html).toContain('href="#orders-entitlements-and-claims-api"');
-    expect(html).toContain('href="#serve-the-buyers-use-link"');
+    expect(html).toContain('id="creator-api-base-url-and-auth"');
+    expect(html).toContain('id="your-service-endpoint-contract"');
+    expect(html).toContain('id="paid-notice"');
   });
 
-  it('builds a contents menu whose links match the real heading ids', () => {
+  it('builds a contents menu that targets every guide chapter', () => {
     const html = renderToStaticMarkup(<GuidePage />);
-    const menuMatch = /<nav class="guide-toc[^"]*"[^>]*>[\s\S]*?<\/nav>/.exec(
-      html,
-    );
+    const menuMatch = /<nav class="toc"[^>]*>[\s\S]*?<\/nav>/.exec(html);
     expect(menuMatch).not.toBeNull();
     const menuHrefs = [...menuMatch![0].matchAll(/href="#([^"]+)"/g)].map(
       (match) => match[1]!,
     );
-    const headingIds = [...html.matchAll(/<h[23] id="([^"]+)"/g)].map(
-      (match) => match[1]!,
-    );
-    const expectedIds = extractGuideHeadings(guideMarkdown).map(
-      (heading) => heading.id,
-    );
-    expect(menuHrefs.length).toBeGreaterThan(20);
-    expect(menuHrefs).toEqual(expectedIds);
-    expect(menuHrefs).toEqual(headingIds);
+    const chapterIds = [
+      ...html.matchAll(/<section class="chapter" id="([^"]+)"/g),
+    ].map((match) => match[1]!);
+    expect(menuHrefs).toEqual([
+      'start',
+      'setup',
+      'buy',
+      'use',
+      'off',
+      'rec',
+      'keys',
+      'end',
+      'err',
+    ]);
+    expect(menuHrefs).toEqual(chapterIds);
     expect(new Set(menuHrefs).size).toBe(menuHrefs.length);
-    expect(html).toContain('aria-controls="guide-toc-list"');
-    expect(html).toContain('aria-expanded="true"');
   });
 
   it('keeps the canonical guide complete across every user-facing area', () => {
@@ -132,18 +140,23 @@ describe('public Hummingbird guide', () => {
     const llms = buildLlmsTxt(guideMarkdown);
     expect(llms).toContain('# Hummingbird');
     expect(llms).toContain('- Canonical raw Markdown: /guide.md');
+    expect(llms).toContain(
+      'It is built from the canonical Markdown at /guide.md. The human guide is at /guide.',
+    );
     expect(llms).toContain('## For agents');
-    expect(llms).toContain('[Errors and remedies](/guide#errors-and-remedies)');
+    expect(llms).toContain(
+      '[Errors and remedies](/guide.md#errors-and-remedies)',
+    );
     expect(llms).toContain('https://flea-market-dashboard.onrender.com');
     expect(llms).toContain('http://127.0.0.1:8080');
     expect(llms).toContain('hb_use');
     expect(llms).toContain('**Use link:**');
     expect(llms).toContain('## Guide sections');
     expect(llms).toContain(
-      '[Usage API and budget ledger](/guide#usage-api-and-budget-ledger)',
+      '[Usage API and budget ledger](/guide.md#usage-api-and-budget-ledger)',
     );
     expect(llms).toContain(
-      '[Orders, entitlements, and claims API](/guide#orders-entitlements-and-claims-api)',
+      '[Orders, entitlements, and claims API](/guide.md#orders-entitlements-and-claims-api)',
     );
     expect(llms).not.toMatch(/provider[ _-]?connection/i);
 
@@ -211,40 +224,5 @@ describe('public Hummingbird guide', () => {
         />,
       ),
     ).toContain('href="/guide"');
-  });
-
-  it('renders Markdown safely, including pipes in code cells and multiline code spans', () => {
-    const nodes = renderMarkdown(
-      [
-        '# Title',
-        '',
-        'Inline `one\ntwo` and **bold** and [link](#title) and [bad](javascript:alert(1)).',
-        '',
-        '| Name | Body |',
-        '| --- | --- |',
-        '| key | `{"kind":"a"|"b"}` |',
-        '',
-        '1. First',
-        '   continued',
-        '2. Second',
-        '',
-        '```json',
-        '{"ok":true}',
-        '```',
-      ].join('\n'),
-    );
-    const html = renderToStaticMarkup(<>{nodes}</>);
-    expect(html).toContain('<h1 id="title" class="guide-md-title">Title</h1>');
-    expect(html).toContain('<code>one two</code>');
-    expect(html).toContain('<strong>bold</strong>');
-    expect(html).toContain('href="#title"');
-    expect(html).not.toContain('javascript:');
-    expect(html).toContain(
-      '<code>{&quot;kind&quot;:&quot;a&quot;|&quot;b&quot;}</code>',
-    );
-    expect(html).toContain('<li>First continued</li>');
-    expect(html).toContain(
-      '<code class="language-json">{&quot;ok&quot;:true}</code>',
-    );
   });
 });

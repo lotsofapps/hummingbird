@@ -7,8 +7,8 @@ meters usage against the purchased budget through the Usage API. The platform
 keeps the books; it does not run the AI model, hold provider secrets, or rely on
 a browser redirect as proof of payment.
 
-This is the canonical guide. The same text is published as a page at `/guide`,
-as raw Markdown at `/guide.md`, and as an agent index at `/llms.txt`.
+This is the canonical guide. It is published as raw Markdown at `/guide.md`;
+the shorter human guide is at `/guide`, and `/llms.txt` is the agent index.
 
 ## For agents
 
@@ -64,7 +64,7 @@ dashboard proxies `/v1` and `/auth` to the local Creator API.
 Raw guide files:
 
 ```text
-/guide             human page, console layout, public
+/guide             human guide page, public
 /guide.md          full canonical Markdown, public
 /llms.txt          this agent section plus guide section index, public
 ```
@@ -2517,6 +2517,7 @@ production use different databases and keys.
 
 ## Related documents
 
+- `/guide` — human guide page.
 - `/guide.md` — raw Markdown of this canonical guide.
 - `/llms.txt` — agent index with system facts, base URLs, and endpoint index.
 - `docs/spec.md`, `docs/system-design.md`, `docs/architecture.md` — locked

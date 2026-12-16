@@ -357,6 +357,7 @@ const mimeTypes: Record<string, string> = {
   '.json': 'application/json',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.ttf': 'font/ttf',
   '.woff2': 'font/woff2',
 };
 
@@ -3791,18 +3792,22 @@ describe('dashboard visual', () => {
           { requests },
         );
         try {
-          await visible(page.locator('h1.guide-md-title'), 'guide title');
-          expect(await text(page.locator('h1.guide-md-title'))).toContain(
-            'hummingbird guide',
+          await visible(page.locator('h1'), 'guide title');
+          expect(await text(page.locator('h1'))).toBe('guide');
+          expect(await text(page.locator('.guide-human .doc'))).toContain(
+            'post /v1/metadata',
           );
-          expect(await text(page.locator('.guide-doc'))).toContain(
-            'post /v1/items/:id/claim-code',
+          expect(await text(page.locator('.guide-human .doc'))).toContain(
+            'keys and secrets',
           );
           expect(
-            await page.locator('.guide-top a[href="/guide.md"]').count(),
+            await page.locator('.guide-human .top a[href="/guide.md"]').count(),
           ).toBe(1);
           expect(
-            await page.locator('.guide-top a[href="/llms.txt"]').count(),
+            await page.locator('.guide-human .top a[href="/llms.txt"]').count(),
+          ).toBe(1);
+          expect(
+            await page.locator('.guide-human .top a[href="/"]').count(),
           ).toBe(1);
           expect(requests).toEqual([]);
           expect(failures).toEqual([]);
@@ -3813,8 +3818,9 @@ describe('dashboard visual', () => {
                 requestAnimationFrame(() => requestAnimationFrame(resolve)),
               );
               return (
-                document.querySelector('.guide-toc')?.getBoundingClientRect()
-                  .top ?? null
+                document
+                  .querySelector('.guide-human .toc')
+                  ?.getBoundingClientRect().top ?? null
               );
             });
             expect(stickyTop).not.toBeNull();
