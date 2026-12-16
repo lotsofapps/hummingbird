@@ -712,6 +712,14 @@ describe('buyer visual', () => {
         expect(
           (await redeem.page.locator('.buyer-seller').innerText()).trim(),
         ).toContain('Willow Labs');
+        expect(
+          await redeem.page
+            .locator('[data-redeem-confirm] img.buyer-hero-image')
+            .getAttribute('src'),
+        ).toBe(item.display_metadata.image_url);
+        expect(
+          await redeem.page.locator('[data-redeem-confirm]').innerText(),
+        ).toContain('creator.example');
         expect(redeem.page.url()).toContain('/redeem');
         expect(redeem.page.url()).not.toContain('CLAIM-ABCD1234');
         await redeem.page

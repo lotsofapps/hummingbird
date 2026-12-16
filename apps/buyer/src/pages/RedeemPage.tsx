@@ -34,7 +34,9 @@ function refusal(failure: unknown): string {
  */
 export function RedeemPage() {
   const [code, setCode] = useState('');
+  const [previewCode, setPreviewCode] = useState('');
   const [preview, setPreview] = useState<ClaimPreview | null>(null);
+  const [imageBroken, setImageBroken] = useState(false);
   const [redemption, setRedemption] = useState<ClaimRedemptionResponse | null>(
     null,
   );
@@ -43,7 +45,9 @@ export function RedeemPage() {
 
   function reset() {
     setCode('');
+    setPreviewCode('');
     setPreview(null);
+    setImageBroken(false);
     setRedemption(null);
     setError(null);
     setBusy(null);
@@ -55,7 +59,10 @@ export function RedeemPage() {
     setBusy('preview');
     setError(null);
     try {
-      setPreview(await api.previewClaim(entered));
+      const found = await api.previewClaim(entered);
+      setPreviewCode(entered);
+      setImageBroken(false);
+      setPreview(found);
     } catch (failure) {
       setError(refusal(failure));
     } finally {
@@ -64,11 +71,11 @@ export function RedeemPage() {
   }
 
   async function confirm() {
-    if (!preview) return;
+    if (!preview || !previewCode) return;
     setBusy('redeem');
     setError(null);
     try {
-      setRedemption(await api.redeemClaim(code.trim()));
+      setRedemption(await api.redeemClaim(previewCode));
     } catch (failure) {
       setError(refusal(failure));
     } finally {
@@ -142,6 +149,16 @@ export function RedeemPage() {
     return (
       <BuyerShell>
         <article className="buyer-offer" data-redeem-page data-redeem-confirm>
+          {preview.image_url && !imageBroken ? (
+            <div className="buyer-hero">
+              <img
+                className="buyer-hero-image"
+                src={preview.image_url}
+                alt=""
+                onError={() => setImageBroken(true)}
+              />
+            </div>
+          ) : null}
           <p className="buyer-seller">
             Sold by <b>{preview.seller_name}</b>
           </p>
@@ -165,6 +182,10 @@ export function RedeemPage() {
               moment you claim
             </li>
             <li>One code, one buyer, no account</li>
+            <li>
+              <span className="mono">{endpointHost(preview.endpoint_url)}</span>{' '}
+              · Docs, limits and error codes
+            </li>
           </ul>
 
           {error ? <ErrorBanner message={error} /> : null}
