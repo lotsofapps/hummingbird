@@ -382,9 +382,10 @@ export type OfferStore = {
     planAudit: OfferAudit;
     itemAudit: OfferAudit;
   }): Promise<{ plan: PlanRecord; item: ItemRecord }>;
+  /** A null project resolves the item within the creator's tenant only. */
   findItem(
     creatorId: string,
-    projectId: string,
+    projectId: string | null,
     itemId: string,
   ): Promise<ItemRecord | null>;
   updateItem(input: {
@@ -1379,12 +1380,12 @@ export function createOfferUseCases({
 
     async getItem(
       creatorId: string,
-      projectId: string,
+      projectId: string | null,
       itemId: string,
     ): Promise<ItemDetailView> {
       const item = await store.findItem(creatorId, projectId, itemId);
       if (!item) throw new CommerceError('not_found', 'item not found');
-      const version = (await store.listPlans(creatorId, projectId)).find(
+      const version = (await store.listPlans(creatorId, item.projectId)).find(
         (record) => record.id === item.planVersionId,
       );
       if (!version)

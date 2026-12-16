@@ -3848,6 +3848,72 @@ describe('creator-api server', () => {
     expect(anonymous.statusCode).toBe(401);
   });
 
+  it('resolves an item by id without a project when no project is named', async () => {
+    const store = offers();
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    const otherProjectId = '33333333-3333-4333-8333-333333333333';
+    vi.mocked(store.findItem).mockResolvedValue({
+      id: itemId,
+      projectId: otherProjectId,
+      slug: 'item-one',
+      linkId: 'itemLink0001',
+      planVersionId: plan.id,
+      provider: 'stripe',
+      productRef: 'product-1',
+      endpointUrl: 'https://creator.example/api',
+      creatorConnectionId: null,
+      displayMetadata: {
+        name: 'Starter',
+        description: 'A starter item',
+        image_url: 'https://creator.example/image.png',
+      },
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
+      serviceUrl: null,
+      publishedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    vi.mocked(store.listPlans).mockResolvedValue([
+      { ...plan, projectId: otherProjectId },
+    ]);
+    store.findProviderPriceLink = vi.fn(async () => 'price_1');
+    server = app(store);
+
+    const response = await server.inject({
+      method: 'GET',
+      url: `/v1/items/${itemId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      item: { id: itemId, project_id: otherProjectId },
+      plan_version: { id: plan.id, version: 1 },
+      provider_price_id: 'price_1',
+    });
+    expect(store.findItem).toHaveBeenCalledWith('creator-1', null, itemId);
+    expect(store.listPlans).toHaveBeenCalledWith('creator-1', otherProjectId);
+    expect(store.findProject).not.toHaveBeenCalled();
+
+    const malformed = await server.inject({
+      method: 'GET',
+      url: `/v1/items/${itemId}?project_id=not-a-uuid`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(malformed.statusCode).toBe(400);
+
+    vi.mocked(store.findItem).mockResolvedValue(null);
+    const missing = await server.inject({
+      method: 'GET',
+      url: `/v1/items/${itemId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+
   it('a gallery over five or a non-https URL is refused', async () => {
     const store = offers();
     server = app(store);

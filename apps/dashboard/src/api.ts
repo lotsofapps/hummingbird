@@ -17,6 +17,7 @@ import type {
   CreateProjectServiceRequest,
   CreatorKeysView,
   EntitlementView,
+  ItemDetailView,
   ItemMetadataPreview,
   ItemMetadataPreviewRequest,
   IntegrationLinksView,
@@ -215,6 +216,9 @@ export const api = {
 
   listItems: (projectId: string) =>
     request<ItemView[]>('GET', `/v1/items?project_id=${projectId}`),
+  /** Resolves an item id within the creator's tenant, without a project. */
+  getItem: (id: string) =>
+    request<ItemDetailView>('GET', `/v1/items/${encodeURIComponent(id)}`),
   createOffer: (input: CreateOfferRequest) =>
     request<CreateOfferView>('POST', '/v1/offers', input),
   createItem: (input: CreateItemRequest) =>

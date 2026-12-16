@@ -160,7 +160,7 @@ describe('buyer server', () => {
     }
   });
 
-  it('proxies public routes and paid notice with host, headers and cookies intact', async () => {
+  it('proxies public routes and paid notice with headers and cookies intact', async () => {
     const dir = clientDir();
     const creator = await upstream((_received, response) => {
       response.writeHead(200, {
@@ -200,7 +200,7 @@ describe('buyer server', () => {
         url: '/v1/public/checkouts',
         body: '{"x":1}',
       });
-      expect(creator.received[0]?.headers.host).toBe('buyer.example');
+      expect(creator.received[0]?.headers.host).toBe(new URL(creator.url).host);
       expect(creator.received[0]?.headers.origin).toBe('https://buyer.example');
       expect(creator.received[0]?.headers.cookie).toBe('fm_purchase=old');
       expect(creator.received[0]?.headers['x-forwarded-host']).toBe(
@@ -223,6 +223,50 @@ describe('buyer server', () => {
       });
       expect(otherOrder.status).toBe(404);
       expect(creator.received).toHaveLength(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('proxies public item lookup with the creator host, not the buyer host', async () => {
+    const dir = clientDir();
+    let creatorHost = '';
+    const creator = await upstream((received, response) => {
+      if (received.headers.host !== creatorHost) {
+        response.writeHead(508, { 'content-type': 'text/plain' });
+        response.end('loop detected');
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{"item":{"name":"Desk"}}');
+    });
+    creatorHost = new URL(creator.url).host;
+    servers.push({
+      close: () =>
+        new Promise((resolve) => creator.server.close(() => resolve())),
+    });
+    const buyer = createBuyerServer({
+      clientDir: dir,
+      creatorApiUpstream: creator.url,
+    });
+    servers.push(buyer);
+    const { url } = await buyer.listen(0, '127.0.0.1');
+    try {
+      const response = await rawRequest(url, '/v1/public/items/P7JuOMyfEJ8N', {
+        headers: { host: 'hummingbird-buyer-sg.onrender.com' },
+      });
+      expect(response.status).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({
+        item: { name: 'Desk' },
+      });
+      expect(creator.received).toHaveLength(1);
+      expect(creator.received[0]?.headers.host).toBe(creatorHost);
+      expect(creator.received[0]?.headers.host).not.toBe(
+        'hummingbird-buyer-sg.onrender.com',
+      );
+      expect(creator.received[0]?.headers['x-forwarded-host']).toBe(
+        'hummingbird-buyer-sg.onrender.com',
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -163,6 +163,8 @@ export type CreatorApiDependencies = {
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const itemDetailQuery = projectQuery.partial();
+
 /** A ticket token is high-entropy base64url; anything else is not a ticket. */
 const ticketTokenPattern = /^[A-Za-z0-9_-]{20,128}$/;
 
@@ -1503,14 +1505,15 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'creator key');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
-      const parsed = projectQuery.safeParse(request.query);
+      const parsed = itemDetailQuery.safeParse(request.query);
       if (!parsed.success) return invalid(reply);
-      if (!(await projectExists(creatorId, parsed.data.project_id)))
+      const projectId = parsed.data.project_id ?? null;
+      if (projectId && !(await projectExists(creatorId, projectId)))
         return notFound(reply, 'project');
       try {
         return await offersUseCases.getItem(
           creatorId,
-          parsed.data.project_id,
+          projectId,
           request.params.id,
         );
       } catch (error) {

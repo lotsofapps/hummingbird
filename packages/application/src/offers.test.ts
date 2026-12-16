@@ -984,6 +984,16 @@ describe('offer use cases', () => {
     ).toMatchObject({ currencies: expect.arrayContaining(['USD']) });
   });
 
+  it('resolves an item by id without a project inside its own project', async () => {
+    const { useCases, store } = fixture();
+
+    expect(await useCases.getItem('creator-1', null, 'item-1')).toMatchObject({
+      item: { id: 'item-1', project_id: 'project-1' },
+    });
+    expect(store.findItem).toHaveBeenCalledWith('creator-1', null, 'item-1');
+    expect(store.listPlans).toHaveBeenCalledWith('creator-1', 'project-1');
+  });
+
   it('unarchives a project and records the live transition', async () => {
     const { useCases, store } = fixture();
     const view = await useCases.unarchiveProject('creator-1', 'project-1');
