@@ -104,6 +104,11 @@ beforeEach(async () => {
     'INSERT INTO creator DEFAULT VALUES RETURNING id',
   );
   creatorId = creator.rows[0]!.id;
+  await pool.query(
+    `INSERT INTO creator_service_plan (creator_id, status, paid_live_slots)
+     VALUES ($1, 'active', 10)`,
+    [creatorId],
+  );
   projectId = await createDefaultProject(creatorId);
   const connections = new PostgresConnectionStore(
     pool,

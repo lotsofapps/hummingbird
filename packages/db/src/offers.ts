@@ -768,8 +768,9 @@ export class PostgresOfferStore implements OfferStore {
       }
       const updated = await client.query<{ id: string }>(
         `UPDATE project SET state = 'live',
-           made_live_at = CASE WHEN environment = 'live' THEN $3 ELSE NULL END,
-           updated_at = $3
+           made_live_at = CASE WHEN environment = 'live'
+             THEN $3::timestamptz ELSE NULL END,
+           updated_at = $3::timestamptz
          WHERE creator_id = $1 AND id = $2 AND state = 'archived'
          RETURNING id`,
         [creatorId, projectId, now],
