@@ -1,4 +1,4 @@
-<!-- specs:locked:6fea838 2026-12-16 type=architecture -->
+<!-- specs:locked:2d721fb 2026-12-16 type=architecture -->
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md, docs/system-design.md
