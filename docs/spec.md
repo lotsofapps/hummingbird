@@ -1,4 +1,5 @@
-<!-- specs:locked:2d721fb 2026-12-16 type=spec -->
+<!-- specs:locked:0d676db 2026-12-16 type=spec -->
+
 ## Link contract
 - **upstream** (this doc relies on): none
 - **referrers** (must cite this when they change): README.md, docs/system-design.md, docs/architecture.md, design/design-system.md
