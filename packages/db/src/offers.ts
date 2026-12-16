@@ -1075,14 +1075,20 @@ export class PostgresOfferStore implements OfferStore {
 
   async findItem(
     creatorId: string,
-    projectId: string,
+    projectId: string | null,
     itemId: string,
   ): Promise<ItemRecord | null> {
-    const result = await this.pool.query<ItemRow>(
-      `SELECT ${itemColumns} FROM sellable_item
-       WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
-      [creatorId, projectId, itemId],
-    );
+    const result = projectId
+      ? await this.pool.query<ItemRow>(
+          `SELECT ${itemColumns} FROM sellable_item
+           WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+          [creatorId, projectId, itemId],
+        )
+      : await this.pool.query<ItemRow>(
+          `SELECT ${itemColumns} FROM sellable_item
+           WHERE creator_id = $1 AND id = $2`,
+          [creatorId, itemId],
+        );
     const row = result.rows[0];
     return row ? itemRecord(row) : null;
   }

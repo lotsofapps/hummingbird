@@ -78,7 +78,7 @@ Raw guide files:
 | Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
 | Project services | `GET /v1/services?project_id=`, `POST /v1/services`, `PUT /v1/services/:id`, `DELETE /v1/services/:id?project_id=` |
 | Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
-| Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id?project_id=`, `GET /v1/items/:id/preview?project_id=`, `POST /v1/items/metadata-preview`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
+| Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id`, `GET /v1/items/:id/preview?project_id=`, `POST /v1/items/metadata-preview`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
 | Provider price | `GET /v1/provider/catalog`, `PUT /v1/items/:id/provider-price` |
 | Creator endpoint | `GET /v1/connections?project_id=`, `POST /v1/connections`, `PUT /v1/connections/:id`, `DELETE /v1/connections/:id?project_id=`, `POST /v1/connections/:id/test?project_id=` |
 | Profile and notifications | `PUT /v1/profile`, `PUT /v1/notifications` |
@@ -2133,7 +2133,7 @@ Creator auth.
 | `POST /v1/offers` | `{project_id, plan:{name,...planFields}, item:{slug,provider,product_ref,endpoint_url,service_url,creator_connection_id,display_metadata}}` | `201 {plan, item}` | `400` validation; `404` project or creator connection; `409` duplicate slug or bad references. Fix the named field. |
 | `POST /v1/items` | Item fields plus `project_id`, `plan_version_id` | `201 ItemView` | `400` validation; `404` project/plan version outside project. |
 | `GET /v1/items?project_id=` | Query `project_id` | `200 [ItemView]` | `404` project. |
-| `GET /v1/items/:id?project_id=` | Query `project_id` | `200 ItemDetailView`: `{item, plan_version, provider_price_id}` | `404` item/project. |
+| `GET /v1/items/:id` | Query `project_id` optional | `200 ItemDetailView`: `{item, plan_version, provider_price_id}` | `404` item/project. Without `project_id`, the item resolves within the creator's tenant and `item.project_id` names its project. |
 | `GET /v1/items/:id/preview?project_id=` | Query `project_id` | Public item preview view | `404` item/project. |
 | `POST /v1/items/metadata-preview` | `{project_id, creator_connection_id, product_ref}` | `200 {name, description, image_url}` | `400` schema; `404` project/connection; `422` unreachable endpoint; timeout/5s applies. |
 | `PATCH /v1/items/:id` | `{project_id, optional: plan_version_id, provider, product_ref, endpoint_url, service_url, creator_connection_id, display_metadata, presentation}` | `200 ItemView` | `400` validation; `404` item/project/creator connection. Plan changes may require a new provider price ack. `service_url` may be replaced but not null. |

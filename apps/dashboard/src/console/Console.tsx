@@ -628,6 +628,7 @@ export function Console({
         project={project}
         offerId={route.view.id}
         navigate={navigate}
+        onSelectProject={selectProject}
       />
     );
   } else if (route.place === 'setup') {
