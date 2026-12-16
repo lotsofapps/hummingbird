@@ -1008,8 +1008,8 @@ A creator who sells outside any checkout may ask for the code directly. The auth
 - `ac-123` Given an unredeemed claim code, when the buyer opens `/redeem` and enters the code, then `POST /v1/public/claims/preview` hashes the code, reads the item facts from the paid order snapshot rather than live item visibility, and returns the preview without redeeming or writing anything; the page shows the item, seller, price, quota, validity and endpoint host and asks the buyer to confirm before claiming; after confirmation the claim redeems once and the page shows the same receipt and access controls as `/purchase`; an unknown or redeemed code answers one generic `404 not_found`, and a malformed body answers `400` without a lookup; no preview response contains the code, its hash, order, item or creator id, provider or secret; the preview route sends no-store and no-referrer and shares the 60-per-minute-per-IP limit; and the buyer host serves `/redeem` without putting the code in the URL.
 
   ```check
-  ac-123-test: test application commerce > previews an unredeemed claim by hashed code without redeeming it passes
-  ac-123-test2: test application commerce > answers one generic not_found for an unknown or redeemed claim preview passes
+  ac-123-test: test commerce use cases > previews an unredeemed claim by hashed code without redeeming it passes
+  ac-123-test2: test commerce use cases > answers one generic not_found for an unknown or redeemed claim preview passes
   ac-123-test3: test creator-api server > shows an unredeemed claim code's item and hidden facts without the code passes
   ac-123-test4: test creator-api server > answers unknown and already redeemed claim previews with one generic refusal passes
   ac-123-test5: test creator-api server > refuses a malformed claim preview body without a lookup passes
@@ -1019,7 +1019,8 @@ A creator who sells outside any checkout may ask for the code directly. The auth
   ac-123-test9: test buyer server > serves the SPA shell and cache headers for hashed assets passes
   ac-123-test10: test buyer visual > previews a claim code, claims it, and shows the live use link receipt passes
   ac-123-test11: test buyer visual > shows the access key once when a redeemed claim has no service URL passes
-  ac-123-test12: test buyer visual > keeps a buyer on the claim code form when the code is not found passes  ```
+  ac-123-test12: test buyer visual > keeps a buyer on the claim code form when the code is not found passes
+  ```
 
 ## KPIs & failure signal
 
