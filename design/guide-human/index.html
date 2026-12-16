@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hummingbird guide, human version</title>
+<style>
+@font-face { font-family: Anton; src: url("fonts/Anton-Regular.ttf"); }
+@font-face { font-family: Barlow; src: url("fonts/Barlow-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: Barlow; src: url("fonts/Barlow-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: Barlow; src: url("fonts/Barlow-SemiBold.ttf"); font-weight: 600; }
+@font-face { font-family: "Barlow Condensed"; src: url("fonts/BarlowCondensed-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url("fonts/BarlowCondensed-SemiBold.ttf"); font-weight: 600; }
+@font-face { font-family: "Barlow Condensed"; src: url("fonts/BarlowCondensed-Bold.ttf"); font-weight: 700; }
+@font-face { font-family: "IBM Plex Mono"; src: url("fonts/IBMPlexMono-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: "IBM Plex Mono"; src: url("fonts/IBMPlexMono-Medium.ttf"); font-weight: 500; }
+
+:root {
+  --ground: #141617; --char: #1b1d1e; --char2: #242728;
+  --cream: #e9e1cd; --paper: #f1ead8; --cream2: #ded3b8;
+  --ink: #191a1b; --ink2: #3d3a33; --muted: #635c4e;
+  --rule: rgba(25,26,27,.28); --rule-soft: rgba(25,26,27,.14);
+  --orange: #f26b21; --orange2: #ff7d2e;
+  --on: #e9e1cd; --on2: rgba(233,225,205,.68);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.05'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background-color: var(--ground);
+  background-image:
+    linear-gradient(rgba(233,225,205,.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(233,225,205,.055) 1px, transparent 1px),
+    linear-gradient(rgba(233,225,205,.085) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(233,225,205,.085) 1px, transparent 1px);
+  background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
+  color: var(--ink);
+  font-family: Barlow, sans-serif;
+  padding: 36px 0 64px;
+}
+.frame {
+  width: 1180px;
+  margin: 0 auto 48px;
+  background-color: var(--cream);
+  background-image: var(--grain);
+  box-shadow: 0 28px 60px rgba(0,0,0,.45);
+}
+.top {
+  display: flex; align-items: center; gap: 12px;
+  padding: 16px 28px 14px;
+  border-bottom: 1px solid var(--ink);
+}
+.bird { width: 28px; height: 28px; display: block; }
+.brand { font-family: Anton, sans-serif; font-size: 26px; letter-spacing: .01em; line-height: .9; text-transform: uppercase; }
+.sub { display: block; margin-top: 4px; font-family: "IBM Plex Mono", monospace; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.sp { flex: 1; }
+.top a {
+  font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--ink); text-decoration: none;
+  border: 1px solid var(--ink); padding: 6px 9px; margin-left: 8px;
+}
+.band { background: var(--orange); padding: 22px 28px 18px; }
+.band h1 {
+  margin: 0; font-family: Anton, sans-serif; font-weight: 400;
+  font-size: 78px; line-height: .86; letter-spacing: .01em; text-transform: uppercase; color: var(--ink);
+}
+.layout { display: grid; grid-template-columns: 220px 1fr; }
+.toc { padding: 28px 18px 36px 28px; border-right: 1px solid var(--rule); }
+.toc h2, .kicker, .who, .stepno, .lane, .small {
+  font-family: "IBM Plex Mono", monospace; font-weight: 500;
+  text-transform: uppercase; letter-spacing: .14em;
+}
+.toc h2 { margin: 22px 0 8px; font-size: 10px; color: var(--muted); }
+.toc h2:first-child { margin-top: 0; }
+.toc a { display: block; color: var(--ink2); text-decoration: none; font-size: 14px; line-height: 1.35; padding: 3px 0; }
+.toc a.on { color: var(--ink); font-weight: 600; box-shadow: inset 3px 0 0 var(--orange); padding-left: 8px; margin-left: -8px; }
+.doc { padding: 28px 32px 40px; }
+.kicker { font-size: 11px; color: var(--muted); margin: 0 0 8px; }
+.lead { margin: 0 0 22px; font-size: 20px; line-height: 1.4; max-width: 46em; color: var(--ink); }
+.lead b { font-weight: 600; }
+
+.paths { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); margin: 0 0 28px; }
+.path { padding: 14px 16px 16px; border-right: 1px solid var(--rule); }
+.path:last-child { border-right: 0; }
+.path .n { font-family: Anton, sans-serif; font-size: 34px; line-height: .85; }
+.path h3 { margin: 6px 0 4px; font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 22px; text-transform: uppercase; letter-spacing: .04em; }
+.path p { margin: 0; font-size: 14px; line-height: 1.35; color: var(--ink2); }
+
+h2.sec { margin: 8px 0 6px; font-family: Anton, sans-serif; font-weight: 400; font-size: 36px; line-height: .9; text-transform: uppercase; }
+.note { margin: 0 0 16px; font-size: 15px; line-height: 1.45; color: var(--ink2); max-width: 52em; }
+
+.figure { border: 1px solid var(--ink); background: var(--paper); }
+.figure svg { display: block; width: 100%; height: auto; }
+.caption { display: flex; justify-content: space-between; gap: 16px; margin-top: 8px; font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+.track { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 22px; border-top: 1px solid var(--ink); }
+.st { padding: 12px 10px 4px 0; border-right: 1px solid var(--rule-soft); min-height: 118px; position: relative; }
+.st:last-child { border-right: 0; }
+.st .num { font-family: Anton, sans-serif; font-size: 28px; line-height: .85; }
+.st h3 { margin: 6px 0 4px; font-family: "Barlow Condensed", sans-serif; font-size: 18px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; line-height: 1; }
+.st p { margin: 0; font-size: 12.5px; line-height: 1.3; color: var(--ink2); }
+.st.live { background: transparent; }
+.st.live .num { color: var(--ink); }
+.mark { display: inline-block; margin-top: 6px; background: var(--orange); color: var(--ink); font-family: "IBM Plex Mono", monospace; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; padding: 2px 5px; }
+
+.seq { width: 100%; }
+.legend { display: flex; gap: 22px; margin-top: 10px; font-size: 13px; color: var(--ink2); }
+.legend i { display: inline-block; width: 28px; height: 0; border-top: 1.5px solid var(--ink); vertical-align: middle; margin-right: 6px; }
+.legend i.dash { border-top-style: dashed; }
+
+.holds { display: grid; grid-template-columns: 1.1fr .9fr; gap: 22px; align-items: start; }
+.side { border: 1px solid var(--ink); }
+.side .hd { background: var(--char); color: var(--on); padding: 12px 14px 10px; border-top: 3px solid var(--orange); }
+.side .hd .small { font-size: 10px; color: var(--on2); margin: 0 0 4px; }
+.side .hd strong { font-family: "Barlow Condensed", sans-serif; font-size: 26px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.side ol { margin: 0; padding: 8px 14px 14px 32px; }
+.side li { margin: 8px 0; font-size: 14px; line-height: 1.35; }
+.side code, .mono { font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+
+.meet { display: grid; grid-template-columns: 1fr 36px 1fr 36px 1fr; align-items: start; margin-top: 8px; }
+.box { border: 1px solid var(--ink); padding: 12px 14px; background: var(--cream); }
+.box.dark { background: var(--char); color: var(--on); border-color: var(--char); }
+.box h3 { margin: 0 0 6px; font-family: "Barlow Condensed", sans-serif; font-size: 22px; text-transform: uppercase; letter-spacing: .03em; }
+.box p { margin: 0; font-size: 14px; line-height: 1.35; }
+.box .small { display: block; font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+.box.dark .small { color: var(--on2); }
+.join { display: flex; align-items: center; justify-content: center; font-family: Anton, sans-serif; font-size: 28px; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+
+.steps { border-top: 1px solid var(--ink); }
+.srow { display: grid; grid-template-columns: 52px 180px 1fr 210px; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--rule); align-items: baseline; }
+.srow .num { font-family: Anton, sans-serif; font-size: 28px; line-height: .85; }
+.srow h3 { margin: 0; font-family: "Barlow Condensed", sans-serif; font-size: 22px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.srow p { margin: 0; font-size: 15px; line-height: 1.35; color: var(--ink2); }
+.srow .next { font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--ink); }
+.calls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: 1px solid var(--ink); margin-top: 8px; }
+.call { padding: 14px 16px 16px; border-right: 1px solid var(--rule); }
+.call:last-child { border-right: 0; }
+.call .small { display: block; font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.call h3 { margin: 0 0 6px; font-family: "IBM Plex Mono", monospace; font-size: 14px; font-weight: 500; }
+.call p { margin: 0; font-size: 14px; line-height: 1.35; color: var(--ink2); }
+table.ref { width: 100%; border-collapse: collapse; margin-top: 8px; }
+table.ref th { text-align: left; font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; font-weight: 500; color: var(--muted); padding: 8px 10px 8px 0; border-bottom: 1px solid var(--ink); }
+table.ref td { vertical-align: top; padding: 10px 10px 10px 0; border-bottom: 1px solid var(--rule); font-size: 14px; line-height: 1.35; }
+table.ref td.k { font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 18px; text-transform: uppercase; letter-spacing: .03em; width: 28%; }
+.never { columns: 2; column-gap: 28px; margin: 8px 0 0; padding: 0; list-style: none; }
+.never li { break-inside: avoid; padding: 6px 0; border-bottom: 1px solid var(--rule-soft); font-size: 14px; }
+
+
+.chapter { padding-bottom: 8px; }
+.chapter + .chapter { border-top: 1px solid var(--ink); margin-top: 28px; padding-top: 28px; }
+.toc { position: sticky; top: 0; align-self: start; border-right: 0; }
+.layout { align-items: stretch; }
+.doc { border-left: 1px solid var(--rule); }
+
+@media (max-width: 760px) {
+  body { padding: 0; }
+  .frame { width: 100%; margin: 0; box-shadow: none; }
+  .top { flex-wrap: wrap; padding: 14px 16px; }
+  .top a { margin-left: 6px; }
+  .band { padding: 16px 16px 14px; }
+  .band h1 { font-size: 56px; }
+  .layout { grid-template-columns: 1fr; }
+  .toc { position: static; border-bottom: 1px solid var(--rule); padding: 16px; }
+  .doc { border-left: 0; padding: 20px 16px 32px; }
+  .srow { grid-template-columns: 36px 1fr; }
+  .srow p, .srow .next { grid-column: 2; }
+  .calls { grid-template-columns: 1fr; }
+  .call { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .call:last-child { border-bottom: 0; }
+  .never { columns: 1; }
+  table.ref { display: block; overflow-x: auto; }
+  .layout, .toc, .doc, .chapter { min-width: 0; max-width: 100%; }
+  .figure { overflow-x: auto; max-width: 100%; }
+  .figure svg { min-width: 680px; }
+  .paths, .track { min-width: 0; }
+
+  .track { grid-template-columns: 1fr; }
+  .st { min-height: 0; border-right: 0; border-bottom: 1px solid var(--rule-soft); padding: 12px 0; display: grid; grid-template-columns: 36px 1fr; column-gap: 8px; }
+  .st .num { grid-row: span 2; }
+  .st .mark { position: static; display: inline-block; margin-top: 6px; }
+  .paths { grid-template-columns: 1fr; }
+  .path { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .path:last-child { border-bottom: 0; }
+
+}
+</style>
+
+
+</head>
+<body>
+<section class="frame">
+  <header class="top">
+    <img class="bird" src="app-icon.svg" alt="">
+    <div><div class="brand">Hummingbird</div><span class="sub">Guide · public</span></div>
+    <div class="sp"></div>
+    <a href="https://flea-market-dashboard.onrender.com/guide.md">Markdown</a><a href="https://flea-market-dashboard.onrender.com/llms.txt">llms.txt</a><a href="#">Console</a>
+  </header>
+  <div class="band"><h1>Guide</h1></div>
+  <div class="layout">
+    <nav class="toc">
+<h2>Start</h2>
+<a class="on" href="#start">How it fits together</a>
+<h2>Paths</h2>
+<a href="#setup">Set up an offer</a>
+<a href="#buy">A buyer gets access</a>
+<a href="#use">Meter usage</a>
+<a href="#off">Sell off-platform</a>
+<a href="#rec">Recover a purchase</a>
+<h2>Reference</h2>
+<a href="#keys">Keys and secrets</a>
+<a href="#end">Endpoints</a>
+<a href="#err">Errors</a>
+</nav>
+    <div class="doc"><section class="chapter" id="start">
+      <p class="kicker">For a person setting up or connecting a service</p>
+      <p class="lead">A creator sells prepaid access to their own AI service. The buyer pays, redeems a claim, and uses that service. <b>Hummingbird keeps the books.</b> It does not run the model, and a browser redirect is never proof of payment.</p>
+
+      <div class="paths">
+        <div class="path"><div class="n">1</div><h3>Set up an offer</h3><p>Project, service endpoint, plan, price, then publish.</p></div>
+        <div class="path"><div class="n">2</div><h3>A buyer gets access</h3><p>Buy link, payment, claim code, then the use link.</p></div>
+        <div class="path"><div class="n">3</div><h3>Meter usage</h3><p>Authorize a hold, then settle it or release it.</p></div>
+      </div>
+
+      <h2 class="sec">How it fits together</h2>
+      <p class="note">Four parties. The buyer never gets a Hummingbird account. The payment provider talks to the creator’s service, not to Hummingbird.</p>
+      <div class="figure">
+        <svg viewBox="0 0 900 460" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="How the buyer, Hummingbird, the creator service and the payment provider connect">
+          <defs>
+            <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#191a1b"/></marker>
+          </defs>
+          <g>
+            <rect x="24" y="28" width="188" height="96" fill="#e9e1cd" stroke="#191a1b"/>
+            <text x="40" y="52" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.6" fill="#635c4e">NO ACCOUNT</text>
+            <text x="40" y="84" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="30" fill="#191a1b">BUYER</text>
+            <text x="40" y="106" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">Opens the link, pays, redeems</text>
+
+            <rect x="356" y="28" width="196" height="96" fill="#1b1d1e"/>
+            <rect x="356" y="28" width="196" height="4" fill="#f26b21"/>
+            <text x="372" y="54" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.6" fill="rgba(233,225,205,.68)">KEEPS THE BOOKS</text>
+            <text x="372" y="86" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="28" fill="#e9e1cd">HUMMINGBIRD</text>
+            <text x="372" y="106" font-family="Barlow, sans-serif" font-size="13" fill="rgba(233,225,205,.8)">Sale, claim, budget ledger</text>
+
+            <rect x="688" y="28" width="188" height="96" fill="#e9e1cd" stroke="#191a1b"/>
+            <text x="704" y="52" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.6" fill="#635c4e">RUNS THE MODEL</text>
+            <text x="704" y="84" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="24" fill="#191a1b">CREATOR SERVICE</text>
+            <text x="704" y="106" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">Confirms pay, does the work</text>
+
+            <rect x="24" y="320" width="188" height="96" fill="#ded3b8" stroke="#191a1b"/>
+            <text x="40" y="344" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.6" fill="#635c4e">TAKES THE CARD</text>
+            <text x="40" y="374" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="22" fill="#191a1b">PAYMENT PROVIDER</text>
+            <text x="40" y="396" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">Webhook goes to the creator</text>
+          </g>
+
+          <g stroke="#191a1b" stroke-width="1.5" fill="none" marker-end="url(#arr)">
+            <line x1="212" y1="62" x2="350" y2="62"/>
+            <line x1="552" y1="62" x2="682" y2="62"/>
+            <line x1="688" y1="98" x2="558" y2="98"/>
+            <line x1="118" y1="124" x2="118" y2="314"/>
+            <path d="M212 368 H782 V130"/>
+            <path d="M118 124 C 250 210, 560 250, 700 130"/>
+          </g>
+          <g font-family="IBM Plex Mono, monospace" font-size="12" fill="#191a1b">
+            <text x="246" y="52">buy link</text>
+            <text x="576" y="52">reserve</text>
+            <text x="568" y="116">paid notice,</text>
+            <text x="568" y="132">usage</text>
+            <text x="130" y="226">pays</text>
+            <text x="400" y="360">signed webhook</text>
+            <text x="300" y="236">use link</text>
+          </g>
+        </svg>
+      </div>
+      <p class="caption"><span>Solid lines are who talks to whom.</span><span>The ledger stays inside Hummingbird.</span></p>
+
+      <h2 class="sec" style="margin-top:32px">Set up an offer</h2>
+      <p class="note">A new project starts in sandbox. It can be set up and tested, but it cannot sell until it is promoted to live.</p>
+      <div class="track">
+        <div class="st"><div class="num">1</div><h3>Sign in</h3><p>Get a server key. It is shown once.</p></div>
+        <div class="st"><div class="num">2</div><h3>Project</h3><p>Starts in sandbox.</p><span class="mark">Sandbox</span></div>
+        <div class="st"><div class="num">3</div><h3>Endpoint</h3><p>Connect the service and test it.</p></div>
+        <div class="st"><div class="num">4</div><h3>Plan and offer</h3><p>Price, quota, validity, buy link.</p></div>
+        <div class="st"><div class="num">5</div><h3>Provider price</h3><p>Record the price from the provider.</p></div>
+        <div class="st"><div class="num">6</div><h3>Publish</h3><p>The item gets its buy link.</p></div>
+        <div class="st"><div class="num">7</div><h3>Promote</h3><p>A live slot moves the project to live.</p><span class="mark">Live</span></div>
+      </div>
+    </section><section class="chapter" id="setup">
+<p class="kicker">Path 1 · from an empty account to a live offer</p>
+<h2 class="sec">Set up an offer</h2>
+<p class="note">Each step leaves one value the next step needs. A sandbox project can be set up and tested, but it never sells.</p>
+<div class="steps">
+  <div class="srow"><div class="num">1</div><h3>Sign in</h3><p>An operator provisions the creator. Sign-in is OIDC or GitHub, and the email must be verified. Issue a server key in the console. It is shown once.</p><div class="next">Next: server key</div></div>
+  <div class="srow"><div class="num">2</div><h3>Project</h3><p>Create a project. It starts in sandbox. The first sandbox project is free. Each paid live slot adds one sandbox slot.</p><div class="next">Next: project id</div></div>
+  <div class="srow"><div class="num">3</div><h3>Endpoint</h3><p>Connect the HTTPS service endpoint and test it. The platform calls this endpoint for metadata, reservations, and confirmation.</p><div class="next">Next: connection id</div></div>
+  <div class="srow"><div class="num">4</div><h3>Plan and offer</h3><p>A plan version holds price, currency, quota, validity, and the cost of each operation. The item names that version, the connection, and the service URL.</p><div class="next">Next: item id, link id</div></div>
+  <div class="srow"><div class="num">5</div><h3>Provider price</h3><p>Record the price id from the provider account on the current plan version. An off-platform sale does not need this.</p><div class="next">Next: acknowledged price</div></div>
+  <div class="srow"><div class="num">6</div><h3>Publish</h3><p>Publishing fetches display metadata from the creator endpoint. The public buy link is /buy/&lt;link_id&gt;. A sandbox item stays unavailable to buyers.</p><div class="next">Next: buy link</div></div>
+  <div class="srow"><div class="num">7</div><h3>Promote</h3><p>Buy live slots. After the platform subscription payment is verified, promote the project to live when a slot is available.</p><div class="next">Next: a live offer</div></div>
+</div>
+<h2 class="sec" style="margin-top:32px">What your endpoint answers</h2>
+<p class="note">The platform calls your service with the bearer token saved on the connection. The deadline is 5 seconds, and the response cap is 16 KiB.</p>
+<div class="calls">
+  <div class="call"><span class="small">Metadata</span><h3>POST /v1/metadata</h3><p>Returns the name, description, and image for a product reference. The same route is the reachability probe.</p></div>
+  <div class="call"><span class="small">Reserve</span><h3>POST /v1/reservations</h3><p>Holds one fulfillment unit, or answers unavailable. The same attempt key must not reserve twice.</p></div>
+  <div class="call"><span class="small">Confirm</span><h3>POST /v1/reservations/confirm</h3><p>Answers consumed, expired, or unknown. A claim is issued only after consumed.</p></div>
+</div>
+</section><section class="chapter" id="buy">
+      <p class="kicker">Path 2 · card sale</p>
+      <h2 class="sec">A buyer gets access</h2>
+      <p class="note">Read down. Each line is one handoff, and the label is what moves. The calls stay in the reference under this diagram.</p>
+      <div class="figure">
+        <svg viewBox="0 0 920 980" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sequence of a card purchase, from the buy link to metered use">
+          <defs>
+            <marker id="a2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#191a1b"/></marker>
+            <marker id="a2o" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#191a1b"/></marker>
+          </defs>
+          <g font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="22">
+            <rect x="70" y="18" width="160" height="46" fill="#e9e1cd" stroke="#191a1b"/>
+            <text x="150" y="48" text-anchor="middle">BUYER</text>
+            <rect x="300" y="18" width="170" height="46" fill="#1b1d1e"/>
+            <rect x="300" y="18" width="170" height="4" fill="#f26b21"/>
+            <text x="385" y="48" text-anchor="middle" fill="#e9e1cd">HUMMINGBIRD</text>
+            <rect x="540" y="18" width="180" height="46" fill="#e9e1cd" stroke="#191a1b"/>
+            <text x="630" y="48" text-anchor="middle">CREATOR SERVICE</text>
+            <rect x="760" y="18" width="140" height="46" fill="#ded3b8" stroke="#191a1b"/>
+            <text x="830" y="47" text-anchor="middle" font-size="18">PROVIDER</text>
+          </g>
+          <g stroke="#191a1b" stroke-width="1" opacity=".45">
+            <line x1="150" y1="64" x2="150" y2="950"/>
+            <line x1="385" y1="64" x2="385" y2="950"/>
+            <line x1="630" y1="64" x2="630" y2="950"/>
+            <line x1="830" y1="64" x2="830" y2="950"/>
+          </g>
+
+          <!-- phase labels -->
+          <g font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.4" fill="#635c4e">
+            <text x="16" y="108">BUY</text>
+            <text x="16" y="330">PAY</text>
+            <text x="16" y="560">CLAIM</text>
+            <text x="16" y="790">USE</text>
+          </g>
+          <g stroke="rgba(25,26,27,.18)" stroke-width="1">
+            <line x1="16" y1="300" x2="904" y2="300"/>
+            <line x1="16" y1="530" x2="904" y2="530"/>
+            <line x1="16" y1="760" x2="904" y2="760"/>
+          </g>
+
+          <g stroke="#191a1b" stroke-width="1.5" fill="none" marker-end="url(#a2)">
+            <line x1="150" y1="128" x2="378" y2="128"/>
+            <line x1="150" y1="178" x2="378" y2="178"/>
+            <line x1="385" y1="228" x2="622" y2="228"/>
+            <line x1="385" y1="274" x2="158" y2="274"/>
+
+            <line x1="150" y1="368" x2="822" y2="368"/>
+            <line x1="830" y1="424" x2="638" y2="424"/>
+            <line x1="630" y1="480" x2="393" y2="480"/>
+
+            <line x1="385" y1="590" x2="622" y2="590"/>
+            <line x1="385" y1="646" x2="158" y2="646"/>
+            <line x1="150" y1="706" x2="378" y2="706"/>
+            <line x1="385" y1="746" x2="158" y2="746"/>
+
+            <line x1="150" y1="828" x2="622" y2="828"/>
+            <line x1="630" y1="882" x2="393" y2="882"/>
+          </g>
+          <g font-family="Barlow, sans-serif" font-size="14" fill="#191a1b">
+            <text x="168" y="120">1  Opens /buy/&lt;link_id&gt;</text>
+            <text x="168" y="170">2  Starts checkout</text>
+            <text x="400" y="220">3  Reserves one unit</text>
+            <text x="176" y="266">4  Sends the buyer to checkout</text>
+
+            <text x="250" y="360">5  Pays the provider</text>
+            <text x="648" y="416">6  Signed webhook</text>
+            <text x="410" y="472">7  Paid notice, with amount and currency</text>
+
+            <text x="400" y="582">8  Confirms the reserved unit was consumed</text>
+            <text x="176" y="638">9  Claim code, on /purchase</text>
+            <text x="168" y="698">10  Redeems the claim</text>
+            <text x="176" y="738">11  Access secret, expiry, use link</text>
+
+            <text x="200" y="820">12  Opens the use link</text>
+            <text x="410" y="874">13  Authorize, then settle or release</text>
+          </g>
+
+          <!-- claim moment -->
+        </svg>
+      </div>
+      <p class="caption"><span>The claim is issued only after the paid notice and the consumed reservation.</span><span>Validity starts at redemption.</span></p>
+    </section><section class="chapter" id="use">
+      <p class="kicker">Path 3 · after the buyer has access</p>
+      <h2 class="sec">Meter usage</h2>
+      <p class="note">The creator’s service reads <span class="mono">hb_use</span> from the use link and asks Hummingbird before it does the work. A timeout, or any answer other than allowed, is a refusal.</p>
+
+      <div class="holds">
+        <div class="figure">
+          <svg viewBox="0 0 560 430" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A usage hold is authorized, then settled or released">
+            <defs>
+              <marker id="a3" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#191a1b"/></marker>
+            </defs>
+            <rect x="150" y="24" width="250" height="78" fill="#1b1d1e"/>
+            <rect x="150" y="24" width="250" height="4" fill="#f26b21"/>
+            <text x="170" y="52" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="rgba(233,225,205,.68)">BUDGET LEDGER</text>
+            <text x="170" y="82" font-family="Anton, sans-serif" font-size="32" fill="#e9e1cd">REMAINING</text>
+
+            <line x1="275" y1="102" x2="275" y2="156" stroke="#191a1b" stroke-width="1.5" marker-end="url(#a3)"/>
+            <text x="288" y="136" font-family="Barlow, sans-serif" font-size="14">Authorize holds the operation’s cost</text>
+
+            <rect x="150" y="160" width="250" height="78" fill="#e9e1cd" stroke="#191a1b"/>
+            <text x="170" y="188" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="#635c4e">HOLD · 5 MINUTES</text>
+            <text x="170" y="218" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="28">RESERVED, NOT SPENT</text>
+
+            <path d="M210 238 V286 H120 V330" fill="none" stroke="#191a1b" stroke-width="1.5" marker-end="url(#a3)"/>
+            <path d="M340 238 V286 H430 V330" fill="none" stroke="#191a1b" stroke-width="1.5" marker-end="url(#a3)"/>
+
+            <rect x="28" y="334" width="200" height="72" fill="#f26b21"/>
+            <text x="44" y="362" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5">WORK RAN</text>
+            <text x="44" y="390" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="28">SETTLE</text>
+
+            <rect x="332" y="334" width="200" height="72" fill="#e9e1cd" stroke="#191a1b"/>
+            <text x="348" y="362" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="#635c4e">WORK DID NOT START</text>
+            <text x="348" y="390" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="28">RELEASE</text>
+          </svg>
+        </div>
+        <div class="side">
+          <div class="hd"><p class="small">What each answer does</p><strong>The hold</strong></div>
+          <ol>
+            <li><b>Authorize</b> checks the budget and reserves the cost in one step. It returns a hold.</li>
+            <li><b>Settle</b> spends the hold. If the work used less, the difference returns to the balance.</li>
+            <li><b>Release</b> puts the hold back when the work did not start. An unused hold releases itself after 5 minutes.</li>
+            <li><b>Denied</b> can still be a normal answer, with the remaining budget and no hold. Refuse the work.</li>
+          </ol>
+        </div>
+      </div>
+
+      <h2 class="sec" style="margin-top:36px">Two ways a claim arrives</h2>
+      <p class="note">A card sale and an off-platform sale meet at redemption. After that, usage is the same.</p>
+      <div class="figure" style="margin-top:8px">
+        <svg viewBox="0 0 900 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A card sale and an off-platform sale both become an entitlement, then the creator service">
+          <defs>
+            <marker id="a4" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#191a1b"/></marker>
+          </defs>
+          <rect x="16" y="18" width="250" height="96" fill="#e9e1cd" stroke="#191a1b"/>
+          <text x="32" y="42" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="#635c4e">CARD SALE</text>
+          <text x="32" y="70" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="26">BUY LINK</text>
+          <text x="32" y="94" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">Pays the provider. Claim code</text>
+          <text x="32" y="110" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">after the paid notice.</text>
+
+          <rect x="16" y="136" width="250" height="96" fill="#e9e1cd" stroke="#191a1b"/>
+          <text x="32" y="160" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="#635c4e">OFF-PLATFORM SALE</text>
+          <text x="32" y="188" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="26">TICKET OR CODE</text>
+          <text x="32" y="212" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">Creator records the sale and</text>
+          <text x="32" y="228" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">gives a ticket link or a code.</text>
+
+          <path d="M266 66 H318 V184 H266" fill="none" stroke="#191a1b" stroke-width="1.5"/>
+          <line x1="318" y1="125" x2="392" y2="125" stroke="#191a1b" stroke-width="1.5" marker-end="url(#a4)"/>
+          <text x="326" y="116" font-family="IBM Plex Mono, monospace" font-size="11" fill="#191a1b">redeem</text>
+
+          <rect x="400" y="62" width="230" height="126" fill="#1b1d1e"/>
+          <rect x="400" y="62" width="230" height="4" fill="#f26b21"/>
+          <text x="416" y="90" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="rgba(233,225,205,.68)">REDEEM</text>
+          <text x="416" y="120" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="28" fill="#e9e1cd">ENTITLEMENT</text>
+          <text x="416" y="146" font-family="Barlow, sans-serif" font-size="13" fill="rgba(233,225,205,.82)">Quota, validity, access secret.</text>
+          <text x="416" y="164" font-family="Barlow, sans-serif" font-size="13" fill="rgba(233,225,205,.82)">Use link if the item names</text>
+          <text x="416" y="182" font-family="Barlow, sans-serif" font-size="13" fill="rgba(233,225,205,.82)">a service URL.</text>
+
+          <line x1="630" y1="125" x2="678" y2="125" stroke="#191a1b" stroke-width="1.5" marker-end="url(#a4)"/>
+
+          <rect x="686" y="62" width="198" height="126" fill="#e9e1cd" stroke="#191a1b"/>
+          <text x="702" y="90" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="#635c4e">USE</text>
+          <text x="702" y="120" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="24">CREATOR SERVICE</text>
+          <text x="702" y="146" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">The use link opens the</text>
+          <text x="702" y="164" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">creator’s service. Usage</text>
+          <text x="702" y="182" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">is checked on the ledger.</text>
+        </svg>
+      </div></section><section class="chapter" id="off">
+<p class="kicker">Path 4 · paid outside the provider checkout</p>
+<h2 class="sec">Sell off-platform</h2>
+<p class="note">Use this when the buyer paid by bank transfer, chat, invoice, or cash. Hummingbird does not see that money and does not verify a provider. The creator records the sale. It still reserves one unit, and it joins the same claim and ledger.</p>
+<div class="figure">
+<svg viewBox="0 0 900 430" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="An off-platform sale becomes a ticket link or a claim code, then an entitlement">
+  <defs><marker id="ao" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#191a1b"/></marker></defs>
+  <rect x="20" y="150" width="200" height="110" fill="#1b1d1e"/>
+  <rect x="20" y="150" width="200" height="4" fill="#f26b21"/>
+  <text x="36" y="178" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="rgba(233,225,205,.68)">CREATOR RECORDS IT</text>
+  <text x="36" y="210" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="26" fill="#e9e1cd">OFF-PLATFORM</text>
+  <text x="36" y="234" font-family="Barlow, sans-serif" font-size="13" fill="rgba(233,225,205,.82)">One unit reserved.</text>
+
+  <path d="M220 186 H268 V78 H330" fill="none" stroke="#191a1b" stroke-width="1.5" marker-end="url(#ao)"/>
+  <path d="M220 224 H268 V196 H330" fill="none" stroke="#191a1b" stroke-width="1.5" marker-end="url(#ao)"/>
+  <path d="M220 246 H268 V330 H330" fill="none" stroke="#191a1b" stroke-width="1.5" marker-end="url(#ao)"/>
+
+  <rect x="338" y="28" width="230" height="96" fill="#e9e1cd" stroke="#191a1b"/>
+  <text x="354" y="52" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="#635c4e">TICKET LINK · 30 DAYS</text>
+  <text x="354" y="80" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="24">BUYER CHOOSES</text>
+  <text x="354" y="104" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">Access secret, or a claim code.</text>
+
+  <rect x="338" y="150" width="230" height="96" fill="#e9e1cd" stroke="#191a1b"/>
+  <text x="354" y="174" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="#635c4e">CLAIM CODE</text>
+  <text x="354" y="202" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="24">SENT TO THE BUYER</text>
+  <text x="354" y="226" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">Redeemed on /redeem.</text>
+
+  <rect x="338" y="286" width="230" height="96" fill="#ded3b8" stroke="#191a1b"/>
+  <text x="354" y="310" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="#635c4e">INTEGRATION LINK</text>
+  <text x="354" y="338" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="24">ONE ITEM, NO KEY</text>
+  <text x="354" y="362" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">An outside system gets a code.</text>
+
+  <path d="M568 76 H620 V196 H668" fill="none" stroke="#191a1b" stroke-width="1.5"/>
+  <path d="M568 198 H668" fill="none" stroke="#191a1b" stroke-width="1.5"/>
+  <path d="M568 334 H620 V196" fill="none" stroke="#191a1b" stroke-width="1.5"/>
+  <line x1="668" y1="196" x2="700" y2="196" stroke="#191a1b" stroke-width="1.5" marker-end="url(#ao)"/>
+
+  <rect x="708" y="142" width="172" height="110" fill="#e9e1cd" stroke="#191a1b"/>
+  <text x="724" y="170" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.5" fill="#635c4e">REDEEM</text>
+  <text x="724" y="202" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="24">ENTITLEMENT</text>
+  <text x="724" y="226" font-family="Barlow, sans-serif" font-size="13" fill="#3d3a33">Same as a card sale.</text>
+</svg>
+</div>
+<p class="caption"><span>The ticket link is shown once. Either choice spends it once.</span><span>Orders show source off_platform.</span></p>
+<div class="calls" style="margin-top:22px">
+  <div class="call"><span class="small">Send a link</span><h3>Ticket link</h3><p>Send one link. The buyer chooses an access secret or a claim code. The link lasts 30 days.</p></div>
+  <div class="call"><span class="small">Send a code</span><h3>Claim code</h3><p>Send one code, in a chat or an invoice. The buyer redeems it on /redeem. The console button Issue claim code uses this route.</p></div>
+  <div class="call"><span class="small">Let a system record sales</span><h3>Integration link</h3><p>Scoped to one item. It is not a creator API key, it is shown once, and revoking it stops that system.</p></div>
+</div>
+</section><section class="chapter" id="rec">
+<p class="kicker">Path 5 · the purchase cookie is gone</p>
+<h2 class="sec">Recover a purchase</h2>
+<p class="note">Buyers have no account. If the purchase cookie is gone, a buyer can recover a paid, unredeemed purchase at /recover, using the email given at checkout. That email is optional, and it is deleted no later than 30 days after checkout.</p>
+<div class="figure">
+<svg viewBox="0 0 900 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Recovery: email, six-digit code, orders, then the purchase page">
+  <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#191a1b"/></marker></defs>
+  <g font-family="Barlow Condensed, sans-serif" font-weight="700">
+    <rect x="16" y="48" width="180" height="140" fill="#e9e1cd" stroke="#191a1b"/>
+    <text x="32" y="78" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.4" fill="#635c4e">1 · /recover</text>
+    <text x="32" y="112" font-size="26">EMAIL</text>
+    <text x="32" y="140" font-family="Barlow, sans-serif" font-weight="400" font-size="13" fill="#3d3a33">The answer is always</text>
+    <text x="32" y="158" font-family="Barlow, sans-serif" font-weight="400" font-size="13" fill="#3d3a33">received, match or not.</text>
+
+    <rect x="246" y="48" width="180" height="140" fill="#e9e1cd" stroke="#191a1b"/>
+    <text x="262" y="78" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.4" fill="#635c4e">2 · IF IT MATCHES</text>
+    <text x="262" y="112" font-size="26">SIX-DIGIT CODE</text>
+    <text x="262" y="140" font-family="Barlow, sans-serif" font-weight="400" font-size="13" fill="#3d3a33">15 minutes, once,</text>
+    <text x="262" y="158" font-family="Barlow, sans-serif" font-weight="400" font-size="13" fill="#3d3a33">five attempts.</text>
+
+    <rect x="476" y="48" width="180" height="140" fill="#e9e1cd" stroke="#191a1b"/>
+    <text x="492" y="78" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.4" fill="#635c4e">3 · SESSION 10 MIN</text>
+    <text x="492" y="112" font-size="26">ORDERS</text>
+    <text x="492" y="140" font-family="Barlow, sans-serif" font-weight="400" font-size="13" fill="#3d3a33">Only orders that still</text>
+    <text x="492" y="158" font-family="Barlow, sans-serif" font-weight="400" font-size="13" fill="#3d3a33">have access to recover.</text>
+
+    <rect x="706" y="48" width="178" height="140" fill="#1b1d1e"/>
+    <rect x="706" y="48" width="178" height="4" fill="#f26b21"/>
+    <text x="722" y="78" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.4" fill="rgba(233,225,205,.68)">4 · COOKIE SET</text>
+    <text x="722" y="112" font-size="26" fill="#e9e1cd">/purchase</text>
+    <text x="722" y="140" font-family="Barlow, sans-serif" font-weight="400" font-size="13" fill="rgba(233,225,205,.82)">Status, claim code,</text>
+    <text x="722" y="158" font-family="Barlow, sans-serif" font-weight="400" font-size="13" fill="rgba(233,225,205,.82)">or the use link.</text>
+  </g>
+  <g stroke="#191a1b" stroke-width="1.5" marker-end="url(#ar)">
+    <line x1="196" y1="118" x2="240" y2="118"/>
+    <line x1="426" y1="118" x2="470" y2="118"/>
+    <line x1="656" y1="118" x2="700" y2="118"/>
+  </g>
+</svg>
+</div>
+<p class="caption"><span>After the 30-day email window, support can issue a fresh purchase handle if the claim is unredeemed.</span></p>
+</section><section class="chapter" id="keys">
+<p class="kicker">Reference</p>
+<h2 class="sec">Keys and secrets</h2>
+<p class="note">Each caller has one credential. A project id only selects among that creator’s projects. It is not proof of who the caller is.</p>
+<table class="ref">
+  <thead><tr><th>Caller</th><th>Credential</th><th>Used for</th></tr></thead>
+  <tbody>
+    <tr><td class="k">Creator service</td><td>Server key, as Bearer</td><td>Creator routes except key management, and the Usage API.</td></tr>
+    <tr><td class="k">Signed-in creator</td><td>Session cookie</td><td>Creator routes, including issuing and revoking keys.</td></tr>
+    <tr><td class="k">Buyer</td><td>None, or the purchase cookie, handle, or ticket</td><td>Offer, checkout, purchase status, claim, ticket, recovery.</td></tr>
+    <tr><td class="k">Operator</td><td>Operator token</td><td>Operator routes only.</td></tr>
+    <tr><td class="k">Payment provider</td><td>Signed webhook, to the creator service</td><td>The creator verifies it, then sends the paid notice.</td></tr>
+  </tbody>
+</table>
+<p class="note" style="margin-top:18px">The same server key goes both ways. Your service sends it to Hummingbird. Hummingbird sends it when it calls your endpoint. A key is shown once. Revoking it stops the next call, with no grace period. Key routes accept only the session cookie, so a leaked API key cannot mint or revoke keys.</p>
+<h2 class="sec" style="margin-top:28px">Never log or expose</h2>
+<ul class="never">
+  <li>Server keys</li>
+  <li>Access secrets</li>
+  <li>Use links and their hb_use code</li>
+  <li>Claim codes</li>
+  <li>Purchase handles and the purchase cookie</li>
+  <li>Ticket links and tokens</li>
+  <li>Integration links and tokens</li>
+  <li>Recovery sessions and codes</li>
+  <li>Checkout keys</li>
+  <li>Provider webhook secrets and payloads</li>
+  <li>Buyer or recovery email</li>
+  <li>Authorization and cookie headers</li>
+</ul>
+<p class="note" style="margin-top:14px">Use ids to correlate: order, claim, entitlement, hold, ticket, connection.</p>
+</section><section class="chapter" id="end">
+<p class="kicker">Reference</p>
+<h2 class="sec">Endpoints</h2>
+<p class="note">Paths are relative to the environment’s base URL. The full request and response shapes stay in the Markdown guide.</p>
+<table class="ref">
+  <thead><tr><th>Environment</th><th>Base URL</th><th>What to know</th></tr></thead>
+  <tbody>
+    <tr><td class="k">Production</td><td>https://flea-market-dashboard.onrender.com</td><td>Public dashboard origin. Use an origin you already checked.</td></tr>
+    <tr><td class="k">Staging</td><td>https://flea-market-dashboard.onrender.com</td><td>Test sales here. Free instances sleep, and can take about a minute to wake.</td></tr>
+    <tr><td class="k">Development</td><td>http://127.0.0.1:8080</td><td>Local stack. The dashboard proxies /v1 and /auth.</td></tr>
+  </tbody>
+</table>
+<table class="ref" style="margin-top:22px">
+  <thead><tr><th>Area</th><th>Who calls</th><th>What it is for</th></tr></thead>
+  <tbody>
+    <tr><td class="k">Auth</td><td>Creator browser</td><td>Sign-in, the current creator, sign-out.</td></tr>
+    <tr><td class="k">Setup</td><td>Creator</td><td>Keys, projects, endpoints, plans, offers, provider price, coupons.</td></tr>
+    <tr><td class="k">Public buyer</td><td>Buyer</td><td>Offer, coupon quote, checkout, purchase status, claim, ticket.</td></tr>
+    <tr><td class="k">Recovery</td><td>Buyer</td><td>Email, code, recoverable orders, purchase handle.</td></tr>
+    <tr><td class="k">Off-platform</td><td>Creator, or an integration link</td><td>Ticket link, claim code, item integration links.</td></tr>
+    <tr><td class="k">Paid notice</td><td>Creator service</td><td>Authenticated statement that the provider payment completed.</td></tr>
+    <tr><td class="k">Usage</td><td>Creator service</td><td>Authorize, settle, release, balance.</td></tr>
+    <tr><td class="k">Records</td><td>Creator</td><td>Orders, entitlements, claims, audit, alerts, provider fees.</td></tr>
+  </tbody>
+</table>
+</section><section class="chapter" id="err">
+<p class="kicker">Reference</p>
+<h2 class="sec">Errors</h2>
+<p class="note">Every error body is a code, a message, and a request id. These are the failures a person is most likely to meet. The full lists stay in the Markdown guide.</p>
+<table class="ref">
+  <thead><tr><th>What you see</th><th>Likely cause</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td class="k">401</td><td>Missing, malformed, or revoked key. A key route called with an API key.</td><td>Send the server key as Bearer. Use the session to manage keys.</td></tr>
+    <tr><td class="k">Buyer paid, still pending</td><td>Webhook not delivered, paid notice not sent, or confirmation still pending.</td><td>Check the paid notice. A browser redirect is not proof.</td></tr>
+    <tr><td class="k">pending_confirmation</td><td>Reservation confirm timed out or answered unknown.</td><td>The platform retries. An alert fires once after 15 minutes.</td></tr>
+    <tr><td class="k">422 endpoint</td><td>Not public HTTPS, slower than 5 seconds, or the service is asleep.</td><td>Wake staging, check the URL, and test from the console.</td></tr>
+    <tr><td class="k">409 on a retry</td><td>The idempotency key was already spent or expired.</td><td>Reuse the original key only for the same sale. A new sale needs a new key.</td></tr>
+    <tr><td class="k">Usage denied</td><td>Expired, revoked, or not enough budget.</td><td>Read the balance. Do not run the work.</td></tr>
+    <tr><td class="k">Usage timeout</td><td>The ledger passed 250 ms or was unavailable.</td><td>Fail closed. Retry authorize with the same key.</td></tr>
+  </tbody>
+</table>
+<h2 class="sec" style="margin-top:28px">Limits worth keeping nearby</h2>
+<table class="ref">
+  <thead><tr><th>Limit</th><th>Value</th></tr></thead>
+  <tbody>
+    <tr><td class="k">Endpoint call</td><td>5 seconds, response up to 16 KiB</td></tr>
+    <tr><td class="k">Usage budget</td><td>250 ms, then deny</td></tr>
+    <tr><td class="k">Usage hold</td><td>5 minutes, then it releases itself</td></tr>
+    <tr><td class="k">Ticket link</td><td>30 days, shown once</td></tr>
+    <tr><td class="k">Recovery code</td><td>6 digits, 15 minutes, five attempts</td></tr>
+    <tr><td class="k">Recovery session</td><td>10 minutes</td></tr>
+    <tr><td class="k">Recovery email</td><td>Deleted no later than 30 days after checkout</td></tr>
+  </tbody>
+</table>
+</section></div>
+  </div>
+</section>
+</body>
+</html>
