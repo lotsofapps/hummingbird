@@ -38,6 +38,8 @@ const project = {
   id: 'project_1',
   name: 'Default',
   state: 'live',
+  environment: 'live',
+  restricted: false,
   endpoint_count: 1,
   plan_count: 1,
   item_count: 1,
@@ -224,6 +226,16 @@ function withoutSignedOut401(failures: string[]): string[] {
 const stubs: Record<string, unknown> = {
   '/auth/me': { creator_id: 'creator_1' },
   '/v1/projects': [project],
+  '/v1/service-plan': {
+    status: 'active',
+    paid_live_slots: 1,
+    live_projects: 1,
+    available_live_slots: 0,
+    sandbox_limit: 2,
+    sandbox_projects: 0,
+    locked_projects: 0,
+    notices: [],
+  },
   [`/v1/projects/${project.id}/offer-options`]: {
     currencies: ['USD', 'EUR'],
     quota_units: ['credits', 'requests'],
@@ -1377,6 +1389,61 @@ describe('dashboard visual', () => {
             body: null,
           },
         ]);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'opens the sale offer in the dashboard and its buy page in a new tab',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          overrides: {
+            '/v1/public/config': { buyer_url: `${origin}/buyer/` },
+          },
+        },
+      );
+      try {
+        const row = page.locator('.sale').first();
+        await visible(row, 'sale row');
+        await row.click();
+        const pane = page.locator('.f-main .pane').first();
+        await visible(pane, 'sale pane');
+
+        const buy = pane.getByRole('link', { name: 'Open buy page' });
+        await visible(buy, 'buy page shortcut');
+        expect(await buy.getAttribute('href')).toBe(
+          `${origin}/buyer/buy/demoLink1234`,
+        );
+        expect(await buy.getAttribute('target')).toBe('_blank');
+        expect(await buy.getAttribute('rel')).toBe('noopener noreferrer');
+
+        const opening = page.waitForEvent('popup');
+        await buy.click();
+        const buyer = await opening;
+        await buyer.waitForLoadState('domcontentloaded');
+        expect(new URL(buyer.url()).pathname).toBe('/buyer/buy/demoLink1234');
+        await buyer.close();
+
+        const offer = pane.getByRole('link', { name: 'Open offer' });
+        await visible(offer, 'offer shortcut');
+        expect(await offer.getAttribute('href')).toBe('/offers/item_1');
+        await offer.click();
+        await expect
+          .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+          .toBe('/offers/item_1');
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'demo-item' }),
+          'offer page heading',
+        );
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();

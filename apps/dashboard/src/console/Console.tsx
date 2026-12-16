@@ -6,7 +6,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import type { ProjectView } from '@hummingbird/contracts';
+import type { ProjectView, ServicePlanView } from '@hummingbird/contracts';
 import { api, errorMessage } from '../api';
 import { Icon, IconSprite } from '../icons';
 import { type Route, type Place } from '../route';
@@ -15,6 +15,7 @@ import { OffersPage } from './OffersPage';
 import { OfferPage } from './OfferPage';
 import { PlansPage } from './PlansPage';
 import { SetupPage } from './SetupPage';
+import { ServicePlanBanner, ServicePlanSummary } from './ServicePlan';
 import {
   DoneNote,
   ErrorNote,
@@ -86,6 +87,30 @@ function useProjects(enabled: boolean) {
     );
   }, []);
   return { projects, loading, error, reload, remember };
+}
+
+function useServicePlan(enabled: boolean) {
+  const [plan, setPlan] = useState<ServicePlanView | null>(null);
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    api.getServicePlan().then(
+      (next) => {
+        if (current) setPlan(next);
+      },
+      () => {
+        if (current) setPlan(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [enabled, version]);
+
+  const reload = useCallback(() => setVersion((value) => value + 1), []);
+  return { plan, reload };
 }
 
 function initials(id: string): string {
@@ -274,6 +299,11 @@ export function ProjectSheet({
                 <span className="n">{project.name}</span>
                 <span className="p">
                   {project.item_count} offers · {project.plan_count} plans
+                  {project.environment === 'sandbox'
+                    ? ' · sandbox'
+                    : project.restricted
+                      ? ' · restricted'
+                      : ''}
                 </span>
                 <span className={project.id === selectedId ? 's' : 's mut'}>
                   {project.id === selectedId ? 'open' : 'switch'}
@@ -392,10 +422,14 @@ export function ProjectSheet({
 
 function AccountSheet({
   creatorId,
+  servicePlan,
+  onServicePlanChanged,
   onClose,
   onSignOut,
 }: {
   creatorId: string;
+  servicePlan: ServicePlanView | null;
+  onServicePlanChanged: () => void;
   onClose: () => void;
   onSignOut: () => void;
 }) {
@@ -425,6 +459,12 @@ function AccountSheet({
       meta="one address for this account"
       onClose={onClose}
     >
+      {servicePlan ? (
+        <ServicePlanSummary
+          plan={servicePlan}
+          onChanged={onServicePlanChanged}
+        />
+      ) : null}
       <form className="sect first" onSubmit={save}>
         <div className="k">Notification email</div>
         <div className="v">
@@ -503,6 +543,8 @@ export function Console({
   const { creatorId, error: sessionError, setCreatorId } = useSession();
   const signedIn = typeof creatorId === 'string';
   const { projects, loading, error, reload, remember } = useProjects(signedIn);
+  const { plan: servicePlan, reload: reloadServicePlan } =
+    useServicePlan(signedIn);
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     localStorage.getItem('hb.project'),
   );
@@ -636,7 +678,12 @@ export function Console({
         project={project}
         view={route.view}
         navigate={navigate}
-        onProjectsChanged={reload}
+        servicePlan={servicePlan}
+        onProjectsChanged={() => {
+          reload();
+          reloadServicePlan();
+        }}
+        onServicePlanChanged={reloadServicePlan}
       />
     );
   }
@@ -732,6 +779,7 @@ export function Console({
               }`}
             >
               <SignInNotice />
+              <ServicePlanBanner plan={servicePlan} />
               <div className="view" key={viewKey}>
                 {content}
               </div>
@@ -746,12 +794,15 @@ export function Console({
               onCreated={(changed) => {
                 remember(changed);
                 reload();
+                reloadServicePlan();
               }}
             />
           ) : null}
           {sheet === 'account' ? (
             <AccountSheet
               creatorId={creatorId}
+              servicePlan={servicePlan}
+              onServicePlanChanged={reloadServicePlan}
               onClose={() => setSheet(null)}
               onSignOut={signOut}
             />

@@ -46,6 +46,7 @@ export const logEventNames = [
   'creator.use.released',
   // A fake buyer's run steps. The journal and the service log share them.
   'creator.provisioned',
+  'project.promoted',
   'creator.endpoint.attached',
   'plan.created',
   'plan.version.created',
@@ -70,6 +71,7 @@ export const logEventNames = [
   'metadata.fetch.failed',
   'gauges.failed',
   'commerce.sweep.failed',
+  'service_plan.sweep.failed',
   'config.disabled',
   'holds.expired',
   'holds.sweep.failed',

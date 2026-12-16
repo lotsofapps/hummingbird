@@ -11,6 +11,10 @@
     "./errors": {
       "types": "./dist/errors.d.ts",
       "import": "./dist/errors.js"
+    },
+    "./service-plan": {
+      "types": "./dist/service-plan.d.ts",
+      "import": "./dist/service-plan.js"
     }
   },
   "scripts": {

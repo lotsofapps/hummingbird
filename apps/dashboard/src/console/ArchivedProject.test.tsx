@@ -15,6 +15,8 @@ function project(state: ProjectView['state']): ProjectView {
     id: 'project_1',
     name: 'Default',
     state,
+    environment: 'live',
+    restricted: false,
     endpoint_count: 1,
     plan_count: 1,
     item_count: 1,

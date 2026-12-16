@@ -43,6 +43,10 @@
     "./session": {
       "types": "./dist/session.d.ts",
       "import": "./dist/session.js"
+    },
+    "./service-plan": {
+      "types": "./dist/service-plan.d.ts",
+      "import": "./dist/service-plan.js"
     }
   },
   "scripts": {

@@ -3,6 +3,10 @@ import {
   createPurchaseHandleSigner,
 } from '@hummingbird/application/commerce';
 import { createNotificationUseCases } from '@hummingbird/application/notifications';
+import {
+  createServicePlanUseCases,
+  createUnavailableServicePlanBilling,
+} from '@hummingbird/application/service-plan';
 import { createOperatorUseCases } from '@hummingbird/application/operator';
 import {
   createServiceLog,
@@ -21,12 +25,14 @@ import {
   PostgresOfferStore,
   PostgresOperatorStore,
   PostgresRunEvents,
+  PostgresServicePlanStore,
   readOperationalCounts,
 } from '@hummingbird/db';
 import { applyMigrations } from '@hummingbird/db/migrate';
 import type { CreatorService } from '@hummingbird/providers';
 import {
   createCreatorService,
+  createPaddleServicePlanBilling,
   createSmtpEmailSender,
   parseCreatorEndpointAllowlist,
 } from '@hummingbird/providers';
@@ -105,6 +111,23 @@ const smtpUrl = process.env.SMTP_URL;
 const smtpFrom = process.env.SMTP_FROM;
 const email =
   smtpUrl && smtpFrom ? createSmtpEmailSender(smtpUrl, smtpFrom) : undefined;
+const paddleApiKey = process.env.PLATFORM_PADDLE_API_KEY;
+const paddleWebhookSecret = process.env.PLATFORM_PADDLE_WEBHOOK_SECRET;
+const paddlePriceId = process.env.PLATFORM_PADDLE_PRICE_ID;
+const servicePlanBilling =
+  paddleApiKey && paddleWebhookSecret && paddlePriceId
+    ? createPaddleServicePlanBilling({
+        apiKey: paddleApiKey,
+        webhookSecret: paddleWebhookSecret,
+        priceId: paddlePriceId,
+      })
+    : createUnavailableServicePlanBilling();
+const servicePlan = createServicePlanUseCases({
+  store: new PostgresServicePlanStore(pool),
+  billing: servicePlanBilling,
+  encryption,
+  email,
+});
 
 const signIn = createSignInAuth(process.env);
 const auth = signIn.auth;
@@ -128,6 +151,7 @@ const app = createServer({
   ledger,
   fees,
   notifications,
+  servicePlan,
   creator,
   connections,
   handles,
