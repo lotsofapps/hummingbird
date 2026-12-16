@@ -92,6 +92,10 @@ export type OrderView = {
   fulfillment_status: FulfillmentStatus;
   price_minor: number;
   currency: string;
+  /** Actual amount the provider reported when the order became paid; null while pending. */
+  paid_amount_minor: number | null;
+  /** Actual currency the provider reported when the order became paid; null while pending. */
+  paid_currency: string | null;
   quota: number;
   quota_unit: string;
   validity_seconds: number;

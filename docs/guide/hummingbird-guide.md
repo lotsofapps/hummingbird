@@ -132,7 +132,7 @@ ledger.
 | Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the item names a `service_url`, a `use_link`. |
 | Use link | A buyer's link to the creator's own service. Its shape is `<service_url>?hb_use=<access_secret>`, or `<service_url>&hb_use=<access_secret>` when `service_url` already has a query string. The creator's server reads `hb_use` and validates it with the Usage API. |
 | Usage API | The service that authorizes and records spending against an entitlement's budget with atomic holds. |
-| Paid notice | The creator service's authenticated statement that a provider payment completed. The platform verifies it against the stored order key, amount, currency, tenant, and state. |
+| Paid notice | The creator service's authenticated statement that a provider payment completed. The platform checks the stored order key, tenant, pending state, and 7-day window, then records the reported amount and currency as the actual paid amount and currency. |
 | Service URL | The HTTPS page a paid buyer's use link opens: `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query. Required for an item, with no credentials and no fragment, and checked by the console before publish. |
 | Creator endpoint | The HTTPS host the platform calls for product metadata, reservations, and reservation confirmation. |
 | Off-platform sale | A sale paid outside the platform's provider checkout, recorded by the creator. It joins the same order, claim, and ledger path. |
@@ -216,7 +216,9 @@ step needs; full request and response shapes are in the linked sections.
 3. **Pay and send the paid notice.** The provider webhook reaches the creator
    service, which verifies the signature and calls
    `POST /v1/orders/:id/paid-notice` with
-   `{checkout_key, amount_minor, currency}`. The platform calls the creator
+   `{checkout_key, amount_minor, currency}`. The platform records the reported
+   amount and currency as the order's actual paid amount and currency, even if
+   they differ from the order snapshot. The platform calls the creator
    endpoint's `POST /v1/reservations/confirm` and, on `consumed`, marks the
    order `fulfilled` and issues the claim. Next: `GET /v1/public/purchase`
    (cookie or handle) or `GET /v1/orders/:id?project_id=` for the creator.
@@ -458,12 +460,16 @@ HttpOnly and page script never reads it.
 
 The provider sends its completion webhook to the creator's own service. The
 creator service verifies the provider signature, reads the order id, checkout
-key, amount, and currency, and posts a paid notice to the platform. A browser
-redirect is never proof of payment.
+key, amount, and currency, and posts a paid notice to the platform. The platform
+records the reported amount and currency as the actual paid amount and
+currency; they may differ from the order price, for example after currency
+conversion. The order snapshot stays as sold. A browser redirect is never
+proof of payment.
 
 The platform confirms the order only when both are true:
 
-1. the payment notice is valid for the order and amount;
+1. the paid notice is valid for the order, tenant, stored checkout key,
+   pending state, and 7-day window;
 2. the creator endpoint confirms that the reserved fulfillment unit was
    consumed (`status: "consumed"`).
 
@@ -1011,7 +1017,10 @@ Response `200 {"outcome":"paid"}` on the first valid notice, or
 success. Retry any other answer with the same values; the order stays pending.
 A dashboard resend may omit `checkout_key`; the server then uses the stored key.
 A paid notice is accepted only while the order is pending and within 7 days of
-checkout start.
+checkout start. The platform records its `amount_minor` and `currency` as the
+order's actual paid amount and currency, even when they differ from the order
+snapshot. Send the values from the provider event (for Paddle,
+`details.totals.subtotal` and `currency_code`).
 
 ### 8. Serve usage requests
 
@@ -1273,7 +1282,11 @@ permits a support override.
 
 `POST /v1/orders/:id/paid-notice` is the creator service's authenticated
 statement that the provider reported a completed payment. The platform still
-validates the order, tenant, stored checkout key, amount, currency, and state.
+validates the order, tenant, stored checkout key, pending state, and 7-day
+window. It records the notice's `amount_minor` and `currency` as the order's
+actual paid amount and currency, even when they differ from the order snapshot
+(for example after provider currency conversion); the snapshot price and
+currency stay unchanged.
 Read the order with `GET /v1/orders/:id` in
 [Orders, entitlements, and claims API](#orders-entitlements-and-claims-api).
 
@@ -1300,7 +1313,7 @@ or `{"outcome":"duplicate"}` for a repeated notice. Outcomes:
 | --- | --- | --- |
 | `200 paid` | First valid notice | Continue; platform will confirm the reservation and issue the claim. |
 | `200 duplicate` | Already recorded | Treat as success. |
-| `400 invalid_request` | Bad body, amount mismatch, or currency mismatch | Send the values from the checkout handoff and provider event; amounts are positive integer minor units and currency is three uppercase letters. |
+| `400 invalid_request` | Bad body or invalid values | Send positive integer minor units and three uppercase currency letters from the provider event. |
 | `403 forbidden` | Checkout key does not match | Use `custom_data.checkout_nonce` from the same handoff. Never reuse a key across orders. |
 | `404 not_found` | Order id unknown to this creator or malformed | Check the order id and that the server key belongs to the same tenant. |
 | `409 conflict` | Order is not pending, or the notice is later than 7 days after checkout start | Read `GET /v1/orders/:id`; a late or already-closed order needs support, not a retry loop. |
@@ -1711,6 +1724,8 @@ Returns order rows newest first as an `[OrderView]` array. Response `200`:
     "fulfillment_status": "fulfilled",
     "price_minor": 2000,
     "currency": "USD",
+    "paid_amount_minor": 2000,
+    "paid_currency": "USD",
     "quota": 100,
     "quota_unit": "requests",
     "validity_seconds": 2592000,
@@ -1735,6 +1750,8 @@ Field meanings:
 | --- | --- |
 | `payment_status` | `pending`, `paid`, or `failed`. |
 | `fulfillment_status` | `awaiting_reservation`, `awaiting_payment`, `pending_confirmation`, `fulfilled`, or `resolution_required`. |
+| `price_minor`, `currency` | Order snapshot price and currency at checkout; a paid notice never changes them. |
+| `paid_amount_minor`, `paid_currency` | Actual paid amount and currency reported when the order became paid (for a card sale, by the paid notice; for an off-platform sale, by the attested sale). `null` while pending; may differ from `price_minor` and `currency`. |
 | `source` | Present only on an off-platform sale, with value `off_platform`. |
 | `payment_code` | Off-platform external payment reference (transaction or receipt code), or `null`. |
 | `channel` | Off-platform channel text, or `null`. |
@@ -1870,7 +1887,8 @@ carry no secrets.
 ```
 
 Alert `type` is `confirmation_pending`, `replacement_unavailable`,
-`resolution_required`, or `payment_amount_mismatch`.
+`resolution_required`, or `payment_amount_mismatch` (retained for existing
+records; a differing paid amount is recorded as an actual, not alerted).
 
 `PUT /v1/notifications` with `{"email":"creator@example.com"}` or
 `{"email":null}` sets the creator account email used for alerts and returns
@@ -1983,6 +2001,8 @@ postPaidNotice({
 
 Posts `{"checkout_key","amount_minor","currency"}` to
 `POST /v1/orders/<orderId>/paid-notice` with `Authorization: Bearer <apiKey>`.
+The platform records `amountMinor` and `currency` as the order's actual paid
+amount and currency; they may differ from the order snapshot.
 The response is the raw `fetch` response; the JSON body is `{outcome}`. In
 production with no `target` or `origin`, it throws before any request.
 Development/test/unset `NODE_ENV` defaults to development.
@@ -2085,7 +2105,7 @@ Error responses have `code`, `message`, and `request_id`:
 
 | Status | Typical code | Meaning | Remedy |
 | --- | --- | --- | --- |
-| `400` | `invalid_request` | Body failed validation, strict route saw extra fields, amount/currency mismatch, or invalid transition input. | Read `message`, match the schema, use minor-unit integers and three-letter uppercase currency. Do not send extra fields to strict routes. |
+| `400` | `invalid_request` | Body failed validation, strict route saw extra fields, or invalid transition input. | Read `message`, match the schema, use minor-unit integers and three-letter uppercase currency. Do not send extra fields to strict routes. |
 | `401` | `unauthorized` | Missing, malformed, or revoked key or session. | Recheck `Authorization: Bearer` or sign-in cookie; issue a new server key in the console if revoked. |
 | `403` | `forbidden` | Cross-origin unsafe request, wrong checkout key, bad access secret, unknown operation, or session-only route called with a key. | Use same-origin browser calls, the correct checkout key, valid access secret and operation, or the dashboard session for key management. |
 | `404` | `not_found` | Resource does not exist in this tenant, project is foreign/archived, or token/handle/ticket/integration link/claim is unknown, revoked, spent or redeemed (often deliberately generic). | Verify ids and tenant, use the item's `link_id` for buy links, do not guess expired tokens. Refresh reads. |
