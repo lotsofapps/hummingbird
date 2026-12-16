@@ -28,9 +28,12 @@ CREATE TABLE creator_service_plan (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- Existing live projects keep serving for 14 days from launch to buy slots.
+-- Existing live projects keep serving for the launch grace to buy slots.
 INSERT INTO creator_service_plan (creator_id, launch_grace_ends_at)
-SELECT DISTINCT creator_id, now() + interval '14 days'
+SELECT DISTINCT creator_id, now() + (
+  current_setting('hummingbird.launch_grace_ms')::double precision
+  * interval '1 millisecond'
+)
 FROM project
 WHERE environment = 'live'
 ON CONFLICT (creator_id) DO NOTHING;

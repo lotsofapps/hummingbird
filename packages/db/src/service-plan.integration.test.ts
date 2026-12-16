@@ -213,6 +213,50 @@ suite('db service plan integration', () => {
     });
   });
 
+  it('enforces the sandbox limit when unarchiving a sandbox project', async () => {
+    const projectAudit = (action: string, id: string): OfferAudit => ({
+      actorType: 'creator_service',
+      actorId: creatorId,
+      entityType: 'project',
+      entityId: id,
+      action,
+      before: {},
+      after: {},
+      occurredAt: now,
+    });
+    await offerStore.archiveProject({
+      creatorId,
+      projectId,
+      now,
+      audit: projectAudit('project_archived', projectId),
+    });
+    await createProject('Replacement');
+    await expect(
+      offerStore.unarchiveProject({
+        creatorId,
+        projectId,
+        now,
+        audit: projectAudit('project_unarchived', projectId),
+      }),
+    ).rejects.toMatchObject({ code: 'sandbox_limit' });
+
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-sandbox-slot',
+        subscriptionId: 'sub-sandbox-slot',
+        paidLiveSlots: 1,
+      }),
+      now,
+    });
+    const restored = await offerStore.unarchiveProject({
+      creatorId,
+      projectId,
+      now,
+      audit: projectAudit('project_unarchived', projectId),
+    });
+    expect(restored.state).toBe('live');
+  });
+
   it('derives slot-drop restriction from live order with no paid flag', async () => {
     await planStore.applySubscriptionEvent({
       event: subscriptionEvent({

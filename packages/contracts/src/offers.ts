@@ -196,10 +196,38 @@ export const saveOfferOptionsRequest = z.object({
   operation_names: z.array(z.string().trim().min(1).max(64)).max(50),
 });
 
+// A project service is a path on the project's Creator endpoint origin. The
+// server resolves it against that origin and stores the composed URL.
+const servicePath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2000)
+  .refine((value) => {
+    if (!value.startsWith('/') || value.startsWith('//')) return false;
+    if (/[\s#\\]/.test(value)) return false;
+    for (const char of value) {
+      const code = char.charCodeAt(0);
+      if (code < 0x20 || code === 0x7f) return false;
+    }
+    try {
+      const base = new URL('https://creator.example');
+      const resolved = new URL(value, base);
+      return (
+        resolved.origin === base.origin &&
+        resolved.username === '' &&
+        resolved.password === '' &&
+        resolved.hash === ''
+      );
+    } catch {
+      return false;
+    }
+  }, 'path only');
+
 export const createProjectServiceRequest = z.object({
   project_id: projectId,
   name: z.string().trim().min(1).max(200),
-  service_url: httpsServiceUrl,
+  path: servicePath,
 });
 
 export const updateProjectServiceRequest = createProjectServiceRequest;

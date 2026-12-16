@@ -340,6 +340,12 @@ try {
       creatorAuth,
     )
   ).payload;
+  await call(
+    'POST',
+    `/v1/projects/${project.id}/promote`,
+    undefined,
+    creatorAuth,
+  );
 
   // A supplied key reaches the same save route the dashboard uses for Add
   // endpoint; the operator route is only for a run with no supplied key.

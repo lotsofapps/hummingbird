@@ -26,6 +26,7 @@ import {
   Sheet,
   clock,
   dayLabel,
+  stageHelp,
   stageLabels,
   stageOf,
   type Stage,
@@ -724,6 +725,7 @@ export function SalesPage({
                     ? 'st warn'
                     : 'st'
                 }
+                title={stageHelp(order, claim, entitlement)}
               >
                 {stageLabels[stage]}
               </span>

@@ -69,6 +69,23 @@ async function createDefaultProject(creator: string): Promise<string> {
   return project.id;
 }
 
+async function provisionEndpoint(
+  project: string,
+  endpointUrl: string,
+): Promise<string> {
+  const connections = new PostgresConnectionStore(
+    pool,
+    createAesGcmEncryption('11'.repeat(32)),
+  );
+  return connections.provisionCreator({
+    creatorId,
+    projectId: project,
+    endpointUrl,
+    bearerToken: 'creator-secret-fixture',
+    actorId: 'operator-test',
+  });
+}
+
 let linkSequence = 0;
 
 function linkId() {
@@ -1792,14 +1809,25 @@ suite('db offers integration', () => {
     const second = await useCases.createProject(creatorId, {
       name: 'Other services',
     });
+    await expect(
+      useCases.createProjectService(creatorId, first.id, {
+        name: 'Credit lookup',
+        path: '/use',
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Set the Creator endpoint URL first.',
+    });
+    await provisionEndpoint(first.id, 'https://first.example/api');
+    await provisionEndpoint(second.id, 'https://second.example/api');
     const created = await useCases.createProjectService(creatorId, first.id, {
       name: 'Credit lookup',
-      service_url: 'https://creator.example/use',
+      path: '/use',
     });
     expect(created).toMatchObject({
       project_id: first.id,
       name: 'Credit lookup',
-      service_url: 'https://creator.example/use',
+      service_url: 'https://first.example/use',
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
     });
@@ -1810,28 +1838,31 @@ suite('db offers integration', () => {
     await expect(
       useCases.createProjectService(creatorId, first.id, {
         name: 'Credit lookup',
-        service_url: 'https://creator.example/other',
+        path: '/other',
       }),
     ).rejects.toMatchObject({ code: 'conflict' });
     await expect(
       useCases.createProjectService(creatorId, second.id, {
         name: 'Credit lookup',
-        service_url: 'https://creator.example/other',
+        path: '/other',
       }),
-    ).resolves.toMatchObject({ project_id: second.id });
+    ).resolves.toMatchObject({
+      project_id: second.id,
+      service_url: 'https://second.example/other',
+    });
 
     const secondService = await useCases.createProjectService(
       creatorId,
       first.id,
       {
         name: 'Other',
-        service_url: 'https://creator.example/other',
+        path: '/other',
       },
     );
     await expect(
       useCases.updateProjectService(creatorId, first.id, secondService.id, {
         name: 'Credit lookup',
-        service_url: 'https://creator.example/other',
+        path: '/other',
       }),
     ).rejects.toMatchObject({ code: 'conflict' });
     const updated = await useCases.updateProjectService(
@@ -1840,13 +1871,13 @@ suite('db offers integration', () => {
       secondService.id,
       {
         name: 'Lookup v2',
-        service_url: 'https://creator.example/lookup',
+        path: '/use?plan=pro',
       },
     );
     expect(updated).toMatchObject({
       id: secondService.id,
       name: 'Lookup v2',
-      service_url: 'https://creator.example/lookup',
+      service_url: 'https://first.example/use?plan=pro',
       created_at: secondService.created_at,
     });
     await expect(
@@ -1856,7 +1887,7 @@ suite('db offers integration', () => {
         '00000000-0000-4000-8000-000000000099',
         {
           name: 'Missing',
-          service_url: 'https://creator.example/missing',
+          path: '/missing',
         },
       ),
     ).rejects.toMatchObject({ code: 'not_found' });
@@ -1869,13 +1900,13 @@ suite('db offers integration', () => {
     await expect(
       useCases.createProjectService(creatorId, first.id, {
         name: 'Blocked',
-        service_url: 'https://creator.example/blocked',
+        path: '/blocked',
       }),
     ).rejects.toMatchObject(refused);
     await expect(
       useCases.updateProjectService(creatorId, first.id, secondService.id, {
         name: 'Blocked',
-        service_url: 'https://creator.example/blocked',
+        path: '/blocked',
       }),
     ).rejects.toMatchObject(refused);
     await expect(
@@ -1909,6 +1940,54 @@ suite('db offers integration', () => {
       'project_service_updated',
       'project_service_removed',
     ]);
+  });
+
+  it('keeps service and item snapshots when the Creator endpoint moves', async () => {
+    const useCases = offersUseCases();
+    const planVersion = await createPlan('starter');
+    const snapshotItem = await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: {
+        ...item(planVersion.id),
+        service_url: 'https://creator.example/use?plan=pro',
+      },
+      now,
+      audit: audit('item_created', 'sellable_item', 'item-one'),
+    });
+    const service = await useCases.createProjectService(creatorId, projectId, {
+      name: 'Credit lookup',
+      path: '/use?plan=pro',
+    });
+    expect(service.service_url).toBe('https://creator.example/use?plan=pro');
+
+    await new PostgresConnectionStore(
+      pool,
+      createAesGcmEncryption('11'.repeat(32)),
+    ).saveCreatorEndpoint({
+      creatorId,
+      projectId,
+      connectionId: creatorConnectionId,
+      endpointUrl: 'https://moved.example/v2/api',
+      actorId: creatorId,
+    });
+
+    expect(await store.findCreatorEndpoint(creatorId, projectId)).toBe(
+      'https://moved.example/v2/api',
+    );
+    expect(await useCases.listProjectServices(creatorId, projectId)).toEqual([
+      service,
+    ]);
+    expect(
+      (await store.findItem(creatorId, projectId, snapshotItem.id))?.serviceUrl,
+    ).toBe('https://creator.example/use?plan=pro');
+
+    const added = await useCases.createProjectService(creatorId, projectId, {
+      name: 'Other',
+      path: '/other',
+    });
+    expect(added.service_url).toBe('https://moved.example/other');
   });
 
   it('refuses an item whose endpoint or plan version belongs to another project', async () => {

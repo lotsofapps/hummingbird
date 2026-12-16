@@ -188,6 +188,38 @@ type ProjectRow = {
   created_at: Date;
   updated_at: Date;
 };
+type LockedCreatorPlan = { active: boolean; paidLiveSlots: number };
+
+async function lockCreatorPlan(
+  client: PoolClient,
+  creatorId: string,
+  now: Date,
+): Promise<LockedCreatorPlan> {
+  await client.query(
+    `INSERT INTO creator_service_plan (creator_id)
+     VALUES ($1) ON CONFLICT (creator_id) DO NOTHING`,
+    [creatorId],
+  );
+  const plan = await client.query<{
+    status: string;
+    paid_live_slots: number;
+    grace_ends_at: Date | null;
+  }>(
+    `SELECT status, paid_live_slots, grace_ends_at FROM creator_service_plan
+     WHERE creator_id = $1 FOR UPDATE`,
+    [creatorId],
+  );
+  const row = plan.rows[0]!;
+  return {
+    active:
+      row.status === 'active' ||
+      (row.status === 'past_due' &&
+        (row.grace_ends_at === null ||
+          row.grace_ends_at.getTime() > now.getTime())),
+    paidLiveSlots: row.paid_live_slots,
+  };
+}
+
 function projectRecord(row: ProjectRow): ProjectRecord {
   return {
     id: row.id,
@@ -607,32 +639,13 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, name, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
-        await client.query(
-          `INSERT INTO creator_service_plan (creator_id)
-           VALUES ($1) ON CONFLICT (creator_id) DO NOTHING`,
-          [creatorId],
-        );
-        const plan = await client.query<{
-          status: string;
-          paid_live_slots: number;
-          grace_ends_at: Date | null;
-        }>(
-          `SELECT status, paid_live_slots, grace_ends_at FROM creator_service_plan
-           WHERE creator_id = $1 FOR UPDATE`,
-          [creatorId],
-        );
-        const planRow = plan.rows[0]!;
+        const plan = await lockCreatorPlan(client, creatorId, now);
         const sandboxCount = await client.query<{ count: number }>(
           `SELECT count(*)::int AS count FROM project
            WHERE creator_id = $1 AND environment = 'sandbox' AND state = 'live'`,
           [creatorId],
         );
-        const planActive =
-          planRow.status === 'active' ||
-          (planRow.status === 'past_due' &&
-            (planRow.grace_ends_at === null ||
-              planRow.grace_ends_at.getTime() > now.getTime()));
-        const limit = planActive ? 1 + planRow.paid_live_slots : 1;
+        const limit = plan.active ? 1 + plan.paidLiveSlots : 1;
         if (sandboxCount.rows[0]!.count >= limit)
           throw new CommerceError(
             'sandbox_limit',
@@ -735,36 +748,29 @@ export class PostgresOfferStore implements OfferStore {
       if (!project) throw new CommerceError('not_found', 'project not found');
       if (project.state === 'live')
         return countedProject(client, creatorId, projectId);
+      const plan = await lockCreatorPlan(client, creatorId, now);
       if (project.environment === 'live') {
-        await client.query(
-          `INSERT INTO creator_service_plan (creator_id)
-           VALUES ($1) ON CONFLICT (creator_id) DO NOTHING`,
-          [creatorId],
-        );
-        const plan = await client.query<{
-          status: string;
-          paid_live_slots: number;
-          grace_ends_at: Date | null;
-        }>(
-          `SELECT status, paid_live_slots, grace_ends_at FROM creator_service_plan
-           WHERE creator_id = $1 FOR UPDATE`,
-          [creatorId],
-        );
-        const planRow = plan.rows[0]!;
-        const planActive =
-          planRow.status === 'active' ||
-          (planRow.status === 'past_due' &&
-            (planRow.grace_ends_at === null ||
-              planRow.grace_ends_at.getTime() > now.getTime()));
-        if (!planActive)
+        if (!plan.active)
           throw new CommerceError('no_live_slot', 'No live slot is available.');
         const liveCount = await client.query<{ count: number }>(
           `SELECT count(*)::int AS count FROM project
            WHERE creator_id = $1 AND environment = 'live' AND state = 'live'`,
           [creatorId],
         );
-        if (liveCount.rows[0]!.count >= planRow.paid_live_slots)
+        if (liveCount.rows[0]!.count >= plan.paidLiveSlots)
           throw new CommerceError('no_live_slot', 'No live slot is available.');
+      } else {
+        const sandboxCount = await client.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM project
+           WHERE creator_id = $1 AND environment = 'sandbox' AND state = 'live'`,
+          [creatorId],
+        );
+        const limit = plan.active ? 1 + plan.paidLiveSlots : 1;
+        if (sandboxCount.rows[0]!.count >= limit)
+          throw new CommerceError(
+            'sandbox_limit',
+            'The sandbox project limit is reached. Buy a live slot for another sandbox project.',
+          );
       }
       const updated = await client.query<{ id: string }>(
         `UPDATE project SET state = 'live',
@@ -1100,6 +1106,20 @@ export class PostgresOfferStore implements OfferStore {
         updatedAt: saved.rows[0].updated_at,
       };
     });
+  }
+
+  async findCreatorEndpoint(
+    creatorId: string,
+    projectId: string,
+  ): Promise<string | null> {
+    const result = await this.pool.query<{ endpoint_url: string }>(
+      `SELECT endpoint_url FROM creator_connection
+       WHERE creator_id = $1 AND project_id = $2
+       ORDER BY created_at DESC, id DESC
+       LIMIT 1`,
+      [creatorId, projectId],
+    );
+    return result.rows[0]?.endpoint_url ?? null;
   }
 
   async listProjectServices(

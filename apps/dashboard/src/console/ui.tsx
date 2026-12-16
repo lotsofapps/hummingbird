@@ -51,6 +51,37 @@ export function stageOf(
   return 'awaiting_payment';
 }
 
+export function stageHelp(
+  order: OrderView,
+  claim: ClaimView | undefined,
+  entitlement: EntitlementView | undefined,
+): string {
+  const stage = stageOf(order, claim, entitlement);
+  switch (stage) {
+    case 'awaiting_payment':
+      return 'Payment is not confirmed yet. If the buyer already paid, resend the paid notice.';
+    case 'confirming':
+      return 'Payment is confirmed. The claim code is being issued.';
+    case 'code_issued':
+      return 'The claim code is issued and waiting for the buyer to redeem it.';
+    case 'in_use':
+      if (order.source !== 'off_platform')
+        return 'The buyer redeemed the code. Access is in use.';
+      if (claim?.state === 'issued')
+        return 'The buyer holds the claim code and has not redeemed it yet.';
+      if (claim?.state === 'redeemed')
+        return 'The buyer redeemed the code. Access is in use.';
+      return 'The buyer opened the sale link. Access is in use.';
+    case 'failed':
+      if (order.payment_status === 'failed') return 'Payment failed.';
+      if (order.source === 'off_platform' && order.ticket_state === 'expired')
+        return 'The off-platform sale link expired before the buyer opened it.';
+      return 'The claim code expired before the buyer redeemed it.';
+    case 'needs_support':
+      return 'Fulfilment needs resolution. Contact support.';
+  }
+}
+
 export function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, {
     hour: '2-digit',

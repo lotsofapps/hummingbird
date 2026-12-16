@@ -13,7 +13,12 @@ import { api, ApiError } from '../api';
 import { formatDate, formatDuration, shortId } from '../format';
 import { Icon } from '../icons';
 import { useRemote } from '../useRemote';
-import { serviceUrlProblem } from './serviceUrl';
+import {
+  composeServiceUrl,
+  serviceOrigin,
+  servicePathFromUrl,
+  servicePathProblem,
+} from './serviceUrl';
 import { PromoteProjectControl } from './ServicePlan';
 import {
   clock,
@@ -975,6 +980,7 @@ function YourServiceSection({
   const [error, setError] = useState<unknown>(null);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [serviceError, setServiceError] = useState<unknown>(null);
+  const [serviceNotice, setServiceNotice] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testNote, setTestNote] = useState<{
     ok: boolean;
@@ -1052,6 +1058,20 @@ function YourServiceSection({
     } finally {
       setBusy(false);
     }
+  }
+
+  function openServiceSheet(service?: ProjectServiceView) {
+    if (!connection) {
+      setServiceNotice(
+        service
+          ? 'Set the Creator endpoint URL first, then edit this service.'
+          : 'Set the Creator endpoint URL first, then add a service.',
+      );
+      return;
+    }
+    setServiceNotice(null);
+    if (service) setEditService(service);
+    else setAddService(true);
   }
 
   async function removeProjectService() {
@@ -1191,7 +1211,7 @@ function YourServiceSection({
                       className="lnk"
                       disabled={archived}
                       title={archived ? 'The project is archived.' : undefined}
-                      onClick={() => setEditService(service)}
+                      onClick={() => openServiceSheet(service)}
                     >
                       Edit
                     </button>
@@ -1224,7 +1244,7 @@ function YourServiceSection({
               className="lnk"
               disabled={archived}
               title={archived ? 'The project is archived.' : undefined}
-              onClick={() => setAddService(true)}
+              onClick={() => openServiceSheet()}
             >
               Add service
             </button>
@@ -1232,6 +1252,11 @@ function YourServiceSection({
               <span className="quiet">The project is archived.</span>
             ) : null}
           </div>
+          {serviceNotice ? (
+            <div className="opt-error" role="alert">
+              {serviceNotice}
+            </div>
+          ) : null}
         </div>
       </div>
       <div className="grouplab">Integration guide</div>
@@ -1314,16 +1339,18 @@ function YourServiceSection({
           <ErrorNote error={error} />
         </Sheet>
       ) : null}
-      {addService ? (
+      {addService && connection ? (
         <ServiceSheet
           projectId={project.id}
+          endpointUrl={connection.endpoint_url}
           onClose={() => setAddService(false)}
           onSaved={remote.reload}
         />
       ) : null}
-      {editService ? (
+      {editService && connection ? (
         <ServiceSheet
           projectId={project.id}
+          endpointUrl={connection.endpoint_url}
           service={editService}
           onClose={() => setEditService(null)}
           onSaved={remote.reload}
@@ -1373,20 +1400,26 @@ function YourServiceSection({
 
 function ServiceSheet({
   projectId,
+  endpointUrl,
   service,
   onClose,
   onSaved,
 }: {
   projectId: string;
+  endpointUrl: string;
   service?: ProjectServiceView;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const origin = serviceOrigin(endpointUrl);
   const [name, setName] = useState(service?.name ?? '');
-  const [url, setUrl] = useState(service?.service_url ?? '');
+  const [path, setPath] = useState(
+    service ? servicePathFromUrl(service.service_url) : '',
+  );
   const [inline, setInline] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const preview = composeServiceUrl(endpointUrl, path);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -1395,9 +1428,18 @@ function ServiceSheet({
       setInline('Name the service.');
       return;
     }
-    const urlProblem = serviceUrlProblem(url);
-    if (urlProblem) {
-      setInline(urlProblem);
+    if (!origin) {
+      setInline('Set the Creator endpoint URL first.');
+      return;
+    }
+    const pathProblem = servicePathProblem(path);
+    if (pathProblem) {
+      setInline(pathProblem);
+      return;
+    }
+    const composed = composeServiceUrl(endpointUrl, path);
+    if (!composed || composed.length > 2000) {
+      setInline('The full URL must be 2000 characters or fewer.');
       return;
     }
     setBusy(true);
@@ -1407,13 +1449,13 @@ function ServiceSheet({
         await api.updateService(service.id, {
           project_id: projectId,
           name: name.trim(),
-          service_url: url.trim(),
+          path: path.trim(),
         });
       } else {
         await api.createService({
           project_id: projectId,
           name: name.trim(),
-          service_url: url.trim(),
+          path: path.trim(),
         });
       }
       onSaved();
@@ -1444,18 +1486,31 @@ function ServiceSheet({
             />
           </Field>
           <Field
-            label="Service URL"
-            hint="required · HTTPS page the buyer's use link opens"
+            label="Path"
+            hint="required · starts with / · stays on the Creator endpoint domain"
           >
-            <input
-              type="url"
-              value={url}
-              maxLength={2000}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://your-service.example/use"
-              aria-required="true"
-            />
+            <div className="path-row">
+              <span className="path-base">
+                {origin ?? 'Set the endpoint first'}
+              </span>
+              <input
+                value={path}
+                maxLength={2000}
+                onChange={(event) => setPath(event.target.value)}
+                placeholder="/use"
+                aria-required="true"
+              />
+            </div>
           </Field>
+          <div className="path-preview" aria-live="polite">
+            <span className="mut">Full URL</span>{' '}
+            <span className="svc-url">
+              {preview ??
+                (origin
+                  ? `${origin}/…`
+                  : 'Set the Creator endpoint URL first.')}
+            </span>
+          </div>
           {inline ? (
             <div className="opt-error" role="alert">
               {inline}

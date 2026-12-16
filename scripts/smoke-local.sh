@@ -123,6 +123,21 @@ pnpm -r --if-present build >"$work/build.log" 2>&1
 echo "smoke: applying migrations"
 DATABASE_URL="$database_url" node packages/db/dist/migrate.js
 
+# The smoke stack sells through its sandbox projects, so give each fresh
+# creator account paid live slots before the buyer promotes its project.
+psql "$database_url" -v ON_ERROR_STOP=1 >"$work/seed.log" <<'SQL'
+CREATE FUNCTION smoke_paid_plan() RETURNS trigger AS $$
+BEGIN
+  INSERT INTO creator_service_plan (creator_id, status, paid_live_slots)
+  VALUES (NEW.id, 'active', 10)
+  ON CONFLICT (creator_id) DO NOTHING;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER smoke_paid_plan AFTER INSERT ON creator
+FOR EACH ROW EXECUTE FUNCTION smoke_paid_plan();
+SQL
+
 echo "smoke: starting the fake creator, the Creator API and the Usage API"
 PORT="$fake_port" HUMMINGBIRD_SERVER_KEY=dev-server-key \
   USAGE_BASE_URL="http://127.0.0.1:${usage_port}" \
