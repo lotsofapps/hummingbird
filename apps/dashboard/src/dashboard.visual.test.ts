@@ -2133,12 +2133,12 @@ describe('dashboard visual', () => {
         ...service,
         id: 'service_2',
         name: 'Image tool',
-        service_url: 'https://tools.example/use',
+        service_url: 'https://creator.example/tools/use?plan=pro',
       };
       const edited = {
         ...service,
         name: 'Credit lookup v2',
-        service_url: 'https://credit.example/use',
+        service_url: 'https://creator.example/lookup?plan=pro',
       };
       const { page, failures } = await openPage(
         browser!,
@@ -2198,23 +2198,37 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Add service' }).click();
         let sheet = page.locator('.sheet');
         await visible(sheet, 'add service sheet');
+        expect(await sheet.locator('.path-base').innerText()).toBe(
+          'https://creator.example',
+        );
+        expect(await sheet.locator('.path-preview').innerText()).toContain(
+          'https://creator.example/…',
+        );
         await sheet.getByLabel('Name').fill('Image tool');
-        await sheet.getByLabel('Service URL').fill('http://tools.example/use');
+        await sheet.getByLabel('Path').fill('https://tools.example/use');
         await sheet.getByRole('button', { name: 'Add service' }).click();
         await visible(
-          sheet.getByText(
-            'Service URL must use HTTPS, with no credentials and no # fragment.',
-          ),
-          'service URL error',
+          sheet.getByText('Path must start with /.'),
+          'path start error',
         );
-        await sheet.getByLabel('Service URL').fill('https://tools.example/use');
+        await sheet.getByLabel('Path').fill('//tools.example/use');
+        await sheet.getByRole('button', { name: 'Add service' }).click();
+        await visible(
+          sheet.getByText('Path must not include a host.'),
+          'path host error',
+        );
+        await sheet.getByLabel('Path').fill('/tools/use?plan=pro');
+        await visible(
+          sheet.getByText('https://creator.example/tools/use?plan=pro'),
+          'composed service URL preview',
+        );
         await sheet.getByRole('button', { name: 'Add service' }).click();
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toEqual({
             project_id: project.id,
             name: 'Image tool',
-            service_url: 'https://tools.example/use',
+            path: '/tools/use?plan=pro',
           });
         expect(written.at(-1)).toMatchObject({
           path: '/v1/services',
@@ -2231,17 +2245,20 @@ describe('dashboard visual', () => {
         expect(await sheet.getByLabel('Name').inputValue()).toBe(
           'Credit lookup',
         );
+        expect(await sheet.getByLabel('Path').inputValue()).toBe('/use');
         await sheet.getByLabel('Name').fill('Credit lookup v2');
-        await sheet
-          .getByLabel('Service URL')
-          .fill('https://credit.example/use');
+        await sheet.getByLabel('Path').fill('/lookup?plan=pro');
+        await visible(
+          sheet.getByText('https://creator.example/lookup?plan=pro'),
+          'edited composed service URL preview',
+        );
         await sheet.getByRole('button', { name: 'Save service' }).click();
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toEqual({
             project_id: project.id,
             name: 'Credit lookup v2',
-            service_url: 'https://credit.example/use',
+            path: '/lookup?plan=pro',
           });
         expect(written.at(-1)).toMatchObject({
           path: '/v1/services/service_1',
@@ -2266,6 +2283,59 @@ describe('dashboard visual', () => {
           path: '/v1/services/service_1',
           body: null,
         });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'refuses to add or edit a project service without a Creator endpoint',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service',
+        {
+          written,
+          overrides: {
+            '/v1/connections': {
+              display_name: 'Acme Studio',
+              creator_connections: [],
+            },
+          },
+        },
+      );
+      try {
+        await visible(
+          page.locator('.svc-row').filter({ hasText: 'Credit lookup' }),
+          'existing service row',
+        );
+        await page.getByRole('button', { name: 'Add service' }).click();
+        await visible(
+          page.getByText(
+            'Set the Creator endpoint URL first, then add a service.',
+          ),
+          'add service endpoint refusal',
+        );
+        expect(await page.locator('.sheet').count()).toBe(0);
+        await page
+          .locator('.svc-row')
+          .filter({ hasText: 'Credit lookup' })
+          .getByRole('button', { name: 'Edit' })
+          .click();
+        await visible(
+          page.getByText(
+            'Set the Creator endpoint URL first, then edit this service.',
+          ),
+          'edit service endpoint refusal',
+        );
+        expect(await page.locator('.sheet').count()).toBe(0);
+        expect(written).toEqual([]);
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();

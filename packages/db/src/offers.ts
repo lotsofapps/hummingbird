@@ -958,6 +958,20 @@ export class PostgresOfferStore implements OfferStore {
     });
   }
 
+  async findCreatorEndpoint(
+    creatorId: string,
+    projectId: string,
+  ): Promise<string | null> {
+    const result = await this.pool.query<{ endpoint_url: string }>(
+      `SELECT endpoint_url FROM creator_connection
+       WHERE creator_id = $1 AND project_id = $2
+       ORDER BY created_at DESC, id DESC
+       LIMIT 1`,
+      [creatorId, projectId],
+    );
+    return result.rows[0]?.endpoint_url ?? null;
+  }
+
   async listProjectServices(
     creatorId: string,
     projectId: string,

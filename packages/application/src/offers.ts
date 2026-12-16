@@ -328,6 +328,10 @@ export type OfferStore = {
     now: Date;
     audit: OfferAudit;
   }): Promise<OfferOptionRecord>;
+  findCreatorEndpoint?(
+    creatorId: string,
+    projectId: string,
+  ): Promise<string | null>;
   listProjectServices?(
     creatorId: string,
     projectId: string,
@@ -555,6 +559,85 @@ function serviceBaseUrl(value: string | null | undefined): string {
       'service URL must be HTTPS without credentials or fragment',
     );
   return url.toString();
+}
+
+/**
+ * A project service lives on the Creator endpoint origin. The caller supplies
+ * only a path; the stored service URL is the composed absolute URL, so a later
+ * endpoint change never rewrites this service or an offer snapshot.
+ */
+function composeServiceUrl(
+  endpointUrl: string | null | undefined,
+  path: string,
+): string {
+  if (endpointUrl === null || endpointUrl === undefined || !endpointUrl.trim())
+    throw new CommerceError(
+      'invalid_request',
+      'Set the Creator endpoint URL first.',
+    );
+  let endpoint: URL;
+  try {
+    endpoint = new URL(endpointUrl);
+  } catch {
+    throw new CommerceError(
+      'invalid_request',
+      'Set the Creator endpoint URL first.',
+    );
+  }
+  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)
+    throw new CommerceError(
+      'invalid_request',
+      'Creator endpoint URL must be HTTPS without credentials.',
+    );
+  const trimmed = path.trim();
+  if (!trimmed)
+    throw new CommerceError('invalid_request', 'service path is required');
+  if (!trimmed.startsWith('/'))
+    throw new CommerceError(
+      'invalid_request',
+      'service path must start with /',
+    );
+  if (trimmed.startsWith('//'))
+    throw new CommerceError(
+      'invalid_request',
+      'service path must not include a host',
+    );
+  if (/[\s\\]/.test(trimmed))
+    throw new CommerceError(
+      'invalid_request',
+      'service path must not contain whitespace or a backslash',
+    );
+  if (trimmed.includes('#'))
+    throw new CommerceError(
+      'invalid_request',
+      'service path must not include a fragment',
+    );
+  let resolved: URL;
+  try {
+    resolved = new URL(trimmed, endpoint.origin);
+  } catch {
+    throw new CommerceError(
+      'invalid_request',
+      'service path is not a valid URL path',
+    );
+  }
+  if (
+    resolved.origin !== endpoint.origin ||
+    resolved.username ||
+    resolved.password ||
+    resolved.hash
+  )
+    throw new CommerceError(
+      'invalid_request',
+      'service path must stay on the Creator endpoint origin',
+    );
+  const composed = resolved.toString();
+  if (composed.length > 2000)
+    throw new CommerceError(
+      'invalid_request',
+      'service URL must be at most 2000 characters',
+    );
+  return composed;
 }
 
 /** A Plan may name its own checkout page; a supplied one must be usable. */
@@ -826,7 +909,7 @@ export function createOfferUseCases({
     async createProjectService(
       creatorId: string,
       projectId: string,
-      request: { name: string; service_url: string },
+      request: { name: string; path: string },
     ): Promise<ProjectServiceView> {
       if (!store.createProjectService)
         throw new CommerceError(
@@ -834,10 +917,13 @@ export function createOfferUseCases({
           'project services are unavailable',
         );
       await requireLiveProject(creatorId, projectId);
+      const endpointUrl = store.findCreatorEndpoint
+        ? await store.findCreatorEndpoint(creatorId, projectId)
+        : null;
       const at = now();
       const id = newServiceId();
       const name = request.name.trim();
-      const serviceUrl = serviceBaseUrl(request.service_url);
+      const serviceUrl = composeServiceUrl(endpointUrl, request.path);
       const service = await store.createProjectService({
         creatorId,
         projectId,
@@ -863,7 +949,7 @@ export function createOfferUseCases({
       creatorId: string,
       projectId: string,
       serviceId: string,
-      request: { name: string; service_url: string },
+      request: { name: string; path: string },
     ): Promise<ProjectServiceView> {
       if (!store.updateProjectService)
         throw new CommerceError(
@@ -871,9 +957,12 @@ export function createOfferUseCases({
           'project services are unavailable',
         );
       await requireLiveProject(creatorId, projectId);
+      const endpointUrl = store.findCreatorEndpoint
+        ? await store.findCreatorEndpoint(creatorId, projectId)
+        : null;
       const at = now();
       const name = request.name.trim();
-      const serviceUrl = serviceBaseUrl(request.service_url);
+      const serviceUrl = composeServiceUrl(endpointUrl, request.path);
       const service = await store.updateProjectService({
         creatorId,
         projectId,

@@ -713,10 +713,17 @@ endpoint again. `DELETE /v1/connections/:id?project_id=<project_id>` is refused
 with `409` and `item_slugs` if any item still names the endpoint.
 
 A project also lists the services it provides. Each project service has a name
-and a Service URL. Manage the list in the console under Setup -> Your service
-or with `/v1/services`. When you create or edit an offer, pick one project
-service; the offer stores that Service URL. Editing or removing a service does
-not change offers that already saved its URL, so existing offers keep working.
+and a Path on the project's Creator endpoint URL. The Creator endpoint URL
+supplies the fixed base origin (scheme, host and port), so every service of a
+project shares one domain. Enter only the path, such as `/lookup` or
+`/use?plan=pro`; the platform composes and stores the absolute Service URL.
+If the project has no Creator endpoint URL, adding or editing a service is
+refused: set the Creator endpoint URL first. Manage the list in the console
+under Setup -> Your service or with `/v1/services`. When you create or edit an
+offer, pick one project service; the offer stores that Service URL snapshot.
+Editing or removing a service, or changing the Creator endpoint URL later,
+does not change offers or existing services that already saved a URL, so
+existing offers keep working.
 
 ### 5. Create plans and offers
 
@@ -2052,20 +2059,33 @@ creator. Unknown, foreign, or malformed project ids answer `404`.
 
 ### Project services
 
-Creator auth. A project service is a name and Service URL that offers in the
-project can pick. Offers store the chosen `service_url` at save time; updating
-or removing a service leaves existing offers unchanged.
+Creator auth. A project service is a name and a path on the project's Creator
+endpoint URL origin that offers in the project can pick. The platform composes
+and stores the absolute HTTPS `service_url`, so all services of a project share
+one domain. Offers store the chosen `service_url` at save time; updating or
+removing a service or changing the Creator endpoint URL later leaves existing
+offers and stored services unchanged.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
 | `GET /v1/services?project_id=` | Query `project_id` | `200 [ProjectServiceView]`: `{id, project_id, name, service_url, created_at, updated_at}` | `404` project. |
-| `POST /v1/services` | `{project_id, name, service_url}` | `201 ProjectServiceView` | `400` validation; `404` project; `409` duplicate name in the project. |
-| `PUT /v1/services/:id` | `{project_id, name, service_url}` | `200 ProjectServiceView` | `400` validation; `404` service/project; `409` duplicate name. |
+| `POST /v1/services` | `{project_id, name, path}` | `201 ProjectServiceView` | `400` validation or project has no Creator endpoint URL; `404` project; `409` duplicate name in the project. |
+| `PUT /v1/services/:id` | `{project_id, name, path}` | `200 ProjectServiceView` | `400` validation or project has no Creator endpoint URL; `404` service/project; `409` duplicate name. |
 | `DELETE /v1/services/:id?project_id=` | Query `project_id` | `200 {id}` | `404` service/project. Existing offers keep their saved Service URL. |
 
-`name` is 1-200 trimmed characters and unique within the project.
-`service_url` follows the item Service URL rule: HTTPS up to 2000 characters
-with no credentials and no `#`. Project writes answer `409 project_archived`
+`name` is 1-200 trimmed characters and unique within the project. `path`
+follows the project service rule: it must start with `/`, resolve against the
+project's Creator endpoint URL origin to that same origin, and contain no
+scheme or host, no credentials, no `#` fragment and no whitespace; an optional
+query string is allowed (for example `/use?plan=pro`). The response
+`service_url` is the composed absolute HTTPS URL on the endpoint origin (scheme,
+host and port only; the endpoint's own path is ignored), at most 2000
+characters, with no credentials or `#` fragment. A project with no Creator
+endpoint URL returns `400 invalid_request` with the message `Set the Creator
+endpoint URL first.`; set one with `POST /v1/connections` before adding or
+editing a service. Existing stored services and legacy item `service_url`
+values remain valid, and changing the Creator endpoint URL later never rewrites
+them or saved offer snapshots. Project writes answer `409 project_archived`
 while the project is archived.
 
 ### Plans
