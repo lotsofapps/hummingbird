@@ -1385,6 +1385,61 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'opens the sale offer in the dashboard and its buy page in a new tab',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          overrides: {
+            '/v1/public/config': { buyer_url: `${origin}/buyer/` },
+          },
+        },
+      );
+      try {
+        const row = page.locator('.sale').first();
+        await visible(row, 'sale row');
+        await row.click();
+        const pane = page.locator('.f-main .pane').first();
+        await visible(pane, 'sale pane');
+
+        const buy = pane.getByRole('link', { name: 'Open buy page' });
+        await visible(buy, 'buy page shortcut');
+        expect(await buy.getAttribute('href')).toBe(
+          `${origin}/buyer/buy/demoLink1234`,
+        );
+        expect(await buy.getAttribute('target')).toBe('_blank');
+        expect(await buy.getAttribute('rel')).toBe('noopener noreferrer');
+
+        const opening = page.waitForEvent('popup');
+        await buy.click();
+        const buyer = await opening;
+        await buyer.waitForLoadState('domcontentloaded');
+        expect(new URL(buyer.url()).pathname).toBe('/buyer/buy/demoLink1234');
+        await buyer.close();
+
+        const offer = pane.getByRole('link', { name: 'Open offer' });
+        await visible(offer, 'offer shortcut');
+        expect(await offer.getAttribute('href')).toBe('/offers/item_1');
+        await offer.click();
+        await expect
+          .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+          .toBe('/offers/item_1');
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'demo-item' }),
+          'offer page heading',
+        );
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'bands a waiting sale and a retrying sale in the needs line',
     { timeout: 120_000 },
     async () => {

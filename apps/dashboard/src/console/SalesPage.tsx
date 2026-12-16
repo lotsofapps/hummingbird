@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useState,
   type FormEvent,
@@ -15,7 +16,7 @@ import type {
   ProjectView,
 } from '@hummingbird/contracts';
 import { api } from '../api';
-import { formatMoney, majorToMinor, shortId } from '../format';
+import { buyLink, formatMoney, majorToMinor, shortId } from '../format';
 import { useRemote } from '../useRemote';
 import {
   CopyLink,
@@ -270,20 +271,26 @@ function SalePane({
   order,
   claim,
   entitlement,
+  item,
+  buyerOrigin,
   reveal,
   onReveal,
   onHistory,
   onResend,
+  onNavigate,
   resending,
   actionError,
 }: {
   order: OrderView;
   claim: ClaimView | undefined;
   entitlement: EntitlementView | undefined;
+  item: ItemView | undefined;
+  buyerOrigin: string;
   reveal: string | null;
   onReveal: () => void;
   onHistory: () => void;
   onResend: () => void;
+  onNavigate: (next: string) => void;
   resending: boolean;
   actionError: unknown;
 }) {
@@ -291,6 +298,8 @@ function SalePane({
   const support = supportUrl();
   const canReveal = claim?.state === 'issued';
   const canResend = stage === 'awaiting_payment';
+  const offerHref = item ? `/offers/${encodeURIComponent(item.id)}` : null;
+  const buyHref = item ? buyLink(item.link_id, buyerOrigin) : null;
 
   return (
     <div className="pane">
@@ -416,6 +425,36 @@ function SalePane({
             History
           </button>
         ) : null}
+        {offerHref ? (
+          <a
+            className="lnk"
+            href={offerHref}
+            onClick={(event) => {
+              if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey ||
+                event.button !== 0
+              )
+                return;
+              event.preventDefault();
+              onNavigate(offerHref);
+            }}
+          >
+            Open offer
+          </a>
+        ) : null}
+        {buyHref ? (
+          <a
+            className="lnk"
+            href={buyHref}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open buy page
+          </a>
+        ) : null}
         {support ? <a href={support}>Contact support</a> : null}
         <span className="q">
           {canResend
@@ -471,6 +510,23 @@ export function SalesPage({
   const [mintOpen, setMintOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
+  const [buyerOrigin, setBuyerOrigin] = useState(() =>
+    typeof window === 'undefined' ? '' : window.location.origin,
+  );
+
+  useEffect(() => {
+    let active = true;
+    api
+      .publicConfig()
+      .then((config) => {
+        if (active && config.buyer_url)
+          setBuyerOrigin(config.buyer_url.replace(/\/+$/, ''));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const data = remote.data;
   const claimByOrder = useMemo(
@@ -486,6 +542,19 @@ export function SalesPage({
   );
 
   const orders = data?.orders ?? [];
+  const itemByOrder = useMemo(
+    () =>
+      new Map(
+        orders.map((order) => [
+          order.id,
+          (data?.items ?? []).find(
+            (entry) =>
+              entry.id === order.sellable_item_id || entry.slug === order.slug,
+          ),
+        ]),
+      ),
+    [orders, data],
+  );
   const stages = useMemo(
     () =>
       new Map(
@@ -735,10 +804,13 @@ export function SalesPage({
                 order={order}
                 claim={claim}
                 entitlement={entitlement}
+                item={itemByOrder.get(order.id)}
+                buyerOrigin={buyerOrigin}
                 reveal={revealed[order.id] ?? null}
                 onReveal={() => void reveal(order)}
                 onHistory={() => setHistoryId(order.id)}
                 onResend={() => void resend(order)}
+                onNavigate={navigate}
                 resending={busy === order.id}
                 actionError={openId === order.id ? actionError : null}
               />
