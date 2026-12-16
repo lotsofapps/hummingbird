@@ -19,7 +19,6 @@ const plan: PlanRecord = {
   quotaUnit: 'credits',
   validitySeconds: 86_400,
   operations: { call: 3 },
-  checkoutUrl: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   current: true,
   items: 0,
@@ -96,6 +95,7 @@ function fixture(
       id: 'project-1',
       name: 'Default',
       state: 'live',
+      checkoutUrl: null,
       endpointCount: 0,
       planCount: 0,
       itemCount: 0,
@@ -106,6 +106,7 @@ function fixture(
       id: 'project-1',
       name: 'Renamed',
       state: 'live',
+      checkoutUrl: null,
       endpointCount: 0,
       planCount: 0,
       itemCount: 0,
@@ -116,6 +117,7 @@ function fixture(
       id: 'project-1',
       name: 'Default',
       state: 'archived',
+      checkoutUrl: null,
       endpointCount: 0,
       planCount: 0,
       itemCount: 0,
@@ -126,12 +128,26 @@ function fixture(
       id: 'project-1',
       name: 'Default',
       state: 'live',
+      checkoutUrl: null,
       endpointCount: 0,
       planCount: 0,
       itemCount: 0,
       createdAt: new Date('2026-01-01T00:00:00Z'),
       updatedAt: new Date('2026-01-01T00:00:00Z'),
     })),
+    saveProjectCheckoutUrl: vi.fn<OfferStore['saveProjectCheckoutUrl']>(
+      async (input) => ({
+        id: input.projectId,
+        name: 'Default',
+        state: 'live',
+        checkoutUrl: input.checkoutUrl,
+        endpointCount: 0,
+        planCount: 0,
+        itemCount: 0,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: input.now,
+      }),
+    ),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
@@ -257,7 +273,6 @@ describe('offer use cases', () => {
         quotaUnit: 'credits',
         validitySeconds: 86_400,
         operations: { call: 3 },
-        checkoutUrl: null,
       },
       now: new Date('2026-01-01T00:00:00Z'),
       audit: expect.objectContaining({
@@ -269,27 +284,42 @@ describe('offer use cases', () => {
     });
   });
 
-  it('takes an HTTPS checkout page on a plan and refuses any other', async () => {
+  it('takes one HTTPS checkout page on a project and refuses any other', async () => {
     const { useCases, store } = fixture();
-    await useCases.createPlan('creator-1', 'project-1', {
-      ...planRequest,
-      checkout_url: 'https://creator.example/plan-pay',
-    });
-    expect(store.createPlan).toHaveBeenCalledWith(
-      expect.objectContaining({
-        plan: expect.objectContaining({
-          checkoutUrl: 'https://creator.example/plan-pay',
-        }),
-      }),
+    const saved = await useCases.saveProjectCheckoutUrl(
+      'creator-1',
+      'project-1',
+      { checkout_url: 'https://creator.example/checkout' },
     );
+    expect(saved.checkout_url).toBe('https://creator.example/checkout');
+    expect(store.saveProjectCheckoutUrl).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      projectId: 'project-1',
+      checkoutUrl: 'https://creator.example/checkout',
+      now: new Date('2026-01-01T00:00:00Z'),
+      audit: expect.objectContaining({
+        actorType: 'creator_service',
+        actorId: 'creator-1',
+        entityType: 'project',
+        entityId: 'project-1',
+        action: 'project_checkout_url_saved',
+        after: { checkout_url: 'https://creator.example/checkout' },
+      }),
+    });
+
+    const cleared = await useCases.saveProjectCheckoutUrl(
+      'creator-1',
+      'project-1',
+      { checkout_url: null },
+    );
+    expect(cleared.checkout_url).toBeNull();
 
     for (const checkoutUrl of [
       'http://creator.example/pay',
       'https://user:secret@creator.example/pay',
     ]) {
       await expect(
-        useCases.createPlan('creator-1', 'project-1', {
-          ...planRequest,
+        useCases.saveProjectCheckoutUrl('creator-1', 'project-1', {
           checkout_url: checkoutUrl,
         }),
       ).rejects.toMatchObject({
@@ -299,8 +329,7 @@ describe('offer use cases', () => {
     }
 
     await expect(
-      useCases.createPlan('creator-1', 'project-1', {
-        ...planRequest,
+      useCases.saveProjectCheckoutUrl('creator-1', 'project-1', {
         checkout_url: 'not a url',
       }),
     ).rejects.toMatchObject({
@@ -848,6 +877,7 @@ describe('offer use cases', () => {
       id: 'project-1',
       name: 'Default',
       state: 'archived',
+      checkoutUrl: null,
       endpointCount: 1,
       planCount: 1,
       itemCount: 1,
@@ -877,6 +907,13 @@ describe('offer use cases', () => {
       }),
     ).rejects.toMatchObject(refused);
     expect(store.saveOfferOptions).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.saveProjectCheckoutUrl('creator-1', 'project-1', {
+        checkout_url: 'https://creator.example/checkout',
+      }),
+    ).rejects.toMatchObject(refused);
+    expect(store.saveProjectCheckoutUrl).not.toHaveBeenCalled();
 
     await expect(
       useCases.createPlan('creator-1', 'project-1', planRequest),
@@ -952,6 +989,7 @@ describe('offer use cases', () => {
       id: 'project-1',
       name: 'Default',
       state: 'archived' as const,
+      checkoutUrl: null,
       endpointCount: 1,
       planCount: 1,
       itemCount: 1,
@@ -1361,6 +1399,7 @@ describe('offer use cases', () => {
       id: 'project-1',
       name: 'Default',
       state: 'archived',
+      checkoutUrl: null,
       endpointCount: 1,
       planCount: 1,
       itemCount: 1,

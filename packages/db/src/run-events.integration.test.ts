@@ -39,8 +39,9 @@ suite('db run events integration', () => {
       [creatorId],
     );
     const project = await pool.query<{ id: string }>(
-      `INSERT INTO project (creator_id, name, environment, made_live_at)
-       VALUES ($1, 'Default', 'live', now())
+      `INSERT INTO project
+         (creator_id, name, environment, made_live_at, checkout_url)
+       VALUES ($1, 'Default', 'live', now(), 'https://creator.example/checkout')
        RETURNING id`,
       [creatorId],
     );
@@ -59,9 +60,9 @@ suite('db run events integration', () => {
     const plan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
         (creator_id, project_id, version, name, price_minor, currency, quota,
-         quota_unit, validity_seconds, operation_costs, checkout_url)
+         quota_unit, validity_seconds, operation_costs)
        VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400,
-         '{"call":3}', 'https://creator.example/checkout')
+         '{"call":3}')
        RETURNING id`,
       [creatorId, projectId],
     );

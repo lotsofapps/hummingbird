@@ -148,8 +148,8 @@ A new creator sees:
   and the count of offers that use it.
   - A plan has one active version. An offer reads that live version; there is no per-offer
     version pin.
-  - A plan version may name its own HTTPS checkout page. When it does, buyers of every
-    offer using the plan pay there; when it does not name one, the platform purchase page is used.
+  - A project may name one HTTPS checkout page in Setup → Project. Every offer in the
+    project uses it; when it is not set, the platform purchase page is used.
   - Adding a version or rolling back moves every offer using the plan.
   - Before it applies, a loud confirm names every affected offer and the new price. A plan
     opens as a sheet over Plans, so the trail stays `Offers / Plans`.

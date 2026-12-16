@@ -61,6 +61,7 @@ const usageKey = 'test-usage-key';
 const expectedEvents = [
   'creator.provisioned',
   'project.promoted',
+  'project.checkout_url.saved',
   'creator.endpoint.attached',
   'plan.created',
   'plan.version.created',
@@ -481,6 +482,16 @@ suite('fake-buyer server', () => {
     );
     expect(promoted.status).toBe(200);
     expect(promoted.body.environment).toBe('live');
+    const checkoutPage = await httpJson(
+      creatorApiUrl,
+      'PUT',
+      `/v1/projects/${projectId}/checkout-url`,
+      {
+        headers: creatorAuth,
+        body: { checkout_url: 'https://checkout.example/checkout' },
+      },
+    );
+    expect(checkoutPage.status).toBe(200);
 
     const endpoint = await httpJson(
       creatorApiUrl,
@@ -509,7 +520,6 @@ suite('fake-buyer server', () => {
         quota_unit: 'credits',
         validity_seconds: 86_400,
         operations: { answer: 1 },
-        checkout_url: 'https://checkout.example/checkout',
       },
     });
     expect(plan.status).toBe(201);
@@ -527,7 +537,6 @@ suite('fake-buyer server', () => {
           quota_unit: 'credits',
           validity_seconds: 86_400,
           operations: { answer: 1 },
-          checkout_url: 'https://checkout.example/checkout',
         },
       },
     );

@@ -522,30 +522,21 @@ suite('Postgres commerce store', () => {
     expect(await store.findPublishedItem('item-one')).toBeNull();
   });
 
-  it('uses the plan checkout page and falls back to none', async () => {
-    const planWithPage = await pool.query<{ id: string }>(
-      `INSERT INTO plan_version
-        (creator_id, project_id, version, name, price_minor, currency, quota,
-         quota_unit, validity_seconds, operation_costs, checkout_url)
-       VALUES ($1, $2, 2, 'starter', 500, 'USD', 100, 'credits', 86400,
-         '{"call":3}', 'https://plan.example/pay')
-       RETURNING id`,
-      [creatorId, projectId],
-    );
+  it('uses the project checkout page for every offer and falls back to none', async () => {
     await pool.query(
-      `UPDATE sellable_item SET plan_version_id = $3
+      `UPDATE project SET checkout_url = $3
        WHERE creator_id = $1 AND id = $2`,
-      [creatorId, snapshot.sellableItemId, planWithPage.rows[0]!.id],
+      [creatorId, projectId, 'https://project.example/pay'],
     );
     expect(await store.findPublishedItem('commerce0001')).toMatchObject({
-      snapshot: { checkoutUrl: 'https://plan.example/pay' },
+      snapshot: { checkoutUrl: 'https://project.example/pay' },
     });
 
-    const planWithoutPage = await pool.query<{ id: string }>(
+    const secondPlan = await pool.query<{ id: string }>(
       `INSERT INTO plan_version
         (creator_id, project_id, version, name, price_minor, currency, quota,
          quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, $2, 3, 'starter', 500, 'USD', 100, 'credits', 86400,
+       VALUES ($1, $2, 2, 'starter', 500, 'USD', 100, 'credits', 86400,
          '{"call":3}')
        RETURNING id`,
       [creatorId, projectId],
@@ -553,7 +544,16 @@ suite('Postgres commerce store', () => {
     await pool.query(
       `UPDATE sellable_item SET plan_version_id = $3
        WHERE creator_id = $1 AND id = $2`,
-      [creatorId, snapshot.sellableItemId, planWithoutPage.rows[0]!.id],
+      [creatorId, snapshot.sellableItemId, secondPlan.rows[0]!.id],
+    );
+    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
+      snapshot: { checkoutUrl: 'https://project.example/pay' },
+    });
+
+    await pool.query(
+      `UPDATE project SET checkout_url = NULL
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, projectId],
     );
     expect(await store.findPublishedItem('commerce0001')).toMatchObject({
       snapshot: { checkoutUrl: null },

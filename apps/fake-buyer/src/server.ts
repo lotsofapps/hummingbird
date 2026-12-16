@@ -23,6 +23,7 @@ import { createServiceLog } from '@hummingbird/observability';
 export const buyerSteps = [
   'creator.provisioned',
   'project.promoted',
+  'project.checkout_url.saved',
   'creator.endpoint.attached',
   'plan.created',
   'plan.version.created',
@@ -380,6 +381,22 @@ export async function runFakeBuyer(
     fakeCheckoutUrl.protocol = 'https:';
     const fakeUseUrl = new URL('/use', options.creatorEndpoint);
     fakeUseUrl.protocol = 'https:';
+    await step('project.checkout_url.saved', async () => {
+      accepted(
+        await request(
+          options.creatorApiUrl,
+          'PUT',
+          `/v1/projects/${creator.projectId}/checkout-url`,
+          {
+            body: { checkout_url: fakeCheckoutUrl.toString() },
+            headers: creatorAuth,
+          },
+        ),
+        'PUT',
+        `/v1/projects/${creator.projectId}/checkout-url`,
+      );
+      return null;
+    });
 
     const creatorConnectionId = await step(
       'creator.endpoint.attached',
@@ -419,7 +436,6 @@ export async function runFakeBuyer(
             quota_unit: 'credits',
             validity_seconds: 86_400,
             operations,
-            checkout_url: fakeCheckoutUrl.toString(),
           },
           headers: creatorAuth,
         }),
@@ -446,7 +462,6 @@ export async function runFakeBuyer(
                 quota_unit: 'credits',
                 validity_seconds: 86_400,
                 operations,
-                checkout_url: fakeCheckoutUrl.toString(),
               },
               headers: creatorAuth,
             },

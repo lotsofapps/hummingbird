@@ -21,8 +21,9 @@
 // fake's HUMMINGBIRD_SERVER_KEY must be set to that key or its endpoint check
 // answers 401. The key is never printed.
 //
-// The plan carries the fake checkout page above. Point the fake's env at the
-// same creator so it can send the paid notice:
+// The project carries the fake checkout page above, so every offer in the
+// project uses it. Point the fake's env at the same creator so it can send the
+// paid notice:
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
 //   HUMMINGBIRD_SERVER_KEY=<the creator's server key>
@@ -36,9 +37,10 @@
 // script never connects to it.
 //
 // With no supplied key it provisions a creator (or reuses --creator) and a
-// fresh key. Either way it then provisions a project, a creator endpoint, a
-// plan whose checkout page is the fake creator, a second plan version and a
-// sellable item, acknowledges the provider price and publishes the item. A
+// fresh key. Either way it then provisions a project and sets its checkout URL
+// to the fake creator, attaches a creator endpoint, and creates a plan, a
+// second plan version and a sellable item, acknowledges the provider price and
+// publishes the item. A
 // second run against the same creator reuses the existing creator endpoint,
 // updating it when its URL moved.
 //
@@ -346,6 +348,12 @@ try {
     undefined,
     creatorAuth,
   );
+  await call(
+    'PUT',
+    `/v1/projects/${project.id}/checkout-url`,
+    { checkout_url: fakeCheckoutUrl },
+    creatorAuth,
+  );
 
   // A supplied key reaches the same save route the dashboard uses for Add
   // endpoint; the operator route is only for a run with no supplied key.
@@ -416,7 +424,6 @@ try {
         quota_unit: 'credits',
         validity_seconds: 86_400,
         operations,
-        checkout_url: fakeCheckoutUrl,
       },
       creatorAuth,
     )
@@ -433,7 +440,6 @@ try {
         quota_unit: 'credits',
         validity_seconds: 86_400,
         operations,
-        checkout_url: fakeCheckoutUrl,
       },
       creatorAuth,
     )

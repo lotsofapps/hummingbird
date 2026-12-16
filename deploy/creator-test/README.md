@@ -92,8 +92,8 @@ carrying the run id the platform sent and the answer it gave.
 
 ## The checkout face
 
-A Plan version's optional checkout URL hands the buyer to the creator's own
-checkout page. The fake serves one. `GET /checkout` renders the order from the handoff
+A project's optional checkout URL hands every buyer in that project to the
+creator's own checkout page. The fake serves one. `GET /checkout` renders the order from the handoff
 link; `POST /checkout/pay` builds a Paddle `transaction.completed` notice and
 signs it (HMAC-SHA256 over `<ts>:<raw body>`) with Paddle's notification secret.
 The fake then verifies that notice, converts it with
@@ -127,9 +127,9 @@ With either of the first two values unset, both routes answer 404 like any
 unknown route. The page carries no script and no external asset, never shows
 either secret, and no log line carries a secret or the checkout key.
 
-The Plan checkout URL must be HTTPS, so use this face through a tunnel or on
-staging, not on a plain loopback address. To store it on the staging Plan, run
-`scripts/stg-fixtures.mjs` with `FAKE_CHECKOUT_URL=https://<fake>/checkout`.
+The project checkout URL must be HTTPS, so use this face through a tunnel or
+on staging, not on a plain loopback address. To store it on the staging project,
+run `scripts/stg-fixtures.mjs` with `FAKE_CHECKOUT_URL=https://<fake>/checkout`.
 
 ## The use face
 
@@ -196,14 +196,14 @@ origin. The unsafe-address guard still runs on every call, so a published
 name that resolves to a loopback or private address is refused at checkout even
 with the allowlist entry.
 
-Set the Plan version's `checkout_url` to this fake's `/checkout` when creating
-the plan or a new version, for example:
+Set the project's `checkout_url` to this fake's `/checkout`; every offer in
+the project uses it, for example:
 
 ```bash
-curl -fsS -X POST http://127.0.0.1:3000/v1/plans \
+curl -fsS -X PUT http://127.0.0.1:3000/v1/projects/<project id>/checkout-url \
   -H "authorization: Bearer <creator key>" \
   -H 'content-type: application/json' \
-  -d '{"project_id":"<project id>","name":"<plan name>","price_minor":2000,"currency":"USD","quota":100,"quota_unit":"calls","validity_seconds":2592000,"operations":{"answer":1},"checkout_url":"https://<fake>/checkout"}'
+  -d '{"checkout_url":"https://<fake>/checkout"}'
 ```
 
 The platform sends the buyer there and stores no provider credential. It never
