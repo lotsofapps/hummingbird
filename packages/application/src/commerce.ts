@@ -366,8 +366,9 @@ export type CommerceStore = {
   }): Promise<void>;
   getOrderForPayment(orderId: string): Promise<PaymentOrder | null>;
   /**
-   * The creator's own paid notice. The store checks the key hash, amount and
-   * currency, and writes the paid transition.
+   * The creator's own paid notice. The store checks the key hash, tenant,
+   * state, and time window, and writes the paid transition with the actual
+   * amount and currency the notice reports.
    */
   recordPaidNotice?(input: {
     /** The tenant taken from the caller's credential, never the payload. */
@@ -384,7 +385,7 @@ export type CommerceStore = {
     | { outcome: 'paid' | 'duplicate'; confirmationKey: string }
     | {
         outcome: 'refused';
-        reason: 'key' | 'amount' | 'late' | 'state' | 'tenant';
+        reason: 'key' | 'late' | 'state' | 'tenant';
       }
   >;
   quoteCoupon?(input: {
@@ -2126,7 +2127,8 @@ export function createCommerceUseCases({
     /**
      * A creator-authenticated notice that checkout finished. The order must be
      * theirs and pending, the notice must be inside the seven-day key window,
-     * and the amount and currency must match the order. A refused notice writes
+     * and it records the actual amount and currency the provider reported,
+     * even when they differ from the order snapshot. A refused notice writes
      * nothing but its audit row.
      */
     async markPaidNotice(input: {
@@ -2175,11 +2177,6 @@ export function createCommerceUseCases({
           throw new CommerceError(
             'conflict',
             'the checkout key is older than seven days',
-          );
-        if (recorded.reason === 'amount')
-          throw new CommerceError(
-            'invalid_request',
-            'the notice amount or currency does not match the order',
           );
         throw new CommerceError('conflict', 'the order is not pending payment');
       }

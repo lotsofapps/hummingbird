@@ -95,8 +95,9 @@ suite('Postgres creator read store', () => {
     const order = await pool.query<{ id: string }>(
       `INSERT INTO commerce_order
         (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
-         payment_status, fulfillment_status, created_at)
-       VALUES ($1, $2, $3, $4, $5::jsonb, 'paid', 'fulfilled',
+         payment_status, fulfillment_status, paid_amount_minor, paid_currency,
+         created_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, 'paid', 'fulfilled', 500, 'USD',
          '2026-03-01T00:00:00Z') RETURNING id`,
       [
         creatorId,
@@ -136,6 +137,8 @@ suite('Postgres creator read store', () => {
       fulfillmentStatus: 'fulfilled',
       priceMinor: 500,
       currency: 'USD',
+      paidAmountMinor: 500,
+      paidCurrency: 'USD',
       quota: 100,
       quotaUnit: 'credits',
       validitySeconds: 86_400,

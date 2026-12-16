@@ -45,6 +45,8 @@ type OrderRow = {
   fulfillment_status: OrderView['fulfillment_status'];
   price_minor: string;
   currency: string;
+  paid_amount_minor: string | null;
+  paid_currency: string | null;
   quota: string;
   quota_unit: string;
   validity_seconds: string;
@@ -69,6 +71,9 @@ function orderRecord(row: OrderRow): OrderRecord {
     fulfillmentStatus: row.fulfillment_status,
     priceMinor: Number(row.price_minor),
     currency: row.currency,
+    paidAmountMinor:
+      row.paid_amount_minor === null ? null : Number(row.paid_amount_minor),
+    paidCurrency: row.paid_currency,
     quota: Number(row.quota),
     quotaUnit: row.quota_unit,
     validitySeconds: Number(row.validity_seconds),
@@ -89,6 +94,7 @@ const orderColumns = `commerce_order.id, commerce_order.project_id,
   commerce_order.snapshot->>'slug' AS slug,
   (commerce_order.snapshot->>'priceMinor')::bigint AS price_minor,
   commerce_order.snapshot->>'currency' AS currency,
+  commerce_order.paid_amount_minor, commerce_order.paid_currency,
   (commerce_order.snapshot->>'quota')::bigint AS quota,
   commerce_order.snapshot->>'quotaUnit' AS quota_unit,
   (commerce_order.snapshot->>'validitySeconds')::bigint AS validity_seconds,

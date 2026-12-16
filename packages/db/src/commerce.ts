@@ -1071,11 +1071,6 @@ export class PostgresCommerceStore implements CommerceStore {
     const order = input.order;
     if (input.creatorId !== order.creatorId)
       return { outcome: 'refused' as const, reason: 'tenant' as const };
-    if (
-      order.amountMinor !== input.amountMinor ||
-      order.currency !== input.currency
-    )
-      return { outcome: 'refused' as const, reason: 'amount' as const };
     if (input.now.getTime() - order.createdAt.getTime() > 7 * 24 * 60 * 60_000)
       return { outcome: 'refused' as const, reason: 'late' as const };
     if (order.paymentStatus === 'paid')
@@ -1128,6 +1123,8 @@ export class PostgresCommerceStore implements CommerceStore {
              confirmation_next_attempt_at = $3,
              paid_notice_actor_id = $4,
              paid_notice_at = $3,
+             paid_amount_minor = $6,
+             paid_currency = $7,
              updated_at = $3
          WHERE creator_id = $1 AND id = $5 AND payment_status = 'pending'`,
         [
@@ -1136,6 +1133,8 @@ export class PostgresCommerceStore implements CommerceStore {
           input.now,
           input.actorId,
           order.orderId,
+          input.amountMinor,
+          input.currency,
         ],
       );
       await client.query(
@@ -2049,9 +2048,10 @@ export class PostgresCommerceStore implements CommerceStore {
            creator_connection_id, snapshot,
            payment_status, fulfillment_status, reservation_id,
            reservation_expires_at, confirmation_key, source, attestor_id,
-           attested_at, payment_code, channel, created_at, updated_at)
+           attested_at, payment_code, channel, paid_amount_minor,
+           paid_currency, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, 'paid', 'awaiting_reservation',
-           $7, $8, $9, 'off_platform', $10, $11, $12, $13, $11, $11)
+           $7, $8, $9, 'off_platform', $10, $11, $12, $13, $14, $15, $11, $11)
          RETURNING id`,
         [
           item.creatorId,
@@ -2067,6 +2067,8 @@ export class PostgresCommerceStore implements CommerceStore {
           input.now,
           input.paymentCode,
           input.channel,
+          input.amountMinor,
+          item.currency,
         ],
       );
       const orderId = order.rows[0]?.id;

@@ -1190,7 +1190,7 @@ suite('Postgres commerce store', () => {
       },
       keyed.paymentOrder,
     );
-    expect(wrongAmount).toMatchObject({ outcome: 'refused', reason: 'amount' });
+    expect(wrongAmount).toMatchObject({ outcome: 'duplicate' });
     const wrongCurrency = await paidNotice(
       {
         orderId: keyed.order.orderId,
@@ -1200,15 +1200,21 @@ suite('Postgres commerce store', () => {
       },
       keyed.paymentOrder,
     );
-    expect(wrongCurrency).toMatchObject({
-      outcome: 'refused',
-      reason: 'amount',
-    });
-    const stillPaid = await pool.query<{ payment_status: string }>(
-      'SELECT payment_status FROM commerce_order WHERE id = $1',
+    expect(wrongCurrency).toMatchObject({ outcome: 'duplicate' });
+    const stillPaid = await pool.query<{
+      payment_status: string;
+      paid_amount_minor: string;
+      paid_currency: string;
+    }>(
+      `SELECT payment_status, paid_amount_minor, paid_currency
+       FROM commerce_order WHERE id = $1`,
       [keyed.order.orderId],
     );
-    expect(stillPaid.rows[0]?.payment_status).toBe('paid');
+    expect(stillPaid.rows[0]).toEqual({
+      payment_status: 'paid',
+      paid_amount_minor: '500',
+      paid_currency: 'USD',
+    });
     const code = 'claim-code';
     const fulfillmentInput = {
       creatorId,
@@ -2087,35 +2093,57 @@ suite('Postgres commerce store', () => {
     expect(orders.rows[0]?.count).toBe(0);
   });
 
-  it('refuses a wrong-amount paid notice and keeps the order pending', async () => {
-    const keyed = await createKeyedOrder('wrong-amount', 'wrong-amount-key');
+  it('records a differing paid amount and currency and still issues one claim', async () => {
+    const keyed = await createKeyedOrder('differing-amount', 'differing-key');
     const now = new Date();
     const result = await paidNotice(
       {
         orderId: keyed.order.orderId,
-        checkoutKey: 'wrong-amount-key',
-        amountMinor: 499,
+        checkoutKey: 'differing-key',
+        amountMinor: 4500,
+        currency: 'EUR',
         now,
       },
       keyed.paymentOrder,
     );
-    expect(result).toMatchObject({ outcome: 'refused', reason: 'amount' });
+    expect(result.outcome).toBe('paid');
     const stored = await pool.query<{
       payment_status: string;
       fulfillment_status: string;
+      paid_amount_minor: string;
+      paid_currency: string;
+      price_minor: string;
+      currency: string;
     }>(
-      'SELECT payment_status, fulfillment_status FROM commerce_order WHERE id = $1',
+      `SELECT payment_status, fulfillment_status, paid_amount_minor,
+              paid_currency, snapshot->>'priceMinor' AS price_minor,
+              snapshot->>'currency' AS currency
+       FROM commerce_order WHERE id = $1`,
       [keyed.order.orderId],
     );
     expect(stored.rows[0]).toEqual({
-      payment_status: 'pending',
-      fulfillment_status: 'awaiting_payment',
+      payment_status: 'paid',
+      fulfillment_status: 'pending_confirmation',
+      paid_amount_minor: '4500',
+      paid_currency: 'EUR',
+      price_minor: '500',
+      currency: 'USD',
+    });
+    await store.completeFulfillment({
+      creatorId,
+      orderId: keyed.order.orderId,
+      reservationId: keyed.reservationId,
+      confirmationKey: result.confirmationKey!,
+      codeHash: hash('differing-code'),
+      codeCiphertext: 'encrypted:differing-code',
+      now: new Date(),
+      audit: audit('reservation_consumed', 'order', keyed.order.orderId),
     });
     const claims = await pool.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM claim_code WHERE order_id = $1',
       [keyed.order.orderId],
     );
-    expect(claims.rows[0]?.count).toBe(0);
+    expect(claims.rows[0]?.count).toBe(1);
   });
 
   it('does not rewrite an order when its coupon changes', async () => {
@@ -2291,7 +2319,7 @@ suite('Postgres commerce store', () => {
     ).resolves.toMatchObject({ orderId: expect.any(String) });
   });
 
-  it('refuses a forged, mismatched, other-tenant or expired paid notice and keeps one claim', async () => {
+  it('refuses a forged, other-tenant or expired paid notice and keeps one claim', async () => {
     const keyed = await createKeyedOrder('notice-refusals', 'notice-key');
     const otherOrder = await createKeyedOrder('notice-other', 'other-key');
 
@@ -2308,16 +2336,6 @@ suite('Postgres commerce store', () => {
       ),
     ).resolves.toMatchObject({ outcome: 'refused', reason: 'key' });
     expect(otherOrder.order.orderId).not.toBe(keyed.order.orderId);
-    await expect(
-      paidNotice(
-        {
-          orderId: keyed.order.orderId,
-          checkoutKey: 'notice-key',
-          amountMinor: 501,
-        },
-        keyed.paymentOrder,
-      ),
-    ).resolves.toMatchObject({ outcome: 'refused', reason: 'amount' });
     await expect(
       paidNotice(
         {

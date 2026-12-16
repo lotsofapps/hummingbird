@@ -19,6 +19,8 @@ const order: OrderView = {
   fulfillment_status: 'fulfilled',
   price_minor: 500,
   currency: 'USD',
+  paid_amount_minor: 500,
+  paid_currency: 'USD',
   quota: 100,
   quota_unit: 'credits',
   validity_seconds: 2_592_000,

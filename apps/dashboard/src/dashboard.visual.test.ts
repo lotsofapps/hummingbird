@@ -140,6 +140,8 @@ const order = {
   fulfillment_status: 'fulfilled',
   price_minor: 2000,
   currency: 'USD',
+  paid_amount_minor: 2000,
+  paid_currency: 'USD',
   quota: 100,
   quota_unit: 'requests',
   validity_seconds: 2_592_000,
@@ -1390,6 +1392,53 @@ describe('dashboard visual', () => {
             body: null,
           },
         ]);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the actual paid amount and currency when they differ from the order snapshot',
+    { timeout: 120_000 },
+    async () => {
+      const converted = {
+        ...order,
+        id: 'order_converted',
+        price_minor: 2000,
+        currency: 'USD',
+        paid_amount_minor: 1850,
+        paid_currency: 'EUR',
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          overrides: {
+            '/v1/orders': [converted],
+            '/v1/claims': [],
+            '/v1/entitlements': [],
+          },
+        },
+      );
+      try {
+        const row = page.locator('.sale').first();
+        await visible(row, 'converted sale row');
+        const rowText = await row.innerText();
+        expect(rowText).toContain('€');
+        expect(rowText).toMatch(/18[.,]50/);
+        await row.click();
+        const pane = page.locator('.f-main .pane').first();
+        await visible(pane, 'converted sale pane');
+        const facts = await pane.innerText();
+        expect(facts).toContain('paid');
+        expect(facts).toContain('€');
+        expect(facts).toMatch(/18[.,]50/);
+        expect(facts).toContain('expected');
+        expect(facts).toMatch(/\$20[.,]00/);
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();

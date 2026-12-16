@@ -22,6 +22,8 @@ export type OrderRecord = {
   fulfillmentStatus: OrderView['fulfillment_status'];
   priceMinor: number;
   currency: string;
+  paidAmountMinor: number | null;
+  paidCurrency: string | null;
   quota: number;
   quotaUnit: string;
   validitySeconds: number;
@@ -172,6 +174,8 @@ function orderView(order: OrderRecord): OrderView {
     fulfillment_status: order.fulfillmentStatus,
     price_minor: order.priceMinor,
     currency: order.currency,
+    paid_amount_minor: order.paidAmountMinor,
+    paid_currency: order.paidCurrency,
     quota: order.quota,
     quota_unit: order.quotaUnit,
     validity_seconds: order.validitySeconds,

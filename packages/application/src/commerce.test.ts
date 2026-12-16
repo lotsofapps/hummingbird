@@ -1507,7 +1507,7 @@ describe('support handle recovery', () => {
     });
   });
 
-  it('marks an order paid from a matching creator notice', async () => {
+  it('marks an order paid from a creator notice and passes its reported amount and currency', async () => {
     const f = fixture();
     f.store.recordPaidNotice = vi.fn<
       NonNullable<CommerceStore['recordPaidNotice']>
@@ -1519,8 +1519,8 @@ describe('support handle recovery', () => {
         actorId: 'creator-1',
         source: 'service',
         checkoutKey: 'checkout-key',
-        amountMinor: 500,
-        currency: 'USD',
+        amountMinor: 499,
+        currency: 'EUR',
       }),
     ).toEqual({ outcome: 'paid' });
     expect(f.store.recordPaidNotice).toHaveBeenCalledWith(
@@ -1529,8 +1529,8 @@ describe('support handle recovery', () => {
         actorId: 'creator-1',
         source: 'service',
         checkoutKey: 'checkout-key',
-        amountMinor: 500,
-        currency: 'USD',
+        amountMinor: 499,
+        currency: 'EUR',
       }),
     );
   });
@@ -1576,7 +1576,6 @@ describe('support handle recovery', () => {
   it.each([
     ['key', 'forbidden'],
     ['late', 'conflict'],
-    ['amount', 'invalid_request'],
     ['state', 'conflict'],
   ] as const)('maps a %s refusal to %s', async (reason, code) => {
     const f = fixture();

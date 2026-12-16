@@ -59,6 +59,27 @@ function time(iso: string): string {
   return clock(iso);
 }
 
+function paidAmount(order: OrderView): {
+  minor: number;
+  currency: string;
+} | null {
+  return order.paid_amount_minor !== null && order.paid_currency !== null
+    ? { minor: order.paid_amount_minor, currency: order.paid_currency }
+    : null;
+}
+
+function paidNotes(order: OrderView, hosted: string[]): string[] {
+  const actual = paidAmount(order);
+  if (!actual) return hosted;
+  const notes = [
+    ...hosted,
+    `paid ${formatMoney(actual.minor, actual.currency)}`,
+  ];
+  if (actual.minor !== order.price_minor || actual.currency !== order.currency)
+    notes.push(`expected ${formatMoney(order.price_minor, order.currency)}`);
+  return notes;
+}
+
 function fact(label: string, value: string, notes: string[] = []): ReactNode {
   return (
     <div className="fa">
@@ -336,15 +357,18 @@ function SalePane({
         {fact(
           'Payment',
           `${order.provider} · ${order.payment_status}`,
-          order.source === 'off_platform'
-            ? [
-                'paid elsewhere',
-                order.channel ?? 'channel not named',
-                ...(order.payment_code
-                  ? [`payment code ${order.payment_code}`]
-                  : []),
-              ]
-            : ['hosted checkout'],
+          paidNotes(
+            order,
+            order.source === 'off_platform'
+              ? [
+                  'paid elsewhere',
+                  order.channel ?? 'channel not named',
+                  ...(order.payment_code
+                    ? [`payment code ${order.payment_code}`]
+                    : []),
+                ]
+              : ['hosted checkout'],
+          ),
         )}
         {fact(
           'Fulfilment',
@@ -786,7 +810,10 @@ export function SalesPage({
               <span className="it">{order.slug}</span>
               <span className="by">{entitlement?.buyer_ref ?? '—'}</span>
               <span className="am">
-                {formatMoney(order.price_minor, order.currency)}
+                {formatMoney(
+                  order.paid_amount_minor ?? order.price_minor,
+                  order.paid_currency ?? order.currency,
+                )}
               </span>
               <span
                 className={
