@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type {
   CreateCouponRequest,
   CreateItemRequest,
@@ -13,6 +13,7 @@ import type {
   OfferOptionsView,
   PlanDetailView,
   PlanView,
+  ProjectServiceView,
   ProjectView,
   ProviderCatalogItem,
   ProviderPriceLinkView,
@@ -115,6 +116,7 @@ export type OfferAudit = {
     | 'coupon'
     | 'provider_price_link'
     | 'offer_option'
+    | 'project_service'
     | 'project';
   entityId: string;
   action: string;
@@ -188,6 +190,15 @@ export type OfferOptionRecord = {
   updatedAt: Date;
 };
 
+export type ProjectServiceRecord = {
+  id: string;
+  projectId: string;
+  name: string;
+  serviceUrl: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 /**
  * The platform template only seeds a project. The project owns the lists once
  * it exists, and a stored plan or item never follows a later change.
@@ -209,6 +220,17 @@ export const defaultOfferOptions = {
   validityPresets: [2_592_000, 7_776_000, 31_536_000],
   operationNames: ['generate', 'analyze', 'render'],
 } as const;
+
+function projectServiceView(service: ProjectServiceRecord): ProjectServiceView {
+  return {
+    id: service.id,
+    project_id: service.projectId,
+    name: service.name,
+    service_url: service.serviceUrl,
+    created_at: service.createdAt.toISOString(),
+    updated_at: service.updatedAt.toISOString(),
+  };
+}
 
 function offerOptionsView(record: OfferOptionRecord | null): OfferOptionsView {
   if (!record) {
@@ -306,6 +328,35 @@ export type OfferStore = {
     now: Date;
     audit: OfferAudit;
   }): Promise<OfferOptionRecord>;
+  listProjectServices?(
+    creatorId: string,
+    projectId: string,
+  ): Promise<ProjectServiceRecord[]>;
+  createProjectService?(input: {
+    creatorId: string;
+    projectId: string;
+    id: string;
+    name: string;
+    serviceUrl: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ProjectServiceRecord>;
+  updateProjectService?(input: {
+    creatorId: string;
+    projectId: string;
+    serviceId: string;
+    name: string;
+    serviceUrl: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ProjectServiceRecord | null>;
+  removeProjectService?(input: {
+    creatorId: string;
+    projectId: string;
+    serviceId: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ProjectServiceRecord | null>;
   createItem(input: {
     creatorId: string;
     projectId: string;
@@ -424,6 +475,7 @@ export type OfferDependencies = {
   now?: (() => Date) | undefined;
   newKey?: (() => string) | undefined;
   newLinkId?: (() => string) | undefined;
+  newServiceId?: (() => string) | undefined;
   log?: OfferLog | undefined;
 };
 
@@ -567,6 +619,7 @@ export function createOfferUseCases({
   now = () => new Date(),
   newKey = () => randomBytes(32).toString('base64url'),
   newLinkId = () => randomBytes(9).toString('base64url'),
+  newServiceId = () => randomUUID(),
   log = { warn: () => undefined },
 }: OfferDependencies) {
   async function requireLiveProject(
@@ -758,6 +811,121 @@ export function createOfferUseCases({
         ),
       });
       return offerOptionsView(options);
+    },
+
+    async listProjectServices(
+      creatorId: string,
+      projectId: string,
+    ): Promise<ProjectServiceView[]> {
+      const services = store.listProjectServices
+        ? await store.listProjectServices(creatorId, projectId)
+        : [];
+      return services.map(projectServiceView);
+    },
+
+    async createProjectService(
+      creatorId: string,
+      projectId: string,
+      request: { name: string; service_url: string },
+    ): Promise<ProjectServiceView> {
+      if (!store.createProjectService)
+        throw new CommerceError(
+          'unavailable',
+          'project services are unavailable',
+        );
+      await requireLiveProject(creatorId, projectId);
+      const at = now();
+      const id = newServiceId();
+      const name = request.name.trim();
+      const serviceUrl = serviceBaseUrl(request.service_url);
+      const service = await store.createProjectService({
+        creatorId,
+        projectId,
+        id,
+        name,
+        serviceUrl,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'project_service',
+          id,
+          'project_service_created',
+          {},
+          { name, service_url: serviceUrl },
+          at,
+        ),
+      });
+      return projectServiceView(service);
+    },
+
+    async updateProjectService(
+      creatorId: string,
+      projectId: string,
+      serviceId: string,
+      request: { name: string; service_url: string },
+    ): Promise<ProjectServiceView> {
+      if (!store.updateProjectService)
+        throw new CommerceError(
+          'unavailable',
+          'project services are unavailable',
+        );
+      await requireLiveProject(creatorId, projectId);
+      const at = now();
+      const name = request.name.trim();
+      const serviceUrl = serviceBaseUrl(request.service_url);
+      const service = await store.updateProjectService({
+        creatorId,
+        projectId,
+        serviceId,
+        name,
+        serviceUrl,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'project_service',
+          serviceId,
+          'project_service_updated',
+          {},
+          { name, service_url: serviceUrl },
+          at,
+        ),
+      });
+      if (!service) throw new CommerceError('not_found', 'service not found');
+      return projectServiceView(service);
+    },
+
+    async removeProjectService(
+      creatorId: string,
+      projectId: string,
+      serviceId: string,
+    ): Promise<{ id: string }> {
+      if (!store.removeProjectService)
+        throw new CommerceError(
+          'unavailable',
+          'project services are unavailable',
+        );
+      await requireLiveProject(creatorId, projectId);
+      const at = now();
+      const service = await store.removeProjectService({
+        creatorId,
+        projectId,
+        serviceId,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'project_service',
+          serviceId,
+          'project_service_removed',
+          {},
+          {},
+          at,
+        ),
+      });
+      if (!service) throw new CommerceError('not_found', 'service not found');
+      return { id: service.id };
     },
 
     async createPlan(

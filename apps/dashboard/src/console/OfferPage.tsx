@@ -15,6 +15,7 @@ import type {
   ItemView,
   OrderView,
   PlanView,
+  ProjectServiceView,
   ProjectView,
   PresentationLayout,
 } from '@hummingbird/contracts';
@@ -51,6 +52,7 @@ type OfferData = {
   coupons: CouponView[];
   connections: CreatorConnectionView[];
   integrationLinks: IntegrationLinkView[];
+  services: ProjectServiceView[];
 };
 
 function shortUrl(url: string): string {
@@ -95,11 +97,15 @@ const layoutChoices: {
 function OfferEditSheet({
   project,
   item,
+  services,
+  navigate,
   onClose,
   onSaved,
 }: {
   project: ProjectView;
   item: ItemView;
+  services: ProjectServiceView[];
+  navigate: (next: string) => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -118,8 +124,24 @@ function OfferEditSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  const legacyUrl =
+    item.service_url &&
+    !services.some((service) => service.service_url === item.service_url)
+      ? item.service_url
+      : null;
+
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (!serviceUrl) {
+      setError(
+        new Error(
+          services.length > 0
+            ? 'Choose a service.'
+            : 'Add a service under Your service first.',
+        ),
+      );
+      return;
+    }
     const urlProblem = serviceUrlProblem(serviceUrl);
     if (urlProblem) {
       setError(new Error(urlProblem));
@@ -199,16 +221,44 @@ function OfferEditSheet({
             </select>
           </Field>
           <Field
-            label="Service URL"
-            hint="required · HTTPS page the buyer's use link opens"
+            label="Service"
+            hint="required · picks the Service URL the buyer's use link opens"
           >
-            <input
-              value={serviceUrl}
-              onChange={(event) => setServiceUrl(event.target.value)}
-              maxLength={2000}
-              placeholder="https://your-service.example/use"
-              aria-required="true"
-            />
+            {services.length > 0 || legacyUrl ? (
+              <select
+                value={serviceUrl}
+                onChange={(event) => setServiceUrl(event.target.value)}
+                aria-label="Service"
+                aria-required="true"
+              >
+                {!serviceUrl ? (
+                  <option value="">Choose a service</option>
+                ) : null}
+                {legacyUrl ? (
+                  <option value={legacyUrl}>
+                    Current Service URL · {legacyUrl}
+                  </option>
+                ) : null}
+                {services.map((service) => (
+                  <option key={service.id} value={service.service_url}>
+                    {service.name} · {service.service_url}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="mut">
+                No services yet.{' '}
+                <a
+                  href="/setup/your-service"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    navigate('/setup/your-service');
+                  }}
+                >
+                  Open Your service
+                </a>
+              </span>
+            )}
           </Field>
           <div className="layout-block">
             <div className="label">Layout</div>
@@ -956,8 +1006,8 @@ export function ServiceUrlNotice({ item }: { item: ItemView }) {
     <div className="note service-url-note" data-service-url-required>
       <b>Service URL required.</b>{' '}
       {item.published_at
-        ? "This offer has no Service URL yet, so buyers get no direct use link. Edit it and add the HTTPS page your buyer's use link opens."
-        : "Edit this offer and add the HTTPS page your buyer's use link opens before publishing."}
+        ? "This offer has no Service URL yet, so buyers get no direct use link. Edit it and choose a service for your buyer's use link."
+        : 'Edit this offer and choose a service before publishing.'}
     </div>
   );
 }
@@ -972,16 +1022,25 @@ export function OfferPage({
   navigate: (next: string) => void;
 }) {
   const load = useCallback(async (): Promise<OfferData> => {
-    const [items, plans, orders, claims, entitlements, coupons, connections] =
-      await Promise.all([
-        api.listItems(project.id),
-        api.listPlans(project.id),
-        api.listOrders(project.id, 100),
-        api.listClaims(project.id, 100),
-        api.listEntitlements(project.id, 100),
-        api.listCoupons(),
-        api.listConnections(project.id),
-      ]);
+    const [
+      items,
+      plans,
+      orders,
+      claims,
+      entitlements,
+      coupons,
+      connections,
+      services,
+    ] = await Promise.all([
+      api.listItems(project.id),
+      api.listPlans(project.id),
+      api.listOrders(project.id, 100),
+      api.listClaims(project.id, 100),
+      api.listEntitlements(project.id, 100),
+      api.listCoupons(),
+      api.listConnections(project.id),
+      api.listServices(project.id),
+    ]);
     // Offer pages link by item id. An old slug link still opens, but only
     // within the selected project, so a name shared with another project never
     // opens the wrong item.
@@ -1007,6 +1066,7 @@ export function OfferPage({
       ),
       connections: connections.creator_connections,
       integrationLinks,
+      services,
     };
   }, [project.id, offerId]);
   const remote = useRemote(load);
@@ -1437,6 +1497,8 @@ export function OfferPage({
         <OfferEditSheet
           project={project}
           item={item}
+          services={data?.services ?? []}
+          navigate={navigate}
           onClose={() => setEdit(false)}
           onSaved={remote.reload}
         />

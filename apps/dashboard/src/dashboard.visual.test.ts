@@ -101,6 +101,15 @@ const connections = {
   ],
 };
 
+const service = {
+  id: 'service_1',
+  project_id: project.id,
+  name: 'Credit lookup',
+  service_url: 'https://creator.example/use',
+  created_at: fixtureTime,
+  updated_at: fixtureTime,
+};
+
 const coupon = {
   id: 'coupon_1',
   sellable_item_id: item.id,
@@ -229,6 +238,7 @@ const stubs: Record<string, unknown> = {
     item: { ...item, id: 'item_2', slug: 'starter-pack', published_at: null },
   },
   '/v1/connections': connections,
+  '/v1/services': [service],
   '/v1/keys': {
     keys: [
       { id: 'key_active_1', created_at: fixtureTime, revoked_at: null },
@@ -306,7 +316,7 @@ const cases: Case[] = [
     path: '/setup/your-service',
     heading: 'Your service',
     level: 2,
-    content: '.steps',
+    content: '.svc-list',
   },
   {
     name: 'server-keys',
@@ -1472,9 +1482,13 @@ describe('dashboard visual', () => {
         await page
           .getByLabel('Provider product reference')
           .fill('prod_demo_new');
-        await page
-          .getByLabel('Service URL')
-          .fill('https://creator.example/use');
+        const serviceSelect = page
+          .locator('.sheet')
+          .getByRole('combobox', { name: 'Service', exact: true });
+        expect(await serviceSelect.getAttribute('aria-required')).toBe('true');
+        expect(await serviceSelect.locator('option').allTextContents()).toEqual(
+          ['Credit lookup · https://creator.example/use'],
+        );
         await page.getByRole('button', { name: 'Next' }).click();
 
         await visible(
@@ -1483,6 +1497,7 @@ describe('dashboard visual', () => {
         );
         const reviewText = await page.locator('.sheet').innerText();
         expect(reviewText).toContain('Starter · v1');
+        expect(reviewText).toContain('Credit lookup');
         expect(reviewText).toContain('https://creator.example/use');
         await page.getByRole('button', { name: 'Create & publish' }).click();
 
@@ -1516,16 +1531,35 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'requires a Service URL before the offer wizard leaves the Service step',
+    'picks the selected project service as the offer Service URL',
     { timeout: 120_000 },
     async () => {
+      const otherService = {
+        ...service,
+        id: 'service_2',
+        name: 'Image tool',
+        service_url: 'https://tools.example/use',
+      };
       const written: { path: string; method: string; body: unknown }[] = [];
       const { page, failures } = await openPage(
         browser!,
         1280,
         origin,
         '/offers',
-        { written },
+        {
+          written,
+          overrides: { '/v1/services': [service, otherService] },
+          replies: {
+            '/v1/items': {
+              status: 201,
+              body: { ...item, id: 'item_2', slug: 'demo-service' },
+            },
+            '/v1/items/item_2/publish': {
+              status: 200,
+              body: { ...item, id: 'item_2', published_at: fixtureTime },
+            },
+          },
+        },
       );
       try {
         await page.getByRole('link', { name: 'New offer' }).click();
@@ -1542,31 +1576,64 @@ describe('dashboard visual', () => {
         await page
           .getByLabel('Provider product reference')
           .fill('prod_demo_new');
-        const field = page.getByLabel('Service URL');
-        expect(await field.getAttribute('aria-required')).toBe('true');
+        await page
+          .locator('.sheet')
+          .getByRole('combobox', { name: 'Service', exact: true })
+          .selectOption('service_2');
         await page.getByRole('button', { name: 'Next' }).click();
         await visible(
-          page.getByText('Enter the Service URL.'),
-          'required Service URL message',
+          page.getByRole('heading', { level: 3, name: 'Review' }),
+          'review step',
         );
-        expect(
-          await page
-            .getByRole('heading', { level: 3, name: 'Service' })
-            .count(),
-        ).toBe(1);
-        await field.fill('http://creator.example/use');
+        expect(await page.locator('.sheet').innerText()).toContain(
+          'https://tools.example/use',
+        );
+        await page.getByRole('button', { name: 'Create & publish' }).click();
+        await expect
+          .poll(
+            () => written.find((entry) => entry.path === '/v1/items')?.body,
+            {
+              timeout: 15_000,
+            },
+          )
+          .toMatchObject({
+            service_url: 'https://tools.example/use',
+            creator_connection_id: 'connection_1',
+          });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'blocks an offer when the project has no services and links to Your service',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers',
+        { written, overrides: { '/v1/services': [] } },
+      );
+      try {
+        await page.getByRole('link', { name: 'New offer' }).click();
         await page.getByRole('button', { name: 'Next' }).click();
         await visible(
-          page.getByText(
-            'Service URL must use HTTPS, with no credentials and no # fragment.',
-          ),
-          'HTTPS Service URL message',
+          page.getByRole('heading', { level: 3, name: 'Service' }),
+          'service step',
         );
+        await visible(page.getByText('No services yet.'), 'no services note');
         expect(
-          await page
-            .getByRole('heading', { level: 3, name: 'Service' })
-            .count(),
-        ).toBe(1);
+          await page.getByRole('button', { name: 'Next' }).isDisabled(),
+        ).toBe(true);
+        await visible(
+          page.getByRole('link', { name: 'Open Your service' }).first(),
+          'Your service link',
+        );
         expect(written).toEqual([]);
         expect(failures).toEqual([]);
       } finally {
@@ -1618,7 +1685,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'marks the Service URL required in the offer edit sheet',
+    'requires a service in the offer edit sheet and keeps a legacy Service URL',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -1627,23 +1694,55 @@ describe('dashboard visual', () => {
         1280,
         origin,
         '/offers/item_1',
-        { written },
+        {
+          written,
+          replies: {
+            '/v1/items/item_1': {
+              status: 200,
+              body: { ...item, service_url: service.service_url },
+            },
+          },
+        },
       );
       try {
         await page.getByRole('link', { name: 'Edit' }).click();
         const sheet = page.locator('.sheet.wide');
         await visible(sheet, 'edit sheet');
-        const field = sheet.getByLabel('Service URL');
+        const field = sheet.getByLabel('Service');
         expect(await field.getAttribute('aria-required')).toBe('true');
         expect(await field.inputValue()).toBe('');
         await sheet.getByRole('button', { name: 'Save' }).click();
         const alert = sheet.locator('.error-note');
-        await visible(alert, 'edit Service URL refusal');
-        expect(await alert.innerText()).toContain('Enter the Service URL.');
+        await visible(alert, 'edit service refusal');
+        expect(await alert.innerText()).toContain('Choose a service.');
         expect(written).toEqual([]);
+        await field.selectOption(service.service_url);
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        await expect
+          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+          .toMatchObject({ service_url: service.service_url });
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
+      }
+
+      const legacy = await openPage(browser!, 1280, origin, '/offers/item_1', {
+        overrides: {
+          '/v1/items': [{ ...item, service_url: 'https://legacy.example/use' }],
+        },
+      });
+      try {
+        await legacy.page.getByRole('link', { name: 'Edit' }).click();
+        const sheet = legacy.page.locator('.sheet.wide');
+        await visible(sheet, 'legacy edit sheet');
+        const field = sheet.getByLabel('Service');
+        expect(await field.inputValue()).toBe('https://legacy.example/use');
+        expect(await field.locator('option:checked').innerText()).toContain(
+          'Current Service URL · https://legacy.example/use',
+        );
+        expect(legacy.failures).toEqual([]);
+      } finally {
+        await legacy.page.context().close();
       }
     },
   );
@@ -1685,9 +1784,6 @@ describe('dashboard visual', () => {
         await page
           .getByLabel('Provider product reference')
           .fill('prod_demo_new');
-        await page
-          .getByLabel('Service URL')
-          .fill('https://creator.example/use');
         await page.getByRole('button', { name: 'Next' }).click();
         await visible(
           page.getByRole('heading', { level: 3, name: 'Review' }),
@@ -1907,6 +2003,269 @@ describe('dashboard visual', () => {
             checkout_url: 'https://creator.example/plan-pay',
           });
         expect(written.at(-1)?.path).toBe('/v1/plans/Starter/versions');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'edits offer options as structured lists with validation and empty states',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const updatedOptions = {
+        currencies: ['GBP'],
+        quota_units: ['credits', 'requests'],
+        validity_presets: [86_400, 7_776_000],
+        operation_names: ['generate'],
+        updated_at: fixtureTime,
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/project',
+        {
+          written,
+          replies: {
+            [`/v1/projects/${project.id}/offer-options`]: {
+              status: 200,
+              body: updatedOptions,
+            },
+          },
+        },
+      );
+      try {
+        await visible(page.getByText('Validity presets'), 'validity presets');
+        await visible(
+          page.getByText('30 days · 90 days'),
+          'validity preset values',
+        );
+        await page.getByRole('button', { name: 'Edit offer options' }).click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'offer options sheet');
+
+        await sheet
+          .getByRole('button', { name: 'Remove Currencies 1' })
+          .click();
+        await sheet
+          .getByRole('button', { name: 'Remove Currencies 1' })
+          .click();
+        await visible(
+          sheet.getByText(
+            'No currencies yet. Add one to let plans and offers use it.',
+          ),
+          'currencies empty state',
+        );
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        await visible(
+          sheet.getByText('Add at least one currency.'),
+          'empty currencies error',
+        );
+        await sheet.getByRole('button', { name: 'Add currency' }).click();
+        await sheet
+          .getByRole('textbox', { name: 'Currencies 1', exact: true })
+          .fill('gbp');
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        await visible(
+          sheet.getByText(
+            'Use three uppercase letters for each currency, like USD.',
+          ),
+          'currency format error',
+        );
+        await sheet
+          .getByRole('textbox', { name: 'Currencies 1', exact: true })
+          .fill('GBP');
+
+        await sheet
+          .getByRole('button', { name: 'Remove Validity presets 1' })
+          .click();
+        await sheet
+          .getByRole('button', { name: 'Add validity preset' })
+          .click();
+        await sheet
+          .getByRole('textbox', { name: 'Validity presets 2', exact: true })
+          .fill('0');
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        await visible(
+          sheet.getByText('Enter a whole number of seconds above zero.'),
+          'validity preset error',
+        );
+        await sheet
+          .getByRole('textbox', { name: 'Validity presets 2', exact: true })
+          .fill('86400');
+        await visible(
+          sheet.locator('.opt-preview').filter({ hasText: '1 day' }),
+          'validity preview',
+        );
+
+        await sheet
+          .getByRole('button', { name: 'Remove Operation names 2' })
+          .click();
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        await expect
+          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+          .toEqual({
+            currencies: ['GBP'],
+            quota_units: ['credits', 'requests'],
+            validity_presets: [7_776_000, 86_400],
+            operation_names: ['generate'],
+          });
+        expect(written.at(-1)).toMatchObject({
+          path: `/v1/projects/${project.id}/offer-options`,
+          method: 'PUT',
+        });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows endpoint wording and manages project services on Your service',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const added = {
+        ...service,
+        id: 'service_2',
+        name: 'Image tool',
+        service_url: 'https://tools.example/use',
+      };
+      const edited = {
+        ...service,
+        name: 'Credit lookup v2',
+        service_url: 'https://credit.example/use',
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service',
+        {
+          written,
+          replies: {
+            '/v1/services': { status: 201, body: added },
+            '/v1/services/service_1': { status: 200, body: edited },
+          },
+        },
+      );
+      try {
+        await visible(
+          page.locator('.svc-row').filter({ hasText: 'Credit lookup' }),
+          'service row',
+        );
+        await visible(
+          page.getByText('Creator endpoint URL', { exact: true }),
+          'creator endpoint label',
+        );
+        await visible(
+          page
+            .getByText(
+              'This is the creator service endpoint URL the platform calls for metadata, reservations, and confirmation.',
+              { exact: false },
+            )
+            .first(),
+          'endpoint explanation',
+        );
+        await visible(
+          page.getByText('Every offer in this project uses it.', {
+            exact: false,
+          }),
+          'offers relation',
+        );
+        expect(
+          await page
+            .getByRole('link', { name: 'Base URL and auth' })
+            .getAttribute('href'),
+        ).toBe('/guide#creator-api-base-url-and-auth');
+        expect(
+          await page
+            .getByRole('link', { name: 'Endpoint contract' })
+            .getAttribute('href'),
+        ).toBe('/guide#your-service-endpoint-contract');
+        expect(
+          await page
+            .getByRole('link', { name: 'Paid notice' })
+            .getAttribute('href'),
+        ).toBe('/guide#paid-notice');
+        expect(await page.getByText('Copy base URL').count()).toBe(0);
+        expect(await page.getByText('Copy example request').count()).toBe(0);
+
+        await page.getByRole('button', { name: 'Add service' }).click();
+        let sheet = page.locator('.sheet');
+        await visible(sheet, 'add service sheet');
+        await sheet.getByLabel('Name').fill('Image tool');
+        await sheet.getByLabel('Service URL').fill('http://tools.example/use');
+        await sheet.getByRole('button', { name: 'Add service' }).click();
+        await visible(
+          sheet.getByText(
+            'Service URL must use HTTPS, with no credentials and no # fragment.',
+          ),
+          'service URL error',
+        );
+        await sheet.getByLabel('Service URL').fill('https://tools.example/use');
+        await sheet.getByRole('button', { name: 'Add service' }).click();
+        await expect
+          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+          .toEqual({
+            project_id: project.id,
+            name: 'Image tool',
+            service_url: 'https://tools.example/use',
+          });
+        expect(written.at(-1)).toMatchObject({
+          path: '/v1/services',
+          method: 'POST',
+        });
+
+        await page
+          .locator('.svc-row')
+          .filter({ hasText: 'Credit lookup' })
+          .getByRole('button', { name: 'Edit' })
+          .click();
+        sheet = page.locator('.sheet');
+        await visible(sheet, 'edit service sheet');
+        expect(await sheet.getByLabel('Name').inputValue()).toBe(
+          'Credit lookup',
+        );
+        await sheet.getByLabel('Name').fill('Credit lookup v2');
+        await sheet
+          .getByLabel('Service URL')
+          .fill('https://credit.example/use');
+        await sheet.getByRole('button', { name: 'Save service' }).click();
+        await expect
+          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+          .toEqual({
+            project_id: project.id,
+            name: 'Credit lookup v2',
+            service_url: 'https://credit.example/use',
+          });
+        expect(written.at(-1)).toMatchObject({
+          path: '/v1/services/service_1',
+          method: 'PUT',
+        });
+
+        await page
+          .locator('.svc-row')
+          .filter({ hasText: 'Credit lookup' })
+          .getByRole('button', { name: 'Remove' })
+          .click();
+        sheet = page.locator('.sheet');
+        await visible(sheet, 'remove service sheet');
+        expect(await sheet.innerText()).toContain(
+          'Existing offers keep their saved Service URL.',
+        );
+        await sheet.getByRole('button', { name: 'Remove service' }).click();
+        await expect
+          .poll(() => written.at(-1)?.method, { timeout: 15_000 })
+          .toBe('DELETE');
+        expect(written.at(-1)).toMatchObject({
+          path: '/v1/services/service_1',
+          body: null,
+        });
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();

@@ -1779,6 +1779,133 @@ suite('db offers integration', () => {
     expect(saved?.currency).toBe('USD');
   });
 
+  it('stores project services per project with unique names and audit', async () => {
+    const useCases = offersUseCases();
+    const first = await useCases.createProject(creatorId, {
+      name: 'Services',
+    });
+    const second = await useCases.createProject(creatorId, {
+      name: 'Other services',
+    });
+    const created = await useCases.createProjectService(creatorId, first.id, {
+      name: 'Credit lookup',
+      service_url: 'https://creator.example/use',
+    });
+    expect(created).toMatchObject({
+      project_id: first.id,
+      name: 'Credit lookup',
+      service_url: 'https://creator.example/use',
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    });
+    expect(await useCases.listProjectServices(creatorId, first.id)).toEqual([
+      created,
+    ]);
+
+    await expect(
+      useCases.createProjectService(creatorId, first.id, {
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/other',
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      useCases.createProjectService(creatorId, second.id, {
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/other',
+      }),
+    ).resolves.toMatchObject({ project_id: second.id });
+
+    const secondService = await useCases.createProjectService(
+      creatorId,
+      first.id,
+      {
+        name: 'Other',
+        service_url: 'https://creator.example/other',
+      },
+    );
+    await expect(
+      useCases.updateProjectService(creatorId, first.id, secondService.id, {
+        name: 'Credit lookup',
+        service_url: 'https://creator.example/other',
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    const updated = await useCases.updateProjectService(
+      creatorId,
+      first.id,
+      secondService.id,
+      {
+        name: 'Lookup v2',
+        service_url: 'https://creator.example/lookup',
+      },
+    );
+    expect(updated).toMatchObject({
+      id: secondService.id,
+      name: 'Lookup v2',
+      service_url: 'https://creator.example/lookup',
+      created_at: secondService.created_at,
+    });
+    await expect(
+      useCases.updateProjectService(
+        creatorId,
+        first.id,
+        '00000000-0000-4000-8000-000000000099',
+        {
+          name: 'Missing',
+          service_url: 'https://creator.example/missing',
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    await useCases.archiveProject(creatorId, first.id);
+    const refused = {
+      code: 'project_archived',
+      message: 'The project is archived.',
+    };
+    await expect(
+      useCases.createProjectService(creatorId, first.id, {
+        name: 'Blocked',
+        service_url: 'https://creator.example/blocked',
+      }),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      useCases.updateProjectService(creatorId, first.id, secondService.id, {
+        name: 'Blocked',
+        service_url: 'https://creator.example/blocked',
+      }),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      useCases.removeProjectService(creatorId, first.id, secondService.id),
+    ).rejects.toMatchObject(refused);
+    expect(
+      await useCases.listProjectServices(creatorId, first.id),
+    ).toHaveLength(2);
+
+    await useCases.unarchiveProject(creatorId, first.id);
+    await expect(
+      useCases.removeProjectService(creatorId, first.id, secondService.id),
+    ).resolves.toEqual({ id: secondService.id });
+    expect(await useCases.listProjectServices(creatorId, first.id)).toEqual([
+      created,
+    ]);
+    await expect(
+      useCases.removeProjectService(creatorId, first.id, secondService.id),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    const audits = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_log
+       WHERE creator_id = $1 AND entity_type = 'project_service'
+       ORDER BY id`,
+      [creatorId],
+    );
+    expect(audits.rows.map((row) => row.action)).toEqual([
+      'project_service_created',
+      'project_service_created',
+      'project_service_created',
+      'project_service_updated',
+      'project_service_removed',
+    ]);
+  });
+
   it('refuses an item whose endpoint or plan version belongs to another project', async () => {
     const useCases = offersUseCases();
     const first = await useCases.createPlan(creatorId, projectId, {

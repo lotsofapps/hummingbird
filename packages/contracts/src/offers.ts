@@ -196,6 +196,23 @@ export const saveOfferOptionsRequest = z.object({
   operation_names: z.array(z.string().trim().min(1).max(64)).max(50),
 });
 
+export const createProjectServiceRequest = z.object({
+  project_id: projectId,
+  name: z.string().trim().min(1).max(200),
+  service_url: httpsServiceUrl,
+});
+
+export const updateProjectServiceRequest = createProjectServiceRequest;
+
+export type ProjectServiceView = {
+  id: string;
+  project_id: string;
+  name: string;
+  service_url: string;
+  created_at: string;
+  updated_at: string;
+};
+
 // One display name per tenant, and blank clears it.
 export const saveProfileRequest = z.object({
   display_name: z.string().trim().max(120).nullable(),
@@ -233,6 +250,12 @@ export type AttachCreatorEndpointRequest = z.infer<
   typeof attachCreatorEndpointRequest
 >;
 export type SaveOfferOptionsRequest = z.infer<typeof saveOfferOptionsRequest>;
+export type CreateProjectServiceRequest = z.infer<
+  typeof createProjectServiceRequest
+>;
+export type UpdateProjectServiceRequest = z.infer<
+  typeof updateProjectServiceRequest
+>;
 
 /**
  * The short lists the plan and item editors draw. A project starts with the

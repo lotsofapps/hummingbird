@@ -8,6 +8,7 @@ import type {
   OfferStore,
   PlanRecord,
   ProjectRecord,
+  ProjectServiceRecord,
 } from '@hummingbird/application/offers';
 import type {
   CouponView,
@@ -98,6 +99,39 @@ function itemSlugError(error: unknown): CommerceError | null {
       'an item with this name already exists in this project',
     );
   return null;
+}
+
+function serviceNameError(error: unknown): CommerceError | null {
+  const pgError = error as { code?: string; constraint?: string };
+  if (
+    pgError.code === '23505' &&
+    pgError.constraint === 'project_service_project_name_key'
+  )
+    return new CommerceError(
+      'conflict',
+      'a service with this name already exists in this project',
+    );
+  return null;
+}
+
+type ProjectServiceRow = {
+  id: string;
+  project_id: string;
+  name: string;
+  service_url: string;
+  created_at: Date;
+  updated_at: Date;
+};
+
+function projectServiceRecord(row: ProjectServiceRow): ProjectServiceRecord {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    name: row.name,
+    serviceUrl: row.service_url,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 type PlanRow = {
@@ -921,6 +955,87 @@ export class PostgresOfferStore implements OfferStore {
         operationNames: options.operation_names,
         updatedAt: saved.rows[0].updated_at,
       };
+    });
+  }
+
+  async listProjectServices(
+    creatorId: string,
+    projectId: string,
+  ): Promise<ProjectServiceRecord[]> {
+    const result = await this.pool.query<ProjectServiceRow>(
+      `SELECT id, project_id, name, service_url, created_at, updated_at
+       FROM project_service
+       WHERE creator_id = $1 AND project_id = $2
+       ORDER BY name, id`,
+      [creatorId, projectId],
+    );
+    return result.rows.map(projectServiceRecord);
+  }
+
+  async createProjectService(
+    input: Parameters<NonNullable<OfferStore['createProjectService']>>[0],
+  ): Promise<ProjectServiceRecord> {
+    const { creatorId, projectId, id, name, serviceUrl, now, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        await requireLiveProject(client, creatorId, projectId);
+        const inserted = await client.query<ProjectServiceRow>(
+          `INSERT INTO project_service
+            (id, creator_id, project_id, name, service_url, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $6)
+           RETURNING id, project_id, name, service_url, created_at, updated_at`,
+          [id, creatorId, projectId, name, serviceUrl, now],
+        );
+        const record = projectServiceRecord(inserted.rows[0]!);
+        await appendAudit(client, creatorId, { ...audit, projectId });
+        return record;
+      });
+    } catch (error) {
+      throw serviceNameError(error) ?? constraintError(error) ?? error;
+    }
+  }
+
+  async updateProjectService(
+    input: Parameters<NonNullable<OfferStore['updateProjectService']>>[0],
+  ): Promise<ProjectServiceRecord | null> {
+    const { creatorId, projectId, serviceId, name, serviceUrl, now, audit } =
+      input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        await requireLiveProject(client, creatorId, projectId);
+        const updated = await client.query<ProjectServiceRow>(
+          `UPDATE project_service
+           SET name = $4, service_url = $5, updated_at = $6
+           WHERE creator_id = $1 AND project_id = $2 AND id = $3
+           RETURNING id, project_id, name, service_url, created_at, updated_at`,
+          [creatorId, projectId, serviceId, name, serviceUrl, now],
+        );
+        const row = updated.rows[0];
+        if (!row) return null;
+        await appendAudit(client, creatorId, { ...audit, projectId });
+        return projectServiceRecord(row);
+      });
+    } catch (error) {
+      throw serviceNameError(error) ?? constraintError(error) ?? error;
+    }
+  }
+
+  async removeProjectService(
+    input: Parameters<NonNullable<OfferStore['removeProjectService']>>[0],
+  ): Promise<ProjectServiceRecord | null> {
+    const { creatorId, projectId, serviceId, audit } = input;
+    return transaction(this.pool, async (client) => {
+      await requireLiveProject(client, creatorId, projectId);
+      const removed = await client.query<ProjectServiceRow>(
+        `DELETE FROM project_service
+         WHERE creator_id = $1 AND project_id = $2 AND id = $3
+         RETURNING id, project_id, name, service_url, created_at, updated_at`,
+        [creatorId, projectId, serviceId],
+      );
+      const row = removed.rows[0];
+      if (!row) return null;
+      await appendAudit(client, creatorId, { ...audit, projectId });
+      return projectServiceRecord(row);
     });
   }
 

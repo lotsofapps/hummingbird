@@ -76,6 +76,7 @@ Raw guide files:
 | Auth | `GET /auth/providers`, `GET /auth/login`, `GET /auth/login/<provider>`, `GET /auth/me`, `POST /auth/logout`, provider callback `GET /auth/<provider>/callback` (OIDC also `/auth/callback`) |
 | Server keys | `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/:keyId` (session cookie only) |
 | Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
+| Project services | `GET /v1/services?project_id=`, `POST /v1/services`, `PUT /v1/services/:id`, `DELETE /v1/services/:id?project_id=` |
 | Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
 | Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id?project_id=`, `GET /v1/items/:id/preview?project_id=`, `POST /v1/items/metadata-preview`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
 | Provider price | `GET /v1/provider/catalog`, `PUT /v1/items/:id/provider-price` |
@@ -561,6 +562,51 @@ operator route if the claim is unredeemed.
 This is the full path from an empty creator account to a live offer and a
 working usage ledger.
 
+### Creator API base URL and auth
+
+The Creator API and Usage API share the platform origin listed in
+[Base URLs](#base-urls). Use the origin your setup was provisioned with. In
+development the dashboard proxies `/v1` and `/auth` to the local Creator API.
+
+Send the server key from Server keys as
+`Authorization: Bearer <server key>` on Creator API and Usage API calls unless
+a route says it takes the dashboard session cookie only.
+
+Start with these calls:
+
+```bash
+export PLATFORM=https://flea-market-dashboard.onrender.com
+export KEY="$HUMMINGBIRD_SERVER_KEY"
+
+curl -s "$PLATFORM/v1/provider/catalog" \
+  -H "authorization: Bearer $KEY"
+
+curl -s -X PUT "$PLATFORM/v1/items/<item_id>/provider-price" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{"plan_version_id":"<plan_version_id>","provider_price_id":"pri_123"}'
+
+curl -s -X POST "$PLATFORM/v1/usage/authorize" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{"access_secret":"<access_secret or hb_use>","operation":"generate","idempotency_key":"job:1"}'
+
+curl -s -X POST "$PLATFORM/v1/items/<item_id>/claim-code" \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{"idempotency_key":"sale:123"}'
+```
+
+The platform calls your service endpoint for `POST /v1/metadata`,
+`POST /v1/reservations`, and `POST /v1/reservations/confirm`; see
+[Your service endpoint contract](#your-service-endpoint-contract). Your service
+calls `POST /v1/orders/:id/paid-notice` for payment proof,
+`POST /v1/items/:id/claim-code` for an off-platform sale, and
+`POST /v1/usage/authorize` before metered work.
+
+No SDK package is published yet. Use the direct paid-notice HTTP call in
+[Paid notice](#paid-notice) as the primary integration.
+
 ### 1. Creator account and sign-in
 
 A platform operator provisions the creator with an issuer, subject, and
@@ -665,6 +711,12 @@ calls this endpoint with `Authorization: Bearer <token>` and `X-Run-Id`.
 `POST /v1/connections/:id/test?project_id=<project_id>` probes the stored
 endpoint again. `DELETE /v1/connections/:id?project_id=<project_id>` is refused
 with `409` and `item_slugs` if any item still names the endpoint.
+
+A project also lists the services it provides. Each project service has a name
+and a Service URL. Manage the list in the console under Setup -> Your service
+or with `/v1/services`. When you create or edit an offer, pick one project
+service; the offer stores that Service URL. Editing or removing a service does
+not change offers that already saved its URL, so existing offers keep working.
 
 ### 5. Create plans and offers
 
@@ -1178,6 +1230,46 @@ or `{"outcome":"duplicate"}` for a repeated notice. Outcomes:
 | `503 unavailable` | Temporary failure | Retry with the same values; the order remains pending. |
 
 A browser redirect or buyer claim never marks an order paid.
+
+For a Paddle `transaction.completed` webhook:
+
+1. Subscribe your service to the Paddle `transaction.completed` webhook.
+2. Verify the signature with your Paddle notification secret, then read
+   `custom_data.order_id`, `custom_data.checkout_nonce`,
+   `details.totals.subtotal`, and `currency_code`.
+3. POST those values to `/v1/orders/<order id>/paid-notice` with
+   `HUMMINGBIRD_SERVER_KEY` as the bearer.
+4. Treat `{"outcome":"paid"}` and `{"outcome":"duplicate"}` as success. Retry
+   any other answer; the order stays pending.
+
+Direct HTTP example (no SDK package is published yet):
+
+```ts
+const { HUMMINGBIRD_SERVER_KEY } = process.env;
+
+export async function notifyPaid(event) {
+  const custom = event.data.custom_data;
+  const response = await fetch(
+    `https://flea-market-dashboard.onrender.com/v1/orders/${encodeURIComponent(custom.order_id)}/paid-notice`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${HUMMINGBIRD_SERVER_KEY}`,
+      },
+      body: JSON.stringify({
+        checkout_key: custom.checkout_nonce,
+        amount_minor: Number(event.data.details.totals.subtotal),
+        currency: event.data.currency_code,
+      }),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`paid notice failed: ${response.status}`);
+  }
+  return response.json();
+}
+```
 
 ## Usage API and budget ledger
 
@@ -1957,6 +2049,24 @@ creator. Unknown, foreign, or malformed project ids answer `404`.
 | `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `state: "live"` | `404` project. Restores selling writes. |
 | `GET /v1/projects/:id/offer-options` | None | `OfferOptionsView`: `{currencies, quota_units, validity_presets, operation_names, updated_at}` | `404` project. |
 | `PUT /v1/projects/:id/offer-options` | All four arrays: `currencies` 1-12, `quota_units` 1-20, `validity_presets` 1-20 positive ints, `operation_names` up to 50 | `200 OfferOptionsView` | `400` schema; `404` project; `503` options unavailable. |
+
+### Project services
+
+Creator auth. A project service is a name and Service URL that offers in the
+project can pick. Offers store the chosen `service_url` at save time; updating
+or removing a service leaves existing offers unchanged.
+
+| Method and path | Request | Response | Errors and remedy |
+| --- | --- | --- | --- |
+| `GET /v1/services?project_id=` | Query `project_id` | `200 [ProjectServiceView]`: `{id, project_id, name, service_url, created_at, updated_at}` | `404` project. |
+| `POST /v1/services` | `{project_id, name, service_url}` | `201 ProjectServiceView` | `400` validation; `404` project; `409` duplicate name in the project. |
+| `PUT /v1/services/:id` | `{project_id, name, service_url}` | `200 ProjectServiceView` | `400` validation; `404` service/project; `409` duplicate name. |
+| `DELETE /v1/services/:id?project_id=` | Query `project_id` | `200 {id}` | `404` service/project. Existing offers keep their saved Service URL. |
+
+`name` is 1-200 trimmed characters and unique within the project.
+`service_url` follows the item Service URL rule: HTTPS up to 2000 characters
+with no credentials and no `#`. Project writes answer `409 project_archived`
+while the project is archived.
 
 ### Plans
 
