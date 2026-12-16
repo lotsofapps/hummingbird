@@ -35,3 +35,11 @@ export {
   type OutboundEmail,
   createSmtpEmailSender,
 } from './email.js';
+
+export {
+  createPaddleServicePlanBilling,
+  parsePaddleServicePlanWebhook,
+  verifyPaddleSignature,
+  type PaddleServicePlanBillingOptions,
+  type PaddleServicePlanWebhookEvent,
+} from './paddle.js';

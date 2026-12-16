@@ -130,6 +130,8 @@ export type OfferAudit = {
 export type ProjectRecord = {
   id: string;
   name: string;
+  environment?: 'sandbox' | 'live';
+  restricted?: boolean;
   state: 'live' | 'archived';
   endpointCount: number;
   planCount: number;
@@ -483,7 +485,9 @@ function projectView(project: ProjectRecord): ProjectView {
   return {
     id: project.id,
     name: project.name,
+    environment: project.environment ?? 'live',
     state: project.state,
+    restricted: project.restricted ?? false,
     endpoint_count: project.endpointCount,
     plan_count: project.planCount,
     item_count: project.itemCount,
@@ -629,6 +633,11 @@ export function createOfferUseCases({
     const project = await store.findProject(creatorId, projectId);
     if (project?.state === 'archived')
       throw new CommerceError('project_archived', 'The project is archived.');
+    if (project?.restricted)
+      throw new CommerceError(
+        'project_restricted',
+        'The project is restricted.',
+      );
   }
 
   function audit(
@@ -687,7 +696,7 @@ export function createOfferUseCases({
           name,
           'project_created',
           {},
-          { name, state: 'live' },
+          { name, environment: 'sandbox', state: 'live' },
           at,
         ),
       });

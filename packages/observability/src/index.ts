@@ -70,6 +70,7 @@ export const logEventNames = [
   'metadata.fetch.failed',
   'gauges.failed',
   'commerce.sweep.failed',
+  'service_plan.sweep.failed',
   'config.disabled',
   'holds.expired',
   'holds.sweep.failed',

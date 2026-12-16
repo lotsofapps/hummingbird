@@ -6,7 +6,11 @@ export type CommerceErrorCode =
   | 'unavailable'
   | 'rate_limited'
   | 'locked'
-  | 'project_archived';
+  | 'project_archived'
+  | 'project_restricted'
+  | 'sandbox_limit'
+  | 'no_live_slot'
+  | 'service_plan_restricted';
 
 export class LedgerError extends Error {
   constructor(

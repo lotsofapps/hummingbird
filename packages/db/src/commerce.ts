@@ -245,6 +245,8 @@ type TicketItemRow = {
   creator_id: string;
   project_id: string;
   project_state: 'live' | 'archived';
+  project_environment: 'sandbox' | 'live';
+  project_restricted: boolean;
   id: string;
   slug: string;
   product_ref: string;
@@ -263,7 +265,25 @@ type TicketItemRow = {
 };
 
 const ticketItemSelect = `SELECT item.creator_id, item.project_id,
-  project.state AS project_state, item.id, item.slug, item.product_ref,
+  project.state AS project_state, project.environment AS project_environment,
+  (project.environment = 'live' AND NOT (
+    COALESCE(service_plan.launch_grace_ends_at, '-infinity'::timestamptz) > now()
+  ) AND (
+    NOT (
+      COALESCE(service_plan.status, 'active') = 'active'
+      OR (
+        COALESCE(service_plan.status, 'active') = 'past_due'
+        AND COALESCE(service_plan.grace_ends_at, 'infinity'::timestamptz) > now()
+      )
+    )
+    OR (SELECT count(*) FROM project AS older
+        WHERE older.creator_id = project.creator_id
+          AND older.environment = 'live' AND older.state = 'live'
+          AND (COALESCE(older.made_live_at, older.created_at), older.id)
+            < (COALESCE(project.made_live_at, project.created_at), project.id))
+       >= COALESCE(service_plan.paid_live_slots, 0)
+  )) AS project_restricted,
+  item.id, item.slug, item.product_ref,
   item.plan_version_id,
   (pointer.plan_version_id IS NOT NULL) AS plan_current,
   item.provider, item.creator_connection_id,
@@ -281,13 +301,17 @@ const ticketItemSelect = `SELECT item.creator_id, item.project_id,
    ON pointer.creator_id = item.creator_id
   AND pointer.project_id = item.project_id
   AND pointer.name = plan.name
-  AND pointer.plan_version_id = item.plan_version_id`;
+  AND pointer.plan_version_id = item.plan_version_id
+ LEFT JOIN creator_service_plan AS service_plan
+   ON service_plan.creator_id = item.creator_id`;
 
 function ticketItemRecord(row: TicketItemRow): TicketItemRecord {
   return {
     creatorId: row.creator_id,
     projectId: row.project_id,
     projectState: row.project_state,
+    projectEnvironment: row.project_environment,
+    projectRestricted: row.project_restricted,
     sellableItemId: row.id,
     slug: row.slug,
     productRef: row.product_ref,
@@ -567,6 +591,9 @@ export class PostgresCommerceStore implements CommerceStore {
          ON project.creator_id = item.creator_id
         AND project.id = item.project_id
         AND project.state = 'live'
+        AND project.environment = 'live'
+       LEFT JOIN creator_service_plan AS service_plan
+         ON service_plan.creator_id = item.creator_id
        JOIN creator
          ON creator.id = item.creator_id
        JOIN plan_version AS plan
@@ -580,7 +607,25 @@ export class PostgresCommerceStore implements CommerceStore {
         AND price_link.provider = item.provider
        LEFT JOIN metadata_cache AS cache
          ON cache.creator_id = item.creator_id AND cache.sellable_item_id = item.id
-       WHERE item.link_id = $1 AND item.published_at IS NOT NULL`,
+       WHERE item.link_id = $1 AND item.published_at IS NOT NULL
+         AND (
+           COALESCE(service_plan.launch_grace_ends_at, '-infinity'::timestamptz) > now()
+           OR (
+             (
+               COALESCE(service_plan.status, 'active') = 'active'
+               OR (
+                 COALESCE(service_plan.status, 'active') = 'past_due'
+                 AND COALESCE(service_plan.grace_ends_at, 'infinity'::timestamptz) > now()
+               )
+             )
+             AND (SELECT count(*) FROM project AS older
+                  WHERE older.creator_id = project.creator_id
+                    AND older.environment = 'live' AND older.state = 'live'
+                    AND (COALESCE(older.made_live_at, older.created_at), older.id)
+                      < (COALESCE(project.made_live_at, project.created_at), project.id))
+                 < COALESCE(service_plan.paid_live_slots, 0)
+           )
+         )`,
       [linkId],
     );
     const row = result.rows[0];
@@ -1916,6 +1961,8 @@ export class PostgresCommerceStore implements CommerceStore {
       if (
         !item ||
         item.projectState !== 'live' ||
+        item.projectEnvironment !== 'live' ||
+        item.projectRestricted ||
         !item.planCurrent ||
         !item.publishedAt ||
         !item.displayMetadata ||

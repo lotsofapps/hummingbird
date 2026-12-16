@@ -1,6 +1,7 @@
 import { LedgerError } from './errors.js';
 
 export { LedgerError, CommerceError } from './errors.js';
+export * from './service-plan.js';
 export {
   canIssueClaim,
   claimClientAttemptLimit,

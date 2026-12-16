@@ -270,11 +270,14 @@ export type OfferOptionsView = {
 };
 
 export type ProjectState = 'live' | 'archived';
+export type ProjectEnvironment = 'sandbox' | 'live';
 
 export type ProjectView = {
   id: string;
   name: string;
+  environment: ProjectEnvironment;
   state: ProjectState;
+  restricted: boolean;
   endpoint_count: number;
   plan_count: number;
   item_count: number;

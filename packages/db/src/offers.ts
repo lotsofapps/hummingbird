@@ -179,7 +179,9 @@ const qualifiedPlanColumns = `plan.id, plan.project_id, plan.name, plan.version,
 type ProjectRow = {
   id: string;
   name: string;
+  environment: 'sandbox' | 'live';
   state: ProjectRecord['state'];
+  restricted: boolean;
   endpoint_count: number;
   plan_count: number;
   item_count: number;
@@ -190,7 +192,9 @@ function projectRecord(row: ProjectRow): ProjectRecord {
   return {
     id: row.id,
     name: row.name,
+    environment: row.environment,
     state: row.state,
+    restricted: row.restricted,
     endpointCount: row.endpoint_count,
     planCount: row.plan_count,
     itemCount: row.item_count,
@@ -199,7 +203,55 @@ function projectRecord(row: ProjectRow): ProjectRecord {
   };
 }
 
-const projectColumns = `project.id, project.name, project.state,
+const projectRestrictedSql = `(
+  project.environment = 'live' AND project.state = 'live' AND NOT (
+    COALESCE((SELECT plan.launch_grace_ends_at FROM creator_service_plan AS plan
+      WHERE plan.creator_id = project.creator_id), NULL) > now()
+  ) AND (
+    NOT (
+      COALESCE((SELECT plan.status FROM creator_service_plan AS plan
+        WHERE plan.creator_id = project.creator_id), 'active') = 'active'
+      OR (
+        COALESCE((SELECT plan.status FROM creator_service_plan AS plan
+          WHERE plan.creator_id = project.creator_id), 'active') = 'past_due'
+        AND COALESCE((SELECT plan.grace_ends_at FROM creator_service_plan AS plan
+          WHERE plan.creator_id = project.creator_id), 'infinity'::timestamptz) > now()
+      )
+    )
+    OR (SELECT count(*) FROM project AS older
+        WHERE older.creator_id = project.creator_id
+          AND older.environment = 'live' AND older.state = 'live'
+          AND (COALESCE(older.made_live_at, older.created_at),
+               older.id) < (COALESCE(project.made_live_at, project.created_at),
+                            project.id))
+       >= COALESCE((SELECT plan.paid_live_slots FROM creator_service_plan AS plan
+         WHERE plan.creator_id = project.creator_id), 0)
+  )
+)`;
+
+const projectSandboxLockedSql = `(
+  project.environment = 'sandbox' AND project.state = 'live' AND (
+    (
+      NOT (
+        COALESCE((SELECT plan.status FROM creator_service_plan AS plan
+          WHERE plan.creator_id = project.creator_id), 'active') = 'active'
+        OR (
+          COALESCE((SELECT plan.status FROM creator_service_plan AS plan
+            WHERE plan.creator_id = project.creator_id), 'active') = 'past_due'
+          AND COALESCE((SELECT plan.grace_ends_at FROM creator_service_plan AS plan
+            WHERE plan.creator_id = project.creator_id), 'infinity'::timestamptz) > now()
+        )
+      )
+    )
+    AND (SELECT count(*) FROM project AS older
+      WHERE older.creator_id = project.creator_id
+        AND older.environment = 'sandbox' AND older.state = 'live'
+        AND (older.created_at, older.id) < (project.created_at, project.id)) >= 1
+  )
+)`;
+
+const projectColumns = `project.id, project.name, project.environment,
+  project.state, ${projectRestrictedSql} AS restricted,
   (SELECT count(*)::int FROM creator_connection
     WHERE creator_connection.project_id = project.id) AS endpoint_count,
   (SELECT count(DISTINCT plan_version.name)::int FROM plan_version
@@ -213,13 +265,27 @@ async function requireLiveProject(
   creatorId: string,
   projectId: string,
 ): Promise<void> {
-  const result = await client.query<{ state: string }>(
-    `SELECT state FROM project
-     WHERE creator_id = $1 AND id = $2 FOR SHARE`,
+  const result = await client.query<{
+    state: string;
+    restricted: boolean;
+    sandbox_locked: boolean;
+  }>(
+    `SELECT project.state, ${projectRestrictedSql} AS restricted,
+            ${projectSandboxLockedSql} AS sandbox_locked
+     FROM project
+     WHERE project.creator_id = $1 AND project.id = $2 FOR SHARE`,
     [creatorId, projectId],
   );
-  if (result.rows[0]?.state === 'archived')
+  const row = result.rows[0];
+  if (row?.state === 'archived')
     throw new CommerceError('project_archived', 'The project is archived.');
+  if (row?.sandbox_locked)
+    throw new CommerceError(
+      'service_plan_restricted',
+      'The extra sandbox project is read-only while the service plan is restricted.',
+    );
+  if (row?.restricted)
+    throw new CommerceError('project_restricted', 'The project is restricted.');
 }
 
 async function countedProject(
@@ -541,9 +607,41 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, name, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
+        await client.query(
+          `INSERT INTO creator_service_plan (creator_id)
+           VALUES ($1) ON CONFLICT (creator_id) DO NOTHING`,
+          [creatorId],
+        );
+        const plan = await client.query<{
+          status: string;
+          paid_live_slots: number;
+          grace_ends_at: Date | null;
+        }>(
+          `SELECT status, paid_live_slots, grace_ends_at FROM creator_service_plan
+           WHERE creator_id = $1 FOR UPDATE`,
+          [creatorId],
+        );
+        const planRow = plan.rows[0]!;
+        const sandboxCount = await client.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM project
+           WHERE creator_id = $1 AND environment = 'sandbox' AND state = 'live'`,
+          [creatorId],
+        );
+        const planActive =
+          planRow.status === 'active' ||
+          (planRow.status === 'past_due' &&
+            (planRow.grace_ends_at === null ||
+              planRow.grace_ends_at.getTime() > now.getTime()));
+        const limit = planActive ? 1 + planRow.paid_live_slots : 1;
+        if (sandboxCount.rows[0]!.count >= limit)
+          throw new CommerceError(
+            'sandbox_limit',
+            'The sandbox project limit is reached. Buy a live slot for another sandbox project.',
+          );
         const inserted = await client.query<{ id: string }>(
-          `INSERT INTO project (creator_id, name, state, created_at, updated_at)
-           VALUES ($1, $2, 'live', $3, $3)
+          `INSERT INTO project
+             (creator_id, name, environment, state, created_at, updated_at)
+           VALUES ($1, $2, 'sandbox', 'live', $3, $3)
            RETURNING id`,
           [creatorId, name, now],
         );
@@ -625,8 +723,53 @@ export class PostgresOfferStore implements OfferStore {
   async unarchiveProject(input: Parameters<OfferStore['unarchiveProject']>[0]) {
     const { creatorId, projectId, now, audit } = input;
     return transaction(this.pool, async (client) => {
+      const current = await client.query<{
+        state: string;
+        environment: 'sandbox' | 'live';
+      }>(
+        `SELECT state, environment FROM project
+         WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+        [creatorId, projectId],
+      );
+      const project = current.rows[0];
+      if (!project) throw new CommerceError('not_found', 'project not found');
+      if (project.state === 'live')
+        return countedProject(client, creatorId, projectId);
+      if (project.environment === 'live') {
+        await client.query(
+          `INSERT INTO creator_service_plan (creator_id)
+           VALUES ($1) ON CONFLICT (creator_id) DO NOTHING`,
+          [creatorId],
+        );
+        const plan = await client.query<{
+          status: string;
+          paid_live_slots: number;
+          grace_ends_at: Date | null;
+        }>(
+          `SELECT status, paid_live_slots, grace_ends_at FROM creator_service_plan
+           WHERE creator_id = $1 FOR UPDATE`,
+          [creatorId],
+        );
+        const planRow = plan.rows[0]!;
+        const planActive =
+          planRow.status === 'active' ||
+          (planRow.status === 'past_due' &&
+            (planRow.grace_ends_at === null ||
+              planRow.grace_ends_at.getTime() > now.getTime()));
+        if (!planActive)
+          throw new CommerceError('no_live_slot', 'No live slot is available.');
+        const liveCount = await client.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM project
+           WHERE creator_id = $1 AND environment = 'live' AND state = 'live'`,
+          [creatorId],
+        );
+        if (liveCount.rows[0]!.count >= planRow.paid_live_slots)
+          throw new CommerceError('no_live_slot', 'No live slot is available.');
+      }
       const updated = await client.query<{ id: string }>(
-        `UPDATE project SET state = 'live', updated_at = $3
+        `UPDATE project SET state = 'live',
+           made_live_at = CASE WHEN environment = 'live' THEN $3 ELSE NULL END,
+           updated_at = $3
          WHERE creator_id = $1 AND id = $2 AND state = 'archived'
          RETURNING id`,
         [creatorId, projectId, now],

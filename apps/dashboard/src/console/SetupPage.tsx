@@ -7,12 +7,14 @@ import type {
   OfferOptionsView,
   ProjectServiceView,
   ProjectView,
+  ServicePlanView,
 } from '@hummingbird/contracts';
 import { api, ApiError } from '../api';
 import { formatDate, formatDuration, shortId } from '../format';
 import { Icon } from '../icons';
 import { useRemote } from '../useRemote';
 import { serviceUrlProblem } from './serviceUrl';
+import { PromoteProjectControl } from './ServicePlan';
 import {
   clock,
   dayLabel,
@@ -202,16 +204,27 @@ function SetupIndex({
 
 export function ProjectStatus({ project }: { project: ProjectView }) {
   const archived = project.state === 'archived';
+  const sandbox = project.environment === 'sandbox';
+  const restricted = project.restricted;
+  const label = archived
+    ? 'Archived'
+    : sandbox
+      ? 'Sandbox'
+      : restricted
+        ? 'Restricted'
+        : 'Live';
+  const note = archived
+    ? 'selling is stopped; unarchive to sell again'
+    : sandbox
+      ? 'set up and test it; promote it to live before selling'
+      : restricted
+        ? 'selling is stopped; existing buyers keep access'
+        : 'buyers can open its offers';
   return (
     <div className="sect first">
       <div className="k">Status</div>
       <div className="v">
-        {archived ? 'Archived' : 'Live'}{' '}
-        <span className="mut">
-          {archived
-            ? 'selling is stopped; unarchive to sell again'
-            : 'buyers can open its offers'}
-        </span>
+        {label} <span className="mut">{note}</span>
       </div>
     </div>
   );
@@ -376,11 +389,15 @@ export function ProjectLifecycle({
 function ProjectSection({
   project,
   navigate,
+  servicePlan,
   onProjectsChanged,
+  onServicePlanChanged,
 }: {
   project: ProjectView;
   navigate: (next: string) => void;
+  servicePlan: ServicePlanView | null;
   onProjectsChanged: () => void;
+  onServicePlanChanged: () => void;
 }) {
   const load = useCallback(async () => {
     const [connections, options] = await Promise.all([
@@ -429,6 +446,15 @@ function ProjectSection({
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
       <ProjectStatus project={project} />
+      <PromoteProjectControl
+        project={project}
+        plan={servicePlan}
+        onPromoted={() => {
+          remote.reload();
+          onProjectsChanged();
+          onServicePlanChanged();
+        }}
+      />
       <div className="sect">
         <div className="k">Name</div>
         <div className="v">
@@ -1985,12 +2011,16 @@ export function SetupPage({
   project,
   view,
   navigate,
+  servicePlan = null,
   onProjectsChanged,
+  onServicePlanChanged = () => undefined,
 }: {
   project: ProjectView;
   view: SetupView;
   navigate: (next: string) => void;
+  servicePlan?: ServicePlanView | null;
   onProjectsChanged: () => void;
+  onServicePlanChanged?: () => void;
 }) {
   if (view === 'index') {
     return <SetupIndex project={project} navigate={navigate} />;
@@ -2000,7 +2030,9 @@ export function SetupPage({
       <ProjectSection
         project={project}
         navigate={navigate}
+        servicePlan={servicePlan}
         onProjectsChanged={onProjectsChanged}
+        onServicePlanChanged={onServicePlanChanged}
       />
     );
   }

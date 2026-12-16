@@ -17,3 +17,4 @@ export { PostgresCreatorSettingsStore } from './notifications.js';
 export { PostgresOperationPolicies } from './operations.js';
 export { createPool } from './pool.js';
 export { PostgresRunEvents } from './run-events.js';
+export { PostgresServicePlanStore } from './service-plan.js';

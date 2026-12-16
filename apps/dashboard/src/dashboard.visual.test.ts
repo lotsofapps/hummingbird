@@ -38,6 +38,8 @@ const project = {
   id: 'project_1',
   name: 'Default',
   state: 'live',
+  environment: 'live',
+  restricted: false,
   endpoint_count: 1,
   plan_count: 1,
   item_count: 1,
@@ -224,6 +226,16 @@ function withoutSignedOut401(failures: string[]): string[] {
 const stubs: Record<string, unknown> = {
   '/auth/me': { creator_id: 'creator_1' },
   '/v1/projects': [project],
+  '/v1/service-plan': {
+    status: 'active',
+    paid_live_slots: 1,
+    live_projects: 1,
+    available_live_slots: 0,
+    sandbox_limit: 2,
+    sandbox_projects: 0,
+    locked_projects: 0,
+    notices: [],
+  },
   [`/v1/projects/${project.id}/offer-options`]: {
     currencies: ['USD', 'EUR'],
     quota_units: ['credits', 'requests'],
