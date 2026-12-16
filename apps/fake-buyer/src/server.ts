@@ -22,6 +22,7 @@ import { createServiceLog } from '@hummingbird/observability';
 
 export const buyerSteps = [
   'creator.provisioned',
+  'project.promoted',
   'creator.endpoint.attached',
   'plan.created',
   'plan.version.created',
@@ -362,6 +363,19 @@ export async function runFakeBuyer(
       (value) => ({ creator_id: value.creatorId }),
     );
     const creatorAuth = { authorization: `Bearer ${creator.key}` };
+    await step('project.promoted', async () => {
+      accepted(
+        await request(
+          options.creatorApiUrl,
+          'POST',
+          `/v1/projects/${creator.projectId}/promote`,
+          { headers: creatorAuth },
+        ),
+        'POST',
+        `/v1/projects/${creator.projectId}/promote`,
+      );
+      return null;
+    });
     const fakeCheckoutUrl = new URL('/checkout', options.creatorEndpoint);
     fakeCheckoutUrl.protocol = 'https:';
     const fakeUseUrl = new URL('/use', options.creatorEndpoint);

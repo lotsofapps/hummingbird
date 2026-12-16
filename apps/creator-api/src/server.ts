@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { Readable } from 'node:stream';
 import Fastify, { LogController } from 'fastify';
 import type { FastifyServerOptions } from 'fastify';
 import cors from '@fastify/cors';
@@ -87,9 +88,11 @@ import {
   updateCouponRequest,
   updateItemRequest,
   updateNotificationRequest,
+  servicePlanCheckoutRequest,
   updateProjectServiceRequest,
 } from '@hummingbird/contracts';
 import type { OperatorRequestView } from '@hummingbird/contracts';
+import type { ServicePlanUseCases } from '@hummingbird/application/service-plan';
 import type { ConnectionStore } from '@hummingbird/db';
 import { ConnectionExistsError, ConnectionInputError } from '@hummingbird/db';
 import type {
@@ -127,6 +130,7 @@ export type CreatorApiDependencies = {
   ledger: Ledger;
   fees: FeeModelStore;
   notifications: NotificationUseCases;
+  servicePlan?: ServicePlanUseCases | undefined;
   creator: CreatorService;
   connections: ConnectionStore;
   handles: PurchaseHandleSigner;
@@ -206,6 +210,7 @@ export function createServer({
   ledger,
   fees,
   notifications,
+  servicePlan,
   creator,
   connections,
   handles,
@@ -239,6 +244,16 @@ export function createServer({
       disableRequestLogging: true,
       requestIdLogLabel: 'req_id',
     }),
+  });
+  app.addHook('preParsing', async (request, _reply, payload) => {
+    if (request.url.split('?')[0] !== '/v1/billing/paddle/webhook')
+      return payload;
+    const chunks: Buffer[] = [];
+    for await (const chunk of payload)
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const rawBody = Buffer.concat(chunks);
+    (request as { rawBody?: Buffer }).rawBody = rawBody;
+    return Readable.from(rawBody);
   });
   const metrics = createMetricsRegistry();
   const httpMetrics = createHttpMetrics(metrics);
@@ -693,6 +708,29 @@ export function createServer({
   const confirmationTimer = setInterval(() => void sweep(), 30_000);
   confirmationTimer.unref();
   app.addHook('onClose', async () => clearInterval(confirmationTimer));
+  let servicePlanTimer: NodeJS.Timeout | undefined;
+  if (servicePlan) {
+    const sweepPlan = async () => {
+      try {
+        await servicePlan.sweep();
+      } catch (error) {
+        systemLog.write({
+          event: 'service_plan.sweep.failed',
+          level: 'error',
+          cause: causeOf(error),
+          msg: 'service plan sweep failed',
+        });
+      }
+    };
+    app.addHook('onReady', async () => {
+      void sweepPlan();
+      servicePlanTimer = setInterval(() => void sweepPlan(), 24 * 60 * 60_000);
+      servicePlanTimer.unref();
+    });
+    app.addHook('onClose', async () => {
+      if (servicePlanTimer) clearInterval(servicePlanTimer);
+    });
+  }
 
   async function creatorIdFrom(
     authorization: string | undefined,
@@ -927,6 +965,95 @@ export function createServer({
           runLogFor(request),
         );
         return reply.code(204).send();
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.get('/v1/service-plan', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    if (!servicePlan)
+      return sendError(
+        reply,
+        new CommerceError('unavailable', 'Service plan unavailable'),
+      );
+    try {
+      return await servicePlan.getPlan(creatorId);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post('/v1/service-plan/checkout', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    if (!servicePlan)
+      return sendError(
+        reply,
+        new CommerceError('unavailable', 'Service plan unavailable'),
+      );
+    const parsed = servicePlanCheckoutRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return await servicePlan.startCheckout(creatorId, parsed.data);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post('/v1/billing/paddle/webhook', async (request, reply) => {
+    if (!servicePlan)
+      return sendError(
+        reply,
+        new CommerceError('unavailable', 'Service plan unavailable'),
+      );
+    const rawBody = (request as { rawBody?: Buffer }).rawBody;
+    if (!rawBody)
+      return sendError(
+        reply,
+        new CommerceError('invalid_request', 'raw webhook body is required'),
+      );
+    const signatureHeader = request.headers['paddle-signature'];
+    const signature =
+      typeof signatureHeader === 'string' ? signatureHeader : undefined;
+    try {
+      return await servicePlan.handleWebhook({ rawBody, signature });
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/projects/:id/promote',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'project');
+      if (!servicePlan)
+        return sendError(
+          reply,
+          new CommerceError('unavailable', 'Service plan unavailable'),
+        );
+      try {
+        await servicePlan.promoteProject(creatorId, request.params.id);
+        const project = await offersUseCases.getProject(
+          creatorId,
+          request.params.id,
+        );
+        if (!project) return notFound(reply, 'project');
+        return project;
       } catch (error) {
         return sendError(reply, error);
       }
@@ -2732,6 +2859,10 @@ function sendError(
       rate_limited: 429,
       locked: 429,
       project_archived: 409,
+      project_restricted: 409,
+      sandbox_limit: 409,
+      no_live_slot: 409,
+      service_plan_restricted: 409,
       misconfigured: 500,
     }[error.code];
     return reply

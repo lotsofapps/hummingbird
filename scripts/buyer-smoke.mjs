@@ -225,6 +225,12 @@ try {
   const project = (
     await call('POST', '/v1/projects', { name: `smoke ${runId}` }, creatorAuth)
   ).payload;
+  await call(
+    'POST',
+    `/v1/projects/${project.id}/promote`,
+    undefined,
+    creatorAuth,
+  );
   pass('project', project.id);
 
   const creatorConnectionId = provision(

@@ -33,8 +33,14 @@ suite('db run events integration', () => {
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
     creatorId = creator.rows[0]!.id;
+    await pool.query(
+      `INSERT INTO creator_service_plan (creator_id, status, paid_live_slots)
+       VALUES ($1, 'active', 10)`,
+      [creatorId],
+    );
     const project = await pool.query<{ id: string }>(
-      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+      `INSERT INTO project (creator_id, name, environment, made_live_at)
+       VALUES ($1, 'Default', 'live', now())
        RETURNING id`,
       [creatorId],
     );

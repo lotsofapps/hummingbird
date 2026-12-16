@@ -32,6 +32,9 @@ import type {
   ProjectServiceView,
   ProjectView,
   SaveOfferOptionsRequest,
+  ServicePlanCheckoutRequest,
+  ServicePlanCheckoutView,
+  ServicePlanView,
   UpdateCouponRequest,
   RenameProjectRequest,
   RollbackPlanRequest,
@@ -127,6 +130,18 @@ export const api = {
     request<{ providers: SignInProvider[] }>('GET', '/auth/providers'),
 
   listProjects: () => request<ProjectView[]>('GET', '/v1/projects'),
+  getServicePlan: () => request<ServicePlanView>('GET', '/v1/service-plan'),
+  startServicePlanCheckout: (input: ServicePlanCheckoutRequest) =>
+    request<ServicePlanCheckoutView>(
+      'POST',
+      '/v1/service-plan/checkout',
+      input,
+    ),
+  promoteProject: (id: string) =>
+    request<ProjectView>(
+      'POST',
+      `/v1/projects/${encodeURIComponent(id)}/promote`,
+    ),
 
   /** Creator API keys are creator-wide; a key value is shown only at issue. */
   listCreatorKeys: () => request<CreatorKeysView>('GET', '/v1/keys'),
