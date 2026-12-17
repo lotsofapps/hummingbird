@@ -917,6 +917,10 @@ suite('Postgres reads integration', () => {
     expect(
       (await store.listClaims(creatorId, projectId, 50)).map((row) => row.id),
     ).toEqual([liveClaim.rows[0]!.id]);
+    expect(await store.findOrder(creatorId, projectId, orderId)).not.toBeNull();
+    expect(
+      await store.findOrder(creatorId, projectId, sandboxOrder.rows[0]!.id),
+    ).toBeNull();
 
     await pool.query(
       `UPDATE project SET environment = 'sandbox' WHERE id = $1`,
@@ -928,5 +932,9 @@ suite('Postgres reads integration', () => {
     expect(
       (await store.listClaims(creatorId, projectId, 50)).map((row) => row.id),
     ).toEqual([sandboxClaim.rows[0]!.id]);
+    expect(
+      await store.findOrder(creatorId, projectId, sandboxOrder.rows[0]!.id),
+    ).not.toBeNull();
+    expect(await store.findOrder(creatorId, projectId, orderId)).toBeNull();
   });
 });

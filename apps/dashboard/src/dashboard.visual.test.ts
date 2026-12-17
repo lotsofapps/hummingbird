@@ -3571,7 +3571,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'shows the external payment code on a Direct sale',
+    'shows the external payment code on a direct sale',
     { timeout: 120_000 },
     async () => {
       const directSale = {

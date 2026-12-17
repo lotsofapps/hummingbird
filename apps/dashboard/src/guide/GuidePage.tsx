@@ -190,7 +190,7 @@ export function GuidePage() {
                   <h3>Provider price</h3>
                   <p>
                     Record the price id from the provider account on the current
-                    plan version. An Direct sale does not need this.
+                    plan version. A Direct sale does not need this.
                   </p>
                   <div className="next">Next: acknowledged price</div>
                 </div>
@@ -317,7 +317,7 @@ export function GuidePage() {
                 Two ways a claim arrives
               </h2>
               <p className="note">
-                A card sale and an Direct sale meet at redemption. After that,
+                A card sale and a Direct sale meet at redemption. After that,
                 usage is the same.
               </p>
               <div className="figure" style={{ marginTop: 8 }}>
@@ -343,7 +343,7 @@ export function GuidePage() {
                 <span>
                   The ticket link is shown once. Either choice spends it once.
                 </span>
-                <span>Orders show source Direct sale.</span>
+                <span>Orders show source direct_sale.</span>
               </p>
               <div className="calls" style={{ marginTop: 22 }}>
                 <div className="call">

@@ -287,7 +287,7 @@ use link. See [Recover a purchase](#6-recover-a-purchase).
    claim code the buyer opens `/redeem` or calls `POST /v1/public/claims/redeem`
    (returns `{entitlement_id, access_secret, expires_at, use_link}`). Next: the service
    calls the Usage API as in Workflow 2. See
-   [Direct sales and claim codes](#Direct sale-sales-and-claim-codes).
+   [Direct sales and claim codes](#direct-sales-and-claim-codes).
 
 ## Environments and base URLs
 

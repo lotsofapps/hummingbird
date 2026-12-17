@@ -529,6 +529,67 @@ suite('Postgres offer store', () => {
     }
   });
 
+  it('stores one HTTPS checkout page on the project', async () => {
+    const saved = await store.saveProjectConfig({
+      creatorId,
+      projectId,
+      mode: 'live',
+      config: {
+        service_url: null,
+        payment_path: 'provider_checkout',
+        checkout_url: 'https://creator.example/checkout',
+        params: {},
+      },
+      now,
+      audit: audit('project_config_saved', 'project', projectId),
+    });
+    expect(saved.config.live.checkout_url).toBe(
+      'https://creator.example/checkout',
+    );
+    expect(
+      (await store.findProject(creatorId, projectId))?.config.live.checkout_url,
+    ).toBe('https://creator.example/checkout');
+
+    const cleared = await store.saveProjectConfig({
+      creatorId,
+      projectId,
+      mode: 'live',
+      config: {
+        service_url: null,
+        payment_path: null,
+        checkout_url: null,
+        params: {},
+      },
+      now,
+      audit: audit('project_config_saved', 'project', projectId),
+    });
+    expect(cleared.config.live.checkout_url).toBeNull();
+
+    for (const checkoutUrl of [
+      'http://creator.example/checkout',
+      'https://user:secret@creator.example/checkout',
+    ]) {
+      await expect(
+        store.saveProjectConfig({
+          creatorId,
+          projectId,
+          mode: 'live',
+          config: {
+            service_url: null,
+            payment_path: 'provider_checkout',
+            checkout_url: checkoutUrl,
+            params: {},
+          },
+          now,
+          audit: audit('project_config_saved', 'project', projectId),
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid_request',
+        message: 'checkout page must be HTTPS without credentials',
+      });
+    }
+  });
+
   it('creates, updates, publishes and lists tenant-scoped items', async () => {
     const planVersion = await createPlan();
     const created = await store.createItem({

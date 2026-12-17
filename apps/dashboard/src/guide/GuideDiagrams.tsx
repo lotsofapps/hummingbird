@@ -523,7 +523,7 @@ export function ClaimPathsDiagram() {
       viewBox="0 0 900 250"
       xmlns="http://www.w3.org/2000/svg"
       role="img"
-      aria-label="A card sale and an Direct sale both become an entitlement, then the creator service"
+      aria-label="A card sale and a Direct sale both become an entitlement, then the creator service"
     >
       <defs>
         <marker
@@ -778,7 +778,7 @@ export function OffPlatformDiagram() {
       viewBox="0 0 900 430"
       xmlns="http://www.w3.org/2000/svg"
       role="img"
-      aria-label="An Direct sale becomes a ticket link or a claim code, then an entitlement"
+      aria-label="A Direct sale becomes a ticket link or a claim code, then an entitlement"
     >
       <defs>
         <marker

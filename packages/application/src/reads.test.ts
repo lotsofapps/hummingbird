@@ -155,7 +155,7 @@ describe('creator read use cases', () => {
     ]);
   });
 
-  it('marks an off-platform order with its ticket state and leaves a card row unchanged', async () => {
+  it('marks a direct sale order with its ticket state and leaves a card row unchanged', async () => {
     const { useCases, store } = fixture();
     vi.mocked(store.listOrders).mockResolvedValueOnce([
       {
@@ -180,7 +180,7 @@ describe('creator read use cases', () => {
     expect(views[1]).not.toHaveProperty('ticket_state');
   });
 
-  it('shows a payment code only on an off-platform claim', async () => {
+  it('shows a payment code only on a direct sale claim', async () => {
     const { useCases, store, claim } = fixture();
     vi.mocked(store.listClaims).mockResolvedValueOnce([
       {

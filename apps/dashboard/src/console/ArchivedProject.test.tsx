@@ -148,14 +148,19 @@ describe('archived project console', () => {
     expect(live).toContain('Archive project');
   });
 
-  it('shows the offer stage independently of an archived project and disables New offer', () => {
+  it('shows archived instead of live in the offer list and disables New offer', () => {
     const archived = project('archived');
     const list = renderToStaticMarkup(
-      <OfferList items={[publishedItem]} plans={[plan]} onOpen={noop} />,
+      <OfferList
+        project={archived}
+        items={[publishedItem]}
+        plans={[plan]}
+        onOpen={noop}
+      />,
     );
     expect(list).toContain('demo-item');
-    expect(list).toContain('published');
-    expect(list).not.toContain('>archived<');
+    expect(list).toContain('>archived<');
+    expect(list).not.toContain('>live<');
     const action = renderToStaticMarkup(
       <NewOfferAction project={archived} onNew={noop} />,
     );
@@ -168,14 +173,13 @@ describe('archived project console', () => {
     expect(live).not.toContain('disabled');
   });
 
-  it('shows the offer stage on an item detail and disables edit, duplicate and publish when the project is archived', () => {
+  it('shows archived on an item detail and disables edit, duplicate and publish', () => {
     const archived = project('archived');
     const state = renderToStaticMarkup(
       <OfferStateLabel project={archived} item={publishedItem} />,
     );
-    expect(state).toContain('published');
+    expect(state).toContain('archived');
     expect(state).not.toContain('live');
-    expect(state).not.toContain('archived');
     const actions = renderToStaticMarkup(
       <OfferActions
         project={archived}

@@ -22,10 +22,12 @@ type OffersData = {
 };
 
 export function OfferList({
+  project,
   items,
   plans,
   onOpen,
 }: {
+  project: ProjectView;
   items: ItemView[];
   plans: PlanView[];
   onOpen: (id: string) => void;
@@ -35,7 +37,7 @@ export function OfferList({
     <div className="olist">
       {items.map((item) => {
         const plan = planById.get(item.plan_version_id);
-        const state = item.stage;
+        const state = project.stage === 'archived' ? 'archived' : item.stage;
         return (
           <a
             className="orow"
@@ -174,6 +176,7 @@ export function OffersPage({
       <RefreshStatus loading={remote.loading} error={remote.error} />
 
       <OfferList
+        project={project}
         items={items}
         plans={plans}
         onOpen={(itemId) => navigate(`/offers/${encodeURIComponent(itemId)}`)}

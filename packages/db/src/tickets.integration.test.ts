@@ -275,7 +275,7 @@ suite('Off-platform tickets', () => {
     await pool.end();
   });
 
-  it('mints one off-platform sale, one reservation and one link; a repeated key returns the same ticket', async () => {
+  it('mints one direct sale, one reservation and one link; a repeated key returns the same ticket', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
     const fake = fakeCreator({});
@@ -846,7 +846,7 @@ suite('Off-platform tickets', () => {
     expect(issued.claim_code.length).toBeGreaterThanOrEqual(32);
     expect(Object.keys(issued)).toEqual(['claim_code']);
 
-    // The sale is one off-platform order, fulfilled by the immediate spend.
+    // The sale is one direct sale order, fulfilled by the immediate spend.
     const order = await pool.query<{
       id: string;
       source: string;
@@ -1258,7 +1258,7 @@ suite('Off-platform tickets', () => {
     expect(fresh.ticket_id).not.toBe(minted.ticket_id);
   });
 
-  it('maps an off-platform order to a view with its source', async () => {
+  it('maps a direct sale order to a view with its source', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
     const fake = fakeCreator({ capacity: 2, clock });

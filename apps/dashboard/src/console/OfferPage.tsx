@@ -908,7 +908,7 @@ export function OfferStateLabel({
 }) {
   return (
     <div className="o-state">
-      {item.stage === 'archived'
+      {project.stage === 'archived' || item.stage === 'archived'
         ? 'archived'
         : item.stage === 'published' && project.stage === 'published'
           ? 'live'
