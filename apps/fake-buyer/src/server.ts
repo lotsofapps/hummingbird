@@ -379,8 +379,6 @@ export async function runFakeBuyer(
     });
     const fakeCheckoutUrl = new URL('/checkout', options.creatorEndpoint);
     fakeCheckoutUrl.protocol = 'https:';
-    const fakeUseUrl = new URL('/use', options.creatorEndpoint);
-    fakeUseUrl.protocol = 'https:';
     await step('project.checkout_url.saved', async () => {
       accepted(
         await request(
@@ -493,6 +491,19 @@ export async function runFakeBuyer(
     const item = await step(
       'item.created',
       async () => {
+        const service = accepted(
+          await request(options.creatorApiUrl, 'POST', '/v1/services', {
+            body: {
+              project_id: creator.projectId,
+              name: 'Fake buyer use',
+              path: '/use',
+            },
+            headers: creatorAuth,
+          }),
+          'POST',
+          '/v1/services',
+        );
+        const serviceId = stringField(service.payload, 'id');
         const result = accepted(
           await request(options.creatorApiUrl, 'POST', '/v1/items', {
             body: {
@@ -502,7 +513,7 @@ export async function runFakeBuyer(
               provider: 'paddle',
               product_ref: 'fake-buyer-product',
               endpoint_url: options.creatorEndpoint,
-              service_url: fakeUseUrl.toString(),
+              service_id: serviceId,
               creator_connection_id: creatorConnectionId,
               display_metadata: {
                 name: 'Fake buyer item',

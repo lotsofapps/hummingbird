@@ -115,6 +115,7 @@ WITH item_paths AS (
     project_id,
     stage,
     created_at,
+    service_url,
     COALESCE(
       NULLIF(regexp_replace(service_url, '^https://[^/]+', ''), ''),
       '/'
@@ -128,6 +129,7 @@ WITH item_paths AS (
     project_id,
     stage,
     created_at,
+    service_url,
     raw,
     split_part(raw, '?', 1) AS path_part,
     CASE
@@ -142,6 +144,7 @@ WITH item_paths AS (
     project_id,
     stage,
     created_at,
+    service_url,
     CASE
       WHEN path_part = '' THEN '/' || query_part
       ELSE raw
@@ -159,6 +162,7 @@ WITH item_paths AS (
     item.project_id,
     item.normalized_path,
     item.path,
+    item.service_url,
     item.created_at
   FROM item_normalized AS item
   WHERE item.stage <> 'archived'
@@ -184,7 +188,7 @@ WITH item_paths AS (
   GROUP BY creator_id, project_id
 )
 INSERT INTO project_service
-  (id, creator_id, project_id, name, path, normalized_path, created_at, updated_at)
+  (id, creator_id, project_id, name, service_url, path, normalized_path, created_at, updated_at)
 SELECT
   gen_random_uuid(),
   ranked.creator_id,
@@ -193,6 +197,7 @@ SELECT
     WHEN COALESCE(existing_imported.count, 0) + ranked.rank = 1 THEN ''
     ELSE ' ' || (COALESCE(existing_imported.count, 0) + ranked.rank)
   END,
+  ranked.service_url,
   ranked.path,
   ranked.normalized_path,
   ranked.created_at,
