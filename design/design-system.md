@@ -1,4 +1,4 @@
-<!-- design:locked:readability 2026-12-17 -->
+<!-- design:locked:f9bbb46 2026-12-17 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -250,5 +250,5 @@ used for type.
   (`<!-- design:locked:05485ad 2026-12-15 -->`).
 - Re-locked again on 2026-12-17 to the 1200 px frame, the 13 px type floor, the notice above
   the band, the dark control deck, flush paper, and high-contrast stamps and destructive
-  actions (`<!-- design:locked:readability 2026-12-17 -->`).
+  actions (`<!-- design:locked:f9bbb46 2026-12-17 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

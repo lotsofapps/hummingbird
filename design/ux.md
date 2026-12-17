@@ -1,4 +1,4 @@
-<!-- design:locked:readability 2026-12-17 -->
+<!-- design:locked:f9bbb46 2026-12-17 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -309,7 +309,7 @@ A new creator sees:
   (`<!-- design:locked:fcad016 2026-12-16 -->`).
 - Re-locked again on 2026-12-17 to the readability pass: 1200 px frame, 13 px type floor,
   notice above the band, dark control deck, and the rail as a top tab bar below 760
-  (`<!-- design:locked:readability 2026-12-17 -->`).
+  (`<!-- design:locked:f9bbb46 2026-12-17 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
