@@ -2,8 +2,5 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "src", "outDir": "dist" },
   "include": ["src/**/*.ts"],
-  "references": [
-    { "path": "../../packages/creator-sdk" },
-    { "path": "../../packages/observability" }
-  ]
+  "references": [{ "path": "../../packages/observability" }]
 }

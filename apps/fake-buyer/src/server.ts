@@ -7,7 +7,7 @@ import { createServiceLog } from '@hummingbird/observability';
 // A fake buyer for one run of the money path. It talks to a running Creator
 // API and Usage API over public HTTP only, never SQL, and drives the loopback
 // fake creator through them: provisioning, buyer read, checkout, the creator's
-// paid notice sent twice, claim redemption twice and the usage authorize,
+// paid notice sent twice, claim redemption twice and the usage hold,
 // settle and release calls.
 //
 // One run is one story. It carries one run id on every request, prints exactly
@@ -753,26 +753,28 @@ export async function runFakeBuyer(
       'usage.authorized',
       async () => {
         const result = accepted(
-          await request(options.usageApiUrl, 'POST', '/v1/usage/authorize', {
+          await request(options.usageApiUrl, 'POST', '/v1/usage/hold', {
             body: {
               entitlement_id: entitlement.entitlementId,
               access_secret: entitlement.accessSecret,
               operation: 'maximum',
+              units: quota,
+              ttl_seconds: 300,
               idempotency_key: randomUUID(),
             },
             headers: usageAuth,
           }),
           'POST',
-          '/v1/usage/authorize',
+          '/v1/usage/hold',
         );
         const payload = objectField(result.payload);
         expect(
           payload.decision === 'allowed',
-          'the maximum authorize was not allowed',
+          'the maximum hold was not allowed',
         );
         expect(
           numberField(result.payload, 'units_held') === quota,
-          `the maximum authorize did not hold the whole ${quota} unit budget`,
+          `the maximum hold did not hold the whole ${quota} unit budget`,
         );
         return {
           holdId: stringField(result.payload, 'hold_id'),
@@ -825,21 +827,23 @@ export async function runFakeBuyer(
       'usage.authorized',
       async () => {
         const result = accepted(
-          await request(options.usageApiUrl, 'POST', '/v1/usage/authorize', {
+          await request(options.usageApiUrl, 'POST', '/v1/usage/hold', {
             body: {
               entitlement_id: entitlement.entitlementId,
               access_secret: entitlement.accessSecret,
               operation: 'answer',
+              units: 1,
+              ttl_seconds: 300,
               idempotency_key: randomUUID(),
             },
             headers: usageAuth,
           }),
           'POST',
-          '/v1/usage/authorize',
+          '/v1/usage/hold',
         );
         expect(
           objectField(result.payload).decision === 'allowed',
-          'the answer authorize was not allowed',
+          'the answer hold was not allowed',
         );
         return {
           holdId: stringField(result.payload, 'hold_id'),

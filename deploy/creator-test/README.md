@@ -110,7 +110,7 @@ crafted link cannot redirect the server key. No money moves.
 Inside this compose container, `127.0.0.1` is the container itself. A local run
 cannot take the paid notice, so Pay answers 502, "The platform could not be
 reached". Run the fake on the host (`node apps/fake-creator/dist/index.js`) when
-the platform runs on the host, or run it as production for staging. The SDK has
+the platform runs on the host, or run it as production for staging. The client has
 no production default: a production caller that names no platform throws instead
 of posting to staging.
 

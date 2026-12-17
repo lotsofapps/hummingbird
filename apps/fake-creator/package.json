@@ -17,8 +17,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@hummingbird/observability": "workspace:*",
-    "hummingbird-creator-sdk": "workspace:*"
+    "@hummingbird/observability": "workspace:*"
   },
   "devDependencies": {
     "playwright-core": "^1.65.1"

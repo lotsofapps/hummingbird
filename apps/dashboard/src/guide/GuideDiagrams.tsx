@@ -359,7 +359,7 @@ export function PurchaseSequenceDiagram() {
           12 Opens the use link
         </text>
         <text x="410" y="874">
-          13 Authorize, then settle or release
+          13 Hold a block, then settle or release
         </text>
       </g>
 
@@ -374,7 +374,7 @@ export function UsageHoldDiagram() {
       viewBox="0 0 560 430"
       xmlns="http://www.w3.org/2000/svg"
       role="img"
-      aria-label="A usage hold is authorized, then settled or released"
+      aria-label="A usage hold is placed, then settled or released"
     >
       <defs>
         <marker
@@ -420,7 +420,7 @@ export function UsageHoldDiagram() {
         markerEnd="url(#a3)"
       />
       <text x="288" y="136" fontFamily="Barlow, sans-serif" fontSize="14">
-        Authorize holds the operation’s cost
+        Hold reserves a block of units
       </text>
 
       <rect
@@ -439,7 +439,7 @@ export function UsageHoldDiagram() {
         letterSpacing="1.5"
         fill="#635c4e"
       >
-        HOLD · 5 MINUTES
+        HOLD · ttl_seconds (default 300)
       </text>
       <text
         x="170"

@@ -91,11 +91,12 @@ suite('Postgres ledger', () => {
         const payloadHash = createHash('sha256')
           .update(`payload-${index}`)
           .digest('hex');
-        return ledger.authorize({
+        return ledger.hold({
           accessSecretHash: ACCESS_SECRET_HASH,
           creatorId,
           entitlementId,
           operation: 'call',
+          units: 2,
           cost: { status: 'priced', units: 2 },
           idempotencyKeyHash,
           payloadHash,
@@ -121,11 +122,12 @@ suite('Postgres ledger', () => {
     const outcomes = await Promise.all(
       Array.from({ length: 100 }, (_, index) => {
         const key = createHash('sha256').update(`unit-${index}`).digest('hex');
-        return ledger.authorize({
+        return ledger.hold({
           accessSecretHash: ACCESS_SECRET_HASH,
           creatorId,
           entitlementId,
           operation: 'call',
+          units: 1,
           cost: { status: 'priced', units: 1 },
           idempotencyKeyHash: key,
           payloadHash: key,
@@ -148,11 +150,12 @@ suite('Postgres ledger', () => {
       entitlementId,
     ]);
     const now = new Date();
-    const denied = await ledger.authorize({
+    const denied = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 2,
       cost: { status: 'priced', units: 2 },
       idempotencyKeyHash: createHash('sha256')
         .update('two-units')
@@ -169,11 +172,12 @@ suite('Postgres ledger', () => {
       holdId: null,
       remaining: 1,
     });
-    const allowed = await ledger.authorize({
+    const allowed = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 1,
       cost: { status: 'priced', units: 1 },
       idempotencyKeyHash: createHash('sha256').update('one-unit').digest('hex'),
       payloadHash: createHash('sha256')
@@ -197,11 +201,12 @@ suite('Postgres ledger', () => {
       new Date(now.getTime() - 1000),
     ]);
     await expect(
-      ledger.authorize({
+      ledger.hold({
         accessSecretHash: ACCESS_SECRET_HASH,
         creatorId,
         entitlementId,
         operation: 'call',
+        units: 1,
         cost: { status: 'priced', units: 1 },
         idempotencyKeyHash: createHash('sha256')
           .update('expired-key')
@@ -225,11 +230,12 @@ suite('Postgres ledger', () => {
       now,
     ]);
     await expect(
-      ledger.authorize({
+      ledger.hold({
         accessSecretHash: ACCESS_SECRET_HASH,
         creatorId,
         entitlementId,
         operation: 'call',
+        units: 1,
         cost: { status: 'priced', units: 1 },
         idempotencyKeyHash: createHash('sha256')
           .update('revoked-key')
@@ -254,11 +260,12 @@ suite('Postgres ledger', () => {
 
   it('denies an authorize whose access secret does not match', async () => {
     const now = new Date();
-    const denied = await ledger.authorize({
+    const denied = await ledger.hold({
       creatorId,
       entitlementId,
       accessSecretHash: createHash('sha256').update('wrong').digest('hex'),
       operation: 'call',
+      units: 1,
       cost: { status: 'priced', units: 1 },
       idempotencyKeyHash: createHash('sha256')
         .update('wrong-secret-key')
@@ -277,16 +284,17 @@ suite('Postgres ledger', () => {
     const now = new Date();
     const attempt = (
       accessSecret: string,
-      cost: Parameters<PostgresLedger['authorize']>[0]['cost'],
+      cost: Parameters<PostgresLedger['hold']>[0]['cost'],
       key: string,
     ) =>
-      ledger.authorize({
+      ledger.hold({
         creatorId,
         entitlementId,
         accessSecretHash: createHash('sha256')
           .update(accessSecret)
           .digest('hex'),
         operation: 'call',
+        units: 1,
         cost,
         idempotencyKeyHash: createHash('sha256').update(key).digest('hex'),
         payloadHash: createHash('sha256')
@@ -337,11 +345,12 @@ suite('Postgres ledger', () => {
     const idempotencyKeyHash = createHash('sha256')
       .update('replay-key')
       .digest('hex');
-    const allowed = await ledger.authorize({
+    const allowed = await ledger.hold({
       creatorId,
       entitlementId,
       accessSecretHash: ACCESS_SECRET_HASH,
       operation: 'call',
+      units: 1,
       cost: { status: 'priced', units: 1 },
       idempotencyKeyHash,
       payloadHash: createHash('sha256')
@@ -354,11 +363,12 @@ suite('Postgres ledger', () => {
     expect(allowed.decision).toBe('allowed');
 
     await expect(
-      ledger.authorize({
+      ledger.hold({
         creatorId,
         entitlementId,
         accessSecretHash: createHash('sha256').update('wrong').digest('hex'),
         operation: 'call',
+        units: 1,
         cost: { status: 'priced', units: 1 },
         idempotencyKeyHash,
         payloadHash: createHash('sha256')
@@ -377,11 +387,12 @@ suite('Postgres ledger', () => {
 
   it('revokes an entitlement, purges the secret and leaves open holds settlable', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       creatorId,
       entitlementId,
       accessSecretHash: ACCESS_SECRET_HASH,
       operation: 'call',
+      units: 4,
       cost: { status: 'priced', units: 4 },
       idempotencyKeyHash: createHash('sha256')
         .update('pre-revoke-key')
@@ -427,11 +438,12 @@ suite('Postgres ledger', () => {
       }),
     ).toBeNull();
 
-    const denied = await ledger.authorize({
+    const denied = await ledger.hold({
       creatorId,
       entitlementId,
       accessSecretHash: ACCESS_SECRET_HASH,
       operation: 'call',
+      units: 1,
       cost: { status: 'priced', units: 1 },
       idempotencyKeyHash: createHash('sha256')
         .update('post-revoke-key')
@@ -478,11 +490,12 @@ suite('Postgres ledger', () => {
 
   it('releases a hold authorized before revocation and returns its units', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       creatorId,
       entitlementId,
       accessSecretHash: ACCESS_SECRET_HASH,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('pre-revoke-release-key')
@@ -563,11 +576,12 @@ suite('Postgres ledger', () => {
 
   it('replays authorization without creating a second hold', async () => {
     const now = new Date();
-    const input: Parameters<PostgresLedger['authorize']>[0] = {
+    const input: Parameters<PostgresLedger['hold']>[0] = {
       creatorId,
       entitlementId,
       accessSecretHash: ACCESS_SECRET_HASH,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256').update('same-key').digest('hex'),
       payloadHash: createHash('sha256').update('same-payload').digest('hex'),
@@ -575,8 +589,8 @@ suite('Postgres ledger', () => {
       expiresAt: new Date(now.getTime() + 5 * 60_000),
       audit: audit('authorize', 'same-key', 'same-payload'),
     };
-    const first = await ledger.authorize(input);
-    const retry = await ledger.authorize(input);
+    const first = await ledger.hold(input);
+    const retry = await ledger.hold(input);
     expect(retry.holdId).toBe(first.holdId);
     const count = await pool.query(
       "SELECT count(*)::int AS count FROM ledger_entry WHERE kind = 'hold'",
@@ -586,11 +600,12 @@ suite('Postgres ledger', () => {
 
   it('replays settle five times without deducting twice', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('retry-auth')
@@ -627,11 +642,12 @@ suite('Postgres ledger', () => {
 
   it('settles partial usage and replays the result', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('auth-partial')
@@ -675,11 +691,12 @@ suite('Postgres ledger', () => {
 
   it('releases a hold and returns the full amount once', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('release-auth')
@@ -713,11 +730,12 @@ suite('Postgres ledger', () => {
 
   it('sweeps expired holds without a later entitlement request', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('sweep-auth')
@@ -744,11 +762,12 @@ suite('Postgres ledger', () => {
 
   it('serializes concurrent expiry and settlement without deadlock', async () => {
     const now = new Date();
-    const first = await ledger.authorize({
+    const first = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('race-first')
@@ -760,11 +779,12 @@ suite('Postgres ledger', () => {
       expiresAt: new Date(now.getTime() + 1000),
       audit: audit('authorize', 'race-first', 'race-first-payload'),
     });
-    const second = await ledger.authorize({
+    const second = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('race-second')
@@ -809,11 +829,12 @@ suite('Postgres ledger', () => {
 
   it('expires a hold on a late release attempt and keeps the expiry', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('auth-expire')
@@ -877,11 +898,12 @@ suite('Postgres ledger', () => {
 
   it('expires a hold on a late settle attempt and keeps the expiry', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('auth-late-settle')
@@ -919,14 +941,43 @@ suite('Postgres ledger', () => {
     expect(result.rows).toEqual([{ kind: 'expire', state: 'released' }]);
   });
 
+  it('holds the requested units rather than the plan cost', async () => {
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 120_000);
+    const result = await ledger.hold({
+      creatorId,
+      entitlementId,
+      accessSecretHash: ACCESS_SECRET_HASH,
+      operation: 'call',
+      cost: { status: 'priced', units: 3 },
+      units: 5,
+      idempotencyKeyHash: createHash('sha256')
+        .update('block-units-key')
+        .digest('hex'),
+      payloadHash: createHash('sha256')
+        .update('block-units-payload')
+        .digest('hex'),
+      now,
+      expiresAt,
+      audit: audit('authorize', 'block-units-key', 'block-units-payload'),
+    });
+    expect(result).toMatchObject({
+      decision: 'allowed',
+      unitsHeld: 5,
+      remaining: 95,
+      expiresAt,
+    });
+  });
+
   it('rolls back ledger state when the audit insert fails', async () => {
     const now = new Date();
     await expect(
-      ledger.authorize({
+      ledger.hold({
         accessSecretHash: ACCESS_SECRET_HASH,
         creatorId,
         entitlementId,
         operation: 'call',
+        units: 10,
         cost: { status: 'priced', units: 10 },
         idempotencyKeyHash: createHash('sha256')
           .update('audit-failure')
@@ -948,11 +999,12 @@ suite('Postgres ledger', () => {
 
   it('rejects deletes from the append-only audit log', async () => {
     const now = new Date();
-    await ledger.authorize({
+    await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 1,
       cost: { status: 'priced', units: 1 },
       idempotencyKeyHash: createHash('sha256')
         .update('audit-delete-key')
@@ -971,11 +1023,12 @@ suite('Postgres ledger', () => {
 
   it('records audit actor and state values and rejects mutation', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('audit-key')
@@ -1040,11 +1093,12 @@ suite('Postgres ledger', () => {
 
   it('rejects mutation of ledger entries', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 1,
       cost: { status: 'priced', units: 1 },
       idempotencyKeyHash: createHash('sha256')
         .update('ledger-append-only-key')
@@ -1077,11 +1131,12 @@ suite('Postgres ledger', () => {
 
   it('rejects another creator using a hold without changing the ledger', async () => {
     const now = new Date();
-    const hold = await ledger.authorize({
+    const hold = await ledger.hold({
       accessSecretHash: ACCESS_SECRET_HASH,
       creatorId,
       entitlementId,
       operation: 'call',
+      units: 10,
       cost: { status: 'priced', units: 10 },
       idempotencyKeyHash: createHash('sha256')
         .update('tenant-auth')

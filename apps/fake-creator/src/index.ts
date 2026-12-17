@@ -24,7 +24,7 @@
 // parameter on GET /use and checks it with the Usage API using the server key.
 // FAKE_USAGE_OPERATION names the operation (default answer).
 
-import type { PlatformTarget } from 'hummingbird-creator-sdk';
+import type { PlatformTarget } from './platform.js';
 import { createFakeCreator } from './server.js';
 import type { FakeCheckoutOptions, FakeUsageOptions } from './server.js';
 

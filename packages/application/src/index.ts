@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type {
-  AuthorizeRequest,
+  HoldRequest,
   ReleaseRequest,
   SettleRequest,
 } from '@hummingbird/contracts';
@@ -21,7 +21,7 @@ export type OperationPolicyReader = {
   }): Promise<OperationCost | null>;
 };
 
-export type AuthorizeDenial =
+export type HoldDenial =
   | 'invalid_access_secret'
   | 'revoked'
   | 'expired'
@@ -50,12 +50,15 @@ export type Ledger = {
     creatorId: string;
     accessSecretHash: string;
   }): Promise<string | null>;
-  authorize(input: {
+  hold(input: {
     creatorId: string;
     entitlementId: string;
     accessSecretHash: string;
     operation: string;
+    /** The plan check for the operation: priced, unknown, or unconfigured. */
     cost: OperationCost;
+    /** The block of units to hold. */
+    units: number;
     idempotencyKeyHash: string;
     payloadHash: string;
     now: Date;
@@ -63,7 +66,7 @@ export type Ledger = {
     audit: AuditContext;
   }): Promise<{
     decision: 'allowed' | 'denied';
-    reason: AuthorizeDenial | null;
+    reason: HoldDenial | null;
     holdId: string | null;
     unitsHeld: number;
     remaining: number;
@@ -174,7 +177,7 @@ export function createEntitlementRevocationUseCase(
   };
 }
 
-function refusalError(reason: AuthorizeDenial): LedgerError | null {
+function refusalError(reason: HoldDenial): LedgerError | null {
   switch (reason) {
     case 'invalid_access_secret':
       return new LedgerError('forbidden', 'invalid access secret');
@@ -199,9 +202,9 @@ export function createLedgerUseCases(
   return {
     ...createBalanceUseCase(ledger, now),
 
-    async authorize(
+    async hold(
       creator: TrustedCreator,
-      request: AuthorizeRequest,
+      request: HoldRequest,
       run: RunLog = noRunLog,
     ) {
       const accessSecretHash = hashAccessSecret(request.access_secret);
@@ -228,6 +231,8 @@ export function createLedgerUseCases(
         entitlementId,
         operation: request.operation,
         accessSecretHash,
+        units: request.units,
+        ttlSeconds: request.ttl_seconds,
       });
       const audit = auditContext(
         creator.creatorId,
@@ -244,16 +249,17 @@ export function createLedgerUseCases(
       // The ledger decides, and records, the refusal in one transaction. It
       // compares the access secret before it uses the cost, so a bad secret is
       // never reported as a plan or operation problem.
-      const result = await ledger.authorize({
+      const result = await ledger.hold({
         creatorId: creator.creatorId,
         entitlementId,
         accessSecretHash,
         operation: request.operation,
         cost,
+        units: request.units,
         idempotencyKeyHash,
         payloadHash,
         now: at,
-        expiresAt: new Date(at.getTime() + 5 * 60_000),
+        expiresAt: new Date(at.getTime() + request.ttl_seconds * 1000),
         audit,
       });
       const error = result.reason ? refusalError(result.reason) : null;

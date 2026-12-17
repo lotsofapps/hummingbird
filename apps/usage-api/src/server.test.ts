@@ -11,10 +11,10 @@ import { createServer } from './server.js';
 const entitlementId = '3f0e8a7c-1b2d-4c6e-8a90-123456789abc';
 const holdId = '7c2f9b41-5d6a-4f3e-9b21-abcdef012345';
 
-type AuthorizeResult = Awaited<ReturnType<Ledger['authorize']>>;
+type HoldResult = Awaited<ReturnType<Ledger['hold']>>;
 
 const ledger = {
-  authorize: vi.fn(async (): Promise<AuthorizeResult> => ({
+  hold: vi.fn(async (): Promise<HoldResult> => ({
     decision: 'allowed',
     reason: null,
     holdId,
@@ -56,11 +56,13 @@ describe('usage API authentication boundary', () => {
     const app = createServer(ledger, creatorKeys, operationPolicies);
     const response = await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       payload: {
         entitlement_id: entitlementId,
         access_secret: 'secret',
         operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key',
       },
     });
@@ -70,7 +72,7 @@ describe('usage API authentication boundary', () => {
       message: 'Unauthorized',
       request_id: expect.any(String),
     });
-    expect(ledger.authorize).not.toHaveBeenCalled();
+    expect(ledger.hold).not.toHaveBeenCalled();
     await app.close();
   });
 
@@ -81,18 +83,20 @@ describe('usage API authentication boundary', () => {
     const app = createServer(ledger, revokedKeys, operationPolicies);
     const response = await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       headers: { authorization: `Bearer ${'a'.repeat(64)}` },
       payload: {
         entitlement_id: entitlementId,
         access_secret: 'secret',
         operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key',
       },
     });
     expect(response.statusCode).toBe(401);
     expect(revokedKeys.findActiveCreatorKey).toHaveBeenCalledTimes(1);
-    expect(ledger.authorize).not.toHaveBeenCalled();
+    expect(ledger.hold).not.toHaveBeenCalled();
     await app.close();
   });
 
@@ -100,52 +104,128 @@ describe('usage API authentication boundary', () => {
     const app = createServer(ledger, creatorKeys, operationPolicies);
     const response = await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: 'ent-1',
         access_secret: 'secret',
         operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key',
       },
     });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({ code: 'invalid_request' });
-    expect(ledger.authorize).not.toHaveBeenCalled();
+    expect(ledger.hold).not.toHaveBeenCalled();
     await app.close();
   });
 
-  it('rejects an authorize without the access secret', async () => {
+  it('rejects a hold without the access secret', async () => {
     const app = createServer(ledger, creatorKeys, operationPolicies);
     const response = await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
         operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key',
       },
     });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({ code: 'invalid_request' });
-    expect(ledger.authorize).not.toHaveBeenCalled();
+    expect(ledger.hold).not.toHaveBeenCalled();
     await app.close();
   });
 
-  it('maps domain errors to their HTTP status', async () => {
-    ledger.authorize.mockRejectedValueOnce(
-      new LedgerError('conflict', 'hold is not open'),
-    );
+  it('rejects a hold with invalid units or ttl_seconds', async () => {
+    const app = createServer(ledger, creatorKeys, operationPolicies);
+    for (const fields of [
+      { units: 0 },
+      { units: 1.5 },
+      { ttl_seconds: 0 },
+      { ttl_seconds: 3601 },
+    ]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/usage/hold',
+        headers: { authorization: 'Bearer secret' },
+        payload: {
+          entitlement_id: entitlementId,
+          access_secret: 'secret',
+          operation: 'call',
+          units: 1,
+          ttl_seconds: 300,
+          idempotency_key: 'key',
+          ...fields,
+        },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ code: 'invalid_request' });
+    }
+    expect(ledger.hold).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('defaults ttl_seconds to 300 when omitted', async () => {
     const app = createServer(ledger, creatorKeys, operationPolicies);
     const response = await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
         access_secret: 'secret',
         operation: 'call',
+        units: 2,
+        idempotency_key: 'key',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(ledger.hold).toHaveBeenCalledWith(
+      expect.objectContaining({ units: 2 }),
+    );
+    await app.close();
+  });
+
+  it('does not serve the removed authorize route', async () => {
+    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const response = await app.inject({
+      method: 'POST',
+      url: ['/v1', 'usage', 'authorize'].join('/'),
+      headers: { authorization: 'Bearer secret' },
+      payload: {
+        entitlement_id: entitlementId,
+        access_secret: 'secret',
+        operation: 'call',
+        units: 1,
+        idempotency_key: 'key',
+      },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ code: 'not_found' });
+    expect(ledger.hold).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('maps domain errors to their HTTP status', async () => {
+    ledger.hold.mockRejectedValueOnce(
+      new LedgerError('conflict', 'hold is not open'),
+    );
+    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/usage/hold',
+      headers: { authorization: 'Bearer secret' },
+      payload: {
+        entitlement_id: entitlementId,
+        access_secret: 'secret',
+        operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key',
       },
     });
@@ -162,18 +242,20 @@ describe('usage API authentication boundary', () => {
     const app = createServer(ledger, creatorKeys, operationPolicies);
     const response = await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
         access_secret: 'secret',
         operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key',
         creator_id: 'other',
       },
     });
     expect(response.statusCode).toBe(200);
-    expect(ledger.authorize).toHaveBeenCalledWith(
+    expect(ledger.hold).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
         entitlementId,
@@ -183,9 +265,9 @@ describe('usage API authentication boundary', () => {
   });
 });
 
-describe('usage API authorize refusals', () => {
+describe('usage API hold refusals', () => {
   it('returns 403 when the access secret is refused', async () => {
-    ledger.authorize.mockResolvedValueOnce({
+    ledger.hold.mockResolvedValueOnce({
       decision: 'denied',
       reason: 'invalid_access_secret',
       holdId: null,
@@ -196,12 +278,14 @@ describe('usage API authorize refusals', () => {
     const app = createServer(ledger, creatorKeys, operationPolicies);
     const response = await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
         access_secret: 'wrong',
         operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key',
       },
     });
@@ -218,7 +302,7 @@ describe('usage API authorize refusals', () => {
     operationPolicies.operationCost.mockResolvedValueOnce({
       status: 'not_configured',
     });
-    ledger.authorize.mockResolvedValueOnce({
+    ledger.hold.mockResolvedValueOnce({
       decision: 'denied',
       reason: 'not_configured',
       holdId: null,
@@ -229,12 +313,14 @@ describe('usage API authorize refusals', () => {
     const app = createServer(ledger, creatorKeys, operationPolicies);
     const response = await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
         access_secret: 'secret',
         operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key',
       },
     });
@@ -312,12 +398,14 @@ describe('usage API error envelope', () => {
     const app = createServer(ledger, failingKeys, operationPolicies);
     const response = await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
         access_secret: 'secret',
         operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key',
       },
     });
@@ -367,12 +455,14 @@ describe('usage API operational routes', () => {
     const app = createServer(ledger, creatorKeys, operationPolicies);
     await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       headers: { authorization: 'Bearer secret' },
       payload: {
         entitlement_id: entitlementId,
         access_secret: 'secret',
         operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key',
       },
     });
@@ -382,9 +472,7 @@ describe('usage API operational routes', () => {
     expect(response.body).toContain(
       'usage_authorize_decisions_total{decision="allowed"} 1',
     );
-    expect(response.body).toContain(
-      'route="/v1/usage/authorize",status="200"} 1',
-    );
+    expect(response.body).toContain('route="/v1/usage/hold",status="200"} 1');
     await app.close();
   });
 
@@ -410,12 +498,14 @@ describe('usage API operational routes', () => {
     };
     const authorize = await app.inject({
       method: 'POST',
-      url: '/v1/usage/authorize',
+      url: '/v1/usage/hold',
       headers,
       payload: {
         entitlement_id: entitlementId,
         access_secret: 'secret',
         operation: 'call',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key-1',
       },
     });

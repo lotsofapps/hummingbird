@@ -851,7 +851,7 @@ suite('fake-buyer server', () => {
     const allLogs = [...serviceLines, ...usageLines, ...fakeLines].join('\n');
     expect(allLogs).not.toContain(accessSecret);
     expect(allLogs).not.toContain('hb_use');
-    expect(fakeLines.join('\n')).toContain('"event":"creator.use.authorized"');
+    expect(fakeLines.join('\n')).toContain('"event":"creator.use.held"');
     expect(fakeLines.join('\n')).toContain('"event":"creator.use.settled"');
     expect(fakeLines.join('\n')).toContain('"event":"creator.use.released"');
   });

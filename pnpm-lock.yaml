@@ -162,9 +162,6 @@ importers:
       '@hummingbird/observability':
         specifier: workspace:*
         version: link:../../packages/observability
-      hummingbird-creator-sdk:
-        specifier: workspace:*
-        version: link:../../packages/creator-sdk
     devDependencies:
       playwright-core:
         specifier: ^1.65.1
@@ -230,8 +227,6 @@ importers:
       zod:
         specifier: ^4.1.12
         version: 4.6.7
-
-  packages/creator-sdk: {}
 
   packages/db:
     dependencies:

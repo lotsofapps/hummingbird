@@ -353,7 +353,7 @@ Metrics:
 | ----------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `http_requests_total`                     | counter   | Requests by method, route pattern and status.                                                                              |
 | `http_request_duration_seconds`           | histogram | Request latency by the same labels.                                                                                        |
-| `usage_authorize_decisions_total`         | counter   | Usage authorize decisions by outcome.                                                                                      |
+| `usage_authorize_decisions_total`         | counter   | Usage hold decisions by outcome.                                                                                           |
 | `hummingbird_forwarded_for_ignored_total` | counter   | Creator API requests that carried `X-Forwarded-For` while no proxy was trusted. Only registered when `TRUST_PROXY` is off. |
 | `hummingbird_claims_issued`               | gauge     | Claim codes issued.                                                                                                        |
 | `hummingbird_claims_redeemed`             | gauge     | Claim codes redeemed.                                                                                                      |
@@ -365,8 +365,8 @@ Alert suggestions:
 - `hummingbird_orders_pending_confirmation > 0` for more than 15 minutes: the platform
   already sends one `confirmation_pending` webhook; this gauge is the backstop.
 - `hummingbird_orders_resolution_required > 0`: a creator must resolve or refund.
-- `increase(http_request_duration_seconds_count{route="/v1/usage/authorize"}[5m])`
-  and the matching `_bucket` series measure the authorize p99 KPI.
+- `increase(http_request_duration_seconds_count{route="/v1/usage/hold"}[5m])`
+  and the matching `_bucket` series measure the hold p99 KPI.
 - `increase(hummingbird_forwarded_for_ignored_total[5m]) > 0`: traffic arrived through a
   proxy that `TRUST_PROXY` does not name. Request addresses, the per-address
   rate limit and the purchase cookie's `Secure` flag are wrong until it does.
@@ -515,8 +515,9 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `PRODUCT_REF`                | Contract-check product reference                                                                          | not used                                | The contract check reserves an unknown product.                                                         |
 | `CREATOR_KEY`                | Load-check creator API key                                                                                | not used                                | The load check receives 401.                                                                            |
 | `ENTITLEMENT_ID`             | Load-check entitlement ID                                                                                 | not used                                | The load check spends against nothing.                                                                  |
-| `ACCESS_SECRET`              | Load-check access secret                                                                                  | not used                                | Every authorize call is denied.                                                                         |
+| `ACCESS_SECRET`              | Load-check access secret                                                                                  | not used                                | Every hold call is denied.                                                                              |
 | `OPERATION`                  | Load-check operation, default `call`                                                                      | not used                                | The plan may not price the named operation.                                                             |
+| `UNITS`                      | Load-check units held per request, default `1`                                                            | not used                                | The hold asks for a block the entitlement cannot cover, or the run holds fewer units than intended.       |
 | `REQUESTS`                   | Load-check request count, default `200`                                                                   | not used                                | The measurement is too small to mean anything.                                                          |
 | `CONCURRENCY`                | Load-check concurrency, default `50`                                                                      | not used                                | The measurement does not reach the intended load.                                                       |
 | `PADDLE_NOTIFICATION_SECRET` | Fake creator checkout face: the secret Paddle signs its notice with                                       | not used                                | The fake cannot verify the signed notice, so the checkout face stays closed and no paid notice is sent. |
@@ -547,8 +548,8 @@ item's provider name and acknowledged
 price link, and no provider API key, webhook secret, provider account id or
 read key. Checkout appends the order, amount and checkout key to that page. The
 provider notifies the creator service, not the platform: the creator verifies
-the notice with its own notification secret, converts it with the creator SDK
-and sends the paid notice with its creator credentials. The platform accepts no
+the notice with its own notification secret, converts it in its own service and
+sends the paid notice with its creator credentials. The platform accepts no
 provider webhook and stores no provider credential. The paid notice must
 carry the order's checkout key, so a notice for one order cannot complete
 another.
@@ -615,7 +616,7 @@ retention period.
 
 `<expire-holds>` releases every open `budget_hold` whose `expires_at` has
 passed and returns its units to the entitlement budget. Without it, an expired
-hold on an idle entitlement keeps its units and the creator's next `authorize`
+hold on an idle entitlement keeps its units and the creator's next `hold`
 is denied. Run it on a timer; two hosts may run it at the same time, and a
 repeated run releases nothing. On the Render target the timer is
 `.github/workflows/sweep-stg.yml`, described under
@@ -761,14 +762,14 @@ Authorization: Bearer <OPERATOR_TOKEN>
 
 The route sets `revoked_at`, purges the stored access-secret hash, and appends
 an audit row with before and after state. It is idempotent. Every
-`POST /v1/usage/authorize` call must present the entitlement's access secret;
+`POST /v1/usage/hold` call must present the entitlement's access secret;
 a missing, mismatched, revoked or purged secret is denied. A hold taken before
 revocation still settles or releases, and the TTL sweep still expires open
 holds.
 
-### Usage authorize order and error codes
+### Usage hold order and error codes
 
-The ledger decides an authorize call in one transaction, in this order. Each
+The ledger decides a hold call in one transaction, in this order. Each
 step can refuse the call. Every refusal after step 1 appends one `audit_log`
 row with the decision and its reason; step 1 has no entitlement row to attach
 one to.
@@ -1114,7 +1115,7 @@ target to decide:
 services, so the sweep is the same release staging serves; it reaches Neon with
 `DATABASE_URL` from the `stg` environment secret `STG_DATABASE_URL`. That is the
 one copy of the database URL outside the services — `deploy-render.yml` still
-holds none. Without the sweep, budget decisions stay correct: `authorize`,
+holds none. Without the sweep, budget decisions stay correct: `hold`,
 `settle`, `release` and `balance` each expire their own entitlement's due holds
 before reading the balance, so an active creator always sees the true figure.
 What is late is the `ledger_entry(kind='expire')` row, the `audit_log` row, and
@@ -1605,7 +1606,7 @@ routes, creates a project and sets its checkout URL, creates a plan, a plan
 version and an item, publishes the item, reads it as a buyer, starts checkout,
 sends the creator's
 paid notice twice, redeems the claim twice (the second must be refused) and
-drives usage authorize, settle and release. It carries one run id on every request, prints
+drives usage hold, settle and release. It carries one run id on every request, prints
 one line per step and writes the same lines to `var/runs/<run-id>.jsonl`.
 
 After the run the wrapper prints that journal, then the lines from the fake
@@ -1617,7 +1618,7 @@ stack, so a hand-run fake buyer leaves the stack up.
 
 The fake buyer reads `BASE_URL`, `USAGE_BASE_URL`, `OPERATOR_TOKEN`,
 `CREATOR_ENDPOINT`, `CREATOR_BEARER_TOKEN`, optional `BUYER_URL` (defaults to
-the SDK's platform buyer origin), optional `JOURNAL_DIR` (default `var/runs`). It refuses to run with
+the platform buyer origin), optional `JOURNAL_DIR` (default `var/runs`). It refuses to run with
 `NODE_ENV=production`, and no production entrypoint imports it.
 
 ## Staging money-path fixture

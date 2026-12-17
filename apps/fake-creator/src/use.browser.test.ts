@@ -147,6 +147,8 @@ describe('fake-creator use page in a real browser', () => {
     expect(calls[0]?.body).toMatchObject({
       access_secret: 'secret-abc',
       operation: 'answer',
+      units: 1,
+      ttl_seconds: 300,
     });
 
     await page.click('#settle');

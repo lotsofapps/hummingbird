@@ -3,11 +3,13 @@ import { z } from 'zod';
 const id = z.string().uuid();
 const idempotencyKey = z.string().min(1).max(255);
 
-export const authorizeRequest = z.object({
+export const holdRequest = z.object({
   /** Optional: the access secret alone resolves the entitlement. */
   entitlement_id: id.optional(),
   access_secret: z.string().min(1).max(256),
   operation: z.string().min(1).max(128),
+  units: z.number().int().positive().safe(),
+  ttl_seconds: z.number().int().min(1).max(3600).default(300),
   idempotency_key: idempotencyKey,
 });
 
@@ -22,7 +24,7 @@ export const releaseRequest = z.object({
   idempotency_key: idempotencyKey,
 });
 
-export type AuthorizeRequest = z.infer<typeof authorizeRequest>;
+export type HoldRequest = z.infer<typeof holdRequest>;
 export type SettleRequest = z.infer<typeof settleRequest>;
 export type ReleaseRequest = z.infer<typeof releaseRequest>;
 

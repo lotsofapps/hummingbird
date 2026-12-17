@@ -37,9 +37,11 @@ full text, examples, and endpoint details.
 - **Use link:** when an item names an HTTPS `service_url`, claim redemption
   and purchase status return a use link shaped `<service_url>?hb_use=<secret>`
   (or `&hb_use=<secret>` when the service URL already has a query). The
-  creator's server reads `hb_use` from the buyer request and validates it as
-  `access_secret` with `POST /v1/usage/authorize`, then settles or releases the
-  hold.
+  creator's server reads `hb_use` from the buyer request and calls
+  `POST /v1/usage/hold` with `access_secret` from `hb_use`, `operation`, a
+  block of `units`, and `ttl_seconds`. It counts units locally per request,
+  settles actual units at the end, or releases the hold if nothing ran. Unused
+  units return at settle or when the hold's TTL expires.
 - **Never log:** server keys, access secrets, claim codes, purchase handles,
   ticket tokens or links, integration links or tokens, recovery sessions or
   codes, checkout keys, provider webhook secrets, use links or their `hb_use`
@@ -89,7 +91,7 @@ Raw guide files:
 | Orders and creator reads | `GET /v1/orders?project_id=&limit=`, `GET /v1/orders/:id?project_id=`, `GET /v1/entitlements?project_id=&limit=`, `GET /v1/claims?project_id=&limit=`, `POST /v1/claims/:id/reveal?project_id=`, `GET /v1/entitlements/:id/balance?project_id=`, `GET /v1/audit?project_id=&limit=`, `GET /v1/alerts?project_id=&limit=`, `GET /v1/provider-fees` |
 | Public buyer | `GET /v1/public/config`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `POST /v1/public/claims/preview`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code`, `POST /v1/public/integrations/:token/claim-code` |
 | Purchase recovery | `POST /v1/public/purchase-recovery`, `POST /v1/public/purchase-recovery/verify`, `GET /v1/public/purchase-recovery/orders`, `POST /v1/public/purchase-recovery/handle` |
-| Usage API | `POST /v1/usage/authorize`, `POST /v1/usage/settle`, `POST /v1/usage/release`, `GET /v1/entitlements/:id/balance` |
+| Usage API | `POST /v1/usage/hold`, `POST /v1/usage/settle`, `POST /v1/usage/release`, `GET /v1/entitlements/:id/balance` |
 | Operator | `/v1/operator/creators`, `/v1/operator/creators/:creatorId/verified-email`, `/v1/operator/creators/:creatorId/keys`, `/v1/operator/creators/:creatorId/endpoint`, `/v1/operator/creators/:creatorId/keys/:keyId`, `/v1/operator/entitlements/:entitlementId/revoke`, `/v1/operator/requests`, `/v1/operator/orders/:orderId/support-handle` |
 | Health | `GET /healthz`, `GET /readyz`, `GET /version` (Creator API), `GET /metrics` |
 
@@ -101,14 +103,16 @@ calls.
 1. Read `GET /v1/public/items/<link_id>` to see what a buyer sees.
 2. For a creator service, send `Authorization: Bearer $HUMMINGBIRD_SERVER_KEY`
    and a project id from `GET /v1/projects`.
-3. For usage, call `POST /v1/usage/authorize` before doing work. Treat every
-   non-`allowed` answer, timeout, or transport error as refusal.
+3. For usage, call `POST /v1/usage/hold` with a block of `units` and
+   `ttl_seconds` before doing work. Treat every non-`allowed` answer, timeout,
+   or transport error as refusal.
 4. For a Direct sale, call `POST /v1/items/<item_id>/claim-code` with a
    fresh `idempotency_key` (a retry key) and, when you have one, the other
    channel's transaction number in `payment_code`. Keep the two separate: the
    key makes retries safe, and the payment code names the external payment.
-5. On a timeout, retry with the same idempotency key. Never retry a new key for
-   the same logical operation.
+5. On a timeout, retry with the same idempotency key and the same body. A hold
+   with the same key and same body replays the saved response; a changed body
+   with the same key is `409`. Use a new key for a new block.
 
 ## What Hummingbird is
 
@@ -131,7 +135,7 @@ ledger.
 | Claim link / ticket | A Direct sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
 | Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the item names a `service_url`, a `use_link`. |
 | Use link | A buyer's link to the creator's own service. Its shape is `<service_url>?hb_use=<access_secret>`, or `<service_url>&hb_use=<access_secret>` when `service_url` already has a query string. The creator's server reads `hb_use` and validates it with the Usage API. |
-| Usage API | The service that authorizes and records spending against an entitlement's budget with atomic holds. |
+| Usage API | The service that holds blocks of units and records spending against an entitlement's budget with atomic holds. |
 | Paid notice | The creator service's authenticated statement that a provider payment completed. The platform checks the stored order key, tenant, pending state, and 7-day window, then records the reported amount and currency as the actual paid amount and currency. |
 | Service URL | The HTTPS page a paid buyer's use link opens: `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query. Required for an item, with no credentials and no fragment, and checked by the console before publish. |
 | Creator endpoint | The HTTPS host the platform calls for product metadata, reservations, and reservation confirmation. |
@@ -147,7 +151,7 @@ Buyer → Creator API public purchase routes → reserve unit + write pending or
        → platform confirms reservation consumption
        → claim code issued → buyer redeems → entitlement + access secret + use link
 
-Buyer → use link (`hb_use`) → Creator service → Usage API → PostgreSQL budget ledger (authorize / settle / release)
+Buyer → use link (`hb_use`) → Creator service → Usage API → PostgreSQL budget ledger (hold / settle / release)
 
 Direct sale → creator mints ticket or claim code (mode on every creator request)
            → reservation consumed → claim code / link spend
@@ -248,11 +252,15 @@ step needs; full request and response shapes are in the linked sections.
 5. **Serve the use link and meter usage.** The use link is
    `<service_url>?hb_use=<secret>` (or `&hb_use=<secret>` when the service URL
    already has a query). The creator service reads `hb_use` on the server and
-   calls `POST /v1/usage/authorize` with `access_secret` from `hb_use`,
-   `operation`, and a fresh `idempotency_key`, then `POST /v1/usage/settle` or
-   `POST /v1/usage/release` with `hold_id`. `GET /v1/entitlements/:id/balance`
-   reads remaining budget. Next: metered work runs only on
-   `decision: "allowed"`. See [Serve the buyer's use link](#serve-the-buyers-use-link)
+   calls `POST /v1/usage/hold` once per buyer session with `access_secret` from
+   `hb_use`, `operation`, a block of `units`, `ttl_seconds`, and a fresh
+   `idempotency_key`. It counts units locally per request, stops when the
+   block runs low, and calls `POST /v1/usage/settle` with the actual units at
+   the end, or `POST /v1/usage/release` if nothing ran. Unused units return at
+   settle or when the hold expires. Time-based access needs no hold; one-time
+   use is a block of 1. `GET /v1/entitlements/:id/balance` reads remaining
+   budget. Next: metered work runs only on `decision: "allowed"`. See
+   [Serve the buyer's use link](#serve-the-buyers-use-link)
    and [Usage API and budget ledger](#usage-api-and-budget-ledger).
 6. **Read creator records.** `GET /v1/orders`, `GET /v1/orders/:id`,
    `GET /v1/entitlements`, `GET /v1/claims`, `POST /v1/claims/:id/reveal`,
@@ -648,10 +656,10 @@ curl -s -X PUT "$PLATFORM/v1/items/<item_id>/provider-price" \
   -H 'content-type: application/json' \
   -d '{"plan_version_id":"<plan_version_id>","provider_price_id":"pri_123"}'
 
-curl -s -X POST "$PLATFORM/v1/usage/authorize" \
+curl -s -X POST "$PLATFORM/v1/usage/hold" \
   -H "authorization: Bearer $KEY" \
   -H 'content-type: application/json' \
-  -d '{"access_secret":"<access_secret or hb_use>","operation":"generate","idempotency_key":"job:1"}'
+  -d '{"access_secret":"<access_secret or hb_use>","operation":"generate","units":1,"ttl_seconds":300,"idempotency_key":"job:1"}'
 
 curl -s -X POST "$PLATFORM/v1/items/<item_id>/claim-code" \
   -H "authorization: Bearer $KEY" \
@@ -666,10 +674,10 @@ mode params in `X-Hummingbird-Params` and the body; see
 [Your service endpoint contract](#your-service-endpoint-contract). Your service
 calls `POST /v1/orders/:id/paid-notice` for payment proof,
 `POST /v1/items/:id/claim-code` for a Direct sale, and
-`POST /v1/usage/authorize` before metered work.
+`POST /v1/usage/hold` before metered work.
 
-No SDK package is published yet. Use the direct paid-notice HTTP call in
-[Paid notice](#paid-notice) as the primary integration.
+Creators call these HTTP routes directly; the examples in this guide are the
+integration.
 
 ### 1. Creator account and sign-in
 
@@ -1080,10 +1088,9 @@ unrevoked return the same link. `service_url` must be HTTPS, with no username,
 password, or fragment.
 
 The buyer opens the use link. The request to your service URL carries `hb_use`
-in its query string. Read `hb_use` on your server and validate it with
-`POST /v1/usage/authorize`, passing the value as `access_secret` in the JSON
-request body. Do this check before metered work. A browser-only check is not
-validation.
+in its query string. Read `hb_use` on your server and call
+`POST /v1/usage/hold` with the value as `access_secret` in the JSON request
+body. Do this before metered work. A browser-only check is not validation.
 
 Rules for the code:
 
@@ -1094,28 +1101,74 @@ Rules for the code:
   `Referrer-Policy: no-referrer` on the response, or redirect to your clean
   service URL after you read the code.
 - Never put the code in a URL sent to Hummingbird. The Usage API receives it
-  only in the JSON body of `authorize`, authenticated with your server key.
+  only in the JSON body of `hold`, authenticated with your server key.
 - Reject a missing or empty `hb_use` before calling the Usage API, for example
   with HTTP 400.
 
-What the validation means:
+#### The hold model
 
-- `allowed` with a `hold_id`: quota is held for up to 5 minutes. Do the work,
-  then settle the units used, or release the hold if the work did not start.
-  Settle and release are idempotent by `idempotency_key`.
-- `denied` (HTTP 200, no `hold_id`): quota is exhausted, or the entitlement has
-  expired or was revoked. Refuse the work. `remaining` may be 0. Do not retry in
-  a loop.
-- HTTP 403 `forbidden`: the code is invalid or revoked, or `operation` is not
-  in the purchased plan. Refuse the work. Revocation purges the stored secret,
-  so a revoked code no longer resolves and returns 403.
-- HTTP 401, 404, 409, 500, 503, or a timeout: fail closed. Do not do metered
-  work. Retry `authorize` with the same `idempotency_key` after backoff.
+The Usage API holds a block of units, not one operation. The creator service
+owns the block for one buyer session:
+
+1. **Hold once per buyer session.** Call `POST /v1/usage/hold` with
+   `access_secret`, `operation`, `units` (the block size), `ttl_seconds`, and a
+   fresh `idempotency_key`. An `allowed` answer returns `hold_id`, `units_held`,
+   `remaining`, and `expires_at`. Use one hold per buyer session; do not hold
+   again for each request.
+2. **Count units locally per request.** Before each metered request, check that
+   the block still has units left, count the units the request will use
+   locally, and stop when the block runs low. If the session needs more than
+   the block, either settle the used units and finish, or hold another block
+   with a new `idempotency_key`.
+3. **Settle actual units at the end.** Call `POST /v1/usage/settle` with
+   `hold_id` and `actual_units` (a positive integer, the units actually used).
+   Unused units in the block return to the balance at once. If nothing ran,
+   call `POST /v1/usage/release` with `hold_id` instead.
+4. **Expiry returns unused units.** A hold expires at `expires_at`, which is
+   `ttl_seconds` after creation (`ttl_seconds` is 1 to 3600, default 300).
+   Unused units return when the hold expires. Do not rely on expiry for
+   accounting; settle or release explicitly when the session ends.
+
+Time-based access needs no hold: validate the access secret and serve the
+page, and no units are reserved. One-time use is a block of 1: hold `units: 1`,
+run the one use, and settle `actual_units: 1`.
+
+`operation` must be a key in the purchased plan version's `operations` map. It
+labels the use and is checked against the plan; it does not set the held
+amount. `units` sets the block held.
+
+#### Idempotency and decisions
+
+- **Idempotency key:** your creator service makes one fresh key per call, for
+  example `crypto.randomUUID()`. The same key with the same body replays the
+  saved response (the same `hold_id`, `units_held`, and `expires_at`) and
+  creates no second hold. The same key with a changed body returns `409
+  conflict: idempotency key reused with different input`. A new key creates a
+  new hold. Retry a timed-out hold with the same key and the same body; use a
+  new key for a new block.
+- **`allowed` (HTTP 200, with `hold_id`):** the block is held until
+  `expires_at`. Count units locally, do the work, then settle the units used or
+  release the hold if work did not start. Settle and release are idempotent by
+  `idempotency_key`.
+- **`denied` (HTTP 200, `hold_id: null`, `units_held: 0`, `expires_at: null`):**
+  quota is exhausted, or the entitlement has expired or was revoked (with an
+  explicit `entitlement_id`). Refuse the work. `remaining` may be 0. Do not
+  retry in a loop.
+- **HTTP 403 `forbidden`:** the access secret is invalid or revoked, or
+  `operation` is not in the purchased plan. Refuse the work. Revocation purges
+  the stored secret, so a revoked code no longer resolves and returns 403.
+- **HTTP 401, 404, 409, 500, 503, or a timeout:** fail closed. Do not do
+  metered work. The Usage API has a 250 ms hard budget; past it the call fails
+  closed. Retry `hold` with the same `idempotency_key` and the same body after
+  backoff. On `409`, check whether the key was reused with a different body;
+  use a new key for a new block.
 
 A short server-side handler for the use link:
 
 ```js
 const PLATFORM = 'https://flea-market-dashboard.onrender.com'; // your platform origin
+const BLOCK_UNITS = 5;
+const HOLD_TTL_SECONDS = 300;
 
 export async function handleUse(request, response) {
   // Do not log request.url or the hb_use value.
@@ -1131,46 +1184,74 @@ export async function handleUse(request, response) {
     'content-type': 'application/json',
     authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
   };
-  const authResponse = await fetch(`${PLATFORM}/v1/usage/authorize`, {
+  const holdResponse = await fetch(`${PLATFORM}/v1/usage/hold`, {
     method: 'POST',
     headers,
     body: JSON.stringify({
       access_secret: secret,
       operation: 'answer',
+      units: BLOCK_UNITS,
+      ttl_seconds: HOLD_TTL_SECONDS,
       idempotency_key: crypto.randomUUID(),
     }),
   }).catch(() => null);
 
-  if (!authResponse || authResponse.status >= 500) {
+  if (!holdResponse || holdResponse.status >= 500) {
     response.writeHead(503, { 'content-type': 'text/plain' });
     response.end('Usage is unavailable. Try again shortly.');
     return;
   }
-  if (authResponse.status === 403) {
+  if (holdResponse.status === 403) {
     response.writeHead(403, { 'content-type': 'text/plain' });
     response.end('Access denied: this use link is not valid.');
     return;
   }
-  if (!authResponse.ok) {
+  if (!holdResponse.ok) {
     response.writeHead(502, { 'content-type': 'text/plain' });
     response.end('Could not check access.');
     return;
   }
-  const auth = await authResponse.json();
-  if (auth.decision !== 'allowed' || !auth.hold_id) {
+  const hold = await holdResponse.json();
+  if (hold.decision !== 'allowed' || !hold.hold_id) {
     response.writeHead(200, { 'content-type': 'text/plain' });
     response.end('Access denied: quota is exhausted or access has expired.');
     return;
   }
 
+  let blockLeft = hold.units_held;
+  let used = 0;
   try {
-    const result = await runModelWork(); // your service; result.units is usage
+    for (const prompt of requestsForThisSession) {
+      if (blockLeft < 1) {
+        // Stop when the block runs low. Settle actual units below, or hold
+        // another block here with a new idempotency_key.
+        throw new Error('hold block is used up');
+      }
+      blockLeft -= 1; // count units locally per request
+      await runModelWork(prompt);
+      used += 1;
+    }
+
+    if (used === 0) {
+      await fetch(`${PLATFORM}/v1/usage/release`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          hold_id: hold.hold_id,
+          idempotency_key: crypto.randomUUID(),
+        }),
+      });
+      response.writeHead(200, { 'content-type': 'text/plain' });
+      response.end('Nothing ran. The hold was released.');
+      return;
+    }
+
     const settled = await fetch(`${PLATFORM}/v1/usage/settle`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        hold_id: auth.hold_id,
-        actual_units: result.units,
+        hold_id: hold.hold_id,
+        actual_units: used,
         idempotency_key: crypto.randomUUID(),
       }),
     }).then((r) => r.json());
@@ -1184,7 +1265,7 @@ export async function handleUse(request, response) {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        hold_id: auth.hold_id,
+        hold_id: hold.hold_id,
         idempotency_key: crypto.randomUUID(),
       }),
     });
@@ -1195,13 +1276,13 @@ export async function handleUse(request, response) {
 
 `GET /v1/public/purchase` returns the same `use_link` to a valid purchase
 handle or recovered handle while access is active. The Usage API accepts
-`access_secret` alone; `entitlement_id` in `authorize` is optional.
+`access_secret` alone; `entitlement_id` in `hold` is optional.
 
-### Authorize, settle, and release directly
+### Hold, settle, and release directly
 
-When your service already has the `access_secret`, authorize before metered
-work, do the work, settle actual usage, or release the hold if work never
-started:
+When your service already has the `access_secret`, hold a block before metered
+work, count units locally per request, settle actual usage at the end, or
+release the hold if work never started:
 
 ```js
 const base = 'https://flea-market-dashboard.onrender.com';
@@ -1210,28 +1291,40 @@ const headers = {
   authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
 };
 
-const auth = await fetch(`${base}/v1/usage/authorize`, {
+const hold = await fetch(`${base}/v1/usage/hold`, {
   method: 'POST',
   headers,
   body: JSON.stringify({
     entitlement_id,
     access_secret,
     operation: 'generate',
-    idempotency_key: `job:${jobId}`,
+    units: 5,
+    ttl_seconds: 300,
+    idempotency_key: `job:${jobId}:hold`,
   }),
 }).then((r) => r.json());
 
-if (auth.decision !== 'allowed') {
-  throw new Error(`denied: remaining ${auth.remaining}`);
+if (hold.decision !== 'allowed') {
+  throw new Error(`denied: remaining ${hold.remaining}`);
 }
 
 try {
   const result = await runModelWork();
+  if (result.units === 0) {
+    return await fetch(`${base}/v1/usage/release`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        hold_id: hold.hold_id,
+        idempotency_key: `job:${jobId}:release`,
+      }),
+    }).then((r) => r.json());
+  }
   const settled = await fetch(`${base}/v1/usage/settle`, {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      hold_id: auth.hold_id,
+      hold_id: hold.hold_id,
       actual_units: result.units,
       idempotency_key: `job:${jobId}:settle`,
     }),
@@ -1242,7 +1335,7 @@ try {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      hold_id: auth.hold_id,
+      hold_id: hold.hold_id,
       idempotency_key: `job:${jobId}:release`,
     }),
   });
@@ -1252,10 +1345,11 @@ try {
 
 `entitlement_id` is optional. With `access_secret` alone, the Usage API
 resolves the entitlement from the secret hash; pass `entitlement_id` too when
-your service already has it. If quota is denied, the entitlement is expired, or
-a use link is revoked, the buyer must buy again. See the
-[Usage API and budget ledger](#usage-api-and-budget-ledger) section for exact
-response fields and timeout rules.
+your service already has it. A new block needs a new `idempotency_key`; a retry
+of the same hold sends the same key and the same body. If quota is denied, the
+entitlement is expired, or a use link is revoked, the buyer must buy again. See
+the [Usage API and budget ledger](#usage-api-and-budget-ledger) section for
+exact response fields and timeout rules.
 
 ## Your service endpoint contract
 
@@ -1365,7 +1459,7 @@ For a Paddle `transaction.completed` webhook:
 4. Treat `{"outcome":"paid"}` and `{"outcome":"duplicate"}` as success. Retry
    any other answer; the order stays pending.
 
-Direct HTTP example (no SDK package is published yet):
+Direct HTTP example:
 
 ```ts
 const { HUMMINGBIRD_SERVER_KEY } = process.env;
@@ -1399,22 +1493,55 @@ export async function notifyPaid(event) {
 The Usage API is a separate deployable reachable at the same public origin.
 It requires `Authorization: Bearer <server key>`. It writes the append-only
 PostgreSQL ledger and enforces no-overspend atomically. Its hard budget is
-250 ms; past that it denies and fails closed. Never cache an authorization
-decision. Creator-side order, entitlement, and claim reads are in
+250 ms; past that it denies and fails closed. Never cache a hold decision.
+Creator-side order, entitlement, and claim reads are in
 [Orders, entitlements, and claims API](#orders-entitlements-and-claims-api).
 
-### Authorize
+The Usage API has four calls:
 
-`POST /v1/usage/authorize`
+| Call | Purpose |
+| --- | --- |
+| `POST /v1/usage/hold` | Hold a block of `units` for up to `ttl_seconds` and return a `hold_id`. |
+| `POST /v1/usage/settle` | Record the actual units used and return the unused part of the hold. |
+| `POST /v1/usage/release` | Release an open hold and return all its units when nothing ran. |
+| `GET /v1/entitlements/:id/balance` | Read `remaining`, `held`, and `state`. |
+
+A creator service holds one block per buyer session, counts units locally per
+request, stops when the block runs low, and settles the actual units at the
+end. Time-based access needs no hold; one-time use is a block of 1. Unused
+units return at settle or when the hold's TTL expires. All four calls fail
+closed: on a timeout, transport error, or `5xx`, do not run metered work.
+
+### Hold
+
+`POST /v1/usage/hold`
 
 ```json
 {
   "entitlement_id": "<uuid, optional when access_secret is present>",
   "access_secret": "<secret from redemption or hb_use from the use link>",
   "operation": "generate",
-  "idempotency_key": "job:123"
+  "units": 5,
+  "ttl_seconds": 300,
+  "idempotency_key": "session:123:hold:1"
 }
 ```
+
+Request fields:
+
+- `entitlement_id` is optional; `access_secret` alone resolves the entitlement.
+- `access_secret` is the secret from redemption or `hb_use` from the use link.
+- `operation` must be a key in the purchased plan version's `operations` map.
+  It labels the use and is checked against the plan; it does not set the held
+  amount.
+- `units` is a required positive integer: the block of units to hold.
+- `ttl_seconds` is an optional integer from 1 to 3600, default 300. The hold
+  expires `ttl_seconds` after creation; unused units return at expiry.
+- `idempotency_key` is made by your creator service, one fresh key per call.
+  The same key with the same body replays the saved response (the same
+  `hold_id`, `units_held`, and `expires_at`) and creates no second hold. The
+  same key with a changed body returns `409 conflict: idempotency key reused
+  with different input`. A new key creates a new hold.
 
 Response:
 
@@ -1422,33 +1549,34 @@ Response:
 {
   "decision": "allowed",
   "hold_id": "<uuid>",
-  "units_held": 1,
-  "remaining": 99,
+  "units_held": 5,
+  "remaining": 95,
   "expires_at": "2026-12-15T10:05:00.000Z"
 }
 ```
 
-`entitlement_id` is optional; `access_secret` alone resolves the entitlement.
-`operation` must be a key in the purchased plan version's `operations` map; its
-cost is the units held. A hold expires 5 minutes after it is created. The
-authorize call checks and reserves budget in one transaction. With
-`access_secret` alone, the entitlement is resolved from the secret hash, so a
-creator service that only received the buyer's use link can authorize without
+The hold call checks and reserves the block in one transaction. Use one hold
+per buyer session and count units locally per request; hold another block with
+a new `idempotency_key` only when the block runs low and more work is needed.
+With `access_secret` alone, the entitlement is resolved from the secret hash,
+so a creator service that only received the buyer's use link can hold without
 knowing `entitlement_id`. Pass `entitlement_id` too when you have it.
 
 - A bad, missing, or revoked access secret, or an operation not in the plan,
   returns `403 forbidden`.
-- An entitlement outside the creator or unknown id returns `404 not_found`.
+- An entitlement outside the creator or an unknown id returns `404 not_found`.
 - Exhausted budget and an expired entitlement return `200` with
-  `decision: "denied"` and no `hold_id`, so callers can read `remaining`. A
-  revoked entitlement presented with its explicit `entitlement_id` may also
-  return `200 denied`; a revoked code alone returns `403` because revocation
-  purges its stored hash. Do not treat a denied decision as an error response;
-  refuse the work.
-- A malformed body returns `400 invalid_request`; missing/revoked key returns
-  `401 unauthorized`; a ledger timeout or unavailable store answers `503` or
-  `500` and must be treated as denial.
-- Retry a timed-out authorize with the same `idempotency_key`.
+  `decision: "denied"`, `hold_id: null`, `units_held: 0`, and
+  `expires_at: null`, so callers can read `remaining`. A revoked entitlement
+  presented with its explicit `entitlement_id` may also return `200 denied`; a
+  revoked code alone returns `403` because revocation purges its stored hash.
+  Do not treat a denied decision as an error response; refuse the work.
+- A malformed body, including invalid `units` or `ttl_seconds`, returns
+  `400 invalid_request`; missing or revoked key returns `401 unauthorized`; a
+  ledger timeout or unavailable store answers `503` or `500` and must be
+  treated as denial.
+- Retry a timed-out hold with the same `idempotency_key` and the same body; the
+  saved response replays. Use a new key for a new block.
 
 ### Settle
 
@@ -1457,16 +1585,16 @@ knowing `entitlement_id`. Pass `entitlement_id` too when you have it.
 ```json
 {
   "hold_id": "<uuid>",
-  "actual_units": 0,
-  "idempotency_key": "job:123:settle"
+  "actual_units": 1,
+  "idempotency_key": "session:123:settle"
 }
 ```
 
-`actual_units` is a positive integer; if the work used less than the hold, the
-difference returns to the balance. Response:
+`actual_units` is a positive integer. If the work used less than the held
+block, the difference returns to the balance. Response:
 
 ```json
-{ "settled": 1, "units_returned": 0, "remaining": 99 }
+{ "settled": 1, "units_returned": 4, "remaining": 99 }
 ```
 
 Settle is idempotent by `idempotency_key`. Repeating with the same key returns
@@ -1480,13 +1608,13 @@ do not retry with a new key. Use `release` if no work ran.
 ```json
 {
   "hold_id": "<uuid>",
-  "idempotency_key": "job:123:release"
+  "idempotency_key": "session:123:release"
 }
 ```
 
 Response includes `released` (boolean) and `remaining`. Repeating with the same
 key is safe. Release a hold when work did not start; an expired hold releases
-itself.
+itself and returns its unused units.
 
 ### Balance
 
@@ -1505,12 +1633,14 @@ See [Orders, entitlements, and claims API](#orders-entitlements-and-claims-api).
 
 | Status | Code | Remedy |
 | --- | --- | --- |
-| `400` | `invalid_request` | Send UUID ids, non-empty operation/key, positive integer units. |
+| `200` | `decision: "denied"` | Refuse the work. Read `remaining` and ask the buyer to purchase or wait for held units to settle or expire. |
+| `400` | `invalid_request` | Send UUID ids, non-empty operation/key, positive integer `units`, and `ttl_seconds` 1-3600. |
 | `401` | `unauthorized` | Use the creator server key as Bearer. |
 | `403` | `forbidden` | Check the access secret, entitlement ownership, and that `operation` exists in the purchased plan version. |
 | `404` | `not_found` | Check entitlement id and that it belongs to this creator. |
-| `409` | `conflict` | Hold is expired, already settled/released, or state changed; read balance and start a new authorize if the buyer still has budget. |
-| `503` | `unavailable` | Fail closed. Retry the same idempotency key after a short backoff; never authorize on a timeout. |
+| `409` | `conflict` | The idempotency key was reused with a different body, or the hold is expired or already settled/released. Read balance; start a new hold with a new key if the buyer still has budget. |
+| `500` | `misconfigured` | Fail closed; report the `request_id` to the operator. |
+| `503` | `unavailable` | Fail closed. Retry the same idempotency key and same body after a short backoff; never do metered work on a timeout. |
 
 ## Direct sales and claim codes
 
@@ -1975,149 +2105,6 @@ for a missing or malformed query; `401 unauthorized`.
 | `500` | `misconfigured` | Server configuration or unexpected failure. | Treat as fail closed; report the `request_id` to the operator. |
 | `503` | `unavailable` | Store temporarily unavailable or feature unavailable. | Retry with backoff; reads are safe to retry. |
 
-## SDK reference
-
-**Not yet published.** `hummingbird-creator-sdk` is not on npm yet. Do not
-install or import it. Use the direct HTTP calls in this guide, such as the
-paid notice call in section 7 and `POST /v1/items/<item_id>/claim-code` in the
-API reference. The helper API below describes the package when it is published.
-
-When published, `hummingbird-creator-sdk` will be an ES module for Node.js 22
-or later. It has no runtime dependencies and does not store credentials.
-
-### `verifyPaddleWebhook`
-
-```ts
-verifyPaddleWebhook({
-  rawBody,          // string or Uint8Array, exactly as received
-  signature,        // Paddle-Signature header
-  secret,           // Paddle notification secret
-  now?,             // optional Date, default now
-  toleranceSeconds?,// optional, default 5
-}): boolean
-```
-
-Verify before parsing JSON. It checks `ts=...;h1=...` HMAC-SHA256 over
-`<ts>:<rawBody>`, requires the timestamp within the tolerance, and uses a
-constant-time comparison.
-
-### `convertPaddleWebhook`
-
-```ts
-convertPaddleWebhook(event): {
-  orderId: string;
-  checkoutKey: string;
-  amountMinor: number;
-  currency: string;
-}
-```
-
-It reads `data.custom_data.order_id` as `orderId`,
-`data.custom_data.checkout_nonce` as `checkoutKey`,
-`data.details.totals.subtotal` as a positive safe-integer `amountMinor`, and
-`data.currency_code` as a three-uppercase-letter `currency`. It throws before
-any network call when a value is missing or invalid. It does not verify the
-signature.
-
-### `postPaidNotice`
-
-```ts
-postPaidNotice({
-  target?: 'production' | 'staging' | 'development',
-  origin?: string,          // exact origin you already checked; takes place of target
-  apiKey: string,           // creator server key
-  orderId: string,
-  checkoutKey: string,
-  amountMinor: number,
-  currency: string,
-  fetch?: typeof fetch,
-  signal?: AbortSignal,
-}): Promise<Response>
-```
-
-Posts `{"checkout_key","amount_minor","currency"}` to
-`POST /v1/orders/<orderId>/paid-notice` with `Authorization: Bearer <apiKey>`.
-The platform records `amountMinor` and `currency` as the order's actual paid
-amount and currency; they may differ from the order snapshot.
-The response is the raw `fetch` response; the JSON body is `{outcome}`. In
-production with no `target` or `origin`, it throws before any request.
-Development/test/unset `NODE_ENV` defaults to development.
-
-### `issueClaimCode`
-
-```ts
-issueClaimCode({
-  target?: 'production' | 'staging' | 'development',
-  origin?: string,
-  apiKey: string,           // creator server key
-  itemId: string,
-  projectId: string,
-  idempotencyKey: string,   // 8-128 printable ASCII retry key
-  paymentCode?: string,     // optional external transaction or receipt code
-  channel?: string,
-  amountMinor?: number,     // defaults to item price
-  fetch?: typeof fetch,
-  signal?: AbortSignal,
-}): Promise<Response>
-```
-
-It posts `{"project_id","idempotency_key"}` plus optional `"payment_code"`,
-`"channel"` and `"amount_minor"` to
-`POST /v1/items/<itemId>/claim-code` with `Authorization: Bearer <apiKey>`.
-`paymentCode` is stored on the sale and claim and shown to the creator; it is
-not the idempotency key.
-The response is the raw `fetch` response with body `{"claim_code":"..."}`. A
-repeat with the same key returns the same code without a second order or
-reservation. A `503` means the reservation was unavailable; no code was issued.
-Retry with the same key.
-
-Example (direct HTTP call, because the package is not published yet):
-
-```js
-const response = await fetch(
-  `https://flea-market-dashboard.onrender.com/v1/items/${itemId}/claim-code`,
-  {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
-    },
-    body: JSON.stringify({
-      project_id: projectId,
-      idempotency_key: crypto.randomUUID(),
-      payment_code: otherChannelTransactionNumber,
-      channel: 'wechat',
-      amount_minor: 1999,
-    }),
-  },
-);
-if (!response.ok) {
-  const detail = await response.text();
-  throw new Error(`claim code failed: ${response.status} ${detail}`);
-}
-const { claim_code } = await response.json();
-```
-
-### `authorizeUsage`, `settleUsage`, `releaseUsage`
-
-The package also exports `authorizeUsage`, `settleUsage`, `releaseUsage`, and
-`UsageApiError`. They post the same JSON bodies as the Usage API routes in
-[Usage API and budget ledger](#usage-api-and-budget-ledger) and return the
-parsed result:
-
-- `authorizeUsage({target?, origin?, apiKey, entitlementId?, accessSecret, operation, idempotencyKey, fetch?, signal?})` posts to `POST /v1/usage/authorize`; `entitlementId` is optional because the access secret alone resolves the entitlement.
-- `settleUsage({target?, origin?, apiKey, holdId, actualUnits, idempotencyKey, fetch?, signal?})` posts to `POST /v1/usage/settle`.
-- `releaseUsage({target?, origin?, apiKey, holdId, idempotencyKey, fetch?, signal?})` posts to `POST /v1/usage/release`.
-
-A failed HTTP response throws `UsageApiError` with `status` and a message.
-
-### Low-level helpers
-
-- `platformOrigins` — the three base URLs: development, staging, production.
-- `postToPlatform({ target?, origin?, path, body, headers, fetch?, signal? })`
-  — POST to `<origin><path>`; used by the helpers above. Both `target` and
-  `origin` choices are explicit in production.
-
 ## API reference
 
 Every path is relative to the environment base URL. JSON request and response
@@ -2400,7 +2387,7 @@ and response detail.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
-| `POST /v1/usage/authorize` | `{entitlement_id?, access_secret, operation, idempotency_key}` | `{decision, hold_id, units_held, remaining, expires_at}` | `200 denied` for exhausted budget, expiry, or revoked with explicit id; `403` invalid/revoked secret or unknown operation; `400`, `401`, `404`, `409`, `503` as above. Fail closed on timeout (250 ms hard cap). |
+| `POST /v1/usage/hold` | `{entitlement_id?, access_secret, operation, units, ttl_seconds?, idempotency_key}` | `{decision, hold_id, units_held, remaining, expires_at}` | `200 denied` for exhausted budget, expiry, or revoked with explicit id; `403` invalid/revoked secret or unknown operation; `400` invalid units/ttl_seconds or body; `409` idempotency key reused with different input; `401`, `404`, `503` as above. Fail closed on timeout (250 ms hard cap). |
 | `POST /v1/usage/settle` | `{hold_id, actual_units, idempotency_key}` | `{settled, units_returned, remaining}` | `400`, `401`, `403`, `404`, `409`, `503`. Idempotent. |
 | `POST /v1/usage/release` | `{hold_id, idempotency_key}` | `{released, remaining}` | `400`, `401`, `403`, `404`, `409`, `503`. Idempotent. |
 | `GET /v1/entitlements/:id/balance` | Path entitlement id | `{remaining, held, state}` | `404` unknown/foreign; `401`. |
@@ -2438,7 +2425,7 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
 | Creator endpoint call deadline | 5 seconds; response cap 16 KiB |
 | Creator endpoint host | HTTPS public host; private/loopback refused outside development allowlist |
 | Usage API budget | 250 ms hard timeout; fail closed |
-| Usage hold lifetime | 5 minutes; expired holds release themselves |
+| Usage hold block | Positive integer `units`; `ttl_seconds` 1-3600, default 300; unused units return at settle or expiry |
 | Paid notice window | While order is pending, within 7 days of checkout start |
 | Checkout idempotency key | UUID |
 | Ticket idempotency key | UUID |
@@ -2458,13 +2445,13 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
 - Browser redirects and buyer claims are never payment proof. Only a valid
   creator-authenticated paid notice marks payment; only confirmed reservation
   consumption plus payment issues a claim.
-- Overspend is the primary failure to prevent. Usage authorizes and reserves
+- Overspend is the primary failure to prevent. Usage holds blocks and reserves
   atomically in PostgreSQL, expires holds, and fails closed on timeout,
   unavailable storage, or bad configuration. Never treat a timeout as allowed.
 - Tenant scope comes from the validated API key or verified sign-in session
   mapped to an operator-provisioned creator. A caller-supplied creator id is
   never trusted. Foreign resources are reported as generic `404`.
-- The ledger is append-only. Settles and releases are idempotent; authorization
+- The ledger is append-only. Settles and releases are idempotent; hold
   idempotency prevents a retry from double-holding.
 - Access secrets and claim codes are shown once. The platform stores hashes or
   ciphertext, never plaintext in logs; claim reveal is audited and no-store. A
@@ -2523,9 +2510,10 @@ paths to the staging fleet.
    verify the fake service sends a paid notice, watch the order move to
    `fulfilled`, copy the claim code from `/purchase`, redeem it, and call the
    Usage API with the returned `entitlement_id` and `access_secret`
-   (`authorize`, `settle`, `balance`). If the item names a `service_url`, open
-   the returned `use_link`: its `hb_use` query code reaches your server, which
-   authorizes, settles, or releases through the Usage API.
+   (`hold`, `settle`, `release`, `balance`). If the item names a `service_url`,
+   open the returned `use_link`: its `hb_use` query code reaches your server,
+   which holds a block, settles actual units, or releases the hold through the
+   Usage API.
 7. **Run a Direct sale test.** On the offer page click **Issue claim code**,
    or call `POST /v1/items/<item_id>/claim-code` with a unique key. Open
    `/redeem`, enter the code, check the preview, and claim it, or use
@@ -2556,8 +2544,8 @@ production use different databases and keys.
 | `409` on claim code or ticket retry | The idempotency key was already spent or expired, or an earlier request completed. | For the same sale reuse the original key only while resolving a failed response; for a new sale use a new key. Check orders/claims. |
 | `503` from claim code or ticket mint | Creator endpoint unavailable or reservation refused; no code was written. | Retry with the same idempotency key after the endpoint recovers. |
 | Usage `decision: "denied"` | Expired/revoked entitlement, insufficient remaining budget, or hold consumed budget. | Read `GET /v1/entitlements/:id/balance`; ask buyer to purchase or wait for the hold to settle/expire. Never ignore `denied`. |
-| Use link denied or shows no quota | Missing `hb_use` query, invalid or revoked code (`403`), exhausted quota, or expired entitlement (`denied`). | Open the link from `/purchase` while access is active; the creator server reads `hb_use` and passes it as `access_secret` to `POST /v1/usage/authorize`. Check the code is not logged or altered in transit. |
-| Usage `503` or timeout | Ledger/storage slow past 250 ms or unavailable. | Fail closed; do not run metered work; retry authorize with the same key after backoff. |
+| Use link denied or shows no quota | Missing `hb_use` query, invalid or revoked code (`403`), exhausted quota, or expired entitlement (`denied`). | Open the link from `/purchase` while access is active; the creator server reads `hb_use` and passes it as `access_secret` to `POST /v1/usage/hold` with `units` and `ttl_seconds`. Check the code is not logged or altered in transit. |
+| Usage `503` or timeout | Ledger/storage slow past 250 ms or unavailable. | Fail closed; do not run metered work; retry the hold with the same key and same body after backoff. |
 | `429 rate_limited` on ticket, claim preview or integration page | More than 60 public claim preview, ticket or integration-link requests per minute from one IP. | Back off; do not brute-force tokens or claim codes. |
 | Staging call fails immediately after idle | Render free instance cold start exceeds the 5s endpoint deadline. | Wake `/health` first and wait for readiness, then retry. |
 | Page shows old claim or stale state | No-store responses are live; cached reads are not authoritative. | Refresh from the API; do not cache purchase, claim, or usage decisions. |
@@ -2570,5 +2558,4 @@ production use different databases and keys.
 - `/llms.txt` — agent index with system facts, base URLs, and endpoint index.
 - `docs/spec.md`, `docs/system-design.md`, `docs/architecture.md` — locked
   platform design documents in the repository.
-- `packages/creator-sdk/README.md` — SDK helper examples (not yet published to npm).
 - `docs/operations.md` — deployment and environment operations.

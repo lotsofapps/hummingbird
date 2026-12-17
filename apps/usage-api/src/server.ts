@@ -9,7 +9,7 @@ import {
 import type { RunEventPort } from '@hummingbird/application/run-events';
 import { createRunEventLog } from '@hummingbird/application/run-events';
 import {
-  authorizeRequest,
+  holdRequest,
   releaseRequest,
   settleRequest,
 } from '@hummingbird/contracts';
@@ -159,8 +159,8 @@ export function createServer(
       .send(metrics.render()),
   );
 
-  app.post('/v1/usage/authorize', async (request, reply) => {
-    const parsed = authorizeRequest.safeParse(request.body);
+  app.post('/v1/usage/hold', async (request, reply) => {
+    const parsed = holdRequest.safeParse(request.body);
     if (!parsed.success)
       return reply
         .code(400)
@@ -174,7 +174,7 @@ export function createServer(
         .code(401)
         .send({ code: 'unauthorized', message: 'Unauthorized' });
     try {
-      const result = await useCases.authorize(
+      const result = await useCases.hold(
         creator,
         parsed.data,
         runLogFor(request),

@@ -70,7 +70,7 @@ export function GuidePage() {
                 <div className="path">
                   <div className="n">3</div>
                   <h3>Meter usage</h3>
-                  <p>Authorize a hold, then settle it or release it.</p>
+                  <p>Hold a block of units, then settle it or release it.</p>
                 </div>
               </div>
 
@@ -294,16 +294,16 @@ export function GuidePage() {
                   </div>
                   <ol>
                     <li>
-                      <b>Authorize</b> checks the budget and reserves the cost
-                      in one step. It returns a hold.
+                      <b>Hold</b> checks the budget and reserves a block of
+                      units in one step. It returns a hold.
                     </li>
                     <li>
-                      <b>Settle</b> spends the hold. If the work used less, the
-                      difference returns to the balance.
+                      <b>Settle</b> spends the units the work used. The rest of
+                      the block returns to the balance.
                     </li>
                     <li>
-                      <b>Release</b> puts the hold back when the work did not
-                      start. An unused hold releases itself after 5 minutes.
+                      <b>Release</b> returns the block when the work did not
+                      start. Unused units also return when the hold expires.
                     </li>
                     <li>
                       <b>Denied</b> can still be a normal answer, with the
@@ -566,7 +566,7 @@ export function GuidePage() {
                   <tr>
                     <td className="k">Usage</td>
                     <td>Creator service</td>
-                    <td>Authorize, settle, release, balance.</td>
+                    <td>Hold, settle, release, balance.</td>
                   </tr>
                   <tr>
                     <td className="k">Records</td>
@@ -652,7 +652,9 @@ export function GuidePage() {
                   <tr>
                     <td className="k">Usage timeout</td>
                     <td>The ledger passed 250 ms or was unavailable.</td>
-                    <td>Fail closed. Retry authorize with the same key.</td>
+                    <td>
+                      Fail closed. Retry the hold with the same key and body.
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -677,7 +679,10 @@ export function GuidePage() {
                   </tr>
                   <tr>
                     <td className="k">Usage hold</td>
-                    <td>5 minutes, then it releases itself</td>
+                    <td>
+                      <span className="mono">ttl_seconds</span>, default 300 s
+                      (1 s to 1 h); unused units return at settle or expiry
+                    </td>
                   </tr>
                   <tr>
                     <td className="k">Ticket link</td>
