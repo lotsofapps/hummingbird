@@ -699,61 +699,75 @@ export function SalesPage({
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
 
-      {needsYou + retrying > 0 ? (
-        <div className="needs">
-          <b>{needsYou} needs you</b>
-          <span>paid notice to resend</span>
-          <a
-            className="lnk"
-            href="#"
-            onClick={(event) => {
-              event.preventDefault();
-              setFilter('awaiting_payment');
-            }}
-          >
-            Show
-          </a>
-          <span className="vsep" />
-          <b className="mut">{retrying} we are retrying</b>
-          <span className="mut">payment confirmation</span>
-          <a
-            className="lnk"
-            href="#"
-            onClick={(event) => {
-              event.preventDefault();
-              setFilter('confirming');
-            }}
-          >
-            Show
-          </a>
-        </div>
-      ) : null}
+      <div className="deck">
+        {needsYou + retrying > 0 ? (
+          <div className="needs">
+            <div className="al">
+              <span className="n">{needsYou}</span>
+              <span className="t">
+                <b>Needs you</b>
+                <span>Paid notice to resend</span>
+              </span>
+              <a
+                className="show"
+                href="#"
+                onClick={(event) => {
+                  event.preventDefault();
+                  setFilter('awaiting_payment');
+                }}
+              >
+                Show
+              </a>
+            </div>
+            <span className="vsep" />
+            <div className="al quiet">
+              <span className="n">{retrying}</span>
+              <span className="t">
+                <b>We are retrying</b>
+                <span>Payment confirmation</span>
+              </span>
+              <a
+                className="show"
+                href="#"
+                onClick={(event) => {
+                  event.preventDefault();
+                  setFilter('confirming');
+                }}
+              >
+                Show
+              </a>
+            </div>
+            <span className="sp" />
+            <span className="ticks" aria-hidden="true" />
+          </div>
+        ) : null}
 
-      <div className="controls">
-        <div className="filters">
-          {filters.map((entry) => (
-            <a
-              key={entry.id}
-              href="#"
-              className={filter === entry.id ? 'on' : ''}
-              onClick={(event) => {
-                event.preventDefault();
-                setFilter(entry.id);
-              }}
-            >
-              {entry.label}
-            </a>
-          ))}
+        <div className="controls">
+          <div className="filters">
+            {filters.map((entry) => (
+              <a
+                key={entry.id}
+                href="#"
+                className={filter === entry.id ? 'on' : ''}
+                onClick={(event) => {
+                  event.preventDefault();
+                  setFilter(entry.id);
+                }}
+              >
+                {entry.label}
+              </a>
+            ))}
+          </div>
+          <label className="find">
+            <input
+              type="search"
+              value={find}
+              onChange={(event) => setFind(event.target.value)}
+              placeholder="Order id or buyer reference"
+              aria-label="Order id or buyer reference"
+            />
+          </label>
         </div>
-        <label className="find">
-          <input
-            type="search"
-            value={find}
-            onChange={(event) => setFind(event.target.value)}
-            placeholder="Order id or buyer reference"
-            aria-label="Order id or buyer reference"
-          />
-        </label>
       </div>
 
       {firstRun ? (
@@ -819,7 +833,9 @@ export function SalesPage({
                 className={
                   stage === 'failed' || stage === 'needs_support'
                     ? 'st warn'
-                    : 'st'
+                    : stage === 'code_issued' || stage === 'in_use'
+                      ? 'st done'
+                      : 'st'
                 }
                 title={stageHelp(order, claim, entitlement)}
               >

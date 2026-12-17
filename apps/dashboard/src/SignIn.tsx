@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, type SignInProvider } from './api';
+import { SignInNotice } from './components';
 
 const signInErrors: Record<string, string> = {
   invalid_request:
@@ -372,6 +373,7 @@ export function SignInOptions({
             </a>
           </div>
           <main className="f-main entry-main">
+            <SignInNotice />
             <div className="head band-login">
               <h2>Sign in</h2>
             </div>

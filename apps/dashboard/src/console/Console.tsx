@@ -200,6 +200,18 @@ function NoProject({ onNamed }: { onNamed: () => void }) {
         </form>
         <ErrorNote error={error} />
       </div>
+      <div className="firstcard firstrun">
+        <div className="step">
+          <b>Step 2 of 4</b> · Add your service endpoint
+        </div>
+        <p>
+          Paste the URL your service listens on. You will use it to fetch
+          entitlements for every sale.
+        </p>
+        <a className="lnk" href="/setup/your-service">
+          Open Your service
+        </a>
+      </div>
       <div className="cols">
         <span>Time</span>
         <span>Offer</span>
@@ -593,6 +605,9 @@ export function Console({
                 <span>Creator console · v3.1</span>
               </div>
               <div className="sp" />
+              <a className="f-guide" href="/guide">
+                Guide
+              </a>
             </div>
             <div className="f-body">
               <main className="f-main">

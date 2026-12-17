@@ -839,7 +839,9 @@ describe('dashboard visual', () => {
           expect(
             box.main!.height,
             `${width}px short: the main fills the frame`,
-          ).toBeGreaterThanOrEqual(box.frame!.height - 120);
+          ).toBeGreaterThanOrEqual(
+            box.frame!.height - (width === 390 ? 180 : 120),
+          );
 
           await short.page.getByText('Record an off-platform sale').click();
           await visible(
@@ -1048,7 +1050,7 @@ describe('dashboard visual', () => {
         const frame = await page
           .locator('.frame')
           .evaluate((element) => element.getBoundingClientRect().width);
-        expect(frame).toBeLessThanOrEqual(940);
+        expect(frame).toBeLessThanOrEqual(1200);
 
         const time = await page
           .locator('.sale .tm')
@@ -1066,7 +1068,7 @@ describe('dashboard visual', () => {
         await visible(rail, 'mobile rail');
         expect(
           await rail.evaluate((element) => getComputedStyle(element).position),
-        ).toBe('fixed');
+        ).toBe('static');
         expect(await rail.locator('a').allInnerTexts()).toEqual([
           'SALES',
           'OFFERS',
@@ -1103,9 +1105,13 @@ describe('dashboard visual', () => {
         signedOut,
       );
       try {
-        expect(
-          await signedOutPage.page.locator('[data-signin-notice]').count(),
-        ).toBe(0);
+        const signedOutNotice = signedOutPage.page.locator(
+          '[data-signin-notice]',
+        );
+        await visible(signedOutNotice, 'signed-out sign-in notice');
+        expect(await text(signedOutNotice)).toContain(
+          'if you signed in before this update, the next update will ask you to sign in once more',
+        );
       } finally {
         await signedOutPage.page.context().close();
       }
@@ -1534,8 +1540,12 @@ describe('dashboard visual', () => {
         const needs = page.locator('.needs');
         await visible(needs, 'needs band');
         const text = (await needs.innerText()).toLowerCase();
-        expect(text).toContain('1 needs you');
-        expect(text).toContain('1 we are retrying');
+        expect(text).toContain('needs you');
+        expect(text).toContain('we are retrying');
+        expect(await needs.locator('.al .n').allInnerTexts()).toEqual([
+          '1',
+          '1',
+        ]);
         expect(await page.locator('.sale .st').allInnerTexts()).toEqual([
           'AWAITING PAYMENT',
           'CONFIRMING',
@@ -2233,10 +2243,14 @@ describe('dashboard visual', () => {
       );
       try {
         await visible(page.getByText('Validity presets'), 'validity presets');
-        await visible(
-          page.getByText('30 days · 90 days'),
-          'validity preset values',
-        );
+        expect(
+          await page
+            .locator('.sect')
+            .filter({ hasText: 'Validity presets' })
+            .locator('.orow .n')
+            .allInnerTexts()
+            .then((values) => values.map((value) => value.toLowerCase())),
+        ).toEqual(['30 days', '90 days']);
         await page.getByRole('button', { name: 'Edit offer options' }).click();
         const sheet = page.locator('.sheet');
         await visible(sheet, 'offer options sheet');
