@@ -4195,6 +4195,11 @@ describe('dashboard visual', () => {
             parseFloat(getComputedStyle(node).fontSize),
           );
           expect(slotsSize).toBeGreaterThanOrEqual(13);
+          const slotsInput = slots.locator('input');
+          const slotsInputSize = await slotsInput.evaluate((node) =>
+            parseFloat(getComputedStyle(node).fontSize),
+          );
+          expect(slotsInputSize).toBeGreaterThanOrEqual(13);
           await page.getByRole('button', { name: 'Close' }).click();
 
           if (width === 1280) {

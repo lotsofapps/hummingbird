@@ -666,6 +666,12 @@
   font-size: 13px;
   line-height: 1.4;
 }
+/* Keep bare console controls at or above the 13px floor too. */
+.hb input, .hb select, .hb textarea {
+  font-family: var(--hb-ui);
+  font-size: 14px;
+  line-height: 1.4;
+}
 /* Ink ring on paper and orange. Cream ring on charcoal. Beats the blue app ring. */
 .hb :focus-visible,
 .hb a:focus-visible,
