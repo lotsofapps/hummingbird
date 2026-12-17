@@ -3411,9 +3411,15 @@ describe('dashboard visual', () => {
           const plansHeading = page.locator('.head h2');
           await visible(plansHeading, `${width}px plans page`);
           expect((await plansHeading.innerText()).toLowerCase()).toBe('plans');
-          expect(await back.isEnabled()).toBe(true);
+          const planSheet = page.locator('.sheet');
+          await visible(planSheet, `${width}px plan sheet`);
+          const sheetBack = planSheet.getByRole('button', { name: 'Back' });
+          expect(
+            await sheetBack.isEnabled(),
+            `${width}px sheet Back is enabled after navigation`,
+          ).toBe(true);
 
-          await back.click();
+          await sheetBack.click();
           await visible(
             page.getByRole('heading', { level: 2, name: 'demo-item' }),
             `${width}px offer returned`,
@@ -4542,6 +4548,8 @@ describe('dashboard visual', () => {
           path: string;
           overrides: Record<string, unknown>;
           ready: (page: Page) => Promise<void>;
+          arrange?: (page: Page) => Promise<void>;
+          scrolled?: boolean;
           open: (page: Page) => Promise<void>;
           sheet: (page: Page) => Locator;
         }[] = [
@@ -4560,11 +4568,26 @@ describe('dashboard visual', () => {
           },
           {
             name: 'direct sale',
-            path: '/sales',
+            path: '/offers/item_1',
             overrides: { '/v1/orders': longOrders },
-            ready: (page) =>
-              visible(page.locator('.sale').first(), `${width}px sales`),
-            open: (page) => page.getByText('Record a Direct sale').click(),
+            ready: async (page) => {
+              await visible(
+                page.getByRole('heading', { level: 2, name: 'demo-item' }),
+                `${width}px offer heading`,
+              );
+              await page.locator('.f-rail a', { hasText: 'Sales' }).click();
+              await visible(page.locator('.sale').first(), `${width}px sales`);
+            },
+            arrange: async (page) => {
+              await page.evaluate(() =>
+                window.scrollTo(0, document.documentElement.scrollHeight),
+              );
+            },
+            scrolled: true,
+            open: (page) =>
+              page
+                .getByText('Record a Direct sale')
+                .evaluate((node) => (node as HTMLElement).click()),
             sheet: (page) => page.locator('.sheet'),
           },
         ];
@@ -4579,6 +4602,7 @@ describe('dashboard visual', () => {
           );
           try {
             await entry.ready(page);
+            await entry.arrange?.(page);
             expect(
               await page.evaluate(() => document.documentElement.scrollHeight),
               `${label}: page is longer than the viewport`,
@@ -4586,6 +4610,12 @@ describe('dashboard visual', () => {
             await entry.open(page);
             const sheet = entry.sheet(page);
             await visible(sheet, `${label} sheet`);
+            if (entry.scrolled) {
+              expect(
+                await page.evaluate(() => window.scrollY),
+                `${label}: sheet opens over a scrolled page`,
+              ).toBeGreaterThan(0);
+            }
             const geometry = await page.evaluate(() => {
               const layerNode = document.querySelector('.sheetlayer')!;
               const layer = layerNode.getBoundingClientRect();
@@ -4661,6 +4691,103 @@ describe('dashboard visual', () => {
                 `${label}: tall sheet stays scrollable inside the layer`,
               ).toBeGreaterThanOrEqual(
                 geometry.sheet.bottom - geometry.layer.top,
+              );
+            }
+            const coverage = await page.evaluate(() => {
+              const sheetNode = document.querySelector('.sheet')!;
+              const sheetRect = sheetNode.getBoundingClientRect();
+              const rail = document.querySelector('.f-rail')!;
+              const railHits: string[] = [];
+              for (const item of Array.from(
+                rail.querySelectorAll('button, a'),
+              )) {
+                const rect = item.getBoundingClientRect();
+                const left = Math.max(rect.left, sheetRect.left);
+                const right = Math.min(rect.right, sheetRect.right);
+                const top = Math.max(rect.top, sheetRect.top);
+                const bottom = Math.min(rect.bottom, sheetRect.bottom);
+                if (right <= left || bottom <= top) continue;
+                const probes = [
+                  [(left + right) / 2, (top + bottom) / 2],
+                  [left + 1, top + 1],
+                  [right - 1, bottom - 1],
+                ];
+                for (const [x, y] of probes) {
+                  const hit = document.elementFromPoint(x!, y!);
+                  if (hit?.closest('.f-rail')) {
+                    railHits.push(
+                      `${item.textContent?.trim() ?? ''} at ${x},${y}`,
+                    );
+                  }
+                }
+              }
+              const title = sheetNode.querySelector('.sname')!;
+              const titleRect = title.getBoundingClientRect();
+              const titleHit = document.elementFromPoint(
+                titleRect.left + 2,
+                titleRect.top + Math.min(titleRect.height / 2, 10),
+              );
+              return {
+                railVisibility: getComputedStyle(rail).visibility,
+                railHits,
+                titleInsideSheet: titleHit?.closest('.sheet') === sheetNode,
+              };
+            });
+            expect(
+              coverage.railHits,
+              `${label}: rail never paints over the sheet`,
+            ).toEqual([]);
+            expect(
+              coverage.railVisibility,
+              `${label}: rail hides while a page sheet is open`,
+            ).toBe('hidden');
+            expect(
+              coverage.titleInsideSheet,
+              `${label}: sheet content receives hits inside the sheet`,
+            ).toBe(true);
+            const back = sheet.getByRole('button', { name: 'Back' });
+            await visible(back, `${label} Back control`);
+            const backBox = await back.boundingBox();
+            expect(backBox, `${label}: Back has a box`).not.toBeNull();
+            expect(
+              backBox!.y,
+              `${label}: Back stays inside the viewport top`,
+            ).toBeGreaterThanOrEqual(0);
+            expect(
+              backBox!.y + backBox!.height,
+              `${label}: Back stays inside the viewport bottom`,
+            ).toBeLessThanOrEqual(height + 1);
+            expect(
+              backBox!.x,
+              `${label}: Back stays inside the viewport left`,
+            ).toBeGreaterThanOrEqual(0);
+            expect(
+              backBox!.x + backBox!.width,
+              `${label}: Back stays inside the viewport right`,
+            ).toBeLessThanOrEqual(width + 1);
+            const backHit = await back.evaluate((node) => {
+              const rect = node.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2,
+              );
+              return hit === node || Boolean(hit && node.contains(hit));
+            });
+            expect(backHit, `${label}: Back receives clicks in view`).toBe(
+              true,
+            );
+            if (entry.name === 'direct sale') {
+              expect(
+                await back.isEnabled(),
+                `${label}: Back is enabled after navigating to Sales`,
+              ).toBe(true);
+              await back.click();
+              await expect
+                .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+                .toBe('/offers/item_1');
+              await visible(
+                page.getByRole('heading', { level: 2, name: 'demo-item' }),
+                `${label}: Back returns to the offer`,
               );
             }
             expect(failures).toEqual([]);

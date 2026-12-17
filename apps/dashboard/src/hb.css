@@ -904,8 +904,8 @@
 /* Console-level sheets cover the viewport, so they centre in it even when
    the page behind them is taller than the screen. */
 .hb .frame > .sheetlayer { position: fixed; }
-/* The rail stays usable above a page-level sheet's viewport-sized layer. */
-.hb .f-body:has(.sheetlayer) .f-rail { position: relative; z-index: 11; }
+/* A page-level sheet covers the frame; its own Back control replaces the rail. */
+.hb .f-body:has(.sheetlayer) .f-rail { visibility: hidden; }
 /* margin:auto centres a sheet that fits, and falls back to 0 when the sheet
    is taller than the layer, so its top stays reachable by scrolling. */
 .hb .sheet {
@@ -933,6 +933,8 @@
   letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted);
 }
 .hb .sheet .close { margin-left: auto; flex: none; font-size: 15px; }
+.hb .sheet .stop .back { margin-left: auto; flex: none; }
+.hb .sheet .stop .back + .close { margin-left: 0; }
 .hb .sheet .confirm {
   margin-top: 12px; padding: 12px 14px;
   background: var(--hb-orange);

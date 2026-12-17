@@ -1,4 +1,10 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from 'react';
 import type {
   ClaimView,
   EntitlementView,
@@ -313,6 +319,12 @@ export function EmptyNote({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
+/** Whether the console has a previous page for its Back control. */
+export const ConsoleBackContext = createContext(false);
+
+/** True for sheets rendered inside the page view rather than over the frame. */
+export const PageSheetContext = createContext(false);
+
 /** One sheet over the frame. Esc and the backdrop both close it. */
 export function Sheet({
   label,
@@ -331,6 +343,8 @@ export function Sheet({
   children: ReactNode;
 }) {
   const layer = useRef<HTMLDivElement>(null);
+  const canGoBack = useContext(ConsoleBackContext);
+  const pageSheet = useContext(PageSheetContext);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -343,8 +357,6 @@ export function Sheet({
   useEffect(() => {
     const sheet = layer.current;
     if (!sheet) return;
-    // Keep the rail usable: its Back control must work while a detail sheet
-    // is open, so `data-sheet-keep` marks a sibling the sheet leaves alone.
     const hidden: HTMLElement[] = [];
     let node: Element | null = sheet;
     while (node && node !== document.body) {
@@ -354,7 +366,6 @@ export function Sheet({
         if (
           sibling === node ||
           !(sibling instanceof HTMLElement) ||
-          sibling.hasAttribute('data-sheet-keep') ||
           sibling.hasAttribute('inert') ||
           sibling.getAttribute('aria-hidden') !== null
         ) {
@@ -395,6 +406,16 @@ export function Sheet({
             </h3>
             {meta ? <div className="smeta">{meta}</div> : null}
           </div>
+          {pageSheet ? (
+            <button
+              type="button"
+              className="lnk back"
+              disabled={!canGoBack}
+              onClick={() => window.history.back()}
+            >
+              Back
+            </button>
+          ) : null}
           <button type="button" className="lnk close" onClick={onClose}>
             Close
           </button>
