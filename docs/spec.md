@@ -841,7 +841,7 @@ A creator who sells outside any checkout may ask for the code directly. The auth
 - `ac-108` Given a sellable item, when the creator creates it or changes its linked `service_id`, then the service must belong to the item's project and resolve to an HTTPS URL without credentials or a fragment; creating an item or offer without `service_id`, clearing it with null, or publishing an item without a linked service is refused with no item change, and a missing or foreign service is refused with no item change. Item reads return `service_id`, the service name and the resolved current `service_url`. Given a paid claim redeemed for an order whose snapshot carries an offer service URL, when the buyer redeems the claim or opens the purchase page with a valid handle, then the purchase page says the order is paid and returns one copyable use link `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query string; a recovered handle for the same order while its entitlement is active returns the same link; editing or removing the service does not change that snapshot; after expiry or revocation the status returns no link, recovery no longer lists the order, and revocation purges both the secret hash and the encrypted copy. A legacy item stored without a `service_id` before this rule keeps its existing buyer page until the creator sets one.
 
   ```check
-  ac-108-test: test creator API routes > accepts an https service URL on an item and refuses unsafe ones passes
+  ac-108-test: test creator-api server > accepts a service id on an item and refuses a missing one passes
   ac-108-test2: test commerce use cases > builds a use link on redemption only when the item names a service URL passes
   ac-108-test3: test commerce use cases > shows an active use link on the purchase page and hides it after revocation or expiry passes
   ac-108-test4: test Postgres commerce store > returns the service URL and encrypted access secret with an active purchase passes
@@ -850,10 +850,10 @@ A creator who sells outside any checkout may ask for the code directly. The auth
   ac-108-test7: test Postgres commerce store > refuses a replacement handle after the entitlement is revoked or expired passes
   ac-108-test8: test fake-buyer server > serves a direct use link through the fake creator and recovers it passes
   ac-108-test9: test buyer visual > shows the paid use link on the purchase page while access is active passes
-  ac-108-test10: test offer use cases > requires an HTTPS service URL when creating an item or an offer passes
-  ac-108-test11: test offer use cases > refuses to clear or invalidate an item service URL on update passes
-  ac-108-test12: test offer use cases > refuses to publish an item without a service URL passes
-  ac-108-test13: test creator API routes > refuses to publish an item with no service URL passes
+  ac-108-test10: test creator-api server > requires a service id to create an item or an offer passes
+  ac-108-test11: test creator-api server > accepts a service id on an item and refuses a missing one passes
+  ac-108-test12: test offer use cases > refuses to publish or restore an item without a linked service passes
+  ac-108-test13: test creator-api server > refuses to publish an item with no service passes
   ac-108-test14: test commerce use cases > appends hb_use to a service URL that already has a query passes
   ```
 
@@ -931,12 +931,12 @@ A creator who sells outside any checkout may ask for the code directly. The auth
 
   ```check
   ac-114-test: test offer use cases > lists, creates, updates and removes project services with audit passes
-  ac-114-test2: test creator API routes > lists, creates, updates and removes project services passes
-  ac-114-test3: test db offers integration > stores project services per project with unique names and audit passes
-  ac-114-test4: test offer use cases > composes service paths onto the Creator endpoint origin passes
-  ac-114-test5: test offer use cases > refuses invalid service paths and a project with no Creator endpoint passes
+  ac-114-test2: test creator-api server > lists, creates, updates and removes project services passes
+  ac-114-test3: test db offers integration > stores project services per project with unique paths and audit passes
+  ac-114-test4: test offer use cases > resolves service paths against the current Creator endpoint origin passes
+  ac-114-test5: test offer use cases > refuses invalid service paths and missing services passes
   ac-114-test6: test creator-api server > refuses service writes when the project has no Creator endpoint passes
-  ac-114-test7: test db offers integration > keeps service and item snapshots when the Creator endpoint moves passes
+  ac-114-test7: test db offers integration > resolves service and item URLs against the moved Creator endpoint passes
   ```
 
 - `ac-115` Given a project with services, when the creator opens Setup, then the Your service section names the creator service endpoint URL the platform calls, explains how offers use it, manages the service list with each service's path, resolved URL and linked-offer count (for example `3 offers`), and links to the public guide section instead of carrying the long integration guide; the add and edit service form takes a Path with the fixed Creator endpoint origin shown beside it and a preview of the resolved URL, validates the path inline, and refuses add or edit with a clear message when the project has no Creator endpoint URL; a blocked delete shows the linked-offer refusal message; the public guide carries the Creator API base URL, server key auth, endpoint contract and paid-notice integration; the offer wizard and item editor pick a service from the project list and show its resolved URL, and a legacy item with no service can pick one.
@@ -993,6 +993,7 @@ A creator who sells outside any checkout may ask for the code directly. The auth
   ac-120-test: test creator API routes > scopes service-plan reads, checkout and plan change to the authenticated creator passes
   ac-120-test2: test service plan use cases > applies a signed webhook to capacity and audits service restrictions passes
   ac-120-test3: test creator API routes > refuses an unsigned or wrongly signed Paddle webhook and changes nothing passes
+  ac-120-test4: test service plan use cases > starts checkout with the chosen tier and Studio extra blocks passes
   ```
 
 - `ac-121` Given projects that exist live at launch, when the service plan launches, then they stay live under a 14-day launch grace period (an owner-tunable platform constant), all live services serve during grace while available live services reflects active capacity, the dashboard shows a launch grace notice and the creator receives an email notice when a notification email is stored; the creator can buy enough live capacity or promote during grace, and after grace each excess live service is restricted newest first with no project paid flag and no data deleted.

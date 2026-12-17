@@ -1072,6 +1072,14 @@ export function createOfferUseCases({
           error instanceof Error ? error.message : 'service path is invalid',
         );
       }
+      const endpointUrl = store.findCreatorEndpoint
+        ? await store.findCreatorEndpoint(creatorId, projectId)
+        : null;
+      if (!endpointUrl)
+        throw new CommerceError(
+          'invalid_request',
+          'Set the Creator endpoint URL first.',
+        );
       const at = now();
       const id = newServiceId();
       const name = request.name.trim();
@@ -1098,9 +1106,6 @@ export function createOfferUseCases({
           at,
         ),
       });
-      const endpointUrl = store.findCreatorEndpoint
-        ? await store.findCreatorEndpoint(creatorId, projectId)
-        : null;
       return projectServiceView(service, endpointUrl);
     },
 
@@ -1125,6 +1130,14 @@ export function createOfferUseCases({
           error instanceof Error ? error.message : 'service path is invalid',
         );
       }
+      const endpointUrl = store.findCreatorEndpoint
+        ? await store.findCreatorEndpoint(creatorId, projectId)
+        : null;
+      if (!endpointUrl)
+        throw new CommerceError(
+          'invalid_request',
+          'Set the Creator endpoint URL first.',
+        );
       const at = now();
       const name = request.name.trim();
       const service = await store.updateProjectService({
@@ -1151,9 +1164,6 @@ export function createOfferUseCases({
         ),
       });
       if (!service) throw new CommerceError('not_found', 'service not found');
-      const endpointUrl = store.findCreatorEndpoint
-        ? await store.findCreatorEndpoint(creatorId, projectId)
-        : null;
       return projectServiceView(service, endpointUrl);
     },
 

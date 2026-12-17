@@ -170,6 +170,52 @@ suite('db service plan integration', () => {
     ]);
   });
 
+  it('stores the pending checkout choice and audits checkout start', async () => {
+    const saved = await planStore.savePendingCheckout({
+      creatorId,
+      tier: 'studio',
+      studioExtraBlocks: 2,
+      now,
+      audit: {
+        actorType: 'creator_service',
+        actorId: creatorId,
+        entityType: 'service_plan',
+        entityId: creatorId,
+        action: 'service_plan_checkout_started',
+        before: {},
+        after: { pending_tier: 'studio', pending_studio_extra_blocks: 2 },
+        occurredAt: now,
+      },
+    });
+    expect(saved).toMatchObject({
+      pendingTier: 'studio',
+      pendingStudioExtraBlocks: 2,
+      pendingEffectiveAt: null,
+    });
+    const stored = await pool.query(
+      `SELECT pending_tier, pending_studio_extra_blocks, pending_effective_at
+       FROM creator_service_plan WHERE creator_id = $1`,
+      [creatorId],
+    );
+    expect(stored.rows[0]).toEqual({
+      pending_tier: 'studio',
+      pending_studio_extra_blocks: 2,
+      pending_effective_at: null,
+    });
+    const audits = await pool.query(
+      `SELECT action, actor_type, actor_id FROM audit_log
+       WHERE creator_id = $1 AND action = 'service_plan_checkout_started'`,
+      [creatorId],
+    );
+    expect(audits.rows).toEqual([
+      {
+        action: 'service_plan_checkout_started',
+        actor_type: 'creator_service',
+        actor_id: creatorId,
+      },
+    ]);
+  });
+
   it('persists grace, restriction state and service restriction across restart', async () => {
     await planStore.applySubscriptionEvent({
       event: subscriptionEvent({

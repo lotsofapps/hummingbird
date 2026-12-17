@@ -1422,25 +1422,35 @@ describe('offer use cases', () => {
     expect(store.createProjectService).not.toHaveBeenCalled();
 
     vi.mocked(store.findCreatorEndpoint!).mockResolvedValue(null);
-    store.createProjectService = vi.fn<
-      NonNullable<OfferStore['createProjectService']>
-    >(async ({ name, path, normalizedPath }) => ({
-      id: 'service-1',
-      projectId: 'project-1',
-      name,
-      path,
-      normalizedPath,
-      linkedOffers: 0,
-      createdAt: new Date('2026-01-01T00:00:00Z'),
-      updatedAt: new Date('2026-01-01T00:00:00Z'),
-    }));
+    store.createProjectService =
+      vi.fn<NonNullable<OfferStore['createProjectService']>>();
+    store.updateProjectService =
+      vi.fn<NonNullable<OfferStore['updateProjectService']>>();
+    const missingEndpoint = {
+      code: 'invalid_request',
+      message: 'Set the Creator endpoint URL first.',
+    };
     await expect(
       useCases.createProjectService('creator-1', 'project-1', {
         name: 'Credit lookup',
         path: '/use',
       }),
-    ).resolves.toMatchObject({ service_url: null });
+    ).rejects.toMatchObject(missingEndpoint);
+    await expect(
+      useCases.updateProjectService('creator-1', 'project-1', 'service-1', {
+        name: 'Credit lookup',
+        path: '/use',
+      }),
+    ).rejects.toMatchObject(missingEndpoint);
+    expect(store.createProjectService).not.toHaveBeenCalled();
+    expect(store.updateProjectService).not.toHaveBeenCalled();
 
+    vi.mocked(store.findCreatorEndpoint!).mockResolvedValue(
+      'https://creator.example/api',
+    );
+    store.updateProjectService = vi.fn<
+      NonNullable<OfferStore['updateProjectService']>
+    >(async () => null);
     await expect(
       useCases.updateProjectService('creator-1', 'project-1', 'missing', {
         name: 'Credit lookup',

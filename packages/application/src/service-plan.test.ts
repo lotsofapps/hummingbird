@@ -80,6 +80,24 @@ class MemoryServicePlanStore implements ServicePlanStore {
     this.audits.push(audit);
   }
 
+  async savePendingCheckout(input: {
+    creatorId: string;
+    tier: ServicePlanRecord['tier'];
+    studioExtraBlocks: number;
+    now: Date;
+    audit: ServicePlanAudit;
+  }) {
+    this.plan = {
+      ...this.plan,
+      pendingTier: input.tier as PendingServicePlanChange['tier'],
+      pendingStudioExtraBlocks: input.studioExtraBlocks,
+      pendingEffectiveAt: null,
+      updatedAt: input.now,
+    };
+    this.audits.push(input.audit);
+    return this.plan;
+  }
+
   async savePendingChange(input: {
     creatorId: string;
     pending: PendingServicePlanChange | null;
@@ -127,6 +145,7 @@ class MemoryServicePlanStore implements ServicePlanStore {
     );
     const pendingMatches =
       event.status === 'canceled' ||
+      (event.status === 'active' && this.plan.pendingEffectiveAt === null) ||
       (this.plan.pendingTier === event.tier &&
         this.plan.pendingStudioExtraBlocks === event.studioExtraBlocks);
     this.plan = {
@@ -349,6 +368,20 @@ describe('service plan use cases', () => {
       studioExtraBlocks: 2,
       subscriptionId: null,
     });
+    expect(memory.plan).toMatchObject({
+      pendingTier: 'studio',
+      pendingStudioExtraBlocks: 2,
+      pendingEffectiveAt: null,
+    });
+    expect(memory.audits).toEqual([
+      expect.objectContaining({
+        actorType: 'creator_service',
+        actorId: creatorId,
+        entityType: 'service_plan',
+        entityId: creatorId,
+        action: 'service_plan_checkout_started',
+      }),
+    ]);
   });
 
   it('refuses checkout while the plan is restricted', async () => {

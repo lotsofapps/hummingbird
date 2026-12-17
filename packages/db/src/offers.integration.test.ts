@@ -1979,6 +1979,8 @@ suite('db offers integration', () => {
     const second = await useCases.createProject(creatorId, {
       name: 'Other services',
     });
+    await provisionEndpoint(first.id, 'https://first.example/api');
+    await provisionEndpoint(second.id, 'https://second.example/api');
     const created = await useCases.createProjectService(creatorId, first.id, {
       name: 'Credit lookup',
       path: '/use/',
@@ -1988,15 +1990,13 @@ suite('db offers integration', () => {
       name: 'Credit lookup',
       path: '/use/',
       normalized_path: '/use',
-      service_url: null,
+      service_url: 'https://first.example/use',
       linked_offers: 0,
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
     });
-    await provisionEndpoint(first.id, 'https://first.example/api');
-    await provisionEndpoint(second.id, 'https://second.example/api');
     expect(await useCases.listProjectServices(creatorId, first.id)).toEqual([
-      { ...created, service_url: 'https://first.example/use' },
+      created,
     ]);
 
     await expect(
@@ -2101,7 +2101,7 @@ suite('db offers integration', () => {
       useCases.removeProjectService(creatorId, first.id, secondService.id),
     ).resolves.toEqual({ id: secondService.id });
     expect(await useCases.listProjectServices(creatorId, first.id)).toEqual([
-      { ...created, service_url: 'https://first.example/use' },
+      created,
     ]);
     await expect(
       useCases.removeProjectService(creatorId, first.id, secondService.id),

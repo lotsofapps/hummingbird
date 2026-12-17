@@ -781,8 +781,10 @@ curl -s -X POST "$PLATFORM/v1/service-plan/checkout" \
   -d '{"tier":"studio","studio_extra_blocks":2}'
 ```
 
-The checkout returns a Paddle `checkout_url`. A verified signed Paddle webhook
-grants the tier and blocks; a browser return alone grants nothing. To change an
+The checkout stores the chosen tier and blocks as the account's pending choice,
+appends an audit row, and returns a Paddle `checkout_url`. A verified signed
+Paddle webhook grants the tier and blocks; a browser return alone grants
+nothing. To change an
 existing active subscription, use `POST /v1/service-plan/change` with the same
 body. An upgrade patches Paddle immediately and estimates the prorated charge
 from the stored billing period; below 70 minor units the charge moves to the

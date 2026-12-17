@@ -293,6 +293,37 @@ export class PostgresServicePlanStore implements ServicePlanStore {
     }
   }
 
+  async savePendingCheckout(input: {
+    creatorId: string;
+    tier: ServicePlanRecord['tier'];
+    studioExtraBlocks: number;
+    now: Date;
+    audit: ServicePlanAudit;
+  }): Promise<ServicePlanRecord> {
+    return transaction(this.pool, async (client) => {
+      const current = await lockPlan(client, input.creatorId);
+      if (
+        !activePlanStatus(effectivePlanStatus(planRecord(current), input.now))
+      )
+        throw new CommerceError(
+          'service_plan_restricted',
+          'The service plan is restricted.',
+        );
+      const updated = await client.query<PlanRow>(
+        `UPDATE creator_service_plan
+         SET pending_tier = $2,
+             pending_studio_extra_blocks = $3,
+             pending_effective_at = NULL,
+             updated_at = $4
+         WHERE creator_id = $1
+         RETURNING ${planColumns}`,
+        [input.creatorId, input.tier, input.studioExtraBlocks, input.now],
+      );
+      await appendAudit(client, input.creatorId, input.audit);
+      return planRecord(updated.rows[0]!);
+    });
+  }
+
   async savePendingChange(input: {
     creatorId: string;
     pending: PendingServicePlanChange | null;
@@ -405,6 +436,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
       );
       const clearsPending =
         event.status === 'canceled' ||
+        (event.status === 'active' && beforePlan.pendingEffectiveAt === null) ||
         (beforePlan.pendingTier === event.tier &&
           beforePlan.pendingStudioExtraBlocks === event.studioExtraBlocks);
       const pendingTier = clearsPending ? null : beforePlan.pendingTier;

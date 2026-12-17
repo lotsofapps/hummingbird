@@ -836,6 +836,21 @@ suite('migrations against rows', () => {
       'https://creator.example/api/query/?x=1',
       '2026-01-04T00:00:00Z',
     );
+    const dot = await insertService(
+      'Dot',
+      'https://creator.example/a/../dot/',
+      '2026-01-04T12:00:00Z',
+    );
+    await insertService(
+      'Dot duplicate',
+      'https://creator.example/dot',
+      '2026-01-04T18:00:00Z',
+    );
+    const selfDot = await insertService(
+      'Self dot',
+      'https://creator.example/x/./y?z=1',
+      '2026-01-04T20:00:00Z',
+    );
     await insertService(
       'Imported service',
       'https://creator.example/existing-import',
@@ -908,6 +923,18 @@ suite('migrations against rows', () => {
       'https://creator.example/api/chat',
       'archived',
       '2026-01-12T00:00:00Z',
+    );
+    await insertItem(
+      'dot',
+      'https://creator.example/a/../dot/',
+      'published',
+      '2026-01-13T00:00:00Z',
+    );
+    await insertItem(
+      'self-dot',
+      'https://creator.example/x/./y?z=1',
+      'published',
+      '2026-01-14T00:00:00Z',
     );
 
     const insertOrder = (itemId: string, snapshot: Record<string, unknown>) =>
@@ -988,6 +1015,18 @@ suite('migrations against rows', () => {
         path: '/api/query/?x=1',
         normalized_path: '/api/query?x=1',
       },
+      {
+        id: dot.rows[0]!.id,
+        name: 'Dot',
+        path: '/a/../dot/',
+        normalized_path: '/dot',
+      },
+      {
+        id: selfDot.rows[0]!.id,
+        name: 'Self dot',
+        path: '/x/./y?z=1',
+        normalized_path: '/x/y?z=1',
+      },
       expect.objectContaining({
         name: 'Imported service',
         path: '/existing-import',
@@ -1002,7 +1041,9 @@ suite('migrations against rows', () => {
     expect(
       services.rows.some((row) => row.id === duplicateChat.rows[0]!.id),
     ).toBe(false);
-    const importedServiceId = services.rows[4]!.id;
+    const importedServiceId = services.rows.find(
+      (row) => row.name === 'Imported service 2',
+    )!.id;
 
     const items = await pool.query<{
       slug: string;
@@ -1016,10 +1057,12 @@ suite('migrations against rows', () => {
       { slug: 'archived-chat', service_id: oldestChat.rows[0]!.id },
       { slug: 'archived-only', service_id: null },
       { slug: 'chat', service_id: oldestChat.rows[0]!.id },
+      { slug: 'dot', service_id: dot.rows[0]!.id },
       { slug: 'imported', service_id: importedServiceId },
       { slug: 'imported-two', service_id: importedServiceId },
       { slug: 'no-url', service_id: null },
       { slug: 'query', service_id: query.rows[0]!.id },
+      { slug: 'self-dot', service_id: selfDot.rows[0]!.id },
     ]);
 
     const orders = await pool.query<{

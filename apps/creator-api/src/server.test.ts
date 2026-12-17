@@ -2142,7 +2142,7 @@ describe('creator-api server', () => {
     expect(duplicate.json()).toMatchObject({ code: 'conflict' });
   });
 
-  it('serves a null service URL when the project has no Creator endpoint', async () => {
+  it('refuses service writes when the project has no Creator endpoint', async () => {
     const store = offers();
     const serviceId = '33333333-3333-4333-8333-333333333333';
     const createdAt = new Date('2026-01-01T00:00:00Z');
@@ -2159,9 +2159,10 @@ describe('creator-api server', () => {
     store.listProjectServices = vi.fn<
       NonNullable<OfferStore['listProjectServices']>
     >(async () => [service]);
-    store.createProjectService = vi.fn<
-      NonNullable<OfferStore['createProjectService']>
-    >(async () => service);
+    store.createProjectService =
+      vi.fn<NonNullable<OfferStore['createProjectService']>>();
+    store.updateProjectService =
+      vi.fn<NonNullable<OfferStore['updateProjectService']>>();
     vi.mocked(store.findCreatorEndpoint!).mockResolvedValue(null);
     server = app(store);
     const headers = { authorization: 'Bearer creator-key' };
@@ -2196,8 +2197,29 @@ describe('creator-api server', () => {
         path: '/use',
       },
     });
-    expect(created.statusCode).toBe(201);
-    expect(created.json()).toMatchObject({ service_url: null });
+    expect(created.statusCode).toBe(400);
+    expect(created.json()).toMatchObject({
+      code: 'invalid_request',
+      message: 'Set the Creator endpoint URL first.',
+    });
+
+    const updated = await server.inject({
+      method: 'PUT',
+      url: `/v1/services/${serviceId}`,
+      headers,
+      payload: {
+        project_id: projectId,
+        name: 'Lookup',
+        path: '/lookup',
+      },
+    });
+    expect(updated.statusCode).toBe(400);
+    expect(updated.json()).toMatchObject({
+      code: 'invalid_request',
+      message: 'Set the Creator endpoint URL first.',
+    });
+    expect(store.createProjectService).not.toHaveBeenCalled();
+    expect(store.updateProjectService).not.toHaveBeenCalled();
   });
 
   it('refuses offer options for a project outside the tenant', async () => {

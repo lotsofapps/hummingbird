@@ -201,6 +201,24 @@ function setup(options: FixtureOptions = {}) {
     async recordAudit(_creatorId, audit) {
       audits.push(audit);
     },
+    async savePendingCheckout({
+      creatorId,
+      tier,
+      studioExtraBlocks,
+      now,
+      audit,
+    }) {
+      const next = {
+        ...planFor(creatorId),
+        pendingTier: tier,
+        pendingStudioExtraBlocks: studioExtraBlocks,
+        pendingEffectiveAt: null,
+        updatedAt: now,
+      };
+      plans.set(creatorId, next);
+      audits.push(audit);
+      return next;
+    },
     async savePendingChange({ creatorId, pending, now, audit }) {
       const next = {
         ...planFor(creatorId),
@@ -783,7 +801,7 @@ describe('creator API routes', () => {
 
   it('exposes the launch grace notice and buys a tier through Paddle checkout', async () => {
     const launchGraceEndsAt = new Date(NOW.getTime() + 14 * 86_400_000);
-    const { server, fetchImpl } = setup({
+    const { server, fetchImpl, plans, audits } = setup({
       plans: {
         'creator-1': { launchGraceEndsAt },
       },
@@ -823,6 +841,22 @@ describe('creator API routes', () => {
     });
     expect(checkout.statusCode).toBe(200);
     expect(checkout.json()).toEqual({ checkout_url: CHECKOUT_URL });
+    expect(plans.get('creator-1')).toMatchObject({
+      pendingTier: 'starter',
+      pendingStudioExtraBlocks: 0,
+      pendingEffectiveAt: null,
+    });
+    expect(audits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'service_plan_checkout_started',
+          actorType: 'creator_service',
+          actorId: 'creator-1',
+          entityType: 'service_plan',
+          entityId: 'creator-1',
+        }),
+      ]),
+    );
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0]!;

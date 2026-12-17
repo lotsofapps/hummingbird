@@ -116,6 +116,13 @@ export type ServicePlanStore = {
     services: ServicePlanService[];
   }>;
   recordAudit(creatorId: string, audit: ServicePlanAudit): Promise<void>;
+  savePendingCheckout(input: {
+    creatorId: string;
+    tier: PaidServicePlanTier;
+    studioExtraBlocks: number;
+    now: Date;
+    audit: ServicePlanAudit;
+  }): Promise<ServicePlanRecord>;
   savePendingChange(input: {
     creatorId: string;
     pending: PendingServicePlanChange | null;
@@ -389,6 +396,32 @@ export function createServicePlanUseCases({
           'service_plan_restricted',
           'The service plan is restricted.',
         );
+      await store.savePendingCheckout({
+        creatorId,
+        tier: selection.tier,
+        studioExtraBlocks: selection.studioExtraBlocks,
+        now: at,
+        audit: {
+          actorType: 'creator_service',
+          actorId: creatorId,
+          entityType: 'service_plan',
+          entityId: creatorId,
+          action: 'service_plan_checkout_started',
+          before: {
+            pending_tier: plan.pendingTier,
+            pending_studio_extra_blocks: plan.pendingStudioExtraBlocks,
+            pending_effective_at: iso(plan.pendingEffectiveAt),
+            status: plan.status,
+          },
+          after: {
+            pending_tier: selection.tier,
+            pending_studio_extra_blocks: selection.studioExtraBlocks,
+            pending_effective_at: null,
+            status: plan.status,
+          },
+          occurredAt: at,
+        },
+      });
       let started: { checkoutUrl: string };
       try {
         started = await billing.startCheckout({

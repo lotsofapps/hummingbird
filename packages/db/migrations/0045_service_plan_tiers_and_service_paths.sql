@@ -36,7 +36,7 @@ ALTER TABLE creator_service_plan
   ADD CONSTRAINT creator_service_plan_pending_change_check
     CHECK (
       (pending_tier IS NULL AND pending_studio_extra_blocks IS NULL AND pending_effective_at IS NULL)
-      OR (pending_tier IS NOT NULL AND pending_studio_extra_blocks IS NOT NULL AND pending_effective_at IS NOT NULL)
+      OR (pending_tier IS NOT NULL AND pending_studio_extra_blocks IS NOT NULL)
     );
 
 ALTER TABLE creator_service_plan
@@ -48,6 +48,56 @@ ALTER TABLE creator_service_plan
 ALTER TABLE project_service
   ADD COLUMN path text,
   ADD COLUMN normalized_path text;
+
+-- Match the shared path normalization: collapse dot segments, strip trailing
+-- slashes except root, and keep the query string.
+CREATE OR REPLACE FUNCTION pg_temp.normalize_service_path_sql(raw text)
+RETURNS text
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  qpos integer := strpos(raw, '?');
+  pathname text;
+  search text := '';
+  parts text[];
+  stack text[] := ARRAY[]::text[];
+  seg text;
+BEGIN
+  IF qpos > 0 THEN
+    pathname := substring(raw FROM 1 FOR qpos - 1);
+    search := substring(raw FROM qpos);
+  ELSE
+    pathname := raw;
+  END IF;
+  IF pathname = '' OR pathname = '/' THEN
+    RETURN '/' || search;
+  END IF;
+  parts := COALESCE(
+    string_to_array(substring(pathname FROM 2), '/'),
+    ARRAY[]::text[]
+  );
+  FOREACH seg IN ARRAY parts LOOP
+    IF lower(seg) IN ('.', '%2e') THEN
+      CONTINUE;
+    ELSIF lower(seg) IN ('..', '.%2e', '%2e.', '%2e%2e') THEN
+      IF array_length(stack, 1) IS NOT NULL THEN
+        stack := stack[1:array_length(stack, 1) - 1];
+      END IF;
+    ELSE
+      stack := array_append(stack, seg);
+    END IF;
+  END LOOP;
+  pathname := '/' || array_to_string(stack, '/');
+  IF length(pathname) > 1 THEN
+    pathname := rtrim(pathname, '/');
+    IF pathname = '' THEN
+      pathname := '/';
+    END IF;
+  END IF;
+  RETURN pathname || search;
+END;
+$$;
 
 WITH derived AS (
   SELECT
@@ -73,12 +123,12 @@ SET path = CASE
       WHEN parts.path_part = '' THEN '/' || parts.query_part
       ELSE parts.raw
     END,
-    normalized_path = (
+    normalized_path = pg_temp.normalize_service_path_sql(
       CASE
-        WHEN parts.path_part = '' OR parts.path_part = '/' THEN '/'
-        ELSE rtrim(parts.path_part, '/')
+        WHEN parts.path_part = '' THEN '/' || parts.query_part
+        ELSE parts.raw
       END
-    ) || parts.query_part
+    )
 FROM parts
 WHERE parts.id = service.id;
 
@@ -149,12 +199,12 @@ WITH item_paths AS (
       WHEN path_part = '' THEN '/' || query_part
       ELSE raw
     END AS path,
-    (
+    pg_temp.normalize_service_path_sql(
       CASE
-        WHEN path_part = '' OR path_part = '/' THEN '/'
-        ELSE rtrim(path_part, '/')
+        WHEN path_part = '' THEN '/' || query_part
+        ELSE raw
       END
-    ) || query_part AS normalized_path
+    ) AS normalized_path
   FROM item_parts
 ), unmatched AS (
   SELECT DISTINCT ON (item.creator_id, item.project_id, item.normalized_path)
@@ -223,15 +273,15 @@ WITH item_paths AS (
     id,
     creator_id,
     project_id,
-    (
+    pg_temp.normalize_service_path_sql(
       CASE
-        WHEN split_part(raw, '?', 1) = '' OR split_part(raw, '?', 1) = '/' THEN '/'
-        ELSE rtrim(split_part(raw, '?', 1), '/')
+        WHEN split_part(raw, '?', 1) = '' THEN '/' || CASE
+          WHEN strpos(raw, '?') > 0 THEN substring(raw FROM strpos(raw, '?'))
+          ELSE ''
+        END
+        ELSE raw
       END
-    ) || CASE
-      WHEN strpos(raw, '?') > 0 THEN substring(raw FROM strpos(raw, '?'))
-      ELSE ''
-    END AS normalized_path
+    ) AS normalized_path
   FROM item_paths
 )
 UPDATE sellable_item AS item
@@ -268,3 +318,5 @@ ALTER TABLE sellable_item DROP CONSTRAINT sellable_item_service_url_check;
 ALTER TABLE sellable_item DROP COLUMN service_url;
 ALTER TABLE project_service DROP CONSTRAINT project_service_service_url_check;
 ALTER TABLE project_service DROP COLUMN service_url;
+
+DROP FUNCTION pg_temp.normalize_service_path_sql(text);
