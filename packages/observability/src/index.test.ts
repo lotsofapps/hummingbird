@@ -88,18 +88,18 @@ describe('http metrics', () => {
     const http = createHttpMetrics(metrics);
     const request = {
       method: 'POST',
-      url: '/v1/usage/authorize',
-      routeOptions: { url: '/v1/usage/authorize' },
+      url: '/v1/usage/hold',
+      routeOptions: { url: '/v1/usage/hold' },
     };
     http.onRequest(request);
     http.onResponse(request, { statusCode: 200 });
 
     const rendered = metrics.render();
     expect(rendered).toContain(
-      'http_requests_total{method="POST",route="/v1/usage/authorize",status="200"} 1',
+      'http_requests_total{method="POST",route="/v1/usage/hold",status="200"} 1',
     );
     expect(rendered).toMatch(
-      /http_request_duration_seconds_count\{method="POST",route="\/v1\/usage\/authorize",status="200"\} 1/,
+      /http_request_duration_seconds_count\{method="POST",route="\/v1\/usage\/hold",status="200"\} 1/,
     );
   });
 
@@ -234,7 +234,7 @@ describe('observability log standard', () => {
     });
 
     log.write({
-      event: 'creator.use.authorized',
+      event: 'creator.use.held',
       outcome: 'allowed',
       route: '/use?hb_use=secret-value',
       hb_use: 'secret-value',
@@ -246,7 +246,7 @@ describe('observability log standard', () => {
         ts: '2026-02-01T00:00:00.000Z',
         level: 'info',
         service: 'fake-creator',
-        event: 'creator.use.authorized',
+        event: 'creator.use.held',
         outcome: 'allowed',
       },
     ]);

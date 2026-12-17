@@ -85,7 +85,6 @@ describe('public Hummingbird guide', () => {
       '### Claims',
       '### Audit, alerts, and notifications',
       '### Provider fees',
-      '## SDK reference',
       '## API reference',
       '## Limits and timeouts',
       '## Security and logging',
@@ -107,7 +106,7 @@ describe('public Hummingbird guide', () => {
       'GET /v1/alerts?project_id=',
       'GET /v1/provider-fees',
       'POST /v1/projects/:id/unarchive',
-      'POST /v1/usage/authorize',
+      'POST /v1/usage/hold',
       'POST /v1/usage/settle',
       'POST /v1/usage/release',
       'POST /v1/tickets',
@@ -124,11 +123,6 @@ describe('public Hummingbird guide', () => {
       'POST /v1/public/purchase-recovery',
       '<service_url>?hb_use=<secret>',
       'hb_use',
-      'verifyPaddleWebhook',
-      'convertPaddleWebhook',
-      'postPaidNotice',
-      'issueClaimCode',
-      'authorizeUsage',
     ];
     for (const item of expected) {
       expect(guideMarkdown).toContain(item);
@@ -192,7 +186,7 @@ describe('public Hummingbird guide', () => {
       'DELETE /v1/integration-links/:id?project_id=',
     );
     const usage = facts.endpoints.find((entry) => entry.area === 'Usage API');
-    expect(usage?.routes).toContain('POST /v1/usage/authorize');
+    expect(usage?.routes).toContain('POST /v1/usage/hold');
     const orders = facts.endpoints.find(
       (entry) => entry.area === 'Orders and creator reads',
     );

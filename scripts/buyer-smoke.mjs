@@ -10,7 +10,7 @@
 // reads it as a buyer, and drives checkout to the creator's page handoff. It then sends the paid notice the creator's service would send
 // after verifying Paddle's webhook, and repeats it. It redeems the claim code
 // for an entitlement, repeats the redemption to prove the refusal, and drives
-// the Usage API through authorize, settle and release. The Creator API must run
+// the Usage API through hold, settle and release. The Creator API must run
 // with CREATOR_ENDPOINT_ALLOWLIST naming the fake origin; the Usage API must
 // run against the same database. See docs/operations.md. scripts/smoke-local.sh
 // brings both up in one command. Exits non-zero on any failure.
@@ -512,39 +512,41 @@ try {
   // `decision: "denied"` and the budget untouched.
   const denied = await usage(
     'POST',
-    '/v1/usage/authorize',
+    '/v1/usage/hold',
     {
       entitlement_id: entitlementId,
       access_secret: accessSecret,
       operation: 'over_budget',
+      units: quota + 1,
+      ttl_seconds: 300,
       idempotency_key: randomUUID(),
     },
     usageAuth,
   );
   if (denied.decision !== 'denied')
-    throw new Error('an over-budget authorize was not denied');
+    throw new Error('an over-budget hold was not denied');
   if (denied.remaining !== quota)
-    throw new Error(
-      `a denied authorize changed the budget to ${denied.remaining}`,
-    );
+    throw new Error(`a denied hold changed the budget to ${denied.remaining}`);
   pass('over budget', `denied, ${denied.remaining} units remain`);
 
   const maximum = await usage(
     'POST',
-    '/v1/usage/authorize',
+    '/v1/usage/hold',
     {
       entitlement_id: entitlementId,
       access_secret: accessSecret,
       operation: 'maximum',
+      units: quota,
+      ttl_seconds: 300,
       idempotency_key: randomUUID(),
     },
     usageAuth,
   );
   if (maximum.decision !== 'allowed')
-    throw new Error('the maximum authorize was not allowed');
+    throw new Error('the maximum hold was not allowed');
   if (maximum.units_held !== quota || maximum.remaining !== 0)
     throw new Error(
-      `the maximum authorize held ${maximum.units_held} and left ${maximum.remaining}`,
+      `the maximum hold held ${maximum.units_held} and left ${maximum.remaining}`,
     );
   const held = await balance();
   if (held.remaining !== 0 || held.held !== quota)
@@ -552,7 +554,7 @@ try {
       `the balance shows ${held.remaining} remaining and ${held.held} held while the full budget is held`,
     );
   pass(
-    'maximum authorize',
+    'maximum hold',
     `held ${maximum.units_held} of ${quota}, ${maximum.remaining} remain`,
   );
 
@@ -590,17 +592,19 @@ try {
 
   const fresh = await usage(
     'POST',
-    '/v1/usage/authorize',
+    '/v1/usage/hold',
     {
       entitlement_id: entitlementId,
       access_secret: accessSecret,
       operation: 'answer',
+      units: 1,
+      ttl_seconds: 300,
       idempotency_key: randomUUID(),
     },
     usageAuth,
   );
   if (fresh.decision !== 'allowed' || fresh.units_held !== 1)
-    throw new Error('the cheap authorize was not allowed with one unit');
+    throw new Error('the cheap hold was not allowed with one unit');
   const released = await usage(
     'POST',
     '/v1/usage/release',

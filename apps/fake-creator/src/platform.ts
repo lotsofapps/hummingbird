@@ -1,5 +1,3 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
 export const platformOrigins = {
   development: 'http://buyer.localhost:8080',
   // The buyer host is the staging fleet's public buyer face: its server
@@ -36,9 +34,7 @@ export type PlatformSendOptions = {
 function resolveTarget(target: PlatformTarget | undefined): PlatformTarget {
   if (target) return target;
   if (process.env.NODE_ENV === 'production')
-    throw new Error(
-      'creator-sdk: NODE_ENV=production needs an explicit platform target',
-    );
+    throw new Error('NODE_ENV=production needs an explicit platform target');
   return 'development';
 }
 
@@ -55,8 +51,7 @@ export async function postToPlatform({
     origin === undefined
       ? platformOrigins[resolveTarget(target)]
       : new URL(origin).origin;
-  if (!path.startsWith('/'))
-    throw new Error('creator-sdk: path must start with "/"');
+  if (!path.startsWith('/')) throw new Error('path must start with "/"');
 
   return send(`${base}${path}`, {
     method: 'POST',
@@ -70,92 +65,6 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
-}
-
-/**
- * Checks the `Paddle-Signature` header the creator received with the webhook.
- * Paddle signs `<ts>:<raw body>` with HMAC-SHA256 and sends `ts=...;h1=...`.
- * The raw body bytes are required, so parse the body after this check, never
- * before. A stale timestamp is refused, so a captured call cannot be replayed.
- */
-export function verifyPaddleWebhook({
-  rawBody,
-  signature,
-  secret,
-  now = new Date(),
-  toleranceSeconds = 5,
-}: {
-  rawBody: string | Uint8Array;
-  signature: string | undefined;
-  secret: string;
-  now?: Date;
-  toleranceSeconds?: number;
-}): boolean {
-  if (!signature || !secret) return false;
-  let timestamp: number | undefined;
-  const digests: string[] = [];
-  for (const part of signature.split(';')) {
-    const index = part.indexOf('=');
-    if (index < 0) continue;
-    const name = part.slice(0, index).trim();
-    const value = part.slice(index + 1).trim();
-    if (name === 'ts') timestamp = Number(value);
-    else if (name === 'h1') digests.push(value);
-  }
-  if (
-    timestamp === undefined ||
-    !Number.isFinite(timestamp) ||
-    digests.length === 0
-  )
-    return false;
-  if (Math.abs(now.getTime() / 1000 - timestamp) > toleranceSeconds)
-    return false;
-  const body = typeof rawBody === 'string' ? Buffer.from(rawBody) : rawBody;
-  const expected = createHmac('sha256', secret)
-    .update(`${timestamp}:`)
-    .update(body)
-    .digest();
-  return digests.some((digest) => {
-    const given = Buffer.from(digest, 'hex');
-    return given.length === expected.length && timingSafeEqual(given, expected);
-  });
-}
-
-/** The order, checkout key and expected amount carried in a Paddle webhook. */
-export type PaddleWebhookOrder = {
-  orderId: string;
-  checkoutKey: string;
-  amountMinor: number;
-  currency: string;
-};
-
-/**
- * Reads the order id, checkout key, amount and currency Paddle carries in a
- * completed transaction. The creator must verify the signature first with
- * `verifyPaddleWebhook`; the platform trusts this notice because the creator's
- * API key proves the tenant.
- */
-export function convertPaddleWebhook(payload: unknown): PaddleWebhookOrder {
-  const data = record(record(payload)?.data);
-  const custom = record(data?.custom_data);
-  const orderId = custom?.order_id;
-  const checkoutKey = custom?.checkout_nonce;
-  if (typeof orderId !== 'string' || orderId.length === 0)
-    throw new Error('creator-sdk: Paddle custom_data.order_id is missing');
-  if (typeof checkoutKey !== 'string' || checkoutKey.length === 0)
-    throw new Error(
-      'creator-sdk: Paddle custom_data.checkout_nonce is missing',
-    );
-  const subtotal = record(record(data?.details)?.totals)?.subtotal;
-  if (typeof subtotal !== 'string')
-    throw new Error('creator-sdk: Paddle transaction subtotal is invalid');
-  const amountMinor = Number(subtotal);
-  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
-    throw new Error('creator-sdk: Paddle transaction subtotal is invalid');
-  const currency = data?.currency_code;
-  if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency))
-    throw new Error('creator-sdk: Paddle transaction currency is invalid');
-  return { orderId, checkoutKey, amountMinor, currency };
 }
 
 export type PostPaidNoticeOptions = {
@@ -219,46 +128,19 @@ export type UsageApiOptions = {
   signal?: AbortSignal;
 };
 
-export type IssueClaimCodeOptions = {
-  target?: PlatformTarget;
-  /**
-   * An exact platform origin, for a caller that already checked it against its
-   * own allowlist. It takes the place of `target`.
-   */
-  origin?: string;
-  /** The creator server API key that proves the creator tenant. */
-  apiKey: string;
-  /** The sellable item's id. */
-  itemId: string;
-  /** The project that owns the item. */
-  projectId: string;
-  /**
-   * Caller-chosen retry key. Kept opaque: printable ASCII, 8 to 128 characters.
-   * A repeat returns the same claim code without recording a second sale.
-   */
-  idempotencyKey: string;
-  /**
-   * Optional external payment reference, such as the other platform's
-   * transaction or receipt number. Printable ASCII, 1 to 128 characters.
-   */
-  paymentCode?: string;
-  /** Optional label for where the payment happened. */
-  channel?: string;
-  /** The amount paid in minor units. Defaults to the item's price. */
-  amountMinor?: number;
-  fetch?: typeof fetch;
-  signal?: AbortSignal;
-};
-
-export type AuthorizeUsageOptions = UsageApiOptions & {
+export type HoldUsageOptions = UsageApiOptions & {
   /** Optional when the access secret alone identifies the entitlement. */
   entitlementId?: string;
   accessSecret: string;
   operation: string;
+  /** The block of units to hold. */
+  units: number;
+  /** How long the hold lives, in seconds. Defaults to 300. */
+  ttlSeconds?: number;
   idempotencyKey: string;
 };
 
-export type UsageAuthorization = {
+export type UsageHold = {
   decision: 'allowed' | 'denied';
   hold_id: string | null;
   units_held: number;
@@ -326,7 +208,7 @@ async function postUsage<T>(
     const message = record(payload)?.message;
     throw new UsageApiError(
       response.status,
-      `creator-sdk: usage API answered ${response.status}${
+      `usage API answered ${response.status}${
         typeof message === 'string' ? `: ${message}` : ''
       }`,
     );
@@ -335,17 +217,17 @@ async function postUsage<T>(
 }
 
 /**
- * Asks the Usage API to hold quota for one operation. The access secret alone
- * resolves the entitlement; pass `entitlementId` too when the creator already
- * knows it.
+ * Asks the Usage API to hold a block of units for one use session. The access
+ * secret alone resolves the entitlement; pass `entitlementId` too when the
+ * creator already knows it.
  */
-export function authorizeUsage(
-  options: AuthorizeUsageOptions,
-): Promise<UsageAuthorization> {
-  return postUsage(options, '/v1/usage/authorize', {
+export function holdUsage(options: HoldUsageOptions): Promise<UsageHold> {
+  return postUsage(options, '/v1/usage/hold', {
     ...(options.entitlementId ? { entitlement_id: options.entitlementId } : {}),
     access_secret: options.accessSecret,
     operation: options.operation,
+    units: options.units,
+    ttl_seconds: options.ttlSeconds ?? 300,
     idempotency_key: options.idempotencyKey,
   });
 }
@@ -368,42 +250,5 @@ export function releaseUsage(
   return postUsage(options, '/v1/usage/release', {
     hold_id: options.holdId,
     idempotency_key: options.idempotencyKey,
-  });
-}
-
-/**
- * Records an off-platform sale and returns the one claim code that carries it.
- * The platform asks the creator service to reserve one fulfillment unit first.
- */
-export async function issueClaimCode({
-  target,
-  origin,
-  apiKey,
-  itemId,
-  projectId,
-  idempotencyKey,
-  paymentCode,
-  channel,
-  amountMinor,
-  fetch: send,
-  signal,
-}: IssueClaimCodeOptions): Promise<Response> {
-  return postToPlatform({
-    ...(target ? { target } : {}),
-    ...(origin ? { origin } : {}),
-    path: `/v1/items/${encodeURIComponent(itemId)}/claim-code`,
-    body: JSON.stringify({
-      project_id: projectId,
-      idempotency_key: idempotencyKey,
-      ...(paymentCode !== undefined ? { payment_code: paymentCode } : {}),
-      ...(channel !== undefined ? { channel } : {}),
-      ...(amountMinor !== undefined ? { amount_minor: amountMinor } : {}),
-    }),
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${apiKey}`,
-    },
-    ...(send ? { fetch: send } : {}),
-    ...(signal ? { signal } : {}),
   });
 }

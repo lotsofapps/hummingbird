@@ -2,18 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import {
-  authorizeUsage,
   convertPaddleWebhook,
+  signedPaddlePaidNotice,
+  verifyPaddleWebhook,
+} from './paddle.js';
+import {
+  holdUsage,
   platformOrigins,
   postPaidNotice,
   releaseUsage,
   settleUsage,
   UsageApiError,
-  verifyPaddleWebhook,
-} from 'hummingbird-creator-sdk';
-import type { PlatformTarget } from 'hummingbird-creator-sdk';
+} from './platform.js';
+import type { PlatformTarget } from './platform.js';
 import { createServiceLog } from '@hummingbird/observability';
-import { signedPaddlePaidNotice } from './paddle.js';
 
 // A stand-in for the two outbound dependencies the buyer path calls. One
 // process carries three faces:
@@ -28,9 +30,9 @@ import { signedPaddlePaidNotice } from './paddle.js';
 //             POST /checkout/pay   connection hands the buyer to. Pay acts as
 //                                  the creator: it receives the provider's
 //                                  signed notice, verifies it with the
-//                                  notification secret, converts it with the
-//                                  SDK and tells the platform the order is
-//                                  paid with the server key.
+//                                  notification secret, converts it and tells
+//                                  the platform the order is paid with the
+//                                  server key.
 //   fault     POST   /fake/fault   {mode, count} arms the next creator calls
 //             DELETE /fake/fault   clears every armed fault
 //             GET    /fake/report  what the fake actually saw
@@ -64,6 +66,12 @@ export const faultModes = [
 
 export type FaultMode = (typeof faultModes)[number];
 
+// The use face holds a one-unit block for the buyer session. The page settles
+// the units actually used; unused units return at settle or at the hold's
+// expiry.
+const useHoldUnits = 1;
+const useHoldTtlSeconds = 300;
+
 export type FakeCreatorItem = {
   name: string;
   description: string;
@@ -73,7 +81,7 @@ export type FakeCreatorItem = {
 /**
  * The checkout face: the fake Paddle page a creator-owned connection hands the
  * buyer to. Pay receives the provider's signed transaction.completed notice,
- * verifies it, converts it with the SDK, tells the platform the order is paid
+ * verifies it, converts it, tells the platform the order is paid
  * with the server key, and sends the buyer back to the purchase page.
  */
 export type FakeCheckoutOptions = {
@@ -106,7 +114,7 @@ export type FakeUsageOptions = {
   baseUrl: string;
   /** The creator server key that proves the tenant to the Usage API. */
   serverKey: string;
-  /** The operation authorized for each use. Defaults to `answer`. */
+  /** The operation held for each use. Defaults to `answer`. */
   operation?: string;
   /** Injectable for tests; defaults to the global fetch. */
   fetch?: typeof fetch;
@@ -680,9 +688,8 @@ export function createFakeCreator(
   }
 
   function usageError(error: unknown): { status: number; message: string } {
-    const message = (
-      error instanceof Error ? error.message : 'usage request failed'
-    ).replace(/^creator-sdk: /, '');
+    const message =
+      error instanceof Error ? error.message : 'usage request failed';
     const status =
       error instanceof UsageApiError &&
       error.status >= 400 &&
@@ -733,16 +740,18 @@ export function createFakeCreator(
       return;
     }
     try {
-      const result = await authorizeUsage({
+      const result = await holdUsage({
         origin: usage.baseUrl,
         apiKey: usage.serverKey,
         accessSecret: secret,
         operation,
+        units: useHoldUnits,
+        ttlSeconds: useHoldTtlSeconds,
         idempotencyKey: randomUUID(),
         ...(usage.fetch ? { fetch: usage.fetch } : {}),
       });
       log.write({
-        event: 'creator.use.authorized',
+        event: 'creator.use.held',
         outcome: result.decision,
         remaining: result.remaining,
       });
@@ -761,7 +770,7 @@ export function createFakeCreator(
       });
     } catch (error) {
       log.write({
-        event: 'creator.use.authorized',
+        event: 'creator.use.held',
         outcome: 'refused',
       });
       const { status, message } = usageError(error);
@@ -881,7 +890,7 @@ export function createFakeCreator(
   }
 
   // Play the creator: take the provider's signed notice, verify it with the
-  // notification secret, convert it with the SDK, then tell the platform the
+  // notification secret, convert it, then tell the platform the
   // order is paid with the server key. The secrets stay in this process.
   async function payCheckout(
     request: IncomingMessage,

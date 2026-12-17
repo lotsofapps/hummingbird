@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { platformOrigins } from 'hummingbird-creator-sdk';
+import { platformOrigins } from './platform.js';
 import type { FakeCreatorOptions, FakeCreatorServer } from './server.js';
 import { createFakeCreator } from './server.js';
 
@@ -862,7 +862,7 @@ describe('fake-creator use face', () => {
       'data-hold-id="7c2f9b41-5d6a-4f3e-9b21-abcdef012345"',
     );
     expect(html).not.toContain('location.hash');
-    expect(html).not.toContain('/use/authorize');
+    expect(html).not.toContain('/v1/usage');
     expect(html).not.toContain('secret-abc');
     expect(html).toContain('id="remaining"');
     expect(html).toContain('Remaining quota');
@@ -902,17 +902,19 @@ describe('fake-creator use face', () => {
     expect(html).toContain('<strong id="remaining">9</strong>');
     expect(html).not.toContain('secret-abc');
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe('http://127.0.0.1:3001/v1/usage/authorize');
+    expect(calls[0]?.url).toBe('http://127.0.0.1:3001/v1/usage/hold');
     expect(calls[0]?.authorization).toBe('Bearer fm_creator_key');
     expect(calls[0]?.body).toEqual({
       access_secret: 'secret-abc',
       operation: 'answer',
+      units: 1,
+      ttl_seconds: 300,
       idempotency_key: expect.any(String),
     });
     expect(calls[0]?.body).not.toHaveProperty('entitlement_id');
     expect(lines).toContainEqual(
       expect.objectContaining({
-        event: 'creator.use.authorized',
+        event: 'creator.use.held',
         outcome: 'allowed',
         remaining: 9,
       }),
@@ -943,7 +945,7 @@ describe('fake-creator use face', () => {
     expect(html).not.toContain('secret-abc');
     expect(lines).toContainEqual(
       expect.objectContaining({
-        event: 'creator.use.authorized',
+        event: 'creator.use.held',
         outcome: 'denied',
         remaining: 0,
       }),
@@ -968,7 +970,7 @@ describe('fake-creator use face', () => {
     expect(html).not.toContain('data-hold-id');
     expect(lines).toContainEqual(
       expect.objectContaining({
-        event: 'creator.use.authorized',
+        event: 'creator.use.held',
         outcome: 'refused',
       }),
     );

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Load check for the Usage API authorize path.
+// Load check for the Usage API hold path.
 //
 //   BASE_URL=http://127.0.0.1:3001 \
 //   CREATOR_KEY=<key> ENTITLEMENT_ID=<uuid> ACCESS_SECRET=<secret> \
-//   REQUESTS=200 CONCURRENCY=50 node scripts/load.mjs
+//   UNITS=1 REQUESTS=200 CONCURRENCY=50 node scripts/load.mjs
 //
 // Exits non-zero when any request fails. The entitlement needs enough quota
-// for REQUESTS calls at the operation cost.
+// for REQUESTS holds of UNITS units.
 
 const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3001').replace(
   /\/$/,
@@ -18,6 +18,7 @@ const accessSecret = process.env.ACCESS_SECRET;
 const operation = process.env.OPERATION ?? 'call';
 const requests = Number(process.env.REQUESTS ?? 200);
 const concurrency = Number(process.env.CONCURRENCY ?? 50);
+const units = Number(process.env.UNITS ?? 1);
 
 if (!creatorKey) throw new Error('CREATOR_KEY is required');
 if (!entitlementId) throw new Error('ENTITLEMENT_ID is required');
@@ -26,6 +27,8 @@ if (!Number.isInteger(requests) || requests < 1)
   throw new Error('REQUESTS must be a positive integer');
 if (!Number.isInteger(concurrency) || concurrency < 1)
   throw new Error('CONCURRENCY must be a positive integer');
+if (!Number.isInteger(units) || units < 1)
+  throw new Error('UNITS must be a positive integer');
 
 const runId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const durations = [];
@@ -38,7 +41,7 @@ async function worker() {
     if (index >= requests) return;
     const started = performance.now();
     try {
-      const response = await fetch(`${baseUrl}/v1/usage/authorize`, {
+      const response = await fetch(`${baseUrl}/v1/usage/hold`, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${creatorKey}`,
@@ -48,6 +51,8 @@ async function worker() {
           entitlement_id: entitlementId,
           access_secret: accessSecret,
           operation,
+          units,
+          ttl_seconds: 300,
           idempotency_key: `load-${runId}-${index}`,
         }),
         signal: AbortSignal.timeout(10_000),

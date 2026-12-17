@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type {
   AuditContext,
-  AuthorizeDenial,
+  HoldDenial,
   Ledger,
 } from '@hummingbird/application';
 import { LedgerError } from '@hummingbird/domain/errors';
@@ -312,7 +312,7 @@ export class PostgresLedger implements Ledger {
     });
   }
 
-  async authorize(input: Parameters<Ledger['authorize']>[0]) {
+  async hold(input: Parameters<Ledger['hold']>[0]) {
     return withTransaction(this.pool, async (client) => {
       const entitlement = await lockEntitlement(
         client,
@@ -321,7 +321,7 @@ export class PostgresLedger implements Ledger {
       );
       const previous = await replay<{
         decision: 'allowed' | 'denied';
-        reason: AuthorizeDenial | null;
+        reason: HoldDenial | null;
         holdId: string | null;
         unitsHeld: number;
         remaining: number;
@@ -354,7 +354,7 @@ export class PostgresLedger implements Ledger {
         entitlement.quota,
       );
       const deny = async (
-        reason: AuthorizeDenial,
+        reason: HoldDenial,
         options: { persist: boolean },
       ) => {
         const value = {
@@ -408,7 +408,7 @@ export class PostgresLedger implements Ledger {
         return deny('not_configured', { persist: false });
       if (input.cost.status === 'unknown_operation')
         return deny('unknown_operation', { persist: false });
-      const units = input.cost.units;
+      const units = input.units;
       if (units > totals.remaining)
         return deny('insufficient_budget', { persist: true });
       const inserted = await client.query<{ id: string }>(

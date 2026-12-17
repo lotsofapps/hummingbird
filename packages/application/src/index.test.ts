@@ -8,9 +8,9 @@ import {
   hashAccessSecret,
 } from './index.js';
 
-type AuthorizeResult = Awaited<ReturnType<Ledger['authorize']>>;
+type HoldResult = Awaited<ReturnType<Ledger['hold']>>;
 
-const denied = (reason: AuthorizeResult['reason']): AuthorizeResult => ({
+const denied = (reason: HoldResult['reason']): HoldResult => ({
   decision: 'denied',
   reason,
   holdId: null,
@@ -20,16 +20,16 @@ const denied = (reason: AuthorizeResult['reason']): AuthorizeResult => ({
 });
 
 describe('ledger use cases', () => {
-  it('uses the configured operation cost and rejects unknown operations', async () => {
-    const authorize = vi.fn(async (): Promise<AuthorizeResult> => ({
+  it('passes the operation check and holds the requested units', async () => {
+    const hold = vi.fn(async (): Promise<HoldResult> => ({
       decision: 'allowed',
       reason: null,
       holdId: 'hold-1',
-      unitsHeld: 3,
-      remaining: 7,
-      expiresAt: new Date('2026-10-28T12:05:00Z'),
+      unitsHeld: 5,
+      remaining: 5,
+      expiresAt: new Date('2026-10-28T12:02:00Z'),
     }));
-    const ledger = { authorize } as unknown as Ledger;
+    const ledger = { hold } as unknown as Ledger;
     const useCases = createLedgerUseCases(
       ledger,
       {
@@ -41,18 +41,22 @@ describe('ledger use cases', () => {
       () => new Date('2026-10-28T12:00:00Z'),
     );
 
-    await useCases.authorize(
+    await useCases.hold(
       { creatorId: 'creator-1' },
       {
         entitlement_id: 'entitlement-1',
         access_secret: 'secret-1',
         operation: 'inference',
+        units: 5,
+        ttl_seconds: 120,
         idempotency_key: 'key-1',
       },
     );
-    expect(authorize).toHaveBeenCalledWith(
+    expect(hold).toHaveBeenCalledWith(
       expect.objectContaining({
         cost: { status: 'priced', units: 3 },
+        units: 5,
+        expiresAt: new Date('2026-10-28T12:02:00Z'),
         creatorId: 'creator-1',
         accessSecretHash: hashAccessSecret('secret-1'),
         audit: expect.objectContaining({
@@ -66,19 +70,21 @@ describe('ledger use cases', () => {
       }),
     );
 
-    authorize.mockResolvedValueOnce(denied('unknown_operation'));
+    hold.mockResolvedValueOnce(denied('unknown_operation'));
     const unknown = createLedgerUseCases(ledger, {
       operationCost: vi.fn(async () => ({
         status: 'unknown_operation' as const,
       })),
     });
     await expect(
-      unknown.authorize(
+      unknown.hold(
         { creatorId: 'creator-1' },
         {
           entitlement_id: 'entitlement-1',
           access_secret: 'secret-1',
           operation: 'unknown',
+          units: 1,
+          ttl_seconds: 300,
           idempotency_key: 'key-2',
         },
       ),
@@ -86,14 +92,14 @@ describe('ledger use cases', () => {
       code: 'forbidden',
       message: 'unknown operation',
     });
-    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(hold).toHaveBeenCalledTimes(2);
   });
 
   it('maps a refusal reason to its error and keeps budget denials as decisions', async () => {
-    const authorize = vi.fn(async (): Promise<AuthorizeResult> =>
+    const hold = vi.fn(async (): Promise<HoldResult> =>
       denied('invalid_access_secret'),
     );
-    const useCases = createLedgerUseCases({ authorize } as unknown as Ledger, {
+    const useCases = createLedgerUseCases({ hold } as unknown as Ledger, {
       operationCost: vi.fn(async () => ({
         status: 'priced' as const,
         units: 1,
@@ -103,55 +109,57 @@ describe('ledger use cases', () => {
       entitlement_id: 'entitlement-1',
       access_secret: 'secret-1',
       operation: 'inference',
+      units: 2,
+      ttl_seconds: 300,
       idempotency_key: 'key-1',
     };
 
     await expect(
-      useCases.authorize({ creatorId: 'creator-1' }, request),
+      useCases.hold({ creatorId: 'creator-1' }, request),
     ).rejects.toMatchObject({
       code: 'forbidden',
       message: 'invalid access secret',
     });
 
-    authorize.mockResolvedValueOnce(denied('not_configured'));
+    hold.mockResolvedValueOnce(denied('not_configured'));
     await expect(
-      useCases.authorize({ creatorId: 'creator-1' }, request),
+      useCases.hold({ creatorId: 'creator-1' }, request),
     ).rejects.toMatchObject({ code: 'misconfigured' });
 
-    authorize.mockResolvedValueOnce(denied('expired'));
+    hold.mockResolvedValueOnce(denied('expired'));
     await expect(
-      useCases.authorize({ creatorId: 'creator-1' }, request),
+      useCases.hold({ creatorId: 'creator-1' }, request),
     ).resolves.toMatchObject({ decision: 'denied', reason: 'expired' });
   });
 
   it('rejects an unknown entitlement before the ledger reads it', async () => {
-    const authorize = vi.fn();
-    const useCases = createLedgerUseCases({ authorize } as unknown as Ledger, {
+    const hold = vi.fn();
+    const useCases = createLedgerUseCases({ hold } as unknown as Ledger, {
       operationCost: vi.fn(async () => null),
     });
     await expect(
-      useCases.authorize(
+      useCases.hold(
         { creatorId: 'creator-1' },
         {
           entitlement_id: 'entitlement-1',
           access_secret: 'secret-1',
           operation: 'inference',
+          units: 1,
+          ttl_seconds: 300,
           idempotency_key: 'key-1',
         },
       ),
     ).rejects.toMatchObject({ code: 'not_found' });
-    expect(authorize).not.toHaveBeenCalled();
+    expect(hold).not.toHaveBeenCalled();
   });
 
-  it('includes the access secret in the idempotency payload', async () => {
+  it('includes the access secret, units and ttl in the idempotency payload', async () => {
     const payloadHashes: string[] = [];
-    const authorize = vi.fn(
-      async (input: Parameters<Ledger['authorize']>[0]) => {
-        payloadHashes.push(input.payloadHash);
-        return denied('insufficient_budget');
-      },
-    );
-    const useCases = createLedgerUseCases({ authorize } as unknown as Ledger, {
+    const hold = vi.fn(async (input: Parameters<Ledger['hold']>[0]) => {
+      payloadHashes.push(input.payloadHash);
+      return denied('insufficient_budget');
+    });
+    const useCases = createLedgerUseCases({ hold } as unknown as Ledger, {
       operationCost: vi.fn(async () => ({
         status: 'priced' as const,
         units: 1,
@@ -160,23 +168,33 @@ describe('ledger use cases', () => {
     const request = {
       entitlement_id: 'entitlement-1',
       operation: 'inference',
+      units: 2,
+      ttl_seconds: 300,
       idempotency_key: 'key-1',
     };
-    await useCases.authorize(
+    await useCases.hold(
       { creatorId: 'creator-1' },
       { ...request, access_secret: 'secret-a' },
     );
-    await useCases.authorize(
+    await useCases.hold(
       { creatorId: 'creator-1' },
       { ...request, access_secret: 'secret-b' },
     );
-    expect(payloadHashes).toHaveLength(2);
-    expect(payloadHashes[0]).not.toBe(payloadHashes[1]);
+    await useCases.hold(
+      { creatorId: 'creator-1' },
+      { ...request, access_secret: 'secret-a', units: 3 },
+    );
+    await useCases.hold(
+      { creatorId: 'creator-1' },
+      { ...request, access_secret: 'secret-a', ttl_seconds: 60 },
+    );
+    expect(payloadHashes).toHaveLength(4);
+    expect(new Set(payloadHashes).size).toBe(4);
   });
 
   it('resolves the entitlement from the access secret alone', async () => {
     const resolveEntitlementBySecret = vi.fn(async () => 'entitlement-9');
-    const authorize = vi.fn(async (): Promise<AuthorizeResult> => ({
+    const hold = vi.fn(async (): Promise<HoldResult> => ({
       decision: 'allowed',
       reason: null,
       holdId: 'hold-9',
@@ -189,16 +207,18 @@ describe('ledger use cases', () => {
       units: 1,
     }));
     const useCases = createLedgerUseCases(
-      { resolveEntitlementBySecret, authorize } as unknown as Ledger,
+      { resolveEntitlementBySecret, hold } as unknown as Ledger,
       { operationCost },
       () => new Date('2026-10-28T12:00:00Z'),
     );
 
-    await useCases.authorize(
+    await useCases.hold(
       { creatorId: 'creator-1' },
       {
         access_secret: 'secret-1',
         operation: 'inference',
+        units: 1,
+        ttl_seconds: 300,
         idempotency_key: 'key-1',
       },
     );
@@ -213,7 +233,7 @@ describe('ledger use cases', () => {
       entitlementId: 'entitlement-9',
       operation: 'inference',
     });
-    expect(authorize).toHaveBeenCalledWith(
+    expect(hold).toHaveBeenCalledWith(
       expect.objectContaining({
         entitlementId: 'entitlement-9',
         accessSecretHash: secretHash,
@@ -224,19 +244,21 @@ describe('ledger use cases', () => {
   it('refuses an unknown access secret before it prices the operation', async () => {
     const resolveEntitlementBySecret = vi.fn(async () => null);
     const operationCost = vi.fn();
-    const authorize = vi.fn();
+    const hold = vi.fn();
     const events: Record<string, unknown>[] = [];
     const useCases = createLedgerUseCases(
-      { resolveEntitlementBySecret, authorize } as unknown as Ledger,
+      { resolveEntitlementBySecret, hold } as unknown as Ledger,
       { operationCost },
     );
 
     await expect(
-      useCases.authorize(
+      useCases.hold(
         { creatorId: 'creator-1' },
         {
           access_secret: 'secret-that-matches-nothing',
           operation: 'inference',
+          units: 1,
+          ttl_seconds: 300,
           idempotency_key: 'key-1',
         },
         {
@@ -251,7 +273,7 @@ describe('ledger use cases', () => {
       message: 'invalid access secret',
     });
     expect(operationCost).not.toHaveBeenCalled();
-    expect(authorize).not.toHaveBeenCalled();
+    expect(hold).not.toHaveBeenCalled();
     expect(JSON.stringify(events)).not.toContain('secret-that-matches-nothing');
   });
 
