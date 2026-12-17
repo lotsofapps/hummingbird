@@ -32,6 +32,7 @@ const order: OrderRecord = {
     image_url: 'https://creator.example/image.png',
   },
   source: 'platform_checkout',
+  mode: 'live',
   paymentCode: null,
   channel: null,
   ticketState: null,
@@ -80,6 +81,7 @@ function fixture() {
     fulfillmentStatus: 'fulfilled',
     revokedAt: null,
     source: 'platform_checkout',
+    mode: 'live',
     paymentCode: null,
   };
   const encryption = createAesGcmEncryption('11'.repeat(32));
@@ -147,17 +149,18 @@ describe('creator read use cases', () => {
         validity_seconds: 86_400,
         product_ref: 'product-1',
         display_metadata: order.displayMetadata,
+        mode: 'live',
         created_at: '2026-03-01T00:00:00.000Z',
       },
     ]);
   });
 
-  it('marks an off-platform order with its ticket state and leaves a card row unchanged', async () => {
+  it('marks a direct sale order with its ticket state and leaves a card row unchanged', async () => {
     const { useCases, store } = fixture();
     vi.mocked(store.listOrders).mockResolvedValueOnce([
       {
         ...order,
-        source: 'off_platform',
+        source: 'direct_sale',
         paymentCode: 'WX-2026-000123',
         channel: 'wechat',
         ticketState: 'active',
@@ -166,7 +169,7 @@ describe('creator read use cases', () => {
     ]);
     const views = await useCases.listOrders('creator-1', 'project-1', 10);
     expect(views[0]).toMatchObject({
-      source: 'off_platform',
+      source: 'direct_sale',
       payment_code: 'WX-2026-000123',
       channel: 'wechat',
       ticket_state: 'active',
@@ -177,13 +180,13 @@ describe('creator read use cases', () => {
     expect(views[1]).not.toHaveProperty('ticket_state');
   });
 
-  it('shows a payment code only on an off-platform claim', async () => {
+  it('shows a payment code only on a direct sale claim', async () => {
     const { useCases, store, claim } = fixture();
     vi.mocked(store.listClaims).mockResolvedValueOnce([
       {
         ...claim,
         id: 'off-platform-claim',
-        source: 'off_platform',
+        source: 'direct_sale',
         paymentCode: 'WX-2026-000123',
       },
       claim,
@@ -440,5 +443,17 @@ describe('creator read use cases', () => {
         occurred_at: '2026-03-01T00:00:00.000Z',
       },
     ]);
+  });
+});
+
+describe('commerce use cases', () => {
+  it('lists only orders in the project current mode', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.listOrders).mockResolvedValueOnce([
+      { ...order, id: 'order-live', mode: 'live' },
+    ]);
+    const views = await useCases.listOrders('creator-1', 'project-1', 10);
+    expect(views.map((view) => view.mode)).toEqual(['live']);
+    expect(views.map((view) => view.id)).toEqual(['order-live']);
   });
 });

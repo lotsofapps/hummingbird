@@ -1,9 +1,10 @@
-<!-- design:locked:05485ad 2026-12-15 -->
+<!-- design:locked:f9bbb46 2026-12-17 -->
 # Hummingbird design system — v3.1 rally
 
-Status: locked 2026-12-11. This file replaces the v3 paper-and-glass direction. The structure
-(three places, one trail level, one pane per page, one term per icon) is unchanged and stays in
-[`ux.md`](ux.md). Git history holds the old visual language.
+Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
+frame, a 13 px type floor, the notice above the orange band, and the dark control deck.
+The structure (three places, one trail level, one pane per page, one term per icon) is unchanged
+and stays in [`ux.md`](ux.md). Git history holds the old visual language.
 
 ## What this document covers
 
@@ -34,7 +35,10 @@ accessibility. Each rule maps to a token in [`tokens.css`](tokens.css) and a cla
 | `--hb-char-2` | `#242728` | Raised dark surface, dark swatch. |
 | `--hb-cream` | `#e9e1cd` | The frame. Warm paper. |
 | `--hb-paper` | `#f1ead8` | The open row and the buyer sheet. |
-| `--hb-cream-2` | `#ded3b8` | Quiet fill, inactive tab. |
+| `--hb-cream-2` | `#ded3b8` | Quiet fill, inactive tab, the open sale row. |
+| `--hb-strip` | `#e5dcc6` | Full-bleed column and section header on the paper. |
+| `--hb-rust` | `#8f3206` | Destructive heading on paper. |
+| `--hb-rust-line` | `#a33a08` | Underline on a destructive action. The action word itself is ink. |
 | `--hb-ink` | `#191a1b` | Text on cream and orange. |
 | `--hb-ink-2` | `#3d3a33` | Secondary ink. |
 | `--hb-muted` | `#635c4e` | Labels and notes on cream. |
@@ -45,9 +49,10 @@ accessibility. Each rule maps to a token in [`tokens.css`](tokens.css) and a cla
 | `--hb-on-char-3` | `rgba(233,225,205,.42)` | Decorative rules only, never text. |
 
 Measured contrast (WCAG 2.1): ink on orange **5.73:1**; cream on charcoal **12.99:1**; ink on
-cream **13.38:1**; muted on cream **5.08:1**; orange-2 on charcoal **6.63:1**; secondary text on
-charcoal **6.64:1**; rail idle text **6.64:1**. Orange on cream is **2.34:1**, so orange is never
-small text on paper; state words sit on an orange fill in ink.
+paper **14.52:1**; muted on paper **5.52:1**; orange-2 on charcoal **6.63:1**; secondary text on
+charcoal **6.64:1**; rail idle text **6.64:1**; rust on paper **6.66:1**; cream on charcoal-2
+**11.55:1**. Orange on cream is **2.34:1**, so orange is never small text on paper; a failed
+state sits on an orange fill in ink. `--hb-on-char-3` is decorative only and is never text.
 
 ## Texture and surface
 
@@ -55,53 +60,78 @@ small text on paper; state words sit on an orange fill in ink.
   major line. It reads as a workshop drawing, not a pattern.
 - **Warm frame.** The frame is cream with a fixed grain (`--hb-grain`), square corners and a deep
   shadow. It sits on the ground like a sheet on a table.
-- **The band.** Orange, full bleed inside the frame. The Anton title sits left, and nothing
-  else: no motif, no place mark and no right-side stamp. The height and title size never
-  change.
+- **The band.** Orange, full bleed inside the main column. The Anton title sits left. A child
+  page may put its one-level crumb in the band, above the title. No motif, no place mark and
+  no right-side stamp.
 - **Marks.** Barcode: repeating 90° gradient. Badge ticks: four cream rectangles around the
   app emblem. Stencils: uppercase mono with wide tracking.
 - **Charcoal pane.** The live object sits on charcoal with a 3 px orange top rule, a barcode top
   right, and grain. This is the only "card" on a page.
 
+## Notice
+
+Every console page opens the main column with a system notice on charcoal, above the orange
+band. The tag is a solid orange `NOTICE` (`--hb-orange` ground, `--hb-ink` Barlow Condensed,
+square corners). The sentence is 14 px mixed-case Barlow in cream. The notice spans the main
+column only. It is not a second band and it carries no action.
+
 ## Band
 
-The band is one flat field on every page: the same orange, height, padding and Anton title at
-`7cqw`. It shows the page title and nothing else. There is no per-place motif, no place mark
-and no right-side stamp. A `.band-*` class survives on the shipped pages as a name only; it
-draws nothing.
+The band is one flat orange field: padding `22px 32px 20px`, Anton title at 76 px (52 px at
+760 and below). A child page puts the crumb inside the band, 13 px mono, above the title.
+There is no per-place motif, no place mark and no right-side stamp. A `.band-*` class survives
+on the shipped pages as a name only; it draws nothing.
 
 Rules:
 
 - The band carries no decoration and no state.
-- The title is the only content, at 1280 and at 390. At 620 and below the band keeps its
-  height and the title keeps `11cqw`.
+- The title is the page `h2`.
 - A new page uses `.head` and the page title. It adds no band art.
+
+## Dark control deck
+
+Pages with page-level controls put them on charcoal (`--hb-char`, raised fields on
+`--hb-char-2`) directly under the band, with a 3 px ink top rule. Text on the deck is cream.
+Orange is the active filter, the primary button, and the attention count.
+
+- Sales: the alert strip is its own row (`N Needs you`, `M We are retrying`, each with
+  `Show`, and the rally barcode). The seven stage filters and the search field share the
+  next row.
+- Offers, Plans, Offer, Activity and Server keys: primary actions, summary counts and the
+  buy link sit in this deck.
+- Setup index and Project have no page-level controls. They omit the deck, so the band meets
+  the paper with no empty dark strip.
 
 ## Type
 
 | Family | Token | Use |
 | --- | --- | --- |
-| Anton | `--hb-display` | Page name, offer name, money, stat numbers. One weight. |
-| Barlow Condensed 500–700 | `--hb-cond` | Item names, stage values, rail labels, buttons, stamp words. |
-| Barlow 400–600 | `--hb-ui` | Sentences, notes, help text. |
-| IBM Plex Mono 400–600 | `--hb-mono` | Labels, keys, times, IDs, amounts in tables, barcodes. |
+| Anton | `--hb-display` | Page name in the band. One weight. 76 px, 52 px below 760. |
+| Barlow Condensed 500–700 | `--hb-cond` | Offer names, amounts and section titles at 20 px bold. Rail, buttons, filters, stamps at 13–16 px. |
+| Barlow 400–600 | `--hb-ui` | Sentences, notices, help and descriptions at 14–15 px, mixed case. |
+| IBM Plex Mono 400–600 | `--hb-mono` | Times, IDs, keys and the crumb, at 13–14 px. |
 
-Rules: display type is uppercase with tight leading (`.84–.9`); condensed labels are uppercase,
-`.06em` tracking; mono labels are uppercase with `.12–.18em` tracking; sentence text is never
-uppercase. Sizes are container units (`cqw`) inside the frame, so a page scales as one piece.
-No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px.
+Rules: display type is uppercase with tight leading (`.84`); condensed labels are uppercase;
+sentence text is never uppercase. Sizes are pixels. Nothing in the kit is under 13 px at any
+viewport, including 390. The old `.72cqw` micro-type rule is retired. Container units are not
+used for type.
 
 ## Layout
 
-- Frame: max `940px`, square, full width below that. Page padding `32px 20px 48px`.
-- Rail: `17%`, charcoal, full height. Top bar: cream, 1 px ink rule below.
-- Main: padding `0 2.4cqw 2.4cqw`. Trail, band and alert strip bleed through the side padding.
-- The band's title is `7cqw` Anton.
-- One level of trail only. It sits above the band on child pages and is absent on Places.
-- The sign-in page has no rail and no trail. Its band sits directly under the top bar; the
-  entry is two columns at desktop and one at 620 and below.
-- Breakpoint at `620px`: the rail becomes a fixed bottom bar with three equal links; the table
-  drops the buyer column; facts stack; the checker shrinks but stays.
+- Frame: max `1200px` (`--hb-frame-max`), square, full width below that. The ground stays
+  `#141617` with the blueprint grid. Page padding `32px 20px 48px` on the ground; the frame
+  is full-bleed at 760 and below.
+- Top bar: cream wordmark, Guide, the project chip, the operator initials.
+- Rail: `184px` (`--hb-rail`), charcoal, full height, with `← Back` and the three places.
+  The current place is an orange block with an ink edge.
+- Main: no side inset. Notice, band, deck and paper run edge to edge in the main column.
+- One level of trail only. It sits inside the band on child pages and is absent on Places.
+- The sign-in page has no rail and no trail. Its band sits under the notice; the entry is
+  two columns at desktop and one at 760 and below.
+- Breakpoint at `760px` (tablet and phone): the rail becomes one scrolling row of tabs under
+  the wordmark, the current place kept as the orange block with an ink bottom edge. The sale
+  table keeps offer, amount, time and stage. Facts and section rows stack. Nothing is clipped
+  to make a placeholder fit.
 
 ## Components
 
@@ -109,11 +139,15 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
   chip, ink square with the operator initials.
 - **Rail** (`.f-rail`): three places with icons. The current place is an orange block with ink
   text; idle links are cream at 68%. On mobile, an orange top rule marks the current place.
-- **Trail** (`.trail`): mono uppercase, link / faint slash / current page in ink.
+- **Notice** (`.notice`): charcoal strip above the band. Orange `NOTICE` tag, 14 px cream sentence.
+- **Trail** (`.trail`): 13 px mono uppercase inside the band. Link, slash, current page.
 - **Band** (`.head`): flat orange, Anton title. No motif, no mark, no stamp.
-- **Alert strip** (`.needs`): charcoal; orange count; mono facts; underlined action; barcode.
-- **Table** (`.cols`, `.sale`): mono head, condensed item and amount, mono buyer and time, stage
-  stamps. The open row is paper with an orange left bar and an `open` stamp.
+- **Deck** (`.deck`, `.needs`, `.controls`, `.deckctl`): charcoal control row under the band.
+  Filters, search, primary buttons, the offer summary and the buy link live here.
+- **Paper** (`.f-main`): flush `#f1ead8`. Column heads are full-bleed `#e5dcc6` strips
+  (`.cols`). Rows are hairline-separated. No inset gap under the deck.
+- **Table** (`.cols`, `.sale`): condensed head, 20 px condensed offer and amount, mono time
+  and buyer, stage stamps. The open row takes a warm fill, an orange left bar and an `open` mark.
 - **Live pane** (`.pane`): charcoal; orange rule; barcode; label, key, note; facts split by
   hairlines; actions are underlined mono text, the live action underlined in orange.
 - **Sheet** (`.sheetlayer` + `.sheet`): the scrim is charcoal at 58%; the sheet is paper with a
@@ -129,9 +163,16 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
   three jobs or the provider set; it is not a pane.
 - **Sections and rows** (`.sect`, `.srow`): label column in mono, value in condensed; whole row
   is the link where it navigates.
-- **Actions**: `.lnk` is underlined mono; `.btn` is the one orange fill; `.btn.quiet` is the
-  outlined second provider; `.btn.off` is the provider that waits; pane actions are text, the
-  live action underlined in orange. Focus is a 2 px ink ring at 3 px offset.
+- **Stamps**: `CODE ISSUED`, `IN USE`, `LIVE` and `ACTIVE` are solid charcoal-2 with cream text
+  (`.done`). Waiting and draft (`AWAITING PAYMENT`, `CONFIRMING`, `DRAFT`) are a warm outline
+  on paper. `FAILED` is solid orange with ink text (`.warn`). A stamp always carries its word.
+- **Actions**: `.lnk` is 16 px condensed with a 2 px underline. `.btn` is the orange fill.
+  `.btn.ghost` is the cream outline used on the deck. `.btn.quiet` is the outlined second
+  provider on paper. `.btn.off` is the provider that waits. Pane actions are text, the live
+  action underlined in orange. `Revoke`, `Remove` and `Archive project` are ink
+  (`#191a1b`) with a rust underline (`--hb-rust-line`); the danger heading is rust
+  (`--hb-rust`). Orange is never the colour of those words on cream. Focus is a 2 px ink
+  ring at 3 px offset, cream when the control sits on charcoal.
 - **Icons**: 24 grid, 1.5 stroke, round caps, no fill, `currentColor`. One term, one icon; the
   map is in `ux.md`. Sizes: 16 rail, 14 row/action, 12 inline. Idle is 62% ink on cream.
 - **App icon**: the approved designer hummingbird silhouette alone, one flat ink `#191a1b` on a
@@ -141,9 +182,9 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 ## States
 
 - **Open**: paper row, orange bar, `open` stamp, pane below. One open row at a time.
-- **Needs a person**: `.st.warn` is an orange fill with ink text (`failed`, `needs support`); an
-  outline stamp is neutral (`awaiting payment`, `confirming`, `code issued`, `in use`). The
-  alert strip counts them in words: `N needs you` and `M we are retrying`.
+- **Needs a person**: `.st.warn` is an orange fill with ink text (`failed`). Completed and live
+  states (`.done`) are charcoal with cream text. Waiting and draft stay an outline. The deck
+  counts them: `N Needs you` and `M We are retrying`, each with `Show`.
 - **Sheet**: the page behind is dimmed and `aria-hidden`; the sheet sits over it with one
   primary action. `Close` and Esc dismiss it; no trail, no second level.
 - **Sign-in handoff**: the pressed provider action reads `signing in…`; the other provider is
@@ -167,12 +208,17 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
 - State is never colour alone: stamps and strips always carry a word.
 - The band's title is the page `h2`; every page keeps one `h1` only in the doc pages.
 - Icons are decorative (`aria-hidden` via the sprite use); the label is the text beside them.
-- Tap targets on mobile are at least 40 px high (rail links 48 px).
+- Tap targets on mobile are at least 40 px high (rail links 44 px, buttons 38 px with the
+  row padding around them).
+- No text under 13 px. Placeholder text meets the same floor and stays inside its field.
 - Reduced motion: travel becomes a 120 ms crossfade; skeleton bones, status marks and busy
   spinners rest; layout does not move.
 
 ## Verification
 
+- The readability pass was checked at 1440, 700 and 390 on 2026-12-17: no text under 13 px,
+  no overlapping controls, placeholders fully visible, and the Sales, Offers, Setup, Offer
+  and Project frames aligned to the approved console.
 - Every page was rendered at 1280 and 390 on 2026-12-11 and checked for overflow, overlap and
   contrast. Screenshots: [`docs/evidence/design-kit-hummingbird-map/`](../docs/evidence/design-kit-hummingbird-map/).
 - The flat band was rendered at 1280 and 390 on 2026-12-12 and checked for a clear title and
@@ -202,4 +248,7 @@ No size below `.72cqw` (about 7 px at the 940 px frame); mobile floors are in px
   lockup (`<!-- design:locked:169c16f 2026-12-13 -->`).
 - Re-locked again on 2026-12-15 to the console loading and reduced-motion states
   (`<!-- design:locked:05485ad 2026-12-15 -->`).
+- Re-locked again on 2026-12-17 to the 1200 px frame, the 13 px type floor, the notice above
+  the band, the dark control deck, flush paper, and high-contrast stamps and destructive
+  actions (`<!-- design:locked:f9bbb46 2026-12-17 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

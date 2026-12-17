@@ -206,7 +206,7 @@ export function createServicePlanUseCases({
     const live = liveProjects(projects);
     const sandbox = projects.filter(
       (project) =>
-        project.environment === 'sandbox' && project.state === 'live',
+        project.environment === 'sandbox' && project.stage !== 'archived',
     );
     const notices: ServicePlanNotice[] = [];
     if (inLaunchGrace(plan, at) && live.length > 0) {

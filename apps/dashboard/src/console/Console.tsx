@@ -25,7 +25,7 @@ import {
   type LoadingLayout,
 } from './ui';
 import { SignIn } from '../SignIn';
-import { SignInNotice } from '../components';
+import { ProjectHeader, SignInNotice } from '../components';
 
 function useSession() {
   const [creatorId, setCreatorId] = useState<string | null | undefined>(
@@ -200,6 +200,18 @@ function NoProject({ onNamed }: { onNamed: () => void }) {
         </form>
         <ErrorNote error={error} />
       </div>
+      <div className="firstcard firstrun">
+        <div className="step">
+          <b>Step 2 of 4</b> · Add your service endpoint
+        </div>
+        <p>
+          Paste the URL your service listens on. You will use it to fetch
+          entitlements for every sale.
+        </p>
+        <a className="lnk" href="/setup/your-service">
+          Open Your service
+        </a>
+      </div>
       <div className="cols">
         <span>Time</span>
         <span>Offer</span>
@@ -235,8 +247,8 @@ export function ProjectSheet({
     null,
   );
   const [archiveError, setArchiveError] = useState<unknown>(null);
-  const live = projects.filter((project) => project.state !== 'archived');
-  const archived = projects.filter((project) => project.state === 'archived');
+  const live = projects.filter((project) => project.stage !== 'archived');
+  const archived = projects.filter((project) => project.stage === 'archived');
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -299,11 +311,8 @@ export function ProjectSheet({
                 <span className="n">{project.name}</span>
                 <span className="p">
                   {project.item_count} offers · {project.plan_count} plans
-                  {project.environment === 'sandbox'
-                    ? ' · sandbox'
-                    : project.restricted
-                      ? ' · restricted'
-                      : ''}
+                  {project.mode === 'sandbox' ? ' · sandbox' : ' · live'}
+                  {!project.on_sale.on_sale ? ` · not selling` : ''}
                 </span>
                 <span className={project.id === selectedId ? 's' : 's mut'}>
                   {project.id === selectedId ? 'open' : 'switch'}
@@ -335,7 +344,7 @@ export function ProjectSheet({
                     <div
                       className="orow archived"
                       key={project.id}
-                      data-state="archived"
+                      data-stage="archived"
                     >
                       <span className="n">{project.name}</span>
                       <span className="p">
@@ -529,6 +538,57 @@ function AccountSheet({
   );
 }
 
+function ConsoleRail({
+  place,
+  canGoBack,
+  navigate,
+}: {
+  place: Place;
+  canGoBack: boolean;
+  navigate: (next: string) => void;
+}) {
+  return (
+    <nav className="f-rail" data-sheet-keep>
+      <button
+        type="button"
+        className="f-back"
+        onClick={() => window.history.back()}
+        disabled={!canGoBack}
+      >
+        Back
+      </button>
+      {(
+        [
+          ['sales', 'Sales', 'sales'],
+          ['offers', 'Offers', 'offers'],
+          ['setup', 'Setup', 'setup'],
+        ] as const
+      ).map(([id, label, icon]) => (
+        <a
+          key={id}
+          href={`/${id}`}
+          className={place === id ? 'on' : ''}
+          onClick={(event) => {
+            if (
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey ||
+              event.button !== 0
+            )
+              return;
+            event.preventDefault();
+            navigate(`/${id}`);
+          }}
+        >
+          <Icon name={icon} />
+          {label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 export function Console({
   route,
   search,
@@ -593,8 +653,16 @@ export function Console({
                 <span>Creator console · v3.1</span>
               </div>
               <div className="sp" />
+              <a className="f-guide" href="/guide">
+                Guide
+              </a>
             </div>
             <div className="f-body">
+              <ConsoleRail
+                place={route.place}
+                canGoBack={false}
+                navigate={navigate}
+              />
               <main className="f-main">
                 <div className={`head ${head.band}`}>
                   <h2>{head.title}</h2>
@@ -734,44 +802,11 @@ export function Console({
             </div>
           </div>
           <div className="f-body">
-            <nav className="f-rail" data-sheet-keep>
-              <button
-                type="button"
-                className="f-back"
-                onClick={() => window.history.back()}
-                disabled={!canGoBack}
-              >
-                Back
-              </button>
-              {(
-                [
-                  ['sales', 'Sales', 'sales'],
-                  ['offers', 'Offers', 'offers'],
-                  ['setup', 'Setup', 'setup'],
-                ] as const
-              ).map(([id, label, icon]) => (
-                <a
-                  key={id}
-                  href={`/${id}`}
-                  className={place === id ? 'on' : ''}
-                  onClick={(event) => {
-                    if (
-                      event.metaKey ||
-                      event.ctrlKey ||
-                      event.shiftKey ||
-                      event.altKey ||
-                      event.button !== 0
-                    )
-                      return;
-                    event.preventDefault();
-                    navigate(`/${id}`);
-                  }}
-                >
-                  <Icon name={icon} />
-                  {label}
-                </a>
-              ))}
-            </nav>
+            <ConsoleRail
+              place={place}
+              canGoBack={canGoBack}
+              navigate={navigate}
+            />
             <main
               className={`f-main${
                 route.place === 'offers' && route.view.kind === 'offer'
@@ -781,6 +816,9 @@ export function Console({
             >
               <SignInNotice />
               <ServicePlanBanner plan={servicePlan} />
+              {project && !loading && !error ? (
+                <ProjectHeader project={project} navigate={navigate} />
+              ) : null}
               <div className="view" key={viewKey}>
                 {content}
               </div>

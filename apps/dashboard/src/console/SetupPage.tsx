@@ -4,7 +4,10 @@ import type {
   CreatorConnectionView,
   CreatorKeyView,
   ItemView,
+  ModeConfigView,
   OfferOptionsView,
+  PaymentPath,
+  ProjectMode,
   ProjectServiceView,
   ProjectView,
   ServicePlanView,
@@ -54,7 +57,7 @@ function SectionHead({
   navigate: (next: string) => void;
 }) {
   return (
-    <>
+    <div className={`head ${band}`}>
       <div className="trail">
         <a
           href="/setup"
@@ -68,10 +71,8 @@ function SectionHead({
         <span className="sep">/</span>
         <span className="now">{now}</span>
       </div>
-      <div className={`head ${band}`}>
-        <h2>{title}</h2>
-      </div>
-    </>
+      <h2>{title}</h2>
+    </div>
   );
 }
 
@@ -131,6 +132,10 @@ function SetupIndex({
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
+      <div className="cols setuphead">
+        <span>Section</span>
+        <span className="c-sum">Summary</span>
+      </div>
       <div className="slist">
         <a
           className="srow"
@@ -146,7 +151,7 @@ function SetupIndex({
           </span>
           <span className="d">
             {project.name} ·{' '}
-            {project.state === 'archived' ? 'Archived' : 'buyers see this name'}
+            {project.stage === 'archived' ? 'Archived' : 'buyers see this name'}
           </span>
         </a>
         <a
@@ -208,28 +213,27 @@ function SetupIndex({
 }
 
 export function ProjectStatus({ project }: { project: ProjectView }) {
-  const archived = project.state === 'archived';
-  const sandbox = project.environment === 'sandbox';
-  const restricted = project.restricted;
-  const label = archived
-    ? 'Archived'
-    : sandbox
-      ? 'Sandbox'
-      : restricted
-        ? 'Restricted'
-        : 'Live';
+  const archived = project.stage === 'archived';
+  const draft = project.stage === 'draft';
+  const sandbox = project.mode === 'sandbox';
+  const label = archived ? 'Archived' : draft ? 'Draft' : 'Published';
   const note = archived
     ? 'selling is stopped; unarchive to sell again'
-    : sandbox
-      ? 'set up and test it; promote it to live before selling'
-      : restricted
-        ? 'selling is stopped; existing buyers keep access'
-        : 'buyers can open its offers';
+    : draft
+      ? 'publish the project before buyers can open its offers'
+      : sandbox
+        ? 'set up and test it; promote it to live before selling'
+        : project.on_sale.on_sale
+          ? 'buyers can open its offers'
+          : project.on_sale.reason;
   return (
     <div className="sect first">
       <div className="k">Status</div>
       <div className="v">
-        {label} <span className="mut">{note}</span>
+        <span data-stage-badge data-stage={project.stage}>
+          {label}
+        </span>{' '}
+        <span className="mut">{note}</span>
       </div>
     </div>
   );
@@ -246,7 +250,7 @@ export function ProjectLifecycle({
   onProjectsChanged: () => void;
   onChanged: () => void;
 }) {
-  const archived = project.state === 'archived';
+  const archived = project.stage === 'archived';
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [confirmUnarchive, setConfirmUnarchive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -297,7 +301,7 @@ export function ProjectLifecycle({
             <div className="acts">
               <button
                 type="button"
-                className="lnk"
+                className="lnk dngr"
                 onClick={() => void unarchive()}
                 disabled={busy}
                 aria-busy={busy || undefined}
@@ -318,7 +322,7 @@ export function ProjectLifecycle({
           <div className="acts">
             <button
               type="button"
-              className="lnk"
+              className="lnk dngr"
               onClick={() => setConfirmUnarchive(true)}
             >
               Unarchive project
@@ -352,7 +356,7 @@ export function ProjectLifecycle({
           <div className="acts">
             <button
               type="button"
-              className="lnk"
+              className="lnk dngr"
               onClick={() => void archive()}
               disabled={busy}
               aria-busy={busy || undefined}
@@ -373,7 +377,7 @@ export function ProjectLifecycle({
         <div className="acts">
           <button
             type="button"
-            className="lnk"
+            className="lnk dngr"
             onClick={() => setConfirmArchive(true)}
           >
             Archive project
@@ -413,7 +417,9 @@ function ProjectSection({
   }, [project.id]);
   const remote = useRemote(load);
   const [rename, setRename] = useState(false);
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [editMode, setEditMode] = useState<ProjectMode | null>(null);
+  const [publishBusy, setPublishBusy] = useState(false);
+  const [publishError, setPublishError] = useState<unknown>(null);
   const [profile, setProfile] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
 
@@ -445,13 +451,48 @@ function ProjectSection({
 
   const options = remote.data!.options;
   const displayName = remote.data!.connections.display_name;
-  const archived = project.state === 'archived';
+  const archived = project.stage === 'archived';
 
   return (
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
       <ProjectStatus project={project} />
+      {project.stage === 'draft' ? (
+        <div className="sect">
+          <div className="k">Publish</div>
+          <div className="v">
+            <span className="mut">
+              Publishing makes the project public to buyers.
+            </span>
+            <div className="acts">
+              <button
+                type="button"
+                className="lnk"
+                disabled={publishBusy}
+                aria-busy={publishBusy || undefined}
+                onClick={() => {
+                  setPublishBusy(true);
+                  setPublishError(null);
+                  api
+                    .publishProject(project.id)
+                    .then(
+                      () => {
+                        remote.reload();
+                        onProjectsChanged();
+                      },
+                      (failure: unknown) => setPublishError(failure),
+                    )
+                    .finally(() => setPublishBusy(false));
+                }}
+              >
+                Publish project
+              </button>
+            </div>
+            <ErrorNote error={publishError} label="Could not publish" />
+          </div>
+        </div>
+      ) : null}
       <PromoteProjectControl
         project={project}
         plan={servicePlan}
@@ -476,31 +517,67 @@ function ProjectSection({
           </div>
         </div>
       </div>
+      <div className="grouplab">Payment config</div>
       <div className="sect">
-        <div className="k">Checkout URL</div>
+        <div className="k">Payment paths</div>
         <div className="v">
-          {project.checkout_url ?? 'Not set'}{' '}
+          <p data-path-explanation="provider_checkout">
+            <b>Provider checkout.</b> Buyers pay on your provider's page —
+            Stripe, Paddle, PayPal, WeChat, Alipay, any link. Clicking Buy sends
+            them there. Needs: the URL.
+          </p>
+          <p data-path-explanation="direct_sale">
+            <b>Direct sale.</b> You collect payment your own way; every cent
+            stays with you. We record the sale and hand your buyer a claim code.
+            Needs: nothing.
+          </p>
           <span className="mut">
-            {project.checkout_url
-              ? 'every offer in this project sends buyers here'
-              : 'buyers use the platform purchase page'}
+            Each mode chooses its own payment path. Saving one mode never copies
+            it to the other.
           </span>
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk"
-              disabled={archived}
-              title={archived ? 'The project is archived.' : undefined}
-              onClick={() => setCheckoutOpen(true)}
-            >
-              Edit checkout URL
-            </button>
-            {archived ? (
-              <span className="quiet">The project is archived.</span>
-            ) : null}
-          </div>
         </div>
       </div>
+      {(['sandbox', 'live'] as const).map((mode) => {
+        const config = project.config[mode];
+        return (
+          <div className="sect" key={mode} data-mode-config={mode}>
+            <div className="k">{mode === 'sandbox' ? 'Sandbox' : 'Live'}</div>
+            <div className="v">
+              <div>Service URL: {config.service_url ?? 'Not set'}</div>
+              <div>
+                Payment path:{' '}
+                {config.payment_path === 'provider_checkout'
+                  ? `Provider checkout — ${config.checkout_url ?? 'no URL'}`
+                  : config.payment_path === 'direct_sale'
+                    ? 'Direct sale'
+                    : 'Not chosen'}
+              </div>
+              <div>
+                Params:{' '}
+                {Object.keys(config.params).length > 0
+                  ? Object.entries(config.params)
+                      .map(([key, value]) => `${key}=${value}`)
+                      .join(' · ')
+                  : 'none'}
+              </div>
+              <div className="acts">
+                <button
+                  type="button"
+                  className="lnk"
+                  disabled={archived}
+                  title={archived ? 'The project is archived.' : undefined}
+                  onClick={() => setEditMode(mode)}
+                >
+                  Edit {mode} config
+                </button>
+                {archived ? (
+                  <span className="quiet">The project is archived.</span>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        );
+      })}
       <div className="sect">
         <div className="k">Buyer-facing name</div>
         <div className="v">
@@ -521,39 +598,78 @@ function ProjectSection({
       <div className="sect">
         <div className="k">Currencies</div>
         <div className="v">
-          {options.currencies.length > 0
-            ? options.currencies.join(' · ')
-            : 'none'}{' '}
-          <span className="mut">
-            three-letter codes plans and offers may use
-          </span>
+          {options.currencies.length > 0 ? (
+            <div className="olist">
+              {options.currencies.map((currency) => (
+                <div className="orow" key={currency}>
+                  <span className="n">{currency}</span>
+                  <span className="p">three-letter code</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="mut">none</span>
+          )}
+          <p className="note">
+            Each currency needs three uppercase letters. Offers may use any
+            listed here.
+          </p>
         </div>
       </div>
       <div className="sect">
         <div className="k">Units</div>
         <div className="v">
-          {options.quota_units.length > 0
-            ? options.quota_units.join(' · ')
-            : 'none'}{' '}
-          <span className="mut">the unit buyers see</span>
+          {options.quota_units.length > 0 ? (
+            <div className="olist">
+              {options.quota_units.map((unit) => (
+                <div className="orow" key={unit}>
+                  <span className="n">{unit}</span>
+                  <span className="p">unit</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="mut">none</span>
+          )}
+          <p className="note">The unit buyers see. Each row is one unit.</p>
         </div>
       </div>
       <div className="sect">
         <div className="k">Validity presets</div>
         <div className="v">
-          {options.validity_presets.length > 0
-            ? options.validity_presets.map(formatDuration).join(' · ')
-            : 'none'}{' '}
-          <span className="mut">how long access can last</span>
+          {options.validity_presets.length > 0 ? (
+            <div className="olist">
+              {options.validity_presets.map((seconds) => (
+                <div className="orow" key={seconds}>
+                  <span className="n">{formatDuration(seconds)}</span>
+                  <span className="p">access length</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="mut">none</span>
+          )}
+          <p className="note">Offers pick one of these access lengths.</p>
         </div>
       </div>
       <div className="sect">
         <div className="k">Operation names</div>
         <div className="v">
-          {options.operation_names.length > 0
-            ? options.operation_names.join(' · ')
-            : 'none'}{' '}
-          <span className="mut">each cost comes from the plan</span>
+          {options.operation_names.length > 0 ? (
+            <div className="olist">
+              {options.operation_names.map((name) => (
+                <div className="orow" key={name}>
+                  <span className="n">{name}</span>
+                  <span className="p">operation</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="mut">none</span>
+          )}
+          <p className="note">
+            Each cost comes from the plan. Each row is one operation name.
+          </p>
         </div>
       </div>
       <div className="sect">
@@ -600,19 +716,13 @@ function ProjectSection({
           }}
         />
       ) : null}
-      {checkoutOpen ? (
-        <SimpleNameSheet
-          title="Checkout URL"
-          label="Project"
-          initial={project.checkout_url ?? ''}
-          hint="every offer in this project sends buyers here; leave empty for the platform purchase page"
-          field="Checkout URL"
-          allowEmpty
-          onClose={() => setCheckoutOpen(false)}
-          onSave={async (value) => {
-            await api.saveProjectCheckoutUrl(project.id, {
-              checkout_url: value || null,
-            });
+      {editMode ? (
+        <ModeConfigSheet
+          mode={editMode}
+          config={project.config[editMode]}
+          onClose={() => setEditMode(null)}
+          onSave={async (input) => {
+            await api.saveProjectConfig(project.id, editMode, input);
             remote.reload();
             onProjectsChanged();
           }}
@@ -642,6 +752,136 @@ function ProjectSection({
         />
       ) : null}
     </>
+  );
+}
+
+function ModeConfigSheet({
+  mode,
+  config,
+  onClose,
+  onSave,
+}: {
+  mode: ProjectMode;
+  config: ModeConfigView;
+  onClose: () => void;
+  onSave: (input: {
+    service_url: string | null;
+    payment_path: PaymentPath | null;
+    checkout_url: string | null;
+    params: Record<string, string>;
+  }) => Promise<void>;
+}) {
+  const [serviceUrl, setServiceUrl] = useState(config.service_url ?? '');
+  const [paymentPath, setPaymentPath] = useState<PaymentPath | ''>(
+    config.payment_path ?? '',
+  );
+  const [checkoutUrl, setCheckoutUrl] = useState(config.checkout_url ?? '');
+  const [paramsText, setParamsText] = useState(
+    Object.entries(config.params)
+      .map(([key, value]) => `${key}=${value}`)
+      .join('\n'),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    const params: Record<string, string> = {};
+    for (const line of paramsText.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const index = trimmed.indexOf('=');
+      if (index <= 0) {
+        setError(new Error('Each param line needs key=value.'));
+        setBusy(false);
+        return;
+      }
+      params[trimmed.slice(0, index).trim()] = trimmed.slice(index + 1).trim();
+    }
+    try {
+      await onSave({
+        service_url: serviceUrl.trim() || null,
+        payment_path: paymentPath || null,
+        checkout_url:
+          paymentPath === 'provider_checkout'
+            ? checkoutUrl.trim() || null
+            : null,
+        params,
+      });
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      label="Payment config"
+      name={`${mode === 'sandbox' ? 'Sandbox' : 'Live'} config`}
+      meta="one mode at a time"
+      onClose={onClose}
+    >
+      <form className="sect first" onSubmit={save}>
+        <div className="k">{mode === 'sandbox' ? 'Sandbox' : 'Live'}</div>
+        <div className="v">
+          <Field label="Service URL" hint="HTTPS URL the platform calls">
+            <input
+              type="url"
+              value={serviceUrl}
+              onChange={(event) => setServiceUrl(event.target.value)}
+              placeholder="https://service.example/use"
+            />
+          </Field>
+          <Field label="Payment path" hint="chosen for this mode only">
+            <select
+              value={paymentPath}
+              onChange={(event) =>
+                setPaymentPath(event.target.value as PaymentPath | '')
+              }
+            >
+              <option value="">Not chosen</option>
+              <option value="provider_checkout">Provider checkout</option>
+              <option value="direct_sale">Direct sale</option>
+            </select>
+          </Field>
+          {paymentPath === 'provider_checkout' ? (
+            <Field label="Checkout URL" hint="HTTPS URL, no credentials">
+              <input
+                type="url"
+                value={checkoutUrl}
+                onChange={(event) => setCheckoutUrl(event.target.value)}
+                placeholder="https://pay.example/checkout"
+              />
+            </Field>
+          ) : null}
+          <Field label="Params" hint="one key=value per line">
+            <textarea
+              value={paramsText}
+              onChange={(event) => setParamsText(event.target.value)}
+              rows={3}
+            />
+          </Field>
+          <div className="acts">
+            <button
+              type="submit"
+              className="btn"
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              Save {mode} config
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </div>
+      </form>
+    </Sheet>
   );
 }
 
@@ -1001,7 +1241,7 @@ function YourServiceSection({
   project: ProjectView;
   navigate: (next: string) => void;
 }) {
-  const archived = project.state === 'archived';
+  const archived = project.stage === 'archived';
   const load = useCallback(async () => {
     const [connections, items, services] = await Promise.all([
       api.listConnections(project.id),
@@ -1222,7 +1462,7 @@ function YourServiceSection({
             {connection ? (
               <button
                 type="button"
-                className="lnk"
+                className="lnk dngr"
                 onClick={() => setRemove(true)}
               >
                 Remove
@@ -1245,11 +1485,11 @@ function YourServiceSection({
             <div className="svc-list">
               {services.map((service) => (
                 <div className="svc-row" key={service.id}>
-                  <div className="svc-main">
-                    <b>{service.name}</b>
+                  <span className="n">{service.name}</span>
+                  <span className="p">
                     <span className="svc-url">{service.service_url}</span>
-                  </div>
-                  <div className="svc-acts">
+                  </span>
+                  <span className="s">
                     <button
                       type="button"
                       className="lnk"
@@ -1261,14 +1501,14 @@ function YourServiceSection({
                     </button>
                     <button
                       type="button"
-                      className="lnk"
+                      className="lnk dngr"
                       disabled={archived}
                       title={archived ? 'The project is archived.' : undefined}
                       onClick={() => setRemoveService(service)}
                     >
                       Remove
                     </button>
-                  </div>
+                  </span>
                 </div>
               ))}
             </div>
@@ -1311,7 +1551,7 @@ function YourServiceSection({
             The Creator API base URL, server key auth, endpoint contract, curl
             and paid-notice examples are in the public guide.
           </p>
-          <div className="guide-row">
+          <div className="acts">
             <a className="lnk" href="/guide#creator-api-base-url-and-auth">
               Base URL and auth
             </a>
@@ -1321,8 +1561,6 @@ function YourServiceSection({
             <a className="lnk" href="/guide#paid-notice">
               Paid notice
             </a>
-          </div>
-          <div className="guide-row">
             <a className="lnk" href="/guide">
               Public guide
             </a>
@@ -1364,7 +1602,7 @@ function YourServiceSection({
             <div className="acts">
               <button
                 type="button"
-                className="lnk"
+                className="lnk dngr"
                 onClick={() => void removeEndpoint()}
                 disabled={busy}
                 aria-busy={busy || undefined}
@@ -1419,7 +1657,7 @@ function YourServiceSection({
             <div className="acts">
               <button
                 type="button"
-                className="lnk"
+                className="lnk dngr"
                 onClick={() => void removeProjectService()}
                 disabled={serviceBusy}
                 aria-busy={serviceBusy || undefined}
@@ -1737,6 +1975,18 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
+      <div className="deck">
+        <div className="deckctl">
+          <button type="button" className="btn" onClick={() => setIssue(true)}>
+            Issue key
+          </button>
+        </div>
+      </div>
+      <div className="cols keyshead">
+        <span>Key</span>
+        <span>Id</span>
+        <span className="r">State</span>
+      </div>
       <div className="olist">
         {keys.map((key) => (
           <div className="orow" key={key.id}>
@@ -1744,7 +1994,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
             <span className="p">
               {key.id} · created {formatDate(key.created_at)}
             </span>
-            <span className={key.revoked_at ? 's mut' : 's'}>
+            <span className={key.revoked_at ? 's draft' : 's'}>
               {key.revoked_at ? (
                 'revoked'
               ) : (
@@ -1752,7 +2002,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
                   active ·{' '}
                   <button
                     type="button"
-                    className="lnk"
+                    className="lnk dngr"
                     onClick={() => setRevoke(key)}
                   >
                     Revoke
@@ -1763,15 +2013,6 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
           </div>
         ))}
         {keys.length === 0 ? <div className="empty">No keys yet.</div> : null}
-      </div>
-      <div className="listacts">
-        <button
-          type="button"
-          className="lnk new"
-          onClick={() => setIssue(true)}
-        >
-          Issue key
-        </button>
       </div>
       <div className="sect">
         <div className="k">Where it goes</div>
@@ -1830,7 +2071,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
             <div className="acts">
               <button
                 type="button"
-                className="lnk"
+                className="lnk dngr"
                 onClick={() => void revokeKey()}
                 disabled={busy}
                 aria-busy={busy || undefined}
@@ -2036,6 +2277,22 @@ function ActivitySection({
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
+      <div className="deck">
+        <div className="deckctl">
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => setSevenDays((value) => !value)}
+          >
+            {sevenDays ? 'Show today' : 'Show last 7 days'}
+          </button>
+        </div>
+      </div>
+      <div className="cols activityhead">
+        <span>Time</span>
+        <span>Event</span>
+        <span className="r">Actor</span>
+      </div>
       <div className="olist">
         {entries.map((entry) => (
           <button
@@ -2057,15 +2314,6 @@ function ActivitySection({
             {sevenDays ? 'No events in the last 7 days.' : 'No events today.'}
           </div>
         ) : null}
-      </div>
-      <div className="listacts">
-        <button
-          type="button"
-          className="lnk"
-          onClick={() => setSevenDays((value) => !value)}
-        >
-          {sevenDays ? 'Show today' : 'Show last 7 days'}
-        </button>
       </div>
       {open ? (
         <Sheet

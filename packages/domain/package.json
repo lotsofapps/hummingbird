@@ -15,6 +15,10 @@
     "./service-plan": {
       "types": "./dist/service-plan.d.ts",
       "import": "./dist/service-plan.js"
+    },
+    "./sales": {
+      "types": "./dist/sales.d.ts",
+      "import": "./dist/sales.js"
     }
   },
   "scripts": {

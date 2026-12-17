@@ -135,8 +135,7 @@ export function PromoteProjectControl({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  if (project.environment !== 'sandbox' || project.state !== 'live')
-    return null;
+  if (project.mode !== 'sandbox' || project.stage === 'archived') return null;
   const active = plan ? planActive(plan) : false;
   const hasSlot = active && (plan?.available_live_slots ?? 0) > 0;
   const reason = !plan

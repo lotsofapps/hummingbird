@@ -46,9 +46,15 @@ import {
   recoveryWindowMs,
   ticketExpired,
   ticketLifetimeMs,
+  deriveOnSale,
   validatePurchaseSnapshot,
   type FulfillmentStatus,
+  type OnSalePlan,
+  type PaymentPath,
   type PaymentStatus,
+  type ProjectConfig,
+  type ProjectMode,
+  type ProjectStage,
 } from '@hummingbird/domain';
 import { CommerceError } from '@hummingbird/domain/errors';
 import type { LogWrite, RunLog } from '@hummingbird/observability';
@@ -105,6 +111,16 @@ export type PurchaseSnapshot = {
   checkoutNonceHash?: string;
   /** The creator's own checkout page; the handoff for every provider. */
   checkoutUrl?: string | null;
+  /** Project mode copied at creation. */
+  mode?: ProjectMode;
+  paymentPath?: PaymentPath | null;
+  /** Resolved live config handoff URL and params at creation. */
+  handoffUrl?: string | null;
+  handoffParams?: Record<string, string>;
+  /** The built checkout handoff URL once the reservation is held. */
+  handoffResult?: string | null;
+  /** Per-mode service URL override at creation, if any. */
+  serviceUrl?: string | null;
   originalPriceMinor?: number;
   discountMinor?: number;
   providerDiscountRef?: string | null;
@@ -149,6 +165,9 @@ export type ConfirmationWork = {
   replacement: ReplacementReservation | null;
   /** The run id that opened the order, so the sweep joins the buyer's run. */
   runId?: string | null;
+  mode?: ProjectMode;
+  params?: Record<string, string>;
+  serviceUrl?: string | null;
 };
 
 export type PublishedItem = {
@@ -162,6 +181,11 @@ export type PublishedItem = {
   operations?: Record<string, number>;
   /** The creator's buyer-page layout and image slots. */
   presentation?: ItemPresentation;
+  projectStage: ProjectStage;
+  projectMode: ProjectMode;
+  projectConfig: ProjectConfig;
+  plan: OnSalePlan;
+  offerStage: ProjectStage;
 };
 
 export type ClaimRedemptionResult =
@@ -217,15 +241,18 @@ export type PaymentOrder = {
   productRef: string;
   createdAt: Date;
   checkoutNonceHash?: string | null;
+  mode?: ProjectMode;
 };
 
 /** The item facts a ticket mint resolves inside the creator's project. */
 export type TicketItemRecord = {
   creatorId: string;
   projectId: string;
-  projectState: 'live' | 'archived';
-  projectEnvironment?: 'sandbox' | 'live';
-  projectRestricted?: boolean;
+  projectStage: ProjectStage;
+  projectMode: ProjectMode;
+  projectConfig: ProjectConfig;
+  plan: OnSalePlan;
+  offerStage: ProjectStage;
   sellableItemId: string;
   slug: string;
   productRef: string;
@@ -292,6 +319,9 @@ export type TicketRecord = {
   itemDescription: string;
   itemImageUrl: string;
   sellerName: string;
+  mode: ProjectMode;
+  params: Record<string, string>;
+  serviceUrl: string | null;
 };
 
 export type IntegrationLinkRecord = {
@@ -360,6 +390,7 @@ export type CommerceStore = {
     record: CheckoutRecord;
     providerSessionId: string;
     checkoutUrlCiphertext: string;
+    handoffResult?: string | null;
     expiresAt: Date;
     now: Date;
     audit: CommerceAudit;
@@ -855,6 +886,73 @@ export function createCommerceUseCases({
   ticketBaseUrl,
   platformBaseUrl,
 }: CommerceDependencies) {
+  function saleResult(input: {
+    projectStage: ProjectStage;
+    projectMode: ProjectMode;
+    projectConfig: ProjectConfig;
+    plan?: OnSalePlan;
+    offerStage?: ProjectStage;
+  }) {
+    return deriveOnSale({
+      project: {
+        stage: input.projectStage,
+        mode: input.projectMode,
+        config: input.projectConfig,
+      },
+      ...(input.plan ? { plan: input.plan } : {}),
+      ...(input.offerStage ? { offer: { stage: input.offerStage } } : {}),
+    });
+  }
+
+  function refuseOnSale(result: ReturnType<typeof deriveOnSale>): void {
+    if (!result.on_sale)
+      throw new CommerceError(
+        result.reason_code,
+        result.reason,
+        result.fix_url,
+      );
+  }
+
+  function modeContext(
+    config: ProjectConfig,
+    mode: ProjectMode,
+  ): {
+    mode: ProjectMode;
+    params: Record<string, string>;
+    serviceUrl: string | null;
+  } {
+    const active = config[mode];
+    return {
+      mode,
+      params: active.params,
+      serviceUrl: active.service_url,
+    };
+  }
+
+  function snapshotContext(snapshot: PurchaseSnapshot): {
+    mode: ProjectMode;
+    params: Record<string, string>;
+    serviceUrl: string | null;
+  } {
+    return {
+      mode: snapshot.mode ?? 'live',
+      params: snapshot.handoffParams ?? {},
+      serviceUrl: snapshot.serviceUrl ?? null,
+    };
+  }
+
+  function workContext(work: ConfirmationWork): {
+    mode: ProjectMode;
+    params: Record<string, string>;
+    serviceUrl: string | null;
+  } {
+    return {
+      mode: work.mode ?? 'live',
+      params: work.params ?? {},
+      serviceUrl: work.serviceUrl ?? null,
+    };
+  }
+
   async function deliverClaim(work: ConfirmationWork, code: string) {
     try {
       const ciphertext = await store.getRecoveryEmail(
@@ -999,6 +1097,7 @@ export function createCommerceUseCases({
           connectionId: work.creatorConnectionId,
           productRef: work.productRef,
           attemptKey: replacement.attemptKey,
+          ...workContext(work),
           ...runField(run),
         });
       } catch (error) {
@@ -1094,6 +1193,7 @@ export function createCommerceUseCases({
         connectionId: work.creatorConnectionId,
         reservationId,
         confirmationKey,
+        ...workContext(work),
         ...runField(run),
       });
     } catch (error) {
@@ -1251,6 +1351,7 @@ export function createCommerceUseCases({
       const fetched = await creator.fetchMetadata({
         connectionId: item.snapshot.creatorConnectionId,
         productRef: item.snapshot.productRef,
+        ...snapshotContext(item.snapshot),
         ...runField(run),
       });
       metadata = {
@@ -1307,6 +1408,7 @@ export function createCommerceUseCases({
       description: string;
       image_url: string;
     };
+    const onSale = saleResult(published);
     return {
       slug: snapshot.slug,
       name: metadata.name,
@@ -1322,7 +1424,11 @@ export function createCommerceUseCases({
       endpoint_url: snapshot.endpointUrl,
       seller_name: published.sellerName ?? 'the seller',
       operations: published.operations ?? {},
-      purchasable: Boolean(published.providerPriceId),
+      purchasable:
+        onSale.on_sale &&
+        published.projectConfig.live.payment_path === 'provider_checkout' &&
+        published.providerPriceId !== null,
+      on_sale: onSale,
     };
   }
 
@@ -1475,6 +1581,9 @@ export function createCommerceUseCases({
         connectionId: ticket.creatorConnectionId,
         reservationId: ticket.reservationId,
         confirmationKey,
+        mode: ticket.mode,
+        params: ticket.params,
+        serviceUrl: ticket.serviceUrl,
         ...runField(run),
       });
       consumed = answer === 'consumed';
@@ -1495,6 +1604,9 @@ export function createCommerceUseCases({
         connectionId: ticket.creatorConnectionId,
         productRef: ticket.productRef,
         attemptKey: random(),
+        mode: ticket.mode,
+        params: ticket.params,
+        serviceUrl: ticket.serviceUrl,
         ...runField(run),
       });
       if (replacement.status !== 'reserved') return null;
@@ -1503,6 +1615,9 @@ export function createCommerceUseCases({
         connectionId: ticket.creatorConnectionId,
         reservationId: replacement.reservationId,
         confirmationKey: replacementKey,
+        mode: ticket.mode,
+        params: ticket.params,
+        serviceUrl: ticket.serviceUrl,
         ...runField(run),
       });
       if (answer !== 'consumed') return null;
@@ -1681,13 +1796,8 @@ export function createCommerceUseCases({
       projectId: request.project_id,
       sellableItemId: request.sellable_item_id,
     });
-    if (
-      !item ||
-      item.projectState !== 'live' ||
-      item.projectEnvironment === 'sandbox' ||
-      item.projectRestricted === true
-    )
-      throw new CommerceError('not_found', 'item not found');
+    if (!item) throw new CommerceError('not_found', 'item not found');
+    refuseOnSale(saleResult(item));
     if (!knownDisplayMetadata(item.displayMetadata) || !item.publishedAt)
       throw new CommerceError(
         'invalid_request',
@@ -1714,6 +1824,7 @@ export function createCommerceUseCases({
           connectionId,
           productRef: sellableItem.productRef,
           attemptKey: random(),
+          ...modeContext(sellableItem.projectConfig, 'live'),
           ...runField(run),
         })
         .catch(() => null);
@@ -1753,7 +1864,7 @@ export function createCommerceUseCases({
             {},
             {
               state: 'active',
-              source: 'off_platform',
+              source: 'direct_sale',
               amountMinor,
               paymentCode: request.payment_code ?? null,
               channel: request.channel ?? null,
@@ -1809,6 +1920,7 @@ export function createCommerceUseCases({
         request.sellable_item_link_id,
       );
       if (!published) throw new CommerceError('not_found', 'item not found');
+      const onSale = saleResult(published);
       const at = now();
       const idempotencyKeyHash = sha256(request.idempotency_key);
       const recoveryEmail = request.recovery_email
@@ -1828,6 +1940,13 @@ export function createCommerceUseCases({
         idempotencyKeyHash,
       });
       if (!created) {
+        refuseOnSale(onSale);
+        const liveConfig = published.projectConfig.live;
+        if (liveConfig.payment_path === 'direct_sale')
+          throw new CommerceError(
+            'invalid_request',
+            'Direct sale does not start an on-site checkout.',
+          );
         if (!published.providerPriceId)
           throw new CommerceError(
             'invalid_request',
@@ -1841,6 +1960,13 @@ export function createCommerceUseCases({
           snapshot: {
             ...snapshot,
             providerPriceId: published.providerPriceId ?? null,
+            mode: published.projectMode,
+            paymentPath: liveConfig.payment_path,
+            checkoutUrl: liveConfig.checkout_url,
+            handoffUrl: liveConfig.checkout_url,
+            handoffParams: liveConfig.params,
+            handoffResult: null,
+            serviceUrl: liveConfig.service_url,
           },
           idempotencyKeyHash,
           payloadHash,
@@ -1908,6 +2034,9 @@ export function createCommerceUseCases({
                 connectionId: string;
                 productRef: string;
                 attemptKey: string;
+                mode?: ProjectMode;
+                params?: Record<string, string>;
+                serviceUrl?: string | null;
                 runId?: string | undefined;
               }) => Promise<Awaited<ReturnType<ReservationService['reserve']>>>;
             }
@@ -1917,12 +2046,14 @@ export function createCommerceUseCases({
                 connectionId: created.snapshot.creatorConnectionId,
                 productRef: created.snapshot.productRef,
                 attemptKey: created.reservationAttemptKey,
+                ...snapshotContext(created.snapshot),
                 ...runField(run),
               })
             : await creator.reserve({
                 connectionId: created.snapshot.creatorConnectionId,
                 productRef: created.snapshot.productRef,
                 attemptKey: created.reservationAttemptKey,
+                ...snapshotContext(created.snapshot),
                 ...runField(run),
               });
         } catch {
@@ -2041,6 +2172,26 @@ export function createCommerceUseCases({
           'custom_data[creator_id]',
           created.snapshot.creatorId,
         );
+        const handoffParams = created.snapshot.handoffParams ?? {};
+        handoff.searchParams.set('mode', created.snapshot.mode ?? 'live');
+        handoff.searchParams.set('offer_id', created.snapshot.sellableItemId);
+        handoff.searchParams.set('offer_slug', created.snapshot.slug);
+        const offerName = (
+          created.snapshot.metadata as { name?: unknown } | undefined
+        )?.name;
+        if (typeof offerName === 'string' && offerName.length > 0)
+          handoff.searchParams.set('offer_name', offerName);
+        handoff.searchParams.set(
+          'plan_version_id',
+          created.snapshot.planVersionId,
+        );
+        handoff.searchParams.set('quota', String(created.snapshot.quota));
+        handoff.searchParams.set('quota_unit', created.snapshot.quotaUnit);
+        handoff.searchParams.set(
+          'validity_seconds',
+          String(created.snapshot.validitySeconds),
+        );
+        handoff.searchParams.set('params', JSON.stringify(handoffParams));
         if (platformBaseUrl)
           handoff.searchParams.set(
             'platform_base_url',
@@ -2054,6 +2205,7 @@ export function createCommerceUseCases({
               `${created.orderId}:${checkoutNonce}`,
             )}`,
             checkoutUrlCiphertext: encryption.encrypt(checkoutUrl),
+            handoffResult: checkoutUrl,
             expiresAt: reservationExpiresAt!,
             now: now(),
             audit: withRun(
@@ -2078,39 +2230,10 @@ export function createCommerceUseCases({
       } else if (created.providerCheckoutUrlCiphertext) {
         checkoutUrl = encryption.decrypt(created.providerCheckoutUrlCiphertext);
       } else {
-        // The creator supplied no checkout page, so there is nowhere of theirs
-        // to send the buyer. The platform purchase page shows the order and
-        // waits; it takes no payment. The creator's paid notice is the only
-        // proof, and this handoff is stored so a retry returns the same page.
-        const base = ticketBaseUrl?.replace(/\/+$/, '') ?? '';
-        checkoutUrl = `${base}/purchase`;
-        await store.saveProviderCheckout({
-          record: created,
-          providerSessionId: `default:${sha256(
-            `${created.orderId}:${checkoutNonce}`,
-          )}`,
-          checkoutUrlCiphertext: encryption.encrypt(checkoutUrl),
-          expiresAt: reservationExpiresAt!,
-          now: now(),
-          audit: withRun(
-            audit(
-              'system',
-              'platform-checkout',
-              'checkout_session',
-              created.checkoutSessionId,
-              'platform_checkout_handoff',
-              {},
-              { orderId: created.orderId },
-              payloadHash,
-              idempotencyKeyHash,
-              now(),
-            ),
-            run,
-          ),
-        });
-        run.event('checkout.handed_off', {
-          order_id: created.orderId,
-        });
+        throw new CommerceError(
+          'invalid_request',
+          'The live config has no Provider checkout URL.',
+        );
       }
 
       const signedHandle = handles.sign(
@@ -2139,12 +2262,22 @@ export function createCommerceUseCases({
       checkoutKey?: string | undefined;
       amountMinor: number;
       currency: string;
+      mode?: ProjectMode | undefined;
     }): Promise<{ outcome: 'paid' | 'duplicate' }> {
       if (!store.recordPaidNotice)
         throw new CommerceError('unavailable', 'paid notices are unavailable');
       const order = await store.getOrderForPayment(input.orderId);
       if (!order || order.creatorId !== input.creatorId)
         throw new CommerceError('not_found', 'order not found');
+      if (
+        input.mode !== undefined &&
+        order.mode !== undefined &&
+        input.mode !== order.mode
+      )
+        throw new CommerceError(
+          'conflict',
+          'the paid notice mode does not match the order',
+        );
       const at = now();
       const recorded = await store.recordPaidNotice({
         creatorId: input.creatorId,
@@ -2262,13 +2395,8 @@ export function createCommerceUseCases({
         projectId: request.project_id,
         sellableItemId: request.sellable_item_id,
       });
-      if (
-        !item ||
-        item.projectState !== 'live' ||
-        item.projectEnvironment === 'sandbox' ||
-        item.projectRestricted === true
-      )
-        throw new CommerceError('not_found', 'item not found');
+      if (!item) throw new CommerceError('not_found', 'item not found');
+      refuseOnSale(saleResult(item));
       if (
         !knownDisplayMetadata(item.displayMetadata) ||
         !item.publishedAt ||

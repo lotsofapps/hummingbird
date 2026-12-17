@@ -10,7 +10,14 @@ export type CommerceErrorCode =
   | 'project_restricted'
   | 'sandbox_limit'
   | 'no_live_slot'
-  | 'service_plan_restricted';
+  | 'service_plan_restricted'
+  | 'project_draft'
+  | 'test_mode'
+  | 'payment_path_missing'
+  | 'plan_unpaid'
+  | 'over_live_slots'
+  | 'offer_draft'
+  | 'offer_archived';
 
 export class LedgerError extends Error {
   constructor(
@@ -26,6 +33,7 @@ export class CommerceError extends Error {
   constructor(
     readonly code: CommerceErrorCode,
     message: string,
+    readonly fixUrl?: string,
   ) {
     super(message);
     this.name = 'CommerceError';

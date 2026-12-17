@@ -12,7 +12,7 @@ body {
 }
 .doc { max-width: 980px; margin: 0 auto; padding: 40px 24px 80px; }
 .eyebrow {
-  font-family: var(--hb-mono); font-size: 10px;
+  font-family: var(--hb-mono); font-size: 13px;
   letter-spacing: .22em; text-transform: uppercase; color: var(--hb-orange-2);
 }
 h1 {
@@ -28,7 +28,7 @@ h2 {
 p { font-size: 15px; line-height: 1.6; color: var(--hb-on-char-2); margin: 0 0 12px; max-width: 68ch; }
 p a, li a { color: var(--hb-cream); text-decoration: none; border-bottom: 1px solid var(--hb-orange); }
 code {
-  font-family: var(--hb-mono); font-size: 12px;
+  font-family: var(--hb-mono); font-size: 13px;
   background: rgba(233, 225, 205, .08); color: var(--hb-cream);
   border: 1px solid var(--hb-char-rule-soft);
   padding: 1px 5px; border-radius: 0;
@@ -36,7 +36,7 @@ code {
 ul { font-size: 15px; line-height: 1.6; color: var(--hb-on-char-2); padding-left: 20px; margin: 0 0 12px; }
 .hr { border: 0; border-top: 1px solid var(--hb-char-rule); margin: 32px 0; }
 
-/* preview frame: fixed width so cqw scales as on a real page */
+/* preview frame: the console frame caps at 1200px; type is in px */
 .preview { width: 100%; max-width: 900px; }
 
 /* links index */
@@ -50,14 +50,14 @@ ul { font-size: 15px; line-height: 1.6; color: var(--hb-on-char-2); padding-left
 .links a:hover { color: var(--hb-orange-2); }
 .links a span {
   display: block; font-family: var(--hb-mono); font-weight: 400;
-  font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
+  font-size: 13px; letter-spacing: .12em; text-transform: uppercase;
   color: var(--hb-on-char-2); margin-top: 3px;
 }
 
 /* swatches */
 .sw { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
 .sw div {
-  font-family: var(--hb-mono); font-size: 10px; letter-spacing: .08em;
+  font-family: var(--hb-mono); font-size: 13px; letter-spacing: .08em;
   text-transform: uppercase; color: var(--hb-on-char-2);
 }
 .sw i {
@@ -79,7 +79,7 @@ ul { font-size: 15px; line-height: 1.6; color: var(--hb-on-char-2); padding-left
 .type .s b { font-weight: 600; }
 .type .m { font-family: var(--hb-mono); font-size: 13px; margin-top: 8px; }
 .type .l {
-  font-family: var(--hb-mono); font-size: 10px; letter-spacing: .12em;
+  font-family: var(--hb-mono); font-size: 13px; letter-spacing: .12em;
   text-transform: uppercase; color: var(--hb-muted); margin-top: 18px;
   border-top: 1px solid var(--hb-rule); padding-top: 10px;
 }
@@ -91,7 +91,7 @@ ul { font-size: 15px; line-height: 1.6; color: var(--hb-on-char-2); padding-left
   background: rgba(233, 225, 205, .03);
 }
 .block .cap {
-  font-family: var(--hb-mono); font-size: 10px;
+  font-family: var(--hb-mono); font-size: 13px;
   letter-spacing: .14em; text-transform: uppercase;
   color: var(--hb-on-char-2); margin: 0 0 14px;
 }
@@ -112,12 +112,12 @@ ul { font-size: 15px; line-height: 1.6; color: var(--hb-on-char-2); padding-left
   display: block; font-family: var(--hb-cond); font-size: 13px;
   letter-spacing: .06em; text-transform: uppercase; margin-top: 8px;
 }
-.icon-cell i { display: block; font-size: 10px; color: var(--hb-muted); font-style: normal; margin-top: 2px; }
+.icon-cell i { display: block; font-size: 13px; color: var(--hb-muted); font-style: normal; margin-top: 2px; }
 
 /* app icon */
 .appicon-row { display: flex; gap: 28px; align-items: flex-end; flex-wrap: wrap; margin-top: 16px; }
 .appicon-cell {
-  font-family: var(--hb-mono); font-size: 10px; letter-spacing: .1em;
+  font-family: var(--hb-mono); font-size: 13px; letter-spacing: .1em;
   text-transform: uppercase; color: var(--hb-on-char-2); text-align: center;
 }
 .appicon-cell img { display: block; margin: 0 auto 8px; }
@@ -126,7 +126,7 @@ ul { font-size: 15px; line-height: 1.6; color: var(--hb-on-char-2); padding-left
   display: flex; align-items: center; gap: 7px;
   background: var(--hb-cream); color: var(--hb-ink);
   border-radius: 0; padding: 8px 13px 9px;
-  font-family: var(--hb-cond); font-size: 12px; letter-spacing: .06em;
+  font-family: var(--hb-cond); font-size: 13px; letter-spacing: .06em;
   text-transform: uppercase;
 }
 .appicon-tab.off { background: var(--hb-cream-2); color: var(--hb-ink-2); }

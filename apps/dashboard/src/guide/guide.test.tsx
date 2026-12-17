@@ -15,7 +15,7 @@ describe('public Hummingbird guide', () => {
     expect(html).toContain('Set up an offer');
     expect(html).toContain('A buyer gets access');
     expect(html).toContain('Meter usage');
-    expect(html).toContain('Sell off-platform');
+    expect(html).toContain('Direct sale');
     expect(html).toContain('Recover a purchase');
     expect(html).toContain('Keys and secrets');
     expect(html).toContain('Endpoints');
@@ -69,7 +69,7 @@ describe('public Hummingbird guide', () => {
       '### Workflow 1: Set up a creator and publish a card offer',
       '### Workflow 2: Buyer purchase, claim, use link, and usage',
       '### Workflow 3: Recover a purchase',
-      '### Workflow 4: Off-platform sale',
+      '### Workflow 4: Direct sale',
       '## Buyer journey',
       '## Creator and service setup',
       '### Creator API base URL and auth',
@@ -78,7 +78,7 @@ describe('public Hummingbird guide', () => {
       '## Your service endpoint contract',
       '## Paid notice',
       '## Usage API and budget ledger',
-      '## Off-platform sales and claim codes',
+      '## Direct sales and claim codes',
       '## Orders, entitlements, and claims API',
       '### Orders',
       '### Entitlements',
@@ -172,7 +172,7 @@ describe('public Hummingbird guide', () => {
         ?.baseUrl,
     ).toBe('https://flea-market-dashboard.onrender.com');
     const offPlatform = facts.endpoints.find(
-      (entry) => entry.area === 'Off-platform',
+      (entry) => entry.area === 'Direct sale',
     );
     expect(offPlatform?.routes).toContain('POST /v1/tickets');
     expect(offPlatform?.routes).toContain('POST /v1/items/:id/claim-code');

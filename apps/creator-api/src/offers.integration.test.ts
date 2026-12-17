@@ -347,16 +347,46 @@ suite('creator-api combined offer integration', () => {
     ]);
   });
 
-  it('stores one checkout URL on the project and returns it on project reads', async () => {
+  it('stores per-mode config on the project and returns it on project reads', async () => {
+    const live = {
+      service_url: 'https://creator.example/use',
+      payment_path: 'provider_checkout' as const,
+      checkout_url: 'https://creator.example/checkout',
+      params: { tenant: 'acme' },
+    };
     const saved = await request(
       'PUT',
-      `/v1/projects/${projectId}/checkout-url`,
-      { checkout_url: 'https://creator.example/checkout' },
+      `/v1/projects/${projectId}/config/live`,
+      live,
     );
     expect(saved.status).toBe(200);
     expect(saved.body).toMatchObject({
       id: projectId,
-      checkout_url: 'https://creator.example/checkout',
+      config: {
+        live,
+        sandbox: {
+          checkout_url: null,
+          params: {},
+          payment_path: null,
+          service_url: null,
+        },
+      },
+    });
+
+    const sandbox = {
+      service_url: 'https://creator.example/sandbox',
+      payment_path: 'direct_sale' as const,
+      checkout_url: null,
+      params: { env: 'test' },
+    };
+    const savedSandbox = await request(
+      'PUT',
+      `/v1/projects/${projectId}/config/sandbox`,
+      sandbox,
+    );
+    expect(savedSandbox.status).toBe(200);
+    expect(savedSandbox.body).toMatchObject({
+      config: { live, sandbox },
     });
 
     const projects = await request('GET', '/v1/projects');
@@ -364,27 +394,20 @@ suite('creator-api combined offer integration', () => {
     expect(projects.body).toEqual([
       expect.objectContaining({
         id: projectId,
-        checkout_url: 'https://creator.example/checkout',
+        config: { live, sandbox },
       }),
     ]);
 
     const audit = await pool.query<{ action: string; entity_type: string }>(
       `SELECT action, entity_type FROM audit_log
         WHERE creator_id = $1 AND project_id = $2
-          AND action = 'project_checkout_url_saved'`,
+          AND action = 'project_config_saved'`,
       [creatorId, projectId],
     );
     expect(audit.rows).toEqual([
-      { action: 'project_checkout_url_saved', entity_type: 'project' },
+      { action: 'project_config_saved', entity_type: 'project' },
+      { action: 'project_config_saved', entity_type: 'project' },
     ]);
-
-    const cleared = await request(
-      'PUT',
-      `/v1/projects/${projectId}/checkout-url`,
-      { checkout_url: null },
-    );
-    expect(cleared.status).toBe(200);
-    expect(cleared.body).toMatchObject({ checkout_url: null });
   });
 
   it('refuses selling writes in an archived project and restores them on unarchive', async () => {
@@ -409,13 +432,21 @@ suite('creator-api combined offer integration', () => {
 
     const archived = await request('POST', `/v1/projects/${projectId}/archive`);
     expect(archived.status).toBe(200);
-    expect(archived.body).toMatchObject({ id: projectId, state: 'archived' });
+    expect(archived.body).toMatchObject({ id: projectId, stage: 'archived' });
 
     const publicArchived = await request(
       'GET',
       `/v1/public/items/${offer.item.link_id}`,
     );
-    expect(publicArchived.status).toBe(404);
+    expect(publicArchived.status).toBe(200);
+    expect(publicArchived.body).toMatchObject({
+      purchasable: false,
+      on_sale: {
+        on_sale: false,
+        reason_code: 'project_archived',
+        fix_url: '/setup/project',
+      },
+    });
 
     const snapshot = await pool.query<{
       plans: number;
@@ -454,8 +485,13 @@ suite('creator-api combined offer integration', () => {
     }> = [
       {
         method: 'PUT',
-        path: `/v1/projects/${projectId}/checkout-url`,
-        body: { checkout_url: 'https://creator.example/checkout' },
+        path: `/v1/projects/${projectId}/config/live`,
+        body: {
+          service_url: 'https://creator.example/use',
+          payment_path: 'provider_checkout',
+          checkout_url: 'https://creator.example/checkout',
+          params: {},
+        },
       },
       {
         method: 'PUT',
@@ -542,7 +578,7 @@ suite('creator-api combined offer integration', () => {
     const projects = await request('GET', '/v1/projects');
     expect(projects.status).toBe(200);
     expect(projects.body).toEqual([
-      expect.objectContaining({ id: projectId, state: 'archived' }),
+      expect.objectContaining({ id: projectId, stage: 'archived' }),
     ]);
     for (const path of [
       `/v1/projects/${projectId}/offer-options`,
@@ -561,7 +597,7 @@ suite('creator-api combined offer integration', () => {
       `/v1/projects/${projectId}/unarchive`,
     );
     expect(restored.status).toBe(200);
-    expect(restored.body).toMatchObject({ id: projectId, state: 'live' });
+    expect(restored.body).toMatchObject({ id: projectId, stage: 'published' });
     const audits = await pool.query<{ action: string }>(
       `SELECT action FROM audit_log
         WHERE creator_id = $1 AND project_id = $2

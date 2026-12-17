@@ -26,6 +26,8 @@ import {
   claimCreatorAttemptLimit,
   claimFailedAttemptLimit,
   claimRateWindowMs,
+  deriveOnSale,
+  normalizeProjectConfig,
   recoveryCodeAttemptLimit,
   ticketExpired,
   type FulfillmentStatus,
@@ -181,6 +183,9 @@ type TicketRow = {
   item_description: string | null;
   item_image_url: string | null;
   seller_name: string | null;
+  mode: TicketRecord['mode'];
+  handoff_params: Record<string, string> | null;
+  service_url: string | null;
 };
 
 const ticketColumns = `ticket.id, ticket.creator_id, ticket.project_id,
@@ -189,7 +194,9 @@ const ticketColumns = `ticket.id, ticket.creator_id, ticket.project_id,
   ticket.amount_minor, ticket.currency, ticket.payment_code, ticket.channel,
   ticket.reservation_id,
   ticket.reservation_expires_at, ticket.created_at, ticket.expires_at,
-  ticket.spent_at, order_row.confirmation_key,
+  ticket.spent_at, order_row.confirmation_key, ticket.mode,
+  order_row.snapshot->'handoffParams' AS handoff_params,
+  order_row.snapshot->>'serviceUrl' AS service_url,
   order_row.snapshot->>'creatorConnectionId' AS creator_connection_id,
   order_row.snapshot->>'productRef' AS product_ref,
   (order_row.snapshot->>'quota')::bigint AS quota,
@@ -239,15 +246,21 @@ function ticketRecord(row: TicketRow): TicketRecord {
     itemDescription: row.item_description ?? '',
     itemImageUrl: row.item_image_url ?? '',
     sellerName: row.seller_name ?? '',
+    mode: row.mode,
+    params: row.handoff_params ?? {},
+    serviceUrl: row.service_url,
   };
 }
 
 type TicketItemRow = {
   creator_id: string;
   project_id: string;
-  project_state: 'live' | 'archived';
-  project_environment: 'sandbox' | 'live';
-  project_restricted: boolean;
+  project_stage: TicketItemRecord['projectStage'];
+  project_mode: TicketItemRecord['projectMode'];
+  project_config: unknown;
+  plan_paid: boolean;
+  plan_within_live_slots: boolean;
+  offer_stage: TicketItemRecord['offerStage'];
   id: string;
   slug: string;
   product_ref: string;
@@ -266,24 +279,26 @@ type TicketItemRow = {
 };
 
 const ticketItemSelect = `SELECT item.creator_id, item.project_id,
-  project.state AS project_state, project.environment AS project_environment,
-  (project.environment = 'live' AND NOT (
+  project.stage AS project_stage, project.environment AS project_mode,
+  project.config AS project_config,
+  (
     COALESCE(service_plan.launch_grace_ends_at, '-infinity'::timestamptz) > now()
-  ) AND (
-    NOT (
-      COALESCE(service_plan.status, 'active') = 'active'
-      OR (
-        COALESCE(service_plan.status, 'active') = 'past_due'
-        AND COALESCE(service_plan.grace_ends_at, 'infinity'::timestamptz) > now()
-      )
+    OR COALESCE(service_plan.status, 'active') = 'active'
+    OR (
+      COALESCE(service_plan.status, 'active') = 'past_due'
+      AND COALESCE(service_plan.grace_ends_at, 'infinity'::timestamptz) > now()
     )
+  ) AS plan_paid,
+  (
+    project.environment <> 'live'
     OR (SELECT count(*) FROM project AS older
         WHERE older.creator_id = project.creator_id
-          AND older.environment = 'live' AND older.state = 'live'
+          AND older.environment = 'live' AND older.stage <> 'archived'
           AND (COALESCE(older.made_live_at, older.created_at), older.id)
             < (COALESCE(project.made_live_at, project.created_at), project.id))
-       >= COALESCE(service_plan.paid_live_slots, 0)
-  )) AS project_restricted,
+       < COALESCE(service_plan.paid_live_slots, 0)
+  ) AS plan_within_live_slots,
+  item.stage AS offer_stage,
   item.id, item.slug, item.product_ref,
   item.plan_version_id,
   (pointer.plan_version_id IS NOT NULL) AS plan_current,
@@ -310,9 +325,14 @@ function ticketItemRecord(row: TicketItemRow): TicketItemRecord {
   return {
     creatorId: row.creator_id,
     projectId: row.project_id,
-    projectState: row.project_state,
-    projectEnvironment: row.project_environment,
-    projectRestricted: row.project_restricted,
+    projectStage: row.project_stage,
+    projectMode: row.project_mode,
+    projectConfig: normalizeProjectConfig(row.project_config),
+    plan: {
+      paid: row.plan_paid,
+      within_live_slots: row.plan_within_live_slots,
+    },
+    offerStage: row.offer_stage,
     sellableItemId: row.id,
     slug: row.slug,
     productRef: row.product_ref,
@@ -564,11 +584,16 @@ export class PostgresCommerceStore implements CommerceStore {
       cached_description: string | null;
       cached_image_url: string | null;
       metadata_expires_at: Date | null;
-      checkout_url: string | null;
       provider_price_id: string | null;
       seller_name: string | null;
       project_name: string;
       operations: Record<string, number>;
+      project_stage: PublishedItem['projectStage'];
+      project_mode: PublishedItem['projectMode'];
+      project_config: unknown;
+      plan_paid: boolean;
+      plan_within_live_slots: boolean;
+      offer_stage: PublishedItem['offerStage'];
     }>(
       `SELECT item.id AS sellable_item_id, item.creator_id, item.project_id,
               item.slug,
@@ -585,14 +610,32 @@ export class PostgresCommerceStore implements CommerceStore {
               plan.operation_costs AS operations,
               creator.display_name AS seller_name,
               project.name AS project_name,
-              project.checkout_url AS checkout_url,
+              project.stage AS project_stage,
+              project.environment AS project_mode,
+              project.config AS project_config,
+              (
+                COALESCE(service_plan.launch_grace_ends_at, '-infinity'::timestamptz) > now()
+                OR COALESCE(service_plan.status, 'active') = 'active'
+                OR (
+                  COALESCE(service_plan.status, 'active') = 'past_due'
+                  AND COALESCE(service_plan.grace_ends_at, 'infinity'::timestamptz) > now()
+                )
+              ) AS plan_paid,
+              (
+                project.environment <> 'live'
+                OR (SELECT count(*) FROM project AS older
+                    WHERE older.creator_id = project.creator_id
+                      AND older.environment = 'live' AND older.stage <> 'archived'
+                      AND (COALESCE(older.made_live_at, older.created_at), older.id)
+                        < (COALESCE(project.made_live_at, project.created_at), project.id))
+                   < COALESCE(service_plan.paid_live_slots, 0)
+              ) AS plan_within_live_slots,
+              item.stage AS offer_stage,
               price_link.provider_price_id
        FROM sellable_item AS item
        JOIN project
          ON project.creator_id = item.creator_id
         AND project.id = item.project_id
-        AND project.state = 'live'
-        AND project.environment = 'live'
        LEFT JOIN creator_service_plan AS service_plan
          ON service_plan.creator_id = item.creator_id
        JOIN creator
@@ -608,25 +651,7 @@ export class PostgresCommerceStore implements CommerceStore {
         AND price_link.provider = item.provider
        LEFT JOIN metadata_cache AS cache
          ON cache.creator_id = item.creator_id AND cache.sellable_item_id = item.id
-       WHERE item.link_id = $1 AND item.published_at IS NOT NULL
-         AND (
-           COALESCE(service_plan.launch_grace_ends_at, '-infinity'::timestamptz) > now()
-           OR (
-             (
-               COALESCE(service_plan.status, 'active') = 'active'
-               OR (
-                 COALESCE(service_plan.status, 'active') = 'past_due'
-                 AND COALESCE(service_plan.grace_ends_at, 'infinity'::timestamptz) > now()
-               )
-             )
-             AND (SELECT count(*) FROM project AS older
-                  WHERE older.creator_id = project.creator_id
-                    AND older.environment = 'live' AND older.state = 'live'
-                    AND (COALESCE(older.made_live_at, older.created_at), older.id)
-                      < (COALESCE(project.made_live_at, project.created_at), project.id))
-                 < COALESCE(service_plan.paid_live_slots, 0)
-           )
-         )`,
+       WHERE item.link_id = $1`,
       [linkId],
     );
     const row = result.rows[0];
@@ -639,6 +664,8 @@ export class PostgresCommerceStore implements CommerceStore {
             description: row.cached_description,
             image_url: row.cached_image_url,
           };
+    const projectConfig = normalizeProjectConfig(row.project_config);
+    const active = projectConfig[row.project_mode];
     const published: PublishedItem = {
       snapshot: {
         sellableItemId: row.sellable_item_id,
@@ -656,12 +683,25 @@ export class PostgresCommerceStore implements CommerceStore {
         quotaUnit: row.quota_unit,
         validitySeconds: Number(row.validity_seconds),
         metadata,
-        checkoutUrl: row.checkout_url,
+        checkoutUrl: projectConfig.live.checkout_url,
+        mode: row.project_mode,
+        paymentPath: active.payment_path,
+        handoffUrl: projectConfig.live.checkout_url,
+        handoffParams: active.params,
+        serviceUrl: active.service_url,
       },
       metadataExpiresAt: row.metadata_expires_at,
       sellerName: row.seller_name ?? row.project_name,
       operations: row.operations,
       presentation: presentationView(row.presentation),
+      projectStage: row.project_stage,
+      projectMode: row.project_mode,
+      projectConfig,
+      plan: {
+        paid: row.plan_paid,
+        within_live_slots: row.plan_within_live_slots,
+      },
+      offerStage: row.offer_stage,
     };
     published.providerPriceId = row.provider_price_id;
     return published;
@@ -791,12 +831,12 @@ export class PostgresCommerceStore implements CommerceStore {
       const order = await client.query<{ id: string }>(
         `INSERT INTO commerce_order
           (creator_id, project_id, sellable_item_id, plan_version_id,
-           creator_connection_id, snapshot,
+           creator_connection_id, snapshot, mode,
            payment_status, fulfillment_status,
            recovery_email_ciphertext, recovery_email_hash, recovery_email_delete_at,
            created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'awaiting_reservation',
-           $7, $8, $9, $10, $10)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', 'awaiting_reservation',
+           $8, $9, $10, $11, $11)
          RETURNING id`,
         [
           input.snapshot.creatorId,
@@ -805,6 +845,7 @@ export class PostgresCommerceStore implements CommerceStore {
           input.snapshot.planVersionId,
           input.snapshot.creatorConnectionId,
           snapshot,
+          input.snapshot.mode ?? 'live',
           input.recoveryEmail?.ciphertext ?? null,
           input.recoveryEmail?.hash ?? null,
           input.recoveryEmail?.deleteAt ?? null,
@@ -975,6 +1016,7 @@ export class PostgresCommerceStore implements CommerceStore {
     record: CheckoutRecord;
     providerSessionId: string;
     checkoutUrlCiphertext: string;
+    handoffResult?: string | null;
     expiresAt: Date;
     now: Date;
     audit: CommerceAudit;
@@ -1010,6 +1052,14 @@ export class PostgresCommerceStore implements CommerceStore {
           new Date(input.expiresAt.getTime() + 30 * 60_000),
         ],
       );
+      if (input.handoffResult !== undefined)
+        await client.query(
+          `UPDATE commerce_order
+           SET snapshot = jsonb_set(snapshot, '{handoffResult}', to_jsonb($3::text)),
+               updated_at = $4
+           WHERE creator_id = $1 AND id = $2`,
+          [creatorId, input.record.orderId, input.handoffResult, input.now],
+        );
       await appendAudit(client, creatorId, {
         ...input.audit,
         projectId: input.record.snapshot.projectId,
@@ -1031,8 +1081,10 @@ export class PostgresCommerceStore implements CommerceStore {
       provider_session_id: string | null;
       checkout_nonce_hash: string | null;
       created_at: Date;
+      mode: NonNullable<ConfirmationWork['mode']>;
     }>(
       `SELECT order_row.creator_id, order_row.project_id, order_row.snapshot,
+              order_row.mode,
               order_row.snapshot->>'productRef' AS product_ref,
               order_row.payment_status, order_row.fulfillment_status, order_row.reservation_id,
               order_row.creator_connection_id,
@@ -1062,6 +1114,7 @@ export class PostgresCommerceStore implements CommerceStore {
       productRef: row.product_ref,
       createdAt: row.created_at,
       checkoutNonceHash: row.checkout_nonce_hash,
+      mode: row.mode,
     };
   }
 
@@ -1527,9 +1580,15 @@ export class PostgresCommerceStore implements CommerceStore {
         replacement_reservation_id: string | null;
         replacement_expires_at: Date | null;
         run_id: string | null;
+        mode: NonNullable<ConfirmationWork['mode']>;
+        params: Record<string, string> | null;
+        service_url: string | null;
       }>(
         `SELECT order_row.creator_id, order_row.id, order_row.creator_connection_id,
                 order_row.snapshot->>'productRef' AS product_ref,
+                order_row.mode,
+                order_row.snapshot->'handoffParams' AS params,
+                order_row.snapshot->>'serviceUrl' AS service_url,
                 order_row.reservation_id, order_row.confirmation_key,
                 attempt.attempt_key AS replacement_attempt_key,
                 attempt.confirmation_key AS replacement_confirmation_key,
@@ -1576,6 +1635,9 @@ export class PostgresCommerceStore implements CommerceStore {
             }
           : null,
         runId: row.run_id,
+        mode: row.mode,
+        params: row.params ?? {},
+        serviceUrl: row.service_url,
       }));
     });
   }
@@ -1702,9 +1764,10 @@ export class PostgresCommerceStore implements CommerceStore {
         reservation_id: string | null;
         confirmation_key: string | null;
         claim_id: string | null;
+        mode: NonNullable<ConfirmationWork['mode']>;
       }>(
         `SELECT project_id, payment_status, fulfillment_status, reservation_id,
-                confirmation_key, claim_id
+                confirmation_key, claim_id, mode
          FROM commerce_order WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
         [input.creatorId, input.orderId],
       );
@@ -1744,14 +1807,16 @@ export class PostgresCommerceStore implements CommerceStore {
       }
       if (order.claim_id) return { claimId: order.claim_id };
       const claim = await client.query<{ id: string }>(
-        `INSERT INTO claim_code (creator_id, order_id, code_hash, code_ciphertext, created_at)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        `INSERT INTO claim_code
+          (creator_id, order_id, code_hash, code_ciphertext, created_at, mode)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
         [
           input.creatorId,
           input.orderId,
           input.codeHash,
           input.codeCiphertext,
           input.now,
+          order.mode,
         ],
       );
       const claimId = claim.rows[0]?.id;
@@ -2002,11 +2067,19 @@ export class PostgresCommerceStore implements CommerceStore {
         [input.item.creatorId, input.item.projectId, input.item.sellableItemId],
       );
       const item = current.rows[0] ? ticketItemRecord(current.rows[0]) : null;
+      if (!item) throw new CommerceError('not_found', 'item not found');
+      const sale = deriveOnSale({
+        project: {
+          stage: item.projectStage,
+          mode: item.projectMode,
+          config: item.projectConfig,
+        },
+        plan: item.plan,
+        offer: { stage: item.offerStage },
+      });
+      if (!sale.on_sale)
+        throw new CommerceError(sale.reason_code, sale.reason, sale.fix_url);
       if (
-        !item ||
-        item.projectState !== 'live' ||
-        item.projectEnvironment !== 'live' ||
-        item.projectRestricted ||
         !item.planCurrent ||
         !item.publishedAt ||
         !item.displayMetadata ||
@@ -2018,7 +2091,7 @@ export class PostgresCommerceStore implements CommerceStore {
           'invalid_request',
           'ticket item is not sellable',
         );
-
+      const active = item.projectConfig[item.projectMode];
       const snapshot: PurchaseSnapshot = {
         sellableItemId: item.sellableItemId,
         creatorId: item.creatorId,
@@ -2041,17 +2114,23 @@ export class PostgresCommerceStore implements CommerceStore {
         checkoutUrl: null,
         couponId: null,
         couponCode: null,
+        mode: item.projectMode,
+        paymentPath: active.payment_path,
+        handoffUrl: active.checkout_url,
+        handoffParams: active.params,
+        handoffResult: null,
+        serviceUrl: active.service_url,
       };
       const order = await client.query<{ id: string }>(
         `INSERT INTO commerce_order
           (creator_id, project_id, sellable_item_id, plan_version_id,
-           creator_connection_id, snapshot,
+           creator_connection_id, snapshot, mode,
            payment_status, fulfillment_status, reservation_id,
            reservation_expires_at, confirmation_key, source, attestor_id,
            attested_at, payment_code, channel, paid_amount_minor,
            paid_currency, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'paid', 'awaiting_reservation',
-           $7, $8, $9, 'off_platform', $10, $11, $12, $13, $14, $15, $11, $11)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'paid', 'awaiting_reservation',
+           $8, $9, $10, 'direct_sale', $11, $12, $13, $14, $15, $16, $12, $12)
          RETURNING id`,
         [
           item.creatorId,
@@ -2060,6 +2139,7 @@ export class PostgresCommerceStore implements CommerceStore {
           item.planVersionId,
           item.creatorConnectionId,
           snapshot,
+          item.projectMode,
           input.reservationId,
           input.reservationExpiresAt,
           input.confirmationKey,
@@ -2078,9 +2158,9 @@ export class PostgresCommerceStore implements CommerceStore {
           (creator_id, project_id, sellable_item_id, order_id, token_hash,
            token_nonce, mint_idempotency_key_hash, state, attestor_id,
            amount_minor, currency, payment_code, channel, reservation_id,
-           reservation_expires_at, created_at, expires_at)
+           reservation_expires_at, created_at, expires_at, mode)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8, $9, $10, $11, $12,
-           $13, $14, $15, $16)
+           $13, $14, $15, $16, $17)
          RETURNING id`,
         [
           item.creatorId,
@@ -2099,6 +2179,7 @@ export class PostgresCommerceStore implements CommerceStore {
           input.reservationExpiresAt,
           input.now,
           input.expiresAt,
+          item.projectMode,
         ],
       );
       const ticketId = ticket.rows[0]?.id;
@@ -2296,13 +2377,14 @@ export class PostgresCommerceStore implements CommerceStore {
         order_id: string;
         plan_version_id: string;
         payment_status: PaymentStatus;
-        source: 'platform_checkout' | 'off_platform';
+        source: 'platform_checkout' | 'direct_sale';
         quota: string;
         validity_seconds: string;
+        mode: NonNullable<ConfirmationWork['mode']>;
       }>(
         `SELECT ticket.state, ticket.expires_at, ticket.creator_id,
                 ticket.project_id, ticket.order_id, order_row.plan_version_id,
-                order_row.payment_status, order_row.source,
+                order_row.payment_status, order_row.source, ticket.mode,
                 (order_row.snapshot->>'quota')::bigint AS quota,
                 (order_row.snapshot->>'validitySeconds')::bigint
                   AS validity_seconds
@@ -2342,7 +2424,7 @@ export class PostgresCommerceStore implements CommerceStore {
         });
         return { status: 'expired' };
       }
-      if (row.payment_status !== 'paid' || row.source !== 'off_platform')
+      if (row.payment_status !== 'paid' || row.source !== 'direct_sale')
         throw new CommerceError('conflict', 'ticket is not ready to be spent');
 
       await client.query(
@@ -2410,7 +2492,7 @@ export class PostgresCommerceStore implements CommerceStore {
             entityId: entitlementId,
             action: 'entitlement_created',
             before: {},
-            after: { state: 'active', expiresAt, source: 'off_platform' },
+            after: { state: 'active', expiresAt, source: 'direct_sale' },
             payloadHash: input.audit.payloadHash,
             idempotencyKeyHash: input.audit.idempotencyKeyHash,
             occurredAt: input.now,
@@ -2424,14 +2506,15 @@ export class PostgresCommerceStore implements CommerceStore {
           throw new CommerceError('invalid_request', 'claim code is missing');
         const claim = await client.query<{ id: string }>(
           `INSERT INTO claim_code
-            (creator_id, order_id, code_hash, code_ciphertext, created_at)
-           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+            (creator_id, order_id, code_hash, code_ciphertext, created_at, mode)
+           VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
           [
             row.creator_id,
             row.order_id,
             input.codeHash,
             input.codeCiphertext,
             input.now,
+            row.mode,
           ],
         );
         claimId = claim.rows[0]?.id;
@@ -2447,7 +2530,7 @@ export class PostgresCommerceStore implements CommerceStore {
           entityId: claimId,
           action: 'claim_issued',
           before: {},
-          after: { state: 'claimable', source: 'off_platform' },
+          after: { state: 'claimable', source: 'direct_sale' },
           payloadHash: input.audit.payloadHash,
           idempotencyKeyHash: input.audit.idempotencyKeyHash,
           occurredAt: input.now,

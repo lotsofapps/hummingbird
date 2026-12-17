@@ -37,7 +37,7 @@ function CopyValue({ value }: { value: string }) {
 }
 
 /**
- * The off-platform ticket page. Payment happened elsewhere, so this page never
+ * The Direct sale ticket page. Payment happened directly, so this page never
  * names a provider. It exchanges the link for one access key or one claim code,
  * and shows that secret once.
  */
@@ -133,8 +133,8 @@ export function TicketPage({ token }: { token: string }) {
               {formatMoney(data.price_minor, data.currency)}
             </span>
             <span className="buyer-price-note">
-              Paid off-platform{data.channel ? ` · ${data.channel}` : ''} · link
-              expires {formatDate(data.expires_at)}
+              Paid by Direct sale{data.channel ? ` · ${data.channel}` : ''} ·
+              link expires {formatDate(data.expires_at)}
             </span>
           </div>
 

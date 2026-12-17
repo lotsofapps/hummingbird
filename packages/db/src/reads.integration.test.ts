@@ -43,7 +43,7 @@ function snapshot(slug: string) {
   };
 }
 
-suite('Postgres creator read store', () => {
+suite('Postgres reads integration', () => {
   beforeAll(async () => {
     await applyMigrations(pool);
   });
@@ -56,7 +56,8 @@ suite('Postgres creator read store', () => {
     );
     creatorId = creator.rows[0]!.id;
     const project = await pool.query<{ id: string }>(
-      `INSERT INTO project (creator_id, name) VALUES ($1, 'Default')
+      `INSERT INTO project (creator_id, name, environment, stage)
+       VALUES ($1, 'Default', 'live', 'published')
        RETURNING id`,
       [creatorId],
     );
@@ -149,6 +150,7 @@ suite('Postgres creator read store', () => {
         image_url: 'https://creator.example/image.png',
       },
       source: 'platform_checkout',
+      mode: 'live',
       paymentCode: null,
       channel: null,
       ticketState: null,
@@ -870,5 +872,69 @@ suite('Postgres creator read store', () => {
       [creatorId],
     );
     expect(cleared.rows[0]!.action).toBe('notification_email_cleared');
+  });
+
+  it('filters the sales list by the project current mode', async () => {
+    const liveClaim = await pool.query<{ id: string }>(
+      `INSERT INTO claim_code
+        (creator_id, order_id, code_hash, code_ciphertext, created_at)
+       VALUES ($1, $2, $3, 'cipher', '2026-03-01T00:00:00Z') RETURNING id`,
+      [
+        creatorId,
+        orderId,
+        createHash('sha256').update('live-code').digest('hex'),
+      ],
+    );
+    const sandboxOrder = await pool.query<{ id: string }>(
+      `INSERT INTO commerce_order
+        (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
+         payment_status, fulfillment_status, source, mode, created_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, 'paid', 'fulfilled', 'direct_sale',
+         'sandbox', '2026-03-01T01:00:00Z') RETURNING id`,
+      [
+        creatorId,
+        projectId,
+        itemId,
+        planVersionId,
+        JSON.stringify(snapshot('item-one')),
+      ],
+    );
+    const sandboxClaim = await pool.query<{ id: string }>(
+      `INSERT INTO claim_code
+        (creator_id, order_id, code_hash, code_ciphertext, created_at, mode)
+       VALUES ($1, $2, $3, 'cipher', '2026-03-01T01:00:00Z', 'sandbox')
+       RETURNING id`,
+      [
+        creatorId,
+        sandboxOrder.rows[0]!.id,
+        createHash('sha256').update('sandbox-code').digest('hex'),
+      ],
+    );
+
+    expect(
+      (await store.listOrders(creatorId, projectId, 50)).map((row) => row.id),
+    ).toEqual([orderId]);
+    expect(
+      (await store.listClaims(creatorId, projectId, 50)).map((row) => row.id),
+    ).toEqual([liveClaim.rows[0]!.id]);
+    expect(await store.findOrder(creatorId, projectId, orderId)).not.toBeNull();
+    expect(
+      await store.findOrder(creatorId, projectId, sandboxOrder.rows[0]!.id),
+    ).toBeNull();
+
+    await pool.query(
+      `UPDATE project SET environment = 'sandbox' WHERE id = $1`,
+      [projectId],
+    );
+    expect(
+      (await store.listOrders(creatorId, projectId, 50)).map((row) => row.id),
+    ).toEqual([sandboxOrder.rows[0]!.id]);
+    expect(
+      (await store.listClaims(creatorId, projectId, 50)).map((row) => row.id),
+    ).toEqual([sandboxClaim.rows[0]!.id]);
+    expect(
+      await store.findOrder(creatorId, projectId, sandboxOrder.rows[0]!.id),
+    ).not.toBeNull();
+    expect(await store.findOrder(creatorId, projectId, orderId)).toBeNull();
   });
 });

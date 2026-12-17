@@ -31,7 +31,7 @@ export function stageOf(
   if (order.payment_status === 'failed') return 'failed';
   if (order.fulfillment_status === 'resolution_required')
     return 'needs_support';
-  if (order.source === 'off_platform') {
+  if (order.source === 'direct_sale') {
     if (order.ticket_state === 'spent') return 'in_use';
     if (order.ticket_state === 'expired') return 'failed';
     return 'code_issued';
@@ -65,7 +65,7 @@ export function stageHelp(
     case 'code_issued':
       return 'The claim code is issued and waiting for the buyer to redeem it.';
     case 'in_use':
-      if (order.source !== 'off_platform')
+      if (order.source !== 'direct_sale')
         return 'The buyer redeemed the code. Access is in use.';
       if (claim?.state === 'issued')
         return 'The buyer holds the claim code and has not redeemed it yet.';
@@ -74,8 +74,8 @@ export function stageHelp(
       return 'The buyer opened the sale link. Access is in use.';
     case 'failed':
       if (order.payment_status === 'failed') return 'Payment failed.';
-      if (order.source === 'off_platform' && order.ticket_state === 'expired')
-        return 'The off-platform sale link expired before the buyer opened it.';
+      if (order.source === 'direct_sale' && order.ticket_state === 'expired')
+        return 'The Direct sale link expired before the buyer opened it.';
       return 'The claim code expired before the buyer redeemed it.';
     case 'needs_support':
       return 'Fulfilment needs resolution. Contact support.';

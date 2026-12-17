@@ -1,4 +1,4 @@
-/* Hummingbird design kit — tokens (v3.1 rally, 2026-12-11)
+/* Hummingbird design kit — tokens (v3.1 rally, readability pass 2026-12-17)
    Every value here comes from design-system.md. Do not add a colour,
    a size or a font that is not in that file. */
 
@@ -10,6 +10,7 @@
   --hb-cream: #e9e1cd;
   --hb-paper: #f1ead8;
   --hb-cream-2: #ded3b8;
+  --hb-strip: #e5dcc6;
 
   /* ink on cream */
   --hb-ink: #191a1b;
@@ -21,6 +22,8 @@
   /* accent */
   --hb-orange: #f26b21;
   --hb-orange-2: #ff7d2e;
+  --hb-rust: #8f3206;
+  --hb-rust-line: #a33a08;
 
   /* on charcoal */
   --hb-on-char: #e9e1cd;
@@ -42,10 +45,11 @@
   /* motion */
   --hb-motion: 160ms;
 
-  /* layout */
-  --hb-frame-max: 940px;
-  --hb-rail: 17%;
-  --hb-pad: 2.4cqw;
+  /* layout — pixel scale, 13px type floor. See design-system.md. */
+  --hb-frame-max: 1200px;
+  --hb-rail: 184px;
+  --hb-pad: 32px;
+  --hb-type-floor: 13px;
 
   /* texture */
   --hb-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.05'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
