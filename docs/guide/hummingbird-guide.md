@@ -1,7 +1,7 @@
 # Hummingbird guide
 
 Hummingbird is a digital-product platform for creator-run AI services. The
-creator sells a prepaid plan through the platform or an off-platform channel,
+creator sells a prepaid plan through Provider checkout (buyer pays on the provider page via a checkout URL) or a Direct sale (creator collects payment directly),
 the buyer gets a claim code or access secret, and the creator's own service
 meters usage against the purchased budget through the Usage API. The platform
 keeps the books; it does not run the AI model, hold provider secrets, or rely on
@@ -84,7 +84,7 @@ Raw guide files:
 | Creator endpoint | `GET /v1/connections?project_id=`, `POST /v1/connections`, `PUT /v1/connections/:id`, `DELETE /v1/connections/:id?project_id=`, `POST /v1/connections/:id/test?project_id=` |
 | Profile and notifications | `PUT /v1/profile`, `PUT /v1/notifications` |
 | Coupons | `GET /v1/coupons`, `POST /v1/coupons`, `PATCH /v1/coupons/:id`, `POST /v1/coupons/:id/deactivate` |
-| Off-platform | `POST /v1/tickets`, `POST /v1/items/:id/claim-code`, `POST /v1/items/:id/integration-links`, `GET /v1/items/:id/integration-links?project_id=`, `DELETE /v1/integration-links/:id?project_id=` |
+| Direct sale | `POST /v1/tickets`, `POST /v1/items/:id/claim-code`, `POST /v1/items/:id/integration-links`, `GET /v1/items/:id/integration-links?project_id=`, `DELETE /v1/integration-links/:id?project_id=` |
 | Paid notice | `POST /v1/orders/:id/paid-notice` |
 | Orders and creator reads | `GET /v1/orders?project_id=&limit=`, `GET /v1/orders/:id?project_id=`, `GET /v1/entitlements?project_id=&limit=`, `GET /v1/claims?project_id=&limit=`, `POST /v1/claims/:id/reveal?project_id=`, `GET /v1/entitlements/:id/balance?project_id=`, `GET /v1/audit?project_id=&limit=`, `GET /v1/alerts?project_id=&limit=`, `GET /v1/provider-fees` |
 | Public buyer | `GET /v1/public/config`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `POST /v1/public/claims/preview`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code`, `POST /v1/public/integrations/:token/claim-code` |
@@ -103,7 +103,7 @@ calls.
    and a project id from `GET /v1/projects`.
 3. For usage, call `POST /v1/usage/authorize` before doing work. Treat every
    non-`allowed` answer, timeout, or transport error as refusal.
-4. For an off-platform sale, call `POST /v1/items/<item_id>/claim-code` with a
+4. For a Direct sale, call `POST /v1/items/<item_id>/claim-code` with a
    fresh `idempotency_key` (a retry key) and, when you have one, the other
    channel's transaction number in `payment_code`. Keep the two separate: the
    key makes retries safe, and the payment code names the external payment.
@@ -115,27 +115,27 @@ calls.
 The platform sells prepaid entitlements for creator-run AI services. It does
 not run the AI models and it does not store payment provider secrets. A creator
 sets up an offer and a service endpoint; the buyer pays through the creator's
-provider checkout or through an off-platform channel; the platform records the
+provider checkout or through a Direct sale channel; the platform records the
 sale, issues a one-time claim, and tracks the purchased quota in a budget
 ledger.
 
 | Term | Meaning |
 | --- | --- |
 | Creator account | A tenant provisioned by the platform operator. One creator can link several sign-in identities that share a verified email. |
-| Project | A creator-owned grouping of plans, offers, one optional checkout URL, and a service endpoint. Buyers do not see the project name except as seller context. |
+| Project | A creator-owned grouping of plans, offers, a stage (`draft` | `published` | `archived`), a mode (`sandbox` | `live`), one config per mode (`service_url`, payment path, checkout URL, params), and a service endpoint. Buyers do not see the project name except as seller context. |
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. Plan versions are immutable. |
-| Offer / item | A sellable item that names a plan version, provider, product reference, service endpoint, display metadata, and an optional presentation layout. Each item has a public `link_id`. |
+| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, provider, product reference, service endpoint, display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project mode and payment path. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that creates an order, reserves one fulfillment unit, and sends the buyer to the provider checkout URL. |
 | Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
-| Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or an off-platform sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
-| Claim link / ticket | An off-platform sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
+| Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or a Direct sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
+| Claim link / ticket | A Direct sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
 | Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the item names a `service_url`, a `use_link`. |
 | Use link | A buyer's link to the creator's own service. Its shape is `<service_url>?hb_use=<access_secret>`, or `<service_url>&hb_use=<access_secret>` when `service_url` already has a query string. The creator's server reads `hb_use` and validates it with the Usage API. |
 | Usage API | The service that authorizes and records spending against an entitlement's budget with atomic holds. |
 | Paid notice | The creator service's authenticated statement that a provider payment completed. The platform checks the stored order key, tenant, pending state, and 7-day window, then records the reported amount and currency as the actual paid amount and currency. |
 | Service URL | The HTTPS page a paid buyer's use link opens: `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query. Required for an item, with no credentials and no fragment, and checked by the console before publish. |
 | Creator endpoint | The HTTPS host the platform calls for product metadata, reservations, and reservation confirmation. |
-| Off-platform sale | A sale paid outside the platform's provider checkout, recorded by the creator. It joins the same order, claim, and ledger path. |
+| Direct sale | The sales mode where the creator collects payment directly (bank transfer, chat payment, invoice, cash, or any provider). Hummingbird records the sale and issues a claim code; no provider cut, no checkout URL needed, and it joins the same order, claim, and ledger path. Never called "off platform". Provider checkout is the other mode: the buyer pays on the provider page via a checkout URL. |
 
 Two paths meet at entitlement redemption:
 
@@ -149,9 +149,9 @@ Buyer → Creator API public purchase routes → reserve unit + write pending or
 
 Buyer → use link (`hb_use`) → Creator service → Usage API → PostgreSQL budget ledger (authorize / settle / release)
 
-Off-platform sale → creator mints ticket or claim code
-                  → reservation consumed → claim code / link spend
-                  → buyer gets entitlement + access secret
+Direct sale → creator mints ticket or claim code (mode on every creator request)
+           → reservation consumed → claim code / link spend
+           → buyer gets entitlement + access secret
 ```
 
 ## Main workflows
@@ -168,12 +168,13 @@ step needs; full request and response shapes are in the linked sections.
    Next: `Authorization: Bearer <server key>`.
 2. **Create a project.** `POST /v1/projects` with `{"name":"..."}` returns a
    `project_id`; `GET /v1/projects` lists projects. A new project starts in
-   `sandbox`: set it up and test it, but it cannot sell until it is promoted to
-   `live`. The first sandbox project is free; each paid live slot adds one
-   sandbox slot. Optionally set pick lists with
-   `PUT /v1/projects/:id/offer-options`, the checkout page with
-   `PUT /v1/projects/:id/checkout-url` (or Setup → Project), and the seller name
-   with `PUT /v1/profile`. Next: `project_id`.
+   `sandbox` mode and `draft` stage: set it up and test it, but it cannot sell
+   until it is published, promoted to `live`, and its live mode config chooses a
+   payment path. The first sandbox project is free; each paid live slot adds
+   one sandbox slot. Optionally set pick lists with
+   `PUT /v1/projects/:id/offer-options`, each mode config with
+   `PUT /v1/projects/:id/config/sandbox` or `/config/live` (or Settings →
+   Project), and the seller name with `PUT /v1/profile`. Next: `project_id`.
 3. **Connect the service endpoint.** `POST /v1/connections` with
    `{project_id, url, bearer_token}` returns `connection_id`. The endpoint
    answers `POST /v1/metadata`, `POST /v1/reservations`, and
@@ -190,17 +191,26 @@ step needs; full request and response shapes are in the linked sections.
    `{plan_version_id, provider_price_id}` records the provider price id. Next:
    acknowledged price on the current plan version.
 6. **Publish the item.** `POST /v1/items/:id/publish?project_id=` fetches
-   display metadata from the creator endpoint and marks the item live. The
-   public buy link is `/buy/<link_id>`, read by
+   display metadata from the creator endpoint and sets the item stage to
+   `published`. The public buy link is `/buy/<link_id>`, read by
    `GET /v1/public/items/:linkId`. A sandbox item stays unavailable to buyers.
    Next: a published item with a buy link.
-7. **Buy live slots and promote the project.** `GET /v1/service-plan` shows
+7. **Publish the project and choose a live payment path.** `POST
+   /v1/projects/:id/publish` sets the project stage to `published`. Set the live
+   mode config with `PUT /v1/projects/:id/config/live`: either Provider
+   checkout with an HTTPS `checkout_url`, or Direct sale (no URL). Sandbox
+   values never carry over to live. A payment path with no choice leaves the
+   project not on sale with `payment_path_missing`.
+8. **Buy live slots and promote the project.** `GET /v1/service-plan` shows
    the account plan. `POST /v1/service-plan/checkout` with `{"live_slots":N}`
    returns a platform Paddle `checkout_url`. After Paddle sends a verified
    signed subscription webhook, the account has N paid live slots.
-   `POST /v1/projects/:id/promote` moves the sandbox project to `live` when a
+   `POST /v1/projects/:id/promote` moves the project to `live` mode when a
    live slot is available. Promotion checks only the account's slot count; no
-   project stores a paid flag. Next: a live project whose published item can
+   project stores a paid flag, and config is never copied between modes. The
+   project is on sale when its stage is `published`, mode is `live`, the live
+   config chooses a payment path, the account plan covers the live slot, and the
+   offer stage is `published`. Next: a live project whose published item can
    sell.
 
 ### Workflow 2: Buyer purchase, claim, use link, and usage
@@ -211,13 +221,17 @@ step needs; full request and response shapes are in the linked sections.
    `link_id` and optional `coupon_code`.
 2. **Start checkout.** `POST /v1/public/checkouts` with
    `{sellable_item_link_id, idempotency_key, coupon_code?, recovery_email?}`
-   reserves one unit at the creator endpoint, writes the order, sets the
-   `fm_purchase` cookie, and returns `{order_id, checkout_url}`. Next: the
-   buyer pays on `checkout_url`.
+   runs the derived on-sale check, reserves one unit at the creator endpoint
+   with the mode and active mode params, writes the order with the mode and
+   resolved handoff, sets the `fm_purchase` cookie, and returns
+   `{order_id, checkout_url}`. Next: the buyer pays on `checkout_url`. A project
+   that is not on sale refuses with its reason code and never falls back to
+   `/purchase`.
 3. **Pay and send the paid notice.** The provider webhook reaches the creator
    service, which verifies the signature and calls
    `POST /v1/orders/:id/paid-notice` with
-   `{checkout_key, amount_minor, currency}`. The platform records the reported
+   `{checkout_key, amount_minor, currency, mode}`. Callbacks carry the same mode
+   as the order; a different mode is refused. The platform records the reported
    amount and currency as the order's actual paid amount and currency, even if
    they differ from the order snapshot. The platform calls the creator
    endpoint's `POST /v1/reservations/confirm` and, on `consumed`, marks the
@@ -256,14 +270,14 @@ recoverable orders; `POST /v1/public/purchase-recovery/handle` with
 `{order_id}` sets the purchase cookie so `/purchase` can read status and the
 use link. See [Recover a purchase](#6-recover-a-purchase).
 
-### Workflow 4: Off-platform sale
+### Workflow 4: Direct sale
 
 1. **Record the sale.** `POST /v1/tickets` with
    `{project_id, sellable_item_id, idempotency_key, payment_code?, channel?,
    amount_minor?}` returns a one-time ticket link; alternatively
    `POST /v1/items/:id/claim-code` with `{project_id, idempotency_key,
    payment_code?, ...}` returns `{claim_code}` directly. Both reserve one unit
-   and appear in `GET /v1/orders` with `source: "off_platform"`. For an
+   and appear in `GET /v1/orders` with `source: "direct_sale"`. For an
    outside system that should record sales for one item without a creator API
    key, create an item-scoped integration link first. Next: link or code.
 2. **Deliver access.** For a ticket link the buyer opens `/ticket/<token>` and
@@ -273,7 +287,7 @@ use link. See [Recover a purchase](#6-recover-a-purchase).
    claim code the buyer opens `/redeem` or calls `POST /v1/public/claims/redeem`
    (returns `{entitlement_id, access_secret, expires_at, use_link}`). Next: the service
    calls the Usage API as in Workflow 2. See
-   [Off-platform sales and claim codes](#off-platform-sales-and-claim-codes).
+   [Direct sales and claim codes](#Direct sale-sales-and-claim-codes).
 
 ## Environments and base URLs
 
@@ -351,8 +365,8 @@ use link, and revocation purges both the secret hash and the encrypted copy.
 ## Buyer journey
 
 Buyers do not have platform accounts. A buyer can buy a card sale from a public
-buy link, redeem a claim code on `/redeem` or `/purchase`, or spend an
-off-platform ticket link. Buyer pages are served by the buyer host
+buy link, redeem a claim code on `/redeem` or `/purchase`, or spend a
+Direct sale ticket link. Buyer pages are served by the buyer host
 (`https://hummingbird-buyer-sg.onrender.com` on staging,
 `http://buyer.localhost:8080` in development), separate from the dashboard
 origin used for API calls below.
@@ -450,9 +464,12 @@ curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/checkouts \
 The browser is sent to `checkout_url`. The checkout page receives the order,
 creator, amount, currency, provider, price/discount references, and custom data
 including `order_id`, `checkout_nonce` (the checkout key), and `creator_id` as
-query parameters or provider metadata. The handoff uses the project's checkout
-URL, shared by every offer in that project. If the project has no checkout URL,
-the platform `/purchase` page is the fallback handoff.
+query parameters or provider metadata. The handoff uses the live mode config's
+Provider checkout URL and carries the mode, offer and plan detail, provider
+price id, discount reference, order id, checkout key and live mode params. If
+the live mode has no payment path chosen, checkout refuses with
+`payment_path_missing`; if the live path is Direct sale, on-site checkout
+refuses with no order. There is no fallback to `/purchase`.
 
 The purchase cookie has path `/v1/public/purchase`, life 30 days, `SameSite=Lax`
 on same-site flows or `SameSite=None; Secure` on cross-site HTTPS flows. It is
@@ -643,10 +660,12 @@ curl -s -X POST "$PLATFORM/v1/items/<item_id>/claim-code" \
 ```
 
 The platform calls your service endpoint for `POST /v1/metadata`,
-`POST /v1/reservations`, and `POST /v1/reservations/confirm`; see
+`POST /v1/reservations`, and `POST /v1/reservations/confirm`; every request
+carries the mode in `X-Hummingbird-Mode` and the JSON body plus the active
+mode params in `X-Hummingbird-Params` and the body; see
 [Your service endpoint contract](#your-service-endpoint-contract). Your service
 calls `POST /v1/orders/:id/paid-notice` for payment proof,
-`POST /v1/items/:id/claim-code` for an off-platform sale, and
+`POST /v1/items/:id/claim-code` for a Direct sale, and
 `POST /v1/usage/authorize` before metered work.
 
 No SDK package is published yet. Use the direct paid-notice HTTP call in
@@ -693,28 +712,28 @@ The response is a project view:
 {
   "id": "<uuid>",
   "name": "Northline",
-  "environment": "sandbox",
-  "state": "live",
+  "stage": "draft",
+  "mode": "sandbox",
+  "config": {
+    "sandbox": { "service_url": null, "payment_path": null, "checkout_url": null, "params": {} },
+    "live": { "service_url": null, "payment_path": null, "checkout_url": null, "params": {} }
+  },
+  "on_sale": { "on_sale": false, "reason_code": "project_draft", "reason": "Publish this project to start selling.", "fix_url": "/setup/project" },
   "restricted": false,
   "endpoint_count": 0,
   "plan_count": 0,
   "item_count": 0,
-  "checkout_url": null,
   "created_at": "...",
   "updated_at": "..."
 }
 ```
 
-A project has one optional checkout URL shared by every offer in the project.
-Set it in Setup → Project or with `PUT /v1/projects/:id/checkout-url` and
-`{"checkout_url": "https://creator.example/checkout"}`. The URL must be HTTPS
-without credentials. Send `{"checkout_url": null}` or save an empty value to
-clear it; offers then hand buyers to the platform `/purchase` page. Archived
-projects refuse checkout URL writes.
+A project stores `stage` (`draft` | `published` | `archived`), `mode` (`sandbox` | `live`) and one config per mode side by side. Each mode config holds `service_url`, a payment path (`provider_checkout` or `direct_sale`), `checkout_url`, and `params`. Edit one mode at a time in Settings → Project or with `PUT /v1/projects/:id/config/{sandbox|live}`; saving one mode never copies or changes the other. Provider checkout needs an HTTPS `checkout_url` without credentials ("Buyers pay on your provider's page — Stripe, Paddle, PayPal, WeChat, Alipay, any link. Clicking Buy sends them there."). Direct sale needs no URL and is always available ("You collect payment your own way; every cent stays with you. We record the sale and hand your buyer a claim code."). A mode with no payment path chosen cannot be public or sell. Publish a project with `POST /v1/projects/:id/publish`; archived projects refuse config and publish writes.
 
-A new project starts in `sandbox`. A sandbox project can be set up and tested,
-but it never sells: its public item view answers unavailable, and checkout,
-ticket mint and claim-code calls are refused. One sandbox project is free, and
+A new project starts in `sandbox` mode and `draft` stage. A sandbox project can
+be set up and tested, but it never sells: its public item view answers
+unavailable with `test_mode`, and checkout, ticket mint and claim-code calls
+are refused. One sandbox project is free, and
 each paid live slot adds one sandbox slot. Buy live slots through the platform
 Paddle checkout:
 
@@ -928,8 +947,8 @@ curl -s -X PUT "$PLATFORM/v1/items/<item_id>/provider-price" \
 An item becomes purchasable only when the current plan version has a matching
 provider price acknowledgement.
 
-Publishing fetches display metadata from the item's creator endpoint and marks
-the item live:
+Publishing fetches display metadata from the item's creator endpoint and sets
+the item stage to `published`:
 
 ```bash
 curl -s -X POST "$PLATFORM/v1/items/<item_id>/publish?project_id=<project_id>" \
@@ -1243,6 +1262,7 @@ response fields and timeout rules.
 When the platform calls your service endpoint, it sends:
 
 - `Authorization: Bearer <token you saved with the connection>`;
+- `X-Hummingbird-Mode: sandbox | live` and `X-Hummingbird-Params: <JSON>`; the same `mode` and `params` are in every JSON body, so one endpoint can branch test and real;
 - `X-Run-Id` when a run id is available;
 - `Content-Type: application/json`;
 - a 5 second deadline and a 16 KiB response cap.
@@ -1254,14 +1274,14 @@ Your service answers three routes under the base URL you saved:
 
 ### `POST /v1/metadata`
 
-Request: `{"product_ref":"<ref>"}`. Response: `{name, description, image_url,
+Request: `{"product_ref":"<ref>","mode":"sandbox|live","params":{...}}`. The mode and params match the active mode config (`service_url` overrides the connection base URL when set). Response: `{name, description, image_url,
 product_ref}`. The returned `product_ref` must match. `name` is 1-200
 characters, `description` up to 4000, `image_url` a URL up to 2000. The platform
 also uses this route as the reachability probe with `product_ref: "probe"`.
 
 ### `POST /v1/reservations`
 
-Request: `{"product_ref":"<ref>","attempt_key":"<opaque key>"}`. Response is
+Request: `{"product_ref":"<ref>","attempt_key":"<opaque key>","mode":"sandbox|live","params":{...}}`. Response is
 either `{"status":"unavailable"}` or `{"status":"reserved",
 "reservation_id":"...","expires_at":"<ISO date>"}`. Reserve a real fulfillment
 unit. The reservation must outlast checkout; do not use a short expiry. Work
@@ -1269,7 +1289,7 @@ with the same `attempt_key` must be idempotent.
 
 ### `POST /v1/reservations/confirm`
 
-Request: `{"reservation_id":"...","confirmation_key":"..."}`. Response:
+Request: `{"reservation_id":"...","confirmation_key":"...","mode":"sandbox|live","params":{...}}`. Response:
 `{"status":"consumed"}`, `{"status":"expired"}`, or `{"status":"unknown"}`.
 Confirm must be idempotent for the same `confirmation_key`. A claim is issued
 only after the platform sees `consumed`. On timeout or `unknown`, the order
@@ -1306,7 +1326,8 @@ Request (strict; no extra fields):
 {
   "checkout_key": "<16-512 characters; optional only for dashboard resend>",
   "amount_minor": 2000,
-  "currency": "USD"
+  "currency": "USD",
+  "mode": "live"
 }
 ```
 
@@ -1324,6 +1345,7 @@ or `{"outcome":"duplicate"}` for a repeated notice. Outcomes:
 | `200 paid` | First valid notice | Continue; platform will confirm the reservation and issue the claim. |
 | `200 duplicate` | Already recorded | Treat as success. |
 | `400 invalid_request` | Bad body or invalid values | Send positive integer minor units and three uppercase currency letters from the provider event. |
+| `409 conflict` | Order mode does not match the supplied `mode` | Read the order's mode and send the same mode it was created with. |
 | `403 forbidden` | Checkout key does not match | Use `custom_data.checkout_nonce` from the same handoff. Never reuse a key across orders. |
 | `404 not_found` | Order id unknown to this creator or malformed | Check the order id and that the server key belongs to the same tenant. |
 | `409 conflict` | Order is not pending, or the notice is later than 7 days after checkout start | Read `GET /v1/orders/:id`; a late or already-closed order needs support, not a retry loop. |
@@ -1490,15 +1512,18 @@ See [Orders, entitlements, and claims API](#orders-entitlements-and-claims-api).
 | `409` | `conflict` | Hold is expired, already settled/released, or state changed; read balance and start a new authorize if the buyer still has budget. |
 | `503` | `unavailable` | Fail closed. Retry the same idempotency key after a short backoff; never authorize on a timeout. |
 
-## Off-platform sales and claim codes
+## Direct sales and claim codes
 
-Use off-platform flows when the buyer paid outside the platform's provider
-checkout, such as a bank transfer, chat payment, invoice, or cash. The platform
-does not see the money and does not verify a provider. The authenticated
-creator's action is recorded as an off-platform attestation, marked `source:
-"off_platform"` in the creator's orders, and uses the same order, reservation,
-claim, entitlement, and ledger path. No provider price acknowledgement is
-required.
+Use Direct sale when the creator collects payment directly, such as a bank
+transfer, chat payment, invoice, cash, or another provider; no provider cut and
+no checkout URL is needed. The platform does not see the money and does not
+verify a provider. Choosing Provider checkout names only the on-site checkout
+path, so Direct sale is always available alongside it. The authenticated
+creator's action is recorded as a Direct sale attestation, marked `source:
+"direct_sale"` in the creator's orders, and uses the same order, reservation,
+claim, entitlement, and ledger path, storing the mode at creation. No provider
+price acknowledgement is required. Ticketing and claim-code issue require the
+derived on-sale check to pass.
 
 There are two ways to deliver the sale.
 
@@ -1584,7 +1609,7 @@ Request body (strict):
   spend.
 - `payment_code` is optional, trimmed 1-128 printable ASCII characters, for
   example the other platform's transaction id or receipt number. It is stored
-  on the order and ticket and returned on the off-platform order and claim
+  on the order and ticket and returned on the Direct sale order and claim
   views. It binds the claim code to the external payment and is separate from
   `idempotency_key`; changing it does not change retries.
 - `channel` is optional, trimmed 1-100 characters.
@@ -1605,7 +1630,7 @@ Errors and remedies:
 | --- | --- | --- |
 | `400 invalid_request` | Key outside 8-128 printable ASCII, bad project id, bad `payment_code`, channel or amount, or strict body has extra fields | Fix the body; remove extra fields. |
 | `401 unauthorized` | Missing or revoked server key or session | Check auth. |
-| `404 not_found` | Item missing, foreign, archived, or not live; path id not a UUID | Use the published item's UUID in the item's project. |
+| `404 not_found` | Item missing, foreign, archived, or not on sale; path id not a UUID | Use the published item's UUID in the item's project and make sure the derived on-sale check passes. |
 | `409 conflict` | Same idempotency key was already spent or expired, or item state changed | Use a fresh key for a new sale; for an old sale look up the order or claim. |
 | `503 unavailable` | Creator endpoint could not reserve or confirm a unit; no code was written | Retry with the same idempotency key. A failed confirmation leaves the ticket active; do not issue a new key. |
 
@@ -1615,7 +1640,7 @@ recovery.
 
 ### Item integration links
 
-An item-scoped integration link lets an outside system record off-platform
+An item-scoped integration link lets an outside system record Direct sale
 sales for one item without a creator API key. Create, list and revoke links
 with creator auth:
 
@@ -1679,7 +1704,7 @@ without minting the code yourself.
 
 Both methods reserve one unit before issuing anything; both produce the same
 entitlement after redemption; both appear in the creator's orders with the
-off-platform source and optional channel.
+Direct sale source and optional channel.
 
 ### Buyer redemption
 
@@ -1761,14 +1786,15 @@ Field meanings:
 | `payment_status` | `pending`, `paid`, or `failed`. |
 | `fulfillment_status` | `awaiting_reservation`, `awaiting_payment`, `pending_confirmation`, `fulfilled`, or `resolution_required`. |
 | `price_minor`, `currency` | Order snapshot price and currency at checkout; a paid notice never changes them. |
-| `paid_amount_minor`, `paid_currency` | Actual paid amount and currency reported when the order became paid (for a card sale, by the paid notice; for an off-platform sale, by the attested sale). `null` while pending; may differ from `price_minor` and `currency`. |
-| `source` | Present only on an off-platform sale, with value `off_platform`. |
-| `payment_code` | Off-platform external payment reference (transaction or receipt code), or `null`. |
-| `channel` | Off-platform channel text, or `null`. |
-| `ticket_state` | Off-platform ticket state: `active`, `spent`, `expired`, or `null`. |
+| `mode` | `sandbox` or `live`, stored at order creation. The sales list shows only orders in the project's current mode. |
+| `paid_amount_minor`, `paid_currency` | Actual paid amount and currency reported when the order became paid (for a card sale, by the paid notice; for a Direct sale, by the attested sale). `null` while pending; may differ from `price_minor` and `currency`. |
+| `source` | Present only on a Direct sale, with value `direct_sale`. |
+| `payment_code` | Direct sale external payment reference (transaction or receipt code), or `null`. |
+| `channel` | Direct sale channel text, or `null`. |
+| `ticket_state` | Direct sale ticket state: `active`, `spent`, `expired`, or `null`. |
 | `display_metadata` | Offer name, description, and image URL snapshot. |
 
-`OrderView` carries no buyer email. For an off-platform sale, `source`,
+`OrderView` carries no buyer email. For a Direct sale, `source`,
 `payment_code`, `channel`, and `ticket_state` are present; a card sale omits
 them.
 
@@ -1838,7 +1864,7 @@ the claim code:
 
 `state` is `issued`, `redeemed`, `expired`, or `void`. `remaining` and `total`
 are null until the buyer redeems the code; after redemption they mirror the
-entitlement's budget. `void` means the order never completed. An off-platform
+entitlement's budget. `void` means the order never completed. A Direct sale
 claim also carries `payment_code` (the external payment reference, or `null`);
 a card-sale claim omits it.
 
@@ -2155,12 +2181,13 @@ creator. Unknown, foreign, or malformed project ids answer `404`.
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
 | `GET /v1/projects` | None | `[ProjectView]` | `401` auth. |
-| `POST /v1/projects` | `{"name":"1-200 chars trimmed"}` | `201 ProjectView` starting in `environment: "sandbox"` | `400` bad name; `401` auth; `409 sandbox_limit` when the sandbox quota is full. |
+| `POST /v1/projects` | `{"name":"1-200 chars trimmed"}` | `201 ProjectView` starting in `stage: "draft", mode: "sandbox"` | `400` bad name; `401` auth; `409 sandbox_limit` when the sandbox quota is full. |
 | `PATCH /v1/projects/:id` | `{"name":"..."}` | `200 ProjectView` | `404` project; `400` bad name. |
-| `PUT /v1/projects/:id/checkout-url` | `{"checkout_url":"https://..."\|null}` | `200 ProjectView` with the saved `checkout_url` | `400` not HTTPS, credentials, or bad URL; `404` project; `409 project_archived` while archived. |
-| `POST /v1/projects/:id/promote` | None | `200 ProjectView` with `environment: "live"` | `404` project; `409 no_live_slot` when no slot is available; `409 service_plan_restricted` when the plan is restricted. |
-| `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `state: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. Archiving a live project frees a live slot. |
-| `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `state: "live"` | `404` project; `409 no_live_slot` for a live project without a slot; `409 sandbox_limit` for a sandbox project over the quota. Restores selling writes. |
+| `PUT /v1/projects/:id/config/:mode` | `{service_url?, payment_path: "provider_checkout"\|"direct_sale"\|null, checkout_url?, params?}` for `mode` `sandbox` or `live` | `200 ProjectView` with the saved mode config | `400` not HTTPS, credentials, bad URL, or Provider checkout without URL; `404` project; `409 project_archived` while archived. |
+| `POST /v1/projects/:id/publish` | None | `200 ProjectView` with `stage: "published"` | `404` project; `409 project_archived`; draft project publishes once. |
+| `POST /v1/projects/:id/promote` | None | `200 ProjectView` with `mode: "live"` (no config copied) | `404` project; `409 no_live_slot` when no slot is available; `409 service_plan_restricted` when the plan is restricted. |
+| `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `stage: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. Archiving a live project frees a live slot. |
+| `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `stage: "published"` | `404` project; `409 no_live_slot` for a live project without a slot; `409 sandbox_limit` for a sandbox project over the quota. Restores selling writes. |
 | `GET /v1/service-plan` | None | `ServicePlanView` | `401` auth. |
 | `POST /v1/service-plan/checkout` | `{"live_slots": positive int}` | `200 {"checkout_url": "..."}` | `400` schema; `401` auth; `409 service_plan_restricted`; `503` Paddle unavailable. |
 | `GET /v1/projects/:id/offer-options` | None | `OfferOptionsView`: `{currencies, quota_units, validity_presets, operation_names, updated_at}` | `404` project. |
@@ -2218,7 +2245,8 @@ Creator auth. Plan fields:
 `currency` is three uppercase letters. `quota_unit` is 1-64 characters.
 `validity_seconds` is a positive integer; the window starts at redemption.
 Operation names are 1-64 characters. A plan version has no checkout URL; the
-project's `checkout_url` applies to every offer in the project.
+project's live mode config `checkout_url` applies to every offer in the project
+when the live payment path is Provider checkout.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
@@ -2306,7 +2334,7 @@ Creator auth. Coupons are optional discounts attached to an item.
 | `PATCH /v1/coupons/:id` | Any create fields except `sellable_item_id` | `200 CouponView` | `400`, `404`, `409`. |
 | `POST /v1/coupons/:id/deactivate` | None | `200 CouponView` inactive | `404`. Deactivated coupons no longer quote valid. |
 
-### Off-platform endpoints
+### Direct sale endpoints
 
 Creator auth for mint and claim-code; public routes need no auth unless they
 carry the ticket token or claim code.
@@ -2345,9 +2373,9 @@ No auth unless noted.
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
 | `GET /v1/public/config` | None | `{"buyer_url": string or null}` | `200`; buyer host for building ticket links. |
-| `GET /v1/public/items/:linkId` | Path public link id | `PublicItem` | `404` unknown item; `401` never required. `purchasable: false` means checkout will refuse. |
+| `GET /v1/public/items/:linkId` | Path public link id | `PublicItem` with `on_sale` and derived reason when not on sale, `purchasable` true only when on sale and the live path is Provider checkout | `404` unknown item; `401` never required. `purchasable: false` means checkout will refuse with the derived reason. |
 | `POST /v1/public/coupons/quote` | `{sellable_item_link_id, code}` | `{valid:true, discount_minor, final_price_minor}` or `{valid:false}` | `400` bad body; `404` unknown item; `409` unavailable coupon state. |
-| `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}`, sets `fm_purchase` cookie | `400` schema; `404` item; `409` not purchasable/idempotency conflict; `503` reservation unavailable. Retry same idempotency key; never log recovery email. |
+| `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}` (live config URL), sets `fm_purchase` cookie | `400` schema; `404` item; `409` not on sale (with reason code) or idempotency conflict; `503` reservation unavailable. Never falls back to `/purchase`. Retry same idempotency key; never log recovery email. |
 | `GET /v1/public/purchase` | Cookie or `Authorization: Bearer <purchase handle>` | `PurchaseStatus` including `service_url`, `access_active`, and `use_link` | `404` missing/unknown/mismatched handles; `401` never; clear cookie if stale. |
 | `POST /v1/public/claims/preview` | `{claim_code}` | `ClaimPreview`: item, price, quota, validity, seller and endpoint facts from the order snapshot | `400` bad body; generic `404 not_found` for unknown/redeemed code; `429` over 60/min/IP. No-store and no-referrer. |
 | `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` | `400`, `404` unknown/spent, `409` claim not redeemable, `429`. Never log the code or use link. Show secret once. |
@@ -2478,9 +2506,9 @@ paths to the staging fleet.
    `422 endpoint_unreachable`. Request the service `/health` (or the fake
    creator fixture's `/health`) first, wait for `200`, then run your test.
 2. **Sign in and create a project.** Use the staging dashboard origin and
-   sign-in provider configured for staging. Create or select a project, and set
-   its one checkout URL in Setup → Project if buyers should pay on a creator
-   checkout page.
+   sign-in provider configured for staging. Create or select a project, publish
+   it, choose the live payment path in Settings → Project (Provider checkout URL
+   or Direct sale), and promote it to live if buyers should pay.
 3. **Issue a server key.** Setup → Server keys → Issue key. Put it in your test
    service as `HUMMINGBIRD_SERVER_KEY`; never commit it or paste it into logs.
 4. **Configure your test service endpoint.** Setup → Your service → Add
@@ -2498,12 +2526,12 @@ paths to the staging fleet.
    (`authorize`, `settle`, `balance`). If the item names a `service_url`, open
    the returned `use_link`: its `hb_use` query code reaches your server, which
    authorizes, settles, or releases through the Usage API.
-7. **Run an off-platform test.** On the offer page click **Issue claim code**,
+7. **Run a Direct sale test.** On the offer page click **Issue claim code**,
    or call `POST /v1/items/<item_id>/claim-code` with a unique key. Open
    `/redeem`, enter the code, check the preview, and claim it, or use
    `/purchase` or `POST /v1/public/claims/redeem`. Repeat the same
    request key to confirm you get the same code and no second order. Check
-   `GET /v1/orders` for `source: "off_platform"`, `channel`, and `ticket_state`.
+   `GET /v1/orders` for `source: "direct_sale"`, `channel`, and `ticket_state`.
 8. **Check failure paths.** Stop your service and confirm endpoint save/test
    reports `422`; verify a `503` claim-code retry with the same key succeeds
    after restore; verify an exhausted entitlement returns `decision: "denied"`
