@@ -932,6 +932,88 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'keeps the session loading shell at the loaded Sales width at 390 and 1280 px',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of widths) {
+        const loading = await openPage(browser!, width, origin, '/sales', {
+          delays: { '/auth/me': 5000 },
+        });
+        let loadingWidths = { main: 0, head: 0, note: 0 };
+        try {
+          await visible(
+            loading.page.getByText('Reading the console…'),
+            `${width}px session loading note`,
+          );
+          expect(
+            await loading.page
+              .locator('.f-body > *')
+              .evaluateAll((nodes) => nodes.map((node) => node.className)),
+            `${width}px loading: rail sits beside main`,
+          ).toEqual(['f-rail', 'f-main']);
+          const rail = loading.page.locator('.f-rail');
+          await visible(rail, `${width}px loading rail`);
+          expect(await rail.locator('a.on').innerText()).toBe('SALES');
+          expect(
+            await rail.getByRole('button', { name: 'Back' }).isDisabled(),
+          ).toBe(true);
+          expect(
+            await loading.page.locator('.loading-note .sk-sale').count(),
+          ).toBe(5);
+          loadingWidths = await loading.page.evaluate(() => {
+            const widthOf = (selector: string) =>
+              document.querySelector(selector)!.getBoundingClientRect().width;
+            return {
+              main: widthOf('.f-main'),
+              head: widthOf('.head.band-sales'),
+              note: widthOf('.loading-note'),
+            };
+          });
+          expect(
+            loadingWidths.head,
+            `${width}px loading: the Sales band spans the content column`,
+          ).toBeCloseTo(loadingWidths.main, 0);
+          expect(loading.failures).toEqual([]);
+        } finally {
+          await loading.page.context().close();
+        }
+
+        const loaded = await openPage(browser!, width, origin, '/sales');
+        try {
+          await visible(
+            loaded.page.locator('.sale').first(),
+            `${width}px loaded sale row`,
+          );
+          const loadedWidths = await loaded.page.evaluate(() => {
+            const widthOf = (selector: string) =>
+              document.querySelector(selector)!.getBoundingClientRect().width;
+            return {
+              main: widthOf('.f-main'),
+              head: widthOf('.head.band-sales'),
+              view: widthOf('.view'),
+            };
+          });
+          expect(
+            loadingWidths.main,
+            `${width}px: the loading main keeps the loaded width`,
+          ).toBeCloseTo(loadedWidths.main, 0);
+          expect(
+            loadingWidths.head,
+            `${width}px: the loading band keeps the loaded width`,
+          ).toBeCloseTo(loadedWidths.head, 0);
+          expect(
+            loadingWidths.note,
+            `${width}px: the loading skeleton keeps the loaded content width`,
+          ).toBeCloseTo(loadedWidths.view, 0);
+          expect(loaded.failures).toEqual([]);
+        } finally {
+          await loaded.page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
     'rests skeleton, status marks and enters when reduced motion is asked',
     { timeout: 120_000 },
     async () => {

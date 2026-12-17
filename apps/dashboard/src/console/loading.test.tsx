@@ -1,9 +1,36 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Loading } from '../components';
+import { Console } from './Console';
 import { DoneNote, ErrorNote, LoadingNote, RefreshStatus } from './ui';
 
 describe('console loading states', () => {
+  it('renders the rail beside main while the session is pending', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => undefined,
+    });
+    const html = renderToStaticMarkup(
+      <Console
+        route={{ place: 'sales' }}
+        search=""
+        navigate={() => undefined}
+        canGoBack={false}
+      />,
+    );
+    const body = html.slice(
+      html.indexOf('class="f-body"'),
+      html.indexOf('class="f-body"') + 600,
+    );
+    expect(body).toMatch(/^class="f-body"><nav class="f-rail"/);
+    expect(body).toContain('<main class="f-main">');
+    expect(body).toContain('disabled="">Back</button>');
+    expect(body).toMatch(/href="\/sales" class="on"/);
+    expect(html).toContain('class="head band-sales"');
+    expect(html).toContain('Reading the console…');
+    expect(html.match(/class="sk-row sk-sale"/g)).toHaveLength(5);
+  });
+
   it('shows a status word with a hidden skeleton for the page layout', () => {
     const html = renderToStaticMarkup(
       <LoadingNote what="sales" layout="sales" rows={3} />,

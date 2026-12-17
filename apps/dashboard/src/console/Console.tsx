@@ -529,6 +529,57 @@ function AccountSheet({
   );
 }
 
+function ConsoleRail({
+  place,
+  canGoBack,
+  navigate,
+}: {
+  place: Place;
+  canGoBack: boolean;
+  navigate: (next: string) => void;
+}) {
+  return (
+    <nav className="f-rail" data-sheet-keep>
+      <button
+        type="button"
+        className="f-back"
+        onClick={() => window.history.back()}
+        disabled={!canGoBack}
+      >
+        Back
+      </button>
+      {(
+        [
+          ['sales', 'Sales', 'sales'],
+          ['offers', 'Offers', 'offers'],
+          ['setup', 'Setup', 'setup'],
+        ] as const
+      ).map(([id, label, icon]) => (
+        <a
+          key={id}
+          href={`/${id}`}
+          className={place === id ? 'on' : ''}
+          onClick={(event) => {
+            if (
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey ||
+              event.button !== 0
+            )
+              return;
+            event.preventDefault();
+            navigate(`/${id}`);
+          }}
+        >
+          <Icon name={icon} />
+          {label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 export function Console({
   route,
   search,
@@ -595,6 +646,11 @@ export function Console({
               <div className="sp" />
             </div>
             <div className="f-body">
+              <ConsoleRail
+                place={route.place}
+                canGoBack={false}
+                navigate={navigate}
+              />
               <main className="f-main">
                 <div className={`head ${head.band}`}>
                   <h2>{head.title}</h2>
@@ -734,44 +790,11 @@ export function Console({
             </div>
           </div>
           <div className="f-body">
-            <nav className="f-rail" data-sheet-keep>
-              <button
-                type="button"
-                className="f-back"
-                onClick={() => window.history.back()}
-                disabled={!canGoBack}
-              >
-                Back
-              </button>
-              {(
-                [
-                  ['sales', 'Sales', 'sales'],
-                  ['offers', 'Offers', 'offers'],
-                  ['setup', 'Setup', 'setup'],
-                ] as const
-              ).map(([id, label, icon]) => (
-                <a
-                  key={id}
-                  href={`/${id}`}
-                  className={place === id ? 'on' : ''}
-                  onClick={(event) => {
-                    if (
-                      event.metaKey ||
-                      event.ctrlKey ||
-                      event.shiftKey ||
-                      event.altKey ||
-                      event.button !== 0
-                    )
-                      return;
-                    event.preventDefault();
-                    navigate(`/${id}`);
-                  }}
-                >
-                  <Icon name={icon} />
-                  {label}
-                </a>
-              ))}
-            </nav>
+            <ConsoleRail
+              place={place}
+              canGoBack={canGoBack}
+              navigate={navigate}
+            />
             <main
               className={`f-main${
                 route.place === 'offers' && route.view.kind === 'offer'
