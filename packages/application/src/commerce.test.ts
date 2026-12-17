@@ -31,6 +31,29 @@ const snapshot: PurchaseSnapshot = {
   metadata: { name: 'Starter' },
 };
 
+const projectConfig = {
+  sandbox: {
+    service_url: null,
+    payment_path: null,
+    checkout_url: null,
+    params: {},
+  },
+  live: {
+    service_url: null,
+    payment_path: 'provider_checkout' as const,
+    checkout_url: 'https://creator.example/checkout',
+    params: {},
+  },
+};
+
+const saleBase = {
+  projectStage: 'published' as const,
+  projectMode: 'live' as const,
+  projectConfig,
+  plan: { paid: true, within_live_slots: true },
+  offerStage: 'published' as const,
+};
+
 const cachedMetadata = {
   name: 'Starter',
   description: 'A starter plan',
@@ -42,12 +65,17 @@ const id = (value: string) => createHash('sha256').update(value).digest('hex');
 function fixture(
   options: { checkoutUrl?: string; platformBaseUrl?: string } = {},
 ) {
-  const handoffSnapshot: PurchaseSnapshot = options.checkoutUrl
-    ? { ...snapshot, checkoutUrl: options.checkoutUrl }
-    : snapshot;
+  const fixtureConfig = options.checkoutUrl
+    ? {
+        ...projectConfig,
+        live: { ...projectConfig.live, checkout_url: options.checkoutUrl },
+      }
+    : projectConfig;
   let record: Awaited<ReturnType<CommerceStore['beginCheckout']>> | null = null;
   const store: CommerceStore = {
     findPublishedItem: vi.fn(async () => ({
+      ...saleBase,
+      projectConfig: fixtureConfig,
       snapshot: { ...snapshot, metadata: cachedMetadata },
       metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
       providerPriceId: 'price-1',
@@ -60,7 +88,7 @@ function fixture(
         payloadHash: input.payloadHash,
         orderId: 'order-1',
         checkoutSessionId: 'checkout-1',
-        snapshot: handoffSnapshot,
+        snapshot: input.snapshot,
         purchaseHandleHash: input.purchaseHandleHash,
         purchaseHandleNonceCiphertext: input.purchaseHandleNonceCiphertext,
         purchaseHandleKeyVersion: input.purchaseHandleKeyVersion,
@@ -115,6 +143,7 @@ function fixture(
       amountMinor: 500,
       currency: 'USD',
       reservationId: 'reservation-1',
+      mode: 'live' as const,
       creatorConnectionId: snapshot.creatorConnectionId,
       confirmationKey: 'confirm:order-1',
       providerSessionId: 'session-1',
@@ -279,17 +308,136 @@ describe('commerce use cases', () => {
     expect(f.store.saveProviderCheckout).toHaveBeenCalledTimes(1);
   });
 
-  it('hands an order with no checkout page to the platform purchase page', async () => {
+  it('refuses checkout with the derived on-sale reason and never falls back to purchase', async () => {
     const f = fixture();
-    const request = {
+    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      ...saleBase,
+      projectStage: 'draft',
+      snapshot: { ...snapshot, metadata: cachedMetadata },
+      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
+      providerPriceId: 'price-1',
+    });
+    await expect(
+      f.useCases.checkout({
+        sellable_item_link_id: 'starter',
+        idempotency_key: 'checkout-key',
+      }),
+    ).rejects.toMatchObject({
+      code: 'project_draft',
+      message: 'This project is a draft. Publish it before it can sell.',
+      fixUrl: '/setup/project',
+    });
+    expect(f.store.beginCheckout).not.toHaveBeenCalled();
+  });
+
+  it('uses the live mode checkout page for every offer and refuses when no path is chosen', async () => {
+    const f = fixture({
+      checkoutUrl: 'https://creator.example/checkout',
+    });
+    const result = await f.useCases.checkout({
       sellable_item_link_id: 'starter',
       idempotency_key: 'checkout-key',
+    });
+    expect(result.checkout_url).toContain('https://creator.example/checkout?');
+    expect(
+      vi.mocked(f.store.saveProviderCheckout).mock.calls[0]![0].handoffResult,
+    ).toBe(result.checkout_url);
+
+    const g = fixture();
+    vi.mocked(g.store.findPublishedItem).mockResolvedValue({
+      ...saleBase,
+      projectConfig: {
+        ...projectConfig,
+        live: { ...projectConfig.live, payment_path: null, checkout_url: null },
+      },
+      snapshot: { ...snapshot, metadata: cachedMetadata },
+      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
+      providerPriceId: 'price-1',
+    });
+    await expect(
+      g.useCases.checkout({
+        sellable_item_link_id: 'starter',
+        idempotency_key: 'another-key',
+      }),
+    ).rejects.toMatchObject({
+      code: 'payment_path_missing',
+      fixUrl: '/setup/project',
+    });
+  });
+
+  it('passes mode and offer detail in the handoff and refuses a mismatched paid notice mode', async () => {
+    const f = fixture({ checkoutUrl: 'https://creator.example/checkout' });
+    const live = {
+      ...projectConfig.live,
+      service_url: 'https://creator.example/service',
+      params: { tier: 'live' },
     };
-    const first = await f.useCases.checkout(request);
-    const retry = await f.useCases.checkout(request);
-    expect(first.checkout_url).toBe('/purchase');
-    expect(retry.checkout_url).toBe('/purchase');
-    expect(f.store.saveProviderCheckout).toHaveBeenCalledTimes(1);
+    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      ...saleBase,
+      projectConfig: { ...projectConfig, live },
+      snapshot: { ...snapshot, metadata: cachedMetadata },
+      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
+      providerPriceId: 'price-1',
+    });
+    const result = await f.useCases.checkout({
+      sellable_item_link_id: 'starter',
+      idempotency_key: 'checkout-key',
+    });
+    const handoff = new URL(result.checkout_url);
+    expect(handoff.searchParams.get('mode')).toBe('live');
+    expect(handoff.searchParams.get('offer_id')).toBe('item-1');
+    expect(handoff.searchParams.get('offer_slug')).toBe('starter');
+    expect(handoff.searchParams.get('offer_name')).toBe('Starter');
+    expect(handoff.searchParams.get('plan_version_id')).toBe('plan-1');
+    expect(handoff.searchParams.get('price_id')).toBe('price-1');
+    expect(handoff.searchParams.get('order_id')).toBe('order-1');
+    expect(handoff.searchParams.get('checkout_key')).toBeTruthy();
+    expect(handoff.searchParams.get('params')).toBe(
+      JSON.stringify({ tier: 'live' }),
+    );
+    expect(vi.mocked(f.creator.reserve).mock.calls[0]![0]).toEqual(
+      expect.objectContaining({
+        mode: 'live',
+        params: { tier: 'live' },
+        serviceUrl: 'https://creator.example/service',
+      }),
+    );
+    expect(vi.mocked(f.store.beginCheckout).mock.calls[0]![0].snapshot).toEqual(
+      expect.objectContaining({
+        mode: 'live',
+        handoffUrl: 'https://creator.example/checkout',
+        handoffParams: { tier: 'live' },
+        handoffResult: null,
+      }),
+    );
+    f.store.recordPaidNotice = vi.fn<
+      NonNullable<CommerceStore['recordPaidNotice']>
+    >(async () => ({ outcome: 'paid', confirmationKey: 'confirm:order-1' }));
+    await expect(
+      f.useCases.markPaidNotice({
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        actorId: 'creator-1',
+        source: 'service',
+        checkoutKey: 'checkout-key',
+        amountMinor: 500,
+        currency: 'USD',
+        mode: 'sandbox',
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(f.store.recordPaidNotice).not.toHaveBeenCalled();
+    await expect(
+      f.useCases.markPaidNotice({
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        actorId: 'creator-1',
+        source: 'service',
+        checkoutKey: 'checkout-key',
+        amountMinor: 500,
+        currency: 'USD',
+        mode: 'live',
+      }),
+    ).resolves.toEqual({ outcome: 'paid' });
   });
 
   it('puts the platform origin on the creator checkout handoff', async () => {
@@ -330,6 +478,7 @@ describe('commerce use cases', () => {
     const first = await f.useCases.checkout(request);
     f.fetchMetadata.mockRejectedValueOnce(new Error('metadata down'));
     vi.mocked(f.store.findPublishedItem).mockResolvedValueOnce({
+      ...saleBase,
       snapshot: {
         ...snapshot,
         priceMinor: 900,
@@ -412,7 +561,7 @@ describe('commerce use cases', () => {
     expectAudit(session);
     expect(session).toMatchObject({
       actorType: 'system',
-      action: 'platform_checkout_handoff',
+      action: 'creator_checkout_handoff',
     });
 
     vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
@@ -462,6 +611,9 @@ describe('commerce use cases', () => {
     await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
     expect(f.creator.confirm).toHaveBeenCalledWith({
       connectionId: snapshot.creatorConnectionId,
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
       reservationId: 'reservation-1',
       confirmationKey: 'confirm:order-1',
     });
@@ -503,12 +655,18 @@ describe('commerce use cases', () => {
       expect(f.store.startReplacementReservation).toHaveBeenCalledOnce();
       expect(f.reserve).toHaveBeenCalledWith({
         connectionId: snapshot.creatorConnectionId,
+        mode: 'live',
+        params: {},
+        serviceUrl: null,
         productRef: snapshot.productRef,
         attemptKey: expect.any(String),
       });
       expect(f.store.saveReplacementReservation).toHaveBeenCalledOnce();
       expect(f.confirm).toHaveBeenLastCalledWith({
         connectionId: snapshot.creatorConnectionId,
+        mode: 'live',
+        params: {},
+        serviceUrl: null,
         reservationId: 'replacement-reservation',
         confirmationKey: expect.stringMatching(/^confirm:order-1:replacement:/),
       });
@@ -568,6 +726,9 @@ describe('commerce use cases', () => {
     await expect(f.useCases.retryConfirmations()).resolves.toBe(0);
     expect(f.reserve).toHaveBeenCalledWith({
       connectionId: snapshot.creatorConnectionId,
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
       productRef: snapshot.productRef,
       attemptKey: replacement.attemptKey,
     });
@@ -693,6 +854,9 @@ describe('commerce use cases', () => {
     await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
     expect(f.confirm).toHaveBeenCalledWith({
       connectionId: snapshot.creatorConnectionId,
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
       reservationId: 'reservation-1',
       confirmationKey: 'persisted-confirmation-key',
     });
@@ -722,11 +886,17 @@ describe('commerce use cases', () => {
     await expect(f.useCases.retryConfirmations()).resolves.toBe(0);
     expect(f.confirm).toHaveBeenNthCalledWith(1, {
       connectionId: snapshot.creatorConnectionId,
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
       reservationId: work.reservationId,
       confirmationKey: work.confirmationKey,
     });
     expect(f.confirm).toHaveBeenNthCalledWith(2, {
       connectionId: snapshot.creatorConnectionId,
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
       reservationId: work.reservationId,
       confirmationKey: work.confirmationKey,
     });
@@ -898,6 +1068,7 @@ describe('commerce use cases', () => {
       endpoint_url: 'https://creator.example/api',
       seller_name: 'the seller',
       operations: {},
+      on_sale: { on_sale: true },
       purchasable: true,
     });
     expect(f.fetchMetadata).not.toHaveBeenCalled();
@@ -906,6 +1077,7 @@ describe('commerce use cases', () => {
   it('refuses a published item until its provider price is acknowledged', async () => {
     const f = fixture();
     vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      ...saleBase,
       snapshot: { ...snapshot, metadata: cachedMetadata },
       metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
       providerPriceId: null,
@@ -929,6 +1101,7 @@ describe('commerce use cases', () => {
   it('refreshes expired item metadata and caches it', async () => {
     const f = fixture();
     vi.mocked(f.store.findPublishedItem).mockResolvedValueOnce({
+      ...saleBase,
       snapshot: { ...snapshot, metadata: { name: 'Old' } },
       metadataExpiresAt: new Date('2026-10-29T11:59:00Z'),
       providerPriceId: 'price-1',
@@ -942,6 +1115,9 @@ describe('commerce use cases', () => {
     expect(f.fetchMetadata).toHaveBeenCalledWith({
       connectionId: snapshot.creatorConnectionId,
       productRef: snapshot.productRef,
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
     });
     expect(f.store.saveItemMetadata).toHaveBeenCalledWith({
       creatorId: 'creator-1',
@@ -960,6 +1136,7 @@ describe('commerce use cases', () => {
   it('serves the metadata already loaded when the refresh fails and warns once', async () => {
     const f = fixture();
     vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      ...saleBase,
       snapshot: { ...snapshot, metadata: cachedMetadata },
       metadataExpiresAt: new Date('2026-10-29T11:59:00Z'),
       providerPriceId: 'price-1',
@@ -986,6 +1163,7 @@ describe('commerce use cases', () => {
       endpoint_url: 'https://creator.example/api',
       seller_name: 'the seller',
       operations: {},
+      on_sale: { on_sale: true },
       purchasable: true,
     });
     await expect(
@@ -1010,6 +1188,7 @@ describe('commerce use cases', () => {
   it('refuses when nothing is known and the refresh fails', async () => {
     const f = fixture();
     vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      ...saleBase,
       snapshot: { ...snapshot, metadata: {} },
       metadataExpiresAt: null,
       providerPriceId: 'price-1',

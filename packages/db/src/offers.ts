@@ -17,6 +17,7 @@ import type {
   ProviderPriceLinkView,
 } from '@hummingbird/contracts';
 import { presentationView } from '@hummingbird/contracts';
+import { normalizeProjectConfig } from '@hummingbird/domain';
 import { CommerceError } from '@hummingbird/domain/errors';
 import { parseCreatorEndpoint } from './endpoint-url.js';
 
@@ -177,13 +178,15 @@ const qualifiedPlanColumns = `plan.id, plan.project_id, plan.name, plan.version,
 type ProjectRow = {
   id: string;
   name: string;
-  environment: 'sandbox' | 'live';
-  state: ProjectRecord['state'];
+  mode: 'sandbox' | 'live';
+  stage: ProjectRecord['stage'];
+  config: unknown;
+  plan_paid: boolean;
+  within_live_slots: boolean;
   restricted: boolean;
   endpoint_count: number;
   plan_count: number;
   item_count: number;
-  checkout_url: string | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -223,74 +226,68 @@ function projectRecord(row: ProjectRow): ProjectRecord {
   return {
     id: row.id,
     name: row.name,
-    environment: row.environment,
-    state: row.state,
-    restricted: row.restricted,
+    stage: row.stage,
+    mode: row.mode,
+    config: normalizeProjectConfig(row.config),
+    plan: { paid: row.plan_paid, withinLiveSlots: row.within_live_slots },
     endpointCount: row.endpoint_count,
     planCount: row.plan_count,
     itemCount: row.item_count,
-    checkoutUrl: row.checkout_url,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-const projectRestrictedSql = `(
-  project.environment = 'live' AND project.state = 'live' AND NOT (
-    COALESCE((SELECT plan.launch_grace_ends_at FROM creator_service_plan AS plan
-      WHERE plan.creator_id = project.creator_id), NULL) > now()
-  ) AND (
-    NOT (
-      COALESCE((SELECT plan.status FROM creator_service_plan AS plan
-        WHERE plan.creator_id = project.creator_id), 'active') = 'active'
-      OR (
-        COALESCE((SELECT plan.status FROM creator_service_plan AS plan
-          WHERE plan.creator_id = project.creator_id), 'active') = 'past_due'
-        AND COALESCE((SELECT plan.grace_ends_at FROM creator_service_plan AS plan
-          WHERE plan.creator_id = project.creator_id), 'infinity'::timestamptz) > now()
-      )
-    )
-    OR (SELECT count(*) FROM project AS older
-        WHERE older.creator_id = project.creator_id
-          AND older.environment = 'live' AND older.state = 'live'
-          AND (COALESCE(older.made_live_at, older.created_at),
-               older.id) < (COALESCE(project.made_live_at, project.created_at),
-                            project.id))
-       >= COALESCE((SELECT plan.paid_live_slots FROM creator_service_plan AS plan
-         WHERE plan.creator_id = project.creator_id), 0)
+const projectPlanPaidSql = `(
+  COALESCE((SELECT plan.launch_grace_ends_at FROM creator_service_plan AS plan
+    WHERE plan.creator_id = project.creator_id), '-infinity'::timestamptz) > now()
+  OR COALESCE((SELECT plan.status FROM creator_service_plan AS plan
+      WHERE plan.creator_id = project.creator_id), 'active') = 'active'
+  OR (
+    COALESCE((SELECT plan.status FROM creator_service_plan AS plan
+      WHERE plan.creator_id = project.creator_id), 'active') = 'past_due'
+    AND COALESCE((SELECT plan.grace_ends_at FROM creator_service_plan AS plan
+      WHERE plan.creator_id = project.creator_id), 'infinity'::timestamptz) > now()
   )
+)`;
+
+const projectWithinSlotsSql = `(
+  project.environment <> 'live'
+  OR (SELECT count(*) FROM project AS older
+      WHERE older.creator_id = project.creator_id
+        AND older.environment = 'live' AND older.stage <> 'archived'
+        AND (COALESCE(older.made_live_at, older.created_at), older.id)
+          < (COALESCE(project.made_live_at, project.created_at), project.id))
+     < COALESCE((SELECT plan.paid_live_slots FROM creator_service_plan AS plan
+       WHERE plan.creator_id = project.creator_id), 0)
+)`;
+
+const projectRestrictedSql = `(
+  project.environment = 'live' AND project.stage <> 'archived'
+  AND (NOT ${projectPlanPaidSql} OR NOT ${projectWithinSlotsSql})
 )`;
 
 const projectSandboxLockedSql = `(
-  project.environment = 'sandbox' AND project.state = 'live' AND (
-    (
-      NOT (
-        COALESCE((SELECT plan.status FROM creator_service_plan AS plan
-          WHERE plan.creator_id = project.creator_id), 'active') = 'active'
-        OR (
-          COALESCE((SELECT plan.status FROM creator_service_plan AS plan
-            WHERE plan.creator_id = project.creator_id), 'active') = 'past_due'
-          AND COALESCE((SELECT plan.grace_ends_at FROM creator_service_plan AS plan
-            WHERE plan.creator_id = project.creator_id), 'infinity'::timestamptz) > now()
-        )
-      )
-    )
-    AND (SELECT count(*) FROM project AS older
-      WHERE older.creator_id = project.creator_id
-        AND older.environment = 'sandbox' AND older.state = 'live'
-        AND (older.created_at, older.id) < (project.created_at, project.id)) >= 1
-  )
+  project.environment = 'sandbox' AND project.stage <> 'archived'
+  AND NOT ${projectPlanPaidSql}
+  AND (SELECT count(*) FROM project AS older
+    WHERE older.creator_id = project.creator_id
+      AND older.environment = 'sandbox' AND older.stage <> 'archived'
+      AND (older.created_at, older.id) < (project.created_at, project.id)) >= 1
 )`;
 
-const projectColumns = `project.id, project.name, project.environment,
-  project.state, ${projectRestrictedSql} AS restricted,
+const projectColumns = `project.id, project.name,
+  project.environment AS mode, project.stage, project.config,
+  ${projectPlanPaidSql} AS plan_paid,
+  ${projectWithinSlotsSql} AS within_live_slots,
+  ${projectRestrictedSql} AS restricted,
   (SELECT count(*)::int FROM creator_connection
     WHERE creator_connection.project_id = project.id) AS endpoint_count,
   (SELECT count(DISTINCT plan_version.name)::int FROM plan_version
     WHERE plan_version.project_id = project.id) AS plan_count,
   (SELECT count(*)::int FROM sellable_item
     WHERE sellable_item.project_id = project.id) AS item_count,
-  project.checkout_url, project.created_at, project.updated_at`;
+  project.created_at, project.updated_at`;
 
 async function requireLiveProject(
   client: PoolClient,
@@ -298,18 +295,18 @@ async function requireLiveProject(
   projectId: string,
 ): Promise<void> {
   const result = await client.query<{
-    state: string;
+    stage: string;
     restricted: boolean;
     sandbox_locked: boolean;
   }>(
-    `SELECT project.state, ${projectRestrictedSql} AS restricted,
+    `SELECT project.stage, ${projectRestrictedSql} AS restricted,
             ${projectSandboxLockedSql} AS sandbox_locked
      FROM project
      WHERE project.creator_id = $1 AND project.id = $2 FOR SHARE`,
     [creatorId, projectId],
   );
   const row = result.rows[0];
-  if (row?.state === 'archived')
+  if (row?.stage === 'archived')
     throw new CommerceError('project_archived', 'The project is archived.');
   if (row?.sandbox_locked)
     throw new CommerceError(
@@ -348,6 +345,7 @@ type ItemRow = {
   creator_connection_id: string | null;
   display_metadata: ItemView['display_metadata'];
   presentation: unknown;
+  stage: ProjectRecord['stage'];
   published_at: Date | null;
   created_at: Date;
 };
@@ -366,6 +364,7 @@ function itemRecord(row: ItemRow): ItemRecord {
     creatorConnectionId: row.creator_connection_id,
     displayMetadata: row.display_metadata,
     presentation: presentationView(row.presentation),
+    stage: row.stage,
     publishedAt: row.published_at,
     createdAt: row.created_at,
   };
@@ -424,7 +423,7 @@ function couponError(error: unknown): never {
 
 const itemColumns = `id, project_id, slug, link_id, plan_version_id, provider, product_ref,
   endpoint_url, service_url, creator_connection_id,
-  display_metadata, presentation, published_at, created_at`;
+  display_metadata, presentation, stage, published_at, created_at`;
 
 function itemColumnValue(
   row: ItemRow,
@@ -558,8 +557,8 @@ async function insertItemRow(
     `INSERT INTO sellable_item
       (creator_id, project_id, slug, link_id, plan_version_id, provider,
        product_ref, endpoint_url, service_url, creator_connection_id,
-       display_metadata, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       display_metadata, created_at, stage)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'draft')
      RETURNING ${itemColumns}`,
     [
       creatorId,
@@ -639,7 +638,7 @@ export class PostgresOfferStore implements OfferStore {
         const plan = await lockCreatorPlan(client, creatorId, now);
         const sandboxCount = await client.query<{ count: number }>(
           `SELECT count(*)::int AS count FROM project
-           WHERE creator_id = $1 AND environment = 'sandbox' AND state = 'live'`,
+           WHERE creator_id = $1 AND environment = 'sandbox' AND stage <> 'archived'`,
           [creatorId],
         );
         const limit = plan.active ? 1 + plan.paidLiveSlots : 1;
@@ -650,8 +649,8 @@ export class PostgresOfferStore implements OfferStore {
           );
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO project
-             (creator_id, name, environment, state, created_at, updated_at)
-           VALUES ($1, $2, 'sandbox', 'live', $3, $3)
+             (creator_id, name, environment, stage, created_at, updated_at)
+           VALUES ($1, $2, 'sandbox', 'draft', $3, $3)
            RETURNING id`,
           [creatorId, name, now],
         );
@@ -710,39 +709,80 @@ export class PostgresOfferStore implements OfferStore {
     }
   }
 
-  async saveProjectCheckoutUrl(
-    input: Parameters<OfferStore['saveProjectCheckoutUrl']>[0],
+  async saveProjectConfig(
+    input: Parameters<OfferStore['saveProjectConfig']>[0],
   ) {
-    const { creatorId, projectId, checkoutUrl, now, audit } = input;
+    const { creatorId, projectId, mode, config, now, audit } = input;
     if (
-      checkoutUrl !== null &&
-      (!/^https:\/\//.test(checkoutUrl) ||
-        /^https:\/\/[^/?#]*@/.test(checkoutUrl))
+      config.payment_path === 'provider_checkout' &&
+      (config.checkout_url === null ||
+        !/^https:\/\//.test(config.checkout_url) ||
+        /^https:\/\/[^/?#]*@/.test(config.checkout_url))
     )
       throw new CommerceError(
         'invalid_request',
         'checkout page must be HTTPS without credentials',
       );
+    if (
+      config.payment_path !== 'provider_checkout' &&
+      config.checkout_url !== null
+    )
+      throw new CommerceError(
+        'invalid_request',
+        'Only Provider checkout takes a checkout URL.',
+      );
     return transaction(this.pool, async (client) => {
       await requireLiveProject(client, creatorId, projectId);
-      const current = await client.query<{ checkout_url: string | null }>(
-        `SELECT checkout_url FROM project
+      const current = await client.query<{ config: unknown }>(
+        `SELECT config FROM project
          WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
         [creatorId, projectId],
       );
       const previous = current.rows[0];
       if (!previous) throw new CommerceError('not_found', 'project not found');
+      const nextConfig = normalizeProjectConfig(previous.config);
+      nextConfig[mode] = config;
       await client.query(
-        `UPDATE project SET checkout_url = $3, updated_at = $4
+        `UPDATE project SET config = $3, updated_at = $4
          WHERE creator_id = $1 AND id = $2`,
-        [creatorId, projectId, checkoutUrl, now],
+        [creatorId, projectId, JSON.stringify(nextConfig), now],
       );
       const record = await countedProject(client, creatorId, projectId);
       await appendAudit(client, creatorId, {
         ...audit,
         projectId,
-        before: { checkout_url: previous.checkout_url },
-        after: { checkout_url: checkoutUrl },
+        before: { mode, config: previous.config },
+        after: { mode, config },
+      });
+      return record;
+    });
+  }
+
+  async publishProject(input: Parameters<OfferStore['publishProject']>[0]) {
+    const { creatorId, projectId, now, audit } = input;
+    return transaction(this.pool, async (client) => {
+      const current = await client.query<{ stage: string }>(
+        `SELECT stage FROM project
+         WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+        [creatorId, projectId],
+      );
+      const project = current.rows[0];
+      if (!project) throw new CommerceError('not_found', 'project not found');
+      if (project.stage === 'archived')
+        throw new CommerceError('project_archived', 'The project is archived.');
+      if (project.stage === 'published')
+        return countedProject(client, creatorId, projectId);
+      await client.query(
+        `UPDATE project SET stage = 'published', updated_at = $3
+         WHERE creator_id = $1 AND id = $2`,
+        [creatorId, projectId, now],
+      );
+      const record = await countedProject(client, creatorId, projectId);
+      await appendAudit(client, creatorId, {
+        ...audit,
+        projectId,
+        before: { stage: 'draft' },
+        after: { stage: 'published' },
       });
       return record;
     });
@@ -752,8 +792,8 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, projectId, now, audit } = input;
     return transaction(this.pool, async (client) => {
       const updated = await client.query<{ id: string }>(
-        `UPDATE project SET state = 'archived', updated_at = $3
-         WHERE creator_id = $1 AND id = $2 AND state = 'live'
+        `UPDATE project SET stage = 'archived', updated_at = $3
+         WHERE creator_id = $1 AND id = $2 AND stage <> 'archived'
          RETURNING id`,
         [creatorId, projectId, now],
       );
@@ -772,16 +812,16 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, projectId, now, audit } = input;
     return transaction(this.pool, async (client) => {
       const current = await client.query<{
-        state: string;
+        stage: string;
         environment: 'sandbox' | 'live';
       }>(
-        `SELECT state, environment FROM project
+        `SELECT stage, environment FROM project
          WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
         [creatorId, projectId],
       );
       const project = current.rows[0];
       if (!project) throw new CommerceError('not_found', 'project not found');
-      if (project.state === 'live')
+      if (project.stage !== 'archived')
         return countedProject(client, creatorId, projectId);
       const plan = await lockCreatorPlan(client, creatorId, now);
       if (project.environment === 'live') {
@@ -789,7 +829,7 @@ export class PostgresOfferStore implements OfferStore {
           throw new CommerceError('no_live_slot', 'No live slot is available.');
         const liveCount = await client.query<{ count: number }>(
           `SELECT count(*)::int AS count FROM project
-           WHERE creator_id = $1 AND environment = 'live' AND state = 'live'`,
+           WHERE creator_id = $1 AND environment = 'live' AND stage <> 'archived'`,
           [creatorId],
         );
         if (liveCount.rows[0]!.count >= plan.paidLiveSlots)
@@ -797,7 +837,7 @@ export class PostgresOfferStore implements OfferStore {
       } else {
         const sandboxCount = await client.query<{ count: number }>(
           `SELECT count(*)::int AS count FROM project
-           WHERE creator_id = $1 AND environment = 'sandbox' AND state = 'live'`,
+           WHERE creator_id = $1 AND environment = 'sandbox' AND stage <> 'archived'`,
           [creatorId],
         );
         const limit = plan.active ? 1 + plan.paidLiveSlots : 1;
@@ -808,11 +848,11 @@ export class PostgresOfferStore implements OfferStore {
           );
       }
       const updated = await client.query<{ id: string }>(
-        `UPDATE project SET state = 'live',
+        `UPDATE project SET stage = 'published',
            made_live_at = CASE WHEN environment = 'live'
              THEN $3::timestamptz ELSE NULL END,
            updated_at = $3::timestamptz
-         WHERE creator_id = $1 AND id = $2 AND state = 'archived'
+         WHERE creator_id = $1 AND id = $2 AND stage = 'archived'
          RETURNING id`,
         [creatorId, projectId, now],
       );
@@ -1387,7 +1427,8 @@ export class PostgresOfferStore implements OfferStore {
       await requireLiveProject(client, creatorId, projectId);
       const updated = await client.query<ItemRow>(
         `UPDATE sellable_item
-         SET display_metadata = $4, published_at = $5
+         SET display_metadata = $4, published_at = COALESCE(published_at, $5),
+           stage = 'published'
          WHERE creator_id = $1 AND project_id = $2 AND id = $3
          RETURNING ${itemColumns}`,
         [creatorId, projectId, itemId, displayMetadata, now],
@@ -1396,6 +1437,61 @@ export class PostgresOfferStore implements OfferStore {
       if (!row) throw new CommerceError('not_found', 'item not found');
       await appendAudit(client, creatorId, audit);
       return itemRecord(row);
+    });
+  }
+
+  async archiveItem(input: Parameters<OfferStore['archiveItem']>[0]) {
+    const { creatorId, projectId, itemId, audit } = input;
+    return transaction(this.pool, async (client) => {
+      await requireLiveProject(client, creatorId, projectId);
+      const current = await client.query<ItemRow>(
+        `SELECT ${itemColumns} FROM sellable_item
+         WHERE creator_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE`,
+        [creatorId, projectId, itemId],
+      );
+      const row = current.rows[0];
+      if (!row) throw new CommerceError('not_found', 'item not found');
+      if (row.stage === 'archived') return itemRecord(row);
+      const updated = await client.query<ItemRow>(
+        `UPDATE sellable_item SET stage = 'archived'
+         WHERE creator_id = $1 AND project_id = $2 AND id = $3
+         RETURNING ${itemColumns}`,
+        [creatorId, projectId, itemId],
+      );
+      await appendAudit(client, creatorId, {
+        ...audit,
+        before: { stage: row.stage },
+        after: { stage: 'archived' },
+      });
+      return itemRecord(updated.rows[0]!);
+    });
+  }
+
+  async unarchiveItem(input: Parameters<OfferStore['unarchiveItem']>[0]) {
+    const { creatorId, projectId, itemId, audit } = input;
+    return transaction(this.pool, async (client) => {
+      await requireLiveProject(client, creatorId, projectId);
+      const current = await client.query<ItemRow>(
+        `SELECT ${itemColumns} FROM sellable_item
+         WHERE creator_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE`,
+        [creatorId, projectId, itemId],
+      );
+      const row = current.rows[0];
+      if (!row) throw new CommerceError('not_found', 'item not found');
+      if (row.stage !== 'archived') return itemRecord(row);
+      const nextStage = row.published_at ? 'published' : 'draft';
+      const updated = await client.query<ItemRow>(
+        `UPDATE sellable_item SET stage = $4
+         WHERE creator_id = $1 AND project_id = $2 AND id = $3
+         RETURNING ${itemColumns}`,
+        [creatorId, projectId, itemId, nextStage],
+      );
+      await appendAudit(client, creatorId, {
+        ...audit,
+        before: { stage: 'archived' },
+        after: { stage: nextStage },
+      });
+      return itemRecord(updated.rows[0]!);
     });
   }
 

@@ -37,13 +37,26 @@ const onePixelGif =
 const project = {
   id: 'project_1',
   name: 'Default',
-  state: 'live',
-  environment: 'live',
-  restricted: false,
+  stage: 'published',
+  mode: 'live',
+  config: {
+    sandbox: {
+      service_url: 'https://creator.example/sandbox',
+      payment_path: 'direct_sale',
+      checkout_url: null,
+      params: { env: 'sandbox' },
+    },
+    live: {
+      service_url: 'https://creator.example/use',
+      payment_path: 'provider_checkout',
+      checkout_url: 'https://creator.example/checkout',
+      params: { tenant: 'acme' },
+    },
+  },
+  on_sale: { on_sale: true },
   endpoint_count: 1,
   plan_count: 1,
   item_count: 1,
-  checkout_url: null,
   created_at: fixtureTime,
   updated_at: fixtureTime,
 };
@@ -86,6 +99,8 @@ const item = {
     hero_url: null,
     gallery_urls: [],
   },
+  stage: 'published',
+  on_sale: { on_sale: true },
   published_at: fixtureTime,
   created_at: fixtureTime,
 };
@@ -249,7 +264,19 @@ const stubs: Record<string, unknown> = {
   '/v1/items': [item],
   '/v1/offers': {
     plan,
-    item: { ...item, id: 'item_2', slug: 'starter-pack', published_at: null },
+    item: {
+      ...item,
+      id: 'item_2',
+      slug: 'starter-pack',
+      stage: 'draft',
+      on_sale: {
+        on_sale: false,
+        reason_code: 'offer_draft',
+        reason: 'This offer is a draft. Publish it before it can sell.',
+        fix_url: '/offers',
+      },
+      published_at: null,
+    },
   },
   '/v1/connections': connections,
   '/v1/services': [service],
@@ -843,10 +870,10 @@ describe('dashboard visual', () => {
             box.frame!.height - (width === 390 ? 180 : 120),
           );
 
-          await short.page.getByText('Record an off-platform sale').click();
+          await short.page.getByText('Record a Direct sale').click();
           await visible(
             short.page.locator('.f-main .sheet'),
-            'off-platform sale sheet',
+            'Direct sale sheet',
           );
           const sheet = await short.page.evaluate(() => {
             const layer = document
@@ -928,6 +955,88 @@ describe('dashboard visual', () => {
           expect(long.failures).toEqual([]);
         } finally {
           await long.page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'keeps the session loading shell at the loaded Sales width at 390 and 1280 px',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of widths) {
+        const loading = await openPage(browser!, width, origin, '/sales', {
+          delays: { '/auth/me': 5000 },
+        });
+        let loadingWidths = { main: 0, head: 0, note: 0 };
+        try {
+          await visible(
+            loading.page.getByText('Reading the console…'),
+            `${width}px session loading note`,
+          );
+          expect(
+            await loading.page
+              .locator('.f-body > *')
+              .evaluateAll((nodes) => nodes.map((node) => node.className)),
+            `${width}px loading: rail sits beside main`,
+          ).toEqual(['f-rail', 'f-main']);
+          const rail = loading.page.locator('.f-rail');
+          await visible(rail, `${width}px loading rail`);
+          expect(await rail.locator('a.on').innerText()).toBe('SALES');
+          expect(
+            await rail.getByRole('button', { name: 'Back' }).isDisabled(),
+          ).toBe(true);
+          expect(
+            await loading.page.locator('.loading-note .sk-sale').count(),
+          ).toBe(5);
+          loadingWidths = await loading.page.evaluate(() => {
+            const widthOf = (selector: string) =>
+              document.querySelector(selector)!.getBoundingClientRect().width;
+            return {
+              main: widthOf('.f-main'),
+              head: widthOf('.head.band-sales'),
+              note: widthOf('.loading-note'),
+            };
+          });
+          expect(
+            loadingWidths.head,
+            `${width}px loading: the Sales band spans the content column`,
+          ).toBeCloseTo(loadingWidths.main, 0);
+          expect(loading.failures).toEqual([]);
+        } finally {
+          await loading.page.context().close();
+        }
+
+        const loaded = await openPage(browser!, width, origin, '/sales');
+        try {
+          await visible(
+            loaded.page.locator('.sale').first(),
+            `${width}px loaded sale row`,
+          );
+          const loadedWidths = await loaded.page.evaluate(() => {
+            const widthOf = (selector: string) =>
+              document.querySelector(selector)!.getBoundingClientRect().width;
+            return {
+              main: widthOf('.f-main'),
+              head: widthOf('.head.band-sales'),
+              view: widthOf('.view'),
+            };
+          });
+          expect(
+            loadingWidths.main,
+            `${width}px: the loading main keeps the loaded width`,
+          ).toBeCloseTo(loadedWidths.main, 0);
+          expect(
+            loadingWidths.head,
+            `${width}px: the loading band keeps the loaded width`,
+          ).toBeCloseTo(loadedWidths.head, 0);
+          expect(
+            loadingWidths.note,
+            `${width}px: the loading skeleton keeps the loaded content width`,
+          ).toBeCloseTo(loadedWidths.view, 0);
+          expect(loaded.failures).toEqual([]);
+        } finally {
+          await loaded.page.context().close();
         }
       }
     },
@@ -1791,7 +1900,20 @@ describe('dashboard visual', () => {
 
       const draft = await openPage(browser!, 1280, origin, '/offers/item_1', {
         overrides: {
-          '/v1/items': [{ ...item, published_at: null, service_url: null }],
+          '/v1/items': [
+            {
+              ...item,
+              stage: 'draft',
+              on_sale: {
+                on_sale: false,
+                reason_code: 'offer_draft',
+                reason: 'This offer is a draft. Publish it before it can sell.',
+                fix_url: '/offers',
+              },
+              published_at: null,
+              service_url: null,
+            },
+          ],
         },
       });
       try {
@@ -2162,7 +2284,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'saves one checkout URL on the project in Setup',
+    'saves per-mode payment config on the project in Settings',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -2174,39 +2296,132 @@ describe('dashboard visual', () => {
         {
           written,
           replies: {
-            [`/v1/projects/${project.id}/checkout-url`]: {
+            [`/v1/projects/${project.id}/config/sandbox`]: {
               status: 200,
-              body: {
-                ...project,
-                checkout_url: 'https://creator.example/checkout',
-              },
+              body: project,
+            },
+            [`/v1/projects/${project.id}/config/live`]: {
+              status: 200,
+              body: project,
             },
           },
         },
       );
       try {
-        await visible(
-          page.getByText('Checkout URL', { exact: true }),
-          'checkout URL row',
-        );
-        await visible(
-          page.getByText('buyers use the platform purchase page'),
-          'checkout URL fallback',
-        );
-        await page.getByRole('button', { name: 'Edit checkout URL' }).click();
-        const sheet = page.locator('.sheet');
-        await visible(sheet, 'checkout URL sheet');
-        await sheet
-          .getByLabel('Checkout URL')
-          .fill('https://creator.example/checkout');
-        await sheet.getByRole('button', { name: 'Save' }).click();
+        const sandboxSection = page.locator('[data-mode-config="sandbox"]');
+        await visible(sandboxSection, 'sandbox config row');
+        expect(await text(sandboxSection)).toContain('direct sale');
+        expect(await text(sandboxSection)).toContain('env=sandbox');
+        await sandboxSection
+          .getByRole('button', { name: 'Edit sandbox config' })
+          .click();
+        const sandboxSheet = page.locator('.sheet');
+        await visible(sandboxSheet, 'sandbox config sheet');
+        await sandboxSheet
+          .getByLabel('Payment path')
+          .selectOption('direct_sale');
+        await sandboxSheet
+          .getByLabel('Service URL')
+          .fill('https://creator.example/sandbox');
+        await sandboxSheet.getByLabel('Params').fill('env=test');
+        await sandboxSheet
+          .getByRole('button', { name: 'Save sandbox config' })
+          .click();
         await expect
-          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
-          .toEqual({ checkout_url: 'https://creator.example/checkout' });
-        expect(written.at(-1)).toMatchObject({
-          path: `/v1/projects/${project.id}/checkout-url`,
-          method: 'PUT',
-        });
+          .poll(() => written.at(-1), { timeout: 15_000 })
+          .toMatchObject({
+            path: `/v1/projects/${project.id}/config/sandbox`,
+            method: 'PUT',
+            body: {
+              service_url: 'https://creator.example/sandbox',
+              payment_path: 'direct_sale',
+              checkout_url: null,
+              params: { env: 'test' },
+            },
+          });
+
+        const liveSection = page.locator('[data-mode-config="live"]');
+        await visible(liveSection, 'live config row');
+        expect(await text(liveSection)).toContain('provider checkout');
+        expect(await text(liveSection)).toContain(
+          'https://creator.example/checkout',
+        );
+        await liveSection
+          .getByRole('button', { name: 'Edit live config' })
+          .click();
+        const liveSheet = page.locator('.sheet');
+        await visible(liveSheet, 'live config sheet');
+        await liveSheet
+          .getByLabel('Checkout URL')
+          .fill('https://pay.example.com/acme');
+        await liveSheet.getByLabel('Params').fill('tenant=acme\ntier=gold');
+        await liveSheet
+          .getByRole('button', { name: 'Save live config' })
+          .click();
+        await expect
+          .poll(() => written.at(-1), { timeout: 15_000 })
+          .toMatchObject({
+            path: `/v1/projects/${project.id}/config/live`,
+            method: 'PUT',
+            body: {
+              service_url: 'https://creator.example/use',
+              payment_path: 'provider_checkout',
+              checkout_url: 'https://pay.example.com/acme',
+              params: { tenant: 'acme', tier: 'gold' },
+            },
+          });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the project stage badge, mode chip and on-sale line with a Settings link',
+    { timeout: 120_000 },
+    async () => {
+      const offSale = {
+        ...project,
+        mode: 'sandbox',
+        on_sale: {
+          on_sale: false,
+          reason_code: 'test_mode',
+          reason:
+            'Sandbox mode is for testing only. Switch this project to live to sell.',
+          fix_url: '/setup/project',
+        },
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        { overrides: { '/v1/projects': [offSale] } },
+      );
+      try {
+        const header = page.locator('[data-project-header]');
+        await visible(header, 'project header');
+        const badge = header.locator('[data-stage-badge]');
+        await visible(badge, 'stage badge');
+        expect(await badge.getAttribute('data-stage')).toBe('published');
+        expect(await badge.innerText()).toBe('Published');
+        const chip = header.locator('[data-mode-chip]');
+        await visible(chip, 'mode chip');
+        expect(await chip.getAttribute('data-mode')).toBe('sandbox');
+        expect(await chip.innerText()).toBe('Sandbox');
+        const onSale = header.locator('[data-on-sale]');
+        await visible(onSale, 'on-sale line');
+        expect(await onSale.getAttribute('data-on-sale')).toBe('false');
+        expect(await onSale.innerText()).toContain('Not selling');
+        expect(await onSale.innerText()).toContain('Sandbox mode');
+        const settings = header.getByRole('link', { name: 'Settings' });
+        await visible(settings, 'Settings link');
+        expect(await settings.getAttribute('href')).toBe('/setup/project');
+        await settings.click();
+        await expect
+          .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+          .toBe('/setup/project');
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -2570,7 +2785,16 @@ describe('dashboard visual', () => {
             },
             [`/v1/projects/${project.id}/archive`]: {
               status: 200,
-              body: { ...project, state: 'archived' },
+              body: {
+                ...project,
+                stage: 'archived',
+                on_sale: {
+                  on_sale: false,
+                  reason_code: 'project_archived',
+                  reason: 'This project is archived, so it cannot sell.',
+                  fix_url: '/setup/project',
+                },
+              },
             },
           },
         },
@@ -2999,6 +3223,13 @@ describe('dashboard visual', () => {
           display_metadata: {
             ...item.display_metadata,
             name: 'Demo item draft',
+          },
+          stage: 'draft',
+          on_sale: {
+            on_sale: false,
+            reason_code: 'offer_draft',
+            reason: 'This offer is a draft. Publish it before it can sell.',
+            fix_url: '/offers',
           },
           published_at: null,
         };
@@ -3436,13 +3667,13 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'shows the external payment code on an off-platform sale',
+    'shows the external payment code on a direct sale',
     { timeout: 120_000 },
     async () => {
-      const offPlatform = {
+      const directSale = {
         ...order,
-        id: 'order_off_platform',
-        source: 'off_platform',
+        id: 'order_direct_sale',
+        source: 'direct_sale',
         channel: 'WeChat',
         payment_code: 'WX-2026-000123',
         ticket_state: 'spent',
@@ -3455,7 +3686,7 @@ describe('dashboard visual', () => {
         '/sales',
         {
           overrides: {
-            '/v1/orders': [offPlatform],
+            '/v1/orders': [directSale],
             '/v1/claims': [],
             '/v1/entitlements': [],
           },
@@ -3463,15 +3694,15 @@ describe('dashboard visual', () => {
       );
       try {
         const row = page.locator('.sale').first();
-        await visible(row, 'off-platform sale row');
+        await visible(row, 'Direct sale row');
         await row.click();
         const pane = page.locator('.f-main .pane').first();
-        await visible(pane, 'off-platform sale pane');
+        await visible(pane, 'Direct sale pane');
         const facts = (await pane.innerText()).toLowerCase();
-        expect(facts).toContain('paid elsewhere');
+        expect(facts).toContain('paid directly to you');
         expect(facts).toContain('wechat');
         expect(facts).toContain('payment code wx-2026-000123');
-        expect(facts).toContain('off-platform');
+        expect(facts).toContain('direct sale');
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -3486,11 +3717,39 @@ describe('dashboard visual', () => {
       const refused: [string, Record<string, unknown>][] = [
         [
           'The project is archived.',
-          { '/v1/projects': [{ ...project, state: 'archived' }] },
+          {
+            '/v1/projects': [
+              {
+                ...project,
+                stage: 'archived',
+                on_sale: {
+                  on_sale: false,
+                  reason_code: 'project_archived',
+                  reason: 'This project is archived, so it cannot sell.',
+                  fix_url: '/setup/project',
+                },
+              },
+            ],
+          },
         ],
         [
           'Publish this offer first.',
-          { '/v1/items': [{ ...item, published_at: null }] },
+          {
+            '/v1/items': [
+              {
+                ...item,
+                stage: 'draft',
+                on_sale: {
+                  on_sale: false,
+                  reason_code: 'offer_draft',
+                  reason:
+                    'This offer is a draft. Publish it before it can sell.',
+                  fix_url: '/offers',
+                },
+                published_at: null,
+              },
+            ],
+          },
         ],
       ];
       for (const [reason, overrides] of refused) {
@@ -3742,9 +4001,19 @@ describe('dashboard visual', () => {
         ...project,
         id: 'project_old',
         name: 'Old',
-        state: 'archived',
+        stage: 'archived',
+        on_sale: {
+          on_sale: false,
+          reason_code: 'project_archived',
+          reason: 'This project is archived, so it cannot sell.',
+          fix_url: '/setup/project',
+        },
       };
-      const unarchived = { ...archivedProject, state: 'live' };
+      const unarchived = {
+        ...archivedProject,
+        stage: 'published',
+        on_sale: { on_sale: true },
+      };
       const written: { path: string; method: string; body: unknown }[] = [];
       const { page, failures } = await openPage(
         browser!,
@@ -3903,6 +4172,121 @@ describe('dashboard visual', () => {
       const llmsText = await llms.text();
       expect(llmsText).toContain('## For agents');
       expect(llmsText).toContain('/guide.md');
+    },
+  );
+
+  it(
+    'keeps sheet labels at 13px and uses the ink focus ring',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/sales',
+        );
+        try {
+          await visible(page.locator('.sale').first(), 'a sale');
+          await page.getByRole('button', { name: 'Account' }).click();
+          const slots = page.locator('label', { hasText: 'Live slots' });
+          await visible(slots, 'live slots');
+          const slotsSize = await slots.evaluate((node) =>
+            parseFloat(getComputedStyle(node).fontSize),
+          );
+          expect(slotsSize).toBeGreaterThanOrEqual(13);
+          await page.getByRole('button', { name: 'Close' }).click();
+
+          if (width === 1280) {
+            const ring = async (selector: string) => {
+              const target = page.locator(selector).first();
+              return target.evaluate((node) => {
+                if (node instanceof HTMLElement)
+                  node.focus({ focusVisible: true });
+                const style = getComputedStyle(node);
+                return {
+                  visible: node.matches(':focus-visible'),
+                  color: style.outlineColor,
+                  width: style.outlineWidth,
+                  offset: style.outlineOffset,
+                };
+              });
+            };
+            for (const selector of ['.f-guide', '.f-chip', '.f-who', '.sale']) {
+              const outline = await ring(selector);
+              expect(outline, selector).toEqual({
+                visible: true,
+                color: 'rgb(25, 26, 27)',
+                width: '2px',
+                offset: '3px',
+              });
+            }
+          }
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+
+        const offer = await openPage(browser!, width, origin, '/offers/item_1');
+        try {
+          await visible(
+            offer.page.locator('.o-name, .head h2').first(),
+            'offer',
+          );
+          if (width === 1280) {
+            const trailTarget = offer.page.locator('.trail a').first();
+            const trail = await trailTarget.evaluate((node) => {
+              if (node instanceof HTMLElement)
+                node.focus({ focusVisible: true });
+              const style = getComputedStyle(node);
+              return {
+                color: style.outlineColor,
+                width: style.outlineWidth,
+                offset: style.outlineOffset,
+              };
+            });
+            expect(trail).toEqual({
+              color: 'rgb(25, 26, 27)',
+              width: '2px',
+              offset: '3px',
+            });
+            const countsTarget = offer.page.locator('.counts');
+            const counts = await countsTarget.evaluate((node) => {
+              if (node instanceof HTMLElement)
+                node.focus({ focusVisible: true });
+              const style = getComputedStyle(node);
+              return {
+                color: style.outlineColor,
+                width: style.outlineWidth,
+                offset: style.outlineOffset,
+              };
+            });
+            expect(counts).toEqual({
+              color: 'rgb(233, 225, 205)',
+              width: '2px',
+              offset: '3px',
+            });
+          }
+          await offer.page
+            .getByRole('link', { name: 'Edit', exact: true })
+            .click();
+          const layout = offer.page.locator('.label', { hasText: 'Layout' });
+          await visible(layout, 'layout label');
+          const layoutSize = await layout.evaluate((node) =>
+            parseFloat(getComputedStyle(node).fontSize),
+          );
+          expect(layoutSize).toBeGreaterThanOrEqual(13);
+          const hints = offer.page.locator('.layout-choice span');
+          expect(await hints.count()).toBeGreaterThan(0);
+          const hintSize = await hints
+            .first()
+            .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+          expect(hintSize).toBeGreaterThanOrEqual(13);
+          expect(offer.failures).toEqual([]);
+        } finally {
+          await offer.page.context().close();
+        }
+      }
     },
   );
 });

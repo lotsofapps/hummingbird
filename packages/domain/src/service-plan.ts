@@ -10,7 +10,7 @@ export type ServicePlanProject = {
   id: string;
   name: string;
   environment: 'sandbox' | 'live';
-  state: 'live' | 'archived';
+  stage: 'draft' | 'published' | 'archived';
   madeLiveAt: Date | null;
   createdAt: Date;
 };
@@ -50,7 +50,7 @@ export function liveProjects(
   projects: readonly ServicePlanProject[],
 ): ServicePlanProject[] {
   return projects.filter(
-    (project) => project.environment === 'live' && project.state === 'live',
+    (project) => project.environment === 'live' && project.stage !== 'archived',
   );
 }
 

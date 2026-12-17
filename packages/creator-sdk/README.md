@@ -3,7 +3,7 @@
 Helpers for a creator service on the Hummingbird platform. The package converts
 a Paddle payment webhook into the order fields, sends the paid notice that
 proves the payment, calls the Usage API to authorize, settle and release quota
-for a buyer's access secret, and records an off-platform sale for a claim code.
+for a buyer's access secret, and records a Direct sale for a claim code.
 
 ## Install
 
@@ -160,7 +160,7 @@ server-side. `accessSecret` alone resolves the entitlement; pass
 `fetch` and `signal` behave as they do for `postPaidNotice`. `UsageApiError`
 carries the HTTP `status` and a message that never includes the secret.
 
-## Record an off-platform sale for a claim code
+## Record a Direct sale for a claim code
 
 ```js
 import { issueClaimCode } from 'hummingbird-creator-sdk';

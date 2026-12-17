@@ -33,8 +33,20 @@ export const createProjectRequest = z.object({
 
 export const renameProjectRequest = createProjectRequest;
 
-export const saveProjectCheckoutUrlRequest = z.object({
+export const projectPaidCheckoutUrl = httpsCheckoutUrl;
+
+export const paymentPaths = ['provider_checkout', 'direct_sale'] as const;
+
+export type PaymentPath = (typeof paymentPaths)[number];
+
+/** One mode's config: service URL, payment path, checkout URL and params. */
+export const saveProjectConfigRequest = z.object({
+  service_url: httpsServiceUrl.nullable(),
+  payment_path: z.enum(paymentPaths).nullable(),
   checkout_url: httpsCheckoutUrl.nullable(),
+  params: z
+    .record(z.string().trim().min(1).max(64), z.string().max(500))
+    .default({}),
 });
 
 const planFields = {
@@ -259,9 +271,7 @@ export const saveCreatorEndpointRequest = z.object({
 
 export type CreateProjectRequest = z.infer<typeof createProjectRequest>;
 export type RenameProjectRequest = z.infer<typeof renameProjectRequest>;
-export type SaveProjectCheckoutUrlRequest = z.infer<
-  typeof saveProjectCheckoutUrlRequest
->;
+export type SaveProjectConfigRequest = z.infer<typeof saveProjectConfigRequest>;
 export type CreatePlanRequest = z.infer<typeof createPlanRequest>;
 export type CreatePlanVersionRequest = z.infer<typeof createPlanVersionRequest>;
 export type CreateOfferRequest = z.infer<typeof createOfferRequest>;
@@ -303,19 +313,50 @@ export type OfferOptionsView = {
   updated_at: string | null;
 };
 
-export type ProjectState = 'live' | 'archived';
-export type ProjectEnvironment = 'sandbox' | 'live';
+export type ProjectStage = 'draft' | 'published' | 'archived';
+export type ProjectMode = 'sandbox' | 'live';
+
+export type ModeConfigView = {
+  service_url: string | null;
+  payment_path: PaymentPath | null;
+  checkout_url: string | null;
+  params: Record<string, string>;
+};
+
+export type ProjectConfigView = {
+  sandbox: ModeConfigView;
+  live: ModeConfigView;
+};
+
+export type OnSaleReasonCode =
+  | 'project_draft'
+  | 'project_archived'
+  | 'test_mode'
+  | 'payment_path_missing'
+  | 'plan_unpaid'
+  | 'over_live_slots'
+  | 'offer_draft'
+  | 'offer_archived';
+
+export type OnSaleView =
+  | { on_sale: true }
+  | {
+      on_sale: false;
+      reason_code: OnSaleReasonCode;
+      reason: string;
+      fix_url: string;
+    };
 
 export type ProjectView = {
   id: string;
   name: string;
-  environment: ProjectEnvironment;
-  state: ProjectState;
-  restricted: boolean;
+  stage: ProjectStage;
+  mode: ProjectMode;
+  config: ProjectConfigView;
+  on_sale: OnSaleView;
   endpoint_count: number;
   plan_count: number;
   item_count: number;
-  checkout_url: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -353,6 +394,8 @@ export type ItemView = {
     image_url: string;
   };
   presentation: ItemPresentation;
+  stage: ProjectStage;
+  on_sale: OnSaleView;
   published_at: string | null;
   created_at: string;
 };

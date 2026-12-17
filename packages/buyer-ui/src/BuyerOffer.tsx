@@ -226,7 +226,11 @@ export function BuyerOffer({
       {paused ? (
         <div className="buyer-paused" data-buyer-paused>
           <b>BUYING IS PAUSED</b>
-          <span>No payment can be taken right now.</span>
+          <span>
+            {item.on_sale && !item.on_sale.on_sale
+              ? item.on_sale.reason
+              : 'No payment can be taken right now.'}
+          </span>
         </div>
       ) : null}
       <button

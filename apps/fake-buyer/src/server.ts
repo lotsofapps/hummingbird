@@ -386,14 +386,29 @@ export async function runFakeBuyer(
         await request(
           options.creatorApiUrl,
           'PUT',
-          `/v1/projects/${creator.projectId}/checkout-url`,
+          `/v1/projects/${creator.projectId}/config/live`,
           {
-            body: { checkout_url: fakeCheckoutUrl.toString() },
+            body: {
+              service_url: null,
+              payment_path: 'provider_checkout',
+              checkout_url: fakeCheckoutUrl.toString(),
+              params: {},
+            },
             headers: creatorAuth,
           },
         ),
         'PUT',
-        `/v1/projects/${creator.projectId}/checkout-url`,
+        `/v1/projects/${creator.projectId}/config/live`,
+      );
+      accepted(
+        await request(
+          options.creatorApiUrl,
+          'POST',
+          `/v1/projects/${creator.projectId}/publish`,
+          { headers: creatorAuth },
+        ),
+        'POST',
+        `/v1/projects/${creator.projectId}/publish`,
       );
       return null;
     });

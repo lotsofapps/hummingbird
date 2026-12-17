@@ -29,6 +29,27 @@ let creatorId = '';
 let projectId = '';
 let snapshot: PurchaseSnapshot;
 
+const publishedContext = {
+  projectStage: 'published' as const,
+  projectMode: 'live' as const,
+  projectConfig: {
+    sandbox: {
+      service_url: null,
+      payment_path: null,
+      checkout_url: null,
+      params: {},
+    },
+    live: {
+      service_url: null,
+      payment_path: null,
+      checkout_url: null,
+      params: {},
+    },
+  },
+  plan: { paid: true, within_live_slots: true },
+  offerStage: 'published' as const,
+};
+
 function hash(value: string) {
   return createHash('sha256').update(value).digest('hex');
 }
@@ -262,8 +283,8 @@ suite('Postgres offer store', () => {
       [offerCreatorId],
     );
     const project = await ownPool.query<{ id: string }>(
-      `INSERT INTO project (creator_id, name, environment, made_live_at)
-       VALUES ($1, 'Default', 'live', now())
+      `INSERT INTO project (creator_id, name, environment, stage, made_live_at)
+       VALUES ($1, 'Default', 'live', 'published', now())
        RETURNING id`,
       [offerCreatorId],
     );
@@ -288,9 +309,10 @@ suite('Postgres offer store', () => {
       `INSERT INTO sellable_item
          (creator_id, project_id, slug, link_id, plan_version_id, provider,
           product_ref, endpoint_url, creator_connection_id, display_metadata,
-          published_at)
+          published_at, stage)
        VALUES ($1, $2, 'item-one', 'offerLink001', $3, 'stripe', 'product-1',
-         'https://creator.example/api', $4, '{"name":"Starter"}', now())
+         'https://creator.example/api', $4, '{"name":"Starter"}', now(),
+         'published')
        RETURNING id`,
       [
         offerCreatorId,
@@ -374,7 +396,7 @@ suite('Postgres offer store', () => {
     });
 
     await ownPool.query(
-      `UPDATE project SET state = 'archived'
+      `UPDATE project SET stage = 'archived'
        WHERE creator_id = $1 AND id = $2`,
       [offerCreatorId, offerProjectId],
     );
@@ -384,7 +406,7 @@ suite('Postgres offer store', () => {
         sellable_item_link_id: 'offerLink001',
         idempotency_key: 'archived-project-key',
       }),
-    ).rejects.toMatchObject({ code: 'not_found', message: 'item not found' });
+    ).rejects.toMatchObject({ code: 'project_archived' });
 
     // The history the project already holds is still readable, scoped to it.
     const orders = await reads.listOrders(offerCreatorId, offerProjectId, 10);
@@ -428,8 +450,8 @@ suite('Postgres commerce store', () => {
       [creatorId],
     );
     const project = await pool.query<{ id: string }>(
-      `INSERT INTO project (creator_id, name, environment, made_live_at)
-       VALUES ($1, 'Default', 'live', now())
+      `INSERT INTO project (creator_id, name, environment, stage, made_live_at)
+       VALUES ($1, 'Default', 'live', 'published', now())
        RETURNING id`,
       [creatorId],
     );
@@ -458,9 +480,10 @@ suite('Postgres commerce store', () => {
       `INSERT INTO sellable_item
         (creator_id, project_id, slug, link_id, plan_version_id, provider,
          product_ref, endpoint_url, creator_connection_id,
-         display_metadata, published_at)
+         display_metadata, published_at, stage)
        VALUES ($1, $2, 'item-one', 'commerce0001', $3, 'stripe', 'product-1',
-         'https://creator.example/api', $4, '{"name":"Starter"}', now())
+         'https://creator.example/api', $4, '{"name":"Starter"}', now(),
+         'published')
        RETURNING id`,
       [creatorId, projectId, plan.rows[0]!.id, creatorConnectionId],
     );
@@ -481,6 +504,11 @@ suite('Postgres commerce store', () => {
       validitySeconds: 86400,
       metadata: { name: 'Starter' },
       checkoutUrl: null,
+      mode: 'live',
+      paymentPath: null,
+      handoffUrl: null,
+      handoffParams: {},
+      serviceUrl: null,
     };
     await pool.query(
       `INSERT INTO provider_price_link
@@ -503,6 +531,7 @@ suite('Postgres commerce store', () => {
       providerPriceId: 'price_test',
       sellerName: 'Default',
       operations: { call: 3 },
+      ...publishedContext,
       presentation: {
         layout: 'classic',
         icon_url: null,
@@ -524,12 +553,17 @@ suite('Postgres commerce store', () => {
 
   it('uses the project checkout page for every offer and falls back to none', async () => {
     await pool.query(
-      `UPDATE project SET checkout_url = $3
+      `UPDATE project
+       SET config = jsonb_set(config, '{live,checkout_url}',
+         to_jsonb($3::text))
        WHERE creator_id = $1 AND id = $2`,
       [creatorId, projectId, 'https://project.example/pay'],
     );
     expect(await store.findPublishedItem('commerce0001')).toMatchObject({
-      snapshot: { checkoutUrl: 'https://project.example/pay' },
+      snapshot: {
+        checkoutUrl: 'https://project.example/pay',
+        handoffUrl: 'https://project.example/pay',
+      },
     });
 
     const secondPlan = await pool.query<{ id: string }>(
@@ -547,16 +581,20 @@ suite('Postgres commerce store', () => {
       [creatorId, snapshot.sellableItemId, secondPlan.rows[0]!.id],
     );
     expect(await store.findPublishedItem('commerce0001')).toMatchObject({
-      snapshot: { checkoutUrl: 'https://project.example/pay' },
+      snapshot: {
+        checkoutUrl: 'https://project.example/pay',
+        handoffUrl: 'https://project.example/pay',
+      },
     });
 
     await pool.query(
-      `UPDATE project SET checkout_url = NULL
+      `UPDATE project
+       SET config = jsonb_set(config, '{live,checkout_url}', 'null'::jsonb)
        WHERE creator_id = $1 AND id = $2`,
       [creatorId, projectId],
     );
     expect(await store.findPublishedItem('commerce0001')).toMatchObject({
-      snapshot: { checkoutUrl: null },
+      snapshot: { checkoutUrl: null, handoffUrl: null },
     });
   });
 
@@ -589,6 +627,7 @@ suite('Postgres commerce store', () => {
       providerPriceId: 'price_test',
       sellerName: 'Default',
       operations: { call: 3 },
+      ...publishedContext,
       presentation: {
         layout: 'classic',
         icon_url: null,
@@ -627,6 +666,7 @@ suite('Postgres commerce store', () => {
       providerPriceId: 'price_test',
       sellerName: 'Default',
       operations: { call: 3 },
+      ...publishedContext,
       presentation: {
         layout: 'classic',
         icon_url: null,
@@ -693,6 +733,9 @@ suite('Postgres commerce store', () => {
         confirmationKey: paid.payment.confirmationKey,
         replacement: null,
         runId: null,
+        mode: 'live',
+        params: {},
+        serviceUrl: null,
       },
     ]);
   });
@@ -1425,7 +1468,7 @@ suite('Postgres commerce store', () => {
               display_metadata = '{"name":"Changed"}' WHERE id = $1`,
       [snapshot.sellableItemId],
     );
-    await pool.query(`UPDATE project SET state = 'archived' WHERE id = $1`, [
+    await pool.query(`UPDATE project SET stage = 'archived' WHERE id = $1`, [
       projectId,
     ]);
     expect(
@@ -2394,6 +2437,220 @@ suite('Postgres commerce store', () => {
       [creatorId, keyed.order.orderId],
     );
     expect(claims.rowCount).toBe(1);
+  });
+
+  it('snapshots mode and resolved handoff on the order and keeps it after config change', async () => {
+    const at = new Date();
+    await pool.query(
+      `UPDATE project
+       SET config = jsonb_set(
+         jsonb_set(
+           jsonb_set(
+             jsonb_set(config, '{live,payment_path}', to_jsonb('provider_checkout'::text)),
+             '{live,checkout_url}', to_jsonb('https://creator.example/old-checkout'::text)),
+           '{live,service_url}', to_jsonb('https://creator.example/old-service'::text)),
+         '{live,params}', '{"tier":"old"}'::jsonb)
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, projectId],
+    );
+    const published = await store.findPublishedItem('commerce0001');
+    expect(published?.snapshot).toMatchObject({
+      mode: 'live',
+      paymentPath: 'provider_checkout',
+      checkoutUrl: 'https://creator.example/old-checkout',
+      handoffUrl: 'https://creator.example/old-checkout',
+      handoffParams: { tier: 'old' },
+      serviceUrl: 'https://creator.example/old-service',
+    });
+    const nonce = randomBytes(32).toString('base64url');
+    const idempotencyKey = 'handoff-snapshot-key';
+    const order = await store.beginCheckout({
+      snapshot: published!.snapshot,
+      idempotencyKeyHash: hash(idempotencyKey),
+      payloadHash: hash('handoff-snapshot'),
+      purchaseHandleHash: hash(`handle:${nonce}`),
+      purchaseHandleNonceCiphertext: `cipher:${nonce}`,
+      purchaseHandleKeyVersion: 'v1',
+      providerIdempotencyKey: 'provider-handoff',
+      reservationAttemptKey: 'reservation-handoff',
+      checkoutNonceHash: hash(idempotencyKey),
+      checkoutNonceCiphertext: 'cipher:handoff',
+      recoveryEmail: null,
+      couponCode: null,
+      now: at,
+      audit: audit('checkout_started', 'order', snapshot.sellableItemId),
+    });
+    const resolved = 'https://creator.example/old-checkout?order_id=resolved';
+    await store.saveProviderCheckout({
+      record: order,
+      providerSessionId: 'handoff:resolved',
+      checkoutUrlCiphertext: 'cipher:resolved',
+      handoffResult: resolved,
+      expiresAt: new Date(at.getTime() + 60_000),
+      now: at,
+      audit: audit(
+        'creator_checkout_handoff',
+        'checkout_session',
+        order.checkoutSessionId,
+      ),
+    });
+    await pool.query(
+      `UPDATE project
+       SET config = jsonb_set(
+         jsonb_set(
+           jsonb_set(
+             jsonb_set(config, '{live,checkout_url}', to_jsonb('https://creator.example/new-checkout'::text)),
+             '{live,service_url}', to_jsonb('https://creator.example/new-service'::text)),
+           '{live,params}', '{"tier":"new"}'::jsonb),
+         '{live,payment_path}', to_jsonb('provider_checkout'::text))
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, projectId],
+    );
+    const changed = await store.findPublishedItem('commerce0001');
+    expect(changed?.snapshot).toMatchObject({
+      handoffUrl: 'https://creator.example/new-checkout',
+      handoffParams: { tier: 'new' },
+      serviceUrl: 'https://creator.example/new-service',
+    });
+    const saved = await pool.query<{ snapshot: PurchaseSnapshot }>(
+      'SELECT snapshot FROM commerce_order WHERE id = $1',
+      [order.orderId],
+    );
+    expect(saved.rows[0]?.snapshot).toEqual(
+      expect.objectContaining({
+        mode: 'live',
+        paymentPath: 'provider_checkout',
+        checkoutUrl: 'https://creator.example/old-checkout',
+        handoffUrl: 'https://creator.example/old-checkout',
+        handoffParams: { tier: 'old' },
+        handoffResult: resolved,
+        serviceUrl: 'https://creator.example/old-service',
+      }),
+    );
+  });
+
+  it('stores mode on orders, claims and tickets at creation', async () => {
+    const at = new Date();
+    const nonce = randomBytes(32).toString('base64url');
+    const key = 'sandbox-mode-key';
+    const order = await store.beginCheckout({
+      snapshot: { ...snapshot, mode: 'sandbox' },
+      idempotencyKeyHash: hash(key),
+      payloadHash: hash('sandbox-mode'),
+      purchaseHandleHash: hash(`handle:${nonce}`),
+      purchaseHandleNonceCiphertext: `cipher:${nonce}`,
+      purchaseHandleKeyVersion: 'v1',
+      providerIdempotencyKey: 'provider-sandbox-mode',
+      reservationAttemptKey: 'reservation-sandbox-mode',
+      checkoutNonceHash: hash(key),
+      checkoutNonceCiphertext: 'cipher:sandbox-mode',
+      recoveryEmail: null,
+      couponCode: null,
+      now: at,
+      audit: audit('checkout_started', 'order', snapshot.sellableItemId),
+    });
+    await store.saveReservation({
+      record: order,
+      result: {
+        status: 'reserved',
+        reservationId: 'reservation-sandbox-mode',
+        expiresAt: new Date(at.getTime() + 60_000),
+      },
+      now: at,
+      audit: audit('reservation_created', 'reservation_attempt', order.orderId),
+    });
+    await store.saveProviderCheckout({
+      record: order,
+      providerSessionId: 'stripe-sandbox-mode',
+      checkoutUrlCiphertext: 'ciphertext',
+      expiresAt: new Date(at.getTime() + 30_000),
+      now: at,
+      audit: audit(
+        'provider_checkout_created',
+        'checkout_session',
+        order.checkoutSessionId,
+      ),
+    });
+    const paymentOrder = (await store.getOrderForPayment(order.orderId))!;
+    const paid = await paidNotice(
+      { orderId: order.orderId, checkoutKey: key, now: at },
+      paymentOrder,
+    );
+    expect(paid.outcome).toBe('paid');
+    await store.completeFulfillment({
+      creatorId,
+      orderId: order.orderId,
+      reservationId: 'reservation-sandbox-mode',
+      confirmationKey: paid.confirmationKey!,
+      codeHash: hash('sandbox-claim'),
+      codeCiphertext: 'cipher:sandbox-claim',
+      now: at,
+      audit: audit('reservation_consumed', 'order', order.orderId),
+    });
+    const rows = await pool.query<{ order_mode: string; claim_mode: string }>(
+      `SELECT commerce_order.mode AS order_mode, claim_code.mode AS claim_mode
+       FROM commerce_order JOIN claim_code ON claim_code.order_id = commerce_order.id
+       WHERE commerce_order.id = $1`,
+      [order.orderId],
+    );
+    expect(rows.rows[0]).toEqual({
+      order_mode: 'sandbox',
+      claim_mode: 'sandbox',
+    });
+
+    await pool.query(
+      `UPDATE sellable_item
+       SET display_metadata = '{"name":"Starter","image_url":"https://img.example/starter.png"}'
+       WHERE id = $1`,
+      [snapshot.sellableItemId],
+    );
+    await pool.query(
+      `INSERT INTO plan_current (creator_id, project_id, name, plan_version_id)
+       VALUES ($1, $2, 'starter', $3)`,
+      [creatorId, projectId, snapshot.planVersionId],
+    );
+    await pool.query(
+      `UPDATE project
+       SET config = jsonb_set(config, '{live}', '{"service_url":null,"payment_path":"direct_sale","checkout_url":null,"params":{}}'::jsonb)
+       WHERE id = $1`,
+      [projectId],
+    );
+    const ticketItem = await store.findTicketItem?.({
+      creatorId,
+      projectId,
+      sellableItemId: snapshot.sellableItemId,
+    });
+    expect(ticketItem).not.toBeNull();
+    const ticket = await store.createTicket?.({
+      item: ticketItem!,
+      idempotencyKeyHash: hash('ticket-mode-key'),
+      tokenHash: hash('ticket-mode-token'),
+      tokenNonce: randomBytes(32).toString('base64url'),
+      amountMinor: 500,
+      paymentCode: 'WX-MODE-0001',
+      channel: 'wechat',
+      attestorId: 'creator-1',
+      reservationId: 'reservation-ticket-mode',
+      reservationExpiresAt: new Date(at.getTime() + 3 * 86_400_000),
+      confirmationKey: 'confirm:ticket-mode',
+      now: at,
+      expiresAt: new Date(at.getTime() + 86_400_000),
+      audit: audit('ticket_minted', 'ticket', 'ticket-mode'),
+    });
+    expect(ticket?.mode).toBe('live');
+    const ticketRows = await pool.query<{
+      order_mode: string;
+      ticket_mode: string;
+    }>(
+      `SELECT commerce_order.mode AS order_mode, ticket.mode AS ticket_mode
+       FROM ticket JOIN commerce_order ON commerce_order.id = ticket.order_id
+       WHERE ticket.id = $1`,
+      [ticket!.id],
+    );
+    expect(ticketRows.rows[0]).toEqual({
+      order_mode: 'live',
+      ticket_mode: 'live',
+    });
   });
 
   it('returns the first claim for a duplicate paid notice', async () => {

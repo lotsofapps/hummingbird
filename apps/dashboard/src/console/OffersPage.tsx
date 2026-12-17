@@ -33,16 +33,17 @@ export function OfferList({
   onOpen: (id: string) => void;
 }) {
   const planById = new Map(plans.map((plan) => [plan.id, plan]));
-  const archived = project.state === 'archived';
   return (
     <div className="olist">
       {items.map((item) => {
         const plan = planById.get(item.plan_version_id);
-        const state = archived
-          ? 'archived'
-          : item.published_at !== null
-            ? 'live'
-            : 'draft';
+        const archived =
+          project.stage === 'archived' || item.stage === 'archived';
+        const live =
+          !archived &&
+          item.stage === 'published' &&
+          project.stage === 'published';
+        const state = archived ? 'archived' : live ? 'live' : item.stage;
         return (
           <a
             className="orow"
@@ -83,6 +84,7 @@ export function OfferList({
               }
             >
               {state}
+              {!item.on_sale.on_sale ? ` · ${item.on_sale.reason}` : ''}
             </span>
           </a>
         );
@@ -101,7 +103,7 @@ export function NewOfferAction({
   project: ProjectView;
   onNew: () => void;
 }) {
-  if (project.state === 'archived') {
+  if (project.stage === 'archived') {
     return (
       <>
         <button
@@ -183,7 +185,9 @@ export function OffersPage({
   const items = data?.items ?? [];
   const plans = data?.plans ?? [];
   const planCount = new Set(plans.map((plan) => plan.name)).size;
-  const liveCount = items.filter((item) => item.published_at !== null).length;
+  const liveCount = items.filter(
+    (item) => item.stage === 'published' && project.stage === 'published',
+  ).length;
   const draftCount = items.length - liveCount;
 
   return (
@@ -225,7 +229,7 @@ export function OffersPage({
         onOpen={(itemId) => navigate(`/offers/${encodeURIComponent(itemId)}`)}
       />
 
-      {wizard && data && project.state === 'live' ? (
+      {wizard && data && project.stage !== 'archived' ? (
         <OfferWizard
           project={project}
           plans={data.plans}

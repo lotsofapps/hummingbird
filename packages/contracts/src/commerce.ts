@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ItemPresentation } from './offers.js';
+import type { ItemPresentation, OnSaleView } from './offers.js';
 
 const identifier = z.string().min(1).max(255);
 
@@ -50,6 +50,7 @@ export const paidNoticeRequest = z
     checkout_key: z.string().min(16).max(512).optional(),
     amount_minor: z.number().int().positive().safe(),
     currency: z.string().regex(/^[A-Z]{3}$/),
+    mode: z.enum(['sandbox', 'live']).optional(),
   })
   .strict();
 
@@ -292,10 +293,13 @@ export type PublicItem = {
   seller_name: string;
   operations: Record<string, number>;
   /**
-   * False only for a state that refuses checkout: an invalid connection or a
-   * missing provider price. A pending connection stays buyable.
+   * False when the derived on-sale check refuses or the live payment path is
+   * Direct sale: no on-site checkout can start. A pending connection stays
+   * buyable when it is otherwise on sale.
    */
   purchasable: boolean;
+  /** The derived on-sale result used by the buyer page and console. */
+  on_sale?: OnSaleView;
 };
 
 export type CheckoutResponse = {

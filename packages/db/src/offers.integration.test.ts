@@ -452,39 +452,136 @@ suite('Postgres offer store', () => {
     ).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it('stores one HTTPS checkout page on the project', async () => {
-    const saved = await store.saveProjectCheckoutUrl({
+  it('stores per-mode config with payment path and checkout URL', async () => {
+    const saved = await store.saveProjectConfig({
       creatorId,
       projectId,
-      checkoutUrl: 'https://creator.example/checkout',
+      mode: 'live',
+      config: {
+        service_url: 'https://creator.example/service',
+        payment_path: 'provider_checkout',
+        checkout_url: 'https://creator.example/checkout',
+        params: { tier: 'live' },
+      },
       now,
-      audit: audit('project_checkout_url_saved', 'project', projectId),
+      audit: audit('project_config_saved', 'project', projectId),
     });
-    expect(saved.checkoutUrl).toBe('https://creator.example/checkout');
-    expect((await store.findProject(creatorId, projectId))?.checkoutUrl).toBe(
-      'https://creator.example/checkout',
+    expect(saved.config.live).toEqual({
+      service_url: 'https://creator.example/service',
+      payment_path: 'provider_checkout',
+      checkout_url: 'https://creator.example/checkout',
+      params: { tier: 'live' },
+    });
+    expect(saved.config.sandbox).toEqual({
+      service_url: null,
+      payment_path: null,
+      checkout_url: null,
+      params: {},
+    });
+
+    const sandbox = await store.saveProjectConfig({
+      creatorId,
+      projectId,
+      mode: 'sandbox',
+      config: {
+        service_url: null,
+        payment_path: 'direct_sale',
+        checkout_url: null,
+        params: { tier: 'test' },
+      },
+      now,
+      audit: audit('project_config_saved', 'project', projectId),
+    });
+    expect(sandbox.config.sandbox).toEqual({
+      service_url: null,
+      payment_path: 'direct_sale',
+      checkout_url: null,
+      params: { tier: 'test' },
+    });
+    expect(sandbox.config.live).toEqual(saved.config.live);
+    expect((await store.findProject(creatorId, projectId))?.config).toEqual(
+      sandbox.config,
     );
 
-    const cleared = await store.saveProjectCheckoutUrl({
+    for (const checkoutUrl of [
+      null,
+      'http://creator.example/checkout',
+      'https://user:secret@creator.example/checkout',
+    ]) {
+      await expect(
+        store.saveProjectConfig({
+          creatorId,
+          projectId,
+          mode: 'live',
+          config: {
+            service_url: null,
+            payment_path: 'provider_checkout',
+            checkout_url: checkoutUrl,
+            params: {},
+          },
+          now,
+          audit: audit('project_config_saved', 'project', projectId),
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid_request',
+        message: 'checkout page must be HTTPS without credentials',
+      });
+    }
+  });
+
+  it('stores one HTTPS checkout page on the project', async () => {
+    const saved = await store.saveProjectConfig({
       creatorId,
       projectId,
-      checkoutUrl: null,
+      mode: 'live',
+      config: {
+        service_url: null,
+        payment_path: 'provider_checkout',
+        checkout_url: 'https://creator.example/checkout',
+        params: {},
+      },
       now,
-      audit: audit('project_checkout_url_saved', 'project', projectId),
+      audit: audit('project_config_saved', 'project', projectId),
     });
-    expect(cleared.checkoutUrl).toBeNull();
+    expect(saved.config.live.checkout_url).toBe(
+      'https://creator.example/checkout',
+    );
+    expect(
+      (await store.findProject(creatorId, projectId))?.config.live.checkout_url,
+    ).toBe('https://creator.example/checkout');
+
+    const cleared = await store.saveProjectConfig({
+      creatorId,
+      projectId,
+      mode: 'live',
+      config: {
+        service_url: null,
+        payment_path: null,
+        checkout_url: null,
+        params: {},
+      },
+      now,
+      audit: audit('project_config_saved', 'project', projectId),
+    });
+    expect(cleared.config.live.checkout_url).toBeNull();
 
     for (const checkoutUrl of [
       'http://creator.example/checkout',
       'https://user:secret@creator.example/checkout',
     ]) {
       await expect(
-        store.saveProjectCheckoutUrl({
+        store.saveProjectConfig({
           creatorId,
           projectId,
-          checkoutUrl,
+          mode: 'live',
+          config: {
+            service_url: null,
+            payment_path: 'provider_checkout',
+            checkout_url: checkoutUrl,
+            params: {},
+          },
           now,
-          audit: audit('project_checkout_url_saved', 'project', projectId),
+          audit: audit('project_config_saved', 'project', projectId),
         }),
       ).rejects.toMatchObject({
         code: 'invalid_request',
@@ -1506,7 +1603,7 @@ suite('db offers integration', () => {
     const created = await useCases.createProject(creatorId, {
       name: 'Billing',
     });
-    expect(created).toMatchObject({ name: 'Billing', state: 'live' });
+    expect(created).toMatchObject({ name: 'Billing', stage: 'draft' });
     await expect(
       useCases.createProject(creatorId, { name: 'Billing' }),
     ).rejects.toMatchObject({ code: 'conflict' });
@@ -1517,17 +1614,17 @@ suite('db offers integration', () => {
     expect(renamed.name).toBe('Billing 2');
 
     const archived = await useCases.archiveProject(creatorId, created.id);
-    expect(archived.state).toBe('archived');
+    expect(archived.stage).toBe('archived');
     const again = await useCases.archiveProject(creatorId, created.id);
-    expect(again.state).toBe('archived');
+    expect(again.stage).toBe('archived');
 
     const restored = await useCases.unarchiveProject(creatorId, created.id);
-    expect(restored.state).toBe('live');
+    expect(restored.stage).toBe('published');
     const restoredAgain = await useCases.unarchiveProject(
       creatorId,
       created.id,
     );
-    expect(restoredAgain.state).toBe('live');
+    expect(restoredAgain.stage).toBe('published');
 
     const rows = await pool.query<{ action: string }>(
       `SELECT action FROM audit_log
@@ -1721,11 +1818,11 @@ suite('db offers integration', () => {
     expect(afterItem.rows).toEqual(beforeItem.rows);
 
     expect(await useCases.listProjects(creatorId)).toEqual([
-      expect.objectContaining({ id: projectId, state: 'archived' }),
+      expect.objectContaining({ id: projectId, stage: 'archived' }),
     ]);
     expect(await useCases.getProject(creatorId, projectId)).toMatchObject({
       id: projectId,
-      state: 'archived',
+      stage: 'archived',
     });
     expect(await useCases.listPlans(creatorId, projectId)).toHaveLength(2);
     const detail = await useCases.getPlan(creatorId, projectId, planVersion.id);
@@ -1745,7 +1842,7 @@ suite('db offers integration', () => {
     expect(await useCases.listCoupons(creatorId)).toEqual([]);
 
     const restored = await useCases.unarchiveProject(creatorId, projectId);
-    expect(restored.state).toBe('live');
+    expect(restored.stage).toBe('published');
     const auditRows = await pool.query<{
       action: string;
       before_state: Record<string, unknown>;
@@ -1759,8 +1856,8 @@ suite('db offers integration', () => {
     expect(auditRows.rows).toEqual([
       {
         action: 'project_unarchived',
-        before_state: { state: 'archived' },
-        after_state: { state: 'live' },
+        before_state: { stage: 'archived' },
+        after_state: { stage: 'published' },
       },
     ]);
 

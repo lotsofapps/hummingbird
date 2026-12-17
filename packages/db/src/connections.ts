@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import type { CommerceEncryption } from '@hummingbird/application/commerce';
+import { normalizeProjectConfig } from '@hummingbird/domain';
 import {
   type CreatorConnectionReader,
   type CreatorEndpointAllowlist,
@@ -54,6 +55,14 @@ export type ConnectionStore = CreatorConnectionReader & {
     connectionId: string;
     actorId: string;
   }): Promise<CreatorEndpointRemoval>;
+  projectContext(
+    creatorId: string,
+    projectId: string,
+  ): Promise<{
+    mode: 'sandbox' | 'live';
+    params: Record<string, string>;
+    serviceUrl: string | null;
+  }>;
 };
 
 export class ConnectionExistsError extends Error {
@@ -257,6 +266,26 @@ export class PostgresConnectionStore implements ConnectionStore {
       );
       return { outcome: 'removed' };
     });
+  }
+
+  async projectContext(creatorId: string, projectId: string) {
+    const result = await this.pool.query<{
+      environment: 'sandbox' | 'live';
+      config: unknown;
+    }>(
+      `SELECT environment, config FROM project
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, projectId],
+    );
+    const row = result.rows[0];
+    if (!row) return { mode: 'live' as const, params: {}, serviceUrl: null };
+    const config = normalizeProjectConfig(row.config);
+    const active = config[row.environment];
+    return {
+      mode: row.environment,
+      params: active.params,
+      serviceUrl: active.service_url,
+    };
   }
 
   /** One display name per tenant; null clears it and no name is invented. */

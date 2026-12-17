@@ -481,17 +481,29 @@ suite('fake-buyer server', () => {
       { headers: creatorAuth },
     );
     expect(promoted.status).toBe(200);
-    expect(promoted.body.environment).toBe('live');
-    const checkoutPage = await httpJson(
+    expect(promoted.body.mode).toBe('live');
+    const config = await httpJson(
       creatorApiUrl,
       'PUT',
-      `/v1/projects/${projectId}/checkout-url`,
+      `/v1/projects/${projectId}/config/live`,
       {
         headers: creatorAuth,
-        body: { checkout_url: 'https://checkout.example/checkout' },
+        body: {
+          service_url: null,
+          payment_path: 'provider_checkout',
+          checkout_url: 'https://checkout.example/checkout',
+          params: {},
+        },
       },
     );
-    expect(checkoutPage.status).toBe(200);
+    expect(config.status).toBe(200);
+    const publishedProject = await httpJson(
+      creatorApiUrl,
+      'POST',
+      `/v1/projects/${projectId}/publish`,
+      { headers: creatorAuth },
+    );
+    expect(publishedProject.status).toBe(200);
 
     const endpoint = await httpJson(
       creatorApiUrl,

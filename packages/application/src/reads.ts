@@ -29,7 +29,8 @@ export type OrderRecord = {
   validitySeconds: number;
   productRef: string;
   displayMetadata: OrderView['display_metadata'];
-  source: 'platform_checkout' | 'off_platform';
+  source: 'platform_checkout' | 'direct_sale';
+  mode: OrderView['mode'];
   paymentCode: string | null;
   channel: string | null;
   ticketState: 'active' | 'spent' | 'expired' | null;
@@ -99,7 +100,8 @@ export type ClaimRecord = {
   paymentStatus: OrderView['payment_status'];
   fulfillmentStatus: OrderView['fulfillment_status'];
   revokedAt: Date | null;
-  source: 'platform_checkout' | 'off_platform';
+  source: 'platform_checkout' | 'direct_sale';
+  mode: OrderView['mode'];
   paymentCode: string | null;
 };
 
@@ -181,9 +183,10 @@ function orderView(order: OrderRecord): OrderView {
     validity_seconds: order.validitySeconds,
     product_ref: order.productRef,
     display_metadata: order.displayMetadata,
-    ...(order.source === 'off_platform'
+    mode: order.mode,
+    ...(order.source === 'direct_sale'
       ? {
-          source: 'off_platform' as const,
+          source: 'direct_sale' as const,
           payment_code: order.paymentCode,
           channel: order.channel,
           ticket_state: order.ticketState,
@@ -322,7 +325,8 @@ function claimView(record: ClaimRecord, now: Date): ClaimView {
     remaining: record.remaining,
     total: record.total,
     state: claimState(record, now),
-    ...(record.source === 'off_platform'
+    mode: record.mode,
+    ...(record.source === 'direct_sale'
       ? { payment_code: record.paymentCode }
       : {}),
   };

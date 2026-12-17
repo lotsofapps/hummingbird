@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CouponView } from '@hummingbird/contracts';
+import type { CouponView, ProjectConfigView } from '@hummingbird/contracts';
 import {
   CreatorRequestError,
   type CreatorService,
@@ -7,6 +7,26 @@ import {
 import { CommerceError } from '@hummingbird/domain/errors';
 import type { ItemRecord, OfferStore, PlanRecord } from './offers.js';
 import { createOfferUseCases } from './offers.js';
+
+function liveConfig(
+  live: Partial<ProjectConfigView['live']> = {},
+): ProjectConfigView {
+  return {
+    sandbox: {
+      service_url: null,
+      payment_path: null,
+      checkout_url: null,
+      params: {},
+    },
+    live: {
+      service_url: 'https://creator.example/api',
+      payment_path: 'provider_checkout',
+      checkout_url: 'https://creator.example/pay',
+      params: {},
+      ...live,
+    },
+  };
+}
 
 const plan: PlanRecord = {
   id: 'plan-1',
@@ -46,6 +66,7 @@ const item: ItemRecord = {
     hero_url: null,
     gallery_urls: [],
   },
+  stage: 'draft',
   publishedAt: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
 };
@@ -85,6 +106,7 @@ function fixture(
     fetchMetadata,
     probeEndpoint: vi.fn<CreatorService['probeEndpoint']>(async () => {}),
   };
+  let savedConfig = liveConfig();
   const store: OfferStore = {
     findActiveCreatorKey: vi.fn<OfferStore['findActiveCreatorKey']>(
       async () => 'creator-1',
@@ -94,8 +116,9 @@ function fixture(
     createProject: vi.fn<OfferStore['createProject']>(async () => ({
       id: 'project-1',
       name: 'Default',
-      state: 'live',
-      checkoutUrl: null,
+      stage: 'draft',
+      mode: 'live',
+      config: liveConfig(),
       endpointCount: 0,
       planCount: 0,
       itemCount: 0,
@@ -105,8 +128,9 @@ function fixture(
     renameProject: vi.fn<OfferStore['renameProject']>(async () => ({
       id: 'project-1',
       name: 'Renamed',
-      state: 'live',
-      checkoutUrl: null,
+      stage: 'published',
+      mode: 'live',
+      config: liveConfig(),
       endpointCount: 0,
       planCount: 0,
       itemCount: 0,
@@ -116,8 +140,9 @@ function fixture(
     archiveProject: vi.fn<OfferStore['archiveProject']>(async () => ({
       id: 'project-1',
       name: 'Default',
-      state: 'archived',
-      checkoutUrl: null,
+      stage: 'archived',
+      mode: 'live',
+      config: liveConfig(),
       endpointCount: 0,
       planCount: 0,
       itemCount: 0,
@@ -127,27 +152,42 @@ function fixture(
     unarchiveProject: vi.fn<OfferStore['unarchiveProject']>(async () => ({
       id: 'project-1',
       name: 'Default',
-      state: 'live',
-      checkoutUrl: null,
+      stage: 'published',
+      mode: 'live',
+      config: liveConfig(),
       endpointCount: 0,
       planCount: 0,
       itemCount: 0,
       createdAt: new Date('2026-01-01T00:00:00Z'),
       updatedAt: new Date('2026-01-01T00:00:00Z'),
     })),
-    saveProjectCheckoutUrl: vi.fn<OfferStore['saveProjectCheckoutUrl']>(
-      async (input) => ({
+    saveProjectConfig: vi.fn<OfferStore['saveProjectConfig']>(async (input) => {
+      savedConfig = { ...savedConfig, [input.mode]: input.config };
+      return {
         id: input.projectId,
         name: 'Default',
-        state: 'live',
-        checkoutUrl: input.checkoutUrl,
+        stage: 'published',
+        mode: 'live',
+        config: savedConfig,
         endpointCount: 0,
         planCount: 0,
         itemCount: 0,
         createdAt: new Date('2026-01-01T00:00:00Z'),
         updatedAt: input.now,
-      }),
-    ),
+      };
+    }),
+    publishProject: vi.fn<OfferStore['publishProject']>(async (input) => ({
+      id: input.projectId,
+      name: 'Default',
+      stage: 'published',
+      mode: 'live',
+      config: liveConfig(),
+      endpointCount: 0,
+      planCount: 0,
+      itemCount: 0,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: input.now,
+    })),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
@@ -164,6 +204,17 @@ function fixture(
     updateItem: vi.fn<OfferStore['updateItem']>(async () => item),
     publishItem: vi.fn<OfferStore['publishItem']>(async () => ({
       ...item,
+      stage: 'published',
+      publishedAt: new Date('2026-01-02T00:00:00Z'),
+    })),
+    archiveItem: vi.fn<OfferStore['archiveItem']>(async () => ({
+      ...item,
+      stage: 'archived',
+      publishedAt: new Date('2026-01-02T00:00:00Z'),
+    })),
+    unarchiveItem: vi.fn<OfferStore['unarchiveItem']>(async () => ({
+      ...item,
+      stage: 'published',
       publishedAt: new Date('2026-01-02T00:00:00Z'),
     })),
     listItems: vi.fn<OfferStore['listItems']>(async () => [item]),
@@ -284,58 +335,135 @@ describe('offer use cases', () => {
     });
   });
 
-  it('takes one HTTPS checkout page on a project and refuses any other', async () => {
+  it('saves sandbox and live configs independently and never copies a payment path between modes', async () => {
     const { useCases, store } = fixture();
-    const saved = await useCases.saveProjectCheckoutUrl(
+    const sandbox = await useCases.saveProjectConfig(
       'creator-1',
       'project-1',
-      { checkout_url: 'https://creator.example/checkout' },
+      'sandbox',
+      {
+        service_url: 'https://sandbox.example/use',
+        payment_path: 'direct_sale',
+        checkout_url: null,
+        params: { stage: 'test' },
+      },
     );
-    expect(saved.checkout_url).toBe('https://creator.example/checkout');
-    expect(store.saveProjectCheckoutUrl).toHaveBeenCalledWith({
+    expect(sandbox.config.sandbox).toEqual({
+      service_url: 'https://sandbox.example/use',
+      payment_path: 'direct_sale',
+      checkout_url: null,
+      params: { stage: 'test' },
+    });
+    expect(store.saveProjectConfig).toHaveBeenCalledWith({
       creatorId: 'creator-1',
       projectId: 'project-1',
-      checkoutUrl: 'https://creator.example/checkout',
+      mode: 'sandbox',
+      config: {
+        service_url: 'https://sandbox.example/use',
+        payment_path: 'direct_sale',
+        checkout_url: null,
+        params: { stage: 'test' },
+      },
       now: new Date('2026-01-01T00:00:00Z'),
       audit: expect.objectContaining({
-        actorType: 'creator_service',
-        actorId: 'creator-1',
-        entityType: 'project',
-        entityId: 'project-1',
-        action: 'project_checkout_url_saved',
-        after: { checkout_url: 'https://creator.example/checkout' },
+        action: 'project_config_saved',
+        after: {
+          mode: 'sandbox',
+          config: expect.objectContaining({ payment_path: 'direct_sale' }),
+        },
       }),
     });
 
-    const cleared = await useCases.saveProjectCheckoutUrl(
+    const live = await useCases.saveProjectConfig(
       'creator-1',
       'project-1',
-      { checkout_url: null },
+      'live',
+      {
+        service_url: null,
+        payment_path: 'provider_checkout',
+        checkout_url: 'https://creator.example/checkout',
+        params: {},
+      },
     );
-    expect(cleared.checkout_url).toBeNull();
-
-    for (const checkoutUrl of [
-      'http://creator.example/pay',
-      'https://user:secret@creator.example/pay',
-    ]) {
-      await expect(
-        useCases.saveProjectCheckoutUrl('creator-1', 'project-1', {
-          checkout_url: checkoutUrl,
+    expect(live.config.live).toEqual({
+      service_url: null,
+      payment_path: 'provider_checkout',
+      checkout_url: 'https://creator.example/checkout',
+      params: {},
+    });
+    expect(live.config.sandbox.payment_path).toBe('direct_sale');
+    expect(store.saveProjectConfig).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        mode: 'live',
+        config: expect.objectContaining({
+          payment_path: 'provider_checkout',
+          checkout_url: 'https://creator.example/checkout',
         }),
-      ).rejects.toMatchObject({
-        code: 'invalid_request',
-        message: 'checkout page must be HTTPS without credentials',
-      });
-    }
+      }),
+    );
 
     await expect(
-      useCases.saveProjectCheckoutUrl('creator-1', 'project-1', {
-        checkout_url: 'not a url',
+      useCases.saveProjectConfig('creator-1', 'project-1', 'live', {
+        service_url: null,
+        payment_path: 'provider_checkout',
+        checkout_url: 'http://creator.example/pay',
+        params: {},
       }),
-    ).rejects.toMatchObject({
-      code: 'invalid_request',
-      message: 'checkout page must be a URL',
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(
+      useCases.saveProjectConfig('creator-1', 'project-1', 'live', {
+        service_url: null,
+        payment_path: 'direct_sale',
+        checkout_url: 'https://creator.example/checkout',
+        params: {},
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+  });
+
+  it('publishes and archives an offer stage independently of its project', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.findProject).mockResolvedValue({
+      id: 'project-1',
+      name: 'Default',
+      stage: 'published',
+      mode: 'live',
+      config: liveConfig(),
+      endpointCount: 1,
+      planCount: 1,
+      itemCount: 1,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
     });
+    const published = await useCases.publishItem(
+      'creator-1',
+      'project-1',
+      'item-1',
+    );
+    expect(published.stage).toBe('published');
+    expect(store.publishProject).not.toHaveBeenCalled();
+
+    const archived = await useCases.archiveItem(
+      'creator-1',
+      'project-1',
+      'item-1',
+    );
+    expect(archived.stage).toBe('archived');
+    expect(store.archiveItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audit: expect.objectContaining({
+          action: 'item_archived',
+          after: { stage: 'archived' },
+        }),
+      }),
+    );
+
+    const restored = await useCases.unarchiveItem(
+      'creator-1',
+      'project-1',
+      'item-1',
+    );
+    expect(restored.stage).toBe('published');
+    expect(store.unarchiveItem).toHaveBeenCalled();
   });
 
   it('adds a plan version for the creator', async () => {
@@ -876,8 +1004,9 @@ describe('offer use cases', () => {
     vi.mocked(store.findProject).mockResolvedValue({
       id: 'project-1',
       name: 'Default',
-      state: 'archived',
-      checkoutUrl: null,
+      stage: 'archived',
+      mode: 'live',
+      config: liveConfig(),
       endpointCount: 1,
       planCount: 1,
       itemCount: 1,
@@ -909,11 +1038,14 @@ describe('offer use cases', () => {
     expect(store.saveOfferOptions).not.toHaveBeenCalled();
 
     await expect(
-      useCases.saveProjectCheckoutUrl('creator-1', 'project-1', {
+      useCases.saveProjectConfig('creator-1', 'project-1', 'live', {
+        service_url: null,
+        payment_path: 'provider_checkout',
         checkout_url: 'https://creator.example/checkout',
+        params: {},
       }),
     ).rejects.toMatchObject(refused);
-    expect(store.saveProjectCheckoutUrl).not.toHaveBeenCalled();
+    expect(store.saveProjectConfig).not.toHaveBeenCalled();
 
     await expect(
       useCases.createPlan('creator-1', 'project-1', planRequest),
@@ -988,8 +1120,9 @@ describe('offer use cases', () => {
     const archived = {
       id: 'project-1',
       name: 'Default',
-      state: 'archived' as const,
-      checkoutUrl: null,
+      stage: 'archived' as const,
+      mode: 'live' as const,
+      config: liveConfig(),
       endpointCount: 1,
       planCount: 1,
       itemCount: 1,
@@ -1000,11 +1133,11 @@ describe('offer use cases', () => {
     vi.mocked(store.listProjects).mockResolvedValue([archived]);
 
     expect(await useCases.listProjects('creator-1')).toEqual([
-      expect.objectContaining({ id: 'project-1', state: 'archived' }),
+      expect.objectContaining({ id: 'project-1', stage: 'archived' }),
     ]);
     expect(await useCases.getProject('creator-1', 'project-1')).toMatchObject({
       id: 'project-1',
-      state: 'archived',
+      stage: 'archived',
     });
     expect(await useCases.listPlans('creator-1', 'project-1')).toHaveLength(1);
     expect(
@@ -1035,7 +1168,7 @@ describe('offer use cases', () => {
   it('unarchives a project and records the live transition', async () => {
     const { useCases, store } = fixture();
     const view = await useCases.unarchiveProject('creator-1', 'project-1');
-    expect(view.state).toBe('live');
+    expect(view.stage).toBe('published');
     expect(store.unarchiveProject).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
@@ -1044,8 +1177,8 @@ describe('offer use cases', () => {
           entityType: 'project',
           entityId: 'project-1',
           action: 'project_unarchived',
-          before: { state: 'archived' },
-          after: { state: 'live' },
+          before: { stage: 'archived' },
+          after: { stage: 'published' },
         }),
       }),
     );
@@ -1372,6 +1505,7 @@ describe('offer use cases', () => {
           gallery_urls: [],
         },
         serviceUrl: 'https://old.example/use',
+        stage: 'draft',
         publishedAt: null,
         createdAt: recordedAt,
       },
@@ -1398,8 +1532,9 @@ describe('offer use cases', () => {
     vi.mocked(store.findProject).mockResolvedValue({
       id: 'project-1',
       name: 'Default',
-      state: 'archived',
-      checkoutUrl: null,
+      stage: 'archived',
+      mode: 'live',
+      config: liveConfig(),
       endpointCount: 1,
       planCount: 1,
       itemCount: 1,

@@ -15,8 +15,8 @@ export function ProjectStrip({
   return (
     <p className="project-strip" data-project-strip>
       <span className="project-strip-name">project · {project.name}</span>
-      <span className="project-strip-state" data-state={project.state}>
-        {project.state}
+      <span className="project-strip-state" data-stage={project.stage}>
+        {project.stage}
       </span>
       <button type="button" className="quiet" onClick={onChange}>
         change
@@ -164,5 +164,87 @@ export function CopyValue({
           ? 'Copy failed'
           : label}
     </button>
+  );
+}
+
+const stageLabels: Record<ProjectView['stage'], string> = {
+  draft: 'Draft',
+  published: 'Published',
+  archived: 'Archived',
+};
+
+const modeLabels: Record<ProjectView['mode'], string> = {
+  sandbox: 'Sandbox',
+  live: 'Live',
+};
+
+/**
+ * The project header: stage badge, mode chip and one on-sale line. Plan or
+ * slot problems show as a paused notice, never as a stage.
+ */
+export function ProjectHeader({
+  project,
+  navigate,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+}) {
+  const onSale = project.on_sale;
+  const paused =
+    !onSale.on_sale &&
+    (onSale.reason_code === 'plan_unpaid' ||
+      onSale.reason_code === 'over_live_slots');
+  return (
+    <div className="project-header" data-project-header>
+      <div className="project-header-top">
+        <span
+          className="stage-badge"
+          data-stage-badge
+          data-stage={project.stage}
+        >
+          {stageLabels[project.stage]}
+        </span>
+        <span className="mode-chip" data-mode-chip data-mode={project.mode}>
+          {modeLabels[project.mode]}
+        </span>
+        <span className="mut">
+          {stageLabels[project.stage]} · {modeLabels[project.mode]}
+        </span>
+      </div>
+      <p
+        className="on-sale-line"
+        data-on-sale={onSale.on_sale ? 'true' : 'false'}
+      >
+        {onSale.on_sale ? (
+          'On sale'
+        ) : (
+          <>
+            Not selling — {onSale.reason}{' '}
+            <a
+              href="/setup/project"
+              onClick={(event) => {
+                if (
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                )
+                  return;
+                event.preventDefault();
+                navigate('/setup/project');
+              }}
+            >
+              Settings
+            </a>
+          </>
+        )}
+      </p>
+      {paused && !onSale.on_sale ? (
+        <p className="paused-notice" role="status" data-paused-notice>
+          Selling is paused — {onSale.reason}
+        </p>
+      ) : null}
+    </div>
   );
 }

@@ -658,6 +658,29 @@
 .hb .deck .btn:focus-visible, .hb .deck .lnk:focus-visible, .hb .find input:focus-visible {
   outline-color: var(--hb-cream);
 }
+/* Legacy sheet labels still inherit the 11px floor. These two are under it. */
+.hb .splan-summary label,
+.hb .layout-block .label,
+.hb .layout-choice b,
+.hb .layout-choice span {
+  font-size: 13px;
+  line-height: 1.4;
+}
+/* Ink ring on paper and orange. Cream ring on charcoal. Beats the blue app ring. */
+.hb :focus-visible,
+.hb a:focus-visible,
+.hb button:focus-visible,
+.hb [tabindex]:focus-visible {
+  outline: 2px solid var(--hb-ink);
+  outline-offset: 3px;
+}
+.hb .deck :focus-visible,
+.hb .notice :focus-visible,
+.hb .f-rail :focus-visible,
+.hb .pane :focus-visible,
+.hb .needs :focus-visible {
+  outline-color: var(--hb-cream);
+}
 .hb .btn.quiet {
   background: transparent; color: var(--hb-ink);
   box-shadow: inset 0 0 0 1px var(--hb-ink);
