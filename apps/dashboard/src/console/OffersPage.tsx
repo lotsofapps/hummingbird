@@ -37,7 +37,13 @@ export function OfferList({
     <div className="olist">
       {items.map((item) => {
         const plan = planById.get(item.plan_version_id);
-        const state = project.stage === 'archived' ? 'archived' : item.stage;
+        const archived =
+          project.stage === 'archived' || item.stage === 'archived';
+        const live =
+          !archived &&
+          item.stage === 'published' &&
+          project.stage === 'published';
+        const state = archived ? 'archived' : live ? 'live' : item.stage;
         return (
           <a
             className="orow"
@@ -58,15 +64,25 @@ export function OfferList({
           >
             <span className="n">{item.slug}</span>
             <span className="p">
-              {plan
-                ? `${formatMoney(plan.price_minor, plan.currency)} · ${
-                    plan.quota
-                  } ${plan.quota_unit} · valid ${formatDuration(
-                    plan.validity_seconds,
-                  )}`
-                : item.display_metadata.name}
+              {plan ? (
+                <>
+                  <b>{formatMoney(plan.price_minor, plan.currency)}</b> ·{' '}
+                  {plan.quota} {plan.quota_unit} · valid{' '}
+                  {formatDuration(plan.validity_seconds)}
+                </>
+              ) : (
+                item.display_metadata.name
+              )}
             </span>
-            <span className={state === 'published' ? 's' : 's mut'}>
+            <span
+              className={
+                state === 'live'
+                  ? 's done'
+                  : state === 'archived'
+                    ? 's mut'
+                    : 's draft'
+              }
+            >
               {state}
               {!item.on_sale.on_sale ? ` · ${item.on_sale.reason}` : ''}
             </span>
@@ -92,7 +108,7 @@ export function NewOfferAction({
       <>
         <button
           type="button"
-          className="lnk"
+          className="btn off"
           disabled
           title="The project is archived."
         >
@@ -104,14 +120,14 @@ export function NewOfferAction({
   }
   return (
     <a
-      className="lnk new"
+      className="btn new"
       href="#"
       onClick={(event) => {
         event.preventDefault();
         onNew();
       }}
     >
-      New offer
+      + New offer
     </a>
   );
 }
@@ -169,11 +185,42 @@ export function OffersPage({
   const items = data?.items ?? [];
   const plans = data?.plans ?? [];
   const planCount = new Set(plans.map((plan) => plan.name)).size;
+  const liveCount = items.filter(
+    (item) => item.stage === 'published' && project.stage === 'published',
+  ).length;
+  const draftCount = items.length - liveCount;
 
   return (
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
+
+      <div className="deck">
+        <div className="deckctl">
+          <NewOfferAction project={project} onNew={() => setWizard(true)} />
+          <a
+            className="btn ghost"
+            href="/offers/plans"
+            onClick={(event) => {
+              event.preventDefault();
+              navigate('/offers/plans');
+            }}
+          >
+            Plans · {planCount} {pluralize(planCount, 'plan')}
+          </a>
+          <span className="sp" />
+          <span className="decksum">
+            <b>{items.length}</b> offers · <b>{liveCount}</b> live ·{' '}
+            <b>{draftCount}</b> draft
+          </span>
+        </div>
+      </div>
+
+      <div className="cols offershead">
+        <span>Offer</span>
+        <span className="c-terms">Plan terms</span>
+        <span className="r">Status</span>
+      </div>
 
       <OfferList
         project={project}
@@ -181,20 +228,6 @@ export function OffersPage({
         plans={plans}
         onOpen={(itemId) => navigate(`/offers/${encodeURIComponent(itemId)}`)}
       />
-
-      <div className="listacts">
-        <NewOfferAction project={project} onNew={() => setWizard(true)} />
-        <a
-          className="lnk"
-          href="/offers/plans"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/offers/plans');
-          }}
-        >
-          Plans · {planCount} {pluralize(planCount, 'plan')}
-        </a>
-      </div>
 
       {wizard && data && project.stage !== 'archived' ? (
         <OfferWizard

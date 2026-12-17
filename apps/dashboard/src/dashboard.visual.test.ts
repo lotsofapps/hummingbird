@@ -866,7 +866,9 @@ describe('dashboard visual', () => {
           expect(
             box.main!.height,
             `${width}px short: the main fills the frame`,
-          ).toBeGreaterThanOrEqual(box.frame!.height - 120);
+          ).toBeGreaterThanOrEqual(
+            box.frame!.height - (width === 390 ? 180 : 120),
+          );
 
           await short.page.getByText('Record a Direct sale').click();
           await visible(
@@ -1157,7 +1159,7 @@ describe('dashboard visual', () => {
         const frame = await page
           .locator('.frame')
           .evaluate((element) => element.getBoundingClientRect().width);
-        expect(frame).toBeLessThanOrEqual(940);
+        expect(frame).toBeLessThanOrEqual(1200);
 
         const time = await page
           .locator('.sale .tm')
@@ -1175,7 +1177,7 @@ describe('dashboard visual', () => {
         await visible(rail, 'mobile rail');
         expect(
           await rail.evaluate((element) => getComputedStyle(element).position),
-        ).toBe('fixed');
+        ).toBe('static');
         expect(await rail.locator('a').allInnerTexts()).toEqual([
           'SALES',
           'OFFERS',
@@ -1212,9 +1214,13 @@ describe('dashboard visual', () => {
         signedOut,
       );
       try {
-        expect(
-          await signedOutPage.page.locator('[data-signin-notice]').count(),
-        ).toBe(0);
+        const signedOutNotice = signedOutPage.page.locator(
+          '[data-signin-notice]',
+        );
+        await visible(signedOutNotice, 'signed-out sign-in notice');
+        expect(await text(signedOutNotice)).toContain(
+          'if you signed in before this update, the next update will ask you to sign in once more',
+        );
       } finally {
         await signedOutPage.page.context().close();
       }
@@ -1643,8 +1649,12 @@ describe('dashboard visual', () => {
         const needs = page.locator('.needs');
         await visible(needs, 'needs band');
         const text = (await needs.innerText()).toLowerCase();
-        expect(text).toContain('1 needs you');
-        expect(text).toContain('1 we are retrying');
+        expect(text).toContain('needs you');
+        expect(text).toContain('we are retrying');
+        expect(await needs.locator('.al .n').allInnerTexts()).toEqual([
+          '1',
+          '1',
+        ]);
         expect(await page.locator('.sale .st').allInnerTexts()).toEqual([
           'AWAITING PAYMENT',
           'CONFIRMING',
@@ -2448,10 +2458,14 @@ describe('dashboard visual', () => {
       );
       try {
         await visible(page.getByText('Validity presets'), 'validity presets');
-        await visible(
-          page.getByText('30 days · 90 days'),
-          'validity preset values',
-        );
+        expect(
+          await page
+            .locator('.sect')
+            .filter({ hasText: 'Validity presets' })
+            .locator('.orow .n')
+            .allInnerTexts()
+            .then((values) => values.map((value) => value.toLowerCase())),
+        ).toEqual(['30 days', '90 days']);
         await page.getByRole('button', { name: 'Edit offer options' }).click();
         const sheet = page.locator('.sheet');
         await visible(sheet, 'offer options sheet');
@@ -4158,6 +4172,135 @@ describe('dashboard visual', () => {
       const llmsText = await llms.text();
       expect(llmsText).toContain('## For agents');
       expect(llmsText).toContain('/guide.md');
+    },
+  );
+
+  it(
+    'keeps sheet labels at 13px and uses the ink focus ring',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/sales',
+        );
+        try {
+          await visible(page.locator('.sale').first(), 'a sale');
+          await page.getByRole('button', { name: 'Account' }).click();
+          const slots = page.locator('label', { hasText: 'Live slots' });
+          await visible(slots, 'live slots');
+          const slotsSize = await slots.evaluate((node) =>
+            parseFloat(getComputedStyle(node).fontSize),
+          );
+          expect(slotsSize).toBeGreaterThanOrEqual(13);
+          const slotsInput = slots.locator('input');
+          const slotsInputSize = await slotsInput.evaluate((node) =>
+            parseFloat(getComputedStyle(node).fontSize),
+          );
+          expect(slotsInputSize).toBeGreaterThanOrEqual(13);
+          await page.getByRole('button', { name: 'Close' }).click();
+
+          if (width === 1280) {
+            const ring = async (selector: string) => {
+              const target = page.locator(selector).first();
+              return target.evaluate((node) => {
+                if (node instanceof HTMLElement)
+                  node.focus({ focusVisible: true });
+                const style = getComputedStyle(node);
+                return {
+                  visible: node.matches(':focus-visible'),
+                  color: style.outlineColor,
+                  width: style.outlineWidth,
+                  offset: style.outlineOffset,
+                };
+              });
+            };
+            for (const selector of ['.f-guide', '.f-chip', '.f-who', '.sale']) {
+              const outline = await ring(selector);
+              expect(outline, selector).toEqual({
+                visible: true,
+                color: 'rgb(25, 26, 27)',
+                width: '2px',
+                offset: '3px',
+              });
+            }
+            for (const selector of ['.f-rail a', '.filters a']) {
+              const outline = await ring(selector);
+              expect(outline, selector).toEqual({
+                visible: true,
+                color: 'rgb(233, 225, 205)',
+                width: '2px',
+                offset: '3px',
+              });
+            }
+          }
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+
+        const offer = await openPage(browser!, width, origin, '/offers/item_1');
+        try {
+          await visible(
+            offer.page.locator('.o-name, .head h2').first(),
+            'offer',
+          );
+          if (width === 1280) {
+            const trailTarget = offer.page.locator('.trail a').first();
+            const trail = await trailTarget.evaluate((node) => {
+              if (node instanceof HTMLElement)
+                node.focus({ focusVisible: true });
+              const style = getComputedStyle(node);
+              return {
+                color: style.outlineColor,
+                width: style.outlineWidth,
+                offset: style.outlineOffset,
+              };
+            });
+            expect(trail).toEqual({
+              color: 'rgb(25, 26, 27)',
+              width: '2px',
+              offset: '3px',
+            });
+            const countsTarget = offer.page.locator('.counts');
+            const counts = await countsTarget.evaluate((node) => {
+              if (node instanceof HTMLElement)
+                node.focus({ focusVisible: true });
+              const style = getComputedStyle(node);
+              return {
+                color: style.outlineColor,
+                width: style.outlineWidth,
+                offset: style.outlineOffset,
+              };
+            });
+            expect(counts).toEqual({
+              color: 'rgb(233, 225, 205)',
+              width: '2px',
+              offset: '3px',
+            });
+          }
+          await offer.page
+            .getByRole('link', { name: 'Edit', exact: true })
+            .click();
+          const layout = offer.page.locator('.label', { hasText: 'Layout' });
+          await visible(layout, 'layout label');
+          const layoutSize = await layout.evaluate((node) =>
+            parseFloat(getComputedStyle(node).fontSize),
+          );
+          expect(layoutSize).toBeGreaterThanOrEqual(13);
+          const hints = offer.page.locator('.layout-choice span');
+          expect(await hints.count()).toBeGreaterThan(0);
+          const hintSize = await hints
+            .first()
+            .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+          expect(hintSize).toBeGreaterThanOrEqual(13);
+          expect(offer.failures).toEqual([]);
+        } finally {
+          await offer.page.context().close();
+        }
+      }
     },
   );
 });

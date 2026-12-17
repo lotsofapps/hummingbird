@@ -557,7 +557,7 @@ export function PlansPage({
   const selected = params.get('plan');
 
   const header = (
-    <>
+    <div className="head band-plans">
       <div className="trail">
         <a
           href="/offers"
@@ -571,10 +571,8 @@ export function PlansPage({
         <span className="sep">/</span>
         <span className="now">Plans</span>
       </div>
-      <div className="head band-plans">
-        <h2>Plans</h2>
-      </div>
-    </>
+      <h2>Plans</h2>
+    </div>
   );
 
   if (remote.loading && !remote.data && !remote.error) {
@@ -607,6 +605,39 @@ export function PlansPage({
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
+      <div className="deck">
+        <div className="deckctl">
+          {archived ? (
+            <>
+              <button
+                type="button"
+                className="btn off"
+                disabled
+                title="The project is archived."
+              >
+                New plan
+              </button>
+              <span className="quiet">The project is archived.</span>
+            </>
+          ) : (
+            <a
+              className="btn"
+              href="#"
+              onClick={(event) => {
+                event.preventDefault();
+                setCreating(true);
+              }}
+            >
+              + New plan
+            </a>
+          )}
+        </div>
+      </div>
+      <div className="cols planshead">
+        <span>Plan</span>
+        <span>Terms</span>
+        <span className="r">Version</span>
+      </div>
       <div className="olist">
         {current.map((plan) => (
           <button
@@ -617,7 +648,7 @@ export function PlansPage({
           >
             <span className="n">{plan.name}</span>
             <span className="p">
-              {formatMoney(plan.price_minor, plan.currency)} · used by{' '}
+              <b>{formatMoney(plan.price_minor, plan.currency)}</b> · used by{' '}
               {plan.items} {pluralize(plan.items, 'offer')}
             </span>
             <span className="s">v{plan.version}</span>
@@ -626,32 +657,6 @@ export function PlansPage({
         {current.length === 0 ? (
           <div className="empty">No plans yet.</div>
         ) : null}
-      </div>
-      <div className="listacts">
-        {archived ? (
-          <>
-            <button
-              type="button"
-              className="lnk"
-              disabled
-              title="The project is archived."
-            >
-              New plan
-            </button>
-            <span className="quiet">The project is archived.</span>
-          </>
-        ) : (
-          <a
-            className="lnk"
-            href="#"
-            onClick={(event) => {
-              event.preventDefault();
-              setCreating(true);
-            }}
-          >
-            New plan
-          </a>
-        )}
       </div>
       <p className="planhint">
         Each plan has one active version. Adding a version or rolling back moves

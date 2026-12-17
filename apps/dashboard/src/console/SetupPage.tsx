@@ -57,7 +57,7 @@ function SectionHead({
   navigate: (next: string) => void;
 }) {
   return (
-    <>
+    <div className={`head ${band}`}>
       <div className="trail">
         <a
           href="/setup"
@@ -71,10 +71,8 @@ function SectionHead({
         <span className="sep">/</span>
         <span className="now">{now}</span>
       </div>
-      <div className={`head ${band}`}>
-        <h2>{title}</h2>
-      </div>
-    </>
+      <h2>{title}</h2>
+    </div>
   );
 }
 
@@ -134,6 +132,10 @@ function SetupIndex({
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
+      <div className="cols setuphead">
+        <span>Section</span>
+        <span className="c-sum">Summary</span>
+      </div>
       <div className="slist">
         <a
           className="srow"
@@ -299,7 +301,7 @@ export function ProjectLifecycle({
             <div className="acts">
               <button
                 type="button"
-                className="lnk"
+                className="lnk dngr"
                 onClick={() => void unarchive()}
                 disabled={busy}
                 aria-busy={busy || undefined}
@@ -320,7 +322,7 @@ export function ProjectLifecycle({
           <div className="acts">
             <button
               type="button"
-              className="lnk"
+              className="lnk dngr"
               onClick={() => setConfirmUnarchive(true)}
             >
               Unarchive project
@@ -354,7 +356,7 @@ export function ProjectLifecycle({
           <div className="acts">
             <button
               type="button"
-              className="lnk"
+              className="lnk dngr"
               onClick={() => void archive()}
               disabled={busy}
               aria-busy={busy || undefined}
@@ -375,7 +377,7 @@ export function ProjectLifecycle({
         <div className="acts">
           <button
             type="button"
-            className="lnk"
+            className="lnk dngr"
             onClick={() => setConfirmArchive(true)}
           >
             Archive project
@@ -596,39 +598,78 @@ function ProjectSection({
       <div className="sect">
         <div className="k">Currencies</div>
         <div className="v">
-          {options.currencies.length > 0
-            ? options.currencies.join(' · ')
-            : 'none'}{' '}
-          <span className="mut">
-            three-letter codes plans and offers may use
-          </span>
+          {options.currencies.length > 0 ? (
+            <div className="olist">
+              {options.currencies.map((currency) => (
+                <div className="orow" key={currency}>
+                  <span className="n">{currency}</span>
+                  <span className="p">three-letter code</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="mut">none</span>
+          )}
+          <p className="note">
+            Each currency needs three uppercase letters. Offers may use any
+            listed here.
+          </p>
         </div>
       </div>
       <div className="sect">
         <div className="k">Units</div>
         <div className="v">
-          {options.quota_units.length > 0
-            ? options.quota_units.join(' · ')
-            : 'none'}{' '}
-          <span className="mut">the unit buyers see</span>
+          {options.quota_units.length > 0 ? (
+            <div className="olist">
+              {options.quota_units.map((unit) => (
+                <div className="orow" key={unit}>
+                  <span className="n">{unit}</span>
+                  <span className="p">unit</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="mut">none</span>
+          )}
+          <p className="note">The unit buyers see. Each row is one unit.</p>
         </div>
       </div>
       <div className="sect">
         <div className="k">Validity presets</div>
         <div className="v">
-          {options.validity_presets.length > 0
-            ? options.validity_presets.map(formatDuration).join(' · ')
-            : 'none'}{' '}
-          <span className="mut">how long access can last</span>
+          {options.validity_presets.length > 0 ? (
+            <div className="olist">
+              {options.validity_presets.map((seconds) => (
+                <div className="orow" key={seconds}>
+                  <span className="n">{formatDuration(seconds)}</span>
+                  <span className="p">access length</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="mut">none</span>
+          )}
+          <p className="note">Offers pick one of these access lengths.</p>
         </div>
       </div>
       <div className="sect">
         <div className="k">Operation names</div>
         <div className="v">
-          {options.operation_names.length > 0
-            ? options.operation_names.join(' · ')
-            : 'none'}{' '}
-          <span className="mut">each cost comes from the plan</span>
+          {options.operation_names.length > 0 ? (
+            <div className="olist">
+              {options.operation_names.map((name) => (
+                <div className="orow" key={name}>
+                  <span className="n">{name}</span>
+                  <span className="p">operation</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="mut">none</span>
+          )}
+          <p className="note">
+            Each cost comes from the plan. Each row is one operation name.
+          </p>
         </div>
       </div>
       <div className="sect">
@@ -1421,7 +1462,7 @@ function YourServiceSection({
             {connection ? (
               <button
                 type="button"
-                className="lnk"
+                className="lnk dngr"
                 onClick={() => setRemove(true)}
               >
                 Remove
@@ -1444,11 +1485,11 @@ function YourServiceSection({
             <div className="svc-list">
               {services.map((service) => (
                 <div className="svc-row" key={service.id}>
-                  <div className="svc-main">
-                    <b>{service.name}</b>
+                  <span className="n">{service.name}</span>
+                  <span className="p">
                     <span className="svc-url">{service.service_url}</span>
-                  </div>
-                  <div className="svc-acts">
+                  </span>
+                  <span className="s">
                     <button
                       type="button"
                       className="lnk"
@@ -1460,14 +1501,14 @@ function YourServiceSection({
                     </button>
                     <button
                       type="button"
-                      className="lnk"
+                      className="lnk dngr"
                       disabled={archived}
                       title={archived ? 'The project is archived.' : undefined}
                       onClick={() => setRemoveService(service)}
                     >
                       Remove
                     </button>
-                  </div>
+                  </span>
                 </div>
               ))}
             </div>
@@ -1510,7 +1551,7 @@ function YourServiceSection({
             The Creator API base URL, server key auth, endpoint contract, curl
             and paid-notice examples are in the public guide.
           </p>
-          <div className="guide-row">
+          <div className="acts">
             <a className="lnk" href="/guide#creator-api-base-url-and-auth">
               Base URL and auth
             </a>
@@ -1520,8 +1561,6 @@ function YourServiceSection({
             <a className="lnk" href="/guide#paid-notice">
               Paid notice
             </a>
-          </div>
-          <div className="guide-row">
             <a className="lnk" href="/guide">
               Public guide
             </a>
@@ -1563,7 +1602,7 @@ function YourServiceSection({
             <div className="acts">
               <button
                 type="button"
-                className="lnk"
+                className="lnk dngr"
                 onClick={() => void removeEndpoint()}
                 disabled={busy}
                 aria-busy={busy || undefined}
@@ -1618,7 +1657,7 @@ function YourServiceSection({
             <div className="acts">
               <button
                 type="button"
-                className="lnk"
+                className="lnk dngr"
                 onClick={() => void removeProjectService()}
                 disabled={serviceBusy}
                 aria-busy={serviceBusy || undefined}
@@ -1936,6 +1975,18 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
+      <div className="deck">
+        <div className="deckctl">
+          <button type="button" className="btn" onClick={() => setIssue(true)}>
+            Issue key
+          </button>
+        </div>
+      </div>
+      <div className="cols keyshead">
+        <span>Key</span>
+        <span>Id</span>
+        <span className="r">State</span>
+      </div>
       <div className="olist">
         {keys.map((key) => (
           <div className="orow" key={key.id}>
@@ -1943,7 +1994,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
             <span className="p">
               {key.id} · created {formatDate(key.created_at)}
             </span>
-            <span className={key.revoked_at ? 's mut' : 's'}>
+            <span className={key.revoked_at ? 's draft' : 's'}>
               {key.revoked_at ? (
                 'revoked'
               ) : (
@@ -1951,7 +2002,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
                   active ·{' '}
                   <button
                     type="button"
-                    className="lnk"
+                    className="lnk dngr"
                     onClick={() => setRevoke(key)}
                   >
                     Revoke
@@ -1962,15 +2013,6 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
           </div>
         ))}
         {keys.length === 0 ? <div className="empty">No keys yet.</div> : null}
-      </div>
-      <div className="listacts">
-        <button
-          type="button"
-          className="lnk new"
-          onClick={() => setIssue(true)}
-        >
-          Issue key
-        </button>
       </div>
       <div className="sect">
         <div className="k">Where it goes</div>
@@ -2029,7 +2071,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
             <div className="acts">
               <button
                 type="button"
-                className="lnk"
+                className="lnk dngr"
                 onClick={() => void revokeKey()}
                 disabled={busy}
                 aria-busy={busy || undefined}
@@ -2235,6 +2277,22 @@ function ActivitySection({
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
+      <div className="deck">
+        <div className="deckctl">
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => setSevenDays((value) => !value)}
+          >
+            {sevenDays ? 'Show today' : 'Show last 7 days'}
+          </button>
+        </div>
+      </div>
+      <div className="cols activityhead">
+        <span>Time</span>
+        <span>Event</span>
+        <span className="r">Actor</span>
+      </div>
       <div className="olist">
         {entries.map((entry) => (
           <button
@@ -2256,15 +2314,6 @@ function ActivitySection({
             {sevenDays ? 'No events in the last 7 days.' : 'No events today.'}
           </div>
         ) : null}
-      </div>
-      <div className="listacts">
-        <button
-          type="button"
-          className="lnk"
-          onClick={() => setSevenDays((value) => !value)}
-        >
-          {sevenDays ? 'Show today' : 'Show last 7 days'}
-        </button>
       </div>
       {open ? (
         <Sheet

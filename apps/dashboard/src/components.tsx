@@ -55,9 +55,12 @@ export function ErrorBanner({ message }: { message: string }) {
  */
 export function SignInNotice() {
   return (
-    <div className="signin-notice" role="status" data-signin-notice>
-      Sign-in is changing. If you signed in before this update, the next update
-      will ask you to sign in once more.
+    <div className="notice signin-notice" role="status" data-signin-notice>
+      <b>Notice</b>
+      <span>
+        Sign-in is changing. If you signed in before this update, the next
+        update will ask you to sign in once more.
+      </span>
     </div>
   );
 }
