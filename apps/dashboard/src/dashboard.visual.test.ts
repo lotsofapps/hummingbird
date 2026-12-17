@@ -4303,4 +4303,429 @@ describe('dashboard visual', () => {
       }
     },
   );
+
+  it(
+    'lays out the project header with edge padding, spaced badges and a paused notice',
+    { timeout: 120_000 },
+    async () => {
+      const paused = {
+        ...project,
+        on_sale: {
+          on_sale: false,
+          reason_code: 'plan_unpaid',
+          reason: 'The plan is unpaid.',
+          fix_url: '/setup/project',
+        },
+      };
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers',
+          { overrides: { '/v1/projects': [paused] } },
+        );
+        try {
+          const header = page.locator('[data-project-header]');
+          await visible(header, `${width}px project header`);
+          const pausedNotice = header.locator('[data-paused-notice]');
+          await visible(pausedNotice, `${width}px paused notice`);
+          expect(
+            (await text(header.locator('.project-header-top')))
+              .replace(/\s+/g, ' ')
+              .trim(),
+          ).toBe('published live');
+          const onSaleText = await text(header.locator('[data-on-sale]'));
+          expect(onSaleText).toContain('not selling — the plan is unpaid.');
+          expect(await text(pausedNotice)).toContain(
+            'selling is paused — the plan is unpaid.',
+          );
+          const layout = await header.evaluate((node) => {
+            const box = (selector: string) => {
+              const element = node.querySelector(selector);
+              if (!element) return null;
+              const rect = element.getBoundingClientRect();
+              return {
+                left: rect.left,
+                right: rect.right,
+                top: rect.top,
+                bottom: rect.bottom,
+              };
+            };
+            const rect = node.getBoundingClientRect();
+            const parent = node.parentElement!.getBoundingClientRect();
+            return {
+              paddingLeft: parseFloat(getComputedStyle(node).paddingLeft),
+              left: rect.left,
+              right: rect.right,
+              mainLeft: parent.left,
+              badge: box('[data-stage-badge]')!,
+              chip: box('[data-mode-chip]')!,
+              onSale: box('[data-on-sale]')!,
+              paused: box('[data-paused-notice]')!,
+            };
+          });
+          const pad = width === 1280 ? 32 : 16;
+          expect(layout.paddingLeft, `${width}px header padding`).toBe(pad);
+          expect(layout.left, `${width}px header fills main`).toBeCloseTo(
+            layout.mainLeft,
+            1,
+          );
+          expect(layout.badge.left, `${width}px badge inset`).toBeCloseTo(
+            layout.mainLeft + pad,
+            1,
+          );
+          expect(layout.onSale.left, `${width}px on-sale inset`).toBeCloseTo(
+            layout.mainLeft + pad,
+            1,
+          );
+          expect(layout.paused.left, `${width}px paused inset`).toBeCloseTo(
+            layout.mainLeft + pad,
+            1,
+          );
+          expect(
+            layout.chip.left - layout.badge.right,
+            `${width}px badges have a gap`,
+          ).toBeGreaterThanOrEqual(8);
+          expect(
+            Math.abs(layout.chip.top - layout.badge.top),
+            `${width}px badges share a row`,
+          ).toBeLessThanOrEqual(2);
+          expect(
+            layout.onSale.top,
+            `${width}px on-sale line sits below the badges`,
+          ).toBeGreaterThan(layout.badge.bottom);
+          expect(
+            layout.paused.top,
+            `${width}px paused notice sits below the on-sale line`,
+          ).toBeGreaterThan(layout.onSale.bottom);
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+          ).toBeLessThanOrEqual(1);
+          await captureLocator(header, `project-header-${width}.png`);
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'keeps the gallery Remove button on one line in the offer editor',
+    { timeout: 120_000 },
+    async () => {
+      const galleryItem = {
+        ...item,
+        presentation: {
+          ...item.presentation,
+          gallery_urls: [
+            'https://img.example/tide.svg',
+            'https://img.example/grove.svg',
+          ],
+        },
+      };
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers/item_1',
+          { overrides: { '/v1/items': [galleryItem] } },
+        );
+        try {
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'demo-item' }),
+            `${width}px offer heading`,
+          );
+          await page.getByRole('link', { name: 'Edit', exact: true }).click();
+          const sheet = page.locator('.sheet.wide');
+          await visible(sheet, `${width}px edit sheet`);
+          const rows = sheet.locator('.gallery-row');
+          expect(await rows.count(), `${width}px gallery rows`).toBe(2);
+          for (let index = 0; index < 2; index += 1) {
+            const row = rows.nth(index);
+            await visible(row, `${width}px gallery row ${index + 1}`);
+            const metrics = await row.evaluate((node) => {
+              const input = node.querySelector('input')!;
+              const button = node.querySelector('button')!;
+              const inputRect = input.getBoundingClientRect();
+              const buttonRect = button.getBoundingClientRect();
+              const rowRect = node.getBoundingClientRect();
+              const range = document.createRange();
+              range.selectNodeContents(button);
+              const lines = Array.from(range.getClientRects()).filter(
+                (rect) => rect.width > 0 && rect.height > 0,
+              );
+              const style = getComputedStyle(button);
+              return {
+                inputRight: inputRect.right,
+                inputMid: inputRect.top + inputRect.height / 2,
+                buttonLeft: buttonRect.left,
+                buttonRight: buttonRect.right,
+                buttonMid: buttonRect.top + buttonRect.height / 2,
+                buttonHeight: buttonRect.height,
+                rowRight: rowRect.right,
+                lines: lines.length,
+                lineHeight: Math.max(...lines.map((rect) => rect.height)),
+                whiteSpace: style.whiteSpace,
+                overflowWrap: style.overflowWrap,
+              };
+            });
+            expect(metrics.whiteSpace, `${width}px Remove is nowrap`).toBe(
+              'nowrap',
+            );
+            expect(
+              metrics.overflowWrap,
+              `${width}px Remove can break nowhere`,
+            ).toBe('normal');
+            expect(metrics.lines, `${width}px Remove stays on one line`).toBe(
+              1,
+            );
+            expect(
+              metrics.lineHeight,
+              `${width}px Remove text is one line tall`,
+            ).toBeLessThan(30);
+            expect(
+              metrics.buttonHeight,
+              `${width}px Remove button contains its line`,
+            ).toBeGreaterThanOrEqual(metrics.lineHeight);
+            expect(
+              metrics.buttonLeft,
+              `${width}px Remove follows the input`,
+            ).toBeGreaterThanOrEqual(metrics.inputRight);
+            expect(
+              Math.abs(metrics.inputMid - metrics.buttonMid),
+              `${width}px Remove aligns with the input`,
+            ).toBeLessThanOrEqual(2);
+            expect(
+              metrics.buttonRight,
+              `${width}px Remove stays inside the row`,
+            ).toBeLessThanOrEqual(metrics.rowRight + 1);
+          }
+          await captureLocator(sheet, `edit-gallery-${width}.png`);
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'centres the Switch project sheet in the viewport with room for long names',
+    { timeout: 120_000 },
+    async () => {
+      const longName = 'STG-FIXTURE-MXLUQBHK';
+      const longProject = {
+        ...project,
+        id: 'project_2',
+        name: longName,
+      };
+      for (const width of [1440, 390]) {
+        const height = width === 390 ? 844 : 900;
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/sales',
+          { overrides: { '/v1/projects': [project, longProject] } },
+        );
+        try {
+          await visible(page.locator('.sale').first(), `${width}px sales`);
+          await page.locator('.f-chip').click();
+          const sheet = page.locator('.sheet');
+          await visible(sheet, `${width}px project sheet`);
+          expect(
+            await sheet.evaluate((node) => node.classList.contains('wide')),
+            `${width}px project sheet is wide`,
+          ).toBe(true);
+          const geometry = await page.evaluate(() => {
+            const layer = document
+              .querySelector('.sheetlayer')!
+              .getBoundingClientRect();
+            const dialog = document
+              .querySelector('.sheet')!
+              .getBoundingClientRect();
+            return {
+              layer: {
+                left: layer.left,
+                right: layer.right,
+                top: layer.top,
+                bottom: layer.bottom,
+              },
+              sheet: {
+                left: dialog.left,
+                right: dialog.right,
+                top: dialog.top,
+                bottom: dialog.bottom,
+                width: dialog.width,
+              },
+              viewport: { width: innerWidth, height: innerHeight },
+            };
+          });
+          const sheetCenterX = (geometry.sheet.left + geometry.sheet.right) / 2;
+          const sheetCenterY = (geometry.sheet.top + geometry.sheet.bottom) / 2;
+          expect(
+            Math.abs(
+              sheetCenterX - (geometry.layer.left + geometry.layer.right) / 2,
+            ),
+            `${width}px sheet is centred across the viewport`,
+          ).toBeLessThanOrEqual(2);
+          expect(
+            Math.abs(
+              sheetCenterY - (geometry.layer.top + geometry.layer.bottom) / 2,
+            ),
+            `${width}px sheet is centred down the viewport`,
+          ).toBeLessThanOrEqual(2);
+          expect(
+            geometry.layer.left,
+            `${width}px layer covers the viewport from the left`,
+          ).toBe(0);
+          expect(
+            geometry.layer.top,
+            `${width}px layer covers the viewport from the top`,
+          ).toBe(0);
+          expect(geometry.layer.right).toBe(geometry.viewport.width);
+          expect(geometry.layer.bottom).toBe(geometry.viewport.height);
+          expect(
+            geometry.sheet.width,
+            `${width}px sheet is wide enough`,
+          ).toBeGreaterThan(width === 1440 ? 700 : 300);
+          expect(geometry.sheet.width).toBeLessThanOrEqual(width);
+          expect(geometry.sheet.left).toBeGreaterThanOrEqual(0);
+          expect(geometry.sheet.right).toBeLessThanOrEqual(width + 1);
+          expect(geometry.sheet.top).toBeGreaterThanOrEqual(0);
+          expect(geometry.sheet.bottom).toBeLessThanOrEqual(height + 1);
+
+          const name = sheet
+            .locator('.orow', { hasText: longName })
+            .first()
+            .locator('.n')
+            .first();
+          await visible(name, `${width}px long project name`);
+          expect(await text(name)).toBe(longName.toLowerCase());
+          const nameLines = await name.evaluate((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return Array.from(range.getClientRects()).filter(
+              (rect) => rect.width > 0 && rect.height > 0,
+            ).length;
+          });
+          expect(
+            nameLines,
+            `${width}px long project name stays on one line`,
+          ).toBe(1);
+          await captureLocator(sheet, `switch-project-${width}.png`);
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'returns from an offer to the list through the trail breadcrumb and the Offers rail',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers/item_1',
+        );
+        try {
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'demo-item' }),
+            `${width}px offer heading`,
+          );
+          const trail = page.locator('.trail a').first();
+          await visible(trail, `${width}px trail Offers link`);
+          const trailLook = await trail.evaluate((node) => {
+            const rect = node.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            const hits = (y: number) =>
+              document.elementFromPoint(rect.left + rect.width / 2, y) === node;
+            return {
+              decoration: style.textDecorationLine,
+              cursor: style.cursor,
+              center: hits(rect.top + rect.height / 2),
+              lower: hits(rect.bottom - 1),
+              height: rect.height,
+            };
+          });
+          expect(
+            trailLook.decoration,
+            `${width}px trail link is underlined`,
+          ).toContain('underline');
+          expect(trailLook.cursor, `${width}px trail link cursor`).toBe(
+            'pointer',
+          );
+          expect(
+            trailLook.center,
+            `${width}px trail link receives the click`,
+          ).toBe(true);
+          expect(
+            trailLook.lower,
+            `${width}px trail link bottom receives the click`,
+          ).toBe(true);
+          await captureLocator(
+            page.locator('.head'),
+            `offer-trail-${width}.png`,
+          );
+          await trail.click();
+          await expect
+            .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+            .toBe('/offers');
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'Offers' }),
+            `${width}px offers list`,
+          );
+
+          await page.locator('.orow').first().click();
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'demo-item' }),
+            `${width}px offer from list`,
+          );
+          const railOffers = page.locator('.f-rail a', { hasText: 'Offers' });
+          await visible(railOffers, `${width}px Offers rail link`);
+          expect(await railOffers.getAttribute('class')).toContain('on');
+          expect(await railOffers.getAttribute('href')).toBe('/offers');
+          await captureLocator(
+            page.locator('.f-rail'),
+            `offer-rail-${width}.png`,
+          );
+          expect(
+            await railOffers.evaluate((node) => getComputedStyle(node).cursor),
+          ).toBe('pointer');
+          const rest = await railOffers.evaluate(
+            (node) => getComputedStyle(node).backgroundColor,
+          );
+          await railOffers.hover();
+          await expect
+            .poll(() =>
+              railOffers.evaluate(
+                (node) => getComputedStyle(node).backgroundColor,
+              ),
+            )
+            .not.toBe(rest);
+          await railOffers.click();
+          await expect
+            .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+            .toBe('/offers');
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'Offers' }),
+            `${width}px offers list from rail`,
+          );
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
 });

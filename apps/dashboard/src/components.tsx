@@ -207,9 +207,6 @@ export function ProjectHeader({
         <span className="mode-chip" data-mode-chip data-mode={project.mode}>
           {modeLabels[project.mode]}
         </span>
-        <span className="mut">
-          {stageLabels[project.stage]} · {modeLabels[project.mode]}
-        </span>
       </div>
       <p
         className="on-sale-line"

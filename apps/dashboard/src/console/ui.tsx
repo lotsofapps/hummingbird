@@ -325,7 +325,7 @@ export function Sheet({
   label: string;
   name: string;
   meta?: ReactNode;
-  /** A wide sheet for the buyer preview and the item editor. */
+  /** A wide sheet for the buyer preview, item editor and project switch. */
   wide?: boolean;
   onClose: () => void;
   children: ReactNode;

@@ -293,7 +293,7 @@ export function ProjectSheet({
   }
 
   return (
-    <Sheet label="Projects" name="Switch project" onClose={onClose}>
+    <Sheet label="Projects" name="Switch project" wide onClose={onClose}>
       <div className="sect first">
         <div className="k">Projects</div>
         <div className="v">
