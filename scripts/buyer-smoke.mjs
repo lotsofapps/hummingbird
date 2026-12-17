@@ -6,7 +6,8 @@
 //   node scripts/buyer-smoke.mjs
 //
 // The script provisions a fresh creator and its creator connection, creates a
-// project whose checkout page is the fake creator, creates a plan and publishes an item,
+// project with both mode configs pointing at the fake creator's checkout page,
+// creates a plan and publishes an item,
 // reads it as a buyer, and drives checkout to the creator's page handoff. It then sends the paid notice the creator's service would send
 // after verifying Paddle's webhook, and repeats it. It redeems the claim code
 // for an entitlement, repeats the redemption to prove the refusal, and drives
@@ -231,12 +232,22 @@ try {
     undefined,
     creatorAuth,
   );
-  await call(
-    'PUT',
-    `/v1/projects/${project.id}/checkout-url`,
-    { checkout_url: fakeCheckoutUrl },
-    creatorAuth,
-  );
+  // The local fake endpoint is plain HTTP and the mode config route accepts
+  // only HTTPS service URLs, so the configs leave service_url unset; the item
+  // still names the fake's HTTPS use URL.
+  for (const mode of ['sandbox', 'live']) {
+    await call(
+      'PUT',
+      `/v1/projects/${project.id}/config/${mode}`,
+      {
+        service_url: null,
+        payment_path: 'provider_checkout',
+        checkout_url: fakeCheckoutUrl,
+        params: {},
+      },
+      creatorAuth,
+    );
+  }
   pass('project', project.id);
 
   const creatorConnectionId = provision(

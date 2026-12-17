@@ -2,7 +2,9 @@ export const platformOrigins = {
   development: 'http://buyer.localhost:8080',
   // The buyer host is the staging fleet's public buyer face: its server
   // proxies /v1/public/* and the paid notice to the Creator API, so buyers
-  // return there and keep a first-party purchase cookie.
+  // return there and keep a first-party purchase cookie. There is no
+  // production domain yet, so the staging buyer host is the production origin
+  // too.
   staging: 'https://hummingbird-buyer-sg.onrender.com',
   production: 'https://hummingbird-buyer-sg.onrender.com',
 } as const;

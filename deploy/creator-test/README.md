@@ -196,14 +196,15 @@ origin. The unsafe-address guard still runs on every call, so a published
 name that resolves to a loopback or private address is refused at checkout even
 with the allowlist entry.
 
-Set the project's `checkout_url` to this fake's `/checkout`; every offer in
-the project uses it, for example:
+Set the project's live mode config to Provider checkout with this fake's
+`/checkout` as the checkout URL; every offer in the live project uses it, for
+example:
 
 ```bash
-curl -fsS -X PUT http://127.0.0.1:3000/v1/projects/<project id>/checkout-url \
+curl -fsS -X PUT http://127.0.0.1:3000/v1/projects/<project id>/config/live \
   -H "authorization: Bearer <creator key>" \
   -H 'content-type: application/json' \
-  -d '{"checkout_url":"https://<fake>/checkout"}'
+  -d '{"service_url":null,"payment_path":"provider_checkout","checkout_url":"https://<fake>/checkout","params":{}}'
 ```
 
 The platform sends the buyer there and stores no provider credential. It never
