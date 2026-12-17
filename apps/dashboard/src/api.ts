@@ -29,10 +29,11 @@ import type {
   OperatorRequestsView,
   OrderView,
   PlanView,
+  ProjectMode,
   ProjectServiceView,
   ProjectView,
   SaveOfferOptionsRequest,
-  SaveProjectCheckoutUrlRequest,
+  SaveProjectConfigRequest,
   ServicePlanCheckoutRequest,
   ServicePlanCheckoutView,
   ServicePlanView,
@@ -158,11 +159,20 @@ export const api = {
       `/v1/projects/${encodeURIComponent(id)}`,
       input,
     ),
-  saveProjectCheckoutUrl: (id: string, input: SaveProjectCheckoutUrlRequest) =>
+  saveProjectConfig: (
+    id: string,
+    mode: ProjectMode,
+    input: SaveProjectConfigRequest,
+  ) =>
     request<ProjectView>(
       'PUT',
-      `/v1/projects/${encodeURIComponent(id)}/checkout-url`,
+      `/v1/projects/${encodeURIComponent(id)}/config/${mode}`,
       input,
+    ),
+  publishProject: (id: string) =>
+    request<ProjectView>(
+      'POST',
+      `/v1/projects/${encodeURIComponent(id)}/publish`,
     ),
   archiveProject: (id: string) =>
     request<ProjectView>(
@@ -238,6 +248,16 @@ export const api = {
     request<ItemView>(
       'POST',
       `/v1/items/${id}/publish?project_id=${projectId}`,
+    ),
+  archiveItem: (projectId: string, id: string) =>
+    request<ItemView>(
+      'POST',
+      `/v1/items/${id}/archive?project_id=${projectId}`,
+    ),
+  unarchiveItem: (projectId: string, id: string) =>
+    request<ItemView>(
+      'POST',
+      `/v1/items/${id}/unarchive?project_id=${projectId}`,
     ),
   listCoupons: () => request<{ coupons: CouponView[] }>('GET', '/v1/coupons'),
   createCoupon: (input: CreateCouponRequest) =>

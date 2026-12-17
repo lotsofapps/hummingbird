@@ -10,19 +10,26 @@ import type {
   ItemDetailView,
   ItemPresentation,
   ItemView,
+  ModeConfigView,
   OfferOptionsView,
+  OnSaleView,
+  PaymentPath,
   PlanDetailView,
   PlanView,
+  ProjectConfigView,
+  ProjectMode,
   ProjectServiceView,
+  ProjectStage,
   ProjectView,
   ProviderCatalogItem,
   ProviderPriceLinkView,
   PublicItem,
   SaveOfferOptionsRequest,
-  SaveProjectCheckoutUrlRequest,
+  SaveProjectConfigRequest,
   UpdateCouponRequest,
   UpdateItemRequest,
 } from '@hummingbird/contracts';
+import { deriveOnSale, emptyProjectConfig } from '@hummingbird/domain';
 import {
   CreatorRequestError,
   type CreatorFailureKind,
@@ -128,16 +135,23 @@ export type OfferAudit = {
   projectId?: string | null;
 };
 
+export type PlanAccessRecord = {
+  /** The account plan is active, in payment grace, or in launch grace. */
+  paid: boolean;
+  /** The project is within the account's paid live slots. */
+  withinLiveSlots: boolean;
+};
+
 export type ProjectRecord = {
   id: string;
   name: string;
-  environment?: 'sandbox' | 'live';
-  restricted?: boolean;
-  state: 'live' | 'archived';
+  stage: ProjectStage;
+  mode: ProjectMode;
+  config: ProjectConfigView;
+  plan?: PlanAccessRecord;
   endpointCount: number;
   planCount: number;
   itemCount: number;
-  checkoutUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -171,6 +185,7 @@ export type ItemRecord = {
   creatorConnectionId: string | null;
   displayMetadata: ItemView['display_metadata'];
   presentation: ItemPresentation;
+  stage: ProjectStage;
   publishedAt: Date | null;
   createdAt: Date;
 };
@@ -282,10 +297,17 @@ export type OfferStore = {
     now: Date;
     audit: OfferAudit;
   }): Promise<ProjectRecord>;
-  saveProjectCheckoutUrl(input: {
+  saveProjectConfig(input: {
     creatorId: string;
     projectId: string;
-    checkoutUrl: string | null;
+    mode: ProjectMode;
+    config: ModeConfigView;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ProjectRecord>;
+  publishProject(input: {
+    creatorId: string;
+    projectId: string;
     now: Date;
     audit: OfferAudit;
   }): Promise<ProjectRecord>;
@@ -411,6 +433,20 @@ export type OfferStore = {
     now: Date;
     audit: OfferAudit;
   }): Promise<ItemRecord>;
+  archiveItem(input: {
+    creatorId: string;
+    projectId: string;
+    itemId: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ItemRecord>;
+  unarchiveItem(input: {
+    creatorId: string;
+    projectId: string;
+    itemId: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ItemRecord>;
   listItems(creatorId: string, projectId: string): Promise<ItemRecord[]>;
   findProviderPriceLink?(input: {
     creatorId: string;
@@ -493,17 +529,37 @@ export type OfferDependencies = {
   log?: OfferLog | undefined;
 };
 
+function onSaleFor(
+  project: Pick<ProjectRecord, 'stage' | 'mode' | 'config' | 'plan'>,
+  offer?: { stage: ProjectStage } | null,
+): OnSaleView {
+  return deriveOnSale({
+    project: {
+      stage: project.stage,
+      mode: project.mode,
+      config: project.config ?? emptyProjectConfig(),
+    },
+    plan: project.plan
+      ? {
+          paid: project.plan.paid,
+          within_live_slots: project.plan.withinLiveSlots,
+        }
+      : { paid: true, within_live_slots: true },
+    ...(offer ? { offer: { stage: offer.stage } } : {}),
+  });
+}
+
 function projectView(project: ProjectRecord): ProjectView {
   return {
     id: project.id,
     name: project.name,
-    environment: project.environment ?? 'live',
-    state: project.state,
-    restricted: project.restricted ?? false,
+    stage: project.stage,
+    mode: project.mode,
+    config: project.config,
+    on_sale: onSaleFor(project),
     endpoint_count: project.endpointCount,
     plan_count: project.planCount,
     item_count: project.itemCount,
-    checkout_url: project.checkoutUrl,
     created_at: project.createdAt.toISOString(),
     updated_at: project.updatedAt.toISOString(),
   };
@@ -527,7 +583,10 @@ function planView(plan: PlanRecord): PlanView {
   };
 }
 
-function itemView(item: ItemRecord): ItemView {
+function itemView(
+  item: ItemRecord,
+  onSale: OnSaleView = { on_sale: true },
+): ItemView {
   return {
     id: item.id,
     project_id: item.projectId,
@@ -541,6 +600,8 @@ function itemView(item: ItemRecord): ItemView {
     creator_connection_id: item.creatorConnectionId,
     display_metadata: item.displayMetadata,
     presentation: item.presentation,
+    stage: item.stage,
+    on_sale: onSale,
     published_at: item.publishedAt?.toISOString() ?? null,
     created_at: item.createdAt.toISOString(),
   };
@@ -652,8 +713,8 @@ function composeServiceUrl(
   return composed;
 }
 
-/** A project may name one checkout page for all its offers. */
-function projectCheckoutUrl(value: string | null): string | null {
+/** A checkout page must be HTTPS without credentials. */
+function checkoutUrlValue(value: string | null): string | null {
   if (value === null) return null;
   let url: URL;
   try {
@@ -667,6 +728,65 @@ function projectCheckoutUrl(value: string | null): string | null {
       'checkout page must be HTTPS without credentials',
     );
   return url.toString();
+}
+
+function serviceUrlValue(value: string | null): string | null {
+  if (value === null || value.trim() === '') return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new CommerceError('invalid_request', 'service URL must be a URL');
+  }
+  if (
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    value.includes('#')
+  )
+    throw new CommerceError(
+      'invalid_request',
+      'service URL must be HTTPS without credentials or fragment',
+    );
+  return url.toString();
+}
+
+/**
+ * Validate one mode config. The payment path is chosen on purpose per mode:
+ * Provider checkout needs an HTTPS checkout URL; Direct sale needs none.
+ */
+function modeConfigValue(request: SaveProjectConfigRequest): ModeConfigView {
+  if (
+    request.payment_path !== null &&
+    request.payment_path !== 'provider_checkout' &&
+    request.payment_path !== 'direct_sale'
+  )
+    throw new CommerceError('invalid_request', 'payment path is invalid');
+  const paymentPath: PaymentPath | null = request.payment_path;
+  const checkoutUrl = checkoutUrlValue(request.checkout_url);
+  if (paymentPath === 'provider_checkout' && checkoutUrl === null)
+    throw new CommerceError(
+      'invalid_request',
+      'Provider checkout needs an HTTPS checkout URL.',
+    );
+  if (paymentPath !== 'provider_checkout' && checkoutUrl !== null)
+    throw new CommerceError(
+      'invalid_request',
+      'Only Provider checkout takes a checkout URL.',
+    );
+  const params: Record<string, string> = {};
+  for (const [key, value] of Object.entries(request.params ?? {})) {
+    const trimmed = key.trim();
+    if (!trimmed) continue;
+    params[trimmed] = value;
+  }
+  return {
+    service_url: serviceUrlValue(request.service_url),
+    payment_path: paymentPath,
+    checkout_url: paymentPath === 'provider_checkout' ? checkoutUrl : null,
+    params,
+  };
 }
 
 function planInput(request: {
@@ -720,13 +840,42 @@ export function createOfferUseCases({
     projectId: string,
   ): Promise<void> {
     const project = await store.findProject(creatorId, projectId);
-    if (project?.state === 'archived')
+    if (project?.stage === 'archived')
       throw new CommerceError('project_archived', 'The project is archived.');
-    if (project?.restricted)
+    if (project?.plan && !project.plan.paid)
       throw new CommerceError(
         'project_restricted',
         'The project is restricted.',
       );
+    if (project?.plan && !project.plan.withinLiveSlots)
+      throw new CommerceError(
+        'project_restricted',
+        'The project is restricted.',
+      );
+  }
+
+  function projectConfig(project: ProjectRecord): ProjectConfigView {
+    return project.config ?? emptyProjectConfig();
+  }
+
+  function creatorContext(project: ProjectRecord | null | undefined) {
+    if (!project) return {};
+    const config = projectConfig(project)[project.mode];
+    return {
+      mode: project.mode,
+      params: config?.params ?? {},
+      serviceUrl: config?.service_url ?? null,
+    };
+  }
+
+  async function itemOnSale(
+    creatorId: string,
+    item: Pick<ItemRecord, 'projectId' | 'stage'>,
+  ): Promise<OnSaleView> {
+    const project = await store.findProject(creatorId, item.projectId);
+    return project
+      ? onSaleFor(project, { stage: item.stage })
+      : { on_sale: true };
   }
 
   function audit(
@@ -785,7 +934,7 @@ export function createOfferUseCases({
           name,
           'project_created',
           {},
-          { name, environment: 'sandbox', state: 'live' },
+          { name, mode: 'sandbox', stage: 'draft' },
           at,
         ),
       });
@@ -818,27 +967,54 @@ export function createOfferUseCases({
       return projectView(project);
     },
 
-    async saveProjectCheckoutUrl(
+    async saveProjectConfig(
       creatorId: string,
       projectId: string,
-      request: SaveProjectCheckoutUrlRequest,
+      mode: ProjectMode,
+      request: SaveProjectConfigRequest,
     ): Promise<ProjectView> {
+      if (mode !== 'sandbox' && mode !== 'live')
+        throw new CommerceError('invalid_request', 'mode is invalid');
       await requireLiveProject(creatorId, projectId);
-      const checkoutUrl = projectCheckoutUrl(request.checkout_url);
+      const config = modeConfigValue(request);
       const at = now();
-      const project = await store.saveProjectCheckoutUrl({
+      const project = await store.saveProjectConfig({
         creatorId,
         projectId,
-        checkoutUrl,
+        mode,
+        config,
         now: at,
         audit: audit(
           'creator_service',
           creatorId,
           'project',
           projectId,
-          'project_checkout_url_saved',
+          'project_config_saved',
           {},
-          { checkout_url: checkoutUrl },
+          { mode, config },
+          at,
+        ),
+      });
+      return projectView(project);
+    },
+
+    async publishProject(
+      creatorId: string,
+      projectId: string,
+    ): Promise<ProjectView> {
+      const at = now();
+      const project = await store.publishProject({
+        creatorId,
+        projectId,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'project',
+          projectId,
+          'project_published',
+          { stage: 'draft' },
+          { stage: 'published' },
           at,
         ),
       });
@@ -860,8 +1036,8 @@ export function createOfferUseCases({
           'project',
           projectId,
           'project_archived',
-          { state: 'live' },
-          { state: 'archived' },
+          { stage: 'published' },
+          { stage: 'archived' },
           at,
         ),
       });
@@ -883,8 +1059,8 @@ export function createOfferUseCases({
           'project',
           projectId,
           'project_unarchived',
-          { state: 'archived' },
-          { state: 'live' },
+          { stage: 'archived' },
+          { stage: 'published' },
           at,
         ),
       });
@@ -1214,31 +1390,30 @@ export function createOfferUseCases({
     ): Promise<ItemView> {
       await requireLiveProject(creatorId, projectId);
       const at = now();
-      return itemView(
-        await store.createItem({
-          creatorId,
+      const created = await store.createItem({
+        creatorId,
+        projectId,
+        item: {
+          ...request,
+          service_url: serviceBaseUrl(request.service_url),
+        },
+        linkId: newLinkId(),
+        now: at,
+        audit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'sellable_item',
+            request.slug,
+            'item_created',
+            {},
+            { slug: request.slug },
+            at,
+          ),
           projectId,
-          item: {
-            ...request,
-            service_url: serviceBaseUrl(request.service_url),
-          },
-          linkId: newLinkId(),
-          now: at,
-          audit: {
-            ...audit(
-              'creator_service',
-              creatorId,
-              'sellable_item',
-              request.slug,
-              'item_created',
-              {},
-              { slug: request.slug },
-              at,
-            ),
-            projectId,
-          },
-        }),
-      );
+        },
+      });
+      return itemView(created, await itemOnSale(creatorId, created));
     },
 
     async createOffer(
@@ -1288,7 +1463,10 @@ export function createOfferUseCases({
           projectId,
         },
       });
-      return { plan: planView(created.plan), item: itemView(created.item) };
+      return {
+        plan: planView(created.plan),
+        item: itemView(created.item, await itemOnSale(creatorId, created.item)),
+      };
     },
 
     async updateItem(
@@ -1298,6 +1476,9 @@ export function createOfferUseCases({
       request: UpdateItemRequest,
     ): Promise<ItemView> {
       await requireLiveProject(creatorId, projectId);
+      const existing = await store.findItem(creatorId, projectId, itemId);
+      if (existing?.stage === 'archived')
+        throw new CommerceError('conflict', 'The offer is archived.');
       const at = now();
       const { project_id: _projectId, ...rawChanges } = request;
       void _projectId;
@@ -1307,28 +1488,27 @@ export function createOfferUseCases({
           ? { service_url: serviceBaseUrl(rawChanges.service_url) }
           : {}),
       };
-      return itemView(
-        await store.updateItem({
-          creatorId,
+      const updated = await store.updateItem({
+        creatorId,
+        projectId,
+        itemId,
+        changes,
+        now: at,
+        audit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'sellable_item',
+            itemId,
+            'item_updated',
+            {},
+            changes,
+            at,
+          ),
           projectId,
-          itemId,
-          changes,
-          now: at,
-          audit: {
-            ...audit(
-              'creator_service',
-              creatorId,
-              'sellable_item',
-              itemId,
-              'item_updated',
-              {},
-              changes,
-              at,
-            ),
-            projectId,
-          },
-        }),
-      );
+        },
+      });
+      return itemView(updated, await itemOnSale(creatorId, updated));
     },
 
     async publishItem(
@@ -1339,6 +1519,9 @@ export function createOfferUseCases({
       await requireLiveProject(creatorId, projectId);
       const item = await store.findItem(creatorId, projectId, itemId);
       if (!item) throw new CommerceError('not_found', 'item not found');
+      if (item.stage === 'archived')
+        throw new CommerceError('conflict', 'The offer is archived.');
+      const project = await store.findProject(creatorId, projectId);
       if (!item.serviceUrl)
         throw new CommerceError(
           'invalid_request',
@@ -1354,6 +1537,7 @@ export function createOfferUseCases({
         const fetched = await creator.fetchMetadata({
           connectionId: item.creatorConnectionId,
           productRef: item.productRef,
+          ...creatorContext(project),
         });
         if (fetched.product_ref !== item.productRef)
           throw new CreatorRequestError(
@@ -1382,32 +1566,99 @@ export function createOfferUseCases({
         throw new CommerceError('unavailable', failure.message);
       }
       const at = now();
-      return itemView(
-        await store.publishItem({
-          creatorId,
+      const published = await store.publishItem({
+        creatorId,
+        projectId,
+        itemId,
+        displayMetadata: metadata,
+        now: at,
+        audit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'sellable_item',
+            itemId,
+            'item_published',
+            { publishedAt: item.publishedAt, stage: item.stage },
+            { publishedAt: at, stage: 'published' },
+            at,
+          ),
           projectId,
-          itemId,
-          displayMetadata: metadata,
-          now: at,
-          audit: {
-            ...audit(
-              'creator_service',
-              creatorId,
-              'sellable_item',
-              itemId,
-              'item_published',
-              { publishedAt: item.publishedAt },
-              { publishedAt: at },
-              at,
-            ),
-            projectId,
-          },
-        }),
-      );
+        },
+      });
+      return itemView(published, await itemOnSale(creatorId, published));
+    },
+
+    async archiveItem(
+      creatorId: string,
+      projectId: string,
+      itemId: string,
+    ): Promise<ItemView> {
+      await requireLiveProject(creatorId, projectId);
+      const at = now();
+      const archived = await store.archiveItem({
+        creatorId,
+        projectId,
+        itemId,
+        now: at,
+        audit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'sellable_item',
+            itemId,
+            'item_archived',
+            { stage: 'published' },
+            { stage: 'archived' },
+            at,
+          ),
+          projectId,
+        },
+      });
+      return itemView(archived, await itemOnSale(creatorId, archived));
+    },
+
+    async unarchiveItem(
+      creatorId: string,
+      projectId: string,
+      itemId: string,
+    ): Promise<ItemView> {
+      await requireLiveProject(creatorId, projectId);
+      const at = now();
+      const item = await store.findItem(creatorId, projectId, itemId);
+      if (!item) throw new CommerceError('not_found', 'item not found');
+      const restored = await store.unarchiveItem({
+        creatorId,
+        projectId,
+        itemId,
+        now: at,
+        audit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'sellable_item',
+            itemId,
+            'item_unarchived',
+            { stage: 'archived' },
+            { stage: item.publishedAt ? 'published' : 'draft' },
+            at,
+          ),
+          projectId,
+        },
+      });
+      return itemView(restored, await itemOnSale(creatorId, restored));
     },
 
     async listItems(creatorId: string, projectId: string): Promise<ItemView[]> {
-      return (await store.listItems(creatorId, projectId)).map(itemView);
+      const project = await store.findProject(creatorId, projectId);
+      return (await store.listItems(creatorId, projectId)).map((item) =>
+        itemView(
+          item,
+          project
+            ? onSaleFor(project, { stage: item.stage })
+            : { on_sale: true },
+        ),
+      );
     },
 
     async getItem(
@@ -1430,7 +1681,7 @@ export function createOfferUseCases({
           provider: item.provider,
         })) ?? null;
       return {
-        item: itemView(item),
+        item: itemView(item, await itemOnSale(creatorId, item)),
         plan_version: planView(version),
         provider_price_id: providerPriceId,
       };
@@ -1453,6 +1704,9 @@ export function createOfferUseCases({
       if (!version)
         throw new CommerceError('not_found', 'plan version not found');
       const project = await store.findProject(creatorId, projectId);
+      const onSale = project
+        ? onSaleFor(project, { stage: item.stage })
+        : { on_sale: true as const };
       return {
         slug: item.slug,
         name: item.displayMetadata.name,
@@ -1468,7 +1722,10 @@ export function createOfferUseCases({
         endpoint_url: item.endpointUrl,
         seller_name: project?.name ?? 'the seller',
         operations: version.operations,
-        purchasable: true,
+        purchasable:
+          onSale.on_sale &&
+          project?.config?.live.payment_path === 'provider_checkout',
+        on_sale: onSale,
       };
     },
     async providerCatalog(creatorId: string): Promise<ProviderCatalogItem[]> {

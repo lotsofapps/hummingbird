@@ -52,7 +52,8 @@ type OrderRow = {
   validity_seconds: string;
   product_ref: string;
   display_metadata: OrderView['display_metadata'];
-  source: 'platform_checkout' | 'off_platform';
+  source: 'platform_checkout' | 'direct_sale';
+  mode: OrderView['mode'];
   payment_code: string | null;
   channel: string | null;
   ticket_state: 'active' | 'spent' | 'expired' | null;
@@ -80,6 +81,7 @@ function orderRecord(row: OrderRow): OrderRecord {
     productRef: row.product_ref,
     displayMetadata: row.display_metadata,
     source: row.source,
+    mode: row.mode,
     paymentCode: row.payment_code,
     channel: row.channel,
     ticketState: row.ticket_state,
@@ -100,8 +102,9 @@ const orderColumns = `commerce_order.id, commerce_order.project_id,
   (commerce_order.snapshot->>'validitySeconds')::bigint AS validity_seconds,
   commerce_order.snapshot->>'productRef' AS product_ref,
   commerce_order.snapshot->'metadata' AS display_metadata,
-  commerce_order.source, commerce_order.payment_code, commerce_order.channel,
-  ticket.state AS ticket_state, commerce_order.created_at`;
+  commerce_order.source, commerce_order.mode, commerce_order.payment_code,
+  commerce_order.channel, ticket.state AS ticket_state,
+  commerce_order.created_at`;
 
 export class PostgresCreatorReadStore implements CreatorReadStore {
   constructor(private readonly pool: Pool) {}
@@ -238,6 +241,10 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
   ): Promise<OrderRecord[]> {
     const result = await this.pool.query<OrderRow>(
       `SELECT ${orderColumns} FROM commerce_order
+       JOIN project
+         ON project.creator_id = commerce_order.creator_id
+        AND project.id = commerce_order.project_id
+        AND commerce_order.mode = project.environment
        LEFT JOIN ticket
          ON ticket.creator_id = commerce_order.creator_id
         AND ticket.order_id = commerce_order.id
@@ -256,6 +263,10 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
   ): Promise<OrderRecord | null> {
     const result = await this.pool.query<OrderRow>(
       `SELECT ${orderColumns} FROM commerce_order
+       JOIN project
+         ON project.creator_id = commerce_order.creator_id
+        AND project.id = commerce_order.project_id
+        AND commerce_order.mode = project.environment
        LEFT JOIN ticket
          ON ticket.creator_id = commerce_order.creator_id
         AND ticket.order_id = commerce_order.id
@@ -477,6 +488,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       fulfillment_status: ClaimRecord['fulfillmentStatus'];
       source: ClaimRecord['source'];
       payment_code: string | null;
+      mode: ClaimRecord['mode'];
     }>(
       `SELECT claim.id, order_row.project_id, claim.order_id, item.slug,
               claim.created_at AS issued_at,
@@ -492,11 +504,15 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
               entitlement.quota AS total,
               entitlement.revoked_at,
               order_row.payment_status, order_row.fulfillment_status,
-              order_row.source, order_row.payment_code
+              order_row.source, order_row.payment_code, claim.mode
        FROM claim_code AS claim
        JOIN commerce_order AS order_row
          ON order_row.creator_id = claim.creator_id
         AND order_row.id = claim.order_id
+       JOIN project
+         ON project.creator_id = claim.creator_id
+        AND project.id = order_row.project_id
+        AND claim.mode = project.environment
        JOIN sellable_item AS item
          ON item.creator_id = order_row.creator_id
         AND item.id = order_row.sellable_item_id
@@ -535,6 +551,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       revokedAt: row.revoked_at,
       source: row.source,
       paymentCode: row.payment_code,
+      mode: row.mode,
     }));
   }
 

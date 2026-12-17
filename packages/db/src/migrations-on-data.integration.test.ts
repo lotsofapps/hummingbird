@@ -488,7 +488,7 @@ suite('migrations against rows', () => {
       '2026-01-01T00:00:00Z',
     );
 
-    await applyMigrations(pool);
+    await applyMigrations(pool, { until: '0042_project_checkout_url.sql' });
 
     const backfilled = await pool.query<{
       name: string;
@@ -504,17 +504,6 @@ suite('migrations against rows', () => {
       { name: 'Tie', checkout_url: 'https://creator.example/v2' },
     ]);
 
-    const legacy = await pool.query<{ checkout_url: string | null }>(
-      `SELECT checkout_url FROM plan_version
-       WHERE creator_id = $1 AND project_id = $2 ORDER BY version`,
-      [creatorId, latestId],
-    );
-    expect(legacy.rows.map((row) => row.checkout_url)).toEqual([
-      'https://creator.example/old',
-      'https://creator.example/new',
-      null,
-    ]);
-
     for (const bad of [
       'http://creator.example/checkout',
       'https://user:pass@creator.example/checkout',
@@ -526,5 +515,254 @@ suite('migrations against rows', () => {
         ]),
       ).rejects.toThrow('project_checkout_url_check');
     }
+
+    await applyMigrations(pool);
+
+    const configs = await pool.query<{
+      name: string;
+      live: Record<string, unknown>;
+    }>(
+      `SELECT name, config->'live' AS live FROM project
+       WHERE creator_id = $1 ORDER BY name`,
+      [creatorId],
+    );
+    const empty = {
+      service_url: null,
+      payment_path: null,
+      checkout_url: null,
+      params: {},
+    };
+    expect(configs.rows).toEqual([
+      { name: 'Empty', live: empty },
+      {
+        name: 'Latest',
+        live: {
+          ...empty,
+          payment_path: 'provider_checkout',
+          checkout_url: 'https://creator.example/new',
+        },
+      },
+      {
+        name: 'Tie',
+        live: {
+          ...empty,
+          payment_path: 'provider_checkout',
+          checkout_url: 'https://creator.example/v2',
+        },
+      },
+    ]);
+
+    const legacy = await pool.query<{ checkout_url: string | null }>(
+      `SELECT checkout_url FROM plan_version
+       WHERE creator_id = $1 AND project_id = $2 ORDER BY version`,
+      [creatorId, latestId],
+    );
+    expect(legacy.rows.map((row) => row.checkout_url)).toEqual([
+      'https://creator.example/old',
+      'https://creator.example/new',
+      null,
+    ]);
+  });
+
+  it('backfills project stages, live config paths, offer stages and order modes', async () => {
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+    await applyMigrations(pool, { until: '0043_paid_order_actuals.sql' });
+
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const creatorId = creator.rows[0]!.id;
+    const projects = await pool.query<{
+      id: string;
+      name: string;
+    }>(
+      `INSERT INTO project
+         (creator_id, name, environment, state, made_live_at, checkout_url)
+       VALUES
+         ($1, 'LiveCheckout', 'live', 'live', now(),
+           'https://creator.example/checkout'),
+         ($1, 'Archived', 'sandbox', 'archived', null, null),
+         ($1, 'LiveNoPath', 'live', 'live', now(), null)
+       RETURNING id, name`,
+      [creatorId],
+    );
+    const byName = (name: string) =>
+      projects.rows.find((row) => row.name === name)!.id;
+    const liveCheckoutId = byName('LiveCheckout');
+    const archivedId = byName('Archived');
+
+    const connection = await pool.query<{ id: string }>(
+      `INSERT INTO creator_connection
+         (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
+       VALUES ($1, $2, 'https://creator.example/api', 'ciphertext')
+       RETURNING id`,
+      [creatorId, liveCheckoutId],
+    );
+    const plan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [creatorId, liveCheckoutId],
+    );
+    const planVersionId = plan.rows[0]!.id;
+    const insertItem = (slug: string, publishedAt: string | null) =>
+      pool.query<{ id: string }>(
+        `INSERT INTO sellable_item
+           (creator_id, project_id, slug, plan_version_id, provider,
+            product_ref, endpoint_url, creator_connection_id,
+            display_metadata, published_at)
+         VALUES ($1, $2, $3, $4, 'stripe', 'product-1',
+           'https://creator.example/api', $5, '{"name":"Seed"}'::jsonb, $6)
+         RETURNING id`,
+        [
+          creatorId,
+          liveCheckoutId,
+          slug,
+          planVersionId,
+          connection.rows[0]!.id,
+          publishedAt,
+        ],
+      );
+    const publishedItem = await insertItem('published-item', '2026-01-01Z');
+    const draftItem = await insertItem('draft-item', null);
+
+    const insertOrder = (itemId: string, source: string) =>
+      pool.query<{ id: string }>(
+        `INSERT INTO commerce_order
+           (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
+            payment_status, fulfillment_status, source)
+         VALUES ($1, $2, $3, $4, '{}', 'paid', 'fulfilled', $5)
+         RETURNING id`,
+        [creatorId, liveCheckoutId, itemId, planVersionId, source],
+      );
+    const claimOrder = await insertOrder(
+      publishedItem.rows[0]!.id,
+      'off_platform',
+    );
+    const ticketOrder = await insertOrder(
+      draftItem.rows[0]!.id,
+      'platform_checkout',
+    );
+
+    const claim = await pool.query<{ id: string }>(
+      `INSERT INTO claim_code
+         (creator_id, order_id, code_hash, code_ciphertext, created_at)
+       VALUES ($1, $2, $3, 'cipher', now()) RETURNING id`,
+      [creatorId, claimOrder.rows[0]!.id, 'c'.repeat(64)],
+    );
+    const ticket = await pool.query<{ id: string }>(
+      `INSERT INTO ticket
+         (creator_id, project_id, sellable_item_id, order_id, token_hash,
+          token_nonce, mint_idempotency_key_hash, state, attestor_id,
+          amount_minor, currency, reservation_id, reservation_expires_at,
+          created_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8, 500, 'USD',
+         'res-1', now() + interval '40 days', now(),
+         now() + interval '30 days')
+       RETURNING id`,
+      [
+        creatorId,
+        liveCheckoutId,
+        draftItem.rows[0]!.id,
+        ticketOrder.rows[0]!.id,
+        'a'.repeat(64),
+        'n'.repeat(32),
+        'b'.repeat(64),
+        creatorId,
+      ],
+    );
+
+    await applyMigrations(pool);
+
+    const migratedProjects = await pool.query<{
+      name: string;
+      stage: string;
+      config: {
+        sandbox: Record<string, unknown>;
+        live: Record<string, unknown>;
+      };
+    }>(
+      `SELECT name, stage, config FROM project
+       WHERE creator_id = $1 ORDER BY name`,
+      [creatorId],
+    );
+    const empty = {
+      service_url: null,
+      payment_path: null,
+      checkout_url: null,
+      params: {},
+    };
+    expect(migratedProjects.rows).toEqual([
+      {
+        name: 'Archived',
+        stage: 'archived',
+        config: { sandbox: empty, live: empty },
+      },
+      {
+        name: 'LiveCheckout',
+        stage: 'published',
+        config: {
+          sandbox: empty,
+          live: {
+            ...empty,
+            payment_path: 'provider_checkout',
+            checkout_url: 'https://creator.example/checkout',
+          },
+        },
+      },
+      {
+        name: 'LiveNoPath',
+        stage: 'published',
+        config: { sandbox: empty, live: empty },
+      },
+    ]);
+
+    const migratedItems = await pool.query<{ slug: string; stage: string }>(
+      `SELECT slug, stage FROM sellable_item
+       WHERE creator_id = $1 ORDER BY slug`,
+      [creatorId],
+    );
+    expect(migratedItems.rows).toEqual([
+      { slug: 'draft-item', stage: 'draft' },
+      { slug: 'published-item', stage: 'published' },
+    ]);
+
+    const migratedOrders = await pool.query<{
+      id: string;
+      source: string;
+      mode: string;
+    }>(
+      `SELECT id, source, mode FROM commerce_order
+       WHERE creator_id = $1 ORDER BY source`,
+      [creatorId],
+    );
+    expect(migratedOrders.rows).toEqual([
+      {
+        id: claimOrder.rows[0]!.id,
+        source: 'direct_sale',
+        mode: 'live',
+      },
+      {
+        id: ticketOrder.rows[0]!.id,
+        source: 'platform_checkout',
+        mode: 'live',
+      },
+    ]);
+
+    const migratedClaim = await pool.query<{ mode: string }>(
+      'SELECT mode FROM claim_code WHERE id = $1',
+      [claim.rows[0]!.id],
+    );
+    expect(migratedClaim.rows[0]?.mode).toBe('live');
+    const migratedTicket = await pool.query<{ mode: string }>(
+      'SELECT mode FROM ticket WHERE id = $1',
+      [ticket.rows[0]!.id],
+    );
+    expect(migratedTicket.rows[0]?.mode).toBe('live');
+
+    expect(archivedId).toBeTruthy();
   });
 });

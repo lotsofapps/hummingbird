@@ -111,7 +111,7 @@ describe('stageHelp', () => {
   it('explains an off-platform spent ticket with an issued claim code', () => {
     expect(
       stageHelp(
-        { ...order, source: 'off_platform', ticket_state: 'spent' },
+        { ...order, source: 'direct_sale', ticket_state: 'spent' },
         issuedClaim,
         undefined,
       ),
@@ -121,7 +121,7 @@ describe('stageHelp', () => {
   it('explains an off-platform spent ticket redeemed from the sale link', () => {
     expect(
       stageHelp(
-        { ...order, source: 'off_platform', ticket_state: 'spent' },
+        { ...order, source: 'direct_sale', ticket_state: 'spent' },
         undefined,
         activeEntitlement,
       ),
@@ -169,10 +169,10 @@ describe('stageHelp', () => {
   it('names an off-platform sale link that expired before opening', () => {
     expect(
       stageHelp(
-        { ...order, source: 'off_platform', ticket_state: 'expired' },
+        { ...order, source: 'direct_sale', ticket_state: 'expired' },
         undefined,
         undefined,
       ),
-    ).toBe('The off-platform sale link expired before the buyer opened it.');
+    ).toBe('The Direct sale link expired before the buyer opened it.');
   });
 });

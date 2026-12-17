@@ -40,8 +40,9 @@ suite('db run events integration', () => {
     );
     const project = await pool.query<{ id: string }>(
       `INSERT INTO project
-         (creator_id, name, environment, made_live_at, checkout_url)
-       VALUES ($1, 'Default', 'live', now(), 'https://creator.example/checkout')
+         (creator_id, name, environment, stage, made_live_at, config)
+       VALUES ($1, 'Default', 'live', 'published', now(),
+         '{"sandbox":{"service_url":null,"payment_path":null,"checkout_url":null,"params":{}},"live":{"service_url":"https://creator.example/api","payment_path":"provider_checkout","checkout_url":"https://creator.example/checkout","params":{}}}'::jsonb)
        RETURNING id`,
       [creatorId],
     );
@@ -70,9 +71,10 @@ suite('db run events integration', () => {
       `INSERT INTO sellable_item
         (creator_id, project_id, slug, link_id, plan_version_id, provider,
          product_ref, endpoint_url, creator_connection_id,
-         display_metadata, published_at)
+         display_metadata, published_at, stage)
        VALUES ($1, $2, 'item-one', 'runEvent0001', $3, 'stripe', 'product-1',
-         'https://creator.example/api', $4, '{"name":"Starter"}', now())
+         'https://creator.example/api', $4, '{"name":"Starter"}', now(),
+         'published')
        RETURNING id`,
       [creatorId, projectId, plan.rows[0]!.id, creatorConnectionId],
     );

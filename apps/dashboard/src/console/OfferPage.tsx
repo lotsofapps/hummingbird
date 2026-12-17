@@ -179,11 +179,11 @@ function OfferEditSheet({
       label="Offer"
       name="Edit"
       meta={`${item.slug} · ${
-        project.state === 'archived'
+        item.stage === 'archived'
           ? 'archived'
-          : item.published_at
+          : item.stage === 'published' && project.stage === 'published'
             ? 'live'
-            : 'draft'
+            : item.stage
       }`}
       wide
       onClose={onClose}
@@ -407,7 +407,7 @@ function PreviewSheet({
           <span className="mut">same link for every buyer</span>
         </div>
       </div>
-      {!item.published_at ? (
+      {item.stage === 'draft' ? (
         <div className="sect">
           <div className="k" />
           <div className="v">
@@ -908,11 +908,11 @@ export function OfferStateLabel({
 }) {
   return (
     <div className="o-state">
-      {project.state === 'archived'
+      {project.stage === 'archived' || item.stage === 'archived'
         ? 'archived'
-        : item.published_at
+        : item.stage === 'published' && project.stage === 'published'
           ? 'live'
-          : 'draft'}
+          : item.stage}
     </div>
   );
 }
@@ -936,8 +936,11 @@ export function OfferActions({
   onClaimCode: () => void;
   onPublish: () => void;
 }) {
-  const archived = project.state === 'archived';
-  const archivedReason = 'The project is archived.';
+  const archived = project.stage === 'archived' || item.stage === 'archived';
+  const archivedReason =
+    project.stage === 'archived'
+      ? 'The project is archived.'
+      : 'The offer is archived.';
   return (
     <div className="pageacts">
       {archived ? (
@@ -982,7 +985,7 @@ export function OfferActions({
         Issue claim code
       </button>
       {claimRefusal ? <span className="quiet">{claimRefusal}</span> : null}
-      {!item.published_at ? (
+      {item.stage === 'draft' ? (
         <button
           type="button"
           className="lnk"
@@ -1005,7 +1008,7 @@ export function ServiceUrlNotice({ item }: { item: ItemView }) {
   return (
     <div className="note service-url-note" data-service-url-required>
       <b>Service URL required.</b>{' '}
-      {item.published_at
+      {item.stage === 'published'
         ? "This offer has no Service URL yet, so buyers get no direct use link. Edit it and choose a service for your buyer's use link."
         : 'Edit this offer and choose a service before publishing.'}
     </div>
@@ -1146,11 +1149,11 @@ export function OfferPage({
   const buy = item ? buyLink(item.link_id, buyerOrigin) : '';
   // The API refuses these before it writes anything, so say why up front.
   const archivedReason =
-    project.state === 'archived' ? 'The project is archived.' : null;
+    project.stage === 'archived' ? 'The project is archived.' : null;
   const claimRefusal = !item
     ? null
     : (archivedReason ??
-      (!item.published_at
+      (item.stage === 'draft'
         ? 'Publish this offer first.'
         : !plan?.current
           ? 'The plan version is not current.'
@@ -1455,7 +1458,7 @@ export function OfferPage({
         <p className="note">
           Call the claim code route from your server with a creator API key, or
           give an outside system an item-scoped integration link. Each call
-          records one off-platform sale and returns one claim code.
+          records one Direct sale and returns one claim code.
         </p>
         <div className="kv api-kv">
           <div className="k">Item ID</div>

@@ -191,7 +191,7 @@ function MintSheet({
 
   return (
     <Sheet
-      label="Off-platform sale"
+      label="Direct sale"
       name="Record a sale"
       meta="the buyer paid you elsewhere"
       onClose={onClose}
@@ -327,7 +327,7 @@ function SalePane({
       <div className="plabel">
         {claim
           ? 'Claim'
-          : order.source === 'off_platform'
+          : order.source === 'direct_sale'
             ? 'Sale link'
             : 'Payment'}
       </div>
@@ -340,8 +340,8 @@ function SalePane({
               )
                 .toUpperCase()
                 .slice(4, 8)}-••••`
-            : order.source === 'off_platform'
-              ? 'Off-platform sale'
+            : order.source === 'direct_sale'
+              ? 'Direct sale'
               : 'Waiting on your notice'}
       </div>
       <div className="pnote">
@@ -359,15 +359,15 @@ function SalePane({
           `${order.provider} · ${order.payment_status}`,
           paidNotes(
             order,
-            order.source === 'off_platform'
+            order.source === 'direct_sale'
               ? [
-                  'paid elsewhere',
+                  'paid directly to you',
                   order.channel ?? 'channel not named',
                   ...(order.payment_code
                     ? [`payment code ${order.payment_code}`]
                     : []),
                 ]
-              : ['hosted checkout'],
+              : ['Provider checkout'],
           ),
         )}
         {fact(
@@ -413,8 +413,8 @@ function SalePane({
         )}
         {fact(
           'Source',
-          order.source === 'off_platform' ? 'off-platform' : 'hosted checkout',
-          [order.source === 'off_platform' ? 'minted link' : 'offer buy link'],
+          order.source === 'direct_sale' ? 'Direct sale' : 'Provider checkout',
+          [order.source === 'direct_sale' ? 'minted link' : 'offer buy link'],
         )}
       </div>
       {actionError ? <ErrorNote error={actionError} /> : null}
@@ -855,7 +855,7 @@ export function SalesPage({
             setMintOpen(true);
           }}
         >
-          Record an off-platform sale
+          Record a Direct sale
         </a>
       </div>
 

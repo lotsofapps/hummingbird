@@ -313,7 +313,7 @@ class MemoryServicePlanStore implements ServicePlanStore {
         (entry) => entry.id === input.projectId,
       );
       if (!project) throw new CommerceError('not_found', 'project not found');
-      if (project.environment === 'live')
+      if (project.environment === 'live' && project.stage !== 'archived')
         return {
           id: project.id,
           name: project.name,
@@ -332,6 +332,7 @@ class MemoryServicePlanStore implements ServicePlanStore {
           'No live slot is available for this account.',
         );
       project.environment = 'live';
+      project.stage = 'published';
       project.madeLiveAt = input.now;
       this.audits.push(input.audit);
       return {
@@ -355,7 +356,7 @@ function project(
     id,
     name: `Project ${id}`,
     environment: 'live',
-    state: 'live',
+    stage: 'published',
     madeLiveAt: new Date('2026-01-01T00:00:00Z'),
     createdAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
@@ -433,19 +434,34 @@ function offerStoreFor(
 ): OfferStore {
   const record = (entry: ServicePlanProject) => {
     const now = at();
+    const restricted = restrictedProjectIds(
+      stateOf(memory.plan, now),
+      memory.projects,
+      now,
+    ).has(entry.id);
     return {
       id: entry.id,
       name: entry.name,
-      environment: entry.environment,
-      state: entry.state,
-      restricted:
-        entry.environment === 'live' &&
-        memory.plan &&
-        restrictedProjectIds(
-          stateOf(memory.plan, now),
-          memory.projects,
-          now,
-        ).has(entry.id),
+      stage: entry.stage,
+      mode: entry.environment,
+      config: {
+        sandbox: {
+          service_url: null,
+          payment_path: null,
+          checkout_url: null,
+          params: {},
+        },
+        live: {
+          service_url: null,
+          payment_path: null,
+          checkout_url: null,
+          params: {},
+        },
+      },
+      plan: {
+        paid: activePlanStatus(effectivePlanStatus(memory.plan, now)),
+        withinLiveSlots: !restricted,
+      },
       endpointCount: 0,
       planCount: 0,
       itemCount: 0,
@@ -458,7 +474,8 @@ function offerStoreFor(
       const now = input.now;
       const limit = sandboxLimit(stateOf(memory.plan, now), now);
       const count = memory.projects.filter(
-        (entry) => entry.environment === 'sandbox' && entry.state === 'live',
+        (entry) =>
+          entry.environment === 'sandbox' && entry.stage !== 'archived',
       ).length;
       if (count >= limit)
         throw new CommerceError(
@@ -468,6 +485,7 @@ function offerStoreFor(
       const created = project(`project-${memory.projects.length + 1}`, {
         name: input.name,
         environment: 'sandbox',
+        stage: 'draft',
         madeLiveAt: null,
         createdAt: now,
       });
@@ -487,7 +505,7 @@ function offerStoreFor(
         (entry) => entry.id === input.projectId,
       );
       if (!found) throw new CommerceError('not_found', 'project not found');
-      if (found.state === 'live') found.state = 'archived';
+      found.stage = 'archived';
       memory.audits.push(input.audit);
       return record(found);
     },
@@ -498,13 +516,14 @@ function offerStoreFor(
         (entry) => entry.id === input.projectId,
       );
       if (!found) throw new CommerceError('not_found', 'project not found');
-      if (found.state === 'archived') {
+      if (found.stage === 'archived') {
         const now = input.now;
         if (found.environment === 'live') {
           if (
             !activePlanStatus(effectivePlanStatus(memory.plan, now)) ||
             memory.projects.filter(
-              (entry) => entry.environment === 'live' && entry.state === 'live',
+              (entry) =>
+                entry.environment === 'live' && entry.stage !== 'archived',
             ).length >= memory.plan.paidLiveSlots
           )
             throw new CommerceError(
@@ -513,7 +532,7 @@ function offerStoreFor(
             );
           found.madeLiveAt = now;
         }
-        found.state = 'live';
+        found.stage = 'published';
       }
       memory.audits.push(input.audit);
       return record(found);
@@ -683,13 +702,13 @@ describe('service plan use cases', () => {
     memory.projects = [
       project('p1', { environment: 'sandbox', madeLiveAt: null }),
       project('p2', { environment: 'live' }),
-      project('p3', { environment: 'live', state: 'archived' }),
+      project('p3', { environment: 'live', stage: 'archived' }),
     ];
     const offers = offersFor(memory, () => now);
     await expect(
       offers.unarchiveProject(creatorId, 'p3'),
     ).rejects.toMatchObject({ code: 'no_live_slot' });
-    expect(memory.projects.find((entry) => entry.id === 'p3')?.state).toBe(
+    expect(memory.projects.find((entry) => entry.id === 'p3')?.stage).toBe(
       'archived',
     );
     await offers.archiveProject(creatorId, 'p2');
@@ -700,8 +719,8 @@ describe('service plan use cases', () => {
     ).rejects.toMatchObject({ code: 'no_live_slot' });
     await offers.archiveProject(creatorId, 'p1');
     const restored = await offers.unarchiveProject(creatorId, 'p3');
-    expect(restored.state).toBe('live');
-    expect(restored.environment).toBe('live');
+    expect(restored.stage).toBe('published');
+    expect(restored.mode).toBe('live');
   });
 
   it('keeps live projects serving for 7 days past due and restricts them after day 7', async () => {
@@ -763,7 +782,7 @@ describe('service plan use cases', () => {
     await plan.sweep();
     expect(memory.entitlements).toEqual(['ent-1']);
     expect(memory.projects).toHaveLength(1);
-    expect(memory.projects[0]!.state).toBe('live');
+    expect(memory.projects[0]!.stage).toBe('published');
     expect(
       memory.audits.some((audit) => audit.action === 'project_restricted'),
     ).toBe(true);

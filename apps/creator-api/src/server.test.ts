@@ -47,11 +47,24 @@ import { createServer, type CreatorApiDependencies } from './server.js';
 import { createSignInAuth } from './sign-in.js';
 
 const projectId = '11111111-1111-4111-8111-111111111111';
+const emptyModeConfig = {
+  service_url: null,
+  payment_path: null,
+  checkout_url: null,
+  params: {},
+};
+const liveModeConfig = {
+  service_url: 'https://creator.example/api',
+  payment_path: 'provider_checkout' as const,
+  checkout_url: 'https://creator.example/checkout',
+  params: {},
+};
 const project = {
   id: projectId,
   name: 'Default',
-  state: 'live' as const,
-  checkoutUrl: null,
+  stage: 'published' as const,
+  mode: 'live' as const,
+  config: { sandbox: emptyModeConfig, live: liveModeConfig },
   endpointCount: 0,
   planCount: 0,
   itemCount: 0,
@@ -86,16 +99,23 @@ function offers(): OfferStore {
     findProject: vi.fn<OfferStore['findProject']>(async () => project),
     createProject: vi.fn<OfferStore['createProject']>(async () => project),
     renameProject: vi.fn<OfferStore['renameProject']>(async () => project),
-    saveProjectCheckoutUrl: vi.fn<OfferStore['saveProjectCheckoutUrl']>(
-      async ({ checkoutUrl }) => ({ ...project, checkoutUrl }),
+    saveProjectConfig: vi.fn<OfferStore['saveProjectConfig']>(
+      async ({ mode, config }) => ({
+        ...project,
+        config: { ...project.config, [mode]: config },
+      }),
     ),
+    publishProject: vi.fn<OfferStore['publishProject']>(async () => ({
+      ...project,
+      stage: 'published',
+    })),
     archiveProject: vi.fn<OfferStore['archiveProject']>(async () => ({
       ...project,
-      state: 'archived',
+      stage: 'archived',
     })),
     unarchiveProject: vi.fn<OfferStore['unarchiveProject']>(async () => ({
       ...project,
-      state: 'live',
+      stage: 'published',
     })),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
@@ -129,6 +149,7 @@ function offers(): OfferStore {
           gallery_urls: [],
         },
         serviceUrl: null,
+        stage: 'draft',
         publishedAt: null,
         createdAt: new Date('2026-01-01T00:00:00Z'),
       },
@@ -136,6 +157,8 @@ function offers(): OfferStore {
     findItem: vi.fn<OfferStore['findItem']>(async () => null),
     updateItem: vi.fn<OfferStore['updateItem']>(),
     publishItem: vi.fn<OfferStore['publishItem']>(),
+    archiveItem: vi.fn<OfferStore['archiveItem']>(),
+    unarchiveItem: vi.fn<OfferStore['unarchiveItem']>(),
     listItems: vi.fn<OfferStore['listItems']>(async () => []),
     provisionCreator: vi.fn<OfferStore['provisionCreator']>(async () => ({
       creatorId: 'creator-2',
@@ -286,6 +309,9 @@ function inMemoryConnections(
         ? { endpointUrl: row.endpointUrl, bearerToken: row.bearerToken }
         : null;
     },
+    async projectContext() {
+      return { mode: 'live' as const, params: {}, serviceUrl: null };
+    },
   };
 }
 
@@ -434,7 +460,7 @@ describe('creator API routes', () => {
     expect(archived.statusCode).toBe(200);
     expect(archived.json()).toMatchObject({
       id: projectId,
-      state: 'archived',
+      stage: 'archived',
     });
     expect(store.archiveProject).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -450,7 +476,10 @@ describe('creator API routes', () => {
       headers,
     });
     expect(restored.statusCode).toBe(200);
-    expect(restored.json()).toMatchObject({ id: projectId, state: 'live' });
+    expect(restored.json()).toMatchObject({
+      id: projectId,
+      stage: 'published',
+    });
     expect(store.unarchiveProject).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
@@ -486,7 +515,7 @@ describe('creator API routes', () => {
       vi.fn<NonNullable<OfferStore['removeProjectService']>>();
     vi.mocked(store.findProject).mockResolvedValue({
       ...project,
-      state: 'archived',
+      stage: 'archived',
     });
     server = app(store);
     const headers = { authorization: 'Bearer creator-key' };
@@ -505,8 +534,13 @@ describe('creator API routes', () => {
     const requests = [
       {
         method: 'PUT' as const,
-        url: `/v1/projects/${projectId}/checkout-url`,
-        payload: { checkout_url: 'https://creator.example/checkout' },
+        url: `/v1/projects/${projectId}/config/live`,
+        payload: {
+          service_url: 'https://creator.example/api',
+          payment_path: 'provider_checkout',
+          checkout_url: 'https://creator.example/checkout',
+          params: {},
+        },
       },
       {
         method: 'PUT' as const,
@@ -613,7 +647,7 @@ describe('creator API routes', () => {
         message: 'The project is archived.',
       });
     }
-    expect(store.saveProjectCheckoutUrl).not.toHaveBeenCalled();
+    expect(store.saveProjectConfig).not.toHaveBeenCalled();
     expect(store.saveOfferOptions).not.toHaveBeenCalled();
     expect(store.createProjectService).not.toHaveBeenCalled();
     expect(store.updateProjectService).not.toHaveBeenCalled();
@@ -629,7 +663,7 @@ describe('creator API routes', () => {
 
   it('keeps reads working for an archived project', async () => {
     const store = offers();
-    const archived = { ...project, state: 'archived' as const };
+    const archived = { ...project, stage: 'archived' as const };
     vi.mocked(store.findProject).mockResolvedValue(archived);
     vi.mocked(store.listProjects).mockResolvedValue([archived]);
     server = app(store);
@@ -643,7 +677,7 @@ describe('creator API routes', () => {
     });
     expect(projects.statusCode).toBe(200);
     expect(projects.json()).toEqual([
-      expect.objectContaining({ id: projectId, state: 'archived' }),
+      expect.objectContaining({ id: projectId, stage: 'archived' }),
     ]);
 
     for (const url of [
@@ -664,56 +698,103 @@ describe('creator API routes', () => {
     }
   });
 
-  it('takes one HTTPS checkout page on a project and refuses any other', async () => {
+  it('saves per-mode config and refuses an invalid checkout URL', async () => {
     const store = offers();
     server = app(store);
     const headers = { authorization: 'Bearer creator-key' };
+    const live = {
+      service_url: 'https://creator.example/api',
+      payment_path: 'provider_checkout' as const,
+      checkout_url: 'https://creator.example/checkout',
+      params: { tenant: 'acme' },
+    };
     const accepted = await server.inject({
       method: 'PUT',
-      url: `/v1/projects/${projectId}/checkout-url`,
+      url: `/v1/projects/${projectId}/config/live`,
       headers,
-      payload: { checkout_url: 'https://creator.example/checkout' },
+      payload: live,
     });
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json()).toMatchObject({
       id: projectId,
-      checkout_url: 'https://creator.example/checkout',
+      config: { live },
     });
-    expect(store.saveProjectCheckoutUrl).toHaveBeenCalledWith(
+    expect(store.saveProjectConfig).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
         projectId,
-        checkoutUrl: 'https://creator.example/checkout',
-        audit: expect.objectContaining({
-          action: 'project_checkout_url_saved',
-        }),
+        mode: 'live',
+        config: live,
+        audit: expect.objectContaining({ action: 'project_config_saved' }),
       }),
     );
 
-    const cleared = await server.inject({
+    const sandbox = await server.inject({
       method: 'PUT',
-      url: `/v1/projects/${projectId}/checkout-url`,
+      url: `/v1/projects/${projectId}/config/sandbox`,
       headers,
-      payload: { checkout_url: null },
+      payload: {
+        service_url: null,
+        payment_path: 'direct_sale',
+        checkout_url: null,
+        params: {},
+      },
     });
-    expect(cleared.statusCode).toBe(200);
-    expect(cleared.json()).toMatchObject({ checkout_url: null });
+    expect(sandbox.statusCode).toBe(200);
+    expect(store.saveProjectConfig).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        mode: 'sandbox',
+        config: {
+          service_url: null,
+          payment_path: 'direct_sale',
+          checkout_url: null,
+          params: {},
+        },
+      }),
+    );
 
     const refused = await server.inject({
       method: 'PUT',
-      url: `/v1/projects/${projectId}/checkout-url`,
+      url: `/v1/projects/${projectId}/config/live`,
       headers,
-      payload: { checkout_url: 'http://creator.example/checkout' },
+      payload: {
+        service_url: null,
+        payment_path: 'provider_checkout',
+        checkout_url: 'http://creator.example/checkout',
+        params: {},
+      },
     });
     expect(refused.statusCode).toBe(400);
     expect(refused.json()).toMatchObject({ code: 'invalid_request' });
 
+    const wrongPath = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/config/live`,
+      headers,
+      payload: {
+        service_url: null,
+        payment_path: 'direct_sale',
+        checkout_url: 'https://creator.example/checkout',
+        params: {},
+      },
+    });
+    expect(wrongPath.statusCode).toBe(400);
+    expect(wrongPath.json()).toMatchObject({ code: 'invalid_request' });
+
+    const badMode = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/config/staging`,
+      headers,
+      payload: live,
+    });
+    expect(badMode.statusCode).toBe(400);
+
     vi.mocked(store.findProject).mockResolvedValueOnce(null);
     const missing = await server.inject({
       method: 'PUT',
-      url: `/v1/projects/22222222-2222-4222-8222-222222222222/checkout-url`,
+      url: `/v1/projects/22222222-2222-4222-8222-222222222222/config/live`,
       headers,
-      payload: { checkout_url: 'https://creator.example/checkout' },
+      payload: live,
     });
     expect(missing.statusCode).toBe(404);
   });
@@ -1045,6 +1126,7 @@ describe('creator-api server', () => {
       image_url: 'https://creator.example/image.png',
     },
     source: 'platform_checkout',
+    mode: 'live',
     paymentCode: null,
     channel: null,
     ticketState: null,
@@ -1078,6 +1160,7 @@ describe('creator-api server', () => {
     fulfillmentStatus: 'fulfilled',
     revokedAt: null,
     source: 'platform_checkout',
+    mode: 'live',
     paymentCode: null,
   };
 
@@ -1248,6 +1331,7 @@ describe('creator-api server', () => {
         remaining: 34,
         total: 100,
         state: 'redeemed',
+        mode: 'live',
       },
       expect.objectContaining({
         id: '77777777-7777-4777-8777-777777777777',
@@ -1461,6 +1545,9 @@ describe('creator-api server', () => {
     expect(probeEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'token-1',
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
       runId: undefined,
     });
 
@@ -1528,6 +1615,9 @@ describe('creator-api server', () => {
     expect(probeEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'token-1',
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
       runId: undefined,
     });
     expect(
@@ -1593,6 +1683,9 @@ describe('creator-api server', () => {
     expect(fetchMetadata).toHaveBeenCalledWith({
       connectionId,
       productRef: 'prod-1',
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
       runId: undefined,
     });
   });
@@ -3492,6 +3585,8 @@ describe('creator-api server', () => {
     expect(calledBody).toEqual({
       product_ref: 'product-1',
       attempt_key: 'attempt-1',
+      mode: 'live',
+      params: {},
     });
   });
 
@@ -3649,6 +3744,7 @@ describe('creator-api server', () => {
         image_url: '',
       },
       source: 'platform_checkout',
+      mode: 'live',
       paymentCode: null,
       channel: null,
       ticketState: null,
@@ -3742,6 +3838,7 @@ describe('creator-api server', () => {
                 gallery_urls: [],
               },
               serviceUrl: null,
+              stage: 'published',
               publishedAt: null,
               createdAt: new Date('2026-01-01T00:00:00Z'),
             }
@@ -3777,6 +3874,7 @@ describe('creator-api server', () => {
       seller_name: 'Default',
       operations: {},
       purchasable: true,
+      on_sale: { on_sale: true },
     });
     expect(store.findItem).toHaveBeenCalledWith('creator-1', projectId, itemId);
     expect(store.createItem).not.toHaveBeenCalled();
@@ -3823,6 +3921,7 @@ describe('creator-api server', () => {
         gallery_urls: [],
       },
       serviceUrl: null,
+      stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
     });
@@ -3893,6 +3992,7 @@ describe('creator-api server', () => {
         gallery_urls: [],
       },
       serviceUrl: null,
+      stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
     });
@@ -3915,7 +4015,7 @@ describe('creator-api server', () => {
     });
     expect(store.findItem).toHaveBeenCalledWith('creator-1', null, itemId);
     expect(store.listPlans).toHaveBeenCalledWith('creator-1', otherProjectId);
-    expect(store.findProject).not.toHaveBeenCalled();
+    expect(store.findProject).toHaveBeenCalledWith('creator-1', otherProjectId);
 
     const malformed = await server.inject({
       method: 'GET',
@@ -3997,6 +4097,7 @@ describe('creator-api server', () => {
         gallery_urls: [],
       },
       serviceUrl: input.changes.service_url ?? null,
+      stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
     }));
@@ -4135,6 +4236,7 @@ describe('creator-api server', () => {
         gallery_urls: [],
       },
       serviceUrl: null,
+      stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
     });
@@ -4182,6 +4284,7 @@ describe('creator-api server', () => {
           gallery_urls: [],
         },
         serviceUrl: null,
+        stage: 'published',
         publishedAt: null,
         createdAt: new Date('2026-01-01T00:00:00Z'),
       };
@@ -4517,6 +4620,26 @@ function purchaseServer(
     findPublishedItem: vi.fn(async () => ({
       snapshot,
       metadataExpiresAt: new Date(Date.now() + 60_000),
+      providerPriceId: 'price_1',
+      checkoutUrl: 'https://creator.example/checkout',
+      projectStage: 'published' as const,
+      projectMode: 'live' as const,
+      projectConfig: {
+        sandbox: {
+          service_url: null,
+          payment_path: null,
+          checkout_url: null,
+          params: {},
+        },
+        live: {
+          service_url: null,
+          payment_path: 'provider_checkout' as const,
+          checkout_url: 'https://creator.example/checkout',
+          params: {},
+        },
+      },
+      plan: { paid: true, within_live_slots: true },
+      offerStage: 'published' as const,
     })),
     findCheckout: vi.fn(async () => checkout),
     findRecoverySession: vi.fn(async () => ({
@@ -5390,7 +5513,10 @@ describe('off-platform ticket routes', () => {
       itemDescription: 'A starter item',
       itemImageUrl: 'https://creator.example/image.png',
       sellerName: 'Seller',
+      params: {},
+      serviceUrl: null,
       ...overrides,
+      mode: overrides.mode ?? 'live',
     };
   }
 
@@ -5890,7 +6016,24 @@ describe('off-platform ticket routes', () => {
       findTicketItem: vi.fn(async () => ({
         creatorId: 'creator-1',
         projectId,
-        projectState: 'live' as const,
+        projectStage: 'published' as const,
+        projectMode: 'live' as const,
+        projectConfig: {
+          sandbox: {
+            service_url: null,
+            payment_path: null,
+            checkout_url: null,
+            params: {},
+          },
+          live: {
+            service_url: null,
+            payment_path: 'direct_sale' as const,
+            checkout_url: null,
+            params: {},
+          },
+        },
+        plan: { paid: true, within_live_slots: true },
+        offerStage: 'published' as const,
         sellableItemId: '22222222-2222-4222-8222-222222222222',
         slug: 'demo-item',
         productRef: 'product-1',
@@ -5984,7 +6127,24 @@ describe('off-platform ticket routes', () => {
       findTicketItem: vi.fn(async () => ({
         creatorId: 'creator-1',
         projectId,
-        projectState: 'live' as const,
+        projectStage: 'published' as const,
+        projectMode: 'live' as const,
+        projectConfig: {
+          sandbox: {
+            service_url: null,
+            payment_path: null,
+            checkout_url: null,
+            params: {},
+          },
+          live: {
+            service_url: null,
+            payment_path: 'direct_sale' as const,
+            checkout_url: null,
+            params: {},
+          },
+        },
+        plan: { paid: true, within_live_slots: true },
+        offerStage: 'published' as const,
         sellableItemId: '22222222-2222-4222-8222-222222222222',
         slug: 'demo-item',
         productRef: 'product-1',
@@ -6108,7 +6268,24 @@ describe('off-platform ticket routes', () => {
       findTicketItem: vi.fn(async () => ({
         creatorId: 'creator-1',
         projectId,
-        projectState: 'live' as const,
+        projectStage: 'published' as const,
+        projectMode: 'live' as const,
+        projectConfig: {
+          sandbox: {
+            service_url: null,
+            payment_path: null,
+            checkout_url: null,
+            params: {},
+          },
+          live: {
+            service_url: null,
+            payment_path: 'direct_sale' as const,
+            checkout_url: null,
+            params: {},
+          },
+        },
+        plan: { paid: true, within_live_slots: true },
+        offerStage: 'published' as const,
         sellableItemId: integrationItemId,
         slug: 'demo-item',
         productRef: 'product-1',
@@ -6242,7 +6419,24 @@ describe('off-platform ticket routes', () => {
       findTicketItem: vi.fn(async () => ({
         creatorId: 'creator-1',
         projectId,
-        projectState: 'live' as const,
+        projectStage: 'published' as const,
+        projectMode: 'live' as const,
+        projectConfig: {
+          sandbox: {
+            service_url: null,
+            payment_path: null,
+            checkout_url: null,
+            params: {},
+          },
+          live: {
+            service_url: null,
+            payment_path: 'direct_sale' as const,
+            checkout_url: null,
+            params: {},
+          },
+        },
+        plan: { paid: true, within_live_slots: true },
+        offerStage: 'published' as const,
         sellableItemId: integrationItemId,
         slug: 'demo-item',
         productRef: 'product-1',

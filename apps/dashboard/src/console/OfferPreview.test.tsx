@@ -25,6 +25,13 @@ const draft: ItemView = {
     hero_url: 'https://img.example/hero.png',
     gallery_urls: ['https://img.example/one.png'],
   },
+  stage: 'draft' as const,
+  on_sale: {
+    on_sale: false,
+    reason_code: 'offer_draft',
+    reason: 'This offer is a draft. Publish it before it can sell.',
+    fix_url: '/offers',
+  } as const,
   published_at: null,
   created_at: '2026-01-01T00:00:00.000Z',
 };
