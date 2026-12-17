@@ -886,6 +886,9 @@
 }
 .hb .srow:not(:has(.go))::after { content: "›"; }
 /* ---------- sheet ---------- */
+/* Page-level sheets also cover the viewport, not the tall .view they render
+   in, so they centre in the viewport. Grid pages keep their in-flow layer. */
+.hb .f-main .sheetlayer { position: fixed; }
 .hb .sheetgrid, .hb .planmain { display: grid; }
 .hb .sheetgrid > *, .hb .planmain > * { grid-area: 1 / 1; }
 .hb .sheetgrid > .sheetlayer, .hb .planmain > .sheetlayer { position: relative; inset: auto; }
@@ -901,6 +904,8 @@
 /* Console-level sheets cover the viewport, so they centre in it even when
    the page behind them is taller than the screen. */
 .hb .frame > .sheetlayer { position: fixed; }
+/* The rail stays usable above a page-level sheet's viewport-sized layer. */
+.hb .f-body:has(.sheetlayer) .f-rail { position: relative; z-index: 11; }
 /* margin:auto centres a sheet that fits, and falls back to 0 when the sheet
    is taller than the layer, so its top stays reachable by scrolling. */
 .hb .sheet {

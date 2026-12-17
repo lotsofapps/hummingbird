@@ -22,7 +22,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import {
+  chromium,
+  type Browser,
+  type Locator,
+  type Page,
+} from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { build } from 'vite';
 
@@ -4509,6 +4514,159 @@ describe('dashboard visual', () => {
           expect(failures).toEqual([]);
         } finally {
           await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'centres open page-level sheets in the viewport on a long page',
+    { timeout: 120_000 },
+    async () => {
+      const manyCoupons = Array.from({ length: 30 }, (_, index) => ({
+        ...coupon,
+        id: `coupon_${index}`,
+        code: `SAVE${index}`,
+      }));
+      const longOrders = Array.from({ length: 40 }, (_, index) => ({
+        ...order,
+        id: `order_${index + 10}`,
+        created_at: new Date(
+          Date.parse(fixtureTime) - index * 3_600_000,
+        ).toISOString(),
+      }));
+      for (const width of [1280, 390]) {
+        const height = width === 390 ? 844 : 900;
+        const cases: {
+          name: string;
+          path: string;
+          overrides: Record<string, unknown>;
+          ready: (page: Page) => Promise<void>;
+          open: (page: Page) => Promise<void>;
+          sheet: (page: Page) => Locator;
+        }[] = [
+          {
+            name: 'offer edit',
+            path: '/offers/item_1',
+            overrides: { '/v1/coupons': { coupons: manyCoupons } },
+            ready: (page) =>
+              visible(
+                page.getByRole('heading', { level: 2, name: 'demo-item' }),
+                `${width}px offer heading`,
+              ),
+            open: (page) =>
+              page.getByRole('link', { name: 'Edit', exact: true }).click(),
+            sheet: (page) => page.locator('.sheet.wide'),
+          },
+          {
+            name: 'direct sale',
+            path: '/sales',
+            overrides: { '/v1/orders': longOrders },
+            ready: (page) =>
+              visible(page.locator('.sale').first(), `${width}px sales`),
+            open: (page) => page.getByText('Record a Direct sale').click(),
+            sheet: (page) => page.locator('.sheet'),
+          },
+        ];
+        for (const entry of cases) {
+          const label = `${width}px ${entry.name}`;
+          const { page, failures } = await openPage(
+            browser!,
+            width,
+            origin,
+            entry.path,
+            { overrides: entry.overrides },
+          );
+          try {
+            await entry.ready(page);
+            expect(
+              await page.evaluate(() => document.documentElement.scrollHeight),
+              `${label}: page is longer than the viewport`,
+            ).toBeGreaterThan(height);
+            await entry.open(page);
+            const sheet = entry.sheet(page);
+            await visible(sheet, `${label} sheet`);
+            const geometry = await page.evaluate(() => {
+              const layerNode = document.querySelector('.sheetlayer')!;
+              const layer = layerNode.getBoundingClientRect();
+              const dialog = document
+                .querySelector('.sheet')!
+                .getBoundingClientRect();
+              return {
+                layer: {
+                  left: layer.left,
+                  right: layer.right,
+                  top: layer.top,
+                  bottom: layer.bottom,
+                  scrollHeight: layerNode.scrollHeight,
+                  clientHeight: layerNode.clientHeight,
+                },
+                sheet: {
+                  left: dialog.left,
+                  right: dialog.right,
+                  top: dialog.top,
+                  bottom: dialog.bottom,
+                  height: dialog.height,
+                },
+                height: innerHeight,
+                width: innerWidth,
+              };
+            });
+            expect(geometry.layer.left, `${label}: layer covers left`).toBe(0);
+            expect(geometry.layer.top, `${label}: layer covers top`).toBe(0);
+            expect(geometry.layer.right, `${label}: layer covers right`).toBe(
+              geometry.width,
+            );
+            expect(geometry.layer.bottom, `${label}: layer covers bottom`).toBe(
+              geometry.height,
+            );
+            expect(
+              geometry.sheet.left,
+              `${label}: sheet stays inside the left edge`,
+            ).toBeGreaterThanOrEqual(0);
+            expect(
+              geometry.sheet.right,
+              `${label}: sheet stays inside the right edge`,
+            ).toBeLessThanOrEqual(geometry.width + 1);
+            expect(
+              geometry.sheet.top,
+              `${label}: sheet top is in the viewport`,
+            ).toBeGreaterThanOrEqual(0);
+            expect(
+              geometry.sheet.top,
+              `${label}: sheet starts near the viewport top when tall`,
+            ).toBeLessThan(geometry.height / 2);
+            const centerX = (geometry.sheet.left + geometry.sheet.right) / 2;
+            expect(
+              Math.abs(centerX - geometry.width / 2),
+              `${label}: sheet is centred across the viewport`,
+            ).toBeLessThanOrEqual(2);
+            if (geometry.sheet.height <= geometry.height) {
+              expect(
+                geometry.sheet.bottom,
+                `${label}: sheet bottom is in the viewport`,
+              ).toBeLessThanOrEqual(geometry.height + 1);
+              const centerY = (geometry.sheet.top + geometry.sheet.bottom) / 2;
+              expect(
+                Math.abs(centerY - geometry.height / 2),
+                `${label}: sheet is centred down the viewport`,
+              ).toBeLessThanOrEqual(2);
+            } else {
+              expect(
+                geometry.layer.clientHeight,
+                `${label}: layer matches the viewport height`,
+              ).toBe(geometry.height);
+              expect(
+                geometry.layer.scrollHeight,
+                `${label}: tall sheet stays scrollable inside the layer`,
+              ).toBeGreaterThanOrEqual(
+                geometry.sheet.bottom - geometry.layer.top,
+              );
+            }
+            expect(failures).toEqual([]);
+          } finally {
+            await page.context().close();
+          }
         }
       }
     },
