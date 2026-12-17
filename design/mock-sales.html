@@ -9,153 +9,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="components.css">
-<style>
-  /* Mock page only. Two states, captions, a two-count band, the stage
-     filter, the six-fact pane and the first-run cards. Every colour and
-     type value comes from tokens.css; every size follows the kit's cqw
-     scale so a frame still scales as one piece. */
-
-  .mockwrap { display: flex; flex-direction: column; gap: 26px; width: 100%; max-width: var(--hb-frame-max); }
-
-  .cap {
-    font-family: var(--hb-mono); font-size: 11px;
-    letter-spacing: .14em; text-transform: uppercase; color: var(--hb-on-char-2);
-  }
-  .cap b { color: var(--hb-orange-2); font-weight: 500; margin-right: 8px; }
-  .cap span {
-    display: block; margin-top: 5px; max-width: 66ch;
-    font-family: var(--hb-ui); font-size: 13px; line-height: 1.45;
-    letter-spacing: .01em; text-transform: none; color: var(--hb-on-char-3);
-  }
-
-  /* waiting band: two counts, each with its own Show */
-  .needs .lnk { margin-left: 0; font-size: .9cqw; }
-  .needs .vsep { flex: none; width: 1px; height: 1.5cqw; background: var(--hb-char-rule); }
-  .needs .mut { color: var(--hb-on-char-3); }
-  .needs b.mut { color: var(--hb-on-char-3); font-weight: 500; }
-
-  /* stage filter and find a sale */
-  .controls {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 1cqw;
-    padding: 1.1cqw 0;
-    border-bottom: 1px solid var(--hb-rule-soft);
-  }
-  .filters { display: flex; flex-wrap: wrap; gap: .35cqw; }
-  .filters a {
-    font-family: var(--hb-mono); font-size: .78cqw;
-    letter-spacing: .1em; text-transform: uppercase; color: var(--hb-muted);
-    text-decoration: none; padding: .35cqw .55cqw;
-  }
-  .filters a:hover { color: var(--hb-ink); }
-  .filters a.on { background: var(--hb-ink); color: var(--hb-cream); }
-  .find { margin-left: auto; }
-  .find input {
-    width: 19cqw;
-    font-family: var(--hb-mono); font-size: .8cqw; color: var(--hb-ink);
-    background: transparent; border: 0;
-    border-bottom: 1px solid var(--hb-rule);
-    padding: .4cqw 0 .3cqw;
-  }
-  .find input::placeholder {
-    color: var(--hb-muted); font-size: .74cqw;
-    letter-spacing: .06em; text-transform: uppercase;
-  }
-  .find input:focus { outline: none; border-bottom-color: var(--hb-orange); }
-
-  /* the pane carries six fact groups */
-  .pane .facts.six { grid-template-columns: repeat(3, 1fr); }
-  .pane .facts.six .fa:nth-child(3n + 1) { border-left: 0; padding-left: 0; }
-  .pane .facts.six .fa:nth-child(n + 4) { border-top: 1px solid var(--hb-char-rule); }
-
-  /* the map's rule: pane actions are text, not buttons */
-  .pane .pacts a:first-child {
-    background: transparent; color: var(--hb-on-char);
-    border-bottom: 1px solid var(--hb-orange);
-    padding: .45cqw 0;
-    font-family: var(--hb-mono); font-weight: 400;
-    font-size: .84cqw; letter-spacing: .12em;
-  }
-  .pane .pacts .q {
-    flex-basis: 100%; margin-left: 0;
-    max-width: none; text-align: left;
-    font-size: .8cqw; letter-spacing: .08em;
-  }
-
-  /* new creator: name card and one next step */
-  .firstcard {
-    margin-top: 1.5cqw;
-    background: var(--hb-paper);
-    border: 1px solid var(--hb-rule);
-    box-shadow: inset 3px 0 0 var(--hb-orange);
-    padding: 1.3cqw 1.5cqw;
-  }
-  .firstcard h3 {
-    margin: 0;
-    font-family: var(--hb-display); font-weight: 400;
-    font-size: 3.2cqw; line-height: .92; letter-spacing: .01em;
-    text-transform: uppercase;
-  }
-  .firstcard p { margin: .5cqw 0 0; font-size: 1.15cqw; line-height: 1.5; color: var(--hb-muted); }
-  .cardlab {
-    margin-bottom: .35cqw;
-    font-family: var(--hb-mono); font-size: .78cqw;
-    letter-spacing: .18em; text-transform: uppercase; color: var(--hb-muted);
-  }
-  .namecard .row { display: flex; align-items: center; gap: 1.2cqw; margin-top: 1cqw; }
-  .namecard input {
-    flex: 1; max-width: 26cqw;
-    font-family: var(--hb-cond); font-weight: 600;
-    font-size: 1.6cqw; letter-spacing: .03em; color: var(--hb-ink);
-    background: transparent; border: 0;
-    border-bottom: 1px solid var(--hb-ink);
-    padding: .35cqw 0;
-  }
-  .namecard input::placeholder { color: var(--hb-muted); }
-  .namecard input:focus { outline: none; border-bottom-color: var(--hb-orange); }
-  .firstrun .step {
-    font-family: var(--hb-mono); font-size: .8cqw;
-    letter-spacing: .14em; text-transform: uppercase; color: var(--hb-muted);
-  }
-  .firstrun .step b { color: var(--hb-ink); font-weight: 500; }
-  .firstrun .lnk { display: inline-block; margin-top: .9cqw; }
-  .f-chip.mut { color: var(--hb-muted); border-color: var(--hb-rule); }
-  .empty {
-    padding: 1.2cqw 0 1.2cqw .6cqw;
-    border-bottom: 1px solid var(--hb-rule-soft);
-    font-family: var(--hb-mono); font-size: .82cqw;
-    letter-spacing: .08em; text-transform: uppercase; color: var(--hb-muted);
-  }
-
-  @media (max-width: 620px) {
-    .hb-page { padding: 16px 0 56px; }
-    .mockwrap { gap: 22px; }
-    .cap { padding: 0 16px; font-size: 9px; }
-    .cap b { margin-right: 6px; }
-    .cap span { font-size: 11.5px; margin-top: 4px; }
-    .needs { flex-wrap: wrap; }
-    .needs .lnk { font-size: 8.5px; }
-    .needs .vsep { height: 10px; }
-    .controls { gap: 8px; padding: 9px 0; }
-    .filters { gap: 4px; }
-    .filters a { font-size: 8px; padding: 4px 6px; }
-    .cols, .sale { grid-template-columns: 44px 1fr 62px 104px; }
-    .find { margin-left: 0; width: 100%; }
-    .find input { width: 100%; font-size: 9px; padding: 6px 0 5px; }
-    .find input::placeholder { font-size: 8.5px; }
-    .pane .facts.six { grid-template-columns: 1fr; }
-    .pane .pacts a:first-child { font-size: 8.5px; padding: 8px 0; }
-    .pane .pacts .q { display: block; flex-basis: 100%; margin: 0; max-width: none; text-align: left; font-size: 7.5px; }
-    .firstcard { margin-top: 12px; padding: 12px 13px; }
-    .firstcard h3 { font-size: 20px; }
-    .firstcard p { font-size: 10px; margin-top: 5px; }
-    .cardlab { font-size: 8px; }
-    .namecard .row { gap: 10px; margin-top: 9px; }
-    .namecard input { max-width: none; font-size: 15px; padding: 5px 0; }
-    .firstrun .step { font-size: 8px; }
-    .firstrun .lnk { margin-top: 8px; font-size: 8.5px; }
-    .empty { padding: 10px 0 10px 6px; font-size: 8.5px; }
-  }
-</style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -183,26 +36,27 @@
 
   <div class="cap"><b>1</b>Returning creator<span>Sales opens with two waiting counts, the list, and one sale open in place. The open sale has a code, so it offers Reveal code; Resend paid notice appears only on a sale awaiting your notice.</span></div>
   <div class="frame">
-    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
+    <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><a class="f-guide" href="#">Guide</a><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
     <div class="f-body">
-      <nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <nav class="f-rail"><span class="f-back">← Back</span><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
       <main class="f-main">
-        <div class="head band-sales"><h2>Sales</h2></div>
+        <div class="notice"><b>Notice</b><span>Sign-in is changing. If you signed in before this update, the next update will ask you to sign in once more.</span></div>
+<div class="head band-sales"><h2>Sales</h2></div>
 
-        <div class="needs"><b>1 needs you</b><span>paid notice to resend</span><a class="lnk" href="#">Show</a><span class="vsep"></span><b class="mut">2 we are retrying</b><span class="mut">payment confirmation</span><a class="lnk" href="#">Show</a></div>
+        <div class="deck"><div class="needs"><div class="al"><span class="n">1</span><span class="t"><b>Needs you</b><span>Paid notice to resend</span></span><a class="show" href="#">Show</a></div><span class="vsep"></span><div class="al quiet"><span class="n">2</span><span class="t"><b>We are retrying</b><span>Payment confirmation</span></span><a class="show" href="#">Show</a></div><span class="sp"></span><span class="ticks" aria-hidden="true"></span></div>
 
         <div class="controls">
           <div class="filters">
             <a class="on" href="#">All</a><a href="#">Awaiting payment</a><a href="#">Confirming</a><a href="#">Code issued</a><a href="#">In use</a><a href="#">Failed</a><a href="#">Needs support</a>
           </div>
           <label class="find"><input type="search" placeholder="Order id or buyer reference" aria-label="Order id or buyer reference"></label>
-        </div>
+        </div></div>
 
         <div class="cols"><span>Time</span><span>Offer</span><span class="c-buyer">Buyer reference</span><span class="r">Amount</span><span>Stage</span></div>
 
-        <div class="sale"><span class="tm">14:22</span><span class="it">xA568</span><span class="by">b_9f2c4a</span><span class="am">$12.00</span><span class="st">in use</span></div>
+        <div class="sale"><span class="tm">14:22</span><span class="it">xA568</span><span class="by">b_9f2c4a</span><span class="am">$12.00</span><span class="st done">in use</span></div>
 
-        <div class="sale open"><span class="tm">14:18</span><span class="it">starter</span><span class="by">b_71af03</span><span class="am">$3.00</span><span class="st">code issued</span></div>
+        <div class="sale open"><span class="tm">14:18</span><span class="it">starter</span><span class="by">b_71af03</span><span class="am">$3.00</span><span class="st done">code issued</span></div>
         <div class="pane">
           <div class="plabel">Claim</div><div class="pkey">HB-7C4A-••••</div>
           <div class="pnote">Shown once. Reveal returns the code in this response, records the reveal in history, and clears it when you close the sale.</div>
@@ -221,7 +75,7 @@
         <div class="sale"><span class="tm">12:41</span><span class="it">lookup-pro</span><span class="by">b_0e7a11</span><span class="am">$24.00</span><span class="st">confirming</span></div>
         <div class="sale"><span class="tm">12:05</span><span class="it">lookup-pro</span><span class="by">b_88e1c2</span><span class="am">$24.00</span><span class="st">awaiting payment</span></div>
         <div class="sale"><span class="tm">11:05</span><span class="it">xA568</span><span class="by">b_5c14d7</span><span class="am">$12.00</span><span class="st warn">failed</span></div>
-        <div class="sale"><span class="tm">09:12</span><span class="it">starter</span><span class="by">b_4ab2f9</span><span class="am">$3.00</span><span class="st">in use</span></div>
+        <div class="sale"><span class="tm">09:12</span><span class="it">starter</span><span class="by">b_4ab2f9</span><span class="am">$3.00</span><span class="st done">in use</span></div>
       </main>
     </div>
   </div>
@@ -230,9 +84,10 @@
   <div class="frame">
     <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><div class="f-chip mut">No project <i>▾</i></div><div class="f-who">IL</div></div>
     <div class="f-body">
-      <nav class="f-rail"><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
+      <nav class="f-rail"><span class="f-back">← Back</span><a class="on"><svg class="ic"><use href="#i-sales"/></svg>Sales</a><a href="offers.html"><svg class="ic"><use href="#i-offers"/></svg>Offers</a><a href="setup.html"><svg class="ic"><use href="#i-setup"/></svg>Setup</a></nav>
       <main class="f-main">
-        <div class="head band-sales"><h2>Sales</h2></div>
+        <div class="notice"><b>Notice</b><span>Sign-in is changing. If you signed in before this update, the next update will ask you to sign in once more.</span></div>
+<div class="head band-sales"><h2>Sales</h2></div>
 
         <div class="firstcard namecard">
           <div class="cardlab">New project</div>

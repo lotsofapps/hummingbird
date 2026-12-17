@@ -1,4 +1,4 @@
-<!-- design:locked:fcad016 2026-12-16 -->
+<!-- design:locked:readability 2026-12-17 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -75,10 +75,10 @@ The three words, always in this order: **Sales**, **Offers**, **Setup**.
 
 Both landings come after the entry above. A returning creator sees:
 
-1. A two-count band: **N needs you** (paid notice to resend, an endpoint to fix) and
+1. A two-count deck under the title: **N needs you** (paid notice to resend, an endpoint to fix) and
    **M we are retrying** (payment confirmation, a replacement that is not available). Each
    count has its own `Show`. Retrying asks for nothing, so it is a separate count.
-2. A stage filter and a search field above the list.
+2. A stage filter and a search field on the same dark row, above the list.
 3. The sale list, newest first. One row opens in place.
 
 A new creator sees:
@@ -91,10 +91,9 @@ A new creator sees:
 
 ## Sales
 
-- Band: two counts, each with `Show`. The actionable count is orange; the retrying count is
-  muted.
-- Controls: a stage filter and a search by order id or buyer reference. Filtering never moves
-  the creator off the list.
+- Deck: two counts, each with `Show`. The actionable count is orange; the retrying count is
+  muted. The stage filter and the search by order id or buyer reference share the row under
+  the counts. Filtering never moves the creator off the list.
 - List: newest first, one row per sale: time, offer, masked buyer reference, amount, one
   stage word.
 - Stage words are the model's words: `awaiting payment`, `failed`, `confirming`,
@@ -201,11 +200,14 @@ A new creator sees:
   account chip sit in the header.
 - Each word carries one icon, always beside the word, never instead of it.
 - No submenus, no settings sections.
-- Desktop: a slim left rail, the current page marked by a 2px ink bar. At 620 and below: the
-  same three in a bottom bar, the current page marked by a 2px ink line on top.
-- Inside a place, a trail above the title answers "where am I" and is the way back:
-  `Setup / Your service`. The place is a link in label ink; the current page is ink at full
-  strength; the slash is faint. One level only: place, then page.
+- Desktop: a 184 px left rail, the current page an orange block. At 760 and below the same
+  three collapse to one scrolling row of tabs under the wordmark, still an orange block.
+- A system notice sits on charcoal above the orange title. Page-level controls (counts,
+  filters, search, primary actions) sit on a charcoal deck under the title. Setup's index
+  and Project have no deck.
+- Inside a place, a trail inside the orange band answers "where am I" and is the way back:
+  `Setup / Your service`. The place is a link; the current page is ink; the slash is faint.
+  One level only: place, then page.
 - The trail is not a second navigation. It never lists siblings, and a page that would need a
   second level is doing two jobs.
 - A sale opens in place. A `?order=` URL may open the same pane for a support link. A plan
@@ -305,8 +307,11 @@ A new creator sees:
 - Re-locked again on 2026-12-16 to make the project's one HTTPS checkout page
   in Setup → Project shared by every offer in that project
   (`<!-- design:locked:fcad016 2026-12-16 -->`).
+- Re-locked again on 2026-12-17 to the readability pass: 1200 px frame, 13 px type floor,
+  notice above the band, dark control deck, and the rail as a top tab bar below 760
+  (`<!-- design:locked:readability 2026-12-17 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
-- The pages are drawn in the v3.1 rally style and reviewed at 1280 and 390: Sign in, Sales,
+- The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
 - The icons are a first sheet and may be redrawn before implementation; the term map is
   fixed.

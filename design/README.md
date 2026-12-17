@@ -1,4 +1,4 @@
-<!-- design:locked:fcad016 2026-12-16 -->
+<!-- design:locked:readability 2026-12-17 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -17,7 +17,7 @@ sheet of components.
 - `ux.md` — the console UX: three places, the login landing, Sales, Offers, Plans, Setup, the header sheets, navigation, terms and icons.
 - `function-map.html` — the approved map: every creator function, the unit it belongs to, its grain test, the journeys, and what changed. It is the source the locked UX now follows.
 - `tokens.css` — every colour, type family, layout value and the motion value. No value outside `design-system.md` belongs here.
-- `components.css` — the frame, header, rail, trail, flat orange band, alert strip, table, live pane, offer head, sign-in entry, index and section rows, actions, steps, sheets, icons, and the 620 breakpoint.
+- `components.css` — the 1200 px frame, header, 184 px rail, notice, flat orange band, dark control deck, flush paper, table, live pane, offer head, sign-in entry, index and section rows, actions, steps, sheets, icons, and the 760 breakpoint (top tab bar).
 - `icons.svg` — the sprite. 19 symbols, one per term in the map in `ux.md`.
 - `app-icon.svg` — the app mark: the approved designer hummingbird silhouette alone, one flat ink `#191a1b`, on a transparent background; no tile, disc, ring, ticks, grid or gradient. `app-icon-maskable.svg` is the same shape scaled for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
 - `hummingbird-shape.svg` — the raw bird shape, separate from the locked app icon: no background, `currentColor`, cropped to the bird. `hummingbird-shape-4096.png` is the same shape at 3704×4096, transparent, ink `#191a1b`.
@@ -36,8 +36,8 @@ Open `index.html` in a browser to see the pack.
 
 ## How to use it
 
-- A page is a `.frame` on a `.hb-page`; inside it, the header (`.f-top`), then `.f-body` with `.f-rail` and `.f-main`.
-- Sizes are container units (`cqw`) and scale with the frame. Do not add pixel sizes inside the frame; use the values here.
+- A page is a `.frame` on a `.hb-page`; inside it, the header (`.f-top`), then `.f-body` with `.f-rail` and `.f-main`. The main column is notice, orange band, optional dark deck, then flush paper.
+- Type is in pixels with a 13 px floor. Do not use container units for type, and do not set anything under 13 px.
 - Every colour comes from `tokens.css`. Do not write a hex value into a page.
 - An icon is `<svg class="ic ic-16"><use href="#i-sales"/></svg>` against the inlined sprite, always beside its word. Never alone, never instead of the word.
 - One term, one icon. A term that is not in `ux.md` gets no icon until that map changes.
@@ -75,6 +75,7 @@ Open `index.html` in a browser to see the pack.
 - Re-locked again on 2026-12-16 to make the project's one HTTPS checkout page
   in Setup → Project shared by every offer in that project
   (`<!-- design:locked:fcad016 2026-12-16 -->`).
+- Re-locked on 2026-12-17 to the readability pass: 1200 px frame, 13 px type floor, notice above the orange band, dark control deck, flush paper, and the rail as a top tab bar below 760. Checked at 1440, 700 and 390.
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).
