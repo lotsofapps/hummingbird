@@ -113,13 +113,27 @@ const email =
   smtpUrl && smtpFrom ? createSmtpEmailSender(smtpUrl, smtpFrom) : undefined;
 const paddleApiKey = process.env.PLATFORM_PADDLE_API_KEY;
 const paddleWebhookSecret = process.env.PLATFORM_PADDLE_WEBHOOK_SECRET;
-const paddlePriceId = process.env.PLATFORM_PADDLE_PRICE_ID;
+const paddlePriceStarter = process.env.PLATFORM_PADDLE_PRICE_STARTER;
+const paddlePriceBuilder = process.env.PLATFORM_PADDLE_PRICE_BUILDER;
+const paddlePriceStudio = process.env.PLATFORM_PADDLE_PRICE_STUDIO;
+const paddlePriceStudioExtraBlock =
+  process.env.PLATFORM_PADDLE_PRICE_STUDIO_EXTRA_BLOCK;
 const servicePlanBilling =
-  paddleApiKey && paddleWebhookSecret && paddlePriceId
+  paddleApiKey &&
+  paddleWebhookSecret &&
+  paddlePriceStarter &&
+  paddlePriceBuilder &&
+  paddlePriceStudio &&
+  paddlePriceStudioExtraBlock
     ? createPaddleServicePlanBilling({
         apiKey: paddleApiKey,
         webhookSecret: paddleWebhookSecret,
-        priceId: paddlePriceId,
+        priceIds: {
+          starter: paddlePriceStarter,
+          builder: paddlePriceBuilder,
+          studio: paddlePriceStudio,
+          studioExtraBlock: paddlePriceStudioExtraBlock,
+        },
       })
     : createUnavailableServicePlanBilling();
 const servicePlan = createServicePlanUseCases({

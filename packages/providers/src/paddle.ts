@@ -1,9 +1,16 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+export type PaddleServicePlanPriceIds = {
+  starter: string;
+  builder: string;
+  studio: string;
+  studioExtraBlock: string;
+};
+
 export type PaddleServicePlanBillingOptions = {
   apiKey: string;
   webhookSecret: string;
-  priceId: string;
+  priceIds: PaddleServicePlanPriceIds;
   apiBase?: string;
   fetchImpl?: typeof fetch;
   toleranceSeconds?: number;
@@ -12,14 +19,18 @@ export type PaddleServicePlanBillingOptions = {
 type PaddleSubscriptionStatus =
   'active' | 'past_due' | 'restricted' | 'canceled';
 
+export type PaddleServicePlanTier = 'starter' | 'builder' | 'studio';
+
 export type PaddleServicePlanWebhookEvent = {
   eventId: string;
   subscriptionId: string;
   customerId: string | null;
   creatorId: string | null;
   status: PaddleSubscriptionStatus;
-  paidLiveSlots: number;
+  tier: PaddleServicePlanTier;
+  studioExtraBlocks: number;
   occurredAt: Date;
+  currentPeriodStart: Date | null;
   currentPeriodEnd: Date | null;
   graceEndsAt: Date | null;
 };
@@ -48,6 +59,26 @@ function nonNegativeInt(value: unknown, field: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
     throw new Error(`paddle: ${field} must be a non-negative integer`);
   return value;
+}
+
+function priceIdOf(item: Record<string, unknown>): string | null {
+  return text(item.price_id) ?? text(record(item.price)?.id);
+}
+
+function buildSubscriptionItems(
+  priceIds: PaddleServicePlanPriceIds,
+  tier: PaddleServicePlanTier,
+  studioExtraBlocks: number,
+): { price_id: string; quantity: number }[] {
+  if (tier !== 'studio' && studioExtraBlocks > 0)
+    throw new Error('paddle: extra blocks require the studio tier');
+  const items = [{ price_id: priceIds[tier], quantity: 1 }];
+  if (studioExtraBlocks > 0)
+    items.push({
+      price_id: priceIds.studioExtraBlock,
+      quantity: studioExtraBlocks,
+    });
+  return items;
 }
 
 export function verifyPaddleSignature(input: {
@@ -95,6 +126,7 @@ export function verifyPaddleSignature(input: {
 export function parsePaddleServicePlanWebhook(
   payload: unknown,
   now: Date,
+  priceIds: PaddleServicePlanPriceIds,
 ): PaddleServicePlanWebhookEvent {
   const root = record(payload);
   const data = record(root?.data);
@@ -125,17 +157,43 @@ export function parsePaddleServicePlanWebhook(
             : (() => {
                 throw new Error('paddle: unsupported subscription status');
               })();
-  const items = Array.isArray(data.items) ? data.items : [];
-  const firstItem = record(items[0]);
-  const quantity =
-    data.quantity !== undefined
-      ? nonNegativeInt(data.quantity, 'quantity')
-      : firstItem?.quantity !== undefined
-        ? nonNegativeInt(firstItem.quantity, 'quantity')
-        : (() => {
-            throw new Error('paddle: missing subscription quantity');
-          })();
+  if (!Array.isArray(data.items))
+    throw new Error('paddle: missing subscription items');
+  let tier: PaddleServicePlanTier | null = null;
+  let studioExtraBlocks = 0;
+  for (const rawItem of data.items) {
+    const item = record(rawItem);
+    if (!item) throw new Error('paddle: invalid subscription item');
+    const priceId = priceIdOf(item);
+    if (!priceId) throw new Error('paddle: missing subscription item price');
+    const quantity =
+      item.quantity === undefined
+        ? (() => {
+            throw new Error('paddle: missing subscription item quantity');
+          })()
+        : nonNegativeInt(item.quantity, 'quantity');
+    if (priceId === priceIds.studioExtraBlock) {
+      studioExtraBlocks += quantity;
+      continue;
+    }
+    let itemTier: PaddleServicePlanTier | null = null;
+    if (priceId === priceIds.starter) itemTier = 'starter';
+    else if (priceId === priceIds.builder) itemTier = 'builder';
+    else if (priceId === priceIds.studio) itemTier = 'studio';
+    if (!itemTier) throw new Error('paddle: unknown subscription price');
+    if (tier !== null) throw new Error('paddle: multiple base prices');
+    if (quantity !== 1)
+      throw new Error('paddle: base price quantity must be 1');
+    tier = itemTier;
+  }
+  if (tier === null) throw new Error('paddle: missing base subscription price');
+  if (tier !== 'studio' && studioExtraBlocks > 0)
+    throw new Error('paddle: extra blocks require the studio tier');
   const period = record(data.current_billing_period);
+  const currentPeriodStart = date(
+    period?.starts_at,
+    'current_billing_period.starts_at',
+  );
   const currentPeriodEnd =
     date(period?.ends_at, 'current_billing_period.ends_at') ??
     date(data.current_period_end, 'current_period_end');
@@ -150,8 +208,10 @@ export function parsePaddleServicePlanWebhook(
     customerId,
     creatorId,
     status,
-    paidLiveSlots: quantity,
+    tier,
+    studioExtraBlocks,
     occurredAt,
+    currentPeriodStart,
     currentPeriodEnd,
     graceEndsAt,
   };
@@ -168,7 +228,8 @@ export function createPaddleServicePlanBilling(
   return {
     async startCheckout(input: {
       creatorId: string;
-      liveSlots: number;
+      tier: PaddleServicePlanTier;
+      studioExtraBlocks: number;
       subscriptionId: string | null;
     }): Promise<{ checkoutUrl: string }> {
       const response = await fetchImpl(`${apiBase}/transactions`, {
@@ -178,7 +239,11 @@ export function createPaddleServicePlanBilling(
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          items: [{ price_id: options.priceId, quantity: input.liveSlots }],
+          items: buildSubscriptionItems(
+            options.priceIds,
+            input.tier,
+            input.studioExtraBlocks,
+          ),
           custom_data: {
             creator_id: input.creatorId,
             ...(input.subscriptionId
@@ -196,6 +261,50 @@ export function createPaddleServicePlanBilling(
       if (!url) throw new Error('paddle checkout returned no URL');
       return { checkoutUrl: url };
     },
+    async changeSubscription(input: {
+      subscriptionId: string;
+      tier: PaddleServicePlanTier;
+      studioExtraBlocks: number;
+      mode: 'upgrade' | 'downgrade';
+      prorationBillingMode?:
+        'prorated_immediately' | 'prorated_next_billing_period' | undefined;
+    }): Promise<void> {
+      const body =
+        input.mode === 'downgrade'
+          ? {
+              items: buildSubscriptionItems(
+                options.priceIds,
+                input.tier,
+                input.studioExtraBlocks,
+              ),
+              effective_from: 'next_billing_period',
+              proration_billing_mode: 'do_not_bill',
+            }
+          : {
+              items: buildSubscriptionItems(
+                options.priceIds,
+                input.tier,
+                input.studioExtraBlocks,
+              ),
+              proration_billing_mode:
+                input.prorationBillingMode ?? 'prorated_immediately',
+            };
+      const response = await fetchImpl(
+        `${apiBase}/subscriptions/${encodeURIComponent(input.subscriptionId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            authorization: `Bearer ${options.apiKey}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        },
+      );
+      if (!response.ok)
+        throw new Error(
+          `paddle subscription update failed (${response.status})`,
+        );
+    },
     verifyWebhookSignature(input: {
       rawBody: string | Uint8Array;
       signature: string | undefined;
@@ -210,7 +319,7 @@ export function createPaddleServicePlanBilling(
       });
     },
     parseWebhookEvent(payload: unknown, now: Date) {
-      return parsePaddleServicePlanWebhook(payload, now);
+      return parsePaddleServicePlanWebhook(payload, now, options.priceIds);
     },
   };
 }

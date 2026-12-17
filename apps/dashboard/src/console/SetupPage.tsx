@@ -19,7 +19,6 @@ import { useRemote } from '../useRemote';
 import {
   composeServiceUrl,
   serviceOrigin,
-  servicePathFromUrl,
   servicePathProblem,
 } from './serviceUrl';
 import { PromoteProjectControl } from './ServicePlan';
@@ -409,11 +408,12 @@ function ProjectSection({
   onServicePlanChanged: () => void;
 }) {
   const load = useCallback(async () => {
-    const [connections, options] = await Promise.all([
+    const [connections, options, services] = await Promise.all([
       api.listConnections(project.id),
       api.offerOptions(project.id),
+      api.listServices(project.id),
     ]);
-    return { connections, options };
+    return { connections, options, services };
   }, [project.id]);
   const remote = useRemote(load);
   const [rename, setRename] = useState(false);
@@ -496,6 +496,7 @@ function ProjectSection({
       <PromoteProjectControl
         project={project}
         plan={servicePlan}
+        serviceCount={remote.data!.services.length}
         onPromoted={() => {
           remote.reload();
           onProjectsChanged();
@@ -1487,7 +1488,13 @@ function YourServiceSection({
                 <div className="svc-row" key={service.id}>
                   <span className="n">{service.name}</span>
                   <span className="p">
-                    <span className="svc-url">{service.service_url}</span>
+                    <span className="svc-url">
+                      {service.service_url ?? service.path}
+                    </span>{' '}
+                    <span className="mut">
+                      {service.linked_offers}{' '}
+                      {service.linked_offers === 1 ? 'offer' : 'offers'}
+                    </span>
                   </span>
                   <span className="s">
                     <button
@@ -1519,8 +1526,8 @@ function YourServiceSection({
           )}
           <p className="note">
             When you create or edit an offer, you pick one of these services and
-            the offer takes its Service URL. Editing or removing a service does
-            not change offers that already saved it.
+            the offer uses its current Service URL. Linked offers follow edits
+            to the service path. Removal is blocked while offers use a service.
           </p>
           <div className="acts">
             <button
@@ -1651,8 +1658,8 @@ function YourServiceSection({
               Remove {removeService.name} from {project.name}.
             </p>
             <p className="csub">
-              Existing offers keep their saved Service URL. New and edited
-              offers can no longer pick it.
+              Removal is blocked while non-archived offers use this service.
+              Archive those offers first.
             </p>
             <div className="acts">
               <button
@@ -1695,9 +1702,7 @@ function ServiceSheet({
 }) {
   const origin = serviceOrigin(endpointUrl);
   const [name, setName] = useState(service?.name ?? '');
-  const [path, setPath] = useState(
-    service ? servicePathFromUrl(service.service_url) : '',
-  );
+  const [path, setPath] = useState(service?.path ?? '');
   const [inline, setInline] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);

@@ -307,7 +307,8 @@ async function startHarness(): Promise<void> {
   );
   await pool.query(
     `UPDATE creator_service_plan
-     SET status = 'active', paid_live_slots = 10 WHERE creator_id = $1`,
+     SET status = 'active', tier = 'studio', studio_extra_blocks = 2
+     WHERE creator_id = $1`,
     [creatorId],
   );
   creatorConnectionId = await connections.provisionCreator({
@@ -316,6 +317,16 @@ async function startHarness(): Promise<void> {
     endpointUrl: url,
     bearerToken: 'fake-token',
     actorId: 'operator-test',
+  });
+  const service = await offers.createProjectService({
+    creatorId,
+    projectId,
+    id: randomUUID(),
+    name: 'Use',
+    path: '/use',
+    normalizedPath: '/use',
+    now,
+    audit: audit('project_service_created', 'project_service', projectId),
   });
   await offers.saveProjectConfig({
     creatorId,
@@ -357,7 +368,7 @@ async function startHarness(): Promise<void> {
       provider: 'paddle',
       product_ref: 'product-1',
       endpoint_url: url,
-      service_url: 'https://creator.example/use',
+      service_id: service.id,
       creator_connection_id: creatorConnectionId,
       display_metadata: {
         name: 'Placeholder',

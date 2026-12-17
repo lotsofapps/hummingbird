@@ -17,6 +17,7 @@ const keys = new PostgresCreatorKeyReader(pool);
 let creatorId = '';
 let projectId = '';
 let creatorConnectionId = '';
+let defaultServiceId = '';
 const now = new Date('2026-02-01T00:00:00Z');
 
 function audit(
@@ -91,7 +92,25 @@ function linkId() {
   return `link${String(++linkSequence).padStart(8, '0')}`;
 }
 
-function item(planVersionId: string, slug = 'item-one') {
+async function createServiceForProject(
+  project: string,
+  owner = creatorId,
+  path = '/service',
+): Promise<string> {
+  const inserted = await pool.query<{ id: string }>(
+    `INSERT INTO project_service
+      (creator_id, project_id, name, path, normalized_path)
+     VALUES ($1, $2, $3, $4, $4) RETURNING id`,
+    [owner, project, `Service ${path}`, path],
+  );
+  return inserted.rows[0]!.id;
+}
+
+function item(
+  planVersionId: string,
+  slug = 'item-one',
+  serviceId = defaultServiceId,
+) {
   return {
     project_id: projectId,
     slug,
@@ -99,7 +118,7 @@ function item(planVersionId: string, slug = 'item-one') {
     provider: 'stripe' as const,
     product_ref: 'product-1',
     endpoint_url: 'https://creator.example/api',
-    service_url: 'https://creator.example/use',
+    service_id: serviceId,
     creator_connection_id: creatorConnectionId,
     display_metadata: {
       name: 'Starter',
@@ -121,11 +140,17 @@ beforeEach(async () => {
   );
   creatorId = creator.rows[0]!.id;
   await pool.query(
-    `INSERT INTO creator_service_plan (creator_id, status, paid_live_slots)
-     VALUES ($1, 'active', 10)`,
+    `INSERT INTO creator_service_plan
+      (creator_id, status, tier, studio_extra_blocks)
+     VALUES ($1, 'active', 'studio', 2)`,
     [creatorId],
   );
   projectId = await createDefaultProject(creatorId);
+  defaultServiceId = await createServiceForProject(
+    projectId,
+    creatorId,
+    '/default',
+  );
   const connections = new PostgresConnectionStore(
     pool,
     createAesGcmEncryption('11'.repeat(32)),
@@ -691,12 +716,17 @@ suite('Postgres offer store', () => {
       [secondCreatorId, secondProjectId],
     );
 
+    const secondServiceId = await createServiceForProject(
+      secondProjectId,
+      secondCreatorId,
+      '/use',
+    );
     const second = await store.createItem({
       creatorId: secondCreatorId,
       projectId: secondProjectId,
       linkId: linkId(),
       item: {
-        ...item(secondVersion.rows[0]!.id),
+        ...item(secondVersion.rows[0]!.id, 'item-one', secondServiceId),
         project_id: secondProjectId,
         creator_connection_id: secondConnection.rows[0]!.id,
       },
@@ -744,12 +774,17 @@ suite('Postgres offer store', () => {
       now,
       audit: audit('plan_created', 'plan_version', 'starter'),
     });
+    const secondServiceId = await createServiceForProject(
+      secondProject.id,
+      creatorId,
+      '/use',
+    );
     const second = await store.createItem({
       creatorId,
       projectId: secondProject.id,
       linkId: linkId(),
       item: {
-        ...item(secondPlan.id),
+        ...item(secondPlan.id, 'item-one', secondServiceId),
         project_id: secondProject.id,
         creator_connection_id: secondConnection.rows[0]!.id,
       },
@@ -1936,7 +1971,7 @@ suite('db offers integration', () => {
     expect(saved?.currency).toBe('USD');
   });
 
-  it('stores project services per project with unique names and audit', async () => {
+  it('stores project services per project with unique paths and audit', async () => {
     const useCases = offersUseCases();
     const first = await useCases.createProject(creatorId, {
       name: 'Services',
@@ -1944,30 +1979,24 @@ suite('db offers integration', () => {
     const second = await useCases.createProject(creatorId, {
       name: 'Other services',
     });
-    await expect(
-      useCases.createProjectService(creatorId, first.id, {
-        name: 'Credit lookup',
-        path: '/use',
-      }),
-    ).rejects.toMatchObject({
-      code: 'invalid_request',
-      message: 'Set the Creator endpoint URL first.',
-    });
-    await provisionEndpoint(first.id, 'https://first.example/api');
-    await provisionEndpoint(second.id, 'https://second.example/api');
     const created = await useCases.createProjectService(creatorId, first.id, {
       name: 'Credit lookup',
-      path: '/use',
+      path: '/use/',
     });
     expect(created).toMatchObject({
       project_id: first.id,
       name: 'Credit lookup',
-      service_url: 'https://first.example/use',
+      path: '/use/',
+      normalized_path: '/use',
+      service_url: null,
+      linked_offers: 0,
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
     });
+    await provisionEndpoint(first.id, 'https://first.example/api');
+    await provisionEndpoint(second.id, 'https://second.example/api');
     expect(await useCases.listProjectServices(creatorId, first.id)).toEqual([
-      created,
+      { ...created, service_url: 'https://first.example/use' },
     ]);
 
     await expect(
@@ -1977,12 +2006,20 @@ suite('db offers integration', () => {
       }),
     ).rejects.toMatchObject({ code: 'conflict' });
     await expect(
+      useCases.createProjectService(creatorId, first.id, {
+        name: 'Same path',
+        path: '/use',
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
       useCases.createProjectService(creatorId, second.id, {
         name: 'Credit lookup',
         path: '/other',
       }),
     ).resolves.toMatchObject({
       project_id: second.id,
+      path: '/other',
+      normalized_path: '/other',
       service_url: 'https://second.example/other',
     });
 
@@ -2000,6 +2037,12 @@ suite('db offers integration', () => {
         path: '/other',
       }),
     ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      useCases.updateProjectService(creatorId, first.id, secondService.id, {
+        name: 'Lookup v2',
+        path: '/use',
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
     const updated = await useCases.updateProjectService(
       creatorId,
       first.id,
@@ -2012,6 +2055,8 @@ suite('db offers integration', () => {
     expect(updated).toMatchObject({
       id: secondService.id,
       name: 'Lookup v2',
+      path: '/use?plan=pro',
+      normalized_path: '/use?plan=pro',
       service_url: 'https://first.example/use?plan=pro',
       created_at: secondService.created_at,
     });
@@ -2056,7 +2101,7 @@ suite('db offers integration', () => {
       useCases.removeProjectService(creatorId, first.id, secondService.id),
     ).resolves.toEqual({ id: secondService.id });
     expect(await useCases.listProjectServices(creatorId, first.id)).toEqual([
-      created,
+      { ...created, service_url: 'https://first.example/use' },
     ]);
     await expect(
       useCases.removeProjectService(creatorId, first.id, secondService.id),
@@ -2077,25 +2122,55 @@ suite('db offers integration', () => {
     ]);
   });
 
-  it('keeps service and item snapshots when the Creator endpoint moves', async () => {
+  it('blocks removing a service while a non-archived offer uses it', async () => {
     const useCases = offersUseCases();
     const planVersion = await createPlan('starter');
-    const snapshotItem = await store.createItem({
+    const service = await useCases.createProjectService(creatorId, projectId, {
+      name: 'Used service',
+      path: '/used',
+    });
+    const created = await store.createItem({
       creatorId,
       projectId,
       linkId: linkId(),
-      item: {
-        ...item(planVersion.id),
-        service_url: 'https://creator.example/use?plan=pro',
-      },
+      item: item(planVersion.id, 'uses-service', service.id),
       now,
-      audit: audit('item_created', 'sellable_item', 'item-one'),
+      audit: audit('item_created', 'sellable_item', 'uses-service'),
     });
+    expect(
+      (await useCases.listProjectServices(creatorId, projectId)).find(
+        (candidate) => candidate.id === service.id,
+      ),
+    ).toMatchObject({ linked_offers: 1 });
+    await expect(
+      useCases.removeProjectService(creatorId, projectId, service.id),
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      message: '1 offer(s) use this service. Archive those offers first.',
+    });
+    await useCases.archiveItem(creatorId, projectId, created.id);
+    await expect(
+      useCases.removeProjectService(creatorId, projectId, service.id),
+    ).resolves.toEqual({ id: service.id });
+  });
+
+  it('resolves service and item URLs against the moved Creator endpoint', async () => {
+    const useCases = offersUseCases();
+    const planVersion = await createPlan('starter');
     const service = await useCases.createProjectService(creatorId, projectId, {
       name: 'Credit lookup',
       path: '/use?plan=pro',
     });
     expect(service.service_url).toBe('https://creator.example/use?plan=pro');
+    const linkedItem = await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: item(planVersion.id, 'linked-service', service.id),
+      now,
+      audit: audit('item_created', 'sellable_item', 'linked-service'),
+    });
+    expect(linkedItem.serviceUrl).toBe('https://creator.example/use?plan=pro');
 
     await new PostgresConnectionStore(
       pool,
@@ -2111,12 +2186,14 @@ suite('db offers integration', () => {
     expect(await store.findCreatorEndpoint(creatorId, projectId)).toBe(
       'https://moved.example/v2/api',
     );
-    expect(await useCases.listProjectServices(creatorId, projectId)).toEqual([
-      service,
-    ]);
     expect(
-      (await store.findItem(creatorId, projectId, snapshotItem.id))?.serviceUrl,
-    ).toBe('https://creator.example/use?plan=pro');
+      (await useCases.listProjectServices(creatorId, projectId)).find(
+        (candidate) => candidate.id === service.id,
+      ),
+    ).toMatchObject({ service_url: 'https://moved.example/use?plan=pro' });
+    expect(
+      (await store.findItem(creatorId, projectId, linkedItem.id))?.serviceUrl,
+    ).toBe('https://moved.example/use?plan=pro');
 
     const added = await useCases.createProjectService(creatorId, projectId, {
       name: 'Other',

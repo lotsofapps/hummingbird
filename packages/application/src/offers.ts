@@ -29,7 +29,12 @@ import type {
   UpdateCouponRequest,
   UpdateItemRequest,
 } from '@hummingbird/contracts';
-import { deriveOnSale, emptyProjectConfig } from '@hummingbird/domain';
+import {
+  deriveOnSale,
+  emptyProjectConfig,
+  normalizeServicePath,
+  resolveServiceUrl,
+} from '@hummingbird/domain';
 import {
   CreatorRequestError,
   type CreatorFailureKind,
@@ -138,7 +143,7 @@ export type OfferAudit = {
 export type PlanAccessRecord = {
   /** The account plan is active, in payment grace, or in launch grace. */
   paid: boolean;
-  /** The project is within the account's paid live slots. */
+  /** The project has at least one unrestricted live service (or none). */
   withinLiveSlots: boolean;
 };
 
@@ -181,7 +186,10 @@ export type ItemRecord = {
   provider: ItemView['provider'];
   productRef: string;
   endpointUrl: string;
+  serviceId: string | null;
+  serviceName: string | null;
   serviceUrl: string | null;
+  withinLiveSlots: boolean;
   creatorConnectionId: string | null;
   displayMetadata: ItemView['display_metadata'];
   presentation: ItemPresentation;
@@ -211,7 +219,9 @@ export type ProjectServiceRecord = {
   id: string;
   projectId: string;
   name: string;
-  serviceUrl: string;
+  path: string;
+  normalizedPath: string;
+  linkedOffers: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -238,12 +248,18 @@ export const defaultOfferOptions = {
   operationNames: ['generate', 'analyze', 'render'],
 } as const;
 
-function projectServiceView(service: ProjectServiceRecord): ProjectServiceView {
+function projectServiceView(
+  service: ProjectServiceRecord,
+  endpointUrl: string | null,
+): ProjectServiceView {
   return {
     id: service.id,
     project_id: service.projectId,
     name: service.name,
-    service_url: service.serviceUrl,
+    path: service.path,
+    normalized_path: service.normalizedPath,
+    service_url: resolveServiceUrl(endpointUrl, service.normalizedPath),
+    linked_offers: service.linkedOffers,
     created_at: service.createdAt.toISOString(),
     updated_at: service.updatedAt.toISOString(),
   };
@@ -372,7 +388,8 @@ export type OfferStore = {
     projectId: string;
     id: string;
     name: string;
-    serviceUrl: string;
+    path: string;
+    normalizedPath: string;
     now: Date;
     audit: OfferAudit;
   }): Promise<ProjectServiceRecord>;
@@ -381,7 +398,8 @@ export type OfferStore = {
     projectId: string;
     serviceId: string;
     name: string;
-    serviceUrl: string;
+    path: string;
+    normalizedPath: string;
     now: Date;
     audit: OfferAudit;
   }): Promise<ProjectServiceRecord | null>;
@@ -532,6 +550,7 @@ export type OfferDependencies = {
 function onSaleFor(
   project: Pick<ProjectRecord, 'stage' | 'mode' | 'config' | 'plan'>,
   offer?: { stage: ProjectStage } | null,
+  withinLiveSlots?: boolean,
 ): OnSaleView {
   return deriveOnSale({
     project: {
@@ -542,9 +561,15 @@ function onSaleFor(
     plan: project.plan
       ? {
           paid: project.plan.paid,
-          within_live_slots: project.plan.withinLiveSlots,
+          within_live_slots:
+            withinLiveSlots === undefined
+              ? project.plan.withinLiveSlots
+              : withinLiveSlots,
         }
-      : { paid: true, within_live_slots: true },
+      : {
+          paid: true,
+          within_live_slots: withinLiveSlots ?? true,
+        },
     ...(offer ? { offer: { stage: offer.stage } } : {}),
   });
 }
@@ -596,6 +621,8 @@ function itemView(
     provider: item.provider,
     product_ref: item.productRef,
     endpoint_url: item.endpointUrl,
+    service_id: item.serviceId,
+    service_name: item.serviceName,
     service_url: item.serviceUrl,
     creator_connection_id: item.creatorConnectionId,
     display_metadata: item.displayMetadata,
@@ -605,112 +632,6 @@ function itemView(
     published_at: item.publishedAt?.toISOString() ?? null,
     created_at: item.createdAt.toISOString(),
   };
-}
-
-/**
- * A buyer use link needs an HTTPS base with no credentials and no fragment of
- * its own, so the secret can be appended as the `hb_use` query parameter.
- */
-function serviceBaseUrl(value: string | null | undefined): string {
-  if (value === null || value === undefined || !value.trim())
-    throw new CommerceError('invalid_request', 'service URL is required');
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new CommerceError('invalid_request', 'service URL must be a URL');
-  }
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    url.hash ||
-    value.includes('#')
-  )
-    throw new CommerceError(
-      'invalid_request',
-      'service URL must be HTTPS without credentials or fragment',
-    );
-  return url.toString();
-}
-
-/**
- * A project service lives on the Creator endpoint origin. The caller supplies
- * only a path; the stored service URL is the composed absolute URL, so a later
- * endpoint change never rewrites this service or an offer snapshot.
- */
-function composeServiceUrl(
-  endpointUrl: string | null | undefined,
-  path: string,
-): string {
-  if (endpointUrl === null || endpointUrl === undefined || !endpointUrl.trim())
-    throw new CommerceError(
-      'invalid_request',
-      'Set the Creator endpoint URL first.',
-    );
-  let endpoint: URL;
-  try {
-    endpoint = new URL(endpointUrl);
-  } catch {
-    throw new CommerceError(
-      'invalid_request',
-      'Set the Creator endpoint URL first.',
-    );
-  }
-  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)
-    throw new CommerceError(
-      'invalid_request',
-      'Creator endpoint URL must be HTTPS without credentials.',
-    );
-  const trimmed = path.trim();
-  if (!trimmed)
-    throw new CommerceError('invalid_request', 'service path is required');
-  if (!trimmed.startsWith('/'))
-    throw new CommerceError(
-      'invalid_request',
-      'service path must start with /',
-    );
-  if (trimmed.startsWith('//'))
-    throw new CommerceError(
-      'invalid_request',
-      'service path must not include a host',
-    );
-  if (/[\s\\]/.test(trimmed))
-    throw new CommerceError(
-      'invalid_request',
-      'service path must not contain whitespace or a backslash',
-    );
-  if (trimmed.includes('#'))
-    throw new CommerceError(
-      'invalid_request',
-      'service path must not include a fragment',
-    );
-  let resolved: URL;
-  try {
-    resolved = new URL(trimmed, endpoint.origin);
-  } catch {
-    throw new CommerceError(
-      'invalid_request',
-      'service path is not a valid URL path',
-    );
-  }
-  if (
-    resolved.origin !== endpoint.origin ||
-    resolved.username ||
-    resolved.password ||
-    resolved.hash
-  )
-    throw new CommerceError(
-      'invalid_request',
-      'service path must stay on the Creator endpoint origin',
-    );
-  const composed = resolved.toString();
-  if (composed.length > 2000)
-    throw new CommerceError(
-      'invalid_request',
-      'service URL must be at most 2000 characters',
-    );
-  return composed;
 }
 
 /** A checkout page must be HTTPS without credentials. */
@@ -870,11 +791,11 @@ export function createOfferUseCases({
 
   async function itemOnSale(
     creatorId: string,
-    item: Pick<ItemRecord, 'projectId' | 'stage'>,
+    item: Pick<ItemRecord, 'projectId' | 'stage' | 'withinLiveSlots'>,
   ): Promise<OnSaleView> {
     const project = await store.findProject(creatorId, item.projectId);
     return project
-      ? onSaleFor(project, { stage: item.stage })
+      ? onSaleFor(project, { stage: item.stage }, item.withinLiveSlots)
       : { on_sale: true };
   }
 
@@ -1121,7 +1042,12 @@ export function createOfferUseCases({
       const services = store.listProjectServices
         ? await store.listProjectServices(creatorId, projectId)
         : [];
-      return services.map(projectServiceView);
+      const endpointUrl = store.findCreatorEndpoint
+        ? await store.findCreatorEndpoint(creatorId, projectId)
+        : null;
+      return services.map((service) =>
+        projectServiceView(service, endpointUrl),
+      );
     },
 
     async createProjectService(
@@ -1134,20 +1060,28 @@ export function createOfferUseCases({
           'unavailable',
           'project services are unavailable',
         );
-      await requireLiveProject(creatorId, projectId);
-      const endpointUrl = store.findCreatorEndpoint
-        ? await store.findCreatorEndpoint(creatorId, projectId)
-        : null;
+      const project = await store.findProject(creatorId, projectId);
+      if (project?.stage === 'archived')
+        throw new CommerceError('project_archived', 'The project is archived.');
+      let normalized: { path: string; normalizedPath: string };
+      try {
+        normalized = normalizeServicePath(request.path);
+      } catch (error) {
+        throw new CommerceError(
+          'invalid_request',
+          error instanceof Error ? error.message : 'service path is invalid',
+        );
+      }
       const at = now();
       const id = newServiceId();
       const name = request.name.trim();
-      const serviceUrl = composeServiceUrl(endpointUrl, request.path);
       const service = await store.createProjectService({
         creatorId,
         projectId,
         id,
         name,
-        serviceUrl,
+        path: normalized.path,
+        normalizedPath: normalized.normalizedPath,
         now: at,
         audit: audit(
           'creator_service',
@@ -1156,11 +1090,18 @@ export function createOfferUseCases({
           id,
           'project_service_created',
           {},
-          { name, service_url: serviceUrl },
+          {
+            name,
+            path: normalized.path,
+            normalized_path: normalized.normalizedPath,
+          },
           at,
         ),
       });
-      return projectServiceView(service);
+      const endpointUrl = store.findCreatorEndpoint
+        ? await store.findCreatorEndpoint(creatorId, projectId)
+        : null;
+      return projectServiceView(service, endpointUrl);
     },
 
     async updateProjectService(
@@ -1175,18 +1116,24 @@ export function createOfferUseCases({
           'project services are unavailable',
         );
       await requireLiveProject(creatorId, projectId);
-      const endpointUrl = store.findCreatorEndpoint
-        ? await store.findCreatorEndpoint(creatorId, projectId)
-        : null;
+      let normalized: { path: string; normalizedPath: string };
+      try {
+        normalized = normalizeServicePath(request.path);
+      } catch (error) {
+        throw new CommerceError(
+          'invalid_request',
+          error instanceof Error ? error.message : 'service path is invalid',
+        );
+      }
       const at = now();
       const name = request.name.trim();
-      const serviceUrl = composeServiceUrl(endpointUrl, request.path);
       const service = await store.updateProjectService({
         creatorId,
         projectId,
         serviceId,
         name,
-        serviceUrl,
+        path: normalized.path,
+        normalizedPath: normalized.normalizedPath,
         now: at,
         audit: audit(
           'creator_service',
@@ -1195,12 +1142,19 @@ export function createOfferUseCases({
           serviceId,
           'project_service_updated',
           {},
-          { name, service_url: serviceUrl },
+          {
+            name,
+            path: normalized.path,
+            normalized_path: normalized.normalizedPath,
+          },
           at,
         ),
       });
       if (!service) throw new CommerceError('not_found', 'service not found');
-      return projectServiceView(service);
+      const endpointUrl = store.findCreatorEndpoint
+        ? await store.findCreatorEndpoint(creatorId, projectId)
+        : null;
+      return projectServiceView(service, endpointUrl);
     },
 
     async removeProjectService(
@@ -1393,10 +1347,7 @@ export function createOfferUseCases({
       const created = await store.createItem({
         creatorId,
         projectId,
-        item: {
-          ...request,
-          service_url: serviceBaseUrl(request.service_url),
-        },
+        item: request,
         linkId: newLinkId(),
         now: at,
         audit: {
@@ -1430,10 +1381,7 @@ export function createOfferUseCases({
         projectId,
         name: request.plan.name,
         plan: planInput(request.plan),
-        item: {
-          ...request.item,
-          service_url: serviceBaseUrl(request.item.service_url),
-        },
+        item: request.item,
         linkId: newLinkId(),
         now: at,
         planAudit: {
@@ -1477,17 +1425,19 @@ export function createOfferUseCases({
     ): Promise<ItemView> {
       await requireLiveProject(creatorId, projectId);
       const existing = await store.findItem(creatorId, projectId, itemId);
-      if (existing?.stage === 'archived')
-        throw new CommerceError('conflict', 'The offer is archived.');
-      const at = now();
       const { project_id: _projectId, ...rawChanges } = request;
       void _projectId;
-      const changes = {
-        ...rawChanges,
-        ...(rawChanges.service_url !== undefined
-          ? { service_url: serviceBaseUrl(rawChanges.service_url) }
-          : {}),
-      };
+      if (existing?.stage === 'archived') {
+        const otherChanges = Object.keys(rawChanges).filter(
+          (key) =>
+            key !== 'service_id' &&
+            rawChanges[key as keyof typeof rawChanges] !== undefined,
+        );
+        if (otherChanges.length > 0 || rawChanges.service_id === undefined)
+          throw new CommerceError('conflict', 'The offer is archived.');
+      }
+      const at = now();
+      const changes = rawChanges;
       const updated = await store.updateItem({
         creatorId,
         projectId,
@@ -1522,10 +1472,15 @@ export function createOfferUseCases({
       if (item.stage === 'archived')
         throw new CommerceError('conflict', 'The offer is archived.');
       const project = await store.findProject(creatorId, projectId);
+      if (!item.serviceId)
+        throw new CommerceError(
+          'invalid_request',
+          'item needs a service before publishing',
+        );
       if (!item.serviceUrl)
         throw new CommerceError(
           'invalid_request',
-          'item needs an HTTPS service URL before publishing',
+          'service URL is unavailable. Set the Creator endpoint URL first.',
         );
       if (!item.creatorConnectionId)
         throw new CommerceError(
@@ -1627,6 +1582,11 @@ export function createOfferUseCases({
       const at = now();
       const item = await store.findItem(creatorId, projectId, itemId);
       if (!item) throw new CommerceError('not_found', 'item not found');
+      if (!item.serviceId)
+        throw new CommerceError(
+          'invalid_request',
+          'Choose a service before restoring this offer.',
+        );
       const restored = await store.unarchiveItem({
         creatorId,
         projectId,
@@ -1655,7 +1615,7 @@ export function createOfferUseCases({
         itemView(
           item,
           project
-            ? onSaleFor(project, { stage: item.stage })
+            ? onSaleFor(project, { stage: item.stage }, item.withinLiveSlots)
             : { on_sale: true },
         ),
       );
@@ -1705,7 +1665,7 @@ export function createOfferUseCases({
         throw new CommerceError('not_found', 'plan version not found');
       const project = await store.findProject(creatorId, projectId);
       const onSale = project
-        ? onSaleFor(project, { stage: item.stage })
+        ? onSaleFor(project, { stage: item.stage }, item.withinLiveSlots)
         : { on_sale: true as const };
       return {
         slug: item.slug,

@@ -765,4 +765,306 @@ suite('migrations against rows', () => {
 
     expect(archivedId).toBeTruthy();
   });
+
+  it('migrates service plans, service paths, offer links and buyer snapshots', async () => {
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+    await applyMigrations(pool, { until: '0044_project_stage_and_modes.sql' });
+
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const creatorId = creator.rows[0]!.id;
+    const launchGraceEndsAt = new Date('2026-03-01T00:00:00Z');
+    await pool.query(
+      `INSERT INTO creator_service_plan
+         (creator_id, paddle_subscription_id, paddle_customer_id, status,
+          paid_live_slots, pending_live_slots, current_period_end,
+          grace_ends_at, last_event_at, last_event_id, launch_grace_ends_at,
+          launch_grace_notified_at, launch_grace_closed_at)
+       VALUES ($1, 'sub_old', 'ctm_old', 'past_due', 5, 2,
+         '2026-02-15T00:00:00Z', '2026-02-08T00:00:00Z',
+         '2026-02-01T00:00:00Z', 'evt_old', $2,
+         '2026-01-02T00:00:00Z', '2026-01-03T00:00:00Z')`,
+      [creatorId, launchGraceEndsAt],
+    );
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name, environment, stage, made_live_at)
+       VALUES ($1, 'Default', 'live', 'published', '2026-01-01T00:00:00Z')
+       RETURNING id`,
+      [creatorId],
+    );
+    const projectId = project.rows[0]!.id;
+    const plan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    const planVersionId = plan.rows[0]!.id;
+
+    const insertService = (
+      name: string,
+      serviceUrl: string,
+      createdAt: string,
+    ) =>
+      pool.query<{ id: string }>(
+        `INSERT INTO project_service
+           (creator_id, project_id, name, service_url, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
+        [creatorId, projectId, name, serviceUrl, createdAt],
+      );
+    const oldestChat = await insertService(
+      'Chat',
+      'https://creator.example/api/chat/',
+      '2026-01-01T00:00:00Z',
+    );
+    const duplicateChat = await insertService(
+      'Chat duplicate',
+      'https://creator.example/api/chat',
+      '2026-01-02T00:00:00Z',
+    );
+    const root = await insertService(
+      'Root',
+      'https://creator.example',
+      '2026-01-03T00:00:00Z',
+    );
+    const query = await insertService(
+      'Query',
+      'https://creator.example/api/query/?x=1',
+      '2026-01-04T00:00:00Z',
+    );
+    await insertService(
+      'Imported service',
+      'https://creator.example/existing-import',
+      '2026-01-05T00:00:00Z',
+    );
+
+    const insertItem = (
+      slug: string,
+      serviceUrl: string | null,
+      stage: string,
+      createdAt: string,
+    ) =>
+      pool.query<{ id: string }>(
+        `INSERT INTO sellable_item
+           (creator_id, project_id, slug, plan_version_id, provider,
+            product_ref, endpoint_url, display_metadata, stage, service_url,
+            created_at)
+         VALUES ($1, $2, $3, $4, 'stripe', 'product-1',
+           'https://creator.example/api', '{"name":"Seed"}'::jsonb, $5, $6,
+           $7)
+         RETURNING id`,
+        [
+          creatorId,
+          projectId,
+          slug,
+          planVersionId,
+          stage,
+          serviceUrl,
+          createdAt,
+        ],
+      );
+    const chatItem = await insertItem(
+      'chat',
+      'https://creator.example/api/chat/',
+      'published',
+      '2026-01-06T00:00:00Z',
+    );
+    await insertItem(
+      'query',
+      'https://creator.example/api/query?x=1',
+      'published',
+      '2026-01-07T00:00:00Z',
+    );
+    const importedItem = await insertItem(
+      'imported',
+      'https://creator.example/new/thing/',
+      'draft',
+      '2026-01-08T00:00:00Z',
+    );
+    const importedItemTwo = await insertItem(
+      'imported-two',
+      'https://creator.example/new/thing',
+      'published',
+      '2026-01-09T00:00:00Z',
+    );
+    const nullItem = await insertItem(
+      'no-url',
+      null,
+      'published',
+      '2026-01-10T00:00:00Z',
+    );
+    const archivedItem = await insertItem(
+      'archived-only',
+      'https://creator.example/archived-only',
+      'archived',
+      '2026-01-11T00:00:00Z',
+    );
+    const archivedMatchedItem = await insertItem(
+      'archived-chat',
+      'https://creator.example/api/chat',
+      'archived',
+      '2026-01-12T00:00:00Z',
+    );
+
+    const insertOrder = (itemId: string, snapshot: Record<string, unknown>) =>
+      pool.query<{ id: string }>(
+        `INSERT INTO commerce_order
+           (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
+            payment_status, fulfillment_status, source)
+         VALUES ($1, $2, $3, $4, $5, 'paid', 'fulfilled', 'direct_sale')
+         RETURNING id`,
+        [creatorId, projectId, itemId, planVersionId, JSON.stringify(snapshot)],
+      );
+    const chatOrder = await insertOrder(chatItem.rows[0]!.id, {
+      serviceUrl: 'https://creator.example/project-mode',
+    });
+    const nullOrder = await insertOrder(nullItem.rows[0]!.id, {
+      serviceUrl: 'https://creator.example/project-mode',
+      offerServiceUrl: 'https://existing.example/keep',
+    });
+    const importedOrder = await insertOrder(importedItem.rows[0]!.id, {});
+
+    await applyMigrations(pool);
+
+    const storedPlan = await pool.query(
+      `SELECT status, tier, studio_extra_blocks, pending_tier,
+              pending_studio_extra_blocks, pending_effective_at,
+              paddle_subscription_id, paddle_customer_id,
+              current_period_start, current_period_end, grace_ends_at,
+              last_event_at, last_event_id, launch_grace_ends_at,
+              launch_grace_notified_at, launch_grace_closed_at
+       FROM creator_service_plan WHERE creator_id = $1`,
+      [creatorId],
+    );
+    expect(storedPlan.rows[0]).toEqual({
+      status: 'active',
+      tier: 'free',
+      studio_extra_blocks: 0,
+      pending_tier: null,
+      pending_studio_extra_blocks: null,
+      pending_effective_at: null,
+      paddle_subscription_id: null,
+      paddle_customer_id: null,
+      current_period_start: null,
+      current_period_end: null,
+      grace_ends_at: null,
+      last_event_at: null,
+      last_event_id: null,
+      launch_grace_ends_at: launchGraceEndsAt,
+      launch_grace_notified_at: new Date('2026-01-02T00:00:00Z'),
+      launch_grace_closed_at: new Date('2026-01-03T00:00:00Z'),
+    });
+
+    const services = await pool.query<{
+      id: string;
+      name: string;
+      path: string;
+      normalized_path: string;
+    }>(
+      `SELECT id, name, path, normalized_path FROM project_service
+       WHERE creator_id = $1 ORDER BY created_at, id`,
+      [creatorId],
+    );
+    expect(services.rows).toEqual([
+      {
+        id: oldestChat.rows[0]!.id,
+        name: 'Chat',
+        path: '/api/chat/',
+        normalized_path: '/api/chat',
+      },
+      {
+        id: root.rows[0]!.id,
+        name: 'Root',
+        path: '/',
+        normalized_path: '/',
+      },
+      {
+        id: query.rows[0]!.id,
+        name: 'Query',
+        path: '/api/query/?x=1',
+        normalized_path: '/api/query?x=1',
+      },
+      expect.objectContaining({
+        name: 'Imported service',
+        path: '/existing-import',
+        normalized_path: '/existing-import',
+      }),
+      expect.objectContaining({
+        name: 'Imported service 2',
+        path: '/new/thing/',
+        normalized_path: '/new/thing',
+      }),
+    ]);
+    expect(
+      services.rows.some((row) => row.id === duplicateChat.rows[0]!.id),
+    ).toBe(false);
+    const importedServiceId = services.rows[4]!.id;
+
+    const items = await pool.query<{
+      slug: string;
+      service_id: string | null;
+    }>(
+      `SELECT slug, service_id FROM sellable_item
+       WHERE creator_id = $1 ORDER BY slug`,
+      [creatorId],
+    );
+    expect(items.rows).toEqual([
+      { slug: 'archived-chat', service_id: oldestChat.rows[0]!.id },
+      { slug: 'archived-only', service_id: null },
+      { slug: 'chat', service_id: oldestChat.rows[0]!.id },
+      { slug: 'imported', service_id: importedServiceId },
+      { slug: 'imported-two', service_id: importedServiceId },
+      { slug: 'no-url', service_id: null },
+      { slug: 'query', service_id: query.rows[0]!.id },
+    ]);
+
+    const orders = await pool.query<{
+      id: string;
+      snapshot: Record<string, unknown>;
+    }>(
+      `SELECT id, snapshot FROM commerce_order
+       WHERE creator_id = $1 ORDER BY created_at, id`,
+      [creatorId],
+    );
+    const byOrderId = new Map(orders.rows.map((row) => [row.id, row.snapshot]));
+    expect(byOrderId.get(chatOrder.rows[0]!.id)).toMatchObject({
+      serviceUrl: 'https://creator.example/project-mode',
+      offerServiceUrl: 'https://creator.example/api/chat/',
+    });
+    expect(byOrderId.get(nullOrder.rows[0]!.id)).toEqual({
+      serviceUrl: 'https://creator.example/project-mode',
+      offerServiceUrl: 'https://existing.example/keep',
+    });
+    expect(byOrderId.get(importedOrder.rows[0]!.id)).toMatchObject({
+      offerServiceUrl: 'https://creator.example/new/thing/',
+    });
+
+    const dropped = await pool.query<{
+      table_name: string;
+      column_name: string;
+    }>(
+      `SELECT table_name, column_name FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND table_name IN ('sellable_item', 'project_service')
+         AND column_name = 'service_url'`,
+    );
+    expect(dropped.rows).toEqual([]);
+
+    await expect(
+      pool.query(
+        `INSERT INTO project_service
+           (creator_id, project_id, name, path, normalized_path)
+         VALUES ($1, $2, 'Duplicate', '/api/chat', '/api/chat')`,
+        [creatorId, projectId],
+      ),
+    ).rejects.toThrow('project_service_project_normalized_path_key');
+
+    expect(archivedItem.rows[0]!.id).toBeTruthy();
+    expect(archivedMatchedItem.rows[0]!.id).toBeTruthy();
+    expect(importedItemTwo.rows[0]!.id).toBeTruthy();
+  });
 });

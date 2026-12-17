@@ -68,6 +68,8 @@ const publishedItem: ItemView = {
   provider: 'stripe',
   product_ref: 'prod_demo_1',
   endpoint_url: 'https://creator.example/metadata',
+  service_id: null,
+  service_name: null,
   service_url: null,
   creator_connection_id: 'connection_1',
   display_metadata: {
@@ -214,15 +216,15 @@ describe('archived project console', () => {
     expect(live).not.toMatch(/<button[^>]*disabled[^>]*>Publish<\/button>/);
   });
 
-  it('prompts for a Service URL when an offer has none', () => {
+  it('prompts for a service when an offer has none', () => {
     const draft = renderToStaticMarkup(<ServiceUrlNotice item={draftItem} />);
     expect(draft).toContain('data-service-url-required');
-    expect(draft).toContain('Service URL required.');
+    expect(draft).toContain('Service required.');
     expect(draft).toContain('before publishing');
     const legacy = renderToStaticMarkup(
       <ServiceUrlNotice item={publishedItem} />,
     );
-    expect(legacy).toContain('no Service URL yet');
+    expect(legacy).toContain('no linked service yet');
     expect(legacy).toContain('no direct use link');
     const complete = renderToStaticMarkup(
       <ServiceUrlNotice

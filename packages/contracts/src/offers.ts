@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidServicePath } from '@hummingbird/domain';
 
 const projectId = z.string().uuid();
 
@@ -138,7 +139,7 @@ export const createItemRequest = z.object({
   provider: z.enum(['stripe', 'paddle', 'paypal']),
   product_ref: z.string().min(1).max(255),
   endpoint_url: z.string().url().max(2000),
-  service_url: httpsServiceUrl,
+  service_id: z.string().uuid(),
   creator_connection_id: z.string().uuid(),
   display_metadata: displayMetadata,
 });
@@ -177,7 +178,7 @@ export const updateItemRequest = z.object({
   provider: z.enum(['stripe', 'paddle', 'paypal']).optional(),
   product_ref: z.string().min(1).max(255).optional(),
   endpoint_url: z.string().url().max(2000).optional(),
-  service_url: httpsServiceUrl.optional(),
+  service_id: z.string().uuid().optional(),
   creator_connection_id: z.string().uuid().optional(),
   display_metadata: displayMetadata.optional(),
   presentation: itemPresentation.optional(),
@@ -218,26 +219,7 @@ const servicePath = z
   .trim()
   .min(1)
   .max(2000)
-  .refine((value) => {
-    if (!value.startsWith('/') || value.startsWith('//')) return false;
-    if (/[\s#\\]/.test(value)) return false;
-    for (const char of value) {
-      const code = char.charCodeAt(0);
-      if (code < 0x20 || code === 0x7f) return false;
-    }
-    try {
-      const base = new URL('https://creator.example');
-      const resolved = new URL(value, base);
-      return (
-        resolved.origin === base.origin &&
-        resolved.username === '' &&
-        resolved.password === '' &&
-        resolved.hash === ''
-      );
-    } catch {
-      return false;
-    }
-  }, 'path only');
+  .refine((value) => isValidServicePath(value), 'path only');
 
 export const createProjectServiceRequest = z.object({
   project_id: projectId,
@@ -251,7 +233,10 @@ export type ProjectServiceView = {
   id: string;
   project_id: string;
   name: string;
-  service_url: string;
+  path: string;
+  normalized_path: string;
+  service_url: string | null;
+  linked_offers: number;
   created_at: string;
   updated_at: string;
 };
@@ -386,6 +371,8 @@ export type ItemView = {
   provider: 'stripe' | 'paddle' | 'paypal';
   product_ref: string;
   endpoint_url: string;
+  service_id: string | null;
+  service_name: string | null;
   service_url: string | null;
   creator_connection_id: string | null;
   display_metadata: {

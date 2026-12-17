@@ -90,7 +90,7 @@ export function normalizeProjectConfig(value: unknown): ProjectConfig {
 export type OnSalePlan = {
   /** The account plan is active, in payment grace, or in launch grace. */
   paid: boolean;
-  /** The project is within the account's paid live slots. */
+  /** The offer's live service is within the account's live-service capacity. */
   within_live_slots: boolean;
 };
 
@@ -147,7 +147,7 @@ export function deriveOnSale(input: {
     return {
       on_sale: false,
       reason_code: 'plan_unpaid',
-      reason: 'Your service plan is not active. Buy a live slot to sell.',
+      reason: 'Your service plan is not active. Choose a plan to sell.',
       fix_url: '/setup',
     };
   if (!plan.within_live_slots)
@@ -155,7 +155,7 @@ export function deriveOnSale(input: {
       on_sale: false,
       reason_code: 'over_live_slots',
       reason:
-        'This project is paused: your plan covers fewer live slots. Buy another slot to resume sales.',
+        "This offer is paused: your live services are over your plan's capacity. Choose a larger plan to resume sales.",
       fix_url: '/setup',
     };
   if (input.offer) {

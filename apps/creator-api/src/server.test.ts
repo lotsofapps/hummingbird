@@ -148,7 +148,10 @@ function offers(): OfferStore {
           hero_url: null,
           gallery_urls: [],
         },
+        serviceId: null,
+        serviceName: null,
         serviceUrl: null,
+        withinLiveSlots: true,
         stage: 'draft',
         publishedAt: null,
         createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -600,7 +603,7 @@ describe('creator API routes', () => {
             provider: 'stripe',
             product_ref: 'product-1',
             endpoint_url: 'https://creator.example/api',
-            service_url: 'https://creator.example/use',
+            service_id: '33333333-3333-4333-8333-333333333333',
             creator_connection_id: '66666666-6666-4666-8666-666666666666',
             display_metadata: {
               name: 'Starter',
@@ -620,7 +623,7 @@ describe('creator API routes', () => {
           provider: 'stripe',
           product_ref: 'product-1',
           endpoint_url: 'https://creator.example/api',
-          service_url: 'https://creator.example/use',
+          service_id: '33333333-3333-4333-8333-333333333333',
           creator_connection_id: '66666666-6666-4666-8666-666666666666',
           display_metadata: {
             name: 'Starter',
@@ -822,7 +825,7 @@ describe('creator API routes', () => {
           provider: 'stripe',
           product_ref: 'product-1',
           endpoint_url: 'https://creator.example/api',
-          service_url: 'https://creator.example/use',
+          service_id: '33333333-3333-4333-8333-333333333333',
           creator_connection_id: '22222222-2222-4222-8222-222222222222',
           display_metadata: {
             name: 'Starter',
@@ -870,7 +873,7 @@ describe('creator API routes', () => {
           provider: 'stripe',
           product_ref: 'product-1',
           endpoint_url: 'https://creator.example/api',
-          service_url: 'https://creator.example/use',
+          service_id: '33333333-3333-4333-8333-333333333333',
           creator_connection_id: '22222222-2222-4222-8222-222222222222',
           display_metadata: {
             name: 'Starter',
@@ -1887,7 +1890,9 @@ describe('creator-api server', () => {
       id: serviceId,
       projectId,
       name: 'Credit lookup',
-      serviceUrl: 'https://creator.example/use',
+      path: '/use',
+      normalizedPath: '/use',
+      linkedOffers: 2,
       createdAt,
       updatedAt: createdAt,
     };
@@ -1896,17 +1901,20 @@ describe('creator-api server', () => {
     >(async () => [service]);
     store.createProjectService = vi.fn<
       NonNullable<OfferStore['createProjectService']>
-    >(async ({ name, serviceUrl }) => ({
+    >(async ({ name, path, normalizedPath }) => ({
       ...service,
       name,
-      serviceUrl,
+      path,
+      normalizedPath,
+      linkedOffers: 0,
     }));
     store.updateProjectService = vi.fn<
       NonNullable<OfferStore['updateProjectService']>
-    >(async ({ name, serviceUrl }) => ({
+    >(async ({ name, path, normalizedPath }) => ({
       ...service,
       name,
-      serviceUrl,
+      path,
+      normalizedPath,
     }));
     store.removeProjectService = vi.fn<
       NonNullable<OfferStore['removeProjectService']>
@@ -1927,7 +1935,10 @@ describe('creator-api server', () => {
         id: serviceId,
         project_id: projectId,
         name: 'Credit lookup',
+        path: '/use',
+        normalized_path: '/use',
         service_url: 'https://creator.example/use',
+        linked_offers: 2,
         created_at: createdAt.toISOString(),
         updated_at: createdAt.toISOString(),
       },
@@ -1948,14 +1959,18 @@ describe('creator-api server', () => {
       id: serviceId,
       project_id: projectId,
       name: 'Credit lookup',
+      path: '/use',
+      normalized_path: '/use',
       service_url: 'https://creator.example/use',
+      linked_offers: 0,
     });
     expect(store.createProjectService).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
         projectId,
         name: 'Credit lookup',
-        serviceUrl: 'https://creator.example/use',
+        path: '/use',
+        normalizedPath: '/use',
       }),
     );
 
@@ -1973,6 +1988,8 @@ describe('creator-api server', () => {
     expect(updated.json()).toMatchObject({
       id: serviceId,
       name: 'Lookup',
+      path: '/lookup',
+      normalized_path: '/lookup',
       service_url: 'https://creator.example/lookup',
     });
     expect(store.updateProjectService).toHaveBeenCalledWith(
@@ -1981,7 +1998,8 @@ describe('creator-api server', () => {
         projectId,
         serviceId,
         name: 'Lookup',
-        serviceUrl: 'https://creator.example/lookup',
+        path: '/lookup',
+        normalizedPath: '/lookup',
       }),
     );
 
@@ -2107,7 +2125,7 @@ describe('creator-api server', () => {
     vi.mocked(store.createProjectService!).mockRejectedValueOnce(
       new CommerceError(
         'conflict',
-        'a service with this name already exists in this project',
+        'a service with this path already exists in this project',
       ),
     );
     const duplicate = await server.inject({
@@ -2124,20 +2142,49 @@ describe('creator-api server', () => {
     expect(duplicate.json()).toMatchObject({ code: 'conflict' });
   });
 
-  it('refuses service writes when the project has no Creator endpoint', async () => {
+  it('serves a null service URL when the project has no Creator endpoint', async () => {
     const store = offers();
     const serviceId = '33333333-3333-4333-8333-333333333333';
-    store.createProjectService =
-      vi.fn<NonNullable<OfferStore['createProjectService']>>();
-    store.updateProjectService =
-      vi.fn<NonNullable<OfferStore['updateProjectService']>>();
+    const createdAt = new Date('2026-01-01T00:00:00Z');
+    const service = {
+      id: serviceId,
+      projectId,
+      name: 'Credit lookup',
+      path: '/use',
+      normalizedPath: '/use',
+      linkedOffers: 0,
+      createdAt,
+      updatedAt: createdAt,
+    };
+    store.listProjectServices = vi.fn<
+      NonNullable<OfferStore['listProjectServices']>
+    >(async () => [service]);
+    store.createProjectService = vi.fn<
+      NonNullable<OfferStore['createProjectService']>
+    >(async () => service);
     vi.mocked(store.findCreatorEndpoint!).mockResolvedValue(null);
     server = app(store);
     const headers = { authorization: 'Bearer creator-key' };
-    const refused = {
-      code: 'invalid_request',
-      message: 'Set the Creator endpoint URL first.',
-    };
+
+    const listed = await server.inject({
+      method: 'GET',
+      url: `/v1/services?project_id=${projectId}`,
+      headers,
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json()).toEqual([
+      {
+        id: serviceId,
+        project_id: projectId,
+        name: 'Credit lookup',
+        path: '/use',
+        normalized_path: '/use',
+        service_url: null,
+        linked_offers: 0,
+        created_at: createdAt.toISOString(),
+        updated_at: createdAt.toISOString(),
+      },
+    ]);
 
     const created = await server.inject({
       method: 'POST',
@@ -2149,23 +2196,8 @@ describe('creator-api server', () => {
         path: '/use',
       },
     });
-    expect(created.statusCode).toBe(400);
-    expect(created.json()).toMatchObject(refused);
-
-    const updated = await server.inject({
-      method: 'PUT',
-      url: `/v1/services/${serviceId}`,
-      headers,
-      payload: {
-        project_id: projectId,
-        name: 'Credit lookup',
-        path: '/use',
-      },
-    });
-    expect(updated.statusCode).toBe(400);
-    expect(updated.json()).toMatchObject(refused);
-    expect(store.createProjectService).not.toHaveBeenCalled();
-    expect(store.updateProjectService).not.toHaveBeenCalled();
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ service_url: null });
   });
 
   it('refuses offer options for a project outside the tenant', async () => {
@@ -3837,7 +3869,10 @@ describe('creator-api server', () => {
                 hero_url: null,
                 gallery_urls: [],
               },
+              serviceId: null,
+              serviceName: null,
               serviceUrl: null,
+              withinLiveSlots: true,
               stage: 'published',
               publishedAt: null,
               createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -3920,7 +3955,10 @@ describe('creator-api server', () => {
         hero_url: null,
         gallery_urls: [],
       },
+      serviceId: null,
+      serviceName: null,
       serviceUrl: null,
+      withinLiveSlots: true,
       stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -3991,7 +4029,10 @@ describe('creator-api server', () => {
         hero_url: null,
         gallery_urls: [],
       },
+      serviceId: null,
+      serviceName: null,
       serviceUrl: null,
+      withinLiveSlots: true,
       stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -4072,9 +4113,10 @@ describe('creator-api server', () => {
     expect(store.updateItem).not.toHaveBeenCalled();
   });
 
-  it('accepts an https service URL on an item and refuses unsafe ones', async () => {
+  it('accepts a service id on an item and refuses a missing one', async () => {
     const store = offers();
     const itemId = '22222222-2222-4222-8222-222222222222';
+    const serviceId = '33333333-3333-4333-8333-333333333333';
     vi.mocked(store.updateItem).mockImplementation(async (input) => ({
       id: itemId,
       projectId,
@@ -4084,6 +4126,10 @@ describe('creator-api server', () => {
       provider: 'stripe',
       productRef: 'product-1',
       endpointUrl: 'https://creator.example/api',
+      serviceId: input.changes.service_id ?? serviceId,
+      serviceName: 'Credit lookup',
+      serviceUrl: 'https://creator.example/use',
+      withinLiveSlots: true,
       creatorConnectionId: null,
       displayMetadata: {
         name: 'Starter',
@@ -4096,7 +4142,6 @@ describe('creator-api server', () => {
         hero_url: null,
         gallery_urls: [],
       },
-      serviceUrl: input.changes.service_url ?? null,
       stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -4104,49 +4149,36 @@ describe('creator-api server', () => {
     server = app(store);
     const headers = { authorization: 'Bearer creator-key' };
 
-    for (const serviceUrl of [
-      'http://creator.example/use',
-      'https://user:pass@creator.example/use',
-      'https://creator.example/use#hb_use=secret',
-    ]) {
-      const refused = await server.inject({
-        method: 'PATCH',
-        url: `/v1/items/${itemId}`,
-        headers,
-        payload: { project_id: projectId, service_url: serviceUrl },
-      });
-      expect(refused.statusCode).toBe(400);
-    }
-    expect(store.updateItem).not.toHaveBeenCalled();
-
     const accepted = await server.inject({
       method: 'PATCH',
       url: `/v1/items/${itemId}`,
       headers,
-      payload: {
-        project_id: projectId,
-        service_url: 'https://creator.example/use',
-      },
+      payload: { project_id: projectId, service_id: serviceId },
     });
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json()).toMatchObject({
+      service_id: serviceId,
       service_url: 'https://creator.example/use',
     });
+    expect(store.updateItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: { service_id: serviceId },
+      }),
+    );
 
-    expect(store.updateItem).toHaveBeenCalledTimes(1);
-
-    const cleared = await server.inject({
-      method: 'PATCH',
-      url: `/v1/items/${itemId}`,
-      headers,
-      payload: { project_id: projectId, service_url: null },
-    });
-    expect(cleared.statusCode).toBe(400);
-    expect(cleared.json()).toMatchObject({ code: 'invalid_request' });
+    for (const serviceIdValue of [null, 'not-a-uuid']) {
+      const refused = await server.inject({
+        method: 'PATCH',
+        url: `/v1/items/${itemId}`,
+        headers,
+        payload: { project_id: projectId, service_id: serviceIdValue },
+      });
+      expect(refused.statusCode, String(serviceIdValue)).toBe(400);
+    }
     expect(store.updateItem).toHaveBeenCalledTimes(1);
   });
 
-  it('requires an HTTPS service URL to create an item or an offer', async () => {
+  it('requires a service id to create an item or an offer', async () => {
     const store = offers();
     server = app(store);
     const headers = { authorization: 'Bearer creator-key' };
@@ -4171,17 +4203,14 @@ describe('creator-api server', () => {
       validity_seconds: 86_400,
       operations: { call: 3 },
     };
-    for (const service_url of [
-      undefined,
-      'http://creator.example/use',
-      'https://user:pass@creator.example/use',
-      'https://creator.example/use#hb_use=secret',
-    ]) {
+    for (const serviceIdValue of [undefined, null, 'not-a-uuid']) {
+      const withService =
+        serviceIdValue === undefined ? {} : { service_id: serviceIdValue };
       const body = {
         project_id: projectId,
         plan_version_id: '55555555-5555-4555-8555-555555555555',
         ...item,
-        ...(service_url === undefined ? {} : { service_url }),
+        ...withService,
       };
       const itemResponse = await server.inject({
         method: 'POST',
@@ -4189,7 +4218,7 @@ describe('creator-api server', () => {
         headers,
         payload: body,
       });
-      expect(itemResponse.statusCode, String(service_url)).toBe(400);
+      expect(itemResponse.statusCode, String(serviceIdValue)).toBe(400);
       expect(itemResponse.json()).toMatchObject({ code: 'invalid_request' });
       const offerResponse = await server.inject({
         method: 'POST',
@@ -4198,20 +4227,17 @@ describe('creator-api server', () => {
         payload: {
           project_id: projectId,
           plan,
-          item: {
-            ...item,
-            ...(service_url === undefined ? {} : { service_url }),
-          },
+          item: { ...item, ...withService },
         },
       });
-      expect(offerResponse.statusCode, String(service_url)).toBe(400);
+      expect(offerResponse.statusCode, String(serviceIdValue)).toBe(400);
       expect(offerResponse.json()).toMatchObject({ code: 'invalid_request' });
     }
     expect(store.createItem).not.toHaveBeenCalled();
     expect(store.createOffer).not.toHaveBeenCalled();
   });
 
-  it('refuses to publish an item with no service URL', async () => {
+  it('refuses to publish an item with no service', async () => {
     const store = offers();
     const itemId = '22222222-2222-4222-8222-222222222222';
     vi.mocked(store.findItem).mockResolvedValue({
@@ -4235,7 +4261,10 @@ describe('creator-api server', () => {
         hero_url: null,
         gallery_urls: [],
       },
+      serviceId: null,
+      serviceName: null,
       serviceUrl: null,
+      withinLiveSlots: true,
       stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -4249,7 +4278,7 @@ describe('creator-api server', () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({
       code: 'invalid_request',
-      message: 'item needs an HTTPS service URL before publishing',
+      message: 'item needs a service before publishing',
     });
     expect(store.publishItem).not.toHaveBeenCalled();
   });
@@ -4283,7 +4312,10 @@ describe('creator-api server', () => {
           hero_url: null,
           gallery_urls: [],
         },
+        serviceId: null,
+        serviceName: null,
         serviceUrl: null,
+        withinLiveSlots: true,
         stage: 'published',
         publishedAt: null,
         createdAt: new Date('2026-01-01T00:00:00Z'),

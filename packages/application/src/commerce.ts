@@ -121,6 +121,8 @@ export type PurchaseSnapshot = {
   handoffResult?: string | null;
   /** Per-mode service URL override at creation, if any. */
   serviceUrl?: string | null;
+  /** The offer's service URL captured at sale time for buyer access. */
+  offerServiceUrl?: string | null;
   originalPriceMinor?: number;
   discountMinor?: number;
   providerDiscountRef?: string | null;
@@ -186,6 +188,7 @@ export type PublishedItem = {
   projectConfig: ProjectConfig;
   plan: OnSalePlan;
   offerStage: ProjectStage;
+  offerServiceUrl: string | null;
 };
 
 export type ClaimRedemptionResult =
@@ -253,6 +256,7 @@ export type TicketItemRecord = {
   projectConfig: ProjectConfig;
   plan: OnSalePlan;
   offerStage: ProjectStage;
+  offerServiceUrl: string | null;
   sellableItemId: string;
   slug: string;
   productRef: string;
@@ -1967,6 +1971,7 @@ export function createCommerceUseCases({
             handoffParams: liveConfig.params,
             handoffResult: null,
             serviceUrl: liveConfig.service_url,
+            offerServiceUrl: published.offerServiceUrl,
           },
           idempotencyKeyHash,
           payloadHash,

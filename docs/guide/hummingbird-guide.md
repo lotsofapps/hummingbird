@@ -34,9 +34,12 @@ full text, examples, and endpoint details.
   no-store`. Never cache them in a shared cache.
 - **Run ids:** send `X-Run-Id` when you have one; the platform echoes it and
   writes it on every log and money-path step for that buyer run.
-- **Use link:** when an item names an HTTPS `service_url`, claim redemption
-  and purchase status return a use link shaped `<service_url>?hb_use=<secret>`
-  (or `&hb_use=<secret>` when the service URL already has a query). The
+- **Use link:** when the order snapshot has an offer service URL, claim
+  redemption and purchase status return a use link shaped
+  `<service_url>?hb_use=<secret>` (or `&hb_use=<secret>` when the service URL
+  already has a query). The snapshot captures the resolved offer service URL at
+  sale or ticket mint, so editing or deleting a service does not remove buyer
+  access. The
   creator's server reads `hb_use` from the buyer request and calls
   `POST /v1/usage/hold` with `access_secret` from `hb_use`, `operation`, a
   block of `units`, and `ttl_seconds`. It counts units locally per request,
@@ -79,7 +82,7 @@ Raw guide files:
 | Server keys | `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/:keyId` (session cookie only) |
 | Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `PUT /v1/projects/:id/checkout-url`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
 | Project services | `GET /v1/services?project_id=`, `POST /v1/services`, `PUT /v1/services/:id`, `DELETE /v1/services/:id?project_id=` |
-| Service plan | `GET /v1/service-plan`, `POST /v1/service-plan/checkout`, `POST /v1/projects/:id/promote`, `POST /v1/billing/paddle/webhook` |
+| Service plan | `GET /v1/service-plan`, `POST /v1/service-plan/checkout`, `POST /v1/service-plan/change`, `POST /v1/projects/:id/promote`, `POST /v1/billing/paddle/webhook` |
 | Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
 | Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id`, `GET /v1/items/:id/preview?project_id=`, `POST /v1/items/metadata-preview`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
 | Provider price | `GET /v1/provider/catalog`, `PUT /v1/items/:id/provider-price` |
@@ -126,18 +129,19 @@ ledger.
 | Term | Meaning |
 | --- | --- |
 | Creator account | A tenant provisioned by the platform operator. One creator can link several sign-in identities that share a verified email. |
-| Project | A creator-owned grouping of plans, offers, a stage (`draft` | `published` | `archived`), a mode (`sandbox` | `live`), one config per mode (`service_url`, payment path, checkout URL, params), and a service endpoint. Buyers do not see the project name except as seller context. |
+| Project | A creator-owned grouping of plans, offers, a stage (`draft` | `published` | `archived`), a mode (`sandbox` | `live`), one config per mode (`service_url`, payment path, checkout URL, params), and a service list. Buyers do not see the project name except as seller context. |
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. Plan versions are immutable. |
-| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, provider, product reference, service endpoint, display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project mode and payment path. Each item has a public `link_id`. |
+| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, provider, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project mode and payment path. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that creates an order, reserves one fulfillment unit, and sends the buyer to the provider checkout URL. |
 | Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
 | Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or a Direct sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
 | Claim link / ticket | A Direct sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
-| Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the item names a `service_url`, a `use_link`. |
-| Use link | A buyer's link to the creator's own service. Its shape is `<service_url>?hb_use=<access_secret>`, or `<service_url>&hb_use=<access_secret>` when `service_url` already has a query string. The creator's server reads `hb_use` and validates it with the Usage API. |
+| Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the order snapshot has an offer service URL, a `use_link`. |
+| Use link | A buyer's link to the creator's own service. Its shape is `<service_url>?hb_use=<access_secret>`, or `<service_url>&hb_use=<access_secret>` when `service_url` already has a query string. The URL comes from the order snapshot captured at sale or ticket mint, so editing or deleting a service does not remove buyer access. The creator's server reads `hb_use` and validates it with the Usage API. |
 | Usage API | The service that holds blocks of units and records spending against an entitlement's budget with atomic holds. |
 | Paid notice | The creator service's authenticated statement that a provider payment completed. The platform checks the stored order key, tenant, pending state, and 7-day window, then records the reported amount and currency as the actual paid amount and currency. |
-| Service URL | The HTTPS page a paid buyer's use link opens: `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query. Required for an item, with no credentials and no fragment, and checked by the console before publish. |
+| Service URL | The resolved HTTPS page a paid buyer's use link opens: `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query. It is computed from the linked project service path and the project's current Creator endpoint origin; an offer requires a linked service and a resolvable URL to publish. |
+| Service plan | The account-bound platform subscription: Free (USD 0, 0 live services, 1 sandbox project), Starter (USD 5, 1 live service, 2 sandbox projects), Builder (USD 10, 3 live services, 4 sandbox projects) or Studio (USD 20, 10 live services, 6 sandbox projects), plus optional Studio-only extra blocks at USD 5 per month each adding 5 live services and 1 sandbox project. Live services are every service row of a live non-archived project, counted even when no offer uses it. Capacity applies while active or past_due inside the 7-day grace; restricted or canceled falls back to Free capacity. |
 | Creator endpoint | The HTTPS host the platform calls for product metadata, reservations, and reservation confirmation. |
 | Direct sale | The sales mode where the creator collects payment directly (bank transfer, chat payment, invoice, cash, or any provider). Hummingbird records the sale and issues a claim code; no provider cut, no checkout URL needed, and it joins the same order, claim, and ledger path. Never called "off platform". Provider checkout is the other mode: the buyer pays on the provider page via a checkout URL. |
 
@@ -174,8 +178,9 @@ step needs; full request and response shapes are in the linked sections.
    `project_id`; `GET /v1/projects` lists projects. A new project starts in
    `sandbox` mode and `draft` stage: set it up and test it, but it cannot sell
    until it is published, promoted to `live`, and its live mode config chooses a
-   payment path. The first sandbox project is free; each paid live slot adds
-   one sandbox slot. Optionally set pick lists with
+   payment path. The sandbox project limit follows the plan tier: Free 1,
+   Starter 2, Builder 4, Studio 6 plus one per Studio extra block; restricted
+   or canceled accounts keep 1. Optionally set pick lists with
    `PUT /v1/projects/:id/offer-options`, each mode config with
    `PUT /v1/projects/:id/config/sandbox` or `/config/live` (or Settings →
    Project), and the seller name with `PUT /v1/profile`. Next: `project_id`.
@@ -184,11 +189,14 @@ step needs; full request and response shapes are in the linked sections.
    answers `POST /v1/metadata`, `POST /v1/reservations`, and
    `POST /v1/reservations/confirm`; verify it with
    `POST /v1/connections/:id/test?project_id=`. Next: `creator_connection_id`.
-4. **Create a plan and offer.** `POST /v1/plans` returns the plan version, or
-   `POST /v1/offers` creates the first plan version and the item in one call.
-   The item names `plan_version_id`, `creator_connection_id`, `service_url`,
-   and display metadata. `POST /v1/items` adds an item to an existing plan
-   version; `PATCH /v1/items/:id` edits one. Optional discounts use
+4. **Create a plan, service and offer.** `POST /v1/services` with
+   `{project_id, name, path}` adds a project service; its resolved
+   `service_url` comes from the path and the project's current Creator endpoint
+   origin. `POST /v1/plans` returns the plan version, or `POST /v1/offers`
+   creates the first plan version and the item in one call. The item names
+   `plan_version_id`, `creator_connection_id`, `service_id`, and display
+   metadata. `POST /v1/items` adds an item to an existing plan version;
+   `PATCH /v1/items/:id` edits one. Optional discounts use
    `POST /v1/coupons`. Next: item `id`, `plan_version_id`, and public `link_id`.
 5. **Record the provider price.** `GET /v1/provider/catalog` lists the prices
    to create in the provider account; `PUT /v1/items/:id/provider-price` with
@@ -205,17 +213,22 @@ step needs; full request and response shapes are in the linked sections.
    checkout with an HTTPS `checkout_url`, or Direct sale (no URL). Sandbox
    values never carry over to live. A payment path with no choice leaves the
    project not on sale with `payment_path_missing`.
-8. **Buy live slots and promote the project.** `GET /v1/service-plan` shows
-   the account plan. `POST /v1/service-plan/checkout` with `{"live_slots":N}`
-   returns a platform Paddle `checkout_url`. After Paddle sends a verified
-   signed subscription webhook, the account has N paid live slots.
-   `POST /v1/projects/:id/promote` moves the project to `live` mode when a
-   live slot is available. Promotion checks only the account's slot count; no
-   project stores a paid flag, and config is never copied between modes. The
-   project is on sale when its stage is `published`, mode is `live`, the live
-   config chooses a payment path, the account plan covers the live slot, and the
-   offer stage is `published`. Next: a live project whose published item can
-   sell.
+8. **Choose a plan tier and promote the project.** `GET /v1/service-plan` shows
+   the account plan, tier, live services used and limit, sandbox limit and
+   restricted services. `POST /v1/service-plan/checkout` with
+   `{"tier":"starter|builder|studio","studio_extra_blocks":0}` returns a
+   platform Paddle `checkout_url`. After Paddle sends a verified signed
+   subscription webhook, the account has that tier's live-service capacity.
+   `POST /v1/service-plan/change` changes an active subscribed plan. `POST
+   /v1/projects/:id/promote` moves the project to `live` mode when the plan is
+   active and enough live services are available for every service on the
+   project; otherwise it refuses with `over_live_slots`, a reason and a plan
+   fix link. A project with no services promotes using 0 capacity. No project
+   stores a paid flag, and config is never copied between modes. The project is
+   on sale when its stage is `published`, mode is `live`, the live config
+   chooses a payment path, the account plan is active and the offer's live
+   service is unrestricted, and the offer stage is `published`. Next: a live
+   project whose published item can sell.
 
 ### Workflow 2: Buyer purchase, claim, use link, and usage
 
@@ -226,7 +239,8 @@ step needs; full request and response shapes are in the linked sections.
 2. **Start checkout.** `POST /v1/public/checkouts` with
    `{sellable_item_link_id, idempotency_key, coupon_code?, recovery_email?}`
    runs the derived on-sale check, reserves one unit at the creator endpoint
-   with the mode and active mode params, writes the order with the mode and
+   with the mode and active mode params, writes the order with the mode, the
+   resolved offer service URL from the linked service as `offerServiceUrl`, and
    resolved handoff, sets the `fm_purchase` cookie, and returns
    `{order_id, checkout_url}`. Next: the buyer pays on `checkout_url`. A project
    that is not on sale refuses with its reason code and never falls back to
@@ -246,7 +260,7 @@ step needs; full request and response shapes are in the linked sections.
    `access_active`, and `use_link` when access is active. The buyer redeems
    with `POST /v1/public/claims/redeem` and `{claim_code}`; the response has
    `entitlement_id`, `access_secret`, `expires_at`, and `use_link` when the
-   item names a `service_url`. A buyer who only has the code can open `/redeem`:
+   order snapshot has an offer service URL. A buyer who only has the code can open `/redeem`:
    `POST /v1/public/claims/preview` shows the item before claiming. Next:
    `access_secret` (and `entitlement_id` if stored).
 5. **Serve the use link and meter usage.** The use link is
@@ -363,8 +377,9 @@ Never log or cache:
 
 Use ids (`order_id`, `claim_id`, `entitlement_id`, `hold_id`, `ticket_id`,
 `connection_id`) for correlation. Access secrets and claim codes are shown once
-at redemption. While the entitlement is active and unrevoked and the item names
-a `service_url`, the purchase page can re-display the same buyer's use link to
+at redemption. While the entitlement is active and unrevoked and the order
+snapshot has an offer service URL, the purchase page can re-display the same
+buyer's use link to
 the holder of a valid purchase handle or a recovered handle for that order.
 Otherwise the platform stores only hashes or ciphertext and cannot show an
 access secret again. After expiry or revocation the purchase status returns no
@@ -543,10 +558,11 @@ with `404`. Response:
 ```
 
 `claim_code` is present only after payment and fulfillment while the claim is
-unredeemed. `service_url` is the item's Service URL, or null for an older item
-stored without one. `access_active` is true while a redeemed entitlement is
+unredeemed. `service_url` is the resolved offer service URL captured in the
+order snapshot at sale or ticket mint, or null for an older order stored
+without one. `access_active` is true while a redeemed entitlement is
 unrevoked and unexpired. `use_link` is present only while `access_active` is
-true and the item names a `service_url`. The `/purchase` page shows the code
+true and the order snapshot has an offer service URL. The `/purchase` page shows the code
 and a "Claim this code" button. A buyer who only has a claim code can open
 `/redeem`: the page takes the code in a form (not the URL), shows the item the
 code redeems, and asks the buyer to confirm before claiming. The code never
@@ -591,9 +607,10 @@ Response:
 ```
 
 Give the buyer the `entitlement_id` and `access_secret`, and tell them to store
-the secret safely. When the item names a `service_url`, `use_link` is the
-buyer's direct link to the creator's service: `<service_url>?hb_use=<secret>`,
-or `&hb_use=<secret>` when `service_url` already has a query string. The
+the secret safely. When the order snapshot has an offer service URL,
+`use_link` is the buyer's direct link to the creator's service:
+`<service_url>?hb_use=<secret>`, or `&hb_use=<secret>` when `service_url`
+already has a query string. The
 purchase page shows **USE LINK** with a copy button while access is active. The
 same link is returned by `GET /v1/public/purchase` to a valid purchase handle or
 recovered handle until expiry or revocation. The validity window starts at
@@ -741,9 +758,18 @@ A project stores `stage` (`draft` | `published` | `archived`), `mode` (`sandbox`
 A new project starts in `sandbox` mode and `draft` stage. A sandbox project can
 be set up and tested, but it never sells: its public item view answers
 unavailable with `test_mode`, and checkout, ticket mint and claim-code calls
-are refused. One sandbox project is free, and
-each paid live slot adds one sandbox slot. Buy live slots through the platform
-Paddle checkout:
+are refused. The plan tiers set the limits: Free has 0 live services and 1
+sandbox project; Starter (USD 5/month) has 1 live service and 2 sandbox
+projects; Builder (USD 10/month) has 3 live services and 4 sandbox projects;
+Studio (USD 20/month) has 10 live services and 6 sandbox projects. Studio can
+add any number of extra blocks at USD 5/month each, adding 5 live services and
+1 sandbox project per block; blocks are refused on other tiers. A live service
+is every project service row of a live non-archived project, even with no
+offer; archiving a live project frees its live services. Capacity applies
+while the plan is `active` or `past_due` inside the 7-day grace; `restricted`
+and `canceled` fall back to Free capacity.
+
+Start a new subscription through platform Paddle checkout:
 
 ```bash
 curl -s "$PLATFORM/v1/service-plan" \
@@ -752,24 +778,48 @@ curl -s "$PLATFORM/v1/service-plan" \
 curl -s -X POST "$PLATFORM/v1/service-plan/checkout" \
   -H "authorization: Bearer $KEY" \
   -H 'content-type: application/json' \
-  -d '{"live_slots":1}'
+  -d '{"tier":"studio","studio_extra_blocks":2}'
 ```
 
 The checkout returns a Paddle `checkout_url`. A verified signed Paddle webhook
-grants the slots; a browser return alone grants nothing. Promote the project
-once an available live slot exists:
+grants the tier and blocks; a browser return alone grants nothing. To change an
+existing active subscription, use `POST /v1/service-plan/change` with the same
+body. An upgrade patches Paddle immediately and estimates the prorated charge
+from the stored billing period; below 70 minor units the charge moves to the
+next billing period. A downgrade schedules the new tier at the current period
+end with no immediate charge and stores a pending change while current capacity
+stays until a signed webhook moves to the target. The same target is refused
+without a Paddle call. All six platform Paddle variables are required:
+`PLATFORM_PADDLE_API_KEY`, `PLATFORM_PADDLE_WEBHOOK_SECRET`,
+`PLATFORM_PADDLE_PRICE_STARTER`, `PLATFORM_PADDLE_PRICE_BUILDER`,
+`PLATFORM_PADDLE_PRICE_STUDIO` and
+`PLATFORM_PADDLE_PRICE_STUDIO_EXTRA_BLOCK`; a missing value makes billing
+unavailable.
+
+Promote the project when the plan is active and enough live services are
+available for every service on the project:
 
 ```bash
 curl -s -X POST "$PLATFORM/v1/projects/<project_id>/promote" \
   -H "authorization: Bearer $KEY"
 ```
 
-`GET /v1/service-plan` also returns `paid_live_slots`, `live_projects`,
-`available_live_slots`, `sandbox_limit`, `sandbox_projects`, `locked_projects`
-and any dashboard `notices`. Archiving a live project frees its live slot. If
-a renewal stays unpaid after 7 days past due, the account becomes `restricted`:
-live projects stop new sales and lock, extra sandbox projects are read-only,
-and existing buyers keep access. A later verified payment restores the plan.
+A promotion over capacity answers `409 over_live_slots` with a reason and plan
+fix link, and the project stays sandbox; a project with no services promotes
+using 0 capacity. Creating a live service also checks available live capacity
+(`over_live_slots`) or active plan (`service_plan_restricted`).
+
+`GET /v1/service-plan` returns `status`, `tier`, `studio_extra_blocks`,
+`price_minor`, `currency`, `live_service_limit`, `live_services`,
+`available_live_services`, `sandbox_limit`, `sandbox_projects`,
+`restricted_service_count`, `restricted_services`, `pending_change`, `notices`
+and, when present, `paddle_subscription_id`, `current_period_start`,
+`current_period_end`, `grace_ends_at` and `launch_grace_ends_at`. A restricted
+live service pauses new sales on every offer that references it, while
+existing buyers keep access. If a renewal stays unpaid after 7 days past due,
+the account becomes `restricted`: live services stop new sales, extra sandbox
+projects are read-only, and existing buyers keep access. A later verified
+payment restores the plan.
 
 Optionally set the short pick lists used by editors:
 
@@ -830,14 +880,18 @@ A project also lists the services it provides. Each project service has a name
 and a Path on the project's Creator endpoint URL. The Creator endpoint URL
 supplies the fixed base origin (scheme, host and port), so every service of a
 project shares one domain. Enter only the path, such as `/lookup` or
-`/use?plan=pro`; the platform composes and stores the absolute Service URL.
-If the project has no Creator endpoint URL, adding or editing a service is
-refused: set the Creator endpoint URL first. Manage the list in the console
-under Setup -> Your service or with `/v1/services`. When you create or edit an
-offer, pick one project service; the offer stores that Service URL snapshot.
-Editing or removing a service, or changing the Creator endpoint URL later,
-does not change offers or existing services that already saved a URL, so
-existing offers keep working.
+`/use?plan=pro`; the platform stores the path and normalized path and computes
+the resolved Service URL at read or sale time from the project's current
+Creator endpoint origin. If the project has no Creator endpoint URL, adding or
+editing a service is refused: set the Creator endpoint URL first. Manage the
+list in the console under Setup -> Your service or with `/v1/services`. Each
+service shows its resolved URL and linked-offer count (for example `3
+offers`). Duplicate normalized paths in one project answer `409`. When you
+create or edit an offer, pick one project service by `service_id`; the offer
+references that service. Changing the Creator endpoint URL changes resolved
+URLs without rewriting rows, and a service cannot be deleted while a
+non-archived offer uses it: archive those offers first. Existing buyers keep
+access through the offer service URL captured in their order snapshot.
 
 ### 5. Create plans and offers
 
@@ -886,7 +940,7 @@ curl -s -X POST "$PLATFORM/v1/offers" \
       "provider":"paddle",
       "product_ref":"prod_starter",
       "endpoint_url":"https://creator.example",
-      "service_url":"https://creator.example/use",
+      "service_id":"<service_id>",
       "creator_connection_id":"<connection_id>",
       "display_metadata":{
         "name":"Starter",
@@ -904,20 +958,17 @@ Response `201 {"plan":{...},"item":{...}}`. The item has a random 12-character
 layouts `classic`, `split`, and `poster`, plus HTTPS `icon_url`, `hero_url`, and
 up to five `gallery_urls`.
 
-`service_url` is required on create and cannot be cleared by an update. It
-must be HTTPS, with no username or password and no fragment. It is the
-buyer-facing page that serves the use link; the platform appends the `hb_use`
-query parameter (`?` or `&` as needed). It is separate from the creator
-endpoint the platform calls for metadata and reservations.
+`service_id` is required on create and cannot be cleared by an update. It must
+reference a project service in the same project; the item view returns
+`service_id`, `service_name` and the resolved current `service_url`. The
+resolved URL is the buyer-facing page that serves the use link; the platform
+appends the `hb_use` query parameter (`?` or `&` as needed). It is separate
+from the creator endpoint the platform calls for metadata and reservations. A
+legacy item stored without a service may remain, and an update may set a
+service on it.
 
 Create an item for an existing plan version with `POST /v1/items`, which takes
 the same item fields plus `project_id` and `plan_version_id`.
-
-`service_url` is required on create and cannot be cleared by an update. It
-must be HTTPS, with no username or password and no fragment. It is the
-buyer-facing page that serves the use link; the platform appends the `hb_use`
-query parameter (`?` or `&` as needed). It is separate from the creator
-endpoint the platform calls for metadata and reservations.
 
 Plan version operations:
 
@@ -1062,7 +1113,8 @@ snapshot. Send the values from the provider event (for Paddle,
 ### 8. Serve usage requests
 
 After the buyer redeems a claim, the response returns an `entitlement_id`, an
-`access_secret`, and, when the item names a `service_url`, a `use_link`. The use
+`access_secret`, and, when the order snapshot has an offer service URL, a
+`use_link`. The use
 link is how a buyer reaches your own service. For non-URL flows, the buyer can
 give your service the `entitlement_id` and `access_secret` directly. Your
 service never sends the access secret to the buyer-facing model. It uses the
@@ -1084,8 +1136,10 @@ https://creator.example/use?channel=web&hb_use=<access_secret>
 
 The platform builds this link in the claim redemption response and in
 `GET /v1/public/purchase`. Repeated reads while the entitlement is active and
-unrevoked return the same link. `service_url` must be HTTPS, with no username,
-password, or fragment.
+unrevoked return the same link. The URL is the resolved offer service URL
+captured in the order snapshot at sale or ticket mint; editing or deleting a
+service does not change it. It is HTTPS with no username, password, or
+fragment.
 
 The buyer opens the use link. The request to your service URL carries `hb_use`
 in its query string. Read `hb_use` on your server and call
@@ -1849,8 +1903,8 @@ curl -s -X POST https://flea-market-dashboard.onrender.com/v1/public/claims/rede
 
 Response: `{entitlement_id, access_secret, expires_at, use_link}`. Codes are
 one-time. `use_link` is the buyer's direct link `<service_url>?hb_use=<secret>`
-(or `&hb_use=<secret>` when the service URL already has a query) when the item
-names a `service_url`, and null otherwise. The plan's validity window starts at
+(or `&hb_use=<secret>` when the service URL already has a query) when the order
+snapshot has an offer service URL, and null otherwise. The plan's validity window starts at
 redemption. The buyer can open the use link, and the creator's server reads
 `hb_use` and validates it with the Usage API. For non-URL flows the buyer gives
 the creator service both values, which it stores and uses only on the server.
@@ -2132,7 +2186,7 @@ Error responses have `code`, `message`, and `request_id`:
 | `401` | `unauthorized` | Missing, malformed, or revoked key or session. | Recheck `Authorization: Bearer` or sign-in cookie; issue a new server key in the console if revoked. |
 | `403` | `forbidden` | Cross-origin unsafe request, wrong checkout key, bad access secret, unknown operation, or session-only route called with a key. | Use same-origin browser calls, the correct checkout key, valid access secret and operation, or the dashboard session for key management. |
 | `404` | `not_found` | Resource does not exist in this tenant, project is foreign/archived, or token/handle/ticket/integration link/claim is unknown, revoked, spent or redeemed (often deliberately generic). | Verify ids and tenant, use the item's `link_id` for buy links, do not guess expired tokens. Refresh reads. |
-| `409` | `conflict` | State conflict: order already closed, late paid notice, spent/expired ticket, or hold already closed. | Read current state; reuse the same idempotency key when retrying the original operation. |
+| `409` | `conflict` | State conflict: order already closed, late paid notice, spent/expired ticket, hold already closed, duplicate service path or name, or deleting a service with linked offers. Service-plan refusals use `over_live_slots`, `service_plan_restricted` or `sandbox_limit` with a reason and fix link where applicable. | Read current state; reuse the same idempotency key when retrying the original operation; follow the plan fix link to upgrade. |
 | `422` | `endpoint_unreachable` | Creator endpoint did not answer the probe within the deadline. | Check HTTPS public host, DNS/TLS, route and bearer token; wake a sleeping staging service; then retry save or test. |
 | `429` | `rate_limited` | Public claim preview, ticket or integration-link route exceeded 60 requests per minute per IP, or a locked operation rained in. | Wait and retry with backoff. Do not parallelize guesses. |
 | `500` | `misconfigured` | Server configuration or unexpected internal failure. | Treat as fail closed; retry only after backoff for transient paths, and report the `request_id` to the operator. |
@@ -2172,44 +2226,47 @@ creator. Unknown, foreign, or malformed project ids answer `404`.
 | `PATCH /v1/projects/:id` | `{"name":"..."}` | `200 ProjectView` | `404` project; `400` bad name. |
 | `PUT /v1/projects/:id/config/:mode` | `{service_url?, payment_path: "provider_checkout"\|"direct_sale"\|null, checkout_url?, params?}` for `mode` `sandbox` or `live` | `200 ProjectView` with the saved mode config | `400` not HTTPS, credentials, bad URL, or Provider checkout without URL; `404` project; `409 project_archived` while archived. |
 | `POST /v1/projects/:id/publish` | None | `200 ProjectView` with `stage: "published"` | `404` project; `409 project_archived`; draft project publishes once. |
-| `POST /v1/projects/:id/promote` | None | `200 ProjectView` with `mode: "live"` (no config copied) | `404` project; `409 no_live_slot` when no slot is available; `409 service_plan_restricted` when the plan is restricted. |
-| `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `stage: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. Archiving a live project frees a live slot. |
-| `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `stage: "published"` | `404` project; `409 no_live_slot` for a live project without a slot; `409 sandbox_limit` for a sandbox project over the quota. Restores selling writes. |
+| `POST /v1/projects/:id/promote` | None | `200 ProjectView` with `mode: "live"` (no config copied) | `404` project; `409 over_live_slots` when the plan is not active or lacks enough available live services for the project's services, with a reason and plan fix link; `409 service_plan_restricted` when the plan is restricted. |
+| `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `stage: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. Archiving a live project frees its live services. |
+| `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `stage: "published"` | `404` project; `409 over_live_slots` for a live project without active plan and enough available live services; `409 sandbox_limit` for a sandbox project over the quota. Restores selling writes. |
 | `GET /v1/service-plan` | None | `ServicePlanView` | `401` auth. |
-| `POST /v1/service-plan/checkout` | `{"live_slots": positive int}` | `200 {"checkout_url": "..."}` | `400` schema; `401` auth; `409 service_plan_restricted`; `503` Paddle unavailable. |
+| `POST /v1/service-plan/checkout` | `{"tier":"starter\|builder\|studio","studio_extra_blocks":0}` (`studio_extra_blocks` optional, Studio only) | `200 {"checkout_url": "..."}` | `400` schema or blocks on a non-Studio tier; `401` auth; `409 service_plan_restricted`; `503` Paddle unavailable. |
+| `POST /v1/service-plan/change` | `{"tier":"starter\|builder\|studio","studio_extra_blocks":0}` | `200 ServicePlanView` with any pending change | `400` schema, no current subscription, or unknown period; `401` auth; `409 service_plan_restricted` or same target; `503` Paddle unavailable. |
 | `GET /v1/projects/:id/offer-options` | None | `OfferOptionsView`: `{currencies, quota_units, validity_presets, operation_names, updated_at}` | `404` project. |
 | `PUT /v1/projects/:id/offer-options` | All four arrays: `currencies` 1-12, `quota_units` 1-20, `validity_presets` 1-20 positive ints, `operation_names` up to 50 | `200 OfferOptionsView` | `400` schema; `404` project; `503` options unavailable. |
 
 ### Project services
 
 Creator auth. A project service is a name and a path on the project's Creator
-endpoint URL origin that offers in the project can pick. The platform composes
-and stores the absolute HTTPS `service_url`, so all services of a project share
-one domain. Offers store the chosen `service_url` at save time; updating or
-removing a service or changing the Creator endpoint URL later leaves existing
-offers and stored services unchanged.
+endpoint URL origin that offers in the project can pick. The platform stores
+the path and normalized path, and resolves `service_url` at read or sale time
+as the current Creator endpoint origin plus the path, so all services of a
+project share one domain. Offers reference a service by `service_id`; changing
+the Creator endpoint URL later changes resolved URLs without rewriting rows.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
-| `GET /v1/services?project_id=` | Query `project_id` | `200 [ProjectServiceView]`: `{id, project_id, name, service_url, created_at, updated_at}` | `404` project. |
-| `POST /v1/services` | `{project_id, name, path}` | `201 ProjectServiceView` | `400` validation or project has no Creator endpoint URL; `404` project; `409` duplicate name in the project. |
-| `PUT /v1/services/:id` | `{project_id, name, path}` | `200 ProjectServiceView` | `400` validation or project has no Creator endpoint URL; `404` service/project; `409` duplicate name. |
-| `DELETE /v1/services/:id?project_id=` | Query `project_id` | `200 {id}` | `404` service/project. Existing offers keep their saved Service URL. |
+| `GET /v1/services?project_id=` | Query `project_id` | `200 [ProjectServiceView]`: `{id, project_id, name, path, normalized_path, service_url, linked_offers, created_at, updated_at}` | `404` project. |
+| `POST /v1/services` | `{project_id, name, path}` | `201 ProjectServiceView` | `400` validation or project has no Creator endpoint URL; `404` project; `409` duplicate name or normalized path, or `over_live_slots` / `service_plan_restricted` in a live project. |
+| `PUT /v1/services/:id` | `{project_id, name, path}` | `200 ProjectServiceView` | `400` validation or project has no Creator endpoint URL; `404` service/project; `409` duplicate name or normalized path. |
+| `DELETE /v1/services/:id?project_id=` | Query `project_id` | `200 {id}` | `404` service/project; `409` while a non-archived offer references the service, with `N offer(s) use this service. Archive those offers first.` |
 
 `name` is 1-200 trimmed characters and unique within the project. `path`
-follows the project service rule: it must start with `/`, resolve against the
-project's Creator endpoint URL origin to that same origin, and contain no
-scheme or host, no credentials, no `#` fragment and no whitespace; an optional
-query string is allowed (for example `/use?plan=pro`). The response
-`service_url` is the composed absolute HTTPS URL on the endpoint origin (scheme,
-host and port only; the endpoint's own path is ignored), at most 2000
-characters, with no credentials or `#` fragment. A project with no Creator
-endpoint URL returns `400 invalid_request` with the message `Set the Creator
-endpoint URL first.`; set one with `POST /v1/connections` before adding or
-editing a service. Existing stored services and legacy item `service_url`
-values remain valid, and changing the Creator endpoint URL later never rewrites
-them or saved offer snapshots. Project writes answer `409 project_archived`
-while the project is archived.
+follows the project service rule: a shared normalization helper resolves it
+against a dummy origin, collapses dot segments, strips a trailing slash except
+root, keeps an optional query string, and rejects a path that does not start
+with `/` or has a scheme or host, credentials, a `#` fragment or whitespace
+(for example `/use?plan=pro`). Duplicate normalized paths in one project answer
+`409`. The response `service_url` is the resolved absolute HTTPS URL on the
+endpoint origin (scheme, host and port only; the endpoint's own path is
+ignored), or null when no endpoint is set. `linked_offers` counts non-archived
+offers on the service. A project with no Creator endpoint URL returns `400
+invalid_request` with the message `Set the Creator endpoint URL first.`; set
+one with `POST /v1/connections` before adding or editing a service. Creating a
+service in a live non-archived project checks an active plan and available
+live-service capacity. Project writes answer `409 project_archived` while the
+project is archived. Archived offers may keep or lose their link; unarchiving
+or publishing an offer requires a linked service.
 
 ### Plans
 
@@ -2253,22 +2310,23 @@ Creator auth.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
-| `POST /v1/offers` | `{project_id, plan:{name,...planFields}, item:{slug,provider,product_ref,endpoint_url,service_url,creator_connection_id,display_metadata}}` | `201 {plan, item}` | `400` validation; `404` project or creator connection; `409` duplicate slug or bad references. Fix the named field. |
+| `POST /v1/offers` | `{project_id, plan:{name,...planFields}, item:{slug,provider,product_ref,endpoint_url,service_id,creator_connection_id,display_metadata}}` | `201 {plan, item}` | `400` validation; `404` project, creator connection or service; `409` duplicate slug or bad references. Fix the named field. |
 | `POST /v1/items` | Item fields plus `project_id`, `plan_version_id` | `201 ItemView` | `400` validation; `404` project/plan version outside project. |
 | `GET /v1/items?project_id=` | Query `project_id` | `200 [ItemView]` | `404` project. |
 | `GET /v1/items/:id` | Query `project_id` optional | `200 ItemDetailView`: `{item, plan_version, provider_price_id}` | `404` item/project. Without `project_id`, the item resolves within the creator's tenant and `item.project_id` names its project. |
 | `GET /v1/items/:id/preview?project_id=` | Query `project_id` | Public item preview view | `404` item/project. |
 | `POST /v1/items/metadata-preview` | `{project_id, creator_connection_id, product_ref}` | `200 {name, description, image_url}` | `400` schema; `404` project/connection; `422` unreachable endpoint; timeout/5s applies. |
-| `PATCH /v1/items/:id` | `{project_id, optional: plan_version_id, provider, product_ref, endpoint_url, service_url, creator_connection_id, display_metadata, presentation}` | `200 ItemView` | `400` validation; `404` item/project/creator connection. Plan changes may require a new provider price ack. `service_url` may be replaced but not null. |
-| `POST /v1/items/:id/publish?project_id=` | Query `project_id` | Published `ItemView` | `400` draft needs a creator connection and a Service URL; `404`; `422` or `503` metadata fetch failed/timeout. Check the endpoint and retry. |
+| `PATCH /v1/items/:id` | `{project_id, optional: plan_version_id, provider, product_ref, endpoint_url, service_id, creator_connection_id, display_metadata, presentation}` | `200 ItemView` | `400` validation; `404` item/project/creator connection/service. Plan changes may require a new provider price ack. `service_id` may be replaced but not null. |
+| `POST /v1/items/:id/publish?project_id=` | Query `project_id` | Published `ItemView` | `400` draft needs a creator connection and a linked service with a resolved URL; `404`; `422` or `503` metadata fetch failed/timeout. Check the endpoint and retry. |
 
 Item fields: `slug` matches `^[a-z0-9][a-z0-9-]{0,127}$`; `provider` is
 `stripe`, `paddle`, or `paypal`; `product_ref` 1-255; `endpoint_url` URL up to
-2000; `service_url` is required on create and is an HTTPS URL up to 2000
-characters with no credentials and no `#`, the base of the buyer's use link;
-`PATCH` may replace it but cannot set null, and publish refuses an item
-without one. An item stored before this rule keeps its existing buyer page
-until its creator sets a Service URL. Creator connection ids are UUIDs;
+2000; `service_id` references a project service in the same project and is
+required on create; `PATCH` may replace it but cannot set null, and publish
+refuses an item without a linked service. Item views return `service_id`,
+`service_name` and the resolved current `service_url` (null when no endpoint is
+set). A legacy item stored before this rule keeps its existing buyer page until
+its creator sets a Service URL. Creator connection ids are UUIDs;
 `display_metadata` is `{name 1-200, description 0-4000, image_url URL}`. `presentation` is `{layout: "classic"|"split"|"poster",
 icon_url?: https URL|null, hero_url?: https URL|null, gallery_urls?: https
 URL[] (max 5)}`. An item's `link_id` is public; its `id` is internal.
@@ -2510,8 +2568,8 @@ paths to the staging fleet.
    verify the fake service sends a paid notice, watch the order move to
    `fulfilled`, copy the claim code from `/purchase`, redeem it, and call the
    Usage API with the returned `entitlement_id` and `access_secret`
-   (`hold`, `settle`, `release`, `balance`). If the item names a `service_url`,
-   open the returned `use_link`: its `hb_use` query code reaches your server,
+   (`hold`, `settle`, `release`, `balance`). If the order snapshot has an offer
+   service URL, open the returned `use_link`: its `hb_use` query code reaches your server,
    which holds a block, settles actual units, or releases the hold through the
    Usage API.
 7. **Run a Direct sale test.** On the offer page click **Issue claim code**,

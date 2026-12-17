@@ -10,7 +10,8 @@ import { applyMigrations } from './migrate.js';
 import { PostgresServicePlanStore } from './service-plan.js';
 import {
   effectivePlanStatus,
-  restrictedProjectIds,
+  restrictedServiceIds,
+  type ServicePlanState,
 } from '@hummingbird/domain/service-plan';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -44,6 +45,20 @@ function createProject(name: string, at = now): Promise<{ id: string }> {
   });
 }
 
+async function addService(
+  project: string,
+  name: string,
+  at = now,
+): Promise<string> {
+  const inserted = await pool.query<{ id: string }>(
+    `INSERT INTO project_service
+      (creator_id, project_id, name, path, normalized_path, created_at, updated_at)
+     VALUES ($1, $2, $3, '/use', '/use', $4, $4) RETURNING id`,
+    [creatorId, project, name, at],
+  );
+  return inserted.rows[0]!.id;
+}
+
 function promotionAudit(id: string, at: Date): ServicePlanAudit {
   return {
     actorType: 'creator_service',
@@ -67,11 +82,28 @@ function subscriptionEvent(
     customerId: 'ctm-1',
     creatorId,
     status: 'active',
-    paidLiveSlots: 1,
+    tier: 'starter',
+    studioExtraBlocks: 0,
     occurredAt: now,
-    currentPeriodEnd: new Date(now.getTime() + 30 * 86_400_000),
+    currentPeriodStart: new Date(now.getTime() - 10 * 86_400_000),
+    currentPeriodEnd: new Date(now.getTime() + 20 * 86_400_000),
     graceEndsAt: null,
     ...overrides,
+  };
+}
+
+function stateOf(
+  plan: NonNullable<
+    Awaited<ReturnType<PostgresServicePlanStore['getSnapshot']>>['plan']
+  >,
+  at: Date,
+): ServicePlanState {
+  return {
+    status: effectivePlanStatus(plan, at),
+    tier: plan.tier,
+    studioExtraBlocks: plan.studioExtraBlocks,
+    graceEndsAt: plan.graceEndsAt,
+    launchGraceEndsAt: plan.launchGraceEndsAt,
   };
 }
 
@@ -94,26 +126,29 @@ afterAll(async () => {
 });
 
 suite('db service plan integration', () => {
-  it('stores the subscription on the creator account and no paid flag on projects', async () => {
+  it('stores tier and blocks on the creator account and no paid flag on projects', async () => {
     const change = await planStore.applySubscriptionEvent({
       event: subscriptionEvent({
         eventId: 'evt-store-1',
         subscriptionId: 'sub-store-1',
         customerId: 'ctm-store-1',
-        paidLiveSlots: 3,
+        tier: 'studio',
+        studioExtraBlocks: 2,
       }),
       now,
     });
     expect(change.changed).toBe(true);
 
     const stored = await pool.query(
-      `SELECT status, paid_live_slots, paddle_subscription_id, paddle_customer_id
+      `SELECT status, tier, studio_extra_blocks,
+              paddle_subscription_id, paddle_customer_id
        FROM creator_service_plan WHERE creator_id = $1`,
       [creatorId],
     );
     expect(stored.rows[0]).toEqual({
       status: 'active',
-      paid_live_slots: 3,
+      tier: 'studio',
+      studio_extra_blocks: 2,
       paddle_subscription_id: 'sub-store-1',
       paddle_customer_id: 'ctm-store-1',
     });
@@ -126,22 +161,26 @@ suite('db service plan integration', () => {
     expect(names.some((name) => /paid|slot|restrict/i.test(name))).toBe(false);
 
     const snapshot = await planStore.getSnapshot(creatorId, now);
-    expect(snapshot.plan?.paidLiveSlots).toBe(3);
+    expect(snapshot.plan).toMatchObject({
+      tier: 'studio',
+      studioExtraBlocks: 2,
+    });
     expect(snapshot.projects).toEqual([
       expect.objectContaining({ id: projectId, environment: 'sandbox' }),
     ]);
   });
 
-  it('persists the grace end and restriction state across restart', async () => {
+  it('persists grace, restriction state and service restriction across restart', async () => {
     await planStore.applySubscriptionEvent({
       event: subscriptionEvent({
         eventId: 'evt-active',
         subscriptionId: 'sub-grace',
-        paidLiveSlots: 1,
+        tier: 'starter',
         occurredAt: now,
       }),
       now,
     });
+    const serviceId = await addService(projectId, 'Lookup');
     await planStore.promoteProject({
       creatorId,
       projectId,
@@ -155,7 +194,7 @@ suite('db service plan integration', () => {
         eventId: 'evt-past-due',
         subscriptionId: 'sub-grace',
         status: 'past_due',
-        paidLiveSlots: 1,
+        tier: 'starter',
         occurredAt: failedAt,
         graceEndsAt,
       }),
@@ -168,20 +207,13 @@ suite('db service plan integration', () => {
       status: 'past_due',
       graceEndsAt,
     });
-    expect(beforeEnd.plan?.graceEndsAt?.toISOString()).toBe(
-      graceEndsAt.toISOString(),
-    );
     expect(
-      restrictedProjectIds(
-        {
-          status: effectivePlanStatus(beforeEnd.plan!, failedAt),
-          paidLiveSlots: beforeEnd.plan!.paidLiveSlots,
-          graceEndsAt: beforeEnd.plan!.graceEndsAt,
-          launchGraceEndsAt: beforeEnd.plan!.launchGraceEndsAt,
-        },
+      restrictedServiceIds(
+        stateOf(beforeEnd.plan!, failedAt),
         beforeEnd.projects,
+        beforeEnd.services,
         failedAt,
-      ).has(projectId),
+      ).has(serviceId),
     ).toBe(false);
 
     await restarted.sweep(graceEndsAt);
@@ -191,21 +223,23 @@ suite('db service plan integration', () => {
       graceEndsAt,
     );
     expect(afterRestart.plan).toMatchObject({ status: 'restricted' });
-    expect(afterRestart.plan?.graceEndsAt?.toISOString()).toBe(
-      graceEndsAt.toISOString(),
-    );
     expect(
-      restrictedProjectIds(
-        {
-          status: effectivePlanStatus(afterRestart.plan!, graceEndsAt),
-          paidLiveSlots: afterRestart.plan!.paidLiveSlots,
-          graceEndsAt: afterRestart.plan!.graceEndsAt,
-          launchGraceEndsAt: afterRestart.plan!.launchGraceEndsAt,
-        },
+      restrictedServiceIds(
+        stateOf(afterRestart.plan!, graceEndsAt),
         afterRestart.projects,
+        afterRestart.services,
         graceEndsAt,
-      ).has(projectId),
+      ).has(serviceId),
     ).toBe(true);
+    const serviceAudits = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_log
+       WHERE creator_id = $1 AND entity_type = 'project_service'
+         AND entity_id = $2 ORDER BY id`,
+      [creatorId, serviceId],
+    );
+    expect(serviceAudits.rows.map((row) => row.action)).toEqual([
+      'project_service_restricted',
+    ]);
     expect(afterRestart.projects[0]).toMatchObject({
       id: projectId,
       environment: 'live',
@@ -214,7 +248,7 @@ suite('db service plan integration', () => {
   });
 
   it('enforces the sandbox limit when unarchiving a sandbox project', async () => {
-    const projectAudit = (action: string, id: string): OfferAudit => ({
+    const audit = (action: string, id: string): OfferAudit => ({
       actorType: 'creator_service',
       actorId: creatorId,
       entityType: 'project',
@@ -228,7 +262,7 @@ suite('db service plan integration', () => {
       creatorId,
       projectId,
       now,
-      audit: projectAudit('project_archived', projectId),
+      audit: audit('project_archived', projectId),
     });
     await createProject('Replacement');
     await expect(
@@ -236,7 +270,7 @@ suite('db service plan integration', () => {
         creatorId,
         projectId,
         now,
-        audit: projectAudit('project_unarchived', projectId),
+        audit: audit('project_unarchived', projectId),
       }),
     ).rejects.toMatchObject({ code: 'sandbox_limit' });
 
@@ -244,7 +278,7 @@ suite('db service plan integration', () => {
       event: subscriptionEvent({
         eventId: 'evt-sandbox-slot',
         subscriptionId: 'sub-sandbox-slot',
-        paidLiveSlots: 1,
+        tier: 'starter',
       }),
       now,
     });
@@ -252,17 +286,17 @@ suite('db service plan integration', () => {
       creatorId,
       projectId,
       now,
-      audit: projectAudit('project_unarchived', projectId),
+      audit: audit('project_unarchived', projectId),
     });
     expect(restored.stage).toBe('published');
   });
 
-  it('derives slot-drop restriction from live order with no paid flag', async () => {
+  it('derives service-level restriction from live order and restores in reverse', async () => {
     await planStore.applySubscriptionEvent({
       event: subscriptionEvent({
-        eventId: 'evt-three-slots',
+        eventId: 'evt-three',
         subscriptionId: 'sub-drop',
-        paidLiveSlots: 3,
+        tier: 'builder',
         occurredAt: now,
       }),
       now,
@@ -272,12 +306,17 @@ suite('db service plan integration', () => {
       new Date(now.getTime() + 1000),
     );
     const third = await createProject('Third', new Date(now.getTime() + 2000));
+    const ids = [projectId, second.id, third.id];
+    const serviceIds = [
+      await addService(projectId, 'First service'),
+      await addService(second.id, 'Second service'),
+      await addService(third.id, 'Third service'),
+    ];
     const promotedAt = [
       new Date(now.getTime() + 1000),
       new Date(now.getTime() + 2000),
       new Date(now.getTime() + 3000),
     ];
-    const ids = [projectId, second.id, third.id];
     for (const [index, id] of ids.entries()) {
       await planStore.promoteProject({
         creatorId,
@@ -289,17 +328,17 @@ suite('db service plan integration', () => {
     const droppedAt = new Date(now.getTime() + 10_000);
     const change = await planStore.applySubscriptionEvent({
       event: subscriptionEvent({
-        eventId: 'evt-one-slot',
+        eventId: 'evt-one',
         subscriptionId: 'sub-drop',
-        paidLiveSlots: 1,
+        tier: 'starter',
         occurredAt: droppedAt,
       }),
       now: droppedAt,
     });
     expect(change.changed).toBe(true);
-    expect(change.newlyRestricted.map((project) => project.id)).toEqual([
-      third.id,
-      second.id,
+    expect(change.newlyRestricted.map((service) => service.id)).toEqual([
+      serviceIds[2],
+      serviceIds[1],
     ]);
     expect(change.newlyRestored).toEqual([]);
 
@@ -307,23 +346,44 @@ suite('db service plan integration', () => {
       creatorId,
       droppedAt,
     );
-    expect(snapshot.plan?.paidLiveSlots).toBe(1);
-    expect(
-      snapshot.projects.every((project) => project.environment === 'live'),
-    ).toBe(true);
-    const restricted = restrictedProjectIds(
-      {
-        status: effectivePlanStatus(snapshot.plan!, droppedAt),
-        paidLiveSlots: snapshot.plan!.paidLiveSlots,
-        graceEndsAt: snapshot.plan!.graceEndsAt,
-        launchGraceEndsAt: snapshot.plan!.launchGraceEndsAt,
-      },
+    expect(snapshot.plan?.tier).toBe('starter');
+    const restricted = restrictedServiceIds(
+      stateOf(snapshot.plan!, droppedAt),
       snapshot.projects,
+      snapshot.services,
       droppedAt,
     );
-    expect(restricted.has(projectId)).toBe(false);
-    expect(restricted.has(second.id)).toBe(true);
-    expect(restricted.has(third.id)).toBe(true);
+    expect(restricted.has(serviceIds[0]!)).toBe(false);
+    expect(restricted.has(serviceIds[1]!)).toBe(true);
+    expect(restricted.has(serviceIds[2]!)).toBe(true);
+    const audits = await pool.query<{
+      action: string;
+      entity_id: string;
+    }>(
+      `SELECT action, entity_id FROM audit_log
+       WHERE creator_id = $1 AND entity_type = 'project_service'
+       ORDER BY id`,
+      [creatorId],
+    );
+    expect(audits.rows.map((row) => [row.action, row.entity_id])).toEqual([
+      ['project_service_restricted', serviceIds[2]],
+      ['project_service_restricted', serviceIds[1]],
+    ]);
+
+    const restoredAt = new Date(now.getTime() + 20_000);
+    const restored = await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-three-again',
+        subscriptionId: 'sub-drop',
+        tier: 'builder',
+        occurredAt: restoredAt,
+      }),
+      now: restoredAt,
+    });
+    expect(restored.newlyRestored.map((service) => service.id)).toEqual([
+      serviceIds[1],
+      serviceIds[2],
+    ]);
     const columns = await pool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'project'`,
@@ -331,5 +391,49 @@ suite('db service plan integration', () => {
     expect(
       columns.rows.some((row) => /paid|slot|restrict/i.test(row.column_name)),
     ).toBe(false);
+  });
+
+  it('refuses concurrent promotions beyond live-service capacity', async () => {
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-cap',
+        subscriptionId: 'sub-cap',
+        tier: 'starter',
+        occurredAt: now,
+      }),
+      now,
+    });
+    const second = await createProject('Second');
+    await addService(projectId, 'First service');
+    await addService(second.id, 'Second service');
+    const results = await Promise.allSettled([
+      planStore.promoteProject({
+        creatorId,
+        projectId,
+        now,
+        audit: promotionAudit(projectId, now),
+      }),
+      planStore.promoteProject({
+        creatorId,
+        projectId: second.id,
+        now,
+        audit: promotionAudit(second.id, now),
+      }),
+    ]);
+    const fulfilled = results.filter((result) => result.status === 'fulfilled');
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    );
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]!.reason).toMatchObject({
+      code: 'over_live_slots',
+      fixUrl: '/setup',
+    });
+    const live = await pool.query(
+      `SELECT 1 FROM project WHERE creator_id = $1 AND environment = 'live'`,
+      [creatorId],
+    );
+    expect(live.rowCount).toBe(1);
   });
 });

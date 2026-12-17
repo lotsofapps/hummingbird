@@ -228,8 +228,8 @@ suite('fake-buyer server', () => {
     await pool.query(`
       CREATE OR REPLACE FUNCTION fake_buyer_paid_plan() RETURNS trigger AS $$
       BEGIN
-        INSERT INTO creator_service_plan (creator_id, status, paid_live_slots)
-        VALUES (NEW.id, 'active', 10)
+        INSERT INTO creator_service_plan (creator_id, status, tier, studio_extra_blocks)
+        VALUES (NEW.id, 'active', 'studio', 0)
         ON CONFLICT (creator_id) DO NOTHING;
         RETURN NEW;
       END;

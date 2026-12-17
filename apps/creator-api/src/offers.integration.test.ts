@@ -43,6 +43,7 @@ let offers: PostgresOfferStore;
 let creatorId = '';
 let projectId = '';
 let creatorConnectionId = '';
+let serviceId = '';
 let server: FastifyInstance | undefined;
 let baseUrl = '';
 
@@ -63,7 +64,7 @@ function startOffer(slug = 'item-one', planName = 'starter') {
       provider: 'stripe',
       product_ref: 'product-1',
       endpoint_url: endpointUrl,
-      service_url: 'https://creator.example/use',
+      service_id: serviceId,
       creator_connection_id: creatorConnectionId,
       display_metadata: {
         name: 'Starter',
@@ -132,7 +133,8 @@ async function startHarness(): Promise<void> {
   );
   await pool.query(
     `UPDATE creator_service_plan
-     SET status = 'active', paid_live_slots = 10 WHERE creator_id = $1`,
+     SET status = 'active', tier = 'studio', studio_extra_blocks = 2
+     WHERE creator_id = $1`,
     [creatorId],
   );
   creatorConnectionId = await connections.provisionCreator({
@@ -142,6 +144,26 @@ async function startHarness(): Promise<void> {
     bearerToken: 'creator-secret-fixture',
     actorId: 'operator-test',
   });
+  const service = await offers.createProjectService({
+    creatorId,
+    projectId,
+    id: '33333333-3333-4333-8333-333333333333',
+    name: 'Use',
+    path: '/use',
+    normalizedPath: '/use',
+    now,
+    audit: {
+      actorType: 'creator_service',
+      actorId: 'operator-test',
+      entityType: 'project_service',
+      entityId: '33333333-3333-4333-8333-333333333333',
+      action: 'project_service_created',
+      before: {},
+      after: {},
+      occurredAt: now,
+    },
+  });
+  serviceId = service.id;
 
   server = createServer({
     store: new PostgresCommerceStore(pool),
@@ -209,6 +231,7 @@ suite('creator-api combined offer integration', () => {
       provider: 'stripe',
       product_ref: 'product-1',
       endpoint_url: endpointUrl,
+      service_id: serviceId,
       service_url: 'https://creator.example/use',
       creator_connection_id: creatorConnectionId,
       display_metadata: {

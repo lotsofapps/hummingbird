@@ -34,6 +34,7 @@ import type {
   ProjectView,
   SaveOfferOptionsRequest,
   SaveProjectConfigRequest,
+  ServicePlanChangeRequest,
   ServicePlanCheckoutRequest,
   ServicePlanCheckoutView,
   ServicePlanView,
@@ -139,6 +140,8 @@ export const api = {
       '/v1/service-plan/checkout',
       input,
     ),
+  changeServicePlan: (input: ServicePlanChangeRequest) =>
+    request<ServicePlanView>('POST', '/v1/service-plan/change', input),
   promoteProject: (id: string) =>
     request<ProjectView>(
       'POST',
@@ -395,6 +398,14 @@ export const api = {
       authorization: `Bearer ${token}`,
     }),
 };
+
+export function errorFixUrl(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  const payload = error.payload as { fix_url?: unknown } | null;
+  return typeof payload?.fix_url === 'string' && payload.fix_url.length > 0
+    ? payload.fix_url
+    : null;
+}
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
