@@ -4226,6 +4226,15 @@ describe('dashboard visual', () => {
                 offset: '3px',
               });
             }
+            for (const selector of ['.f-rail a', '.filters a']) {
+              const outline = await ring(selector);
+              expect(outline, selector).toEqual({
+                visible: true,
+                color: 'rgb(233, 225, 205)',
+                width: '2px',
+                offset: '3px',
+              });
+            }
           }
           expect(failures).toEqual([]);
         } finally {

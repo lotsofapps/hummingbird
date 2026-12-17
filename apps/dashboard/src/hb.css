@@ -687,6 +687,11 @@
 .hb .needs :focus-visible {
   outline-color: var(--hb-cream);
 }
+/* The type-selector ink rule above beats the broad cream rule. Name these again. */
+.hb .f-rail a:focus-visible,
+.hb .filters a:focus-visible {
+  outline-color: var(--hb-cream);
+}
 .hb .btn.quiet {
   background: transparent; color: var(--hb-ink);
   box-shadow: inset 0 0 0 1px var(--hb-ink);
