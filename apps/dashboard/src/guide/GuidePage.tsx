@@ -37,7 +37,7 @@ export function GuidePage() {
             <a href="#setup">Set up an offer</a>
             <a href="#buy">A buyer gets access</a>
             <a href="#use">Meter usage</a>
-            <a href="#off">Sell off-platform</a>
+            <a href="#off">Direct sale</a>
             <a href="#rec">Recover a purchase</a>
             <h2>Reference</h2>
             <a href="#keys">Keys and secrets</a>
@@ -190,7 +190,7 @@ export function GuidePage() {
                   <h3>Provider price</h3>
                   <p>
                     Record the price id from the provider account on the current
-                    plan version. An off-platform sale does not need this.
+                    plan version. An Direct sale does not need this.
                   </p>
                   <div className="next">Next: acknowledged price</div>
                 </div>
@@ -317,8 +317,8 @@ export function GuidePage() {
                 Two ways a claim arrives
               </h2>
               <p className="note">
-                A card sale and an off-platform sale meet at redemption. After
-                that, usage is the same.
+                A card sale and an Direct sale meet at redemption. After that,
+                usage is the same.
               </p>
               <div className="figure" style={{ marginTop: 8 }}>
                 <ClaimPathsDiagram />
@@ -329,7 +329,7 @@ export function GuidePage() {
               <p className="kicker">
                 Path 4 · paid outside the provider checkout
               </p>
-              <h2 className="sec">Sell off-platform</h2>
+              <h2 className="sec">Direct sale</h2>
               <p className="note">
                 Use this when the buyer paid by bank transfer, chat, invoice, or
                 cash. Hummingbird does not see that money and does not verify a
@@ -343,7 +343,7 @@ export function GuidePage() {
                 <span>
                   The ticket link is shown once. Either choice spends it once.
                 </span>
-                <span>Orders show source off_platform.</span>
+                <span>Orders show source Direct sale.</span>
               </p>
               <div className="calls" style={{ marginTop: 22 }}>
                 <div className="call">
@@ -551,7 +551,7 @@ export function GuidePage() {
                     <td>Email, code, recoverable orders, purchase handle.</td>
                   </tr>
                   <tr>
-                    <td className="k">Off-platform</td>
+                    <td className="k">Direct sale</td>
                     <td>Creator, or an integration link</td>
                     <td>Ticket link, claim code, item integration links.</td>
                   </tr>

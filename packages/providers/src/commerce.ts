@@ -24,7 +24,18 @@ export class CreatorRequestError extends Error {
   }
 }
 
-export type ReserveInput = {
+export type CreatorMode = 'sandbox' | 'live';
+
+export type CreatorRequestContext = {
+  /** The sales mode this request belongs to; carried in header and body. */
+  mode?: CreatorMode | undefined;
+  /** The active mode params; carried in header and body. */
+  params?: Record<string, string> | undefined;
+  /** Per-mode service base URL override; falls back to the connection URL. */
+  serviceUrl?: string | null | undefined;
+};
+
+export type ReserveInput = CreatorRequestContext & {
   connectionId: string;
   productRef: string;
   attemptKey: string;
@@ -32,7 +43,7 @@ export type ReserveInput = {
   runId?: string | undefined;
 };
 
-export type ConfirmInput = {
+export type ConfirmInput = CreatorRequestContext & {
   connectionId: string;
   reservationId: string;
   confirmationKey: string;
@@ -50,18 +61,22 @@ export type ReservationService = {
 };
 
 export type CreatorService = ReservationService & {
-  fetchMetadata(input: {
-    connectionId: string;
-    productRef: string;
-    runId?: string | undefined;
-  }): Promise<CreatorMetadata>;
+  fetchMetadata(
+    input: CreatorRequestContext & {
+      connectionId: string;
+      productRef: string;
+      runId?: string | undefined;
+    },
+  ): Promise<CreatorMetadata>;
   /**
    * Save-time reachability read against an endpoint that is not stored yet.
    * Resolves when the candidate answered at all; throws when it gave none.
    */
-  probeEndpoint(input: {
-    endpointUrl: string;
-    bearerToken: string;
-    runId?: string | undefined;
-  }): Promise<void>;
+  probeEndpoint(
+    input: CreatorRequestContext & {
+      endpointUrl: string;
+      bearerToken: string;
+      runId?: string | undefined;
+    },
+  ): Promise<void>;
 };

@@ -300,7 +300,8 @@ async function startHarness(): Promise<void> {
     })
   ).id;
   await pool.query(
-    `UPDATE project SET environment = 'live', made_live_at = $3
+    `UPDATE project SET environment = 'live', stage = 'published',
+       made_live_at = $3
      WHERE creator_id = $1 AND id = $2`,
     [creatorId, projectId, now],
   );
@@ -316,12 +317,18 @@ async function startHarness(): Promise<void> {
     bearerToken: 'fake-token',
     actorId: 'operator-test',
   });
-  await offers.saveProjectCheckoutUrl({
+  await offers.saveProjectConfig({
     creatorId,
     projectId,
-    checkoutUrl: 'https://creator.example/checkout',
+    mode: 'live',
+    config: {
+      service_url: null,
+      payment_path: 'provider_checkout',
+      checkout_url: 'https://creator.example/checkout',
+      params: {},
+    },
     now,
-    audit: audit('project_checkout_url_saved', 'project', projectId),
+    audit: audit('project_config_saved', 'project', projectId),
   });
 
   const plan = await offers.createPlan({
@@ -529,6 +536,7 @@ suite('publish against the fake creator', () => {
       seller_name: 'Default',
       operations: { call: 3 },
       purchasable: true,
+      on_sale: { on_sale: true },
     });
     const logged = refreshWarnings();
     expect(logged).toHaveLength(1);

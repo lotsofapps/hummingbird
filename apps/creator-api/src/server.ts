@@ -57,7 +57,7 @@ import {
   attachCreatorEndpointRequest,
   saveCreatorEndpointRequest,
   saveOfferOptionsRequest,
-  saveProjectCheckoutUrlRequest,
+  saveProjectConfigRequest,
   saveProfileRequest,
   checkoutRequest,
   claimRedemption,
@@ -1115,8 +1115,8 @@ export function createServer({
     },
   );
 
-  app.put<{ Params: { id: string } }>(
-    '/v1/projects/:id/checkout-url',
+  app.put<{ Params: { id: string; mode: string } }>(
+    '/v1/projects/:id/config/:mode',
     async (request, reply) => {
       const creatorId = await creatorIdFrom(
         request.headers.authorization,
@@ -1125,15 +1125,39 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'creator key');
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'project');
-      const parsed = saveProjectCheckoutUrlRequest.safeParse(request.body);
+      const mode = request.params.mode;
+      if (mode !== 'sandbox' && mode !== 'live') return invalid(reply);
+      const parsed = saveProjectConfigRequest.safeParse(request.body);
       if (!parsed.success) return invalid(reply);
       if (!(await projectExists(creatorId, request.params.id)))
         return notFound(reply, 'project');
       try {
-        return await offersUseCases.saveProjectCheckoutUrl(
+        return await offersUseCases.saveProjectConfig(
           creatorId,
           request.params.id,
+          mode,
           parsed.data,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/projects/:id/publish',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.publishProject(
+          creatorId,
+          request.params.id,
         );
       } catch (error) {
         return sendError(reply, error);
@@ -1647,6 +1671,56 @@ export function createServer({
     },
   );
 
+  app.post<{ Params: { id: string }; Querystring: { project_id?: string } }>(
+    '/v1/items/:id/archive',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.archiveItem(
+          creatorId,
+          parsed.data.project_id,
+          request.params.id,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string }; Querystring: { project_id?: string } }>(
+    '/v1/items/:id/unarchive',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.unarchiveItem(
+          creatorId,
+          parsed.data.project_id,
+          request.params.id,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
   app.get('/v1/provider/catalog', async (request, reply) => {
     const creatorId = await creatorIdFrom(
       request.headers.authorization,
@@ -1835,6 +1909,7 @@ export function createServer({
           checkoutKey: parsed.data.checkout_key,
           amountMinor: parsed.data.amount_minor,
           currency: parsed.data.currency,
+          mode: parsed.data.mode,
         });
         return reply.code(200).send(result);
       } catch (error) {
@@ -2913,14 +2988,28 @@ function sendError(
       locked: 429,
       project_archived: 409,
       project_restricted: 409,
+      project_draft: 409,
+      test_mode: 409,
+      payment_path_missing: 409,
+      plan_unpaid: 409,
+      over_live_slots: 409,
+      offer_draft: 409,
+      offer_archived: 409,
       sandbox_limit: 409,
       no_live_slot: 409,
       service_plan_restricted: 409,
       misconfigured: 500,
     }[error.code];
-    return reply
-      .code(status)
-      .send({ code: error.code, message: error.message });
+    const body: Record<string, unknown> = {
+      code: error.code,
+      message: error.message,
+    };
+    if (error.fixUrl !== undefined) {
+      body.reason_code = error.code;
+      body.reason = error.message;
+      body.fix_url = error.fixUrl;
+    }
+    return reply.code(status).send(body);
   }
   return reply
     .code(503)

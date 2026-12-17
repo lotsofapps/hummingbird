@@ -6,16 +6,27 @@ import { PromoteProjectControl, ServicePlanSummary } from './ServicePlan';
 const time = '2026-12-16T08:00:00.000Z';
 
 function project(overrides: Partial<ProjectView> = {}): ProjectView {
+  const config = {
+    service_url: null,
+    payment_path: null,
+    checkout_url: null,
+    params: {},
+  };
   return {
     id: '11111111-1111-4111-8111-111111111111',
     name: 'Default',
-    state: 'live',
-    environment: 'sandbox',
-    restricted: false,
+    stage: 'published',
+    mode: 'sandbox',
+    config: { sandbox: config, live: config },
+    on_sale: {
+      on_sale: false,
+      reason_code: 'test_mode',
+      reason: 'Sandbox mode is for testing only.',
+      fix_url: '/setup/project',
+    },
     endpoint_count: 0,
     plan_count: 0,
     item_count: 0,
-    checkout_url: null,
     created_at: time,
     updated_at: time,
     ...overrides,
@@ -99,7 +110,7 @@ describe('project console', () => {
   it('shows promote-to-live only for sandbox projects and explains a missing slot', () => {
     const sandbox = renderToStaticMarkup(
       <PromoteProjectControl
-        project={project({ environment: 'sandbox' })}
+        project={project({ mode: 'sandbox' })}
         plan={plan({ available_live_slots: 0 })}
         onPromoted={noop}
       />,
@@ -113,7 +124,7 @@ describe('project console', () => {
 
     const live = renderToStaticMarkup(
       <PromoteProjectControl
-        project={project({ environment: 'live' })}
+        project={project({ mode: 'live' })}
         plan={plan({ paid_live_slots: 1, available_live_slots: 1 })}
         onPromoted={noop}
       />,
@@ -122,7 +133,7 @@ describe('project console', () => {
 
     const ready = renderToStaticMarkup(
       <PromoteProjectControl
-        project={project({ environment: 'sandbox' })}
+        project={project({ mode: 'sandbox' })}
         plan={plan({ paid_live_slots: 1, available_live_slots: 1 })}
         onPromoted={noop}
       />,

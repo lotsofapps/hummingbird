@@ -97,7 +97,7 @@ type ProjectRow = {
   id: string;
   name: string;
   environment: 'sandbox' | 'live';
-  state: 'live' | 'archived';
+  stage: 'draft' | 'published' | 'archived';
   made_live_at: Date | null;
   created_at: Date;
 };
@@ -107,7 +107,7 @@ function projectRecord(row: ProjectRow): ServicePlanProject {
     id: row.id,
     name: row.name,
     environment: row.environment,
-    state: row.state,
+    stage: row.stage,
     madeLiveAt: row.made_live_at,
     createdAt: row.created_at,
   };
@@ -118,7 +118,7 @@ async function loadProjects(
   creatorId: string,
 ): Promise<ServicePlanProject[]> {
   const result = await client.query<ProjectRow>(
-    `SELECT id, name, environment, state, made_live_at, created_at
+    `SELECT id, name, environment, stage, made_live_at, created_at
      FROM project WHERE creator_id = $1
      ORDER BY made_live_at ASC NULLS LAST, created_at ASC, id ASC`,
     [creatorId],
@@ -220,7 +220,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
       [creatorId],
     );
     const projects = await this.pool.query<ProjectRow>(
-      `SELECT id, name, environment, state, made_live_at, created_at
+      `SELECT id, name, environment, stage, made_live_at, created_at
        FROM project WHERE creator_id = $1
        ORDER BY made_live_at ASC NULLS LAST, created_at ASC, id ASC`,
       [creatorId],
@@ -515,7 +515,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
         `SELECT plan.creator_id, plan.launch_grace_ends_at, plan.paid_live_slots,
                 (SELECT count(*)::int FROM project
                  WHERE project.creator_id = plan.creator_id
-                   AND project.environment = 'live' AND project.state = 'live') AS live_count
+                   AND project.environment = 'live' AND project.stage <> 'archived') AS live_count
          FROM creator_service_plan AS plan
          WHERE plan.launch_grace_ends_at > $1
            AND plan.launch_grace_notified_at IS NULL
@@ -591,7 +591,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
     return transaction(this.pool, async (client) => {
       const plan = planRecord(await lockPlan(client, input.creatorId));
       const project = await client.query<ProjectRow>(
-        `SELECT id, name, environment, state, made_live_at, created_at
+        `SELECT id, name, environment, stage, made_live_at, created_at
          FROM project WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
         [input.creatorId, input.projectId],
       );
@@ -617,7 +617,8 @@ export class PostgresServicePlanStore implements ServicePlanStore {
         );
       await client.query(
         `UPDATE project
-         SET environment = 'live', made_live_at = $3, updated_at = $3
+         SET environment = 'live', stage = 'published', made_live_at = $3,
+           updated_at = $3
          WHERE creator_id = $1 AND id = $2`,
         [input.creatorId, input.projectId, input.now],
       );

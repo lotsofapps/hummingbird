@@ -123,6 +123,8 @@ describe('providers creator http', () => {
         expect(body).toEqual({
           reservation_id: 'reservation-1',
           confirmation_key: 'confirmation-1',
+          mode: 'live',
+          params: {},
         });
         return { status: 'consumed' };
       },
@@ -206,7 +208,11 @@ describe('providers creator http', () => {
     const request = vi.fn(
       async (url: URL, _options: RequestOptions, body: object) => {
         expect(url.pathname).toBe('/api/v1/metadata');
-        expect(body).toEqual({ product_ref: 'product-1' });
+        expect(body).toEqual({
+          product_ref: 'product-1',
+          mode: 'live',
+          params: {},
+        });
         return {
           product_ref: 'product-1',
           name: 'Starter',
@@ -668,6 +674,87 @@ describe('providers creator http', () => {
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('creator HTTP client', () => {
+  it('sends mode and active mode params on every request', async () => {
+    const calls: Array<{
+      options: RequestOptions;
+      body: Record<string, unknown>;
+    }> = [];
+    const request = vi.fn(
+      async (url: URL, options: RequestOptions, body: object) => {
+        calls.push({ options, body: body as Record<string, unknown> });
+        if (url.pathname.endsWith('/metadata'))
+          return {
+            product_ref: 'product-1',
+            name: 'Starter',
+            description: 'A starter plan',
+            image_url: 'https://img.example/starter.png',
+          };
+        if (url.pathname.endsWith('/reservations'))
+          return { status: 'unavailable' };
+        return { status: 'consumed' };
+      },
+    );
+    const reachableRequest = vi.fn(
+      async (_url: URL, _options: RequestOptions, body: object) => {
+        calls.push({
+          options: _options,
+          body: body as Record<string, unknown>,
+        });
+        return {};
+      },
+    );
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'https://creator.example/api',
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+        reachableRequest,
+      },
+    );
+    const context = {
+      connectionId: 'connection-1',
+      mode: 'sandbox' as const,
+      params: { tier: 'test', region: 'eu' },
+    };
+    await service.probeEndpoint({
+      ...context,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'secret-token',
+    });
+    await service.reserve({
+      ...context,
+      productRef: 'product-1',
+      attemptKey: 'a',
+    });
+    await service.confirm({
+      ...context,
+      reservationId: 'r-1',
+      confirmationKey: 'c-1',
+    });
+    await service.fetchMetadata({ ...context, productRef: 'product-1' });
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      expect(call.options.headers).toMatchObject({
+        'x-hummingbird-mode': 'sandbox',
+        'x-hummingbird-params': JSON.stringify({
+          tier: 'test',
+          region: 'eu',
+        }),
+      });
+      expect(call.body).toMatchObject({
+        mode: 'sandbox',
+        params: { tier: 'test', region: 'eu' },
+      });
     }
   });
 });

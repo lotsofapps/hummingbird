@@ -209,7 +209,7 @@ suite('db service plan integration', () => {
     expect(afterRestart.projects[0]).toMatchObject({
       id: projectId,
       environment: 'live',
-      state: 'live',
+      stage: 'published',
     });
   });
 
@@ -254,7 +254,7 @@ suite('db service plan integration', () => {
       now,
       audit: projectAudit('project_unarchived', projectId),
     });
-    expect(restored.state).toBe('live');
+    expect(restored.stage).toBe('published');
   });
 
   it('derives slot-drop restriction from live order with no paid flag', async () => {

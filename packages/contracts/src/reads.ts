@@ -4,6 +4,7 @@ import type {
   PaymentStatus,
   ProviderName,
 } from './commerce.js';
+import type { ProjectMode } from './offers.js';
 
 export const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -105,8 +106,10 @@ export type OrderView = {
     description: string;
     image_url: string;
   };
-  /** Present only on an off-platform sale; a card sale's row is unchanged. */
-  source?: 'off_platform';
+  /** The sales mode stored when the order was created. */
+  mode: ProjectMode;
+  /** Present only on a Direct sale; a card sale's row is unchanged. */
+  source?: 'direct_sale';
   payment_code?: string | null;
   channel?: string | null;
   ticket_state?: 'active' | 'spent' | 'expired' | null;
@@ -153,7 +156,9 @@ export type ClaimView = {
   remaining: number | null;
   total: number | null;
   state: ClaimState;
-  /** The external payment reference, only on an off-platform claim. */
+  /** The sales mode stored when the claim was created. */
+  mode: ProjectMode;
+  /** The external payment reference, only on a Direct sale claim. */
   payment_code?: string | null;
 };
 

@@ -22,27 +22,20 @@ type OffersData = {
 };
 
 export function OfferList({
-  project,
   items,
   plans,
   onOpen,
 }: {
-  project: ProjectView;
   items: ItemView[];
   plans: PlanView[];
   onOpen: (id: string) => void;
 }) {
   const planById = new Map(plans.map((plan) => [plan.id, plan]));
-  const archived = project.state === 'archived';
   return (
     <div className="olist">
       {items.map((item) => {
         const plan = planById.get(item.plan_version_id);
-        const state = archived
-          ? 'archived'
-          : item.published_at !== null
-            ? 'live'
-            : 'draft';
+        const state = item.stage;
         return (
           <a
             className="orow"
@@ -71,7 +64,10 @@ export function OfferList({
                   )}`
                 : item.display_metadata.name}
             </span>
-            <span className={state === 'live' ? 's' : 's mut'}>{state}</span>
+            <span className={state === 'published' ? 's' : 's mut'}>
+              {state}
+              {!item.on_sale.on_sale ? ` · ${item.on_sale.reason}` : ''}
+            </span>
           </a>
         );
       })}
@@ -89,7 +85,7 @@ export function NewOfferAction({
   project: ProjectView;
   onNew: () => void;
 }) {
-  if (project.state === 'archived') {
+  if (project.stage === 'archived') {
     return (
       <>
         <button
@@ -178,7 +174,6 @@ export function OffersPage({
       <RefreshStatus loading={remote.loading} error={remote.error} />
 
       <OfferList
-        project={project}
         items={items}
         plans={plans}
         onOpen={(itemId) => navigate(`/offers/${encodeURIComponent(itemId)}`)}
@@ -198,7 +193,7 @@ export function OffersPage({
         </a>
       </div>
 
-      {wizard && data && project.state === 'live' ? (
+      {wizard && data && project.stage !== 'archived' ? (
         <OfferWizard
           project={project}
           plans={data.plans}

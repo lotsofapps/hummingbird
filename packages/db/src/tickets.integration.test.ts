@@ -52,9 +52,12 @@ async function seed(options: SeedOptions = {}): Promise<Seed> {
     [creatorId],
   );
   const project = await pool.query<{ id: string }>(
-    `INSERT INTO project (creator_id, name, state, environment, made_live_at)
-     VALUES ($1, 'Default', $2, 'live', now()) RETURNING id`,
-    [creatorId, options.state ?? 'live'],
+    `INSERT INTO project
+       (creator_id, name, stage, environment, made_live_at, config)
+     VALUES ($1, 'Default', $2, 'live', now(),
+       '{"sandbox":{"service_url":null,"payment_path":null,"checkout_url":null,"params":{}},"live":{"service_url":"https://creator.example/api","payment_path":"direct_sale","checkout_url":null,"params":{}}}'::jsonb)
+     RETURNING id`,
+    [creatorId, options.state === 'archived' ? 'archived' : 'published'],
   );
   const projectId = project.rows[0]!.id;
   const connection =
@@ -96,9 +99,10 @@ async function seed(options: SeedOptions = {}): Promise<Seed> {
   const item = await pool.query<{ id: string }>(
     `INSERT INTO sellable_item
        (creator_id, project_id, slug, plan_version_id, provider, product_ref,
-        endpoint_url, creator_connection_id, display_metadata, published_at)
+        endpoint_url, creator_connection_id, display_metadata, published_at,
+        stage)
      VALUES ($1, $2, $7, $3, 'stripe', 'product-1',
-       'https://creator.example/api', $4, $5::jsonb, $6)
+       'https://creator.example/api', $4, $5::jsonb, $6, $8)
      RETURNING id`,
     [
       creatorId,
@@ -114,6 +118,7 @@ async function seed(options: SeedOptions = {}): Promise<Seed> {
       ),
       options.published === false ? null : new Date(),
       `item-${randomBytes(6).toString('hex')}`,
+      options.published === false ? 'draft' : 'published',
     ],
   );
   return {
@@ -321,7 +326,7 @@ suite('Off-platform tickets', () => {
     ]);
     expect(order.rowCount).toBe(1);
     expect(order.rows[0]).toMatchObject({
-      source: 'off_platform',
+      source: 'direct_sale',
       attestor_id: seeded.creatorId,
       channel: 'wechat',
       payment_code: 'WX-2026-000123',
@@ -390,7 +395,7 @@ suite('Off-platform tickets', () => {
     const list = await reads.listOrders(seeded.creatorId, seeded.projectId, 10);
     expect(list[0]).toMatchObject({
       id: minted.order_id,
-      source: 'off_platform',
+      source: 'direct_sale',
       channel: 'wechat',
       paymentCode: 'WX-2026-000123',
       ticketState: 'active',
@@ -518,7 +523,7 @@ suite('Off-platform tickets', () => {
     ).rejects.toMatchObject({ code: 'not_found' });
 
     await pool.query(
-      `UPDATE project SET state = 'archived'
+      `UPDATE project SET stage = 'archived'
        WHERE creator_id = $1 AND id = $2`,
       [owner.creatorId, owner.projectId],
     );
@@ -527,7 +532,7 @@ suite('Off-platform tickets', () => {
         { ...request(owner, '55555555-5555-4555-8555-555555555555') },
         owner.creatorId,
       ),
-    ).rejects.toMatchObject({ code: 'not_found' });
+    ).rejects.toMatchObject({ code: 'project_archived' });
 
     expect(await counts(owner)).toEqual({
       orders: 0,
@@ -550,7 +555,7 @@ suite('Off-platform tickets', () => {
     const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
 
     await pool.query(
-      `UPDATE project SET state = 'archived'
+      `UPDATE project SET stage = 'archived'
        WHERE creator_id = $1 AND id = $2`,
       [seeded.creatorId, seeded.projectId],
     );
@@ -573,14 +578,15 @@ suite('Off-platform tickets', () => {
     const fake = fakeCreator({});
     const commerce = useCases(fake.service, clock);
 
-    for (const seeded of [noMetadata, unpublished]) {
-      await expect(
-        commerce.mintTicket(request(seeded), seeded.creatorId),
-      ).rejects.toMatchObject({
-        code: 'invalid_request',
-        message: 'item has no known display metadata',
-      });
-    }
+    await expect(
+      commerce.mintTicket(request(noMetadata), noMetadata.creatorId),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'item has no known display metadata',
+    });
+    await expect(
+      commerce.mintTicket(request(unpublished), unpublished.creatorId),
+    ).rejects.toMatchObject({ code: 'offer_draft' });
     await expect(
       commerce.mintTicket(request(stalePlan), stalePlan.creatorId),
     ).rejects.toMatchObject({
@@ -773,7 +779,7 @@ suite('Off-platform tickets', () => {
 
     const list = await reads.listOrders(seeded.creatorId, seeded.projectId, 10);
     expect(list[0]).toMatchObject({
-      source: 'off_platform',
+      source: 'direct_sale',
       ticketState: 'spent',
       fulfillmentStatus: 'fulfilled',
     });
@@ -862,7 +868,7 @@ suite('Off-platform tickets', () => {
     ]);
     expect(order.rowCount).toBe(1);
     expect(order.rows[0]).toMatchObject({
-      source: 'off_platform',
+      source: 'direct_sale',
       attestor_id: seeded.creatorId,
       channel: 'wechat',
       payment_status: 'paid',
@@ -969,7 +975,7 @@ suite('Off-platform tickets', () => {
     const list = await reads.listOrders(seeded.creatorId, seeded.projectId, 10);
     expect(list[0]).toMatchObject({
       id: order.rows[0]!.id,
-      source: 'off_platform',
+      source: 'direct_sale',
       channel: 'wechat',
       ticketState: 'spent',
       fulfillmentStatus: 'fulfilled',
@@ -1039,14 +1045,18 @@ suite('Off-platform tickets', () => {
   });
 
   it('refuses an archived item and writes nothing', async () => {
-    const seeded = await seed({ state: 'archived' });
+    const seeded = await seed();
+    await pool.query(
+      `UPDATE sellable_item SET stage = 'archived' WHERE id = $1`,
+      [seeded.itemId],
+    );
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
     const fake = fakeCreator({});
     const commerce = useCases(fake.service, clock);
 
     await expect(
       commerce.issueClaimCode(request(seeded), seeded.creatorId),
-    ).rejects.toMatchObject({ code: 'not_found', message: 'item not found' });
+    ).rejects.toMatchObject({ code: 'offer_archived' });
     expect(fake.state.reserveCalls).toBe(0);
     expect(await counts(seeded)).toEqual({
       orders: 0,
@@ -1231,7 +1241,7 @@ suite('Off-platform tickets', () => {
     const list = await reads.listOrders(seeded.creatorId, seeded.projectId, 10);
     expect(list[0]).toMatchObject({
       id: minted.order_id,
-      source: 'off_platform',
+      source: 'direct_sale',
       ticketState: 'expired',
     });
 
@@ -1262,7 +1272,7 @@ suite('Off-platform tickets', () => {
     const views = await view.listOrders(seeded.creatorId, seeded.projectId, 10);
     const off = views.find((row) => row.id === minted.order_id);
     expect(off).toMatchObject({
-      source: 'off_platform',
+      source: 'direct_sale',
       channel: 'alipay',
       ticket_state: 'active',
       plan_version_id: seeded.planVersionId,
@@ -1382,7 +1392,7 @@ suite('Off-platform tickets', () => {
     );
     expect(orders[0]).toMatchObject({
       id: order.rows[0]!.id,
-      source: 'off_platform',
+      source: 'direct_sale',
       payment_code: 'WX-2026-000123',
     });
     const claims = await readsViews.listClaims(
@@ -1466,7 +1476,7 @@ suite('Off-platform tickets', () => {
         { project_id: archived.projectId, sellable_item_id: archived.itemId },
         archived.creatorId,
       ),
-    ).rejects.toMatchObject({ code: 'not_found', message: 'item not found' });
+    ).rejects.toMatchObject({ code: 'project_archived' });
     await expect(
       commerce.createIntegrationLink(
         {
@@ -1475,10 +1485,7 @@ suite('Off-platform tickets', () => {
         },
         unpublished.creatorId,
       ),
-    ).rejects.toMatchObject({
-      code: 'invalid_request',
-      message: 'item is not ready for claim codes',
-    });
+    ).rejects.toMatchObject({ code: 'offer_draft' });
 
     const created = await commerce.createIntegrationLink(
       { project_id: owner.projectId, sellable_item_id: owner.itemId },

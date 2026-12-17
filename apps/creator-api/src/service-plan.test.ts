@@ -43,7 +43,7 @@ type FixtureProject = {
   creatorId: string;
   name: string;
   environment: 'sandbox' | 'live';
-  state: 'live' | 'archived';
+  stage: 'published' | 'archived';
   madeLiveAt: Date | null;
   createdAt: Date;
 };
@@ -55,7 +55,7 @@ type FixtureOptions = {
     creatorId?: string;
     name?: string;
     environment?: 'sandbox' | 'live';
-    state?: 'live' | 'archived';
+    stage?: 'published' | 'archived';
     madeLiveAt?: Date | null;
     createdAt?: Date;
   }>;
@@ -107,7 +107,7 @@ function setup(options: FixtureOptions = {}) {
       creatorId: project.creatorId ?? 'creator-1',
       name: project.name ?? 'Project',
       environment: project.environment ?? 'sandbox',
-      state: project.state ?? 'live',
+      stage: project.stage ?? 'published',
       madeLiveAt:
         project.madeLiveAt === undefined ? createdAt : project.madeLiveAt,
       createdAt,
@@ -132,7 +132,7 @@ function setup(options: FixtureOptions = {}) {
         id: project.id,
         name: project.name,
         environment: project.environment,
-        state: project.state,
+        stage: project.stage,
         madeLiveAt: project.madeLiveAt,
         createdAt: project.createdAt,
       }));
@@ -186,6 +186,7 @@ function setup(options: FixtureOptions = {}) {
       )
         throw new CommerceError('no_live_slot', 'no live slot is available');
       project.environment = 'live';
+      project.stage = 'published';
       project.madeLiveAt = now;
       audits.push(audit);
       return { id: project.id, name: project.name, environment: 'live' };
@@ -234,7 +235,22 @@ function setup(options: FixtureOptions = {}) {
       name: project.name,
       environment: project.environment,
       restricted: restrictedFor(project.creatorId, project),
-      state: project.state,
+      stage: project.stage,
+      mode: project.environment,
+      config: {
+        sandbox: {
+          service_url: null,
+          payment_path: null,
+          checkout_url: null,
+          params: {},
+        },
+        live: {
+          service_url: null,
+          payment_path: null,
+          checkout_url: null,
+          params: {},
+        },
+      },
       endpointCount: 0,
       planCount: 0,
       itemCount: 0,
@@ -273,8 +289,27 @@ function setup(options: FixtureOptions = {}) {
       return {
         creatorId: project.creatorId,
         projectId: project.id,
-        projectState: project.state,
-        projectEnvironment: project.environment,
+        projectStage: project.stage,
+        projectMode: project.environment,
+        plan: {
+          paid: true,
+          within_live_slots: !restrictedFor(project.creatorId, project),
+        },
+        offerStage: 'published' as const,
+        projectConfig: {
+          sandbox: {
+            service_url: null,
+            payment_path: null,
+            checkout_url: null,
+            params: {},
+          },
+          live: {
+            service_url: 'https://creator.example/api',
+            payment_path: 'provider_checkout' as const,
+            checkout_url: 'https://creator.example/checkout',
+            params: {},
+          },
+        },
         projectRestricted: restrictedFor(project.creatorId, project),
         sellableItemId: itemId,
         slug: 'item-one',
@@ -356,7 +391,7 @@ describe('creator API routes', () => {
     expect(projectsResponse.statusCode).toBe(200);
     expect(projectsResponse.json()[0]).toMatchObject({
       id: projectA,
-      environment: 'sandbox',
+      mode: 'sandbox',
     });
 
     const planResponse = await server.inject({
@@ -393,7 +428,8 @@ describe('creator API routes', () => {
         idempotency_key: '66666666-6666-4666-8666-666666666666',
       },
     });
-    expect(ticket.statusCode).toBe(404);
+    expect(ticket.statusCode).toBe(409);
+    expect(ticket.json().code).toBe('test_mode');
   });
 
   it('refuses an unsigned or wrongly signed Paddle webhook and changes nothing', async () => {
@@ -494,7 +530,7 @@ describe('creator API routes', () => {
     });
     expect(projects.json()[0]).toMatchObject({
       id: projectA,
-      environment: 'sandbox',
+      mode: 'sandbox',
     });
   });
 
@@ -576,7 +612,7 @@ describe('creator API routes', () => {
       headers: auth('key-1'),
     });
     expect(ownPromote.statusCode).toBe(200);
-    expect(ownPromote.json().environment).toBe('live');
+    expect(ownPromote.json().mode).toBe('live');
 
     const foreignCheckout = await server.inject({
       method: 'POST',
@@ -719,6 +755,7 @@ describe('creator API routes', () => {
         idempotency_key: '88888888-8888-4888-8888-888888888888',
       },
     });
-    expect(ticket.statusCode).toBe(404);
+    expect(ticket.statusCode).toBe(409);
+    expect(ticket.json().code).toBe('over_live_slots');
   });
 });

@@ -1,4 +1,7 @@
-import type { CreatorService } from '@hummingbird/providers/commerce';
+import type {
+  CreatorRequestContext,
+  CreatorService,
+} from '@hummingbird/providers/commerce';
 
 /** The tenant's own endpoint, as a save needs to see it before replacing it. */
 export type StoredCreatorEndpoint = {
@@ -35,6 +38,10 @@ export type CreatorEndpointStore = {
     creatorId: string;
     displayName: string | null;
   }): Promise<void>;
+  projectContext?(
+    creatorId: string,
+    projectId: string,
+  ): Promise<CreatorRequestContext>;
 };
 
 export type CreatorEndpointDependencies = {
@@ -99,10 +106,13 @@ export function createCreatorEndpointUseCases({
         throw new CreatorEndpointNotFoundError(
           'a bearer token is required to attach an endpoint',
         );
+      const context =
+        (await store.projectContext?.(input.creatorId, input.projectId)) ?? {};
       try {
         await creator.probeEndpoint({
           endpointUrl: input.endpointUrl,
           bearerToken: token,
+          ...context,
           runId: input.runId,
         });
       } catch {
@@ -148,10 +158,13 @@ export function createCreatorEndpointUseCases({
         input.connectionId,
       );
       if (!stored) throw new CreatorEndpointNotFoundError();
+      const context =
+        (await store.projectContext?.(input.creatorId, input.projectId)) ?? {};
       try {
         await creator.probeEndpoint({
           endpointUrl: stored.endpointUrl,
           bearerToken: stored.bearerToken,
+          ...context,
           runId: input.runId,
         });
       } catch {
@@ -180,10 +193,13 @@ export function createCreatorEndpointUseCases({
         input.creatorConnectionId,
       );
       if (!stored) throw new CreatorEndpointNotFoundError();
+      const context =
+        (await store.projectContext?.(input.creatorId, input.projectId)) ?? {};
       try {
         const fetched = await creator.fetchMetadata({
           connectionId: input.creatorConnectionId,
           productRef: input.productRef,
+          ...context,
           runId: input.runId,
         });
         return {

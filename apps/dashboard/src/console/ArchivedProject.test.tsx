@@ -10,17 +10,34 @@ import { ErrorNote } from './ui';
 
 const time = '2026-11-18T08:00:00.000Z';
 
-function project(state: ProjectView['state']): ProjectView {
+function project(
+  stage: ProjectView['stage'],
+  mode: ProjectView['mode'] = 'live',
+): ProjectView {
+  const config = {
+    service_url: null,
+    payment_path: 'provider_checkout' as const,
+    checkout_url: 'https://creator.example/checkout',
+    params: {},
+  };
   return {
     id: 'project_1',
     name: 'Default',
-    state,
-    environment: 'live',
-    restricted: false,
+    stage,
+    mode,
+    config: { sandbox: config, live: config },
+    on_sale:
+      stage === 'published' && mode === 'live'
+        ? { on_sale: true }
+        : {
+            on_sale: false,
+            reason_code: 'project_archived',
+            reason: 'The project is archived.',
+            fix_url: '/setup/project',
+          },
     endpoint_count: 1,
     plan_count: 1,
     item_count: 1,
-    checkout_url: null,
     created_at: time,
     updated_at: time,
   };
@@ -64,11 +81,23 @@ const publishedItem: ItemView = {
     hero_url: null,
     gallery_urls: [],
   },
+  stage: 'published' as const,
+  on_sale: { on_sale: true } as const,
   published_at: time,
   created_at: time,
 };
 
-const draftItem: ItemView = { ...publishedItem, published_at: null };
+const draftItem: ItemView = {
+  ...publishedItem,
+  stage: 'draft' as const,
+  on_sale: {
+    on_sale: false,
+    reason_code: 'offer_draft',
+    reason: 'This offer is a draft. Publish it before it can sell.',
+    fix_url: '/offers',
+  },
+  published_at: null,
+};
 
 const noop = () => undefined;
 
@@ -76,7 +105,10 @@ describe('archived project console', () => {
   it('marks an archived project in the Projects list', () => {
     const html = renderToStaticMarkup(
       <ProjectSheet
-        projects={[project('live'), { ...project('archived'), name: 'Old' }]}
+        projects={[
+          project('published'),
+          { ...project('archived'), name: 'Old' },
+        ]}
         selectedId="project_1"
         onSelect={noop}
         onClose={noop}
@@ -107,7 +139,7 @@ describe('archived project console', () => {
     expect(lifecycle).not.toContain('Archive project');
     const live = renderToStaticMarkup(
       <ProjectLifecycle
-        project={project('live')}
+        project={project('published')}
         navigate={noop}
         onProjectsChanged={noop}
         onChanged={noop}
@@ -116,38 +148,34 @@ describe('archived project console', () => {
     expect(live).toContain('Archive project');
   });
 
-  it('shows archived instead of live in the offer list and disables New offer', () => {
+  it('shows the offer stage independently of an archived project and disables New offer', () => {
     const archived = project('archived');
     const list = renderToStaticMarkup(
-      <OfferList
-        project={archived}
-        items={[publishedItem]}
-        plans={[plan]}
-        onOpen={noop}
-      />,
+      <OfferList items={[publishedItem]} plans={[plan]} onOpen={noop} />,
     );
     expect(list).toContain('demo-item');
-    expect(list).toContain('>archived<');
-    expect(list).not.toContain('>live<');
+    expect(list).toContain('published');
+    expect(list).not.toContain('>archived<');
     const action = renderToStaticMarkup(
       <NewOfferAction project={archived} onNew={noop} />,
     );
     expect(action).toMatch(/<button[^>]*disabled[^>]*>New offer<\/button>/);
     expect(action).toContain('The project is archived.');
     const live = renderToStaticMarkup(
-      <NewOfferAction project={project('live')} onNew={noop} />,
+      <NewOfferAction project={project('published')} onNew={noop} />,
     );
     expect(live).toContain('href="#"');
     expect(live).not.toContain('disabled');
   });
 
-  it('shows archived on an item detail and disables edit, duplicate and publish', () => {
+  it('shows the offer stage on an item detail and disables edit, duplicate and publish when the project is archived', () => {
     const archived = project('archived');
     const state = renderToStaticMarkup(
       <OfferStateLabel project={archived} item={publishedItem} />,
     );
-    expect(state).toContain('archived');
+    expect(state).toContain('published');
     expect(state).not.toContain('live');
+    expect(state).not.toContain('archived');
     const actions = renderToStaticMarkup(
       <OfferActions
         project={archived}
@@ -167,7 +195,7 @@ describe('archived project console', () => {
     expect(actions).toContain('The project is archived.');
     const live = renderToStaticMarkup(
       <OfferActions
-        project={project('live')}
+        project={project('published')}
         item={draftItem}
         busy={false}
         claimRefusal={null}

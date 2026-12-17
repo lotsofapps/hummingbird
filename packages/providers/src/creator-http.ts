@@ -8,7 +8,11 @@ import {
   creatorMetadata,
   reservationResult,
 } from '@hummingbird/contracts/commerce';
-import { CreatorRequestError, type CreatorService } from './commerce.js';
+import {
+  CreatorRequestError,
+  type CreatorRequestContext,
+  type CreatorService,
+} from './commerce.js';
 import {
   type CreatorEndpointAllowlist,
   noCreatorEndpoints,
@@ -261,6 +265,31 @@ const requestJson: Requester = async (url, options, body): Promise<unknown> =>
     req.end(JSON.stringify(body));
   });
 
+function creatorContextHeaders(context: CreatorRequestContext): {
+  mode: 'sandbox' | 'live';
+  params: Record<string, string>;
+  headers: Record<string, string>;
+} {
+  const mode = context.mode ?? 'live';
+  const params = context.params ?? {};
+  return {
+    mode,
+    params,
+    headers: {
+      'x-hummingbird-mode': mode,
+      'x-hummingbird-params': JSON.stringify(params),
+    },
+  };
+}
+
+function creatorContextBody(context: CreatorRequestContext): {
+  mode: 'sandbox' | 'live';
+  params: Record<string, string>;
+} {
+  const { mode, params } = creatorContextHeaders(context);
+  return { mode, params };
+}
+
 async function resolveAndRequest(
   url: URL,
   token: string,
@@ -269,6 +298,7 @@ async function resolveAndRequest(
   resolveHost: Resolver,
   request: Requester,
   allowPrivate: boolean,
+  context: CreatorRequestContext = {},
 ): Promise<unknown> {
   const deadline = Date.now() + timeoutMs;
   const controller = new AbortController();
@@ -327,6 +357,7 @@ async function resolveAndRequest(
             authorization: `Bearer ${token}`,
             'content-type': 'application/json',
             accept: 'application/json',
+            ...creatorContextHeaders(context).headers,
             ...(runId ? { 'x-run-id': runId } : {}),
           },
         },
@@ -395,15 +426,22 @@ export function createCreatorService(
     return creatorUrl(base.href, 'v1/metadata');
   }
 
-  async function connection(id: string): Promise<Connection> {
+  async function connection(
+    id: string,
+    serviceUrl?: string | null,
+  ): Promise<Connection> {
     const found = await connections.forCreatorConnection(id);
     if (!found)
       throw new CreatorRequestError(
         'connection_not_found',
         'creator connection not found',
       );
-    safeBase(found.endpointUrl);
-    return found;
+    const endpointUrl =
+      serviceUrl !== undefined && serviceUrl !== null && serviceUrl !== ''
+        ? serviceUrl
+        : found.endpointUrl;
+    safeBase(endpointUrl);
+    return { ...found, endpointUrl };
   }
 
   async function post(
@@ -411,17 +449,19 @@ export function createCreatorService(
     path: string,
     body: object,
     runId: string | undefined,
+    context: CreatorRequestContext,
   ) {
-    const found = await connection(id);
+    const found = await connection(id, context.serviceUrl);
     const url = creatorUrl(found.endpointUrl, path);
     return resolveAndRequest(
       url,
       found.bearerToken,
-      body,
+      { ...body, ...creatorContextBody(context) },
       runId,
       resolveHost,
       request,
       allowlist.allows(url.origin),
+      context,
     );
   }
 
@@ -433,11 +473,15 @@ export function createCreatorService(
         await resolveAndRequest(
           url,
           input.bearerToken,
-          { product_ref: probeProductRef },
+          {
+            product_ref: probeProductRef,
+            ...creatorContextBody(input),
+          },
           input.runId,
           resolveHost,
           reachableRequest,
           allowlist.allows(url.origin),
+          input,
         );
       } catch (error) {
         // The reason is the caller's to name; the branch is logged so a save
@@ -456,6 +500,7 @@ export function createCreatorService(
           attempt_key: input.attemptKey,
         },
         input.runId,
+        input,
       );
       const parsed = reservationResult.safeParse(json);
       if (!parsed.success)
@@ -480,6 +525,7 @@ export function createCreatorService(
           confirmation_key: input.confirmationKey,
         },
         input.runId,
+        input,
       );
       if (
         typeof response !== 'object' ||
@@ -499,6 +545,7 @@ export function createCreatorService(
           product_ref: input.productRef,
         },
         input.runId,
+        input,
       );
       const parsed = creatorMetadata.safeParse(json);
       if (!parsed.success)
