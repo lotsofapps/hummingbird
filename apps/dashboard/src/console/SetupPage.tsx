@@ -34,13 +34,6 @@ import {
   Sheet,
 } from './ui';
 
-/**
- * The server key issued in this tab, held in memory only. It is the bearer the
- * platform sends to the service, so an endpoint attach reuses it instead of
- * asking for a second token. A reload forgets it; the key is shown once.
- */
-let issuedServerKey: { keyId: string; value: string } | null = null;
-
 type SetupView =
   'index' | 'project' | 'your-service' | 'server-keys' | 'activity';
 
@@ -1836,10 +1829,11 @@ function EndpointSheet({
   onSaved: () => void;
 }) {
   const [url, setUrl] = useState(connection?.endpoint_url ?? '');
+  const [serverKey, setServerKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const sessionKey = issuedServerKey;
-  const canSave = Boolean(connection || sessionKey);
+  const key = serverKey.trim();
+  const canSave = Boolean(url.trim() && (connection || key));
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -1850,7 +1844,7 @@ function EndpointSheet({
         ...(connection ? { id: connection.id } : {}),
         projectId,
         url: url.trim(),
-        ...(!connection && sessionKey ? { bearerToken: sessionKey.value } : {}),
+        ...(key ? { bearerToken: key } : {}),
       });
       onSaved();
       onClose();
@@ -1882,14 +1876,30 @@ function EndpointSheet({
               placeholder="https://northline.dev/meta"
             />
           </Field>
+          <Field
+            label="Server key"
+            hint={
+              connection
+                ? 'leave blank to keep the stored key'
+                : 'the key set as HUMMINGBIRD_SERVER_KEY in your service'
+            }
+          >
+            <input
+              type="password"
+              value={serverKey}
+              onChange={(event) => setServerKey(event.target.value)}
+              placeholder={
+                connection ? 'keep the stored key' : 'your server key'
+              }
+              autoComplete="off"
+            />
+          </Field>
           <div className="note">
             {connection
-              ? 'The stored server key stays as the bearer; enter only the new URL.'
-              : sessionKey
-                ? 'The server key issued in this session is the bearer.'
-                : 'The bearer is your server key. Issue one under Server keys first.'}
+              ? 'The stored server key stays as the bearer when this is blank. A new key replaces it and is stored write-only.'
+              : 'The platform sends this server key as the bearer when it calls your service. It is stored write-only.'}
           </div>
-          {connection || sessionKey ? null : (
+          {connection ? null : (
             <div className="acts">
               <button
                 type="button"
@@ -1907,7 +1917,7 @@ function EndpointSheet({
             <button
               type="submit"
               className="btn"
-              disabled={busy || !url.trim() || !canSave}
+              disabled={busy || !canSave}
               aria-busy={busy || undefined}
             >
               Save endpoint
@@ -1965,7 +1975,6 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
     setError(null);
     try {
       await api.revokeCreatorKey(revoke.id);
-      if (issuedServerKey?.keyId === revoke.id) issuedServerKey = null;
       remote.reload();
       setRevoke(null);
     } catch (failure) {
@@ -2114,7 +2123,6 @@ function IssueKeySheet({
     setError(null);
     try {
       const issued = await api.issueCreatorKey();
-      issuedServerKey = { keyId: issued.key_id, value: issued.api_key };
       setSecret(issued.api_key);
       onIssued();
     } catch (failure) {
