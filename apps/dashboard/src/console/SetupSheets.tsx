@@ -203,7 +203,10 @@ export function EndpointSheet({
         existing.id,
       );
       setSecret(rotated.endpoint_secret);
-      onSaved({ id: rotated.connection_id, endpoint_url: existing.endpoint_url });
+      onSaved({
+        id: rotated.connection_id,
+        endpoint_url: existing.endpoint_url,
+      });
     } catch (failure) {
       setError(failure);
     } finally {
@@ -211,12 +214,17 @@ export function EndpointSheet({
     }
   }
 
+  function closeAfterSecret() {
+    if (pending) onSaved(pending);
+    onClose();
+  }
+
   return (
     <Sheet
       label="Your service"
       name={existing ? 'Replace endpoint' : 'Add endpoint'}
       meta="one endpoint per project"
-      onClose={onClose}
+      onClose={secret ? closeAfterSecret : onClose}
     >
       {secret ? (
         <>
@@ -256,10 +264,7 @@ export function EndpointSheet({
                 <button
                   type="button"
                   className="lnk"
-                  onClick={() => {
-                    if (pending) onSaved(pending);
-                    onClose();
-                  }}
+                  onClick={closeAfterSecret}
                 >
                   Close
                 </button>

@@ -2354,7 +2354,10 @@ describe('dashboard visual', () => {
           replies: {
             '/v1/connections': {
               status: 201,
-              body: { connection_id: newConnection.id },
+              body: {
+                connection_id: newConnection.id,
+                endpoint_secret: 'hb_endpoint_secret_new',
+              },
             },
             '/v1/services': { status: 201, body: newService },
             '/v1/items': { status: 201, body: created },
@@ -2397,8 +2400,12 @@ describe('dashboard visual', () => {
         );
         let setup = page.locator('.sheet').last();
         await setup.getByLabel('URL').fill(endpointUrl);
-        await setup.getByLabel('Server key').fill('server-secret');
-        await setup.getByRole('button', { name: 'Save endpoint' }).click();
+        await setup.getByRole('button', { name: 'Generate' }).click();
+        await visible(
+          setup.getByText('hb_endpoint_secret_new', { exact: true }),
+          'generated endpoint secret',
+        );
+        await setup.getByRole('button', { name: 'Close' }).first().click();
 
         await visible(
           page.getByRole('heading', { level: 3, name: 'Add service' }),
@@ -2443,8 +2450,7 @@ describe('dashboard visual', () => {
           method: 'POST',
           body: {
             project_id: project.id,
-            url: endpointUrl,
-            bearer_token: 'server-secret',
+            endpoint_url: endpointUrl,
           },
         });
         expect(written).toContainEqual({
