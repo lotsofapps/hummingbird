@@ -10,9 +10,11 @@ import type {
   ProjectRecord,
   ProjectServiceRecord,
 } from '@hummingbird/application/offers';
+import { PlanInUseError } from '@hummingbird/application/offers';
 import type {
   CouponView,
   ItemView,
+  PlanDeletedView,
   ProviderCatalogItem,
   ProviderPriceLinkView,
 } from '@hummingbird/contracts';
@@ -116,6 +118,21 @@ function itemSlugError(error: unknown): CommerceError | null {
     return new CommerceError(
       'conflict',
       'an item with this name already exists in this project',
+    );
+  return null;
+}
+
+/** A plan rename collision names the plan scope, not the database index. */
+function planNameError(error: unknown, name: string): CommerceError | null {
+  const pgError = error as { code?: string; constraint?: string };
+  if (
+    pgError.code === '23505' &&
+    (pgError.constraint === 'plan_version_project_name_version_key' ||
+      pgError.constraint === 'plan_current_pkey')
+  )
+    return new CommerceError(
+      'conflict',
+      `a plan named "${name}" already exists in this project`,
     );
   return null;
 }
@@ -1205,6 +1222,185 @@ export class PostgresOfferStore implements OfferStore {
       });
       return record;
     });
+  }
+
+  async renamePlan(input: Parameters<OfferStore['renamePlan']>[0]) {
+    const { creatorId, projectId, name, newName, now, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        await requireEditableProject(client, creatorId, projectId);
+        const pointer = await client.query<{ plan_version_id: string }>(
+          `SELECT plan_version_id FROM plan_current
+           WHERE creator_id = $1 AND project_id = $2 AND name = $3
+           FOR UPDATE`,
+          [creatorId, projectId, name],
+        );
+        const versions = await client.query<PlanRow>(
+          `SELECT ${planColumns} FROM plan_version
+           WHERE creator_id = $1 AND project_id = $2 AND name = $3
+           ORDER BY version DESC FOR UPDATE`,
+          [creatorId, projectId, name],
+        );
+        const rows = versions.rows;
+        if (!rows.length)
+          throw new CommerceError('not_found', 'plan not found');
+        if (newName !== name) {
+          const collision = await client.query(
+            `SELECT 1 FROM plan_version
+             WHERE creator_id = $1 AND project_id = $2 AND name = $3
+             LIMIT 1`,
+            [creatorId, projectId, newName],
+          );
+          if (collision.rowCount)
+            throw new CommerceError(
+              'conflict',
+              `a plan named "${newName}" already exists in this project`,
+            );
+          await client.query(
+            `UPDATE plan_version SET name = $4
+             WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
+            [creatorId, projectId, name, newName],
+          );
+          await client.query(
+            `UPDATE plan_current SET name = $4, updated_at = $5
+             WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
+            [creatorId, projectId, name, newName, now],
+          );
+        }
+        const currentId = pointer.rows[0]?.plan_version_id ?? rows[0]!.id;
+        const currentRow = rows.find((row) => row.id === currentId) ?? rows[0]!;
+        const held = await client.query<{ items: string }>(
+          `SELECT COUNT(*) AS items FROM sellable_item
+           WHERE creator_id = $1 AND project_id = $2 AND plan_version_id = $3`,
+          [creatorId, projectId, currentRow.id],
+        );
+        const record = planRecord(
+          { ...currentRow, name: newName },
+          true,
+          Number(held.rows[0]!.items),
+        );
+        await appendAudit(client, creatorId, {
+          ...audit,
+          entityId: record.id,
+          projectId,
+          before: { name },
+          after: { name: newName },
+        });
+        return record;
+      });
+    } catch (error) {
+      throw planNameError(error, newName) ?? constraintError(error) ?? error;
+    }
+  }
+
+  async deletePlan(
+    input: Parameters<OfferStore['deletePlan']>[0],
+  ): Promise<PlanDeletedView | null> {
+    const { creatorId, projectId, name, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        await requireEditableProject(client, creatorId, projectId);
+        const pointer = await client.query<{ plan_version_id: string }>(
+          `SELECT plan_version_id FROM plan_current
+           WHERE creator_id = $1 AND project_id = $2 AND name = $3
+           FOR UPDATE`,
+          [creatorId, projectId, name],
+        );
+        const versions = await client.query<{ id: string; version: number }>(
+          `SELECT id, version FROM plan_version
+           WHERE creator_id = $1 AND project_id = $2 AND name = $3
+           ORDER BY version DESC FOR UPDATE`,
+          [creatorId, projectId, name],
+        );
+        if (!versions.rows.length) return null;
+        const ids = versions.rows.map((row) => row.id);
+        const held = await client.query<{ slug: string }>(
+          `SELECT slug FROM sellable_item
+           WHERE creator_id = $1 AND project_id = $2
+             AND plan_version_id = ANY($3::uuid[])
+           ORDER BY slug`,
+          [creatorId, projectId, ids],
+        );
+        if (held.rows.length)
+          throw new PlanInUseError(held.rows.map((row) => row.slug));
+        const refs = await client.query<{
+          orders: number;
+          entitlements: number;
+          price_links: number;
+        }>(
+          `SELECT
+             (SELECT count(*)::int FROM commerce_order
+              WHERE creator_id = $1
+                AND plan_version_id = ANY($2::uuid[])) AS orders,
+             (SELECT count(*)::int FROM entitlement
+              WHERE creator_id = $1
+                AND plan_version_id = ANY($2::uuid[])) AS entitlements,
+             (SELECT count(*)::int FROM provider_price_link
+              WHERE creator_id = $1
+                AND plan_version_id = ANY($2::uuid[])) AS price_links`,
+          [creatorId, ids],
+        );
+        const counts = refs.rows[0]!;
+        const reasons: string[] = [];
+        if (counts.orders > 0)
+          reasons.push(
+            `${counts.orders} ${counts.orders === 1 ? 'order' : 'orders'}`,
+          );
+        if (counts.entitlements > 0)
+          reasons.push(
+            `${counts.entitlements} ${
+              counts.entitlements === 1 ? 'entitlement' : 'entitlements'
+            }`,
+          );
+        if (counts.price_links > 0)
+          reasons.push(
+            `${counts.price_links} provider price ${
+              counts.price_links === 1 ? 'link' : 'links'
+            }`,
+          );
+        if (reasons.length)
+          throw new CommerceError(
+            'conflict',
+            `This plan cannot be deleted because stored records still reference its versions: ${reasons.join(
+              ', ',
+            )}.`,
+          );
+        await client.query(
+          `DELETE FROM plan_current
+           WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
+          [creatorId, projectId, name],
+        );
+        await client.query(
+          `DELETE FROM plan_version
+           WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
+          [creatorId, projectId, name],
+        );
+        const currentId =
+          pointer.rows[0]?.plan_version_id ?? versions.rows[0]!.id;
+        await appendAudit(client, creatorId, {
+          ...audit,
+          entityId: currentId,
+          projectId,
+          before: {
+            name,
+            versions: versions.rows
+              .map((row) => row.version)
+              .sort((a, b) => a - b),
+          },
+          after: {},
+        });
+        return { name, versions: versions.rows.length };
+      });
+    } catch (error) {
+      if (error instanceof PlanInUseError) throw error;
+      const pgError = error as { code?: string };
+      if (pgError.code === '23503')
+        throw new CommerceError(
+          'conflict',
+          'This plan cannot be deleted because stored records still reference its versions.',
+        );
+      throw error;
+    }
   }
 
   async listPlans(creatorId: string, projectId: string): Promise<PlanRecord[]> {

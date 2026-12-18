@@ -26,6 +26,7 @@ import type {
   OfferOptionsView,
   OperatorRequestsView,
   OrderView,
+  PlanDeletedView,
   PlanView,
   ProjectMode,
   ProjectServiceView,
@@ -37,6 +38,7 @@ import type {
   ServicePlanCheckoutView,
   ServicePlanView,
   UpdateCouponRequest,
+  RenamePlanRequest,
   RenameProjectRequest,
   RollbackPlanRequest,
   TicketClaimCodeResponse,
@@ -230,6 +232,13 @@ export const api = {
       'POST',
       `/v1/plans/${encodeURIComponent(name)}/rollback`,
       input,
+    ),
+  renamePlan: (name: string, input: RenamePlanRequest) =>
+    request<PlanView>('PATCH', `/v1/plans/${encodeURIComponent(name)}`, input),
+  deletePlan: (name: string, projectId: string) =>
+    request<PlanDeletedView>(
+      'DELETE',
+      `/v1/plans/${encodeURIComponent(name)}?project_id=${encodeURIComponent(projectId)}`,
     ),
 
   listItems: (projectId: string) =>

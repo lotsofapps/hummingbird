@@ -2442,6 +2442,270 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'renames a plan from the sheet and keeps versions and rollback working',
+    { timeout: 120_000 },
+    async () => {
+      const older = {
+        ...plan,
+        id: 'plan_version_0',
+        version: 0,
+        current: false,
+      };
+      const current = { ...plan, version: 2, price_minor: 3500, items: 1 };
+      const renamed = { ...current, name: 'Growth' };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/plans',
+        {
+          written,
+          bodies: {
+            '/v1/plans': () =>
+              written.some((entry) => entry.method === 'PATCH')
+                ? [renamed, { ...older, name: 'Growth' }]
+                : [current, older],
+          },
+          replies: {
+            '/v1/plans/Starter': { status: 200, body: renamed },
+          },
+        },
+      );
+      try {
+        const rows = page.locator('.olist .orow');
+        await visible(rows.first(), 'plan rows');
+        await rows.first().click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Starter' }),
+          'plan sheet',
+        );
+        await page.getByRole('button', { name: 'Rename' }).click();
+        const form = page.locator('.sheet form.sect');
+        await visible(form, 'rename form');
+        await form.getByLabel('Name').fill('  Growth  ');
+        await form.getByRole('button', { name: 'Save' }).click();
+
+        await expect
+          .poll(() => written.at(-1), { timeout: 15_000 })
+          .toMatchObject({
+            method: 'PATCH',
+            path: '/v1/plans/Starter',
+            body: { project_id: project.id, name: 'Growth' },
+          });
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Growth' }),
+          'renamed plan sheet',
+        );
+        expect(new URL(page.url()).searchParams.get('plan')).toBe('Growth');
+        expect(await page.locator('.ver').count()).toBe(2);
+        expect(
+          await page.getByRole('button', { name: 'Roll back' }).count(),
+        ).toBe(1);
+        expect((await rows.first().innerText()).toLowerCase()).toContain(
+          'growth',
+        );
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows a rename collision refusal in the plan sheet',
+    { timeout: 120_000 },
+    async () => {
+      const growth = { ...plan, id: 'plan_version_2', name: 'Growth' };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/plans',
+        {
+          written,
+          overrides: { '/v1/plans': [plan, growth] },
+          replies: {
+            '/v1/plans/Starter': {
+              status: 409,
+              body: {
+                code: 'conflict',
+                message: 'a plan named "Growth" already exists in this project',
+              },
+            },
+          },
+        },
+      );
+      try {
+        const rows = page.locator('.olist .orow');
+        await visible(rows.first(), 'plan rows');
+        await rows.filter({ hasText: 'Starter' }).first().click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Starter' }),
+          'plan sheet',
+        );
+        await page.getByRole('button', { name: 'Rename' }).click();
+        const form = page.locator('.sheet form.sect');
+        await visible(form, 'rename form');
+        await form.getByLabel('Name').fill('Growth');
+        await form.getByRole('button', { name: 'Save' }).click();
+
+        const alert = page.locator('.sheet .error-note');
+        await visible(alert, 'rename refusal');
+        expect(await alert.innerText()).toContain(
+          'a plan named "Growth" already exists in this project',
+        );
+        expect(new URL(page.url()).searchParams.get('plan')).toBe('Starter');
+        expect(failures.filter((failure) => !failure.includes('409'))).toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'deletes an unreferenced plan after a confirm naming the plan and versions',
+    { timeout: 120_000 },
+    async () => {
+      const older = {
+        ...plan,
+        id: 'plan_version_0',
+        version: 0,
+        current: false,
+      };
+      const current = { ...plan, version: 2, price_minor: 3500, items: 0 };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/plans',
+        {
+          written,
+          overrides: { '/v1/items': [] },
+          bodies: {
+            '/v1/plans': () =>
+              written.some((entry) => entry.method === 'DELETE')
+                ? []
+                : [current, older],
+          },
+          replies: {
+            '/v1/plans/Starter': {
+              status: 200,
+              body: { name: 'Starter', versions: 2 },
+            },
+          },
+        },
+      );
+      try {
+        const rows = page.locator('.olist .orow');
+        await visible(rows.first(), 'plan rows');
+        await rows.first().click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Starter' }),
+          'plan sheet',
+        );
+        await page.getByRole('button', { name: 'Delete' }).click();
+        const confirm = page.locator('.sheet .confirm');
+        await visible(confirm, 'delete confirm');
+        const confirmText = (await confirm.innerText()).toLowerCase();
+        expect(confirmText).toContain('confirm delete');
+        expect(confirmText).toContain('delete');
+        expect(confirmText).toContain('starter');
+        expect(confirmText).toContain('all 2 versions');
+        expect(confirmText).toContain(
+          'this removes the plan and every version. offers that use it must be changed first.',
+        );
+        await confirm.getByRole('button', { name: 'Delete plan' }).click();
+
+        await expect
+          .poll(() => written.at(-1), { timeout: 15_000 })
+          .toMatchObject({ method: 'DELETE', path: '/v1/plans/Starter' });
+        await page.locator('.sheet').waitFor({
+          state: 'detached',
+          timeout: 15_000,
+        });
+        expect(new URL(page.url()).searchParams.get('plan')).toBeNull();
+        await visible(page.locator('.olist .empty'), 'empty plan list');
+        expect(await page.locator('.olist').innerText()).toContain(
+          'No plans yet.',
+        );
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows which offers block a plan delete and keeps the plan',
+    { timeout: 120_000 },
+    async () => {
+      const older = {
+        ...plan,
+        id: 'plan_version_0',
+        version: 0,
+        current: false,
+      };
+      const current = { ...plan, version: 2, price_minor: 3500, items: 1 };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/plans',
+        {
+          written,
+          overrides: { '/v1/plans': [current, older] },
+          replies: {
+            '/v1/plans/Starter': {
+              status: 409,
+              body: {
+                code: 'conflict',
+                message: 'an offer still names this plan: demo-item',
+                item_slugs: ['demo-item'],
+              },
+            },
+          },
+        },
+      );
+      try {
+        const rows = page.locator('.olist .orow');
+        await visible(rows.first(), 'plan rows');
+        await rows.first().click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Starter' }),
+          'plan sheet',
+        );
+        await page.getByRole('button', { name: 'Delete' }).click();
+        const confirm = page.locator('.sheet .confirm');
+        await visible(confirm, 'delete confirm');
+        await confirm.getByRole('button', { name: 'Delete plan' }).click();
+
+        const alert = page.locator('.sheet .error-note');
+        await visible(alert, 'delete refusal');
+        expect(await alert.innerText()).toContain(
+          'an offer still names this plan: demo-item',
+        );
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Starter' }),
+          'plan sheet kept open',
+        );
+        await confirm.getByRole('button', { name: 'Cancel' }).click();
+        expect(await page.locator('.ver').count()).toBe(2);
+        expect(failures.filter((failure) => !failure.includes('409'))).toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'saves per-mode payment config on the project in Settings',
     { timeout: 120_000 },
     async () => {

@@ -18,6 +18,7 @@ import {
   createPurchaseHandleSigner,
 } from '@hummingbird/application/commerce';
 import type { OfferStore } from '@hummingbird/application/offers';
+import { PlanInUseError } from '@hummingbird/application/offers';
 import type {
   AlertRecord,
   AuditEntryRecord,
@@ -115,6 +116,14 @@ function offers(): OfferStore {
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
+    renamePlan: vi.fn<OfferStore['renamePlan']>(async ({ newName }) => ({
+      ...plan,
+      name: newName,
+    })),
+    deletePlan: vi.fn<OfferStore['deletePlan']>(async () => ({
+      name: plan.name,
+      versions: 1,
+    })),
     listPlans: vi.fn<OfferStore['listPlans']>(async () => []),
     findCreatorEndpoint: vi.fn<NonNullable<OfferStore['findCreatorEndpoint']>>(
       async () => 'https://creator.example/api',
@@ -589,6 +598,15 @@ describe('creator API routes', () => {
         payload: { project_id: projectId, version: 1 },
       },
       {
+        method: 'PATCH' as const,
+        url: '/v1/plans/starter',
+        payload: { project_id: projectId, name: 'growth' },
+      },
+      {
+        method: 'DELETE' as const,
+        url: `/v1/plans/starter?project_id=${projectId}`,
+      },
+      {
         method: 'POST' as const,
         url: '/v1/offers',
         payload: {
@@ -654,6 +672,8 @@ describe('creator API routes', () => {
     expect(store.createPlan).not.toHaveBeenCalled();
     expect(store.addPlanVersion).not.toHaveBeenCalled();
     expect(store.rollbackPlan).not.toHaveBeenCalled();
+    expect(store.renamePlan).not.toHaveBeenCalled();
+    expect(store.deletePlan).not.toHaveBeenCalled();
     expect(store.createOffer).not.toHaveBeenCalled();
     expect(store.createItem).not.toHaveBeenCalled();
     expect(store.updateItem).not.toHaveBeenCalled();
@@ -3700,6 +3720,189 @@ describe('creator-api server', () => {
       message: 'version is already current',
     });
     expect(store.rollbackPlan).not.toHaveBeenCalled();
+  });
+
+  it('renames a plan with a trimmed name, scope and audit record', async () => {
+    const store = offers();
+    vi.mocked(store.listPlans).mockResolvedValue([plan]);
+    vi.mocked(store.renamePlan).mockResolvedValue({
+      ...plan,
+      name: 'Growth',
+    });
+    server = app(store);
+    const response = await server.inject({
+      method: 'PATCH',
+      url: '/v1/plans/starter',
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { project_id: projectId, name: '  Growth  ' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      id: 'plan-1',
+      name: 'Growth',
+      project_id: projectId,
+    });
+    expect(store.renamePlan).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      projectId,
+      name: 'starter',
+      newName: 'Growth',
+      now: expect.any(Date),
+      audit: expect.objectContaining({
+        action: 'plan_renamed',
+        entityType: 'plan_version',
+        entityId: 'plan-1',
+        before: { name: 'starter' },
+        after: { name: 'Growth' },
+        projectId,
+      }),
+    });
+  });
+
+  it('refuses an invalid, colliding, missing or foreign plan rename', async () => {
+    const store = offers();
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+
+    const empty = await server.inject({
+      method: 'PATCH',
+      url: '/v1/plans/starter',
+      headers,
+      payload: { project_id: projectId, name: '   ' },
+    });
+    expect(empty.statusCode).toBe(400);
+    expect(empty.json()).toMatchObject({
+      code: 'invalid_request',
+      message: 'Plan name is required.',
+    });
+
+    const long = await server.inject({
+      method: 'PATCH',
+      url: '/v1/plans/starter',
+      headers,
+      payload: { project_id: projectId, name: 'x'.repeat(201) },
+    });
+    expect(long.statusCode).toBe(400);
+    expect(long.json()).toMatchObject({
+      code: 'invalid_request',
+      message: 'Plan name must be 200 characters or fewer.',
+    });
+
+    vi.mocked(store.listPlans).mockResolvedValueOnce([
+      plan,
+      { ...plan, id: 'plan-2', name: 'growth', version: 1, current: false },
+    ]);
+    const collision = await server.inject({
+      method: 'PATCH',
+      url: '/v1/plans/starter',
+      headers,
+      payload: { project_id: projectId, name: 'growth' },
+    });
+    expect(collision.statusCode).toBe(409);
+    expect(collision.json()).toMatchObject({
+      code: 'conflict',
+      message: 'a plan named "growth" already exists in this project',
+    });
+
+    vi.mocked(store.listPlans).mockResolvedValueOnce([]);
+    const missing = await server.inject({
+      method: 'PATCH',
+      url: '/v1/plans/missing',
+      headers,
+      payload: { project_id: projectId, name: 'growth' },
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({
+      code: 'not_found',
+      message: 'plan not found',
+    });
+
+    vi.mocked(store.findProject).mockResolvedValueOnce(null);
+    const foreign = await server.inject({
+      method: 'PATCH',
+      url: '/v1/plans/starter',
+      headers,
+      payload: { project_id: projectId, name: 'growth' },
+    });
+    expect(foreign.statusCode).toBe(404);
+    expect(foreign.json()).toMatchObject({
+      code: 'not_found',
+      message: 'project not found',
+    });
+    expect(store.renamePlan).not.toHaveBeenCalled();
+  });
+
+  it('deletes an unreferenced plan and reports its versions', async () => {
+    const store = offers();
+    server = app(store);
+    const response = await server.inject({
+      method: 'DELETE',
+      url: `/v1/plans/starter?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ name: 'starter', versions: 1 });
+    expect(store.deletePlan).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      projectId,
+      name: 'starter',
+      now: expect.any(Date),
+      audit: expect.objectContaining({
+        action: 'plan_deleted',
+        entityType: 'plan_version',
+        projectId,
+      }),
+    });
+  });
+
+  it('refuses to delete a plan that offers or stored records still reference', async () => {
+    const store = offers();
+    vi.mocked(store.deletePlan).mockRejectedValueOnce(
+      new PlanInUseError(['demo-item', 'second-item']),
+    );
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+    const held = await server.inject({
+      method: 'DELETE',
+      url: `/v1/plans/starter?project_id=${projectId}`,
+      headers,
+    });
+    expect(held.statusCode).toBe(409);
+    expect(held.json()).toMatchObject({
+      code: 'conflict',
+      message: 'an offer still names this plan: demo-item, second-item',
+      item_slugs: ['demo-item', 'second-item'],
+    });
+
+    vi.mocked(store.deletePlan).mockRejectedValueOnce(
+      new CommerceError(
+        'conflict',
+        'This plan cannot be deleted because stored records still reference its versions: 1 order.',
+      ),
+    );
+    const referenced = await server.inject({
+      method: 'DELETE',
+      url: `/v1/plans/starter?project_id=${projectId}`,
+      headers,
+    });
+    expect(referenced.statusCode).toBe(409);
+    expect(referenced.json()).toMatchObject({
+      code: 'conflict',
+      message:
+        'This plan cannot be deleted because stored records still reference its versions: 1 order.',
+    });
+
+    vi.mocked(store.deletePlan).mockResolvedValueOnce(null);
+    const missing = await server.inject({
+      method: 'DELETE',
+      url: `/v1/plans/missing?project_id=${projectId}`,
+      headers,
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({
+      code: 'not_found',
+      message: 'plan not found',
+    });
   });
   it("hides another project's and another creator's rows from a project-scoped read", async () => {
     const otherProjectId = '22222222-2222-4222-8222-222222222222';

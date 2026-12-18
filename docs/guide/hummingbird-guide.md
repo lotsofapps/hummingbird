@@ -83,7 +83,7 @@ Raw guide files:
 | Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `PUT /v1/projects/:id/config/:mode`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
 | Project services | `GET /v1/services?project_id=`, `POST /v1/services`, `PUT /v1/services/:id`, `DELETE /v1/services/:id?project_id=` |
 | Service plan | `GET /v1/service-plan`, `POST /v1/service-plan/checkout`, `POST /v1/service-plan/change`, `POST /v1/projects/:id/promote`, `POST /v1/projects/:id/demote`, `POST /v1/billing/paddle/webhook` |
-| Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
+| Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `PATCH /v1/plans/:name`, `DELETE /v1/plans/:name?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
 | Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id`, `GET /v1/items/:id/preview?project_id=`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
 | Provider price | `GET /v1/provider/catalog`, `PUT /v1/items/:id/provider-price` |
 | Creator endpoint | `GET /v1/connections?project_id=`, `POST /v1/connections`, `PUT /v1/connections/:id`, `DELETE /v1/connections/:id?project_id=`, `POST /v1/connections/:id/test?project_id=` |
@@ -130,7 +130,7 @@ ledger.
 | --- | --- |
 | Creator account | A tenant provisioned by the platform operator. One creator can link several sign-in identities that share a verified email. |
 | Project | A creator-owned grouping of plans, offers, one status (`sandbox` | `live` | `archived`), one config per mode (`service_url`, enabled payment paths, checkout URL, params), and a service list. Buyers do not see the project name except as seller context. |
-| Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. Plan versions are immutable. |
+| Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. A plan can be renamed across all its versions; a version's terms are immutable. A plan with no offers or stored records referencing its versions can be deleted. |
 | Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, provider, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project status and enabled payment paths. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that checks availability each time the offer page loads, creates an order with a 30-minute payment window, and sends the buyer to the provider checkout URL. The platform makes no reservation for public checkout. |
 | Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
@@ -1026,8 +1026,10 @@ access through the offer service URL captured in their order snapshot.
 
 A plan defines price, currency, quota, quota unit, validity, and operations.
 Plan versions are immutable. Changing a plan adds a new version or rolls back to
-an old version; existing orders keep the plan version they bought. The checkout
-URL is set once on the project in Setup, not on a plan version.
+an old version; existing orders keep the plan version they bought. A plan can be
+renamed across all its versions, and deleted only when no offer or stored record
+references any version. The checkout URL is set once on the project in Setup,
+not on a plan version.
 
 Create a plan:
 
@@ -1106,6 +1108,15 @@ Plan version operations:
 - `POST /v1/plans/<name>/rollback` with `{project_id, version}` makes an
   existing version current again. Rolling back to the current version is
   `400 invalid_request`.
+- `PATCH /v1/plans/<name>` with `{project_id, name}` renames the whole plan:
+  every version and the current pointer move to the new name. The name is
+  trimmed; an empty name, a name over 200 characters, or a name another plan in
+  the project already uses is refused. Offers keep pointing to the same version
+  ids.
+- `DELETE /v1/plans/<name>?project_id=` removes the plan, every version and its
+  current pointer. It is refused with `409` when any offer names a version (the
+  message lists the offer slugs) or when orders, entitlements, provider price
+  links or other stored records reference a version; nothing is deleted.
 - Existing orders always keep the plan version they bought.
 
 ### 6. Acknowledge the provider price and publish
@@ -2310,7 +2321,7 @@ Error responses have `code`, `message`, and `request_id`:
 | `401` | `unauthorized` | Missing, malformed, or revoked key or session. | Recheck `Authorization: Bearer` or sign-in cookie; issue a new server key in the console if revoked. |
 | `403` | `forbidden` | Cross-origin unsafe request, wrong checkout key, bad access secret, unknown operation, or session-only route called with a key. | Use same-origin browser calls, the correct checkout key, valid access secret and operation, or the dashboard session for key management. |
 | `404` | `not_found` | Resource does not exist in this tenant, project is foreign/archived, or token/handle/ticket/integration link/claim is unknown, revoked, spent or redeemed (often deliberately generic). | Verify ids and tenant, use the item's `link_id` for buy links, do not guess expired tokens. Refresh reads. |
-| `409` | `conflict` | State conflict: order already closed, late paid notice, spent/expired ticket, hold already closed, duplicate service path or name, or deleting a service with linked offers. Service-plan refusals use `over_live_slots`, `service_plan_restricted` or `sandbox_limit` with a reason and fix link where applicable. | Read current state; reuse the same idempotency key when retrying the original operation; follow the plan fix link to upgrade. |
+| `409` | `conflict` | State conflict: order already closed, late paid notice, spent/expired ticket, hold already closed, duplicate service path or name, deleting a service with linked offers, or deleting a plan that offers or stored records still reference. Service-plan refusals use `over_live_slots`, `service_plan_restricted` or `sandbox_limit` with a reason and fix link where applicable. | Read current state; reuse the same idempotency key when retrying the original operation; follow the plan fix link to upgrade. |
 | `422` | `endpoint_unreachable` | Creator endpoint did not answer the probe within the deadline. | Check HTTPS public host, DNS/TLS, route and bearer token; wake a sleeping staging service; then retry save or test. |
 | `429` | `rate_limited` | Public claim preview, ticket or integration-link route exceeded 60 requests per minute per IP, or a locked operation rained in. | Wait and retry with backoff. Do not parallelize guesses. |
 | `500` | `misconfigured` | Server configuration or unexpected internal failure. | Treat as fail closed; retry only after backoff for transient paths, and report the `request_id` to the operator. |
@@ -2423,6 +2434,8 @@ when Provider checkout is enabled in the live payment paths.
 | `GET /v1/plans/:id?project_id=` | Query `project_id` | `200 PlanDetailView`: `{plan, versions}` newest first | `404` plan/project. |
 | `POST /v1/plans/:name/versions` | `{project_id, ...planFields}` without `name` | `201 PlanView` new current version | `400` validation; `404` project/plan name unknown. |
 | `POST /v1/plans/:name/rollback` | `{project_id, version: positive int}` | `200 PlanView` now current | `400` version already current or bad body; `404` plan/version. |
+| `PATCH /v1/plans/:name` | `{project_id, name}` | `200 PlanView` renamed across all versions | `400` empty or over-long name; `404` plan/project; `409` name already used in the project. |
+| `DELETE /v1/plans/:name?project_id=` | Query `project_id` | `200 {name, versions}` | `404` plan/project; `409` offers still name a version (`item_slugs`) or stored records still reference one; nothing is deleted. |
 
 `PlanView` includes `id`, `project_id`, `name`, `version`, `price_minor`,
 `currency`, `quota`, `quota_unit`, `validity_seconds`, `operations`,

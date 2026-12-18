@@ -96,6 +96,34 @@ describe('dashboard API client', () => {
     });
   });
 
+  it('renames and deletes a plan by encoded name and project', async () => {
+    fetchMock.mockReturnValueOnce(json(200, { name: 'Growth', id: 'plan-1' }));
+    await api.renamePlan('Starter Plan', {
+      project_id: 'project-1',
+      name: 'Growth',
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith('/v1/plans/Starter%20Plan', {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ project_id: 'project-1', name: 'Growth' }),
+    });
+
+    fetchMock.mockReturnValueOnce(json(200, { name: 'Growth', versions: 2 }));
+    expect(await api.deletePlan('Starter Plan', 'project-1')).toEqual({
+      name: 'Growth',
+      versions: 2,
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/plans/Starter%20Plan?project_id=project-1',
+      {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: {},
+      },
+    );
+  });
+
   it('records one off-platform sale and reads the single claim code', async () => {
     const key = '9f2c0000-1111-4222-8333-444444444444';
     fetchMock.mockReturnValueOnce(json(200, { claim_code: 'HB-9F2C-4471' }));

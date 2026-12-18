@@ -777,6 +777,298 @@ suite('creator-api combined offer integration', () => {
     expect(storedConfig.rows[0]!.config).toMatchObject({ live, sandbox });
   });
 
+  it('renames a plan across its versions and keeps items and rollback working', async () => {
+    const created = await request('POST', '/v1/offers', startOffer());
+    expect(created.status).toBe(201);
+    const offer = created.body as CreateOfferView;
+    const planFields = {
+      project_id: projectId,
+      price_minor: 900,
+      currency: 'USD',
+      quota: 250,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { call: 3 },
+    };
+    const second = await request(
+      'POST',
+      '/v1/plans/starter/versions',
+      planFields,
+    );
+    expect(second.status).toBe(201);
+
+    const renamed = await request('PATCH', '/v1/plans/starter', {
+      project_id: projectId,
+      name: '  Growth  ',
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body).toMatchObject({
+      id: (second.body as { id: string }).id,
+      name: 'Growth',
+      version: 2,
+      current: true,
+    });
+
+    const versions = await pool.query<{ name: string; version: number }>(
+      `SELECT name, version FROM plan_version
+        WHERE creator_id = $1 AND project_id = $2 ORDER BY version`,
+      [creatorId, projectId],
+    );
+    expect(versions.rows).toEqual([
+      { name: 'Growth', version: 1 },
+      { name: 'Growth', version: 2 },
+    ]);
+    const pointers = await pool.query<{
+      name: string;
+      plan_version_id: string;
+    }>(
+      `SELECT name, plan_version_id FROM plan_current
+        WHERE creator_id = $1 AND project_id = $2`,
+      [creatorId, projectId],
+    );
+    expect(pointers.rows).toEqual([
+      { name: 'Growth', plan_version_id: (second.body as { id: string }).id },
+    ]);
+    const items = await request('GET', `/v1/items?project_id=${projectId}`);
+    expect(items.body).toEqual([
+      expect.objectContaining({
+        id: offer.item.id,
+        plan_version_id: offer.plan.id,
+      }),
+    ]);
+    const audits = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_log
+        WHERE creator_id = $1 AND project_id = $2 AND action = 'plan_renamed'`,
+      [creatorId, projectId],
+    );
+    expect(audits.rows).toEqual([{ action: 'plan_renamed' }]);
+
+    const rolled = await request('POST', '/v1/plans/Growth/rollback', {
+      project_id: projectId,
+      version: 1,
+    });
+    expect(rolled.status).toBe(200);
+    expect(rolled.body).toMatchObject({
+      id: offer.plan.id,
+      name: 'Growth',
+      version: 1,
+      current: true,
+    });
+  });
+
+  it('refuses invalid, colliding, missing or foreign renames', async () => {
+    const created = await request('POST', '/v1/offers', startOffer());
+    expect(created.status).toBe(201);
+    const second = await request(
+      'POST',
+      '/v1/offers',
+      startOffer('item-two', 'growth'),
+    );
+    expect(second.status).toBe(201);
+    const other = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const foreign = await offers.createProject({
+      creatorId: other.rows[0]!.id,
+      name: 'Foreign',
+      now,
+      audit: {
+        actorType: 'creator_service',
+        actorId: 'operator-test',
+        entityType: 'project',
+        entityId: other.rows[0]!.id,
+        action: 'project_created',
+        before: {},
+        after: {},
+        occurredAt: now,
+      },
+    });
+
+    const empty = await request('PATCH', '/v1/plans/starter', {
+      project_id: projectId,
+      name: '   ',
+    });
+    expect(empty.status).toBe(400);
+    expect(empty.body).toMatchObject({
+      code: 'invalid_request',
+      message: 'Plan name is required.',
+    });
+    const long = await request('PATCH', '/v1/plans/starter', {
+      project_id: projectId,
+      name: 'x'.repeat(201),
+    });
+    expect(long.status).toBe(400);
+    expect(long.body).toMatchObject({
+      code: 'invalid_request',
+      message: 'Plan name must be 200 characters or fewer.',
+    });
+    const collision = await request('PATCH', '/v1/plans/starter', {
+      project_id: projectId,
+      name: 'growth',
+    });
+    expect(collision.status).toBe(409);
+    expect(collision.body).toMatchObject({
+      code: 'conflict',
+      message: 'a plan named "growth" already exists in this project',
+    });
+    const missing = await request('PATCH', '/v1/plans/missing', {
+      project_id: projectId,
+      name: 'other',
+    });
+    expect(missing.status).toBe(404);
+    expect(missing.body).toMatchObject({
+      code: 'not_found',
+      message: 'plan not found',
+    });
+    const unknownProject = await request('PATCH', '/v1/plans/starter', {
+      project_id: '00000000-0000-4000-8000-000000000000',
+      name: 'other',
+    });
+    expect(unknownProject.status).toBe(404);
+    expect(unknownProject.body).toMatchObject({
+      code: 'not_found',
+      message: 'project not found',
+    });
+    const foreignProject = await request('PATCH', '/v1/plans/starter', {
+      project_id: foreign.id,
+      name: 'other',
+    });
+    expect(foreignProject.status).toBe(404);
+    expect(foreignProject.body).toMatchObject({
+      code: 'not_found',
+      message: 'project not found',
+    });
+
+    const plans = await request('GET', `/v1/plans?project_id=${projectId}`);
+    expect(plans.status).toBe(200);
+    expect(
+      (plans.body as Array<{ name: string }>).map((plan) => plan.name).sort(),
+    ).toEqual(['growth', 'starter']);
+  });
+
+  it('deletes an unreferenced plan and refuses a plan an offer still names', async () => {
+    const offer = await request('POST', '/v1/offers', startOffer());
+    expect(offer.status).toBe(201);
+    const planFields = {
+      project_id: projectId,
+      price_minor: 900,
+      currency: 'USD',
+      quota: 250,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { call: 3 },
+    };
+    const growth = await request('POST', '/v1/plans', {
+      ...planFields,
+      name: 'growth',
+    });
+    expect(growth.status).toBe(201);
+    const version = await request(
+      'POST',
+      '/v1/plans/growth/versions',
+      planFields,
+    );
+    expect(version.status).toBe(201);
+
+    const refused = await request(
+      'DELETE',
+      `/v1/plans/starter?project_id=${projectId}`,
+    );
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({
+      code: 'conflict',
+      message: 'an offer still names this plan: item-one',
+      item_slugs: ['item-one'],
+    });
+
+    const deleted = await request(
+      'DELETE',
+      `/v1/plans/growth?project_id=${projectId}`,
+    );
+    expect(deleted.status).toBe(200);
+    expect(deleted.body).toEqual({ name: 'growth', versions: 2 });
+    const remaining = await pool.query<{ name: string }>(
+      `SELECT name FROM plan_version
+        WHERE creator_id = $1 AND project_id = $2`,
+      [creatorId, projectId],
+    );
+    expect(remaining.rows).toEqual([{ name: 'starter' }]);
+    const pointers = await pool.query<{ name: string }>(
+      `SELECT name FROM plan_current
+        WHERE creator_id = $1 AND project_id = $2`,
+      [creatorId, projectId],
+    );
+    expect(pointers.rows).toEqual([{ name: 'starter' }]);
+    const audits = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_log
+        WHERE creator_id = $1 AND project_id = $2 AND action = 'plan_deleted'`,
+      [creatorId, projectId],
+    );
+    expect(audits.rows).toEqual([{ action: 'plan_deleted' }]);
+
+    const missing = await request(
+      'DELETE',
+      `/v1/plans/growth?project_id=${projectId}`,
+    );
+    expect(missing.status).toBe(404);
+    expect(missing.body).toMatchObject({
+      code: 'not_found',
+      message: 'plan not found',
+    });
+  });
+
+  it('refuses to delete a plan referenced by stored orders or entitlements', async () => {
+    const offer = await request('POST', '/v1/offers', startOffer());
+    expect(offer.status).toBe(201);
+    const createdOffer = offer.body as CreateOfferView;
+    const growth = await request('POST', '/v1/plans', {
+      project_id: projectId,
+      name: 'growth',
+      price_minor: 900,
+      currency: 'USD',
+      quota: 250,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { call: 3 },
+    });
+    expect(growth.status).toBe(201);
+    const growthPlan = growth.body as { id: string };
+    // The order and entitlement point at growth while the item stays on
+    // starter, so only the stored-reference check can refuse the delete.
+    const order = await pool.query<{ id: string }>(
+      `INSERT INTO commerce_order
+        (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
+         payment_status, fulfillment_status)
+       VALUES ($1, $2, $3, $4, '{}', 'paid', 'fulfilled')
+       RETURNING id`,
+      [creatorId, projectId, createdOffer.item.id, growthPlan.id],
+    );
+    await pool.query(
+      `INSERT INTO entitlement
+        (creator_id, project_id, order_id, plan_version_id, quota, expires_at,
+         access_secret_hash)
+       VALUES ($1, $2, $3, $4, 100, now() + interval '1 day', repeat('a', 64))`,
+      [creatorId, projectId, order.rows[0]!.id, growthPlan.id],
+    );
+
+    const refused = await request(
+      'DELETE',
+      `/v1/plans/growth?project_id=${projectId}`,
+    );
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({
+      code: 'conflict',
+      message:
+        'This plan cannot be deleted because stored records still reference its versions: 1 order, 1 entitlement.',
+    });
+    const pointers = await pool.query(
+      `SELECT 1 FROM plan_current
+        WHERE creator_id = $1 AND project_id = $2 AND name = 'growth'`,
+      [creatorId, projectId],
+    );
+    expect(pointers.rowCount).toBe(1);
+  });
+
   it('leaves no plan behind when the item cannot be persisted', async () => {
     const first = await request('POST', '/v1/offers', startOffer());
     expect(first.status).toBe(201);

@@ -77,6 +77,11 @@ export const rollbackPlanRequest = z.object({
   version: z.number().int().positive().safe(),
 });
 
+export const renamePlanRequest = z.object({
+  project_id: projectId,
+  name: z.string(),
+});
+
 const displayMetadata = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(4000),
@@ -250,6 +255,7 @@ export type CreatePlanRequest = z.infer<typeof createPlanRequest>;
 export type CreatePlanVersionRequest = z.infer<typeof createPlanVersionRequest>;
 export type CreateOfferRequest = z.infer<typeof createOfferRequest>;
 export type RollbackPlanRequest = z.infer<typeof rollbackPlanRequest>;
+export type RenamePlanRequest = z.infer<typeof renamePlanRequest>;
 export type CreateItemRequest = z.infer<typeof createItemRequest>;
 export type UpdateItemRequest = z.infer<typeof updateItemRequest>;
 export type ProvisionCreatorRequest = z.infer<typeof provisionCreatorRequest>;
@@ -371,6 +377,12 @@ export type ItemView = {
 export type PlanDetailView = {
   plan: PlanView;
   versions: PlanView[];
+};
+
+/** A deleted Plan, with the number of versions that were removed. */
+export type PlanDeletedView = {
+  name: string;
+  versions: number;
 };
 
 /** One item with the Plan version it names and its provider price link. */
