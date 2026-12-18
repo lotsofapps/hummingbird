@@ -126,7 +126,7 @@ export function ArchitectureDiagram() {
           fontSize="13"
           fill="#3d3a33"
         >
-          Confirms pay, does the work
+          Answers availability, does the work
         </text>
 
         <rect
@@ -181,7 +181,7 @@ export function ArchitectureDiagram() {
           buy link
         </text>
         <text x="576" y="52">
-          reserve
+          availability
         </text>
         <text x="568" y="116">
           paid notice,
@@ -302,15 +302,14 @@ export function PurchaseSequenceDiagram() {
 
       <g stroke="#191a1b" strokeWidth="1.5" fill="none" markerEnd="url(#a2)">
         <line x1="150" y1="128" x2="378" y2="128" />
-        <line x1="150" y1="178" x2="378" y2="178" />
-        <line x1="385" y1="228" x2="622" y2="228" />
+        <line x1="385" y1="178" x2="622" y2="178" />
+        <line x1="150" y1="228" x2="378" y2="228" />
         <line x1="385" y1="274" x2="158" y2="274" />
 
         <line x1="150" y1="368" x2="822" y2="368" />
         <line x1="830" y1="424" x2="638" y2="424" />
         <line x1="630" y1="480" x2="393" y2="480" />
 
-        <line x1="385" y1="590" x2="622" y2="590" />
         <line x1="385" y1="646" x2="158" y2="646" />
         <line x1="150" y1="706" x2="378" y2="706" />
         <line x1="385" y1="746" x2="158" y2="746" />
@@ -322,11 +321,11 @@ export function PurchaseSequenceDiagram() {
         <text x="168" y="120">
           {'1  Opens /buy/<link_id>'}
         </text>
-        <text x="168" y="170">
-          2 Starts checkout
+        <text x="400" y="170">
+          2 Checks availability
         </text>
-        <text x="400" y="220">
-          3 Reserves one unit
+        <text x="168" y="220">
+          3 Starts checkout
         </text>
         <text x="176" y="266">
           4 Sends the buyer to checkout
@@ -342,8 +341,8 @@ export function PurchaseSequenceDiagram() {
           7 Paid notice, with amount and currency
         </text>
 
-        <text x="400" y="582">
-          8 Confirms the reserved unit was consumed
+        <text x="385" y="582">
+          8 Issues the claim code at once
         </text>
         <text x="176" y="638">
           9 Claim code, on /purchase

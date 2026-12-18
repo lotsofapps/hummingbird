@@ -144,11 +144,9 @@ export const claimRedemption = z.object({
   claim_code: z.string().min(1).max(255),
 });
 
-export const creatorMetadata = z.object({
-  product_ref: z.string().min(1).max(255),
-  name: z.string().min(1).max(200),
-  description: z.string().max(4000),
-  image_url: z.string().url().max(2000),
+export const availabilityResponse = z.object({
+  available: z.boolean(),
+  reason: z.string().max(200).optional(),
 });
 
 export type CheckoutRequest = z.infer<typeof checkoutRequest>;
@@ -160,7 +158,7 @@ export type IssueClaimCodeRequest = z.infer<typeof issueClaimCodeRequest> & {
   sellable_item_id: string;
 };
 export type ReservationResult = z.infer<typeof reservationResult>;
-export type CreatorMetadata = z.infer<typeof creatorMetadata>;
+export type AvailabilityResponse = z.infer<typeof availabilityResponse>;
 export type RecoveryRequest = z.infer<typeof recoveryRequest>;
 export type RecoveryVerify = z.infer<typeof recoveryVerify>;
 export type RecoveryHandleRequest = z.infer<typeof recoveryHandleRequest>;
@@ -292,10 +290,14 @@ export type PublicItem = {
   endpoint_url: string;
   seller_name: string;
   operations: Record<string, number>;
+  /** True only when the creator answered available for this product. */
+  available: boolean;
+  /** The creator's reason, or the service-not-answering fallback. */
+  unavailable_reason: string | null;
   /**
-   * False when the derived on-sale check refuses or the live payment path is
-   * Direct sale: no on-site checkout can start. A pending connection stays
-   * buyable when it is otherwise on sale.
+   * False when the derived on-sale check refuses, the live payment path is
+   * Direct sale, or the creator answered unavailable: no on-site checkout can
+   * start.
    */
   purchasable: boolean;
   /** The derived on-sale result used by the buyer page and console. */
@@ -313,7 +315,8 @@ export type FulfillmentStatus =
   | 'awaiting_payment'
   | 'pending_confirmation'
   | 'fulfilled'
-  | 'resolution_required';
+  | 'resolution_required'
+  | 'expired';
 
 export type PurchaseStatus = {
   payment_status: PaymentStatus;
@@ -330,6 +333,10 @@ export type PurchaseStatus = {
   quota_unit: string;
   validity_seconds: number;
   created_at: string;
+  /** When the payment window closes; null for orders without a window. */
+  payment_due_at: string | null;
+  /** The public buy link id, so a closed order can link back to the offer. */
+  offer_link_id: string | null;
   claimed_at: string | null;
   /** The item's service URL, or null on a legacy access-key-only item. */
   service_url: string | null;

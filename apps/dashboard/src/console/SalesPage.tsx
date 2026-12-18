@@ -44,6 +44,7 @@ type SalesData = {
 const filters: { id: Stage | 'all'; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'awaiting_payment', label: 'Awaiting payment' },
+  { id: 'expired', label: 'Expired' },
   { id: 'confirming', label: 'Confirming' },
   { id: 'code_issued', label: 'Code issued' },
   { id: 'in_use', label: 'In use' },
@@ -374,8 +375,14 @@ function SalePane({
           'Fulfilment',
           order.fulfillment_status.replaceAll('_', ' '),
           order.fulfillment_status === 'fulfilled'
-            ? ['reservation consumed']
-            : ['no reservation consumed yet'],
+            ? [
+                order.source === 'direct_sale'
+                  ? 'sale completed'
+                  : 'claim issued',
+              ]
+            : order.fulfillment_status === 'expired'
+              ? ['payment window closed']
+              : ['claim not issued yet'],
         )}
         {claim
           ? fact(

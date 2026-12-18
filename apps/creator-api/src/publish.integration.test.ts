@@ -12,15 +12,11 @@ import type { FastifyInstance } from 'fastify';
 import type { Ledger } from '@hummingbird/application';
 import {
   createAesGcmEncryption,
-  createCommerceUseCases,
   createPurchaseHandleSigner,
 } from '@hummingbird/application/commerce';
 import type { OfferAudit } from '@hummingbird/application/offers';
 import type { CreatorReadStore } from '@hummingbird/application/reads';
-import type {
-  CreatorEndpointAllowlist,
-  CreatorService,
-} from '@hummingbird/providers';
+import type { CreatorEndpointAllowlist } from '@hummingbird/providers';
 import {
   createCreatorService,
   parseCreatorEndpointAllowlist,
@@ -33,7 +29,6 @@ import {
   PostgresOfferStore,
 } from '@hummingbird/db';
 import { applyMigrations } from '@hummingbird/db/migrate';
-import { createRunLog } from '@hummingbird/observability';
 import type { FakeCreatorServer } from '@hummingbird/fake-creator';
 import { createFakeCreator } from '@hummingbird/fake-creator';
 import { createServer } from './server.js';
@@ -58,7 +53,6 @@ let itemId = '';
 let linkId = '';
 let allowlist: CreatorEndpointAllowlist;
 let connections: PostgresConnectionStore;
-let sweep: ReturnType<typeof createCommerceUseCases> | undefined;
 let fake: FakeCreatorServer | undefined;
 let fakeUrl = '';
 let server: FastifyInstance | undefined;
@@ -93,21 +87,13 @@ async function armFault(mode: string, count = 1): Promise<void> {
   expect(response.status).toBe(200);
 }
 
-function warnings(): Record<string, unknown>[] {
-  return lines
-    .map((line) => JSON.parse(line) as Record<string, unknown>)
-    .filter(
-      (entry) => entry.msg === 'creator metadata fetch failed during publish',
-    );
-}
-
-function refreshWarnings(): Record<string, unknown>[] {
+function availabilityWarnings(): Record<string, unknown>[] {
   return lines
     .map((line) => JSON.parse(line) as Record<string, unknown>)
     .filter(
       (entry) =>
         entry.msg ===
-        'creator metadata refresh failed; serving cached metadata',
+        'creator availability check failed; showing the offer unavailable',
     );
 }
 
@@ -121,34 +107,6 @@ function publish() {
 
 function publicItem() {
   return server!.inject({ method: 'GET', url: `/v1/public/items/${linkId}` });
-}
-
-const lastGood = {
-  name: 'Last good name',
-  description: 'Cached before the creator went quiet.',
-  image_url: 'https://img.example/last-good.png',
-};
-
-async function primeCacheWithLastGoodMetadata(): Promise<void> {
-  const published = await publish();
-  expect(published.statusCode).toBe(200);
-  const primed = await publicItem();
-  expect(primed.statusCode).toBe(200);
-  await pool.query(
-    `UPDATE metadata_cache
-        SET name = $1, description = $2, image_url = $3,
-            fetched_at = now() - interval '6 minutes',
-            expires_at = now() - interval '1 minute'
-      WHERE creator_id = $4 AND sellable_item_id = $5`,
-    [
-      lastGood.name,
-      lastGood.description,
-      lastGood.image_url,
-      creatorId,
-      itemId,
-    ],
-  );
-  lines = [];
 }
 
 const moneyEvents = new Set([
@@ -250,9 +208,6 @@ async function completePurchase(
   expect(notice.statusCode).toBe(200);
   expect(notice.json()).toEqual({ outcome: 'paid' });
 
-  // Fulfilment is driven by the confirmation sweep, not by the notice.
-  expect(await sweep!.retryConfirmations()).toBe(1);
-
   const status = await server!.inject({
     method: 'GET',
     url: '/v1/public/purchase',
@@ -286,7 +241,6 @@ async function startHarness(): Promise<void> {
 
   fake = createFakeCreator({
     serverKey: 'fake-token',
-    capacity: 10,
     faults: true,
   });
   const { url } = await fake.listen();
@@ -406,19 +360,6 @@ async function startHarness(): Promise<void> {
     log: (line) => lines.push(JSON.stringify(line)),
   });
   lines = [];
-  sweep = createCommerceUseCases({
-    store: new PostgresCommerceStore(pool),
-    creator,
-    handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
-    encryption,
-    email: { send: async () => undefined },
-    runFor: (runId) =>
-      createRunLog({
-        runId,
-        service: 'creator-api',
-        write: (line) => lines.push(JSON.stringify(line)),
-      }),
-  });
   server = createServer({
     store: new PostgresCommerceStore(pool),
     offers,
@@ -447,7 +388,6 @@ async function startHarness(): Promise<void> {
 async function stopHarness(): Promise<void> {
   await server?.close();
   server = undefined;
-  sweep = undefined;
   await fake?.close();
   fake = undefined;
 }
@@ -463,85 +403,29 @@ function startSuite(): void {
 suite('publish against the fake creator', () => {
   startSuite();
 
-  it('publishes when the creator answers the metadata contract', async () => {
+  it('publishes stored display metadata without calling the creator', async () => {
     const response = await publish();
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.published_at).not.toBeNull();
     expect(body.display_metadata).toEqual({
-      name: 'Local fake item',
-      description: 'Served by apps/fake-creator on the loopback interface.',
-      image_url: 'https://img.example/fake-creator.png',
+      name: 'Placeholder',
+      description: 'Replaced on publish.',
+      image_url: 'https://img.example/placeholder.png',
     });
-    expect(fake!.report().calls['POST /v1/metadata']).toBe(1);
-    expect(warnings()).toHaveLength(0);
+    expect(fake!.report().calls).toEqual({});
   });
 
-  it('fails 503 and warns once when metadata is invalid', async () => {
-    await armFault('bad-metadata');
-    const response = await publish();
-    expect(response.statusCode).toBe(503);
-    expect(response.json()).toMatchObject({
-      code: 'unavailable',
-      message:
-        'Creator metadata response was invalid. Check that the creator service answers /v1/metadata in the expected format.',
-    });
-    const logged = warnings();
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toMatchObject({
-      creator_connection_id: creatorConnectionId,
-      cause: 'invalid creator metadata response',
-      failure_kind: 'invalid_response',
-    });
-  });
+  it('asks the creator for availability on each public page load', async () => {
+    expect((await publish()).statusCode).toBe(200);
 
-  it('fails 503 with a different cause when the creator returns 500', async () => {
-    await armFault('500');
-    const response = await publish();
-    expect(response.statusCode).toBe(503);
-    expect(response.json()).toMatchObject({
-      code: 'unavailable',
-      message:
-        'Creator metadata endpoint returned 500. Check the creator service health and the creator connection in Setup.',
-    });
-    const logged = warnings();
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toMatchObject({
-      creator_connection_id: creatorConnectionId,
-      cause: 'creator request failed with status 500',
-      failure_kind: 'http_status',
-      http_status: 500,
-    });
-  });
-
-  it('fails 503 and the log names the timeout when the creator is slow', async () => {
-    await armFault('slow');
-    const response = await publish();
-    expect(response.statusCode).toBe(503);
-    expect(response.json()).toMatchObject({
-      code: 'unavailable',
-      message:
-        'Creator metadata request timed out. Check that the creator service is running and reachable.',
-    });
-    const logged = warnings();
-    expect(logged).toHaveLength(1);
-    expect(logged[0]!.cause).toContain('timed out');
-    expect(logged[0]).toMatchObject({
-      creator_connection_id: creatorConnectionId,
-      failure_kind: 'timeout',
-    });
-  });
-
-  it('serves the last good metadata and warns once when a stale refresh gets a 500', async () => {
-    await primeCacheWithLastGoodMetadata();
-    await armFault('500');
-
-    const response = await publicItem();
-
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({
+    const first = await publicItem();
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual({
       slug: 'item-one',
-      ...lastGood,
+      name: 'Placeholder',
+      description: 'Replaced on publish.',
+      image_url: 'https://img.example/placeholder.png',
       presentation: {
         layout: 'classic',
         icon_url: null,
@@ -557,10 +441,27 @@ suite('publish against the fake creator', () => {
       endpoint_url: fakeUrl,
       seller_name: 'Default',
       operations: { call: 3 },
+      available: true,
+      unavailable_reason: null,
       purchasable: true,
       on_sale: { on_sale: true },
     });
-    const logged = refreshWarnings();
+
+    const second = await publicItem();
+    expect(second.statusCode).toBe(200);
+    expect(fake!.report().calls['POST /v1/availability']).toBe(2);
+  });
+
+  it('shows the offer unavailable and warns once when availability returns 500', async () => {
+    await armFault('500');
+    const response = await publicItem();
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      available: false,
+      unavailable_reason: "the seller's service is not answering",
+      purchasable: false,
+    });
+    const logged = availabilityWarnings();
     expect(logged).toHaveLength(1);
     expect(logged[0]).toMatchObject({
       slug: 'item-one',
@@ -569,125 +470,69 @@ suite('publish against the fake creator', () => {
     });
   });
 
-  it('serves the last good metadata and warns once when a stale refresh times out', async () => {
-    await primeCacheWithLastGoodMetadata();
+  it('shows the offer unavailable and warns once when availability times out', async () => {
     await armFault('slow');
-
     const response = await publicItem();
-
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({ slug: 'item-one', ...lastGood });
-    const logged = refreshWarnings();
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toMatchObject({
-      slug: 'item-one',
-      product_ref: 'product-1',
+    expect(response.json()).toMatchObject({
+      available: false,
+      unavailable_reason: "the seller's service is not answering",
+      purchasable: false,
     });
+    const logged = availabilityWarnings();
+    expect(logged).toHaveLength(1);
     expect(logged[0]!.cause).toContain('timed out');
   });
 
-  it('refuses when the creator never produced metadata', async () => {
-    await pool.query(
-      `UPDATE sellable_item
-          SET published_at = now(), display_metadata = '{}'::jsonb
-        WHERE id = $1`,
-      [itemId],
-    );
-    await armFault('500');
-
-    const response = await publicItem();
-
-    expect(response.statusCode).toBe(503);
-    expect(response.json()).toMatchObject({
-      code: 'unavailable',
-      message: 'item metadata unavailable',
-    });
-    expect(refreshWarnings()).toHaveLength(0);
-    const cached = await pool.query(
-      'SELECT 1 FROM metadata_cache WHERE sellable_item_id = $1',
-      [itemId],
-    );
-    expect(cached.rowCount).toBe(0);
-  });
-
-  it('reserves idempotently and confirms against the fake', async () => {
-    const client: CreatorService = createCreatorService(connections, {
-      allowlist,
-    });
-    const first = await client.reserve({
-      connectionId: creatorConnectionId,
-      productRef: 'product-1',
-      attemptKey: 'attempt-1',
-    });
-    expect(first.status).toBe('reserved');
-    if (first.status !== 'reserved') throw new Error('unreachable');
-    const repeat = await client.reserve({
-      connectionId: creatorConnectionId,
-      productRef: 'product-1',
-      attemptKey: 'attempt-1',
-    });
-    expect(repeat).toEqual(first);
+  it('checks availability through the real client', async () => {
+    const client = createCreatorService(connections, { allowlist });
     expect(
-      await client.confirm({
-        connectionId: creatorConnectionId,
-        reservationId: first.reservationId,
-        confirmationKey: 'confirmation-1',
-      }),
-    ).toBe('consumed');
-  });
-
-  it('surfaces a 429 and a broken duplicate through the real client', async () => {
-    const client: CreatorService = createCreatorService(connections, {
-      allowlist,
-    });
-    await armFault('429');
-    await expect(
-      client.reserve({
+      await client.checkAvailability({
         connectionId: creatorConnectionId,
         productRef: 'product-1',
-        attemptKey: 'attempt-rate-limited',
+      }),
+    ).toEqual({ available: true });
+
+    await armFault('500');
+    await expect(
+      client.checkAvailability({
+        connectionId: creatorConnectionId,
+        productRef: 'product-1',
       }),
     ).rejects.toThrow('creator request failed');
-
-    await armFault('dup-reservation', 2);
-    const first = await client.reserve({
-      connectionId: creatorConnectionId,
-      productRef: 'product-1',
-      attemptKey: 'attempt-dup',
-    });
-    const second = await client.reserve({
-      connectionId: creatorConnectionId,
-      productRef: 'product-1',
-      attemptKey: 'attempt-dup',
-    });
-    if (first.status !== 'reserved' || second.status !== 'reserved')
-      throw new Error('expected two reservations');
-    expect(second.reservationId).not.toBe(first.reservationId);
   });
 });
 
 suite('creator-api publish integration', () => {
   startSuite();
 
-  it('joins the confirmation sweep to the buyer run', async () => {
+  it('issues the claim at once and joins the buyer run', async () => {
     const runId = `run-${randomUUID()}`;
     const purchase = await completePurchase(runId);
 
-    // The paid notice carries no run id, but fulfilment recovers the run that
-    // opened the order, so the sweep's claim joins the buyer's story.
+    const order = await pool.query<{
+      payment_status: string;
+      fulfillment_status: string;
+      claim_id: string | null;
+    }>(
+      `SELECT payment_status, fulfillment_status, claim_id
+         FROM commerce_order WHERE id = $1`,
+      [purchase.orderId],
+    );
+    expect(order.rows[0]).toMatchObject({
+      payment_status: 'paid',
+      fulfillment_status: 'fulfilled',
+    });
+    expect(order.rows[0]?.claim_id).not.toBeNull();
+
+    // The paid notice carries no run id, so the claim lands in the buyer's
+    // story through the checkout and redemption requests that do.
     expect(eventLines(runId).map((line) => line.event)).toEqual([
       'checkout.started',
-      'reservation.created',
       'checkout.handed_off',
-      'claim.issued',
       'claim.redeemed',
       'entitlement.created',
     ]);
-    const issued = lines
-      .map((line) => JSON.parse(line) as Record<string, unknown>)
-      .filter((entry) => entry.event === 'claim.issued');
-    expect(issued).toHaveLength(1);
-    expect(issued[0]).toMatchObject({ order_id: purchase.orderId });
 
     // A redelivery changes nothing: same answer, no second claim.
     const repeat = await server!.inject({
@@ -698,32 +543,28 @@ suite('creator-api publish integration', () => {
     });
     expect(repeat.statusCode).toBe(200);
     expect(repeat.json()).toEqual({ outcome: 'duplicate' });
-    expect(
-      lines
-        .map((line) => JSON.parse(line) as Record<string, unknown>)
-        .filter((entry) => entry.event === 'claim.issued'),
-    ).toHaveLength(1);
+    const claims = await pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM claim_code
+        WHERE creator_id = $1 AND order_id = $2`,
+      [creatorId, purchase.orderId],
+    );
+    expect(claims.rows[0]?.count).toBe(1);
     expect(eventLines(runId).map((line) => line.event)).toEqual([
       'checkout.started',
-      'reservation.created',
       'checkout.handed_off',
-      'claim.issued',
       'claim.redeemed',
       'entitlement.created',
     ]);
 
     // Each buyer step's audit row carries the same run id, so the line and the
-    // row can be joined.
+    // row can be joined. No reservation is recorded.
     const audit = await pool.query<{ action: string }>(
       `SELECT action FROM audit_log WHERE correlation_id = $1 ORDER BY id`,
       [runId],
     );
     expect(audit.rows.map((row) => row.action)).toEqual([
       'checkout_started',
-      'reservation_created',
       'creator_checkout_handoff',
-      'reservation_consumed',
-      'claim_issued',
       'claim_redeemed',
       'entitlement_created',
     ]);

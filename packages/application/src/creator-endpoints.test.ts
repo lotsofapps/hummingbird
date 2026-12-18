@@ -27,7 +27,7 @@ describe('creator endpoint guard', () => {
     });
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint, fetchMetadata: vi.fn() },
+      creator: { probeEndpoint },
     });
 
     await expect(
@@ -57,7 +57,7 @@ describe('creator endpoint guard', () => {
     const probeEndpoint = vi.fn(async () => {});
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint, fetchMetadata: vi.fn() },
+      creator: { probeEndpoint },
     });
 
     await expect(
@@ -83,7 +83,6 @@ describe('creator endpoint guard', () => {
         probeEndpoint: vi.fn(async () => {
           throw new Error('creator request timed out');
         }),
-        fetchMetadata: vi.fn(),
       },
     });
 
@@ -100,7 +99,7 @@ describe('creator endpoint guard', () => {
     const probeEndpoint = vi.fn();
     const useCases = createCreatorEndpointUseCases({
       store: store({ forCreatorEndpoint: vi.fn(async () => null) }),
-      creator: { probeEndpoint, fetchMetadata: vi.fn() },
+      creator: { probeEndpoint },
     });
 
     await expect(
@@ -117,15 +116,7 @@ describe('creator endpoint guard', () => {
     const endpointStore = store();
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: {
-        probeEndpoint: vi.fn(async () => {}),
-        fetchMetadata: vi.fn(async () => ({
-          product_ref: 'item-1',
-          name: 'Item',
-          description: '',
-          image_url: 'https://img.example/item.png',
-        })),
-      },
+      creator: { probeEndpoint: vi.fn(async () => {}) },
     });
 
     await expect(
@@ -150,7 +141,7 @@ describe('creator endpoint guard', () => {
     });
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint: vi.fn(async () => {}), fetchMetadata: vi.fn() },
+      creator: { probeEndpoint: vi.fn(async () => {}) },
     });
 
     await expect(
@@ -174,7 +165,7 @@ describe('creator endpoint guard', () => {
           itemSlugs: ['stg-paid-500'],
         })),
       }),
-      creator: { probeEndpoint: vi.fn(async () => {}), fetchMetadata: vi.fn() },
+      creator: { probeEndpoint: vi.fn(async () => {}) },
     });
 
     await expect(
@@ -185,81 +176,5 @@ describe('creator endpoint guard', () => {
         actorId: 'creator-1',
       }),
     ).rejects.toBeInstanceOf(CreatorEndpointInUseError);
-  });
-
-  it('reads display metadata from the stored endpoint without writing', async () => {
-    const endpointStore = store();
-    const fetchMetadata = vi.fn(async () => ({
-      product_ref: 'cover-1',
-      name: 'Album cover',
-      description: 'One cover, rendered',
-      image_url: 'https://img.example/cover.png',
-      extra: 'not part of the preview',
-    }));
-    const useCases = createCreatorEndpointUseCases({
-      store: endpointStore,
-      creator: {
-        probeEndpoint: vi.fn(async () => {}),
-        fetchMetadata,
-      },
-    });
-
-    await expect(
-      useCases.readMetadata({
-        creatorId: 'creator-1',
-        projectId: 'project-1',
-        creatorConnectionId: 'connection-1',
-        productRef: 'cover-1',
-      }),
-    ).resolves.toEqual({
-      name: 'Album cover',
-      description: 'One cover, rendered',
-      image_url: 'https://img.example/cover.png',
-    });
-    expect(fetchMetadata).toHaveBeenCalledWith({
-      connectionId: 'connection-1',
-      productRef: 'cover-1',
-      runId: undefined,
-    });
-    expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();
-  });
-
-  it('answers not found when the connection does not belong to the tenant', async () => {
-    const fetchMetadata = vi.fn();
-    const useCases = createCreatorEndpointUseCases({
-      store: store({ forCreatorEndpoint: vi.fn(async () => null) }),
-      creator: { probeEndpoint: vi.fn(async () => {}), fetchMetadata },
-    });
-
-    await expect(
-      useCases.readMetadata({
-        creatorId: 'creator-1',
-        projectId: 'project-1',
-        creatorConnectionId: 'connection-of-creator-2',
-        productRef: 'cover-1',
-      }),
-    ).rejects.toBeInstanceOf(CreatorEndpointNotFoundError);
-    expect(fetchMetadata).not.toHaveBeenCalled();
-  });
-
-  it('answers unreachable when the endpoint does not serve metadata', async () => {
-    const useCases = createCreatorEndpointUseCases({
-      store: store(),
-      creator: {
-        probeEndpoint: vi.fn(async () => {}),
-        fetchMetadata: vi.fn(async () => {
-          throw new Error('creator request timed out');
-        }),
-      },
-    });
-
-    await expect(
-      useCases.readMetadata({
-        creatorId: 'creator-1',
-        projectId: 'project-1',
-        creatorConnectionId: 'connection-1',
-        productRef: 'cover-1',
-      }),
-    ).rejects.toBeInstanceOf(CreatorEndpointUnreachableError);
   });
 });

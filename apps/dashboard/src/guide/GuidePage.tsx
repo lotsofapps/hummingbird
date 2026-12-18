@@ -171,8 +171,7 @@ export function GuidePage() {
                   <h3>Endpoint</h3>
                   <p>
                     Connect the HTTPS service endpoint and test it. The platform
-                    calls this endpoint for metadata, reservations, and
-                    confirmation.
+                    calls this endpoint to check offer availability.
                   </p>
                   <div className="next">Next: connection id</div>
                 </div>
@@ -199,9 +198,9 @@ export function GuidePage() {
                   <div className="num">6</div>
                   <h3>Publish</h3>
                   <p>
-                    Publishing fetches display metadata from the creator
-                    endpoint. The public buy link is {'/buy/<link_id>'}. A
-                    sandbox item stays unavailable to buyers.
+                    Publishing uses the display metadata saved on the offer. The
+                    public buy link is {'/buy/<link_id>'}. A sandbox item stays
+                    unavailable to buyers.
                   </p>
                   <div className="next">Next: buy link</div>
                 </div>
@@ -230,27 +229,12 @@ export function GuidePage() {
               </p>
               <div className="calls">
                 <div className="call">
-                  <span className="small">Metadata</span>
-                  <h3>POST /v1/metadata</h3>
+                  <span className="small">Availability</span>
+                  <h3>POST /v1/availability</h3>
                   <p>
-                    Returns the name, description, and image for a product
-                    reference. The same route is the reachability probe.
-                  </p>
-                </div>
-                <div className="call">
-                  <span className="small">Reserve</span>
-                  <h3>POST /v1/reservations</h3>
-                  <p>
-                    Holds one fulfillment unit, or answers unavailable. The same
-                    attempt key must not reserve twice.
-                  </p>
-                </div>
-                <div className="call">
-                  <span className="small">Confirm</span>
-                  <h3>POST /v1/reservations/confirm</h3>
-                  <p>
-                    Answers consumed, expired, or unknown. A claim is issued
-                    only after consumed.
+                    Answers whether a product reference can be bought now. The
+                    save-time probe sends product_ref probe. A non-2xx answer,
+                    invalid body, or timeout shows the offer as unavailable.
                   </p>
                 </div>
               </div>
@@ -268,8 +252,8 @@ export function GuidePage() {
               </div>
               <p className="caption">
                 <span>
-                  The claim is issued only after the paid notice and the
-                  consumed reservation.
+                  The claim is issued when a valid paid notice arrives inside
+                  the 30-minute payment window.
                 </span>
                 <span>Validity starts at redemption.</span>
               </p>
@@ -612,20 +596,19 @@ export function GuidePage() {
                   <tr>
                     <td className="k">Buyer paid, still pending</td>
                     <td>
-                      Webhook not delivered, paid notice not sent, or
-                      confirmation still pending.
+                      Webhook not delivered, or the paid notice was not sent or
+                      arrived after the payment window.
                     </td>
                     <td>
                       Check the paid notice. A browser redirect is not proof.
                     </td>
                   </tr>
                   <tr>
-                    <td className="k">pending_confirmation</td>
-                    <td>Reservation confirm timed out or answered unknown.</td>
+                    <td className="k">expired</td>
                     <td>
-                      The platform retries. An alert fires once after 15
-                      minutes.
+                      The buyer did not pay within the 30-minute payment window.
                     </td>
+                    <td>The order is closed; the buyer can buy again.</td>
                   </tr>
                   <tr>
                     <td className="k">422 endpoint</td>

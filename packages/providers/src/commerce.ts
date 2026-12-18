@@ -1,5 +1,3 @@
-import type { CreatorMetadata } from '@hummingbird/contracts/commerce';
-
 export type CreatorFailureKind =
   | 'http_status'
   | 'timeout'
@@ -60,14 +58,17 @@ export type ReservationService = {
   confirm(input: ConfirmInput): Promise<'consumed' | 'expired' | 'unknown'>;
 };
 
+export type AvailabilityCheck =
+  { available: true } | { available: false; reason: string | null };
+
 export type CreatorService = ReservationService & {
-  fetchMetadata(
+  checkAvailability(
     input: CreatorRequestContext & {
       connectionId: string;
       productRef: string;
       runId?: string | undefined;
     },
-  ): Promise<CreatorMetadata>;
+  ): Promise<AvailabilityCheck>;
   /**
    * Save-time reachability read against an endpoint that is not stored yet.
    * Resolves when the candidate answered at all; throws when it gave none.

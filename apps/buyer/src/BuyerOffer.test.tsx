@@ -24,6 +24,8 @@ function publicItem(presentation?: ItemPresentation): PublicItem {
     endpoint_url: 'https://creator.example/api',
     seller_name: 'Willow Labs',
     operations: { call: 1 },
+    available: true,
+    unavailable_reason: null,
     purchasable: true,
   };
   if (presentation === undefined) {

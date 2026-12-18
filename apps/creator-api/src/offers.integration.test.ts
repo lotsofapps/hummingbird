@@ -174,12 +174,7 @@ async function startHarness(): Promise<void> {
     notifications: { set: async () => ({ email: null }) },
     creator: {
       ...createCreatorService(connections, {}),
-      fetchMetadata: async () => ({
-        product_ref: 'product-1',
-        name: 'Starter',
-        description: 'A starter item',
-        image_url: 'https://creator.example/image.png',
-      }),
+      checkAvailability: async () => ({ available: true }),
     },
     connections,
     handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),

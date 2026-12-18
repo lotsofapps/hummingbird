@@ -1110,4 +1110,116 @@ suite('migrations against rows', () => {
     expect(archivedMatchedItem.rows[0]!.id).toBeTruthy();
     expect(importedItemTwo.rows[0]!.id).toBeTruthy();
   });
+
+  it('backfills the 30-minute payment window on existing platform checkouts', async () => {
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+    await applyMigrations(pool, {
+      until: '0045_service_plan_tiers_and_service_paths.sql',
+    });
+
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name, environment)
+       VALUES ($1, 'Default', 'live') RETURNING id`,
+      [creatorId],
+    );
+    const projectId = project.rows[0]!.id;
+    const plan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency, quota,
+          quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    const planVersionId = plan.rows[0]!.id;
+    const item = await pool.query<{ id: string }>(
+      `INSERT INTO sellable_item
+         (creator_id, project_id, slug, plan_version_id, provider, product_ref,
+          endpoint_url, display_metadata)
+       VALUES ($1, $2, 'seeded-item', $3, 'stripe', 'product-1',
+         'https://creator.example/api', '{"name":"Seed"}'::jsonb)
+       RETURNING id`,
+      [creatorId, projectId, planVersionId],
+    );
+    const itemId = item.rows[0]!.id;
+    const insertOrder = (
+      source: string,
+      paymentStatus: string,
+      fulfillmentStatus: string,
+      createdAt: string,
+    ) =>
+      pool.query<{ id: string }>(
+        `INSERT INTO commerce_order
+           (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
+            payment_status, fulfillment_status, source, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, '{}', $5, $6, $7, $8, $8)
+         RETURNING id`,
+        [
+          creatorId,
+          projectId,
+          itemId,
+          planVersionId,
+          paymentStatus,
+          fulfillmentStatus,
+          source,
+          createdAt,
+        ],
+      );
+    const unpaidPlatform = await insertOrder(
+      'platform_checkout',
+      'pending',
+      'awaiting_payment',
+      '2026-01-01T12:00:00Z',
+    );
+    const paidPlatform = await insertOrder(
+      'platform_checkout',
+      'paid',
+      'fulfilled',
+      '2026-01-02T12:00:00Z',
+    );
+    const directSale = await insertOrder(
+      'direct_sale',
+      'paid',
+      'fulfilled',
+      '2026-01-03T12:00:00Z',
+    );
+
+    await applyMigrations(pool);
+
+    const orders = await pool.query<{
+      id: string;
+      payment_due_at: Date | null;
+    }>(
+      `SELECT id, payment_due_at FROM commerce_order
+       WHERE creator_id = $1`,
+      [creatorId],
+    );
+    const dueAt = new Map(
+      orders.rows.map((row) => [row.id, row.payment_due_at]),
+    );
+    expect(dueAt.get(unpaidPlatform.rows[0]!.id)).toEqual(
+      new Date('2026-01-01T12:30:00Z'),
+    );
+    expect(dueAt.get(paidPlatform.rows[0]!.id)).toEqual(
+      new Date('2026-01-02T12:30:00Z'),
+    );
+    expect(dueAt.get(directSale.rows[0]!.id)).toBeNull();
+
+    await pool.query(
+      `UPDATE commerce_order SET fulfillment_status = 'expired' WHERE id = $1`,
+      [unpaidPlatform.rows[0]!.id],
+    );
+    await expect(
+      pool.query(
+        `UPDATE commerce_order SET fulfillment_status = 'not_a_status'
+         WHERE id = $1`,
+        [unpaidPlatform.rows[0]!.id],
+      ),
+    ).rejects.toThrow('commerce_order_fulfillment_status_check');
+  });
 });

@@ -100,12 +100,7 @@ suite('db run events integration', () => {
         expiresAt: new Date(at.getTime() + 3_600_000),
       }),
       confirm: async () => 'consumed',
-      fetchMetadata: async () => ({
-        product_ref: 'product-1',
-        name: 'Starter',
-        description: 'A starter plan',
-        image_url: 'https://img.example/starter.png',
-      }),
+      checkAvailability: async () => ({ available: true }),
       probeEndpoint: async () => {},
     };
     const useCases = createCommerceUseCases({
@@ -159,7 +154,6 @@ suite('db run events integration', () => {
     // met them. The paid notice carries no run id and writes no run row.
     expect(rows.rows.map((row) => row.event)).toEqual([
       'checkout.started',
-      'reservation.created',
       'checkout.handed_off',
     ]);
     expect(new Set(rows.rows.map((row) => row.run_id))).toEqual(

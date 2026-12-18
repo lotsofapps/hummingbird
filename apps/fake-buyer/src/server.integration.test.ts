@@ -82,7 +82,6 @@ const expectedEvents = [
 
 const moneyEvents = new Set([
   'checkout.started',
-  'reservation.created',
   'checkout.handed_off',
   'order.paid',
   'claim.issued',
@@ -273,7 +272,6 @@ suite('fake-buyer server', () => {
 
     fake = createFakeCreator({
       serverKey: creatorToken,
-      capacity: 10,
       faults: true,
       usage: { baseUrl: usageApiUrl, serverKey: usageKey },
       log: (line) => fakeLines.push(JSON.stringify(line)),
@@ -408,7 +406,6 @@ suite('fake-buyer server', () => {
     // service received it on its outbound requests.
     expect(eventsFor(serviceLines, result.runId, moneyEvents)).toEqual([
       'checkout.started',
-      'reservation.created',
       'checkout.handed_off',
       'claim.issued',
       'claim.redeemed',
@@ -443,13 +440,11 @@ suite('fake-buyer server', () => {
     const onThisRun = creatorCalls.filter(
       (line) => line.run_id === result.runId,
     );
-    expect(onThisRun.length).toBeGreaterThanOrEqual(2);
-    expect(onThisRun.map((line) => line.route)).toEqual(
-      expect.arrayContaining([
-        'POST /v1/reservations',
-        'POST /v1/reservations/confirm',
-      ]),
-    );
+    // The buyer page asks availability once. Checkout and the paid notice
+    // make no creator call.
+    expect(onThisRun.map((line) => line.route)).toEqual([
+      'POST /v1/availability',
+    ]);
     // No other run's id reached the creator service. A call with no run id at
     // all is a call outside a buyer's run.
     expect(
@@ -877,8 +872,9 @@ suite('fake-buyer server', () => {
   });
 
   it('reports a failing step with its cause and leaves the stack up', async () => {
-    // The publish step calls the creator service for metadata. A 500 there
-    // refuses the step and must stop the run, not the stack.
+    // The buyer item read asks the creator service for availability. A 500
+    // there marks the offer unavailable, which refuses the read step and must
+    // stop the run, not the stack.
     fake!.setFault('500', 1);
 
     const printed: string[] = [];
@@ -888,7 +884,7 @@ suite('fake-buyer server', () => {
 
     expect(failed.ok).toBe(false);
     expect(failed.exitCode).toBe(1);
-    expect(failed.failure?.step).toBe('item.published');
+    expect(failed.failure?.step).toBe('buyer.item.read');
     const failedLines = await journalLines(failed.journalPath);
     expect(failedLines.at(-1)).toMatchObject({
       ts: expect.any(String),
@@ -896,10 +892,10 @@ suite('fake-buyer server', () => {
       service: 'fake-buyer',
       event: 'run.failed',
       outcome: 'failed',
-      failed_step: 'item.published',
+      failed_step: 'buyer.item.read',
       run_id: failed.runId,
     });
-    expect(String(failedLines.at(-1)?.cause)).toContain('503');
+    expect(String(failedLines.at(-1)?.cause)).toContain('not available');
     expect(printed.at(-1)?.trimEnd()).toBe(
       (await readFile(failed.journalPath, 'utf8')).trimEnd().split('\n').at(-1),
     );

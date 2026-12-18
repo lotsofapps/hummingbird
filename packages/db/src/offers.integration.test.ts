@@ -1328,17 +1328,6 @@ suite('db offers integration', () => {
   function offersUseCases() {
     return createOfferUseCases({
       store,
-      creator: {
-        reserve: async () => ({ status: 'unavailable' }),
-        confirm: async () => 'unknown',
-        fetchMetadata: async () => ({
-          product_ref: 'product-1',
-          name: 'Starter',
-          description: 'A starter item',
-          image_url: 'https://creator.example/image.png',
-        }),
-        probeEndpoint: async () => {},
-      },
       hashKey: (raw: string) => `hashed:${raw}`,
       now: () => now,
     });

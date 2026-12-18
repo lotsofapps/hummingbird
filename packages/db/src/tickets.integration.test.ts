@@ -204,8 +204,8 @@ function fakeCreator(input: {
       reservation.consumed = true;
       return 'consumed';
     },
-    async fetchMetadata() {
-      throw new Error('metadata is not part of the ticket path');
+    async checkAvailability() {
+      throw new Error('availability is not part of the ticket path');
     },
     async probeEndpoint() {
       throw new Error('probe is not part of the ticket path');

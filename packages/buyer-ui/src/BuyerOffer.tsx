@@ -229,7 +229,10 @@ export function BuyerOffer({
           <span>
             {item.on_sale && !item.on_sale.on_sale
               ? item.on_sale.reason
-              : 'No payment can be taken right now.'}
+              : !item.available
+                ? (item.unavailable_reason ??
+                  "the seller's service is not answering")
+                : 'No payment can be taken right now.'}
           </span>
         </div>
       ) : null}

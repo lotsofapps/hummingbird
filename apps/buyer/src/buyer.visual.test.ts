@@ -90,6 +90,8 @@ const stubs: Record<string, unknown> = {
     endpoint_url: item.endpoint_url,
     seller_name: 'Willow Labs',
     operations: { classify: 1 },
+    available: true,
+    unavailable_reason: null,
     purchasable: true,
   },
   '/v1/public/purchase': {
@@ -106,6 +108,8 @@ const stubs: Record<string, unknown> = {
     quota_unit: order.quota_unit,
     validity_seconds: order.validity_seconds,
     created_at: fixtureTime,
+    payment_due_at: fixtureTime,
+    offer_link_id: item.link_id,
     claimed_at: null,
     service_url: null,
     access_active: false,
@@ -965,6 +969,8 @@ describe('buyer visual', () => {
         endpoint_url: item.endpoint_url,
         seller_name: 'Willow Labs',
         operations: { classify: 1 },
+        available: true,
+        unavailable_reason: null,
         purchasable: true,
       });
 

@@ -5,7 +5,7 @@ import { request as httpsRequest } from 'node:https';
 import type { LookupFunction } from 'node:net';
 import type { IncomingMessage } from 'node:http';
 import {
-  creatorMetadata,
+  availabilityResponse,
   reservationResult,
 } from '@hummingbird/contracts/commerce';
 import {
@@ -422,8 +422,8 @@ export function createCreatorService(
     return new URL(path, `${endpoint.replace(/\/+$/, '')}/`);
   }
 
-  function metadataUrl(base: URL): URL {
-    return creatorUrl(base.href, 'v1/metadata');
+  function availabilityUrl(base: URL): URL {
+    return creatorUrl(base.href, 'v1/availability');
   }
 
   async function connection(
@@ -468,7 +468,7 @@ export function createCreatorService(
   return {
     async probeEndpoint(input) {
       const base = safeBase(input.endpointUrl);
-      const url = metadataUrl(base);
+      const url = availabilityUrl(base);
       try {
         await resolveAndRequest(
           url,
@@ -537,29 +537,32 @@ export function createCreatorService(
       logAnswer(input.runId, 'confirm', String(response.status));
       return response.status as 'consumed' | 'expired' | 'unknown';
     },
-    async fetchMetadata(input) {
+    async checkAvailability(input) {
       const json = await post(
         input.connectionId,
-        'v1/metadata',
+        'v1/availability',
         {
           product_ref: input.productRef,
         },
         input.runId,
         input,
       );
-      const parsed = creatorMetadata.safeParse(json);
+      const parsed = availabilityResponse.safeParse(json);
       if (!parsed.success)
         throw new CreatorRequestError(
           'invalid_response',
-          'invalid creator metadata response',
+          'invalid creator availability response',
         );
-      if (parsed.data.product_ref !== input.productRef)
-        throw new CreatorRequestError(
-          'product_mismatch',
-          'creator metadata product reference does not match the item',
-        );
-      logAnswer(input.runId, 'metadata', 'ok');
-      return parsed.data;
+      if (parsed.data.available) {
+        logAnswer(input.runId, 'availability', 'available');
+        return { available: true as const };
+      }
+      const reason = parsed.data.reason?.trim() ?? '';
+      logAnswer(input.runId, 'availability', 'unavailable');
+      return {
+        available: false as const,
+        reason: reason.length > 0 ? reason : null,
+      };
     },
   };
 }

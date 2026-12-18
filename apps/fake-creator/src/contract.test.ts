@@ -12,7 +12,6 @@ const contractScript = fileURLToPath(
   new URL('../../../scripts/creator-contract.mjs', import.meta.url),
 );
 const token = 'dev-token';
-const capacity = 2;
 
 let fake: FakeCreatorServer | undefined;
 
@@ -36,7 +35,6 @@ function runContractCheck(endpoint: string): Promise<{
           CREATOR_ENDPOINT: endpoint,
           HUMMINGBIRD_SERVER_KEY: token,
           PRODUCT_REF: 'product-1',
-          CAPACITY: String(capacity),
         },
         timeout: 20_000,
       },
@@ -51,19 +49,17 @@ function runContractCheck(endpoint: string): Promise<{
 
 describe('fake creator contract', () => {
   it('passes the creator endpoint contract and reports every call', async () => {
-    fake = createFakeCreator({ serverKey: token, capacity });
+    fake = createFakeCreator({ serverKey: token });
     const { url } = await fake.listen();
     try {
       const result = await runContractCheck(url);
-      expect(result.stdout).toContain('PASS atomic capacity');
+      expect(result.stdout).toContain('PASS availability');
+      expect(result.stdout).toContain('PASS probe');
       expect(result.stdout).toContain('creator endpoint contract passed');
       expect(result.code).toBe(0);
 
       const report = fake.report();
-      // capacity + 1 concurrent attempts, plus one idempotent repeat.
-      expect(report.calls['POST /v1/reservations']).toBe(capacity + 2);
-      expect(report.calls['POST /v1/metadata']).toBe(1);
-      expect(report.reservations.granted).toBe(capacity);
+      expect(report.calls['POST /v1/availability']).toBe(2);
     } finally {
       await fake.close();
       fake = undefined;

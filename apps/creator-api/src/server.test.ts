@@ -340,7 +340,7 @@ function creatorServer(
     creator: {
       reserve: vi.fn(),
       confirm: vi.fn(),
-      fetchMetadata: vi.fn(),
+      checkAvailability: vi.fn(async () => ({ available: true as const })),
       probeEndpoint: vi.fn(),
       ...creator,
     } as CreatorService,
@@ -377,7 +377,7 @@ function app(
     creator: {
       reserve: vi.fn(),
       confirm: vi.fn(),
-      fetchMetadata: vi.fn(),
+      checkAvailability: vi.fn(async () => ({ available: true as const })),
       probeEndpoint: vi.fn(),
     } satisfies CreatorService,
     connections: inMemoryConnections(),
@@ -1652,76 +1652,6 @@ describe('creator-api server', () => {
     });
   });
 
-  it('reads item display metadata from the stored creator endpoint', async () => {
-    const connections = inMemoryConnections();
-    const connectionId = await connections.provisionCreator({
-      creatorId: 'creator-1',
-      projectId,
-      endpointUrl: 'https://creator.example/api',
-      bearerToken: 'token-1',
-      actorId: 'operator-1',
-    });
-    const fetchMetadata = vi.fn(async () => ({
-      product_ref: 'prod-1',
-      name: 'Cover art',
-      description: 'One cover, rendered',
-      image_url: 'https://creator.example/cover.png',
-    }));
-    server = creatorServer(connections, { fetchMetadata });
-    const response = await server.inject({
-      method: 'POST',
-      url: '/v1/items/metadata-preview',
-      headers: { authorization: 'Bearer creator-key' },
-      payload: {
-        project_id: projectId,
-        creator_connection_id: connectionId,
-        product_ref: 'prod-1',
-      },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({
-      name: 'Cover art',
-      description: 'One cover, rendered',
-      image_url: 'https://creator.example/cover.png',
-    });
-    expect(fetchMetadata).toHaveBeenCalledWith({
-      connectionId,
-      productRef: 'prod-1',
-      mode: 'live',
-      params: {},
-      serviceUrl: null,
-      runId: undefined,
-    });
-  });
-
-  it('answers 422 when the creator endpoint does not serve metadata', async () => {
-    const connections = inMemoryConnections();
-    const connectionId = await connections.provisionCreator({
-      creatorId: 'creator-1',
-      projectId,
-      endpointUrl: 'https://creator.example/api',
-      bearerToken: 'token-1',
-      actorId: 'operator-1',
-    });
-    server = creatorServer(connections, {
-      fetchMetadata: vi.fn(async () => {
-        throw new Error('creator request timed out');
-      }),
-    });
-    const response = await server.inject({
-      method: 'POST',
-      url: '/v1/items/metadata-preview',
-      headers: { authorization: 'Bearer creator-key' },
-      payload: {
-        project_id: projectId,
-        creator_connection_id: connectionId,
-        product_ref: 'prod-1',
-      },
-    });
-    expect(response.statusCode).toBe(422);
-    expect(response.json()).toMatchObject({ code: 'endpoint_unreachable' });
-  });
-
   it('says which build is serving, so a rollout can be proved', async () => {
     server = createServer({
       store: {} as CommerceStore,
@@ -1733,7 +1663,7 @@ describe('creator-api server', () => {
       creator: {
         reserve: vi.fn(),
         confirm: vi.fn(),
-        fetchMetadata: vi.fn(),
+        checkAvailability: vi.fn(async () => ({ available: true as const })),
         probeEndpoint: vi.fn(),
       } as CreatorService,
       connections: inMemoryConnections(),
@@ -3559,7 +3489,7 @@ describe('creator-api server', () => {
     creator: CreatorService = {
       reserve: vi.fn(),
       confirm: vi.fn(),
-      fetchMetadata: vi.fn(),
+      checkAvailability: vi.fn(async () => ({ available: true as const })),
       probeEndpoint: vi.fn(),
     } satisfies CreatorService,
   ): FastifyInstance {
@@ -3931,6 +3861,8 @@ describe('creator-api server', () => {
       endpoint_url: 'https://creator.example/api',
       seller_name: 'Default',
       operations: {},
+      available: true,
+      unavailable_reason: null,
       purchasable: true,
       on_sale: { on_sale: true },
     });
@@ -4648,6 +4580,7 @@ function purchaseServer(
     },
   };
   const checkout: CheckoutRecord = {
+    paymentDueAt: new Date(Date.now() + 30 * 60_000),
     payloadHash: hash(
       JSON.stringify({
         link_id: 'starter-pack',
@@ -4749,7 +4682,7 @@ function purchaseServer(
     creator: {
       reserve: vi.fn(),
       confirm: vi.fn(),
-      fetchMetadata: vi.fn(),
+      checkAvailability: vi.fn(async () => ({ available: true as const })),
     } as unknown as CreatorService,
     connections: inMemoryConnections(),
     handles,
@@ -5412,7 +5345,7 @@ describe('operator support recovery', () => {
       creator: {
         reserve: vi.fn(),
         confirm: vi.fn(),
-        fetchMetadata: vi.fn(),
+        checkAvailability: vi.fn(async () => ({ available: true as const })),
         probeEndpoint: vi.fn(),
       } satisfies CreatorService,
       connections: inMemoryConnections(),
@@ -5558,7 +5491,7 @@ describe('creator alert and notification routes', () => {
       creator: {
         reserve: vi.fn(),
         confirm: vi.fn(),
-        fetchMetadata: vi.fn(),
+        checkAvailability: vi.fn(async () => ({ available: true as const })),
         probeEndpoint: vi.fn(),
       } satisfies CreatorService,
       connections: inMemoryConnections(),

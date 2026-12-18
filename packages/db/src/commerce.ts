@@ -120,6 +120,7 @@ type OrderRow = {
   fulfillment_status: FulfillmentStatus;
   reservation_id: string | null;
   reservation_expires_at: Date | null;
+  payment_due_at: Date | null;
   checkout_session_id: string;
   payload_hash: string;
   purchase_handle_hash: string;
@@ -147,6 +148,7 @@ function checkoutRecord(row: OrderRow): CheckoutRecord {
     reservationAttemptKey: row.reservation_attempt_key,
     reservationId: row.reservation_id,
     reservationExpiresAt: row.reservation_expires_at,
+    paymentDueAt: row.payment_due_at,
     providerSessionId: row.provider_session_id,
     providerCheckoutUrlCiphertext: row.provider_checkout_url_ciphertext,
     providerCheckoutExpiresAt: row.provider_checkout_expires_at,
@@ -405,6 +407,7 @@ async function getCheckoutByKey(
             order_row.plan_version_id, order_row.snapshot,
             order_row.payment_status, order_row.fulfillment_status,
             order_row.reservation_id, order_row.reservation_expires_at,
+            order_row.payment_due_at,
             session.id AS checkout_session_id, session.payload_hash,
             session.purchase_handle_hash, session.purchase_handle_nonce_ciphertext,
             session.purchase_handle_key_version, session.provider_idempotency_key,
@@ -594,10 +597,6 @@ export class PostgresCommerceStore implements CommerceStore {
       validity_seconds: string;
       display_metadata: object;
       presentation: unknown;
-      cached_name: string | null;
-      cached_description: string | null;
-      cached_image_url: string | null;
-      metadata_expires_at: Date | null;
       provider_price_id: string | null;
       seller_name: string | null;
       project_name: string;
@@ -617,10 +616,6 @@ export class PostgresCommerceStore implements CommerceStore {
               item.creator_connection_id,
               connection.endpoint_url, item.display_metadata,
               item.presentation,
-              cache.name AS cached_name,
-              cache.description AS cached_description,
-              cache.image_url AS cached_image_url,
-              cache.expires_at AS metadata_expires_at,
               plan.price_minor, plan.currency, plan.quota,
               plan.quota_unit, plan.validity_seconds,
               plan.operation_costs AS operations,
@@ -669,21 +664,12 @@ export class PostgresCommerceStore implements CommerceStore {
         AND price_link.sellable_item_id = item.id
         AND price_link.plan_version_id = item.plan_version_id
         AND price_link.provider = item.provider
-       LEFT JOIN metadata_cache AS cache
-         ON cache.creator_id = item.creator_id AND cache.sellable_item_id = item.id
        WHERE item.link_id = $1`,
       [linkId],
     );
     const row = result.rows[0];
     if (!row) return null;
-    const metadata =
-      row.cached_name === null
-        ? (row.display_metadata as Record<string, unknown>)
-        : {
-            name: row.cached_name,
-            description: row.cached_description,
-            image_url: row.cached_image_url,
-          };
+    const metadata = row.display_metadata as Record<string, unknown>;
     const projectConfig = normalizeProjectConfig(row.project_config);
     const active = projectConfig[row.project_mode];
     const published: PublishedItem = {
@@ -710,7 +696,6 @@ export class PostgresCommerceStore implements CommerceStore {
         handoffParams: active.params,
         serviceUrl: active.service_url,
       },
-      metadataExpiresAt: row.metadata_expires_at,
       sellerName: row.seller_name ?? row.project_name,
       operations: row.operations,
       presentation: presentationView(row.presentation),
@@ -731,36 +716,6 @@ export class PostgresCommerceStore implements CommerceStore {
     return published;
   }
 
-  async saveItemMetadata(input: {
-    creatorId: string;
-    sellableItemId: string;
-    productRef: string;
-    metadata: { name: string; description: string; image_url: string };
-    now: Date;
-    expiresAt: Date;
-  }): Promise<void> {
-    await this.pool.query(
-      `INSERT INTO metadata_cache
-         (creator_id, sellable_item_id, product_ref, name, description,
-          image_url, fetched_at, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (creator_id, sellable_item_id) DO UPDATE SET
-         product_ref = EXCLUDED.product_ref, name = EXCLUDED.name,
-         description = EXCLUDED.description, image_url = EXCLUDED.image_url,
-         fetched_at = EXCLUDED.fetched_at, expires_at = EXCLUDED.expires_at`,
-      [
-        input.creatorId,
-        input.sellableItemId,
-        input.productRef,
-        input.metadata.name,
-        input.metadata.description,
-        input.metadata.image_url,
-        input.now,
-        input.expiresAt,
-      ],
-    );
-  }
-
   async beginCheckout(input: {
     snapshot: PurchaseSnapshot;
     idempotencyKeyHash: string;
@@ -770,6 +725,7 @@ export class PostgresCommerceStore implements CommerceStore {
     purchaseHandleKeyVersion: string;
     providerIdempotencyKey: string;
     reservationAttemptKey: string;
+    paymentDueAt: Date;
     recoveryEmail: { ciphertext: string; hash: string; deleteAt: Date } | null;
     couponCode?: string | null;
     checkoutNonceHash?: string;
@@ -856,10 +812,10 @@ export class PostgresCommerceStore implements CommerceStore {
         `INSERT INTO commerce_order
           (creator_id, project_id, sellable_item_id, plan_version_id,
            creator_connection_id, snapshot, mode,
-           payment_status, fulfillment_status,
+           payment_status, fulfillment_status, payment_due_at,
            recovery_email_ciphertext, recovery_email_hash, recovery_email_delete_at,
            created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', 'awaiting_reservation',
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', 'awaiting_payment', $12,
            $8, $9, $10, $11, $11)
          RETURNING id`,
         [
@@ -874,6 +830,7 @@ export class PostgresCommerceStore implements CommerceStore {
           input.recoveryEmail?.hash ?? null,
           input.recoveryEmail?.deleteAt ?? null,
           input.now,
+          input.paymentDueAt,
         ],
       );
       const orderId = order.rows[0]!.id;
@@ -932,14 +889,7 @@ export class PostgresCommerceStore implements CommerceStore {
           new Date(input.now.getTime() + 30 * 60_000),
         ],
       );
-      const reservation = await client.query(
-        `INSERT INTO reservation_attempt
-          (creator_id, order_id, attempt_key, state)
-         VALUES ($1, $2, $3, 'pending')`,
-        [input.snapshot.creatorId, orderId, input.reservationAttemptKey],
-      );
-      if (!handle.rows[0] || reservation.rowCount !== 1)
-        throw new Error('checkout records were not created');
+      if (!handle.rows[0]) throw new Error('checkout records were not created');
       await appendAudit(client, input.snapshot.creatorId, {
         ...input.audit,
         entityId: orderId,
@@ -952,87 +902,6 @@ export class PostgresCommerceStore implements CommerceStore {
       );
       if (!created) throw new Error('checkout row was not created');
       return created;
-    });
-  }
-
-  async saveReservation(input: {
-    record: CheckoutRecord;
-    result:
-      | { status: 'reserved'; reservationId: string; expiresAt: Date }
-      | { status: 'unavailable' };
-    now: Date;
-    audit: CommerceAudit;
-  }): Promise<void> {
-    return transaction(this.pool, async (client) => {
-      const creatorId = input.record.snapshot.creatorId;
-      const result = input.result;
-      const current = await client.query<{
-        state: 'pending' | 'reserved' | 'unavailable';
-        reservation_id: string | null;
-        expires_at: Date | null;
-      }>(
-        `SELECT state, reservation_id, expires_at FROM reservation_attempt
-         WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3 FOR UPDATE`,
-        [creatorId, input.record.orderId, input.record.reservationAttemptKey],
-      );
-      const attempt = current.rows[0];
-      if (!attempt)
-        throw new CommerceError('not_found', 'reservation attempt not found');
-      if (attempt.state !== 'pending') {
-        if (
-          result.status === 'reserved' &&
-          attempt.state === 'reserved' &&
-          attempt.reservation_id === result.reservationId &&
-          attempt.expires_at?.getTime() === result.expiresAt.getTime()
-        )
-          return;
-        if (result.status === 'unavailable' && attempt.state === 'unavailable')
-          return;
-        throw new CommerceError('conflict', 'reservation result changed');
-      }
-      if (result.status === 'reserved') {
-        await client.query(
-          `UPDATE reservation_attempt SET state = 'reserved', reservation_id = $4,
-             expires_at = $5, updated_at = $6
-           WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3`,
-          [
-            creatorId,
-            input.record.orderId,
-            input.record.reservationAttemptKey,
-            result.reservationId,
-            result.expiresAt,
-            input.now,
-          ],
-        );
-        await client.query(
-          `UPDATE commerce_order SET reservation_id = $3,
-             reservation_expires_at = $4, fulfillment_status = 'awaiting_payment',
-             updated_at = $5
-           WHERE creator_id = $1 AND id = $2`,
-          [
-            creatorId,
-            input.record.orderId,
-            result.reservationId,
-            result.expiresAt,
-            input.now,
-          ],
-        );
-      } else {
-        await client.query(
-          `UPDATE reservation_attempt SET state = 'unavailable', updated_at = $4
-           WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3`,
-          [
-            creatorId,
-            input.record.orderId,
-            input.record.reservationAttemptKey,
-            input.now,
-          ],
-        );
-      }
-      await appendAudit(client, creatorId, {
-        ...input.audit,
-        projectId: input.record.snapshot.projectId,
-      });
     });
   }
 
@@ -1105,6 +974,7 @@ export class PostgresCommerceStore implements CommerceStore {
       provider_session_id: string | null;
       checkout_nonce_hash: string | null;
       created_at: Date;
+      payment_due_at: Date | null;
       mode: NonNullable<ConfirmationWork['mode']>;
     }>(
       `SELECT order_row.creator_id, order_row.project_id, order_row.snapshot,
@@ -1113,7 +983,8 @@ export class PostgresCommerceStore implements CommerceStore {
               order_row.payment_status, order_row.fulfillment_status, order_row.reservation_id,
               order_row.creator_connection_id,
               order_row.confirmation_key, session.provider_session_id,
-              session.checkout_nonce_hash, order_row.created_at
+              session.checkout_nonce_hash, order_row.created_at,
+              order_row.payment_due_at
        FROM commerce_order AS order_row
        JOIN checkout_session AS session
          ON session.creator_id = order_row.creator_id AND session.order_id = order_row.id
@@ -1137,6 +1008,7 @@ export class PostgresCommerceStore implements CommerceStore {
       providerSessionId: row.provider_session_id,
       productRef: row.product_ref,
       createdAt: row.created_at,
+      paymentDueAt: row.payment_due_at,
       checkoutNonceHash: row.checkout_nonce_hash,
       mode: row.mode,
     };
@@ -1148,28 +1020,45 @@ export class PostgresCommerceStore implements CommerceStore {
     const order = input.order;
     if (input.creatorId !== order.creatorId)
       return { outcome: 'refused' as const, reason: 'tenant' as const };
-    if (input.now.getTime() - order.createdAt.getTime() > 7 * 24 * 60 * 60_000)
-      return { outcome: 'refused' as const, reason: 'late' as const };
-    if (order.paymentStatus === 'paid')
-      return {
-        outcome: 'duplicate' as const,
-        confirmationKey: order.confirmationKey ?? `confirm:${order.orderId}`,
-      };
-    if (order.paymentStatus !== 'pending')
-      return { outcome: 'refused' as const, reason: 'state' as const };
-    // A service names the key it carried through the creator's checkout page.
-    // The dashboard resend is already the authenticated seller, so the server
-    // does not need the secret to repeat the notice it stores.
-    if (
-      input.source === 'service' &&
-      (input.checkoutKey === undefined ||
-        order.checkoutNonceHash === null ||
-        order.checkoutNonceHash === undefined ||
-        sha256(input.checkoutKey) !== order.checkoutNonceHash)
-    )
-      return { outcome: 'refused' as const, reason: 'key' as const };
 
     return transaction(this.pool, async (client) => {
+      const current = await client.query<{
+        payment_status: PaymentStatus;
+        fulfillment_status: FulfillmentStatus;
+        payment_due_at: Date | null;
+        project_id: string;
+        mode: NonNullable<ConfirmationWork['mode']>;
+      }>(
+        `SELECT payment_status, fulfillment_status, payment_due_at,
+                project_id, mode
+         FROM commerce_order WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+        [input.creatorId, order.orderId],
+      );
+      const row = current.rows[0];
+      if (!row)
+        return { outcome: 'refused' as const, reason: 'tenant' as const };
+      if (row.payment_status === 'paid')
+        return { outcome: 'duplicate' as const };
+      if (
+        row.fulfillment_status === 'expired' ||
+        (row.payment_due_at !== null &&
+          input.now.getTime() >= row.payment_due_at.getTime())
+      )
+        return { outcome: 'refused' as const, reason: 'late' as const };
+      if (row.payment_status !== 'pending')
+        return { outcome: 'refused' as const, reason: 'state' as const };
+      // A service names the key it carried through the creator's checkout
+      // page. The dashboard resend is already the authenticated seller, so the
+      // server does not need the secret to repeat the notice it stores.
+      if (
+        input.source === 'service' &&
+        (input.checkoutKey === undefined ||
+          order.checkoutNonceHash === null ||
+          order.checkoutNonceHash === undefined ||
+          sha256(input.checkoutKey) !== order.checkoutNonceHash)
+      )
+        return { outcome: 'refused' as const, reason: 'key' as const };
+
       const inserted = await client.query(
         `INSERT INTO paid_notice
           (creator_id, order_id, actor_id, source, received_at)
@@ -1184,36 +1073,47 @@ export class PostgresCommerceStore implements CommerceStore {
           input.now,
         ],
       );
-      if (!inserted.rowCount)
-        return {
-          outcome: 'duplicate' as const,
-          confirmationKey: `confirm:${order.orderId}`,
-        };
-      const confirmationKey =
-        order.confirmationKey ?? `confirm:${order.orderId}`;
-      await client.query(
-        `UPDATE commerce_order
-         SET payment_status = 'paid',
-             fulfillment_status = 'pending_confirmation',
-             confirmation_key = $2,
-             confirmation_started_at = $3,
-             confirmation_next_attempt_at = $3,
-             paid_notice_actor_id = $4,
-             paid_notice_at = $3,
-             paid_amount_minor = $6,
-             paid_currency = $7,
-             updated_at = $3
-         WHERE creator_id = $1 AND id = $5 AND payment_status = 'pending'`,
+      if (!inserted.rowCount) return { outcome: 'duplicate' as const };
+
+      const claim = await client.query<{ id: string }>(
+        `INSERT INTO claim_code
+          (creator_id, order_id, code_hash, code_ciphertext, created_at, mode)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
         [
           order.creatorId,
-          confirmationKey,
-          input.now,
-          input.actorId,
           order.orderId,
-          input.amountMinor,
-          input.currency,
+          input.claimCodeHash,
+          input.claimCodeCiphertext,
+          input.now,
+          row.mode,
         ],
       );
+      const claimId = claim.rows[0]?.id;
+      if (!claimId) throw new Error('claim was not created');
+      const updated = await client.query(
+        `UPDATE commerce_order
+         SET payment_status = 'paid',
+             fulfillment_status = 'fulfilled',
+             claim_id = $2,
+             paid_notice_actor_id = $3,
+             paid_notice_at = $4,
+             paid_amount_minor = $5,
+             paid_currency = $6,
+             confirmation_next_attempt_at = NULL,
+             updated_at = $4
+         WHERE creator_id = $1 AND id = $7 AND payment_status = 'pending'`,
+        [
+          order.creatorId,
+          claimId,
+          input.actorId,
+          input.now,
+          input.amountMinor,
+          input.currency,
+          order.orderId,
+        ],
+      );
+      if (!updated.rowCount)
+        throw new CommerceError('conflict', 'the order is not pending payment');
       await client.query(
         `INSERT INTO commerce_confirmation_audit
           (creator_id, order_id, action, occurred_at)
@@ -1223,9 +1123,61 @@ export class PostgresCommerceStore implements CommerceStore {
       await commitCoupon(client, order.orderId, input.now);
       await appendAudit(client, order.creatorId, {
         ...input.audit,
-        projectId: order.projectId,
+        projectId: row.project_id,
       });
-      return { outcome: 'paid' as const, confirmationKey };
+      await appendAudit(client, order.creatorId, {
+        ...input.audit,
+        entityType: 'claim',
+        entityId: claimId,
+        action: 'claim_issued',
+        before: {},
+        after: { state: 'claimable' },
+        projectId: row.project_id,
+      });
+      return { outcome: 'paid' as const, claimId };
+    });
+  }
+
+  async closeDueOrders(now: Date, limit: number): Promise<number> {
+    return transaction(this.pool, async (client) => {
+      const due = await client.query<{
+        id: string;
+        creator_id: string;
+        project_id: string;
+      }>(
+        `SELECT id, creator_id, project_id
+         FROM commerce_order
+         WHERE payment_status = 'pending'
+           AND source = 'platform_checkout'
+           AND fulfillment_status = 'awaiting_payment'
+           AND payment_due_at <= $1
+         ORDER BY payment_due_at, id
+         LIMIT $2
+         FOR UPDATE SKIP LOCKED`,
+        [now, limit],
+      );
+      for (const row of due.rows) {
+        await client.query(
+          `UPDATE commerce_order
+           SET fulfillment_status = 'expired', updated_at = $3
+           WHERE creator_id = $1 AND id = $2`,
+          [row.creator_id, row.id, now],
+        );
+        await appendAudit(client, row.creator_id, {
+          actorType: 'system',
+          actorId: 'order-expiry',
+          entityType: 'order',
+          entityId: row.id,
+          action: 'payment_window_closed',
+          before: { fulfillmentStatus: 'awaiting_payment' },
+          after: { fulfillmentStatus: 'expired' },
+          payloadHash: sha256(row.id),
+          idempotencyKeyHash: sha256(`expire:${row.id}`),
+          occurredAt: now,
+          projectId: row.project_id,
+        });
+      }
+      return due.rowCount ?? 0;
     });
   }
 
@@ -1301,256 +1253,6 @@ export class PostgresCommerceStore implements CommerceStore {
     });
   }
 
-  async startReplacementReservation(input: {
-    creatorId: string;
-    orderId: string;
-    now: Date;
-    attemptKey: string;
-    confirmationKey: string;
-    audit: CommerceAudit;
-  }) {
-    return transaction(this.pool, async (client) => {
-      const order = await client.query<{ id: string; project_id: string }>(
-        `SELECT id, project_id FROM commerce_order WHERE creator_id = $1 AND id = $2
-           AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'
-         FOR UPDATE`,
-        [input.creatorId, input.orderId],
-      );
-      if (!order.rowCount)
-        throw new CommerceError(
-          'conflict',
-          'order is not pending confirmation',
-        );
-      const result = await client.query<{
-        reservation_id: string | null;
-        expires_at: Date | null;
-        state: 'pending' | 'reserved' | 'unavailable';
-        attempt_key: string;
-        confirmation_key: string;
-      }>(
-        `SELECT attempt_key, state, reservation_id, expires_at, confirmation_key
-         FROM reservation_attempt
-         WHERE creator_id = $1 AND order_id = $2 AND kind = 'replacement'
-         FOR UPDATE`,
-        [input.creatorId, input.orderId],
-      );
-      const existing = result.rows[0];
-      if (existing) {
-        await client.query(
-          `UPDATE commerce_order SET confirmation_next_attempt_at = $3,
-             updated_at = $3 WHERE creator_id = $1 AND id = $2
-               AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'`,
-          [input.creatorId, input.orderId, input.now],
-        );
-        return {
-          attemptKey: existing.attempt_key,
-          confirmationKey: existing.confirmation_key,
-          state: existing.state,
-          reservationId: existing.reservation_id,
-          expiresAt: existing.expires_at,
-        };
-      }
-      await client.query(
-        `INSERT INTO reservation_attempt
-          (creator_id, order_id, attempt_key, kind, state, confirmation_key, updated_at)
-         VALUES ($1, $2, $3, 'replacement', 'pending', $4, $5)`,
-        [
-          input.creatorId,
-          input.orderId,
-          input.attemptKey,
-          input.confirmationKey,
-          input.now,
-        ],
-      );
-      await client.query(
-        `UPDATE commerce_order SET confirmation_next_attempt_at = $3,
-           confirmation_last_error = NULL, updated_at = $3
-         WHERE creator_id = $1 AND id = $2`,
-        [input.creatorId, input.orderId, input.now],
-      );
-      await appendAudit(client, input.creatorId, {
-        ...input.audit,
-        projectId: order.rows[0]!.project_id,
-      });
-      return {
-        attemptKey: input.attemptKey,
-        confirmationKey: input.confirmationKey,
-        state: 'pending' as const,
-        reservationId: null,
-        expiresAt: null,
-      };
-    });
-  }
-
-  async saveReplacementReservation(input: {
-    creatorId: string;
-    orderId: string;
-    now: Date;
-    attemptKey: string;
-    confirmationKey: string;
-    result: { status: 'reserved'; reservationId: string; expiresAt: Date };
-    audit: CommerceAudit;
-  }) {
-    return transaction(this.pool, async (client) => {
-      const order = await client.query<{ id: string; project_id: string }>(
-        `SELECT id, project_id FROM commerce_order WHERE creator_id = $1 AND id = $2
-           AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'
-         FOR UPDATE`,
-        [input.creatorId, input.orderId],
-      );
-      if (!order.rowCount)
-        throw new CommerceError(
-          'conflict',
-          'order is not pending confirmation',
-        );
-      const selected = await client.query<{
-        state: 'pending' | 'reserved' | 'unavailable';
-        reservation_id: string | null;
-        expires_at: Date | null;
-        confirmation_key: string;
-      }>(
-        `SELECT state, reservation_id, expires_at, confirmation_key
-         FROM reservation_attempt
-         WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3
-           AND kind = 'replacement'
-         FOR UPDATE`,
-        [input.creatorId, input.orderId, input.attemptKey],
-      );
-      const attempt = selected.rows[0];
-      if (!attempt || attempt.confirmation_key !== input.confirmationKey)
-        throw new CommerceError('conflict', 'replacement attempt changed');
-      if (attempt.state === 'reserved') {
-        if (
-          attempt.reservation_id === input.result.reservationId &&
-          attempt.expires_at?.getTime() === input.result.expiresAt.getTime()
-        )
-          return {
-            attemptKey: input.attemptKey,
-            confirmationKey: attempt.confirmation_key,
-            state: attempt.state,
-            reservationId: attempt.reservation_id,
-            expiresAt: attempt.expires_at,
-          };
-        throw new CommerceError('conflict', 'replacement result changed');
-      }
-      if (attempt.state !== 'pending')
-        throw new CommerceError('conflict', 'replacement result changed');
-      const reservationId = input.result.reservationId;
-      const expiresAt = input.result.expiresAt;
-      await client.query(
-        `UPDATE reservation_attempt SET state = 'reserved', reservation_id = $4,
-           expires_at = $5, updated_at = $6
-         WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3`,
-        [
-          input.creatorId,
-          input.orderId,
-          input.attemptKey,
-          reservationId,
-          expiresAt,
-          input.now,
-        ],
-      );
-      const updated = await client.query(
-        `UPDATE commerce_order SET reservation_id = $3, reservation_expires_at = $4,
-           confirmation_key = $5, confirmation_next_attempt_at = $6,
-           confirmation_last_error = NULL, updated_at = $6
-         WHERE creator_id = $1 AND id = $2
-           AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'`,
-        [
-          input.creatorId,
-          input.orderId,
-          reservationId,
-          expiresAt,
-          input.confirmationKey,
-          input.now,
-        ],
-      );
-      if (updated.rowCount !== 1)
-        throw new CommerceError(
-          'conflict',
-          'order is not pending confirmation',
-        );
-      await appendAudit(client, input.creatorId, {
-        ...input.audit,
-        projectId: order.rows[0]!.project_id,
-      });
-      return {
-        attemptKey: input.attemptKey,
-        confirmationKey: input.confirmationKey,
-        state: input.result.status,
-        reservationId,
-        expiresAt,
-      };
-    });
-  }
-
-  async markReplacementUnavailable(input: {
-    creatorId: string;
-    orderId: string;
-    now: Date;
-    attemptKey: string;
-    confirmationKey: string;
-    audit: CommerceAudit;
-  }): Promise<void> {
-    return transaction(this.pool, async (client) => {
-      const order = await client.query<{ id: string; project_id: string }>(
-        `SELECT id, project_id FROM commerce_order WHERE creator_id = $1 AND id = $2
-           AND payment_status = 'paid' AND fulfillment_status = 'pending_confirmation'
-         FOR UPDATE`,
-        [input.creatorId, input.orderId],
-      );
-      if (!order.rowCount)
-        throw new CommerceError(
-          'conflict',
-          'order is not pending confirmation',
-        );
-      const attempt = await client.query(
-        `UPDATE reservation_attempt SET state = 'unavailable', updated_at = $5
-         WHERE creator_id = $1 AND order_id = $2 AND attempt_key = $3
-           AND confirmation_key = $4 AND kind = 'replacement' AND state = 'pending'`,
-        [
-          input.creatorId,
-          input.orderId,
-          input.attemptKey,
-          input.confirmationKey,
-          input.now,
-        ],
-      );
-      if (attempt.rowCount !== 1)
-        throw new CommerceError(
-          'conflict',
-          'replacement attempt is not pending',
-        );
-      const changed = await client.query(
-        `UPDATE commerce_order SET fulfillment_status = 'resolution_required',
-           confirmation_next_attempt_at = NULL,
-           confirmation_last_error = 'replacement reservation unavailable',
-           updated_at = $3 WHERE creator_id = $1 AND id = $2`,
-        [input.creatorId, input.orderId, input.now],
-      );
-      if (changed.rowCount !== 1)
-        throw new CommerceError(
-          'conflict',
-          'order is not pending confirmation',
-        );
-      await client.query(
-        `INSERT INTO commerce_confirmation_audit (creator_id, order_id, action, occurred_at)
-         VALUES ($1, $2, 'resolution_required', $3)`,
-        [input.creatorId, input.orderId, input.now],
-      );
-      await client.query(
-        `INSERT INTO commerce_alert (creator_id, order_id, type, created_at, next_attempt_at)
-         VALUES ($1, $2, 'replacement_unavailable', $3, $3)
-         ON CONFLICT (creator_id, order_id, type) DO NOTHING`,
-        [input.creatorId, input.orderId, input.now],
-      );
-      await appendAudit(client, input.creatorId, {
-        ...input.audit,
-        projectId: order.rows[0]!.project_id,
-      });
-    });
-  }
-
   async setResolutionRequired(input: {
     creatorId: string;
     orderId: string;
@@ -1598,11 +1300,6 @@ export class PostgresCommerceStore implements CommerceStore {
         product_ref: string;
         reservation_id: string | null;
         confirmation_key: string | null;
-        replacement_attempt_key: string | null;
-        replacement_confirmation_key: string | null;
-        replacement_state: 'pending' | 'reserved' | 'unavailable' | null;
-        replacement_reservation_id: string | null;
-        replacement_expires_at: Date | null;
         run_id: string | null;
         mode: NonNullable<ConfirmationWork['mode']>;
         params: Record<string, string> | null;
@@ -1614,18 +1311,11 @@ export class PostgresCommerceStore implements CommerceStore {
                 order_row.snapshot->'handoffParams' AS params,
                 order_row.snapshot->>'serviceUrl' AS service_url,
                 order_row.reservation_id, order_row.confirmation_key,
-                attempt.attempt_key AS replacement_attempt_key,
-                attempt.confirmation_key AS replacement_confirmation_key,
-                attempt.state AS replacement_state,
-                attempt.reservation_id AS replacement_reservation_id,
-                attempt.expires_at AS replacement_expires_at,
                 (SELECT log.correlation_id FROM audit_log AS log
                  WHERE log.entity_id = order_row.id::text
                    AND log.correlation_id IS NOT NULL
                  ORDER BY log.id LIMIT 1) AS run_id
          FROM commerce_order AS order_row
-         LEFT JOIN reservation_attempt AS attempt ON attempt.creator_id = order_row.creator_id
-           AND attempt.order_id = order_row.id AND attempt.kind = 'replacement'
          WHERE order_row.payment_status = 'paid' AND order_row.fulfillment_status = 'pending_confirmation'
            AND order_row.confirmation_next_attempt_at <= $1
          ORDER BY order_row.confirmation_next_attempt_at
@@ -1649,15 +1339,6 @@ export class PostgresCommerceStore implements CommerceStore {
         productRef: row.product_ref,
         reservationId: row.reservation_id,
         confirmationKey: row.confirmation_key,
-        replacement: row.replacement_attempt_key
-          ? {
-              attemptKey: row.replacement_attempt_key,
-              confirmationKey: row.replacement_confirmation_key!,
-              state: row.replacement_state!,
-              reservationId: row.replacement_reservation_id,
-              expiresAt: row.replacement_expires_at,
-            }
-          : null,
         runId: row.run_id,
         mode: row.mode,
         params: row.params ?? {},
@@ -3129,6 +2810,8 @@ export class PostgresCommerceStore implements CommerceStore {
       code_ciphertext: string | null;
       snapshot: PurchaseSnapshot;
       created_at: Date;
+      payment_due_at: Date | null;
+      link_id: string | null;
       redeemed_at: Date | null;
       service_url: string | null;
       entitlement_expires_at: Date | null;
@@ -3137,7 +2820,8 @@ export class PostgresCommerceStore implements CommerceStore {
     }>(
       `SELECT order_row.id, order_row.payment_status,
               order_row.fulfillment_status, order_row.snapshot,
-              order_row.created_at, claim.code_ciphertext, claim.redeemed_at,
+              order_row.created_at, order_row.payment_due_at, item.link_id,
+              claim.code_ciphertext, claim.redeemed_at,
               order_row.snapshot->>'offerServiceUrl' AS service_url,
               ent.expires_at AS entitlement_expires_at,
               ent.revoked_at AS entitlement_revoked_at,
@@ -3145,6 +2829,9 @@ export class PostgresCommerceStore implements CommerceStore {
        FROM purchase_handle AS handle
        JOIN commerce_order AS order_row
          ON order_row.creator_id = handle.creator_id AND order_row.id = handle.order_id
+       LEFT JOIN sellable_item AS item
+         ON item.creator_id = order_row.creator_id
+        AND item.id = order_row.sellable_item_id
        LEFT JOIN claim_code AS claim
          ON claim.creator_id = order_row.creator_id
         AND claim.id = order_row.claim_id
@@ -3164,6 +2851,8 @@ export class PostgresCommerceStore implements CommerceStore {
         row.redeemed_at === null ? row.code_ciphertext : null,
       snapshot: row.snapshot,
       createdAt: row.created_at,
+      paymentDueAt: row.payment_due_at,
+      offerLinkId: row.link_id,
       redeemedAt: row.redeemed_at,
       serviceUrl: row.service_url,
       entitlement:

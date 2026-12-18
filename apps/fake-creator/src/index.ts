@@ -97,8 +97,6 @@ const usage: FakeUsageOptions | undefined =
 
 const fake = createFakeCreator({
   ...(serverKey ? { serverKey } : {}),
-  capacity: 1000,
-  reservationTtlSeconds: 3600,
   faults: true,
   ...(checkout ? { checkout } : {}),
   ...(usage ? { usage } : {}),

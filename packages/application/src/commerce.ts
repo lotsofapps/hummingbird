@@ -61,6 +61,8 @@ import type { LogWrite, RunLog } from '@hummingbird/observability';
 import { noRunLog } from '@hummingbird/observability';
 
 type CheckoutResult = CheckoutResponse & { purchase_handle: string };
+
+export const paymentWindowMs = 30 * 60_000;
 type IssuedPurchaseHandle = { purchase_handle: string };
 type PurchaseHandleRecord = {
   handleHash: string;
@@ -156,19 +158,12 @@ export type CheckoutRecord = {
   reservationAttemptKey: string;
   reservationId: string | null;
   reservationExpiresAt: Date | null;
+  paymentDueAt: Date | null;
   providerSessionId: string | null;
   providerCheckoutUrlCiphertext: string | null;
   providerCheckoutExpiresAt: Date | null;
   checkoutNonceCiphertext?: string | null;
   checkoutNonceHash?: string | null;
-};
-
-export type ReplacementReservation = {
-  attemptKey: string;
-  confirmationKey: string;
-  state: 'pending' | 'reserved' | 'unavailable';
-  reservationId: string | null;
-  expiresAt: Date | null;
 };
 
 export type ConfirmationWork = {
@@ -178,7 +173,6 @@ export type ConfirmationWork = {
   productRef: string;
   reservationId: string | null;
   confirmationKey: string | null;
-  replacement: ReplacementReservation | null;
   /** The run id that opened the order, so the sweep joins the buyer's run. */
   runId?: string | null;
   mode?: ProjectMode;
@@ -188,7 +182,6 @@ export type ConfirmationWork = {
 
 export type PublishedItem = {
   snapshot: PurchaseSnapshot;
-  metadataExpiresAt: Date | null;
   providerPriceId?: string | null;
   checkoutUrl?: string | null;
   /** Display name for the buyer page; the project name is the fallback. */
@@ -257,6 +250,7 @@ export type PaymentOrder = {
   providerSessionId: string | null;
   productRef: string;
   createdAt: Date;
+  paymentDueAt: Date | null;
   checkoutNonceHash?: string | null;
   mode?: ProjectMode;
 };
@@ -367,14 +361,6 @@ export type TicketSpendResult =
 
 export type CommerceStore = {
   findPublishedItem(linkId: string): Promise<PublishedItem | null>;
-  saveItemMetadata(input: {
-    creatorId: string;
-    sellableItemId: string;
-    productRef: string;
-    metadata: { name: string; description: string; image_url: string };
-    now: Date;
-    expiresAt: Date;
-  }): Promise<void>;
   findCheckout(input: {
     creatorId: string;
     sellableItemId: string;
@@ -389,6 +375,7 @@ export type CommerceStore = {
     purchaseHandleKeyVersion: string;
     providerIdempotencyKey: string;
     reservationAttemptKey: string;
+    paymentDueAt: Date;
     recoveryEmail: { ciphertext: string; hash: string; deleteAt: Date } | null;
     couponCode?: string | null;
     checkoutNonceHash?: string;
@@ -396,14 +383,6 @@ export type CommerceStore = {
     now: Date;
     audit: CommerceAudit;
   }): Promise<CheckoutRecord>;
-  saveReservation(input: {
-    record: CheckoutRecord;
-    result:
-      | { status: 'reserved'; reservationId: string; expiresAt: Date }
-      | { status: 'unavailable' };
-    now: Date;
-    audit: CommerceAudit;
-  }): Promise<void>;
   saveProviderCheckout(input: {
     record: CheckoutRecord;
     providerSessionId: string;
@@ -428,15 +407,20 @@ export type CommerceStore = {
     checkoutKey?: string | undefined;
     amountMinor: number;
     currency: string;
+    claimCodeHash: string;
+    claimCodeCiphertext: string;
     now: Date;
     audit: CommerceAudit;
   }): Promise<
-    | { outcome: 'paid' | 'duplicate'; confirmationKey: string }
+    | { outcome: 'paid'; claimId: string }
+    | { outcome: 'duplicate' }
     | {
         outcome: 'refused';
         reason: 'key' | 'late' | 'state' | 'tenant';
       }
   >;
+  /** Close pending platform checkouts whose payment window has passed. */
+  closeDueOrders(now: Date, limit: number): Promise<number>;
   quoteCoupon?(input: {
     creatorId: string;
     sellableItemId: string;
@@ -448,31 +432,6 @@ export type CommerceStore = {
   }): Promise<{ discountMinor: number; finalPriceMinor: number } | null>;
   releaseExpiredCoupons?(now: Date): Promise<number>;
   releaseCoupon?(orderId: string, now: Date): Promise<void>;
-  startReplacementReservation(input: {
-    creatorId: string;
-    orderId: string;
-    now: Date;
-    attemptKey: string;
-    confirmationKey: string;
-    audit: CommerceAudit;
-  }): Promise<ReplacementReservation>;
-  saveReplacementReservation(input: {
-    creatorId: string;
-    orderId: string;
-    now: Date;
-    attemptKey: string;
-    confirmationKey: string;
-    result: { status: 'reserved'; reservationId: string; expiresAt: Date };
-    audit: CommerceAudit;
-  }): Promise<ReplacementReservation>;
-  markReplacementUnavailable(input: {
-    creatorId: string;
-    orderId: string;
-    now: Date;
-    attemptKey: string;
-    confirmationKey: string;
-    audit: CommerceAudit;
-  }): Promise<void>;
   setResolutionRequired(input: {
     creatorId: string;
     orderId: string;
@@ -606,6 +565,8 @@ export type CommerceStore = {
     claimCodeCiphertext: string | null;
     snapshot: PurchaseSnapshot;
     createdAt: Date;
+    paymentDueAt: Date | null;
+    offerLinkId: string | null;
     redeemedAt: Date | null;
     serviceUrl: string | null;
     entitlement: {
@@ -984,7 +945,10 @@ export function createCommerceUseCases({
     };
   }
 
-  async function deliverClaim(work: ConfirmationWork, code: string) {
+  async function deliverClaim(
+    work: { creatorId: string; orderId: string },
+    code: string,
+  ) {
     try {
       const ciphertext = await store.getRecoveryEmail(
         work.creatorId,
@@ -1012,246 +976,76 @@ export function createCommerceUseCases({
     }
   }
 
-  async function recordConfirmationFailure(
+  /**
+   * Legacy retry for orders that were already `pending_confirmation` before
+   * the 30-minute payment window shipped. New orders never enter that state:
+   * a paid notice issues the claim at once. This path only drains old rows
+   * and stays until none remain.
+   */
+  async function legacyConfirm(
     work: ConfirmationWork,
-    error: string,
-  ) {
-    await store.recordConfirmationFailure({
-      creatorId: work.creatorId,
-      orderId: work.orderId,
-      now: now(),
-      error,
-    });
-  }
-
-  async function startReplacement(work: ConfirmationWork, run: RunLog) {
-    if (work.replacement) return work.replacement;
+    run: RunLog,
+  ): Promise<boolean> {
     const at = now();
-    return store.startReplacementReservation({
-      creatorId: work.creatorId,
-      orderId: work.orderId,
-      now: at,
-      attemptKey: random(),
-      confirmationKey: `confirm:${work.orderId}:replacement:${random()}`,
-      audit: withRun(
-        audit(
-          'system',
-          'creator-reservation',
-          'reservation_attempt',
-          work.orderId,
-          'replacement_reservation_started',
-          { reservationId: work.reservationId },
-          { state: 'pending' },
-          sha256(work.orderId),
-          sha256(`replacement:${work.orderId}`),
-          at,
-        ),
-        run,
-      ),
-    });
-  }
-
-  async function requireResolution(
-    work: ConfirmationWork,
-    reason: string,
-    run: RunLog,
-  ) {
-    await store.setResolutionRequired({
-      creatorId: work.creatorId,
-      orderId: work.orderId,
-      now: now(),
-      reason,
-      audit: withRun(
-        audit(
-          'system',
-          'creator-confirmation',
-          'order',
-          work.orderId,
-          'resolution_required',
-          { fulfillmentStatus: 'pending_confirmation' },
-          { fulfillmentStatus: 'resolution_required', reason },
-          sha256(work.orderId),
-          sha256(`resolution:${work.orderId}`),
-          now(),
-        ),
-        run,
-      ),
-    });
-  }
-
-  async function markUnavailable(
-    work: ConfirmationWork,
-    replacement: ReplacementReservation,
-    at: Date,
-    run: RunLog,
-  ) {
-    await store.markReplacementUnavailable({
-      creatorId: work.creatorId,
-      orderId: work.orderId,
-      now: at,
-      attemptKey: replacement.attemptKey,
-      confirmationKey: replacement.confirmationKey,
-      audit: withRun(
-        audit(
-          'system',
-          'creator-confirmation',
-          'order',
-          work.orderId,
-          'resolution_required',
-          { fulfillmentStatus: 'pending_confirmation' },
-          {
-            fulfillmentStatus: 'resolution_required',
-            reason: 'replacement reservation unavailable',
-          },
-          sha256(work.orderId),
-          sha256(replacement.attemptKey),
-          at,
-        ),
-        run,
-      ),
-    });
-  }
-
-  async function reserveReplacement(
-    work: ConfirmationWork,
-    replacement: ReplacementReservation,
-    run: RunLog,
-  ) {
-    if (replacement.state === 'unavailable') {
-      await markUnavailable(work, replacement, now(), run);
-      return false;
-    }
-    if (replacement.state === 'pending') {
-      let result: Awaited<ReturnType<ReservationService['reserve']>>;
-      try {
-        result = await creator.reserve({
-          connectionId: work.creatorConnectionId,
-          productRef: work.productRef,
-          attemptKey: replacement.attemptKey,
-          ...workContext(work),
-          ...runField(run),
-        });
-      } catch (error) {
-        await recordConfirmationFailure(
-          work,
-          error instanceof Error
-            ? error.message
-            : 'replacement reservation failed',
-        );
-        return false;
-      }
-      const at = now();
-      if (result.status === 'unavailable') {
-        await markUnavailable(work, replacement, at, run);
-        return false;
-      }
-      replacement = await store.saveReplacementReservation({
+    if (!work.reservationId || !work.confirmationKey) {
+      await store.recordConfirmationFailure({
         creatorId: work.creatorId,
         orderId: work.orderId,
         now: at,
-        attemptKey: replacement.attemptKey,
-        confirmationKey: replacement.confirmationKey,
-        result,
-        audit: withRun(
-          audit(
-            'system',
-            'creator-reservation',
-            'reservation_attempt',
-            work.orderId,
-            'replacement_reservation_created',
-            { state: 'pending' },
-            { state: 'reserved', reservationId: result.reservationId },
-            sha256(work.orderId),
-            sha256(replacement.attemptKey),
-            at,
-          ),
-          run,
-        ),
+        error: 'reservation confirmation data missing',
       });
-    }
-    if (!replacement.reservationId) {
-      await recordConfirmationFailure(
-        work,
-        'replacement reservation data missing',
-      );
-      return false;
-    }
-    return tryConfirm(
-      {
-        ...work,
-        reservationId: replacement.reservationId,
-        confirmationKey: replacement.confirmationKey,
-        replacement,
-      },
-      sha256(work.orderId),
-      sha256(replacement.attemptKey),
-      run,
-    );
-  }
-
-  async function tryConfirm(
-    work: ConfirmationWork,
-    payloadHash: string,
-    keyHash: string,
-    run: RunLog,
-  ): Promise<boolean> {
-    if (!work.replacement && (!work.reservationId || !work.confirmationKey)) {
-      await recordConfirmationFailure(
-        work,
-        'reservation confirmation data missing',
-      );
-      return false;
-    }
-    if (
-      work.replacement?.state === 'pending' ||
-      work.replacement?.state === 'unavailable'
-    )
-      return reserveReplacement(work, work.replacement, run);
-
-    const reservationId = work.replacement?.reservationId ?? work.reservationId;
-    const confirmationKey =
-      work.replacement?.confirmationKey ?? work.confirmationKey;
-    if (!reservationId || !confirmationKey) {
-      await recordConfirmationFailure(
-        work,
-        'reservation confirmation data missing',
-      );
       return false;
     }
     let result: Awaited<ReturnType<ReservationService['confirm']>>;
     try {
       result = await creator.confirm({
         connectionId: work.creatorConnectionId,
-        reservationId,
-        confirmationKey,
+        reservationId: work.reservationId,
+        confirmationKey: work.confirmationKey,
         ...workContext(work),
         ...runField(run),
       });
     } catch (error) {
-      await recordConfirmationFailure(
-        work,
-        error instanceof Error ? error.message : 'confirmation failed',
-      );
+      await store.recordConfirmationFailure({
+        creatorId: work.creatorId,
+        orderId: work.orderId,
+        now: now(),
+        error: error instanceof Error ? error.message : 'confirmation failed',
+      });
       return false;
     }
-    if (result === 'expired' || result === 'unknown') {
-      if (work.replacement) {
-        await requireResolution(
-          work,
-          `replacement confirmation ${result}`,
+    if (result !== 'consumed') {
+      const failedAt = now();
+      const reason = `reservation confirmation ${result}`;
+      await store.setResolutionRequired({
+        creatorId: work.creatorId,
+        orderId: work.orderId,
+        now: failedAt,
+        reason,
+        audit: withRun(
+          audit(
+            'system',
+            'creator-confirmation',
+            'order',
+            work.orderId,
+            'resolution_required',
+            { fulfillmentStatus: 'pending_confirmation' },
+            { fulfillmentStatus: 'resolution_required', reason },
+            sha256(work.orderId),
+            sha256(`resolution:${work.orderId}`),
+            failedAt,
+          ),
           run,
-        );
-        return false;
-      }
-      const replacement = await startReplacement(work, run);
-      return reserveReplacement(work, replacement, run);
+        ),
+      });
+      return false;
     }
     const code = random();
     const fulfilled = await store.completeFulfillment({
       creatorId: work.creatorId,
       orderId: work.orderId,
-      reservationId,
-      confirmationKey,
+      reservationId: work.reservationId,
+      confirmationKey: work.confirmationKey,
       codeHash: sha256(code),
       codeCiphertext: encryption.encrypt(code),
       now: now(),
@@ -1264,8 +1058,8 @@ export function createCommerceUseCases({
           'reservation_consumed',
           { fulfillmentStatus: 'pending_confirmation' },
           { fulfillmentStatus: 'fulfilled' },
-          payloadHash,
-          keyHash,
+          sha256(work.orderId),
+          sha256(work.confirmationKey ?? work.orderId),
           now(),
         ),
         run,
@@ -1277,6 +1071,25 @@ export function createCommerceUseCases({
     });
     await deliverClaim(work, code);
     return true;
+  }
+
+  /**
+   * Retry only orders that already reached `pending_confirmation` before this
+   * release. It stops issuing work once those rows are drained.
+   */
+  async function retryLegacyConfirmations(limit = 50): Promise<number> {
+    const work = await store.claimDueConfirmations(now(), limit);
+    let completed = 0;
+    for (const item of work) {
+      if (
+        await legacyConfirm(
+          item,
+          runFor(item.runId ?? `sweep-${item.orderId}-${now().getTime()}`),
+        )
+      )
+        completed += 1;
+    }
+    return completed;
   }
 
   async function quoteCoupon(
@@ -1307,23 +1120,6 @@ export function createCommerceUseCases({
     };
   }
 
-  async function retryConfirmations(limit = 50): Promise<number> {
-    const work = await store.claimDueConfirmations(now(), limit);
-    let completed = 0;
-    for (const item of work) {
-      if (
-        await tryConfirm(
-          item,
-          sha256(item.orderId),
-          sha256(`confirm:${item.orderId}`),
-          runFor(item.runId ?? `sweep-${item.orderId}-${now().getTime()}`),
-        )
-      )
-        completed += 1;
-    }
-    return completed;
-  }
-
   async function deliverAlerts(limit = 50): Promise<number> {
     const due = await store.claimDueAlerts(now(), limit);
     let delivered = 0;
@@ -1342,7 +1138,7 @@ export function createCommerceUseCases({
     return delivered;
   }
 
-  const metadataTtlMs = 5 * 60_000;
+  const SERVICE_NOT_ANSWERING = "the seller's service is not answering";
 
   type DisplayMetadata = {
     name: string;
@@ -1350,17 +1146,14 @@ export function createCommerceUseCases({
     image_url: string;
   };
 
-  // A published item always carries display metadata from publish (the publish
-  // path refuses to store an item without a fetched name), so this check only
-  // rejects a row that somehow has none. It keeps the 503 for the case where
-  // nothing at all is known, which the findPublishedItem query makes
-  // practically unreachable.
-  function knownMetadata(value: object): DisplayMetadata | null {
-    const candidate = value as Partial<DisplayMetadata>;
-    if (typeof candidate.name !== 'string' || candidate.name.length === 0)
-      return null;
+  function storedMetadata(item: PublishedItem): DisplayMetadata {
+    const candidate = (item.snapshot.metadata ??
+      {}) as Partial<DisplayMetadata>;
     return {
-      name: candidate.name,
+      name:
+        typeof candidate.name === 'string' && candidate.name.length > 0
+          ? candidate.name
+          : item.snapshot.slug,
       description:
         typeof candidate.description === 'string' ? candidate.description : '',
       image_url:
@@ -1368,63 +1161,34 @@ export function createCommerceUseCases({
     };
   }
 
-  async function itemMetadata(
+  async function checkAvailability(
     item: PublishedItem,
     run: RunLog,
-  ): Promise<DisplayMetadata> {
-    if (
-      item.metadataExpiresAt !== null &&
-      item.metadataExpiresAt.getTime() > now().getTime()
-    )
-      return item.snapshot.metadata as DisplayMetadata;
-    let metadata: DisplayMetadata;
+  ): Promise<{ available: boolean; unavailableReason: string | null }> {
     try {
-      const fetched = await creator.fetchMetadata({
+      const answer = await creator.checkAvailability({
         connectionId: item.snapshot.creatorConnectionId,
         productRef: item.snapshot.productRef,
         ...snapshotContext(item.snapshot),
         ...runField(run),
       });
-      metadata = {
-        name: fetched.name,
-        description: fetched.description,
-        image_url: fetched.image_url,
+      if (answer.available) return { available: true, unavailableReason: null };
+      return {
+        available: false,
+        unavailableReason: answer.reason ?? SERVICE_NOT_ANSWERING,
       };
     } catch (error) {
-      const known = knownMetadata(item.snapshot.metadata);
-      if (known) {
-        // A failed refresh must not hide a published item: the buyer keeps the
-        // metadata already loaded from metadata_cache or display_metadata.
-        log.warn(
-          {
-            event: 'metadata.refresh.failed',
-            slug: item.snapshot.slug,
-            product_ref: item.snapshot.productRef,
-            cause: error instanceof Error ? error.message : 'unknown error',
-          },
-          'creator metadata refresh failed; serving cached metadata',
-        );
-        return known;
-      }
-      throw new CommerceError('unavailable', 'item metadata unavailable');
+      log.warn(
+        {
+          event: 'availability.check.failed',
+          slug: item.snapshot.slug,
+          product_ref: item.snapshot.productRef,
+          cause: error instanceof Error ? error.message : 'unknown error',
+        },
+        'creator availability check failed; showing the offer unavailable',
+      );
+      return { available: false, unavailableReason: SERVICE_NOT_ANSWERING };
     }
-    const at = now();
-    await store.saveItemMetadata({
-      creatorId: item.snapshot.creatorId,
-      sellableItemId: item.snapshot.sellableItemId,
-      productRef: item.snapshot.productRef,
-      metadata,
-      now: at,
-      expiresAt: new Date(at.getTime() + metadataTtlMs),
-    });
-    return metadata;
-  }
-
-  async function freshSnapshot(
-    item: PublishedItem,
-    run: RunLog,
-  ): Promise<PurchaseSnapshot> {
-    return { ...item.snapshot, metadata: await itemMetadata(item, run) };
   }
 
   async function getPublicItem(
@@ -1433,13 +1197,10 @@ export function createCommerceUseCases({
   ): Promise<PublicItem | null> {
     const published = await store.findPublishedItem(linkId);
     if (!published) return null;
-    const snapshot = await freshSnapshot(published, run);
-    const metadata = snapshot.metadata as {
-      name: string;
-      description: string;
-      image_url: string;
-    };
+    const snapshot = published.snapshot;
+    const metadata = storedMetadata(published);
     const onSale = saleResult(published);
+    const availability = await checkAvailability(published, run);
     return {
       slug: snapshot.slug,
       name: metadata.name,
@@ -1455,7 +1216,10 @@ export function createCommerceUseCases({
       endpoint_url: snapshot.endpointUrl,
       seller_name: published.sellerName ?? 'the seller',
       operations: published.operations ?? {},
+      available: availability.available,
+      unavailable_reason: availability.unavailableReason,
       purchasable:
+        availability.available &&
         onSale.on_sale &&
         published.projectConfig.live.payment_path === 'provider_checkout' &&
         published.providerPriceId !== null,
@@ -2043,7 +1807,7 @@ export function createCommerceUseCases({
             'invalid_request',
             'provider price link is missing',
           );
-        const snapshot = await freshSnapshot(published, run);
+        const snapshot = published.snapshot;
         validatePurchaseSnapshot(snapshot);
         const purchaseNonce = random();
         const checkoutNonce = random();
@@ -2067,6 +1831,7 @@ export function createCommerceUseCases({
           purchaseHandleKeyVersion: handles.keyVersion,
           providerIdempotencyKey: random(),
           reservationAttemptKey: random(),
+          paymentDueAt: new Date(at.getTime() + paymentWindowMs),
           recoveryEmail: recoveryEmail
             ? {
                 ciphertext: encryption.encrypt(recoveryEmail),
@@ -2089,7 +1854,7 @@ export function createCommerceUseCases({
                 {},
                 {
                   paymentStatus: 'pending',
-                  fulfillmentStatus: 'awaiting_reservation',
+                  fulfillmentStatus: 'awaiting_payment',
                 },
                 payloadHash,
                 idempotencyKeyHash,
@@ -2114,115 +1879,6 @@ export function createCommerceUseCases({
       const checkoutNonce = created.checkoutNonceCiphertext
         ? encryption.decrypt(created.checkoutNonceCiphertext)
         : random();
-
-      let reservationId = created.reservationId;
-      let reservationExpiresAt = created.reservationExpiresAt;
-      if (!reservationId || !reservationExpiresAt) {
-        let reservation: Awaited<ReturnType<ReservationService['reserve']>>;
-        try {
-          const reserveForConnection = (
-            creator as CreatorService & {
-              reserveForConnection?: (input: {
-                connectionId: string;
-                productRef: string;
-                attemptKey: string;
-                mode?: ProjectMode;
-                params?: Record<string, string>;
-                serviceUrl?: string | null;
-                runId?: string | undefined;
-              }) => Promise<Awaited<ReturnType<ReservationService['reserve']>>>;
-            }
-          ).reserveForConnection;
-          reservation = reserveForConnection
-            ? await reserveForConnection({
-                connectionId: created.snapshot.creatorConnectionId,
-                productRef: created.snapshot.productRef,
-                attemptKey: created.reservationAttemptKey,
-                ...snapshotContext(created.snapshot),
-                ...runField(run),
-              })
-            : await creator.reserve({
-                connectionId: created.snapshot.creatorConnectionId,
-                productRef: created.snapshot.productRef,
-                attemptKey: created.reservationAttemptKey,
-                ...snapshotContext(created.snapshot),
-                ...runField(run),
-              });
-        } catch {
-          await store.releaseCoupon?.(created.orderId, now());
-          run.event('run.failed', {
-            cause: 'fulfillment reservation unavailable',
-            order_id: created.orderId,
-          });
-          throw new CommerceError(
-            'unavailable',
-            'fulfillment reservation unavailable',
-          );
-        }
-        if (reservation.status !== 'reserved') {
-          await store.saveReservation({
-            record: created,
-            result: reservation,
-            now: now(),
-            audit: withRun(
-              audit(
-                'system',
-                'creator-reservation',
-                'reservation_attempt',
-                created.orderId,
-                'reservation_unavailable',
-                { state: 'pending' },
-                { state: 'unavailable' },
-                payloadHash,
-                idempotencyKeyHash,
-                now(),
-              ),
-              run,
-            ),
-          });
-          run.event('run.failed', {
-            cause: 'fulfillment unavailable',
-            order_id: created.orderId,
-          });
-          throw new CommerceError('unavailable', 'fulfillment unavailable');
-        }
-        if (reservation.expiresAt.getTime() <= now().getTime() + 30_000) {
-          run.event('run.failed', {
-            cause: 'reservation expires too soon',
-            order_id: created.orderId,
-          });
-          throw new CommerceError(
-            'unavailable',
-            'reservation expires too soon',
-          );
-        }
-        await store.saveReservation({
-          record: created,
-          result: reservation,
-          now: now(),
-          audit: withRun(
-            audit(
-              'system',
-              'creator-reservation',
-              'reservation_attempt',
-              created.orderId,
-              'reservation_created',
-              { state: 'pending' },
-              { state: 'reserved', reservationId: reservation.reservationId },
-              payloadHash,
-              idempotencyKeyHash,
-              now(),
-            ),
-            run,
-          ),
-        });
-        run.event('reservation.created', {
-          order_id: created.orderId,
-          reservation_id: reservation.reservationId,
-        });
-        reservationId = reservation.reservationId;
-        reservationExpiresAt = reservation.expiresAt;
-      }
 
       let checkoutUrl: string;
       if (created.snapshot.checkoutUrl) {
@@ -2298,7 +1954,9 @@ export function createCommerceUseCases({
             )}`,
             checkoutUrlCiphertext: encryption.encrypt(checkoutUrl),
             handoffResult: checkoutUrl,
-            expiresAt: reservationExpiresAt!,
+            expiresAt:
+              created.paymentDueAt ??
+              new Date(now().getTime() + paymentWindowMs),
             now: now(),
             audit: withRun(
               audit(
@@ -2341,21 +1999,25 @@ export function createCommerceUseCases({
 
     /**
      * A creator-authenticated notice that checkout finished. The order must be
-     * theirs and pending, the notice must be inside the seven-day key window,
-     * and it records the actual amount and currency the provider reported,
-     * even when they differ from the order snapshot. A refused notice writes
-     * nothing but its audit row.
+     * theirs and pending, the notice must arrive before `payment_due_at`, and
+     * it records the actual amount and currency the provider reported, even
+     * when they differ from the order snapshot. An accepted notice issues the
+     * claim code in the same transaction and emails it afterwards, best effort.
+     * A refused notice changes no order state.
      */
-    async markPaidNotice(input: {
-      creatorId: string;
-      orderId: string;
-      actorId: string;
-      source: 'service' | 'dashboard';
-      checkoutKey?: string | undefined;
-      amountMinor: number;
-      currency: string;
-      mode?: ProjectMode | undefined;
-    }): Promise<{ outcome: 'paid' | 'duplicate' }> {
+    async markPaidNotice(
+      input: {
+        creatorId: string;
+        orderId: string;
+        actorId: string;
+        source: 'service' | 'dashboard';
+        checkoutKey?: string | undefined;
+        amountMinor: number;
+        currency: string;
+        mode?: ProjectMode | undefined;
+      },
+      run: RunLog = noRunLog,
+    ): Promise<{ outcome: 'paid' | 'duplicate' }> {
       if (!store.recordPaidNotice)
         throw new CommerceError('unavailable', 'paid notices are unavailable');
       const order = await store.getOrderForPayment(input.orderId);
@@ -2371,6 +2033,7 @@ export function createCommerceUseCases({
           'the paid notice mode does not match the order',
         );
       const at = now();
+      const code = random();
       const recorded = await store.recordPaidNotice({
         creatorId: input.creatorId,
         order,
@@ -2379,6 +2042,8 @@ export function createCommerceUseCases({
         checkoutKey: input.checkoutKey,
         amountMinor: input.amountMinor,
         currency: input.currency,
+        claimCodeHash: sha256(code),
+        claimCodeCiphertext: encryption.encrypt(code),
         now: at,
         audit: audit(
           'creator_service',
@@ -2399,13 +2064,21 @@ export function createCommerceUseCases({
         if (recorded.reason === 'key')
           throw new CommerceError('forbidden', 'checkout key does not match');
         if (recorded.reason === 'late')
-          throw new CommerceError(
-            'conflict',
-            'the checkout key is older than seven days',
-          );
+          throw new CommerceError('conflict', 'the payment window has closed');
         throw new CommerceError('conflict', 'the order is not pending payment');
       }
-      return { outcome: recorded.outcome };
+      if (recorded.outcome === 'paid') {
+        run.event('claim.issued', {
+          order_id: input.orderId,
+          claim_id: recorded.claimId,
+        });
+        await deliverClaim(
+          { creatorId: input.creatorId, orderId: input.orderId },
+          code,
+        );
+        return { outcome: 'paid' };
+      }
+      return { outcome: 'duplicate' };
     },
 
     quoteCoupon,
@@ -2431,7 +2104,16 @@ export function createCommerceUseCases({
       }
       return expired;
     },
-    retryConfirmations,
+    expireUnpaidOrders: async (limit = 100) => {
+      let expired = 0;
+      while (expired < limit) {
+        const count = (await store.closeDueOrders(now(), limit - expired)) ?? 0;
+        if (count === 0) break;
+        expired += count;
+      }
+      return expired;
+    },
+    retryLegacyConfirmations,
     deliverAlerts,
     getPublicItem,
 
@@ -3013,6 +2695,8 @@ export function createCommerceUseCases({
         quota_unit: status.snapshot.quotaUnit,
         validity_seconds: status.snapshot.validitySeconds,
         created_at: status.createdAt.toISOString(),
+        payment_due_at: status.paymentDueAt?.toISOString() ?? null,
+        offer_link_id: status.offerLinkId,
         claimed_at: status.redeemedAt?.toISOString() ?? null,
         service_url: status.serviceUrl,
         access_active: accessActive,

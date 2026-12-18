@@ -204,21 +204,16 @@ describe('providers creator http', () => {
     ).rejects.toThrow('invalid creator reservation response');
   });
 
-  it('fetches display metadata for the configured product reference', async () => {
+  it('asks availability for the configured product reference', async () => {
     const request = vi.fn(
       async (url: URL, _options: RequestOptions, body: object) => {
-        expect(url.pathname).toBe('/api/v1/metadata');
+        expect(url.pathname).toBe('/api/v1/availability');
         expect(body).toEqual({
           product_ref: 'product-1',
           mode: 'live',
           params: {},
         });
-        return {
-          product_ref: 'product-1',
-          name: 'Starter',
-          description: 'A starter plan',
-          image_url: 'https://img.example/starter.png',
-        };
+        return { available: true };
       },
     );
     const service = createCreatorService(
@@ -235,30 +230,45 @@ describe('providers creator http', () => {
     );
 
     await expect(
-      service.fetchMetadata({
+      service.checkAvailability({
         connectionId: 'connection-1',
         productRef: 'product-1',
       }),
-    ).resolves.toEqual({
-      product_ref: 'product-1',
-      name: 'Starter',
-      description: 'A starter plan',
-      image_url: 'https://img.example/starter.png',
-    });
+    ).resolves.toEqual({ available: true });
     expect(request).toHaveBeenCalledOnce();
+  });
+
+  it('returns an unavailable answer with its reason', async () => {
+    const request = vi.fn(async () => ({
+      available: false,
+      reason: '  sold out for today  ',
+    }));
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'https://creator.example/api',
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+      },
+    );
+
+    await expect(
+      service.checkAvailability({
+        connectionId: 'connection-1',
+        productRef: 'product-1',
+      }),
+    ).resolves.toEqual({ available: false, reason: 'sold out for today' });
   });
 
   it('joins every request path to an endpoint saved with a trailing slash', async () => {
     const paths: string[] = [];
     const request = vi.fn(async (url: URL): Promise<unknown> => {
       paths.push(url.pathname);
-      if (url.pathname === '/api/v1/metadata')
-        return {
-          product_ref: 'product-1',
-          name: 'Starter',
-          description: 'A starter plan',
-          image_url: 'https://img.example/starter.png',
-        };
+      if (url.pathname === '/api/v1/availability') return { available: true };
       if (url.pathname === '/api/v1/reservations')
         return { status: 'unavailable' };
       return { status: 'consumed' };
@@ -276,7 +286,7 @@ describe('providers creator http', () => {
       },
     );
 
-    await service.fetchMetadata({
+    await service.checkAvailability({
       connectionId: 'connection-1',
       productRef: 'product-1',
     });
@@ -291,18 +301,15 @@ describe('providers creator http', () => {
       confirmationKey: 'confirmation-1',
     });
     expect(paths).toEqual([
-      '/api/v1/metadata',
+      '/api/v1/availability',
       '/api/v1/reservations',
       '/api/v1/reservations/confirm',
     ]);
   });
 
-  it('rejects metadata for a different product reference', async () => {
+  it('rejects malformed availability', async () => {
     const request = vi.fn(async () => ({
-      product_ref: 'product-2',
-      name: 'Starter',
-      description: 'A starter plan',
-      image_url: 'https://img.example/starter.png',
+      available: 'yes',
     }));
     const service = createCreatorService(
       {
@@ -318,44 +325,14 @@ describe('providers creator http', () => {
     );
 
     await expect(
-      service.fetchMetadata({
-        connectionId: 'connection-1',
-        productRef: 'product-1',
-      }),
-    ).rejects.toMatchObject({
-      name: 'CreatorRequestError',
-      kind: 'product_mismatch',
-      message: 'creator metadata product reference does not match the item',
-    });
-  });
-
-  it('rejects malformed metadata', async () => {
-    const request = vi.fn(async () => ({
-      product_ref: 'product-1',
-      name: '',
-    }));
-    const service = createCreatorService(
-      {
-        forCreatorConnection: vi.fn(async () => ({
-          endpointUrl: 'https://creator.example/api',
-          bearerToken: 'secret-token',
-        })),
-      },
-      {
-        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
-        request,
-      },
-    );
-
-    await expect(
-      service.fetchMetadata({
+      service.checkAvailability({
         connectionId: 'connection-1',
         productRef: 'product-1',
       }),
     ).rejects.toMatchObject({
       name: 'CreatorRequestError',
       kind: 'invalid_response',
-      message: 'invalid creator metadata response',
+      message: 'invalid creator availability response',
     });
   });
 
@@ -388,7 +365,7 @@ describe('providers creator http', () => {
           },
         );
         const error = await service
-          .fetchMetadata({
+          .checkAvailability({
             connectionId: 'connection-1',
             productRef: 'product-1',
           })
@@ -427,7 +404,7 @@ describe('providers creator http', () => {
     );
 
     await expect(
-      service.fetchMetadata({
+      service.checkAvailability({
         connectionId: 'connection-1',
         productRef: 'product-1',
       }),
@@ -639,14 +616,7 @@ describe('providers creator http', () => {
       request.resume();
       request.on('end', () => {
         response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(
-          JSON.stringify({
-            product_ref: 'product-1',
-            name: 'Local stub',
-            description: 'Served over plain HTTP on loopback.',
-            image_url: 'https://img.example/local.png',
-          }),
-        );
+        response.end(JSON.stringify({ available: true }));
       });
     });
     await new Promise<void>((resolve) =>
@@ -666,11 +636,11 @@ describe('providers creator http', () => {
         },
       );
       await expect(
-        service.fetchMetadata({
+        service.checkAvailability({
           connectionId: 'connection-1',
           productRef: 'product-1',
         }),
-      ).resolves.toMatchObject({ name: 'Local stub' });
+      ).resolves.toEqual({ available: true });
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -687,13 +657,7 @@ describe('creator HTTP client', () => {
     const request = vi.fn(
       async (url: URL, options: RequestOptions, body: object) => {
         calls.push({ options, body: body as Record<string, unknown> });
-        if (url.pathname.endsWith('/metadata'))
-          return {
-            product_ref: 'product-1',
-            name: 'Starter',
-            description: 'A starter plan',
-            image_url: 'https://img.example/starter.png',
-          };
+        if (url.pathname.endsWith('/availability')) return { available: true };
         if (url.pathname.endsWith('/reservations'))
           return { status: 'unavailable' };
         return { status: 'consumed' };
@@ -741,7 +705,7 @@ describe('creator HTTP client', () => {
       reservationId: 'r-1',
       confirmationKey: 'c-1',
     });
-    await service.fetchMetadata({ ...context, productRef: 'product-1' });
+    await service.checkAvailability({ ...context, productRef: 'product-1' });
     expect(calls).toHaveLength(4);
     for (const call of calls) {
       expect(call.options.headers).toMatchObject({

@@ -78,8 +78,8 @@ export type FakeBuyerResult = {
 
 const defaultJournalDir = 'var/runs';
 const defaultTimeoutMs = 15_000;
-// Fulfilment is driven by the Creator API's 30-second confirmation sweep, not
-// by the paid notice itself, so the wait must clear one full interval.
+// The paid notice issues the claim at once. The wait covers a slow local
+// database and any transient retries without blocking the run forever.
 const purchaseTimeoutMs = 45_000;
 const priceMinor = 500;
 const currency = 'USD';
@@ -526,7 +526,7 @@ export async function runFakeBuyer(
               creator_connection_id: creatorConnectionId,
               display_metadata: {
                 name: 'Fake buyer item',
-                description: 'Replaced by the creator endpoint on publish.',
+                description: 'Sold by the fake buyer smoke run.',
                 image_url: 'https://img.example/fake-buyer.png',
               },
             },
@@ -595,6 +595,10 @@ export async function runFakeBuyer(
           ),
           'GET',
           `/v1/public/items/${encodeURIComponent(item.linkId)}`,
+        );
+        expect(
+          booleanField(result.payload, 'available'),
+          'the public item is not available from the seller service',
         );
         return {
           priceMinor: numberField(result.payload, 'price_minor'),

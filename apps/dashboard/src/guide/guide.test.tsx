@@ -22,9 +22,7 @@ describe('public Hummingbird guide', () => {
     expect(html).toContain('Errors');
     expect(html).toContain('flea-market-dashboard.onrender.com');
     expect(html).toContain('http://127.0.0.1:8080');
-    expect(html).toContain('POST /v1/metadata');
-    expect(html).toContain('POST /v1/reservations');
-    expect(html).toContain('POST /v1/reservations/confirm');
+    expect(html).toContain('POST /v1/availability');
     expect(html).toContain('hb_use');
     expect(html).toContain('href="/guide.md"');
     expect(html).toContain('href="/llms.txt"');

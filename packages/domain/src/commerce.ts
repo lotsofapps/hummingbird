@@ -6,7 +6,8 @@ export type FulfillmentStatus =
   | 'awaiting_payment'
   | 'pending_confirmation'
   | 'fulfilled'
-  | 'resolution_required';
+  | 'resolution_required'
+  | 'expired';
 
 export function canIssueClaim(
   paymentStatus: PaymentStatus,
