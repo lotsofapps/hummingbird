@@ -61,6 +61,19 @@ async function request<T>(
   return payload as T;
 }
 
+async function listPurchases(): Promise<PurchaseList> {
+  // A pre-list single-handle fm_purchase cookie is scoped to
+  // /v1/public/purchase, so the browser does not send it to the list route.
+  // Reading status first migrates a valid legacy handle to the list cookie.
+  try {
+    await request<PurchaseStatus>('GET', '/v1/public/purchase');
+  } catch (error) {
+    // 404 means no remembered purchase; the list below answers empty.
+    if (!(error instanceof ApiError) || error.status !== 404) throw error;
+  }
+  return request<PurchaseList>('GET', '/v1/public/purchases');
+}
+
 export const api = {
   publicItem: (linkId: string) =>
     request<PublicItem>(
@@ -86,7 +99,7 @@ export const api = {
         ? `/v1/public/purchase?order_id=${encodeURIComponent(orderId)}`
         : '/v1/public/purchase',
     ),
-  purchases: () => request<PurchaseList>('GET', '/v1/public/purchases'),
+  purchases: listPurchases,
   previewClaim: (claim_code: string) =>
     request<ClaimPreview>('POST', '/v1/public/claims/preview', {
       claim_code,

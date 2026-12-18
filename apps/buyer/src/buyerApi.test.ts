@@ -123,6 +123,9 @@ describe('buyer API client', () => {
       expect.objectContaining({ method: 'GET', credentials: 'include' }),
     );
 
+    fetchMock.mockReturnValueOnce(
+      json(404, { code: 'not_found', message: 'purchase not found' }),
+    );
     fetchMock.mockReturnValueOnce(json(200, { purchases: [] }));
     expect(await api.purchases()).toEqual({ purchases: [] });
     expect(fetchMock).toHaveBeenLastCalledWith(
@@ -146,6 +149,35 @@ describe('buyer API client', () => {
         body: JSON.stringify({ claim_code: 'code-1' }),
       }),
     );
+  });
+
+  it('reads the purchase list after a status read migrates a legacy cookie', async () => {
+    const purchases = [
+      {
+        order_id: 'order-1',
+        offer_name: 'Starter',
+        created_at: '2026-12-01T00:00:00.000Z',
+        payment_status: 'paid',
+        fulfillment_status: 'fulfilled',
+        claimed_at: null,
+        access_active: false,
+        use_link: null,
+      },
+    ];
+    fetchMock
+      .mockReturnValueOnce(
+        json(200, {
+          payment_status: 'paid',
+          fulfillment_status: 'fulfilled',
+          claim_code: null,
+        }),
+      )
+      .mockReturnValueOnce(json(200, { purchases }));
+    expect(await api.purchases()).toEqual({ purchases });
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/public/purchase',
+      '/v1/public/purchases',
+    ]);
   });
 
   it('checks a claim code preview without redeeming it', async () => {
