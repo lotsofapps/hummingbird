@@ -3,7 +3,10 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAesGcmEncryption } from '@hummingbird/application/commerce';
 import type { OfferAudit } from '@hummingbird/application/offers';
-import { createOfferUseCases } from '@hummingbird/application/offers';
+import {
+  PlanInUseError,
+  createOfferUseCases,
+} from '@hummingbird/application/offers';
 import { PostgresCreatorKeyReader, hashCreatorKey } from './auth.js';
 import { PostgresConnectionStore } from './connections.js';
 import { PostgresOfferStore } from './offers.js';
@@ -1567,6 +1570,346 @@ suite('db offers integration', () => {
       `SELECT 1 FROM audit_log
        WHERE creator_id = $1 AND action = 'plan_rolled_back'`,
       [creatorId],
+    );
+    expect(audits.rowCount).toBe(0);
+  });
+
+  it('renames every version and the current pointer while keeping version terms immutable', async () => {
+    const useCases = offersUseCases();
+    const first = await useCases.createPlan(creatorId, projectId, {
+      name: 'starter',
+      ...planBody(),
+    });
+    const second = await useCases.addPlanVersion(
+      creatorId,
+      projectId,
+      'starter',
+      {
+        project_id: projectId,
+        price_minor: 900,
+        currency: 'USD',
+        quota: 250,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: { call: 3 },
+      },
+    );
+    const heldItem = await useCases.createItem(
+      creatorId,
+      projectId,
+      item(first.id, 'item-one'),
+    );
+
+    const renamed = await useCases.renamePlan(creatorId, projectId, 'starter', {
+      project_id: projectId,
+      name: '  Growth  ',
+    });
+    expect(renamed).toMatchObject({
+      id: second.id,
+      name: 'Growth',
+      version: 2,
+      current: true,
+    });
+
+    const versions = await pool.query<{ name: string; version: number }>(
+      `SELECT name, version FROM plan_version
+       WHERE creator_id = $1 AND project_id = $2 ORDER BY version`,
+      [creatorId, projectId],
+    );
+    expect(versions.rows).toEqual([
+      { name: 'Growth', version: 1 },
+      { name: 'Growth', version: 2 },
+    ]);
+    const pointers = await pool.query<{
+      name: string;
+      plan_version_id: string;
+    }>(
+      `SELECT name, plan_version_id FROM plan_current
+       WHERE creator_id = $1 AND project_id = $2`,
+      [creatorId, projectId],
+    );
+    expect(pointers.rows).toEqual([
+      { name: 'Growth', plan_version_id: second.id },
+    ]);
+
+    // An offer keeps pointing at the same version id after the rename.
+    const heldAfter = await useCases.getItem(creatorId, projectId, heldItem.id);
+    expect(heldAfter.item.plan_version_id).toBe(first.id);
+    expect(heldAfter.plan_version.name).toBe('Growth');
+
+    const audits = await pool.query<{
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+      project_id: string;
+    }>(
+      `SELECT before_state, after_state, project_id FROM audit_log
+       WHERE creator_id = $1 AND action = 'plan_renamed'`,
+      [creatorId],
+    );
+    expect(audits.rows).toEqual([
+      {
+        before_state: { name: 'starter' },
+        after_state: { name: 'Growth' },
+        project_id: projectId,
+      },
+    ]);
+
+    await expect(
+      pool.query(
+        `UPDATE plan_version SET price_minor = price_minor + 1 WHERE id = $1`,
+        [first.id],
+      ),
+    ).rejects.toThrow('plan_version is immutable');
+  });
+
+  it('refuses a rename collision, missing plan or another project or creator', async () => {
+    const useCases = offersUseCases();
+    await useCases.createPlan(creatorId, projectId, {
+      name: 'starter',
+      ...planBody(),
+    });
+    await useCases.createPlan(creatorId, projectId, {
+      name: 'growth',
+      ...planBody(),
+    });
+    const second = await store.createProject({
+      creatorId,
+      name: 'Second',
+      now,
+      audit: audit('project_created', 'project', 'Second'),
+    });
+    const other = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const otherProjectId = await createDefaultProject(other.rows[0]!.id);
+    await store.createPlan({
+      creatorId: other.rows[0]!.id,
+      projectId: otherProjectId,
+      name: 'starter',
+      plan: plan(),
+      now,
+      audit: audit('plan_created', 'plan_version', 'starter'),
+    });
+
+    await expect(
+      useCases.renamePlan(creatorId, projectId, 'starter', {
+        project_id: projectId,
+        name: 'growth',
+      }),
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      message: 'a plan named "growth" already exists in this project',
+    });
+    await expect(
+      useCases.renamePlan(creatorId, projectId, 'missing', {
+        project_id: projectId,
+        name: 'other',
+      }),
+    ).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'plan not found',
+    });
+    await expect(
+      useCases.renamePlan(creatorId, second.id, 'starter', {
+        project_id: second.id,
+        name: 'other',
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      useCases.renamePlan(creatorId, otherProjectId, 'starter', {
+        project_id: otherProjectId,
+        name: 'other',
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    const plans = await store.listPlans(creatorId, projectId);
+    expect(plans.map((plan) => plan.name).sort()).toEqual([
+      'growth',
+      'starter',
+    ]);
+    const foreign = await store.listPlans(other.rows[0]!.id, otherProjectId);
+    expect(foreign.map((plan) => plan.name)).toEqual(['starter']);
+    const audits = await pool.query(
+      `SELECT 1 FROM audit_log WHERE action = 'plan_renamed'`,
+    );
+    expect(audits.rowCount).toBe(0);
+  });
+
+  it('deletes an unreferenced plan with every version and its current pointer', async () => {
+    const useCases = offersUseCases();
+    await useCases.createPlan(creatorId, projectId, {
+      name: 'starter',
+      ...planBody(),
+    });
+    const second = await useCases.addPlanVersion(
+      creatorId,
+      projectId,
+      'starter',
+      {
+        project_id: projectId,
+        price_minor: 900,
+        currency: 'USD',
+        quota: 250,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: { call: 3 },
+      },
+    );
+    await useCases.createPlan(creatorId, projectId, {
+      name: 'growth',
+      ...planBody(),
+    });
+    const secondProject = await store.createProject({
+      creatorId,
+      name: 'Second',
+      now,
+      audit: audit('project_created', 'project', 'Second'),
+    });
+    await useCases.createPlan(creatorId, secondProject.id, {
+      name: 'starter',
+      ...planBody(),
+    });
+
+    const deleted = await useCases.deletePlan(creatorId, projectId, 'starter');
+    expect(deleted).toEqual({ name: 'starter', versions: 2 });
+
+    expect(
+      (await store.listPlans(creatorId, projectId)).map((plan) => plan.name),
+    ).toEqual(['growth']);
+    const remaining = await pool.query<{ name: string }>(
+      `SELECT name FROM plan_version
+       WHERE creator_id = $1 AND project_id = $2`,
+      [creatorId, projectId],
+    );
+    expect(remaining.rows).toEqual([{ name: 'growth' }]);
+    const pointers = await pool.query<{ name: string }>(
+      `SELECT name FROM plan_current
+       WHERE creator_id = $1 AND project_id = $2`,
+      [creatorId, projectId],
+    );
+    expect(pointers.rows).toEqual([{ name: 'growth' }]);
+
+    // A plan with the same name in another project is not touched.
+    expect(
+      (await store.listPlans(creatorId, secondProject.id)).map(
+        (plan) => plan.name,
+      ),
+    ).toEqual(['starter']);
+
+    const audits = await pool.query<{
+      entity_id: string;
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+      project_id: string;
+    }>(
+      `SELECT entity_id, before_state, after_state, project_id FROM audit_log
+       WHERE creator_id = $1 AND action = 'plan_deleted'`,
+      [creatorId],
+    );
+    expect(audits.rows).toEqual([
+      {
+        entity_id: second.id,
+        before_state: { name: 'starter', versions: [1, 2] },
+        after_state: {},
+        project_id: projectId,
+      },
+    ]);
+
+    await expect(
+      useCases.deletePlan(creatorId, projectId, 'starter'),
+    ).rejects.toMatchObject({ code: 'not_found', message: 'plan not found' });
+  });
+
+  it('refuses to delete a plan an offer still names and deletes nothing', async () => {
+    const useCases = offersUseCases();
+    const version = await useCases.createPlan(creatorId, projectId, {
+      name: 'starter',
+      ...planBody(),
+    });
+    await useCases.createItem(creatorId, projectId, item(version.id, 'item-b'));
+    await useCases.createItem(creatorId, projectId, item(version.id, 'item-a'));
+
+    const attempt = useCases.deletePlan(creatorId, projectId, 'starter');
+    await expect(attempt).rejects.toBeInstanceOf(PlanInUseError);
+    await expect(attempt).rejects.toMatchObject({
+      itemSlugs: ['item-a', 'item-b'],
+      message: 'an offer still names this plan: item-a, item-b',
+    });
+
+    expect(
+      (await store.listPlans(creatorId, projectId)).map((plan) => plan.name),
+    ).toEqual(['starter']);
+    const pointers = await pool.query(
+      `SELECT 1 FROM plan_current
+       WHERE creator_id = $1 AND project_id = $2 AND name = 'starter'`,
+      [creatorId, projectId],
+    );
+    expect(pointers.rowCount).toBe(1);
+    const audits = await pool.query(
+      `SELECT 1 FROM audit_log WHERE action = 'plan_deleted'`,
+    );
+    expect(audits.rowCount).toBe(0);
+  });
+
+  it('refuses to delete a plan referenced by orders, entitlements or price links', async () => {
+    const useCases = offersUseCases();
+    const target = await useCases.createPlan(creatorId, projectId, {
+      name: 'starter',
+      ...planBody(),
+    });
+    const keep = await useCases.createPlan(creatorId, projectId, {
+      name: 'growth',
+      ...planBody(),
+    });
+    // The item belongs to another plan so the offer check does not fire; the
+    // stored order, entitlement and price link still reference the target.
+    const otherItem = await useCases.createItem(
+      creatorId,
+      projectId,
+      item(keep.id, 'other-item'),
+    );
+    const order = await pool.query<{ id: string }>(
+      `INSERT INTO commerce_order
+        (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
+         payment_status, fulfillment_status)
+       VALUES ($1, $2, $3, $4, '{}', 'paid', 'fulfilled')
+       RETURNING id`,
+      [creatorId, projectId, otherItem.id, target.id],
+    );
+    await pool.query(
+      `INSERT INTO entitlement
+        (creator_id, project_id, order_id, plan_version_id, quota, expires_at,
+         access_secret_hash)
+       VALUES ($1, $2, $3, $4, 100, now() + interval '1 day', repeat('a', 64))`,
+      [creatorId, projectId, order.rows[0]!.id, target.id],
+    );
+    await pool.query(
+      `INSERT INTO provider_price_link
+        (creator_id, sellable_item_id, plan_version_id, provider,
+         provider_price_id, acknowledged_at, acknowledged_by)
+       VALUES ($1, $2, $3, 'stripe', 'price_1', $4, 'operator-test')`,
+      [creatorId, otherItem.id, target.id, now],
+    );
+
+    await expect(
+      useCases.deletePlan(creatorId, projectId, 'starter'),
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      message:
+        'This plan cannot be deleted because stored records still reference its versions: 1 order, 1 entitlement, 1 provider price link.',
+    });
+
+    expect(
+      (await store.listPlans(creatorId, projectId)).map((plan) => plan.name),
+    ).toEqual(['growth', 'starter']);
+    const pointers = await pool.query(
+      `SELECT 1 FROM plan_current
+       WHERE creator_id = $1 AND project_id = $2 AND name = 'starter'`,
+      [creatorId, projectId],
+    );
+    expect(pointers.rowCount).toBe(1);
+    const audits = await pool.query(
+      `SELECT 1 FROM audit_log WHERE action = 'plan_deleted'`,
     );
     expect(audits.rowCount).toBe(0);
   });

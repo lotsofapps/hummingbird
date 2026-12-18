@@ -28,7 +28,10 @@ import {
 } from '@hummingbird/application/creator-endpoints';
 import { createFeeQuoteUseCases } from '@hummingbird/application/fees';
 import type { OfferStore } from '@hummingbird/application/offers';
-import { createOfferUseCases } from '@hummingbird/application/offers';
+import {
+  createOfferUseCases,
+  PlanInUseError,
+} from '@hummingbird/application/offers';
 import type { CreatorReadStore } from '@hummingbird/application/reads';
 import { createReadUseCases } from '@hummingbird/application/reads';
 import type { NotificationUseCases } from '@hummingbird/application/notifications';
@@ -81,6 +84,7 @@ import {
   recoveryHandleRequest,
   recoveryRequest,
   recoveryVerify,
+  renamePlanRequest,
   renameProjectRequest,
   rollbackPlanRequest,
   setCreatorVerifiedEmailRequest,
@@ -1517,6 +1521,57 @@ export function createServer({
       }
     },
   );
+
+  app.patch<{ Params: { name: string } }>(
+    '/v1/plans/:name',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      const parsed = renamePlanRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      if (request.params.name.length > 200) return invalid(reply);
+      try {
+        return await offersUseCases.renamePlan(
+          creatorId,
+          parsed.data.project_id,
+          request.params.name,
+          parsed.data,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.delete<{
+    Params: { name: string };
+    Querystring: { project_id?: string };
+  }>('/v1/plans/:name', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    const parsed = projectQuery.safeParse(request.query);
+    if (!parsed.success) return invalid(reply);
+    if (!(await projectExists(creatorId, parsed.data.project_id)))
+      return notFound(reply, 'project');
+    if (request.params.name.length > 200) return invalid(reply);
+    try {
+      return await offersUseCases.deletePlan(
+        creatorId,
+        parsed.data.project_id,
+        request.params.name,
+      );
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
 
   app.post('/v1/offers', async (request, reply) => {
     const creatorId = await creatorIdFrom(
@@ -3203,6 +3258,12 @@ function sendError(
       message: error.message,
     });
   if (error instanceof CreatorEndpointInUseError)
+    return reply.code(409).send({
+      code: 'conflict',
+      message: error.message,
+      item_slugs: [...error.itemSlugs],
+    });
+  if (error instanceof PlanInUseError)
     return reply.code(409).send({
       code: 'conflict',
       message: error.message,

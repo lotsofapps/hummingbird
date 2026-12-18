@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CouponView, ProjectConfigView } from '@hummingbird/contracts';
 import { CommerceError } from '@hummingbird/domain/errors';
 import type { ItemRecord, OfferStore, PlanRecord } from './offers.js';
-import { createOfferUseCases } from './offers.js';
+import { createOfferUseCases, PlanInUseError } from './offers.js';
 
 function liveConfig(
   live: Partial<ProjectConfigView['live']> = {},
@@ -156,6 +156,14 @@ function fixture(options: { coupon?: CouponView } = {}) {
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
+    renamePlan: vi.fn<OfferStore['renamePlan']>(async ({ newName }) => ({
+      ...plan,
+      name: newName,
+    })),
+    deletePlan: vi.fn<OfferStore['deletePlan']>(async () => ({
+      name: plan.name,
+      versions: 1,
+    })),
     listPlans: vi.fn<OfferStore['listPlans']>(async () => [plan]),
     findCreatorEndpoint: vi.fn<NonNullable<OfferStore['findCreatorEndpoint']>>(
       async () => 'https://creator.example/api',
@@ -456,6 +464,122 @@ describe('offer use cases', () => {
         audit: expect.objectContaining({ action: 'plan_version_created' }),
       }),
     );
+  });
+
+  it('renames a plan across its versions, trims the name and writes an audit row', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.listPlans).mockResolvedValue([
+      { ...plan, id: 'plan-2', version: 2, current: true },
+      { ...plan, id: 'plan-1', version: 1, current: false },
+    ]);
+    const view = await useCases.renamePlan(
+      'creator-1',
+      'project-1',
+      'starter',
+      { project_id: 'project-1', name: '  Growth  ' },
+    );
+    expect(view).toMatchObject({ name: 'Growth', current: true });
+    expect(store.renamePlan).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      projectId: 'project-1',
+      name: 'starter',
+      newName: 'Growth',
+      now: new Date('2026-01-01T00:00:00Z'),
+      audit: expect.objectContaining({
+        entityType: 'plan_version',
+        entityId: 'plan-2',
+        action: 'plan_renamed',
+        before: { name: 'starter' },
+        after: { name: 'Growth' },
+        projectId: 'project-1',
+      }),
+    });
+  });
+
+  it('refuses an empty, over-long, colliding or missing plan rename', async () => {
+    const { useCases, store } = fixture();
+    const original = store.listPlans;
+
+    await expect(
+      useCases.renamePlan('creator-1', 'project-1', 'starter', {
+        project_id: 'project-1',
+        name: '   ',
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Plan name is required.',
+    });
+
+    await expect(
+      useCases.renamePlan('creator-1', 'project-1', 'starter', {
+        project_id: 'project-1',
+        name: 'x'.repeat(201),
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Plan name must be 200 characters or fewer.',
+    });
+
+    vi.mocked(store.listPlans).mockResolvedValue([
+      plan,
+      { ...plan, id: 'plan-2', name: 'growth', current: false },
+    ]);
+    await expect(
+      useCases.renamePlan('creator-1', 'project-1', 'starter', {
+        project_id: 'project-1',
+        name: 'growth',
+      }),
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      message: 'a plan named "growth" already exists in this project',
+    });
+
+    vi.mocked(store.listPlans).mockResolvedValue([]);
+    await expect(
+      useCases.renamePlan('creator-1', 'project-1', 'starter', {
+        project_id: 'project-1',
+        name: 'growth',
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    store.listPlans = original;
+    expect(store.renamePlan).not.toHaveBeenCalled();
+  });
+
+  it('deletes an unreferenced plan with an audit row', async () => {
+    const { useCases, store } = fixture();
+    const view = await useCases.deletePlan('creator-1', 'project-1', 'starter');
+    expect(view).toEqual({ name: 'starter', versions: 1 });
+    expect(store.deletePlan).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      projectId: 'project-1',
+      name: 'starter',
+      now: new Date('2026-01-01T00:00:00Z'),
+      audit: expect.objectContaining({
+        entityType: 'plan_version',
+        action: 'plan_deleted',
+        before: { name: 'starter' },
+        after: {},
+        projectId: 'project-1',
+      }),
+    });
+  });
+
+  it('refuses to delete a missing or still-used plan', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.deletePlan).mockResolvedValueOnce(null);
+    await expect(
+      useCases.deletePlan('creator-1', 'project-1', 'missing'),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    vi.mocked(store.deletePlan).mockRejectedValueOnce(
+      new PlanInUseError(['demo-item', 'second-item']),
+    );
+    await expect(
+      useCases.deletePlan('creator-1', 'project-1', 'starter'),
+    ).rejects.toMatchObject({
+      itemSlugs: ['demo-item', 'second-item'],
+      message: 'an offer still names this plan: demo-item, second-item',
+    });
   });
 
   it('creates an unpublished item scoped to the creator', async () => {
@@ -864,6 +988,19 @@ describe('offer use cases', () => {
       useCases.rollbackPlan('creator-1', 'project-1', 'starter', 1),
     ).rejects.toMatchObject(refused);
     expect(store.rollbackPlan).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.renamePlan('creator-1', 'project-1', 'starter', {
+        project_id: 'project-1',
+        name: 'growth',
+      }),
+    ).rejects.toMatchObject(refused);
+    expect(store.renamePlan).not.toHaveBeenCalled();
+
+    await expect(
+      useCases.deletePlan('creator-1', 'project-1', 'starter'),
+    ).rejects.toMatchObject(refused);
+    expect(store.deletePlan).not.toHaveBeenCalled();
 
     await expect(
       useCases.createItem('creator-1', 'project-1', itemRequest()),

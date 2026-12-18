@@ -14,6 +14,7 @@ import type {
   OfferStage,
   OfferOptionsView,
   OnSaleView,
+  PlanDeletedView,
   PlanDetailView,
   PlanView,
   ProjectConfigView,
@@ -24,6 +25,7 @@ import type {
   ProviderCatalogItem,
   ProviderPriceLinkView,
   PublicItem,
+  RenamePlanRequest,
   SaveOfferOptionsRequest,
   SaveProjectConfigRequest,
   UpdateCouponRequest,
@@ -59,6 +61,14 @@ export type OfferAudit = {
   /** The project an audit row belongs to, when the row is project-owned. */
   projectId?: string | null;
 };
+
+/** An offer still names a plan version, so deleting the plan would break it. */
+export class PlanInUseError extends Error {
+  constructor(readonly itemSlugs: readonly string[]) {
+    super(`an offer still names this plan: ${itemSlugs.join(', ')}`);
+    this.name = 'PlanInUseError';
+  }
+}
 
 export type PlanAccessRecord = {
   /** The account plan is active, in payment grace, or in launch grace. */
@@ -276,6 +286,21 @@ export type OfferStore = {
     now: Date;
     audit: OfferAudit;
   }): Promise<PlanRecord>;
+  renamePlan(input: {
+    creatorId: string;
+    projectId: string;
+    name: string;
+    newName: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<PlanRecord>;
+  deletePlan(input: {
+    creatorId: string;
+    projectId: string;
+    name: string;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<PlanDeletedView | null>;
   listPlans(creatorId: string, projectId: string): Promise<PlanRecord[]>;
   getOfferOptions?(
     creatorId: string,
@@ -1195,6 +1220,86 @@ export function createOfferUseCases({
         },
       });
       return planView(plan);
+    },
+
+    async renamePlan(
+      creatorId: string,
+      projectId: string,
+      name: string,
+      request: RenamePlanRequest,
+    ): Promise<PlanView> {
+      await requireEditableProject(creatorId, projectId);
+      const newName = request.name.trim();
+      if (!newName)
+        throw new CommerceError('invalid_request', 'Plan name is required.');
+      if (newName.length > 200)
+        throw new CommerceError(
+          'invalid_request',
+          'Plan name must be 200 characters or fewer.',
+        );
+      const plans = await store.listPlans(creatorId, projectId);
+      const versions = plans.filter((version) => version.name === name);
+      if (!versions.length)
+        throw new CommerceError('not_found', 'plan not found');
+      if (newName !== name && plans.some((version) => version.name === newName))
+        throw new CommerceError(
+          'conflict',
+          `a plan named "${newName}" already exists in this project`,
+        );
+      const current =
+        versions.find((version) => version.current) ?? versions[0]!;
+      const at = now();
+      const plan = await store.renamePlan({
+        creatorId,
+        projectId,
+        name,
+        newName,
+        now: at,
+        audit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'plan_version',
+            current.id,
+            'plan_renamed',
+            { name },
+            { name: newName },
+            at,
+          ),
+          projectId,
+        },
+      });
+      return planView(plan);
+    },
+
+    async deletePlan(
+      creatorId: string,
+      projectId: string,
+      name: string,
+    ): Promise<PlanDeletedView> {
+      await requireEditableProject(creatorId, projectId);
+      const at = now();
+      const deleted = await store.deletePlan({
+        creatorId,
+        projectId,
+        name,
+        now: at,
+        audit: {
+          ...audit(
+            'creator_service',
+            creatorId,
+            'plan_version',
+            name,
+            'plan_deleted',
+            { name },
+            {},
+            at,
+          ),
+          projectId,
+        },
+      });
+      if (!deleted) throw new CommerceError('not_found', 'plan not found');
+      return deleted;
     },
 
     async listPlans(creatorId: string, projectId: string): Promise<PlanView[]> {

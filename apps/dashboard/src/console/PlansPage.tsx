@@ -208,6 +208,7 @@ function PlanSheet({
   selected,
   onClose,
   onChanged,
+  onRenamed,
   options,
 }: {
   archived: boolean;
@@ -216,6 +217,7 @@ function PlanSheet({
   selected: string;
   onClose: () => void;
   onChanged: () => void;
+  onRenamed: (name: string) => void;
   options: OfferOptionsView;
 }) {
   const versions = useMemo(
@@ -224,9 +226,12 @@ function PlanSheet({
   );
   const current = versions.find((version) => version.current) ?? versions[0];
   const offers = planOffers(items, versions);
-  const [mode, setMode] = useState<'view' | 'add' | 'rollback'>('view');
+  const [mode, setMode] = useState<
+    'view' | 'add' | 'rollback' | 'rename' | 'delete'
+  >('view');
   const [rollback, setRollback] = useState<PlanView | null>(null);
   const [confirmAdd, setConfirmAdd] = useState(false);
+  const [newName, setNewName] = useState(selected);
   const [price, setPrice] = useState(
     current ? String(minorToMajor(current.price_minor, current.currency)) : '',
   );
@@ -291,6 +296,39 @@ function PlanSheet({
     }
   }
 
+  async function renamePlan(event: FormEvent) {
+    event.preventDefault();
+    if (!newName.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const renamed = await api.renamePlan(selected, {
+        project_id: current!.project_id,
+        name: newName.trim(),
+      });
+      setMode('view');
+      onRenamed(renamed.name);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deletePlan() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deletePlan(selected, current!.project_id);
+      onChanged();
+      onClose();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Sheet
       label="Plan"
@@ -300,6 +338,75 @@ function PlanSheet({
       } · used by ${current.items} ${pluralize(current.items, 'offer')}`}
       onClose={onClose}
     >
+      {mode === 'rename' ? (
+        <form className="sect first" onSubmit={renamePlan}>
+          <div className="k">Rename plan</div>
+          <div className="v">
+            <Field label="Name">
+              <input
+                value={newName}
+                onChange={(event) => setNewName(event.target.value)}
+              />
+            </Field>
+            <div className="acts">
+              <button
+                type="submit"
+                className="btn"
+                disabled={busy || !newName.trim()}
+                aria-busy={busy || undefined}
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => {
+                  setMode('view');
+                  setError(null);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </form>
+      ) : null}
+
+      {mode === 'delete' ? (
+        <div className="confirm">
+          <div className="clab">Confirm delete</div>
+          <p className="cline">
+            Delete <b>{selected}</b> and all {versions.length}{' '}
+            {pluralize(versions.length, 'version')}?
+          </p>
+          <p className="csub">
+            This removes the plan and every version. Offers that use it must be
+            changed first.
+          </p>
+          <div className="acts">
+            <button
+              type="button"
+              className="lnk dngr"
+              onClick={() => void deletePlan()}
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              Delete plan
+            </button>
+            <button
+              type="button"
+              className="lnk"
+              onClick={() => {
+                setMode('view');
+                setError(null);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {mode === 'rollback' && rollback ? (
         <div className="confirm">
           <div className="clab">Confirm rollback</div>
@@ -433,7 +540,7 @@ function PlanSheet({
             </div>
           </div>
         </>
-      ) : (
+      ) : mode === 'rename' || mode === 'delete' ? null : (
         <>
           <div className="sect first">
             <div className="k">Operation costs</div>
@@ -498,6 +605,33 @@ function PlanSheet({
                 ))}
               </div>
               <div className="acts">
+                <button
+                  type="button"
+                  className="lnk"
+                  disabled={archived}
+                  title={archived ? 'The project is archived.' : undefined}
+                  onClick={() => {
+                    if (archived) return;
+                    setNewName(selected);
+                    setError(null);
+                    setMode('rename');
+                  }}
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  className="lnk dngr"
+                  disabled={archived}
+                  title={archived ? 'The project is archived.' : undefined}
+                  onClick={() => {
+                    if (archived) return;
+                    setError(null);
+                    setMode('delete');
+                  }}
+                >
+                  Delete
+                </button>
                 <button
                   type="button"
                   className="lnk"
@@ -671,6 +805,10 @@ export function PlansPage({
           selected={selected}
           onClose={() => navigate('/offers/plans')}
           onChanged={remote.reload}
+          onRenamed={(name) => {
+            remote.reload();
+            open(name);
+          }}
           options={data.options}
         />
       ) : null}
