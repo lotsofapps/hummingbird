@@ -1,9 +1,10 @@
 /**
- * Project stages, sales modes, per-mode config and the single on-sale
+ * Project status, offer stages, sales modes, per-mode config and the single on-sale
  * derivation shared by the console, buyer pages and checkout API.
  */
 
-export type ProjectStage = 'draft' | 'published' | 'archived';
+export type ProjectStatus = 'sandbox' | 'live' | 'archived';
+export type OfferStage = 'draft' | 'published' | 'archived';
 export type ProjectMode = 'sandbox' | 'live';
 export type PaymentPath = 'provider_checkout' | 'direct_sale';
 
@@ -20,9 +21,8 @@ export type ProjectConfig = {
 };
 
 export type OnSaleReasonCode =
-  | 'project_draft'
+  | 'project_sandbox'
   | 'project_archived'
-  | 'test_mode'
   | 'payment_path_missing'
   | 'plan_unpaid'
   | 'over_live_slots'
@@ -114,34 +114,26 @@ export type OnSalePlan = {
  */
 export function deriveOnSale(input: {
   project: {
-    stage: ProjectStage;
-    mode: ProjectMode;
+    status: ProjectStatus;
     config: ProjectConfig;
   };
   plan?: OnSalePlan;
-  offer?: { stage: ProjectStage } | null;
+  offer?: { stage: OfferStage } | null;
 }): OnSaleResult {
   const { project } = input;
-  if (project.stage === 'draft')
-    return {
-      on_sale: false,
-      reason_code: 'project_draft',
-      reason: 'This project is a draft. Publish it before it can sell.',
-      fix_url: '/setup/project',
-    };
-  if (project.stage === 'archived')
+  if (project.status === 'archived')
     return {
       on_sale: false,
       reason_code: 'project_archived',
       reason: 'This project is archived, so it cannot sell.',
       fix_url: '/setup/project',
     };
-  if (project.mode === 'sandbox')
+  if (project.status === 'sandbox')
     return {
       on_sale: false,
-      reason_code: 'test_mode',
+      reason_code: 'project_sandbox',
       reason:
-        'Sandbox mode is for testing only. Switch this project to live to sell.',
+        'This project is in Sandbox, so it cannot sell. Go live before selling.',
       fix_url: '/setup/project',
     };
   const live = project.config.live;

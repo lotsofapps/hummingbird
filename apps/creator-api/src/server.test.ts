@@ -62,8 +62,7 @@ const liveModeConfig = {
 const project = {
   id: projectId,
   name: 'Default',
-  stage: 'published' as const,
-  mode: 'live' as const,
+  status: 'live' as const,
   config: { sandbox: emptyModeConfig, live: liveModeConfig },
   endpointCount: 0,
   planCount: 0,
@@ -105,17 +104,13 @@ function offers(): OfferStore {
         config: { ...project.config, [mode]: config },
       }),
     ),
-    publishProject: vi.fn<OfferStore['publishProject']>(async () => ({
-      ...project,
-      stage: 'published',
-    })),
     archiveProject: vi.fn<OfferStore['archiveProject']>(async () => ({
       ...project,
-      stage: 'archived',
+      status: 'archived',
     })),
     unarchiveProject: vi.fn<OfferStore['unarchiveProject']>(async () => ({
       ...project,
-      stage: 'published',
+      status: 'sandbox',
     })),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
@@ -464,7 +459,7 @@ describe('creator API routes', () => {
     expect(archived.statusCode).toBe(200);
     expect(archived.json()).toMatchObject({
       id: projectId,
-      stage: 'archived',
+      status: 'archived',
     });
     expect(store.archiveProject).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -482,7 +477,7 @@ describe('creator API routes', () => {
     expect(restored.statusCode).toBe(200);
     expect(restored.json()).toMatchObject({
       id: projectId,
-      stage: 'published',
+      status: 'sandbox',
     });
     expect(store.unarchiveProject).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -519,7 +514,7 @@ describe('creator API routes', () => {
       vi.fn<NonNullable<OfferStore['removeProjectService']>>();
     vi.mocked(store.findProject).mockResolvedValue({
       ...project,
-      stage: 'archived',
+      status: 'archived',
     });
     server = app(store);
     const headers = { authorization: 'Bearer creator-key' };
@@ -667,7 +662,7 @@ describe('creator API routes', () => {
 
   it('keeps reads working for an archived project', async () => {
     const store = offers();
-    const archived = { ...project, stage: 'archived' as const };
+    const archived = { ...project, status: 'archived' as const };
     vi.mocked(store.findProject).mockResolvedValue(archived);
     vi.mocked(store.listProjects).mockResolvedValue([archived]);
     server = app(store);
@@ -681,7 +676,7 @@ describe('creator API routes', () => {
     });
     expect(projects.statusCode).toBe(200);
     expect(projects.json()).toEqual([
-      expect.objectContaining({ id: projectId, stage: 'archived' }),
+      expect.objectContaining({ id: projectId, status: 'archived' }),
     ]);
 
     for (const url of [
@@ -4628,8 +4623,7 @@ function purchaseServer(
       metadataExpiresAt: new Date(Date.now() + 60_000),
       providerPriceId: 'price_1',
       checkoutUrl: 'https://creator.example/checkout',
-      projectStage: 'published' as const,
-      projectMode: 'live' as const,
+      projectStatus: 'live' as const,
       projectConfig: {
         sandbox: {
           service_url: null,
@@ -6578,8 +6572,7 @@ describe('off-platform ticket routes', () => {
       findTicketItem: vi.fn(async () => ({
         creatorId: 'creator-1',
         projectId,
-        projectStage: 'published' as const,
-        projectMode: 'live' as const,
+        projectStatus: 'live' as const,
         projectConfig: {
           sandbox: {
             service_url: null,
@@ -6680,8 +6673,7 @@ describe('off-platform ticket routes', () => {
       findTicketItem: vi.fn(async () => ({
         creatorId: 'creator-1',
         projectId,
-        projectStage: 'published' as const,
-        projectMode: 'live' as const,
+        projectStatus: 'live' as const,
         projectConfig: {
           sandbox: {
             service_url: null,
@@ -6813,8 +6805,7 @@ describe('off-platform ticket routes', () => {
       findTicketItem: vi.fn(async () => ({
         creatorId: 'creator-1',
         projectId,
-        projectStage: 'published' as const,
-        projectMode: 'live' as const,
+        projectStatus: 'live' as const,
         projectConfig: {
           sandbox: {
             service_url: null,
@@ -6964,8 +6955,7 @@ describe('off-platform ticket routes', () => {
       findTicketItem: vi.fn(async () => ({
         creatorId: 'creator-1',
         projectId,
-        projectStage: 'published' as const,
-        projectMode: 'live' as const,
+        projectStatus: 'live' as const,
         projectConfig: {
           sandbox: {
             service_url: null,

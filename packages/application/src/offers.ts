@@ -11,6 +11,7 @@ import type {
   ItemPresentation,
   ItemView,
   ModeConfigView,
+  OfferStage,
   OfferOptionsView,
   OnSaleView,
   PlanDetailView,
@@ -18,7 +19,7 @@ import type {
   ProjectConfigView,
   ProjectMode,
   ProjectServiceView,
-  ProjectStage,
+  ProjectStatus,
   ProjectView,
   ProviderCatalogItem,
   ProviderPriceLinkView,
@@ -69,8 +70,7 @@ export type PlanAccessRecord = {
 export type ProjectRecord = {
   id: string;
   name: string;
-  stage: ProjectStage;
-  mode: ProjectMode;
+  status: ProjectStatus;
   config: ProjectConfigView;
   plan?: PlanAccessRecord;
   endpointCount: number;
@@ -112,7 +112,7 @@ export type ItemRecord = {
   creatorConnectionId: string | null;
   displayMetadata: ItemView['display_metadata'];
   presentation: ItemPresentation;
-  stage: ProjectStage;
+  stage: OfferStage;
   publishedAt: Date | null;
   createdAt: Date;
 };
@@ -237,12 +237,6 @@ export type OfferStore = {
     projectId: string;
     mode: ProjectMode;
     config: ModeConfigView;
-    now: Date;
-    audit: OfferAudit;
-  }): Promise<ProjectRecord>;
-  publishProject(input: {
-    creatorId: string;
-    projectId: string;
     now: Date;
     audit: OfferAudit;
   }): Promise<ProjectRecord>;
@@ -461,14 +455,13 @@ export type OfferDependencies = {
 };
 
 function onSaleFor(
-  project: Pick<ProjectRecord, 'stage' | 'mode' | 'config' | 'plan'>,
-  offer?: { stage: ProjectStage } | null,
+  project: Pick<ProjectRecord, 'status' | 'config' | 'plan'>,
+  offer?: { stage: OfferStage } | null,
   withinLiveSlots?: boolean,
 ): OnSaleView {
   return deriveOnSale({
     project: {
-      stage: project.stage,
-      mode: project.mode,
+      status: project.status,
       config: project.config ?? emptyProjectConfig(),
     },
     plan: project.plan
@@ -491,8 +484,7 @@ function projectView(project: ProjectRecord): ProjectView {
   return {
     id: project.id,
     name: project.name,
-    stage: project.stage,
-    mode: project.mode,
+    status: project.status,
     config: project.config,
     on_sale: onSaleFor(project),
     endpoint_count: project.endpointCount,
@@ -669,12 +661,12 @@ export function createOfferUseCases({
   newLinkId = () => randomBytes(9).toString('base64url'),
   newServiceId = () => randomUUID(),
 }: OfferDependencies) {
-  async function requireLiveProject(
+  async function requireEditableProject(
     creatorId: string,
     projectId: string,
   ): Promise<void> {
     const project = await store.findProject(creatorId, projectId);
-    if (project?.stage === 'archived')
+    if (project?.status === 'archived')
       throw new CommerceError('project_archived', 'The project is archived.');
     if (project?.plan && !project.plan.paid)
       throw new CommerceError(
@@ -754,7 +746,7 @@ export function createOfferUseCases({
           name,
           'project_created',
           {},
-          { name, mode: 'sandbox', stage: 'draft' },
+          { name, status: 'sandbox' },
           at,
         ),
       });
@@ -795,7 +787,7 @@ export function createOfferUseCases({
     ): Promise<ProjectView> {
       if (mode !== 'sandbox' && mode !== 'live')
         throw new CommerceError('invalid_request', 'mode is invalid');
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const config = modeConfigValue(request);
       const at = now();
       const project = await store.saveProjectConfig({
@@ -818,33 +810,12 @@ export function createOfferUseCases({
       return projectView(project);
     },
 
-    async publishProject(
-      creatorId: string,
-      projectId: string,
-    ): Promise<ProjectView> {
-      const at = now();
-      const project = await store.publishProject({
-        creatorId,
-        projectId,
-        now: at,
-        audit: audit(
-          'creator_service',
-          creatorId,
-          'project',
-          projectId,
-          'project_published',
-          { stage: 'draft' },
-          { stage: 'published' },
-          at,
-        ),
-      });
-      return projectView(project);
-    },
-
     async archiveProject(
       creatorId: string,
       projectId: string,
     ): Promise<ProjectView> {
+      const current = await store.findProject(creatorId, projectId);
+      if (!current) throw new CommerceError('not_found', 'project not found');
       const at = now();
       const project = await store.archiveProject({
         creatorId,
@@ -856,8 +827,8 @@ export function createOfferUseCases({
           'project',
           projectId,
           'project_archived',
-          { stage: 'published' },
-          { stage: 'archived' },
+          { status: current.status },
+          { status: 'archived' },
           at,
         ),
       });
@@ -879,8 +850,8 @@ export function createOfferUseCases({
           'project',
           projectId,
           'project_unarchived',
-          { stage: 'archived' },
-          { stage: 'published' },
+          { status: 'archived' },
+          { status: 'sandbox' },
           at,
         ),
       });
@@ -905,7 +876,7 @@ export function createOfferUseCases({
     ): Promise<OfferOptionsView> {
       if (!store.saveOfferOptions)
         throw new CommerceError('unavailable', 'offer options are unavailable');
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const at = now();
       const options = await store.saveOfferOptions({
         creatorId,
@@ -960,7 +931,7 @@ export function createOfferUseCases({
           'project services are unavailable',
         );
       const project = await store.findProject(creatorId, projectId);
-      if (project?.stage === 'archived')
+      if (project?.status === 'archived')
         throw new CommerceError('project_archived', 'The project is archived.');
       let normalized: { path: string; normalizedPath: string };
       try {
@@ -1019,7 +990,7 @@ export function createOfferUseCases({
           'unavailable',
           'project services are unavailable',
         );
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       let normalized: { path: string; normalizedPath: string };
       try {
         normalized = normalizeServicePath(request.path);
@@ -1076,7 +1047,7 @@ export function createOfferUseCases({
           'unavailable',
           'project services are unavailable',
         );
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const at = now();
       const service = await store.removeProjectService({
         creatorId,
@@ -1103,7 +1074,7 @@ export function createOfferUseCases({
       projectId: string,
       request: CreatePlanRequest,
     ): Promise<PlanView> {
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const at = now();
       const plan = await store.createPlan({
         creatorId,
@@ -1134,7 +1105,7 @@ export function createOfferUseCases({
       name: string,
       request: CreatePlanVersionRequest,
     ): Promise<PlanView> {
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const at = now();
       const versions = (await store.listPlans(creatorId, projectId)).filter(
         (version) => version.name === name,
@@ -1179,7 +1150,7 @@ export function createOfferUseCases({
       name: string,
       version: number,
     ): Promise<PlanView> {
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const at = now();
       const versions = (await store.listPlans(creatorId, projectId)).filter(
         (candidate) => candidate.name === name,
@@ -1251,7 +1222,7 @@ export function createOfferUseCases({
       projectId: string,
       request: CreateItemRequest,
     ): Promise<ItemView> {
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const at = now();
       const created = await store.createItem({
         creatorId,
@@ -1283,7 +1254,7 @@ export function createOfferUseCases({
     ): Promise<CreateOfferView> {
       if (!store.createOffer)
         throw new CommerceError('unavailable', 'offer creation is unavailable');
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const at = now();
       const created = await store.createOffer({
         creatorId,
@@ -1332,7 +1303,7 @@ export function createOfferUseCases({
       itemId: string,
       request: UpdateItemRequest,
     ): Promise<ItemView> {
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const existing = await store.findItem(creatorId, projectId, itemId);
       const { project_id: _projectId, ...rawChanges } = request;
       void _projectId;
@@ -1375,7 +1346,7 @@ export function createOfferUseCases({
       projectId: string,
       itemId: string,
     ): Promise<ItemView> {
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const item = await store.findItem(creatorId, projectId, itemId);
       if (!item) throw new CommerceError('not_found', 'item not found');
       if (item.stage === 'archived')
@@ -1425,7 +1396,7 @@ export function createOfferUseCases({
       projectId: string,
       itemId: string,
     ): Promise<ItemView> {
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const at = now();
       const archived = await store.archiveItem({
         creatorId,
@@ -1454,7 +1425,7 @@ export function createOfferUseCases({
       projectId: string,
       itemId: string,
     ): Promise<ItemView> {
-      await requireLiveProject(creatorId, projectId);
+      await requireEditableProject(creatorId, projectId);
       const at = now();
       const item = await store.findItem(creatorId, projectId, itemId);
       if (!item) throw new CommerceError('not_found', 'item not found');

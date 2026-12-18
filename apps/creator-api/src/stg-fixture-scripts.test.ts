@@ -183,7 +183,7 @@ describe('stg-fixtures', () => {
       if (request.method === 'POST' && match) {
         const project = projects.find((entry) => entry.id === match[1]);
         if (!project) return { status: 404, body: { message: 'not found' } };
-        return { body: { ...project, stage: 'archived' } };
+        return { body: { ...project, status: 'archived' } };
       }
       return { status: 404, body: { message: 'unexpected route' } };
     });
@@ -239,8 +239,7 @@ describe('stg-fixtures', () => {
     const project = {
       id: projectId,
       name: 'stg-fixture',
-      stage: 'draft',
-      mode: 'sandbox',
+      status: 'sandbox',
     };
     let services = [
       {
@@ -364,7 +363,7 @@ describe('stg-fixtures', () => {
         request.method === 'POST' &&
         path === `/v1/projects/${projectId}/promote`
       )
-        return { body: { ...project, stage: 'published', mode: 'live' } };
+        return { body: { ...project, status: 'live' } };
       return { status: 404, body: { message: `unexpected ${path}` } };
     });
     try {

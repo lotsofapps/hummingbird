@@ -222,6 +222,14 @@ class MemoryServicePlanStore implements ServicePlanStore {
         'Your service plan is not active. Choose a plan to make this project live.',
         '/setup',
       );
+    if (project.status === 'archived')
+      throw new CommerceError(
+        'project_archived',
+        'This project is archived, so it cannot sell.',
+        '/setup/project',
+      );
+    if (project.status === 'live')
+      return { id: project.id, name: project.name, status: 'live' as const };
     if (available < needed)
       throw new CommerceError(
         'over_live_slots',
@@ -230,11 +238,11 @@ class MemoryServicePlanStore implements ServicePlanStore {
       );
     this.projects = this.projects.map((entry) =>
       entry.id === project.id
-        ? { ...entry, environment: 'live', madeLiveAt: input.now }
+        ? { ...entry, status: 'live', madeLiveAt: input.now }
         : entry,
     );
     this.audits.push(input.audit);
-    return { id: project.id, name: project.name, environment: 'live' as const };
+    return { id: project.id, name: project.name, status: 'live' as const };
   }
 
   async demoteProject(input: {
@@ -246,35 +254,38 @@ class MemoryServicePlanStore implements ServicePlanStore {
     const state = stateOf(this.plan, input.now);
     const project = this.projects.find((entry) => entry.id === input.projectId);
     if (!project) throw new CommerceError('not_found', 'project not found');
-    if (project.environment === 'sandbox')
+    if (project.status === 'archived')
+      throw new CommerceError(
+        'project_archived',
+        'This project is archived, so it cannot sell.',
+        '/setup/project',
+      );
+    if (project.status === 'sandbox')
       return {
         id: project.id,
         name: project.name,
-        environment: 'sandbox' as const,
+        status: 'sandbox' as const,
       };
-    if (project.stage !== 'archived') {
-      const count = this.projects.filter(
-        (entry) =>
-          entry.environment === 'sandbox' && entry.stage !== 'archived',
-      ).length;
-      const limit = sandboxLimit(state, input.now);
-      if (count >= limit)
-        throw new CommerceError(
-          'sandbox_limit',
-          `The sandbox project limit (${limit}) is reached. Choose a larger plan for another sandbox project.`,
-          '/setup',
-        );
-    }
+    const count = this.projects.filter(
+      (entry) => entry.status === 'sandbox',
+    ).length;
+    const limit = sandboxLimit(state, input.now);
+    if (count >= limit)
+      throw new CommerceError(
+        'sandbox_limit',
+        `The sandbox project limit (${limit}) is reached. Choose a larger plan for another sandbox project.`,
+        '/setup',
+      );
     this.projects = this.projects.map((entry) =>
       entry.id === project.id
-        ? { ...entry, environment: 'sandbox', madeLiveAt: null }
+        ? { ...entry, status: 'sandbox', madeLiveAt: null }
         : entry,
     );
     this.audits.push(input.audit);
     return {
       id: project.id,
       name: project.name,
-      environment: 'sandbox' as const,
+      status: 'sandbox' as const,
     };
   }
 
@@ -290,8 +301,7 @@ function project(
   return {
     id,
     name: `Project ${id}`,
-    environment: 'live',
-    stage: 'published',
+    status: 'live',
     madeLiveAt: new Date('2026-01-01T00:00:00Z'),
     createdAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
@@ -696,7 +706,7 @@ describe('service plan use cases', () => {
     memory.plan = { ...memory.plan, tier: 'starter' };
     memory.projects = [
       project('p1', {
-        environment: 'sandbox',
+        status: 'sandbox',
         madeLiveAt: null,
         createdAt: now,
       }),
@@ -705,9 +715,9 @@ describe('service plan use cases', () => {
     const plan = useCases(memory, () => now);
     await expect(plan.promoteProject(creatorId, 'p1')).resolves.toMatchObject({
       id: 'p1',
-      environment: 'live',
+      status: 'live',
     });
-    expect(memory.projects[0]!.environment).toBe('live');
+    expect(memory.projects[0]!.status).toBe('live');
     expect(memory.audits.at(-1)).toMatchObject({
       action: 'project_promoted',
       entityType: 'project',
@@ -720,22 +730,22 @@ describe('service plan use cases', () => {
     const memory = new MemoryServicePlanStore(now);
     memory.plan = { ...memory.plan, tier: 'starter' };
     memory.projects = [
-      project('p1', { environment: 'live', madeLiveAt: now, createdAt: now }),
+      project('p1', { status: 'live', madeLiveAt: now, createdAt: now }),
     ];
     memory.services = [service('s1', 'p1', now)];
     const plan = useCases(memory, () => now);
     await expect(plan.demoteProject(creatorId, 'p1')).resolves.toMatchObject({
       id: 'p1',
-      environment: 'sandbox',
+      status: 'sandbox',
     });
-    expect(memory.projects[0]!.environment).toBe('sandbox');
+    expect(memory.projects[0]!.status).toBe('sandbox');
     expect(memory.projects[0]!.madeLiveAt).toBeNull();
     expect(memory.audits.at(-1)).toMatchObject({
       action: 'project_demoted',
       entityType: 'project',
       entityId: 'p1',
-      before: { environment: 'live' },
-      after: { environment: 'sandbox' },
+      before: { status: 'live' },
+      after: { status: 'sandbox' },
       projectId: 'p1',
     });
   });
@@ -744,11 +754,10 @@ describe('service plan use cases', () => {
     const now = new Date('2026-12-01T00:00:00Z');
     const memory = new MemoryServicePlanStore(now);
     memory.projects = [
-      project('live', { environment: 'live', madeLiveAt: now, createdAt: now }),
+      project('live', { status: 'live', madeLiveAt: now, createdAt: now }),
       project('sandbox', {
-        environment: 'sandbox',
+        status: 'sandbox',
         madeLiveAt: null,
-        stage: 'draft',
         createdAt: now,
       }),
     ];
@@ -757,7 +766,7 @@ describe('service plan use cases', () => {
       code: 'sandbox_limit',
       fixUrl: '/setup',
     });
-    expect(memory.projects[0]!.environment).toBe('live');
+    expect(memory.projects[0]!.status).toBe('live');
     expect(memory.audits).toHaveLength(0);
   });
 });

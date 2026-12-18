@@ -112,8 +112,7 @@ function planRecord(row: PlanRow): ServicePlanRecord {
 type ProjectRow = {
   id: string;
   name: string;
-  environment: 'sandbox' | 'live';
-  stage: 'draft' | 'published' | 'archived';
+  status: 'sandbox' | 'live' | 'archived';
   made_live_at: Date | null;
   created_at: Date;
 };
@@ -122,8 +121,7 @@ function projectRecord(row: ProjectRow): ServicePlanProject {
   return {
     id: row.id,
     name: row.name,
-    environment: row.environment,
-    stage: row.stage,
+    status: row.status,
     madeLiveAt: row.made_live_at,
     createdAt: row.created_at,
   };
@@ -150,7 +148,7 @@ async function loadProjects(
   creatorId: string,
 ): Promise<ServicePlanProject[]> {
   const result = await client.query<ProjectRow>(
-    `SELECT id, name, environment, stage, made_live_at, created_at
+    `SELECT id, name, status, made_live_at, created_at
      FROM project WHERE creator_id = $1
      ORDER BY made_live_at ASC NULLS LAST, created_at ASC, id ASC`,
     [creatorId],
@@ -267,7 +265,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
       [creatorId],
     );
     const projects = await this.pool.query<ProjectRow>(
-      `SELECT id, name, environment, stage, made_live_at, created_at
+      `SELECT id, name, status, made_live_at, created_at
        FROM project WHERE creator_id = $1
        ORDER BY made_live_at ASC NULLS LAST, created_at ASC, id ASC`,
       [creatorId],
@@ -659,8 +657,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
                    ON notice_project.creator_id = notice_service.creator_id
                   AND notice_project.id = notice_service.project_id
                  WHERE notice_service.creator_id = creator_service_plan.creator_id
-                   AND notice_project.environment = 'live'
-                   AND notice_project.stage <> 'archived') AS live_service_count
+                   AND notice_project.status = 'live') AS live_service_count
          FROM creator_service_plan
          WHERE launch_grace_ends_at > $1
            AND launch_grace_notified_at IS NULL
@@ -753,18 +750,20 @@ export class PostgresServicePlanStore implements ServicePlanStore {
     projectId: string;
     now: Date;
     audit: ServicePlanAudit;
-  }): Promise<{ id: string; name: string; environment: 'live' }> {
+  }): Promise<{ id: string; name: string; status: 'live' }> {
     return transaction(this.pool, async (client) => {
       const plan = planRecord(await lockPlan(client, input.creatorId));
       const project = await client.query<ProjectRow>(
-        `SELECT id, name, environment, stage, made_live_at, created_at
+        `SELECT id, name, status, made_live_at, created_at
          FROM project WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
         [input.creatorId, input.projectId],
       );
       const row = project.rows[0];
       if (!row) throw new CommerceError('not_found', 'project not found');
-      if (row.environment === 'live')
-        return { id: row.id, name: row.name, environment: 'live' };
+      if (row.status === 'archived')
+        throw new CommerceError('project_archived', 'The project is archived.');
+      if (row.status === 'live')
+        return { id: row.id, name: row.name, status: 'live' };
       const state = stateOf(plan, input.now);
       if (!activePlanStatus(state.status))
         throw new CommerceError(
@@ -791,13 +790,12 @@ export class PostgresServicePlanStore implements ServicePlanStore {
         );
       await client.query(
         `UPDATE project
-         SET environment = 'live', stage = 'published', made_live_at = $3,
-           updated_at = $3
+         SET status = 'live', made_live_at = $3, updated_at = $3
          WHERE creator_id = $1 AND id = $2`,
         [input.creatorId, input.projectId, input.now],
       );
       await appendAudit(client, input.creatorId, input.audit);
-      return { id: row.id, name: row.name, environment: 'live' };
+      return { id: row.id, name: row.name, status: 'live' };
     });
   }
 
@@ -806,40 +804,40 @@ export class PostgresServicePlanStore implements ServicePlanStore {
     projectId: string;
     now: Date;
     audit: ServicePlanAudit;
-  }): Promise<{ id: string; name: string; environment: 'sandbox' }> {
+  }): Promise<{ id: string; name: string; status: 'sandbox' }> {
     return transaction(this.pool, async (client) => {
       const plan = planRecord(await lockPlan(client, input.creatorId));
       const project = await client.query<ProjectRow>(
-        `SELECT id, name, environment, stage, made_live_at, created_at
+        `SELECT id, name, status, made_live_at, created_at
          FROM project WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
         [input.creatorId, input.projectId],
       );
       const row = project.rows[0];
       if (!row) throw new CommerceError('not_found', 'project not found');
-      if (row.environment === 'sandbox')
-        return { id: row.id, name: row.name, environment: 'sandbox' };
-      if (row.stage !== 'archived') {
-        const sandbox = await client.query<{ count: number }>(
-          `SELECT count(*)::int AS count FROM project
-           WHERE creator_id = $1 AND environment = 'sandbox' AND stage <> 'archived'`,
-          [input.creatorId],
+      if (row.status === 'archived')
+        throw new CommerceError('project_archived', 'The project is archived.');
+      if (row.status === 'sandbox')
+        return { id: row.id, name: row.name, status: 'sandbox' };
+      const sandbox = await client.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM project
+         WHERE creator_id = $1 AND status = 'sandbox'`,
+        [input.creatorId],
+      );
+      const limit = sandboxLimit(stateOf(plan, input.now), input.now);
+      if (sandbox.rows[0]!.count >= limit)
+        throw new CommerceError(
+          'sandbox_limit',
+          `The sandbox project limit (${limit}) is reached. Choose a larger plan for another sandbox project.`,
+          '/setup',
         );
-        const limit = sandboxLimit(stateOf(plan, input.now), input.now);
-        if (sandbox.rows[0]!.count >= limit)
-          throw new CommerceError(
-            'sandbox_limit',
-            `The sandbox project limit (${limit}) is reached. Choose a larger plan for another sandbox project.`,
-            '/setup',
-          );
-      }
       await client.query(
         `UPDATE project
-         SET environment = 'sandbox', made_live_at = NULL, updated_at = $3
+         SET status = 'sandbox', made_live_at = NULL, updated_at = $3
          WHERE creator_id = $1 AND id = $2`,
         [input.creatorId, input.projectId, input.now],
       );
       await appendAudit(client, input.creatorId, input.audit);
-      return { id: row.id, name: row.name, environment: 'sandbox' };
+      return { id: row.id, name: row.name, status: 'sandbox' };
     });
   }
 

@@ -170,7 +170,7 @@ function OfferEditSheet({
       meta={`${item.slug} · ${
         item.stage === 'archived'
           ? 'archived'
-          : item.stage === 'published' && project.stage === 'published'
+          : item.stage === 'published' && project.status === 'live'
             ? 'live'
             : item.stage
       }`}
@@ -894,9 +894,9 @@ export function OfferStateLabel({
   item: ItemView;
 }) {
   const state =
-    project.stage === 'archived' || item.stage === 'archived'
+    project.status === 'archived' || item.stage === 'archived'
       ? 'archived'
-      : item.stage === 'published' && project.stage === 'published'
+      : item.stage === 'published' && project.status === 'live'
         ? 'live'
         : item.stage;
   return (
@@ -929,9 +929,9 @@ export function OfferActions({
   onClaimCode: () => void;
   onPublish: () => void;
 }) {
-  const archived = project.stage === 'archived' || item.stage === 'archived';
+  const archived = project.status === 'archived' || item.stage === 'archived';
   const archivedReason =
-    project.stage === 'archived'
+    project.status === 'archived'
       ? 'The project is archived.'
       : 'The offer is archived.';
   return (
@@ -1152,7 +1152,7 @@ export function OfferPage({
   const buy = item ? buyLink(item.link_id, buyerOrigin) : '';
   // The API refuses these before it writes anything, so say why up front.
   const archivedReason =
-    project.stage === 'archived' ? 'The project is archived.' : null;
+    project.status === 'archived' ? 'The project is archived.' : null;
   const claimRefusal = !item
     ? null
     : (archivedReason ??

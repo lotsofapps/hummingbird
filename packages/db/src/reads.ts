@@ -244,7 +244,8 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
        JOIN project
          ON project.creator_id = commerce_order.creator_id
         AND project.id = commerce_order.project_id
-        AND commerce_order.mode = project.environment
+        AND (project.status = 'archived'
+          OR commerce_order.mode = project.status)
        LEFT JOIN ticket
          ON ticket.creator_id = commerce_order.creator_id
         AND ticket.order_id = commerce_order.id
@@ -266,7 +267,8 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
        JOIN project
          ON project.creator_id = commerce_order.creator_id
         AND project.id = commerce_order.project_id
-        AND commerce_order.mode = project.environment
+        AND (project.status = 'archived'
+          OR commerce_order.mode = project.status)
        LEFT JOIN ticket
          ON ticket.creator_id = commerce_order.creator_id
         AND ticket.order_id = commerce_order.id
@@ -512,7 +514,8 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
        JOIN project
          ON project.creator_id = claim.creator_id
         AND project.id = order_row.project_id
-        AND claim.mode = project.environment
+        AND (project.status = 'archived'
+          OR claim.mode = project.status)
        JOIN sellable_item AS item
          ON item.creator_id = order_row.creator_id
         AND item.id = order_row.sellable_item_id

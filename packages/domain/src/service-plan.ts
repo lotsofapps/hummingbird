@@ -80,8 +80,7 @@ export function servicePlanTierSandboxLimit(
 export type ServicePlanProject = {
   id: string;
   name: string;
-  environment: 'sandbox' | 'live';
-  stage: 'draft' | 'published' | 'archived';
+  status: 'sandbox' | 'live' | 'archived';
   madeLiveAt: Date | null;
   createdAt: Date;
 };
@@ -156,9 +155,7 @@ export function sandboxLimit(
 export function liveProjects(
   projects: readonly ServicePlanProject[],
 ): ServicePlanProject[] {
-  return projects.filter(
-    (project) => project.environment === 'live' && project.stage !== 'archived',
-  );
+  return projects.filter((project) => project.status === 'live');
 }
 
 export function inLaunchGrace(
@@ -253,8 +250,7 @@ export function projectWithinLiveServices(
   restrictedServiceIds: ReadonlySet<string>,
   services: readonly ServicePlanService[],
 ): boolean {
-  if (project.environment !== 'live' || project.stage === 'archived')
-    return true;
+  if (project.status !== 'live') return true;
   const projectServices = services.filter(
     (service) => service.projectId === project.id,
   );

@@ -54,7 +54,8 @@ import {
   type PaymentStatus,
   type ProjectConfig,
   type ProjectMode,
-  type ProjectStage,
+  type ProjectStatus,
+  type OfferStage,
 } from '@hummingbird/domain';
 import { CommerceError } from '@hummingbird/domain/errors';
 import type { LogWrite, RunLog } from '@hummingbird/observability';
@@ -190,11 +191,10 @@ export type PublishedItem = {
   operations?: Record<string, number>;
   /** The creator's buyer-page layout and image slots. */
   presentation?: ItemPresentation;
-  projectStage: ProjectStage;
-  projectMode: ProjectMode;
+  projectStatus: ProjectStatus;
   projectConfig: ProjectConfig;
   plan: OnSalePlan;
-  offerStage: ProjectStage;
+  offerStage: OfferStage;
   offerServiceUrl: string | null;
 };
 
@@ -259,11 +259,10 @@ export type PaymentOrder = {
 export type TicketItemRecord = {
   creatorId: string;
   projectId: string;
-  projectStage: ProjectStage;
-  projectMode: ProjectMode;
+  projectStatus: ProjectStatus;
   projectConfig: ProjectConfig;
   plan: OnSalePlan;
-  offerStage: ProjectStage;
+  offerStage: OfferStage;
   offerServiceUrl: string | null;
   sellableItemId: string;
   slug: string;
@@ -865,16 +864,14 @@ export function createCommerceUseCases({
   platformBaseUrl,
 }: CommerceDependencies) {
   function saleResult(input: {
-    projectStage: ProjectStage;
-    projectMode: ProjectMode;
+    projectStatus: ProjectStatus;
     projectConfig: ProjectConfig;
     plan?: OnSalePlan;
-    offerStage?: ProjectStage;
+    offerStage?: OfferStage;
   }) {
     return deriveOnSale({
       project: {
-        stage: input.projectStage,
-        mode: input.projectMode,
+        status: input.projectStatus,
         config: input.projectConfig,
       },
       ...(input.plan ? { plan: input.plan } : {}),
@@ -1688,7 +1685,7 @@ export function createCommerceUseCases({
           snapshot: {
             ...snapshot,
             providerPriceId: published.providerPriceId ?? null,
-            mode: published.projectMode,
+            mode: 'live',
             paymentPath: liveConfig.payment_paths[0] ?? null,
             checkoutUrl: liveConfig.checkout_url,
             handoffUrl: liveConfig.checkout_url,

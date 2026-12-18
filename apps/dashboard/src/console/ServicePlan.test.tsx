@@ -19,13 +19,12 @@ function project(overrides: Partial<ProjectView> = {}): ProjectView {
   return {
     id: '11111111-1111-4111-8111-111111111111',
     name: 'Default',
-    stage: 'published',
-    mode: 'sandbox',
+    status: 'sandbox',
     config: { sandbox: config, live: config },
     on_sale: {
       on_sale: false,
-      reason_code: 'test_mode',
-      reason: 'Sandbox mode is for testing only.',
+      reason_code: 'project_sandbox',
+      reason: 'This project is in Sandbox, so it cannot sell.',
       fix_url: '/setup/project',
     },
     endpoint_count: 0,
@@ -156,38 +155,36 @@ describe('service plan console', () => {
 });
 
 describe('project console', () => {
-  it('shows promote-to-live only for sandbox projects and explains missing live-service capacity', () => {
+  it('shows Go live only for sandbox projects and explains missing live-service capacity', () => {
     const sandbox = renderToStaticMarkup(
       <PromoteProjectControl
-        project={project({ mode: 'sandbox' })}
+        project={project({ status: 'sandbox' })}
         plan={plan({ available_live_services: 0 })}
         serviceCount={1}
         onPromoted={noop}
       />,
     );
     expect(sandbox).toContain('Sandbox');
-    expect(sandbox).toContain('Promote to live');
-    expect(sandbox).toMatch(
-      /<button[^>]*disabled[^>]*>Promote to live<\/button>/,
-    );
+    expect(sandbox).toContain('Go live');
+    expect(sandbox).toMatch(/<button[^>]*disabled[^>]*>Go live<\/button>/);
     expect(sandbox).toContain('This project has 1 live service(s)');
     expect(sandbox).toContain('Choose a plan');
 
     const noServices = renderToStaticMarkup(
       <PromoteProjectControl
-        project={project({ mode: 'sandbox' })}
+        project={project({ status: 'sandbox' })}
         plan={plan({ available_live_services: 0 })}
         serviceCount={0}
         onPromoted={noop}
       />,
     );
     expect(noServices).not.toMatch(
-      /<button[^>]*disabled[^>]*>Promote to live<\/button>/,
+      /<button[^>]*disabled[^>]*>Go live<\/button>/,
     );
 
     const live = renderToStaticMarkup(
       <PromoteProjectControl
-        project={project({ mode: 'live' })}
+        project={project({ status: 'live' })}
         plan={plan({
           tier: 'starter',
           live_service_limit: 1,
@@ -196,11 +193,24 @@ describe('project console', () => {
         onPromoted={noop}
       />,
     );
-    expect(live).not.toContain('Promote to live');
+    expect(live).not.toContain('Go live');
+
+    const archived = renderToStaticMarkup(
+      <PromoteProjectControl
+        project={project({ status: 'archived' })}
+        plan={plan({
+          tier: 'starter',
+          live_service_limit: 1,
+          available_live_services: 1,
+        })}
+        onPromoted={noop}
+      />,
+    );
+    expect(archived).toBe('');
 
     const ready = renderToStaticMarkup(
       <PromoteProjectControl
-        project={project({ mode: 'sandbox' })}
+        project={project({ status: 'sandbox' })}
         plan={plan({
           tier: 'starter',
           live_service_limit: 1,
@@ -209,10 +219,8 @@ describe('project console', () => {
         onPromoted={noop}
       />,
     );
-    expect(ready).toContain('Promote to live');
-    expect(ready).not.toMatch(
-      /<button[^>]*disabled[^>]*>Promote to live<\/button>/,
-    );
+    expect(ready).toContain('Go live');
+    expect(ready).not.toMatch(/<button[^>]*disabled[^>]*>Go live<\/button>/);
   });
 
   it('explains every reason the header Go live switch is blocked', () => {
@@ -224,8 +232,7 @@ describe('project console', () => {
       goLiveGate(plan({ status: 'restricted', available_live_services: 5 }), 1),
     ).toEqual({
       ready: false,
-      reason:
-        'The service plan is restricted. Choose a plan to promote this project.',
+      reason: 'The service plan is restricted. Choose a plan to go live.',
     });
     expect(goLiveGate(plan({ available_live_services: 1 }), 2)).toEqual({
       ready: false,

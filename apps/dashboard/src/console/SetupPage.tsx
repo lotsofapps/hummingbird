@@ -21,6 +21,7 @@ import {
   serviceOrigin,
   servicePathProblem,
 } from './serviceUrl';
+import { statusLabel } from './consoleView';
 import { PromoteProjectControl } from './ServicePlan';
 import {
   clock,
@@ -143,7 +144,9 @@ function SetupIndex({
           </span>
           <span className="d">
             {project.name} ·{' '}
-            {project.stage === 'archived' ? 'Archived' : 'buyers see this name'}
+            {project.status === 'archived'
+              ? 'Archived'
+              : 'buyers see this name'}
           </span>
         </a>
         <a
@@ -205,16 +208,11 @@ function SetupIndex({
 }
 
 export function ProjectStatus({ project }: { project: ProjectView }) {
-  const archived = project.stage === 'archived';
-  const draft = project.stage === 'draft';
-  const sandbox = project.mode === 'sandbox';
-  const label = archived ? 'Archived' : draft ? 'Draft' : 'Published';
-  const note = archived
-    ? 'selling is stopped; unarchive to sell again'
-    : draft
-      ? 'publish the project before buyers can open its offers'
-      : sandbox
-        ? 'set up and test it; promote it to live before selling'
+  const note =
+    project.status === 'archived'
+      ? 'selling is stopped; unarchive returns it to Sandbox'
+      : project.status === 'sandbox'
+        ? 'set up and test it; go live before selling'
         : project.on_sale.on_sale
           ? 'buyers can open its offers'
           : project.on_sale.reason;
@@ -222,8 +220,8 @@ export function ProjectStatus({ project }: { project: ProjectView }) {
     <div className="sect first">
       <div className="k">Status</div>
       <div className="v">
-        <span data-stage-badge data-stage={project.stage}>
-          {label}
+        <span data-status-badge data-status={project.status}>
+          {statusLabel(project.status)}
         </span>{' '}
         <span className="mut">{note}</span>
       </div>
@@ -242,7 +240,7 @@ export function ProjectLifecycle({
   onProjectsChanged: () => void;
   onChanged: () => void;
 }) {
-  const archived = project.stage === 'archived';
+  const archived = project.status === 'archived';
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [confirmUnarchive, setConfirmUnarchive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -282,13 +280,15 @@ export function ProjectLifecycle({
       <div className="danger">
         <div className="dhead">Unarchive project</div>
         <p>
-          This project is archived. Unarchiving makes it live again so buyers
-          can open its offers and you can create, edit and publish offers.
+          This project is archived. Unarchiving returns it to Sandbox, where you
+          can create, edit and publish offers. It will not sell until you go
+          live again.
         </p>
         {confirmUnarchive ? (
           <>
             <p className="mut">
-              Two-step confirm: unarchive {project.name} and make it live again.
+              Two-step confirm: unarchive {project.name} and return it to
+              Sandbox.
             </p>
             <div className="acts">
               <button
@@ -411,8 +411,6 @@ function ProjectSection({
   const remote = useRemote(load);
   const [rename, setRename] = useState(false);
   const [editMode, setEditMode] = useState<ProjectMode | null>(null);
-  const [publishBusy, setPublishBusy] = useState(false);
-  const [publishError, setPublishError] = useState<unknown>(null);
   const [profile, setProfile] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
 
@@ -444,48 +442,13 @@ function ProjectSection({
 
   const options = remote.data!.options;
   const displayName = remote.data!.connections.display_name;
-  const archived = project.stage === 'archived';
+  const archived = project.status === 'archived';
 
   return (
     <>
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
       <ProjectStatus project={project} />
-      {project.stage === 'draft' ? (
-        <div className="sect">
-          <div className="k">Publish</div>
-          <div className="v">
-            <span className="mut">
-              Publishing makes the project public to buyers.
-            </span>
-            <div className="acts">
-              <button
-                type="button"
-                className="lnk"
-                disabled={publishBusy}
-                aria-busy={publishBusy || undefined}
-                onClick={() => {
-                  setPublishBusy(true);
-                  setPublishError(null);
-                  api
-                    .publishProject(project.id)
-                    .then(
-                      () => {
-                        remote.reload();
-                        onProjectsChanged();
-                      },
-                      (failure: unknown) => setPublishError(failure),
-                    )
-                    .finally(() => setPublishBusy(false));
-                }}
-              >
-                Publish project
-              </button>
-            </div>
-            <ErrorNote error={publishError} label="Could not publish" />
-          </div>
-        </div>
-      ) : null}
       <PromoteProjectControl
         project={project}
         plan={servicePlan}
@@ -1236,7 +1199,7 @@ function YourServiceSection({
   project: ProjectView;
   navigate: (next: string) => void;
 }) {
-  const archived = project.stage === 'archived';
+  const archived = project.status === 'archived';
   const load = useCallback(async () => {
     const [connections, items, services] = await Promise.all([
       api.listConnections(project.id),

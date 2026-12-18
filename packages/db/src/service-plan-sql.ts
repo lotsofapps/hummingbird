@@ -50,8 +50,7 @@ export function liveServiceCountSql(creatorExpr: string): string {
       ON count_project.creator_id = count_service.creator_id
      AND count_project.id = count_service.project_id
     WHERE count_service.creator_id = ${creatorExpr}
-      AND count_project.environment = 'live'
-      AND count_project.stage <> 'archived')`;
+      AND count_project.status = 'live')`;
 }
 
 export function allowedLiveServicesSql(
@@ -78,8 +77,7 @@ export function serviceRestrictedSql(
   const rankedLiveSince = `GREATEST(COALESCE(ranked_project.made_live_at, ranked_project.created_at), ranked_service.created_at)`;
   return `(
     ${serviceAlias}.id IS NOT NULL
-    AND ${projectAlias}.environment = 'live'
-    AND ${projectAlias}.stage <> 'archived'
+    AND ${projectAlias}.status = 'live'
     AND (
       (SELECT count(*)::int
        FROM project_service AS ranked_service
@@ -87,8 +85,7 @@ export function serviceRestrictedSql(
          ON ranked_project.creator_id = ranked_service.creator_id
         AND ranked_project.id = ranked_service.project_id
        WHERE ranked_service.creator_id = ${serviceAlias}.creator_id
-         AND ranked_project.environment = 'live'
-         AND ranked_project.stage <> 'archived'
+         AND ranked_project.status = 'live'
          AND (${rankedLiveSince}, ranked_service.id)
            <= (${liveSince}, ${serviceAlias}.id)
       ) > ${allowedLiveServicesSql(`${serviceAlias}.creator_id`, plan)}
@@ -102,8 +99,7 @@ export function projectWithinLiveServicesSql(
   plan = 'service_plan',
 ): string {
   return `(
-    ${projectAlias}.environment <> 'live'
-    OR ${projectAlias}.stage = 'archived'
+    ${projectAlias}.status <> 'live'
     OR NOT EXISTS (
       SELECT 1 FROM project_service AS project_service_check
       WHERE project_service_check.creator_id = ${projectAlias}.creator_id

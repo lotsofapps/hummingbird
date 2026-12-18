@@ -30,8 +30,7 @@ let projectId = '';
 let snapshot: PurchaseSnapshot;
 
 const publishedContext = {
-  projectStage: 'published' as const,
-  projectMode: 'live' as const,
+  projectStatus: 'live' as const,
   projectConfig: {
     sandbox: {
       service_url: null,
@@ -286,8 +285,8 @@ suite('Postgres offer store', () => {
       [offerCreatorId],
     );
     const project = await ownPool.query<{ id: string }>(
-      `INSERT INTO project (creator_id, name, environment, stage, made_live_at)
-       VALUES ($1, 'Default', 'live', 'published', now())
+      `INSERT INTO project (creator_id, name, status, made_live_at)
+       VALUES ($1, 'Default', 'live', now())
        RETURNING id`,
       [offerCreatorId],
     );
@@ -394,7 +393,7 @@ suite('Postgres offer store', () => {
     });
 
     await ownPool.query(
-      `UPDATE project SET stage = 'archived'
+      `UPDATE project SET status = 'archived'
        WHERE creator_id = $1 AND id = $2`,
       [offerCreatorId, offerProjectId],
     );
@@ -448,8 +447,8 @@ suite('Postgres commerce store', () => {
       [creatorId],
     );
     const project = await pool.query<{ id: string }>(
-      `INSERT INTO project (creator_id, name, environment, stage, made_live_at)
-       VALUES ($1, 'Default', 'live', 'published', now())
+      `INSERT INTO project (creator_id, name, status, made_live_at)
+       VALUES ($1, 'Default', 'live', now())
        RETURNING id`,
       [creatorId],
     );
@@ -1365,7 +1364,7 @@ suite('Postgres commerce store', () => {
               display_metadata = '{"name":"Changed"}' WHERE id = $1`,
       [snapshot.sellableItemId],
     );
-    await pool.query(`UPDATE project SET stage = 'archived' WHERE id = $1`, [
+    await pool.query(`UPDATE project SET status = 'archived' WHERE id = $1`, [
       projectId,
     ]);
     expect(

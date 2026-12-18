@@ -65,7 +65,7 @@ export function goLiveGate(
   const reason = !plan
     ? 'The service plan is unavailable.'
     : !active
-      ? 'The service plan is restricted. Choose a plan to promote this project.'
+      ? 'The service plan is restricted. Choose a plan to go live.'
       : !ready
         ? `This project has ${serviceCount} live service(s), but your plan has ${available} available. Choose a larger plan or add Studio blocks.`
         : null;
@@ -322,7 +322,7 @@ export function PromoteProjectControl({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  if (project.mode !== 'sandbox' || project.stage === 'archived') return null;
+  if (project.status !== 'sandbox') return null;
   const { ready: hasCapacity, reason } = goLiveGate(plan, serviceCount);
 
   async function promote() {
@@ -341,7 +341,7 @@ export function PromoteProjectControl({
 
   return (
     <div className="sect" data-promote-project>
-      <div className="k">Environment</div>
+      <div className="k">Status</div>
       <div className="v">
         Sandbox{' '}
         <span className="mut">
@@ -356,7 +356,7 @@ export function PromoteProjectControl({
             title={reason ?? undefined}
             onClick={() => void promote()}
           >
-            Promote to live
+            Go live
           </button>
           {reason ? (
             <>

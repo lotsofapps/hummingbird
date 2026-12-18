@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { ProjectView, ServicePlanView } from '@hummingbird/contracts';
+import { statusLabel } from './console/consoleView';
 import { ProjectModeSwitch } from './console/ProjectModeSwitch';
 
 /**
@@ -16,8 +17,8 @@ export function ProjectStrip({
   return (
     <p className="project-strip" data-project-strip>
       <span className="project-strip-name">project · {project.name}</span>
-      <span className="project-strip-state" data-stage={project.stage}>
-        {project.stage}
+      <span className="project-strip-state" data-status={project.status}>
+        {statusLabel(project.status)}
       </span>
       <button type="button" className="quiet" onClick={onChange}>
         change
@@ -168,21 +169,10 @@ export function CopyValue({
   );
 }
 
-const stageLabels: Record<ProjectView['stage'], string> = {
-  draft: 'Draft',
-  published: 'Published',
-  archived: 'Archived',
-};
-
-const modeLabels: Record<ProjectView['mode'], string> = {
-  sandbox: 'Sandbox',
-  live: 'Live',
-};
-
 /**
- * The project header: stage badge, strong mode badge, mode switch control and
- * one on-sale line. Plan or slot problems show as a paused notice, never as a
- * stage.
+ * The project header: one status word for the project lifecycle, the status
+ * switch control and one on-sale line. Plan or slot problems show as a paused
+ * notice, never as a status.
  */
 export function ProjectHeader({
   project,
@@ -204,22 +194,11 @@ export function ProjectHeader({
     <div className="project-header" data-project-header>
       <div className="project-header-top">
         <span
-          className="stage-badge"
-          data-stage-badge
-          data-stage={project.stage}
+          className="status-badge"
+          data-status-badge
+          data-status={project.status}
         >
-          {stageLabels[project.stage]}
-        </span>
-        <span className="mode-field-label" data-mode-label>
-          Project mode
-        </span>
-        <span
-          className="mode-chip"
-          data-mode-chip
-          data-mode={project.mode}
-          aria-label={`Project mode: ${modeLabels[project.mode]}`}
-        >
-          {modeLabels[project.mode]}
+          {statusLabel(project.status)}
         </span>
         <ProjectModeSwitch
           project={project}

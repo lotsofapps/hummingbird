@@ -1665,10 +1665,10 @@ rerun it updates the project's `sandbox` and `live` mode configs, creator
 endpoint, service `stg-fixture` at path `/use`, plan `stg-fixture` and its
 version (a new version only when price, quota or operations differ), and item
 slug `stg-fixture` in place. It then acknowledges the provider price, publishes
-the item and promotes the project. It does not create a new numbered
-`stg-fixture-<runId>` project on each run. A new project starts in `sandbox`;
-the last step promotes it to `live` and needs active plan capacity for its one
-live service.
+the item and promotes the project from `sandbox` to `live` (Go live). It does
+not create a new numbered `stg-fixture-<runId>` project on each run. A new
+project starts in `sandbox`; the last step promotes it to `live` and needs
+active plan capacity for its one live service.
 
 The creator endpoint's bearer is the creator's existing server key, passed as
 `HUMMINGBIRD_SERVER_KEY`. The key names the creator, so the run needs no
@@ -1685,9 +1685,9 @@ sets one in Settings → Project or with
 
 ### Seeding the plan before the first run
 
-A creator needs active live-service capacity before the fixture can promote a
-project. On an account with no capacity, set its `creator_service_plan` row
-first with the developer fixture command:
+A creator needs active live-service capacity before the fixture can take a
+project live (Go live). On an account with no capacity, set its
+`creator_service_plan` row first with the developer fixture command:
 
 ```bash
 DATABASE_URL=<Neon URL> \
@@ -1725,7 +1725,7 @@ It lists this creator's projects and archives only projects whose name starts
 with `stg-fixture-` (the older per-run names), printing one line for each
 archived project. It never selects or touches `Default`, `test`, the reused
 `stg-fixture` project, or any other name; it refuses to archive a project
-outside that prefix. Archiving sets the project stage to `archived`, which
+outside that prefix. Archiving sets the project status to `archived`, which
 removes the project and its services from the live-service and sandbox capacity
 counts, so the reset frees used services for the next fixture run. `--reset`
 cannot be combined with `--verify` or `--creator`.

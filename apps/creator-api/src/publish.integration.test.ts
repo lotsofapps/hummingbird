@@ -265,7 +265,7 @@ async function startHarness(): Promise<void> {
     })
   ).id;
   await pool.query(
-    `UPDATE project SET environment = 'live', stage = 'published',
+    `UPDATE project SET status = 'live',
        made_live_at = $3
      WHERE creator_id = $1 AND id = $2`,
     [creatorId, projectId, now],

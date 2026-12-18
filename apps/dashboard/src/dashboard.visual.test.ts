@@ -42,8 +42,7 @@ const onePixelGif =
 const project = {
   id: 'project_1',
   name: 'Default',
-  stage: 'published',
-  mode: 'live',
+  status: 'live',
   config: {
     sandbox: {
       service_url: 'https://creator.example/sandbox',
@@ -2552,17 +2551,17 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'shows the project stage badge, mode chip and on-sale line with a Settings link',
+    'shows one project status badge, the status switch and the on-sale line with a Settings link',
     { timeout: 120_000 },
     async () => {
       const offSale = {
         ...project,
-        mode: 'sandbox',
+        status: 'sandbox',
         on_sale: {
           on_sale: false,
-          reason_code: 'test_mode',
+          reason_code: 'project_sandbox',
           reason:
-            'Sandbox mode is for testing only. Switch this project to live to sell.',
+            'This project is in Sandbox, so it cannot sell. Go live before selling.',
           fix_url: '/setup/project',
         },
       };
@@ -2576,14 +2575,12 @@ describe('dashboard visual', () => {
       try {
         const header = page.locator('[data-project-header]');
         await visible(header, 'project header');
-        const badge = header.locator('[data-stage-badge]');
-        await visible(badge, 'stage badge');
-        expect(await badge.getAttribute('data-stage')).toBe('published');
-        expect(await badge.innerText()).toBe('Published');
-        const chip = header.locator('[data-mode-chip]');
-        await visible(chip, 'mode chip');
-        expect(await chip.getAttribute('data-mode')).toBe('sandbox');
-        expect(await chip.innerText()).toBe('Sandbox');
+        expect(await header.locator('[data-status-badge]').count()).toBe(1);
+        const badge = header.locator('[data-status-badge]');
+        await visible(badge, 'status badge');
+        expect(await badge.getAttribute('data-status')).toBe('sandbox');
+        expect(await badge.innerText()).toBe('Sandbox');
+        expect(await header.locator('[data-stage-badge]').count()).toBe(0);
         const goLive = header.getByRole('button', { name: 'Go live' });
         await visible(goLive, 'Go live control');
         await expect
@@ -2593,7 +2590,8 @@ describe('dashboard visual', () => {
         await visible(onSale, 'on-sale line');
         expect(await onSale.getAttribute('data-on-sale')).toBe('false');
         expect(await onSale.innerText()).toContain('Not selling');
-        expect(await onSale.innerText()).toContain('Sandbox mode');
+        expect(await onSale.innerText()).toContain('Sandbox');
+        expect(await onSale.innerText()).toContain('Go live before selling');
         const settings = header.getByRole('link', { name: 'Settings' });
         await visible(settings, 'Settings link');
         expect(await settings.getAttribute('href')).toBe('/setup/project');
@@ -2615,12 +2613,12 @@ describe('dashboard visual', () => {
       const written: { path: string; method: string; body: unknown }[] = [];
       const sandboxed = {
         ...project,
-        mode: 'sandbox',
+        status: 'sandbox',
         on_sale: {
           on_sale: false,
-          reason_code: 'test_mode',
+          reason_code: 'project_sandbox',
           reason:
-            'Sandbox mode is for testing only. Switch this project to live to sell.',
+            'This project is in Sandbox, so it cannot sell. Go live before selling.',
           fix_url: '/setup/project',
         },
       };
@@ -2648,8 +2646,8 @@ describe('dashboard visual', () => {
       try {
         const header = page.locator('[data-project-header]');
         await visible(header, 'project header');
-        const chip = header.locator('[data-mode-chip]');
-        expect(await chip.getAttribute('data-mode')).toBe('live');
+        const chip = header.locator('[data-status-badge]');
+        expect(await chip.getAttribute('data-status')).toBe('live');
         await header.getByRole('button', { name: 'Switch to sandbox' }).click();
 
         const dialog = page.locator('.sheet[role="dialog"]');
@@ -2659,7 +2657,7 @@ describe('dashboard visual', () => {
         const alarmText = await text(alarm);
         expect(alarmText).toContain('warning: live sales stop now');
         expect(alarmText).toContain('does not change the console view');
-        expect(alarmText).toContain('other projects keep their own modes');
+        expect(alarmText).toContain('other projects keep their own statuses');
         const offers = dialog.locator('[data-selling-offers]');
         await visible(offers, 'selling offers list');
         expect(await text(dialog)).toContain('offers selling now (1)');
@@ -2702,7 +2700,7 @@ describe('dashboard visual', () => {
           .toMatchObject({ method: 'POST' });
         currentProject = sandboxed;
         await expect
-          .poll(() => chip.getAttribute('data-mode'), { timeout: 15_000 })
+          .poll(() => chip.getAttribute('data-status'), { timeout: 15_000 })
           .toBe('sandbox');
         await visible(
           header.getByRole('button', { name: 'Go live' }),
@@ -2765,7 +2763,9 @@ describe('dashboard visual', () => {
         expect(await fix.getAttribute('href')).toBe('/setup');
         expect(await text(fix)).toBe('choose a plan');
         expect(
-          await header.locator('[data-mode-chip]').getAttribute('data-mode'),
+          await header
+            .locator('[data-status-badge]')
+            .getAttribute('data-status'),
         ).toBe('live');
         expect(written.at(-1)).toMatchObject({
           path: `/v1/projects/${project.id}/demote`,
@@ -2786,12 +2786,12 @@ describe('dashboard visual', () => {
     async () => {
       const sandbox = {
         ...project,
-        mode: 'sandbox',
+        status: 'sandbox',
         on_sale: {
           on_sale: false,
-          reason_code: 'test_mode',
+          reason_code: 'project_sandbox',
           reason:
-            'Sandbox mode is for testing only. Switch this project to live to sell.',
+            'This project is in Sandbox, so it cannot sell. Go live before selling.',
           fix_url: '/setup/project',
         },
       };
@@ -2846,12 +2846,12 @@ describe('dashboard visual', () => {
       const written: { path: string; method: string; body: unknown }[] = [];
       const sandbox = {
         ...project,
-        mode: 'sandbox',
+        status: 'sandbox',
         on_sale: {
           on_sale: false,
-          reason_code: 'test_mode',
+          reason_code: 'project_sandbox',
           reason:
-            'Sandbox mode is for testing only. Switch this project to live to sell.',
+            'This project is in Sandbox, so it cannot sell. Go live before selling.',
           fix_url: '/setup/project',
         },
       };
@@ -2896,14 +2896,15 @@ describe('dashboard visual', () => {
         currentProject = live;
         await expect
           .poll(
-            () => header.locator('[data-mode-chip]').getAttribute('data-mode'),
+            () =>
+              header.locator('[data-status-badge]').getAttribute('data-status'),
             { timeout: 15_000 },
           )
           .toBe('live');
         expect(await page.locator('.sheet[role="dialog"]').count()).toBe(0);
         await visible(
           header.getByRole('button', { name: 'Switch to sandbox' }),
-          'Switch to sandbox control after promote',
+          'Switch to sandbox control after Go live',
         );
         expect(failures).toEqual([]);
       } finally {
@@ -2921,12 +2922,12 @@ describe('dashboard visual', () => {
         ...project,
         id: 'project_2',
         name: 'Lab',
-        mode: 'sandbox',
+        status: 'sandbox',
         on_sale: {
           on_sale: false,
-          reason_code: 'test_mode',
+          reason_code: 'project_sandbox',
           reason:
-            'Sandbox mode is for testing only. Switch this project to live to sell.',
+            'This project is in Sandbox, so it cannot sell. Go live before selling.',
           fix_url: '/setup/project',
         },
       };
@@ -2999,8 +3000,8 @@ describe('dashboard visual', () => {
         expect(await text(page.locator('.f-chip'))).toContain('default');
         expect(
           await page
-            .locator('[data-project-header] [data-mode-chip]')
-            .getAttribute('data-mode'),
+            .locator('[data-project-header] [data-status-badge]')
+            .getAttribute('data-status'),
         ).toBe('live');
 
         await page.locator('.f-chip').click();
@@ -3029,10 +3030,10 @@ describe('dashboard visual', () => {
           .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
           .toContain('lab');
         const sandboxChip = page.locator(
-          '[data-project-header] [data-mode-chip]',
+          '[data-project-header] [data-status-badge]',
         );
-        await visible(sandboxChip, 'sandbox project mode chip');
-        expect(await sandboxChip.getAttribute('data-mode')).toBe('sandbox');
+        await visible(sandboxChip, 'sandbox project status badge');
+        expect(await sandboxChip.getAttribute('data-status')).toBe('sandbox');
         await expect
           .poll(
             () => page.locator('.sale', { hasText: 'sandbox-order' }).count(),
@@ -3089,12 +3090,12 @@ describe('dashboard visual', () => {
       const written: { path: string; method: string; body: unknown }[] = [];
       const sandboxProject = {
         ...project,
-        mode: 'sandbox',
+        status: 'sandbox',
         on_sale: {
           on_sale: false,
-          reason_code: 'test_mode',
+          reason_code: 'project_sandbox',
           reason:
-            'Sandbox mode is for testing only. Switch this project to live to sell.',
+            'This project is in Sandbox, so it cannot sell. Go live before selling.',
           fix_url: '/setup/project',
         },
       };
@@ -3127,8 +3128,8 @@ describe('dashboard visual', () => {
           expect(await text(page.locator('.f-chip'))).toContain('default');
           expect(
             await page
-              .locator('[data-project-header] [data-mode-chip]')
-              .getAttribute('data-mode'),
+              .locator('[data-project-header] [data-status-badge]')
+              .getAttribute('data-status'),
           ).toBe('sandbox');
 
           await switcher.locator('[data-view-option="live"]').click();
@@ -3166,8 +3167,8 @@ describe('dashboard visual', () => {
           );
           expect(
             await page
-              .locator('[data-project-header] [data-mode-chip]')
-              .getAttribute('data-mode'),
+              .locator('[data-project-header] [data-status-badge]')
+              .getAttribute('data-status'),
           ).toBe('sandbox');
           expect(written).toEqual([]);
           expect(failures).toEqual([]);
@@ -3220,12 +3221,12 @@ describe('dashboard visual', () => {
         ...project,
         id: 'project_2',
         name: 'Second',
-        mode: 'sandbox',
+        status: 'sandbox',
         on_sale: {
           on_sale: false,
-          reason_code: 'test_mode',
+          reason_code: 'project_sandbox',
           reason:
-            'Sandbox mode is for testing only. Switch this project to live to sell.',
+            'This project is in Sandbox, so it cannot sell. Go live before selling.',
           fix_url: '/setup/project',
         },
       };
@@ -3292,8 +3293,8 @@ describe('dashboard visual', () => {
         expect(await text(page.locator('.f-chip'))).toContain('second');
         expect(
           await page
-            .locator('[data-project-header] [data-mode-chip]')
-            .getAttribute('data-mode'),
+            .locator('[data-project-header] [data-status-badge]')
+            .getAttribute('data-status'),
         ).toBe('sandbox');
         expect(await page.evaluate(() => localStorage.getItem('hb.view'))).toBe(
           'sandbox',
@@ -3672,7 +3673,7 @@ describe('dashboard visual', () => {
               status: 200,
               body: {
                 ...project,
-                stage: 'archived',
+                status: 'archived',
                 on_sale: {
                   on_sale: false,
                   reason_code: 'project_archived',
@@ -4659,7 +4660,7 @@ describe('dashboard visual', () => {
             '/v1/projects': [
               {
                 ...project,
-                stage: 'archived',
+                status: 'archived',
                 on_sale: {
                   on_sale: false,
                   reason_code: 'project_archived',
@@ -4939,7 +4940,7 @@ describe('dashboard visual', () => {
         ...project,
         id: 'project_old',
         name: 'Old',
-        stage: 'archived',
+        status: 'archived',
         on_sale: {
           on_sale: false,
           reason_code: 'project_archived',
@@ -4949,8 +4950,14 @@ describe('dashboard visual', () => {
       };
       const unarchived = {
         ...archivedProject,
-        stage: 'published',
-        on_sale: { on_sale: true },
+        status: 'sandbox',
+        on_sale: {
+          on_sale: false,
+          reason_code: 'project_sandbox',
+          reason:
+            'This project is in Sandbox, so it cannot sell. Go live before selling.',
+          fix_url: '/setup/project',
+        },
       };
       const written: { path: string; method: string; body: unknown }[] = [];
       const { page, failures } = await openPage(
@@ -5035,12 +5042,27 @@ describe('dashboard visual', () => {
             timeout: 15_000,
           })
           .toBe(0);
-        const liveOld = sheet.locator('.orow', { hasText: 'Old' }).first();
-        await visible(liveOld, 'unarchived project row');
+        await expect
+          .poll(
+            () =>
+              page
+                .locator('[data-project-sheet-view]')
+                .getAttribute('data-project-sheet-view'),
+            { timeout: 15_000 },
+          )
+          .toBe('sandbox');
         expect(
-          await liveOld.getByRole('button', { name: 'Unarchive' }).count(),
+          await page
+            .locator('[data-console-view-switch]')
+            .getAttribute('data-console-view'),
+        ).toBe('sandbox');
+        const restoredOld = sheet.locator('.orow', { hasText: 'Old' }).first();
+        await visible(restoredOld, 'unarchived project row');
+        expect(
+          await restoredOld.getByRole('button', { name: 'Unarchive' }).count(),
         ).toBe(0);
-        expect(await text(liveOld)).toContain('switch');
+        expect(await text(restoredOld)).toContain('sandbox');
+        expect(await text(restoredOld)).toContain('open');
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -5274,7 +5296,7 @@ describe('dashboard visual', () => {
             (await text(header.locator('.project-header-top')))
               .replace(/\s+/g, ' ')
               .trim(),
-          ).toBe('published project mode live switch to sandbox');
+          ).toBe('live switch to sandbox');
           const onSaleText = await text(header.locator('[data-on-sale]'));
           expect(onSaleText).toContain('not selling — the plan is unpaid.');
           expect(await text(pausedNotice)).toContain(
@@ -5299,8 +5321,8 @@ describe('dashboard visual', () => {
               left: rect.left,
               right: rect.right,
               mainLeft: parent.left,
-              badge: box('[data-stage-badge]')!,
-              chip: box('[data-mode-chip]')!,
+              badge: box('[data-status-badge]')!,
+              switchControl: box('[data-mode-switch-button]')!,
               onSale: box('[data-on-sale]')!,
               paused: box('[data-paused-notice]')!,
             };
@@ -5324,13 +5346,13 @@ describe('dashboard visual', () => {
             1,
           );
           expect(
-            layout.chip.left - layout.badge.right,
-            `${width}px badges have a gap`,
+            layout.switchControl.left - layout.badge.right,
+            `${width}px status badge and switch have a gap`,
           ).toBeGreaterThanOrEqual(8);
           expect(
-            Math.abs(layout.chip.top - layout.badge.top),
-            `${width}px badges share a row`,
-          ).toBeLessThanOrEqual(2);
+            Math.abs(layout.switchControl.top - layout.badge.top),
+            `${width}px status badge and switch share a row`,
+          ).toBeLessThanOrEqual(8);
           expect(
             layout.onSale.top,
             `${width}px on-sale line sits below the badges`,

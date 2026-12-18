@@ -4,8 +4,7 @@ import {
   emptyProjectConfig,
   normalizeProjectConfig,
   type ProjectConfig,
-  type ProjectMode,
-  type ProjectStage,
+  type ProjectStatus,
 } from './sales.js';
 
 function config(live: Partial<ProjectConfig['live']> = {}): ProjectConfig {
@@ -27,20 +26,19 @@ function config(live: Partial<ProjectConfig['live']> = {}): ProjectConfig {
 }
 
 function project(
-  stage: ProjectStage = 'published',
-  mode: ProjectMode = 'live',
+  status: ProjectStatus = 'live',
   modeConfig: ProjectConfig = config(),
 ) {
-  return { stage, mode, config: modeConfig };
+  return { status, config: modeConfig };
 }
 
 describe('domain sales', () => {
   it('derives one on-sale reason for every blocking condition', () => {
     expect(deriveOnSale({ project: project() })).toEqual({ on_sale: true });
 
-    expect(deriveOnSale({ project: project('draft') })).toMatchObject({
+    expect(deriveOnSale({ project: project('sandbox') })).toMatchObject({
       on_sale: false,
-      reason_code: 'project_draft',
+      reason_code: 'project_sandbox',
     });
 
     expect(deriveOnSale({ project: project('archived') })).toMatchObject({
@@ -49,19 +47,20 @@ describe('domain sales', () => {
     });
 
     expect(
-      deriveOnSale({ project: project('published', 'sandbox') }),
-    ).toMatchObject({ on_sale: false, reason_code: 'test_mode' });
+      deriveOnSale({
+        project: project('archived', config({ payment_paths: [] })),
+      }),
+    ).toMatchObject({ on_sale: false, reason_code: 'project_archived' });
 
     expect(
       deriveOnSale({
-        project: project('published', 'live', config({ payment_paths: [] })),
+        project: project('live', config({ payment_paths: [] })),
       }),
     ).toMatchObject({ on_sale: false, reason_code: 'payment_path_missing' });
 
     expect(
       deriveOnSale({
         project: project(
-          'published',
           'live',
           config({ payment_paths: ['provider_checkout'], checkout_url: null }),
         ),
@@ -71,7 +70,6 @@ describe('domain sales', () => {
     expect(
       deriveOnSale({
         project: project(
-          'published',
           'live',
           config({ payment_paths: ['direct_sale'], checkout_url: null }),
         ),
@@ -101,10 +99,9 @@ describe('domain sales', () => {
     ).toMatchObject({ on_sale: false, reason_code: 'offer_archived' });
 
     for (const input of [
-      { project: project('draft') },
+      { project: project('sandbox') },
       { project: project('archived') },
-      { project: project('published', 'sandbox') },
-      { project: project('published', 'live', config({ payment_paths: [] })) },
+      { project: project('live', config({ payment_paths: [] })) },
       { project: project(), plan: { paid: false, within_live_slots: true } },
       { project: project(), plan: { paid: true, within_live_slots: false } },
       { project: project(), offer: { stage: 'draft' } },
@@ -124,7 +121,6 @@ describe('domain sales', () => {
     expect(
       deriveOnSale({
         project: project(
-          'published',
           'live',
           config({ payment_paths: ['provider_checkout', 'direct_sale'] }),
         ),
@@ -134,7 +130,6 @@ describe('domain sales', () => {
     expect(
       deriveOnSale({
         project: project(
-          'published',
           'live',
           config({
             payment_paths: ['provider_checkout', 'direct_sale'],

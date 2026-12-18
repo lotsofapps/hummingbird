@@ -1627,7 +1627,7 @@ suite('db offers integration', () => {
     const created = await useCases.createProject(creatorId, {
       name: 'Billing',
     });
-    expect(created).toMatchObject({ name: 'Billing', stage: 'draft' });
+    expect(created).toMatchObject({ name: 'Billing', status: 'sandbox' });
     await expect(
       useCases.createProject(creatorId, { name: 'Billing' }),
     ).rejects.toMatchObject({ code: 'conflict' });
@@ -1638,17 +1638,17 @@ suite('db offers integration', () => {
     expect(renamed.name).toBe('Billing 2');
 
     const archived = await useCases.archiveProject(creatorId, created.id);
-    expect(archived.stage).toBe('archived');
+    expect(archived.status).toBe('archived');
     const again = await useCases.archiveProject(creatorId, created.id);
-    expect(again.stage).toBe('archived');
+    expect(again.status).toBe('archived');
 
     const restored = await useCases.unarchiveProject(creatorId, created.id);
-    expect(restored.stage).toBe('published');
+    expect(restored.status).toBe('sandbox');
     const restoredAgain = await useCases.unarchiveProject(
       creatorId,
       created.id,
     );
-    expect(restoredAgain.stage).toBe('published');
+    expect(restoredAgain.status).toBe('sandbox');
 
     const rows = await pool.query<{ action: string }>(
       `SELECT action FROM audit_log
@@ -1842,11 +1842,11 @@ suite('db offers integration', () => {
     expect(afterItem.rows).toEqual(beforeItem.rows);
 
     expect(await useCases.listProjects(creatorId)).toEqual([
-      expect.objectContaining({ id: projectId, stage: 'archived' }),
+      expect.objectContaining({ id: projectId, status: 'archived' }),
     ]);
     expect(await useCases.getProject(creatorId, projectId)).toMatchObject({
       id: projectId,
-      stage: 'archived',
+      status: 'archived',
     });
     expect(await useCases.listPlans(creatorId, projectId)).toHaveLength(2);
     const detail = await useCases.getPlan(creatorId, projectId, planVersion.id);
@@ -1866,7 +1866,7 @@ suite('db offers integration', () => {
     expect(await useCases.listCoupons(creatorId)).toEqual([]);
 
     const restored = await useCases.unarchiveProject(creatorId, projectId);
-    expect(restored.stage).toBe('published');
+    expect(restored.status).toBe('sandbox');
     const auditRows = await pool.query<{
       action: string;
       before_state: Record<string, unknown>;
@@ -1880,8 +1880,8 @@ suite('db offers integration', () => {
     expect(auditRows.rows).toEqual([
       {
         action: 'project_unarchived',
-        before_state: { stage: 'archived' },
-        after_state: { stage: 'published' },
+        before_state: { status: 'archived' },
+        after_state: { status: 'sandbox' },
       },
     ]);
 

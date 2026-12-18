@@ -1,6 +1,7 @@
 import type {
   OrderView,
   ProjectMode,
+  ProjectStatus,
   ProjectView,
 } from '@hummingbird/contracts';
 
@@ -10,11 +11,19 @@ export function isConsoleView(value: unknown): value is ProjectMode {
   return value === 'sandbox' || value === 'live';
 }
 
+export function statusLabel(status: ProjectStatus): string {
+  return status === 'live'
+    ? 'Live'
+    : status === 'archived'
+      ? 'Archived'
+      : 'Sandbox';
+}
+
 /** Live when the account has any live project, otherwise Sandbox. */
 export function defaultConsoleView(
   projects: readonly ProjectView[],
 ): ProjectMode {
-  return projects.some((project) => project.mode === 'live')
+  return projects.some((project) => project.status === 'live')
     ? 'live'
     : 'sandbox';
 }
@@ -27,12 +36,20 @@ export function projectsInView(
   projects: readonly ProjectView[],
   view: ProjectMode,
 ): ProjectView[] {
-  return projects.filter((project) => project.mode === view);
+  return projects.filter((project) => project.status === view);
+}
+
+/** Archived projects keep no old mode, so they show in either view. */
+export function archivedProjects(
+  projects: readonly ProjectView[],
+): ProjectView[] {
+  return projects.filter((project) => project.status === 'archived');
 }
 
 /**
- * The project to show in a view: the selected project when it belongs to the
- * view, otherwise the first active project in the view, then an archived one.
+ * The project to show in a view: the selected project when it is active in
+ * the view, otherwise the first active project in the view, then a selected
+ * archived project, then any archived project.
  */
 export function pickProjectForView(
   projects: readonly ProjectView[],
@@ -41,10 +58,12 @@ export function pickProjectForView(
 ): ProjectView | null {
   const inView = projectsInView(projects, view);
   const selected = inView.find((project) => project.id === selectedId) ?? null;
-  if (selected && selected.stage !== 'archived') return selected;
-  const active = inView.find((project) => project.stage !== 'archived');
-  if (active) return active;
-  return selected ?? inView[0] ?? null;
+  if (selected) return selected;
+  if (inView[0]) return inView[0];
+  const archived = archivedProjects(projects);
+  return (
+    archived.find((project) => project.id === selectedId) ?? archived[0] ?? null
+  );
 }
 
 /** Orders belong to the view that matches their stored mode. */

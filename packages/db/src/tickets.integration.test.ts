@@ -53,11 +53,11 @@ async function seed(options: SeedOptions = {}): Promise<Seed> {
   );
   const project = await pool.query<{ id: string }>(
     `INSERT INTO project
-       (creator_id, name, stage, environment, made_live_at, config)
-     VALUES ($1, 'Default', $2, 'live', now(),
+       (creator_id, name, status, made_live_at, config)
+     VALUES ($1, 'Default', $2, now(),
        '{"sandbox":{"service_url":null,"payment_path":null,"checkout_url":null,"params":{}},"live":{"service_url":"https://creator.example/api","payment_path":"direct_sale","checkout_url":null,"params":{}}}'::jsonb)
      RETURNING id`,
-    [creatorId, options.state === 'archived' ? 'archived' : 'published'],
+    [creatorId, options.state === 'archived' ? 'archived' : 'live'],
   );
   const projectId = project.rows[0]!.id;
   const connection =
@@ -481,7 +481,7 @@ suite('Off-platform tickets', () => {
     ).rejects.toMatchObject({ code: 'not_found' });
 
     await pool.query(
-      `UPDATE project SET stage = 'archived'
+      `UPDATE project SET status = 'archived'
        WHERE creator_id = $1 AND id = $2`,
       [owner.creatorId, owner.projectId],
     );
@@ -518,7 +518,7 @@ suite('Off-platform tickets', () => {
     const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
 
     await pool.query(
-      `UPDATE project SET stage = 'archived'
+      `UPDATE project SET status = 'archived'
        WHERE creator_id = $1 AND id = $2`,
       [seeded.creatorId, seeded.projectId],
     );

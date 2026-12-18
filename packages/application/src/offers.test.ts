@@ -98,8 +98,7 @@ function fixture(options: { coupon?: CouponView } = {}) {
     createProject: vi.fn<OfferStore['createProject']>(async () => ({
       id: 'project-1',
       name: 'Default',
-      stage: 'draft',
-      mode: 'live',
+      status: 'sandbox',
       config: liveConfig(),
       endpointCount: 0,
       planCount: 0,
@@ -110,8 +109,7 @@ function fixture(options: { coupon?: CouponView } = {}) {
     renameProject: vi.fn<OfferStore['renameProject']>(async () => ({
       id: 'project-1',
       name: 'Renamed',
-      stage: 'published',
-      mode: 'live',
+      status: 'sandbox',
       config: liveConfig(),
       endpointCount: 0,
       planCount: 0,
@@ -122,8 +120,7 @@ function fixture(options: { coupon?: CouponView } = {}) {
     archiveProject: vi.fn<OfferStore['archiveProject']>(async () => ({
       id: 'project-1',
       name: 'Default',
-      stage: 'archived',
-      mode: 'live',
+      status: 'archived',
       config: liveConfig(),
       endpointCount: 0,
       planCount: 0,
@@ -134,8 +131,7 @@ function fixture(options: { coupon?: CouponView } = {}) {
     unarchiveProject: vi.fn<OfferStore['unarchiveProject']>(async () => ({
       id: 'project-1',
       name: 'Default',
-      stage: 'published',
-      mode: 'live',
+      status: 'sandbox',
       config: liveConfig(),
       endpointCount: 0,
       planCount: 0,
@@ -148,8 +144,7 @@ function fixture(options: { coupon?: CouponView } = {}) {
       return {
         id: input.projectId,
         name: 'Default',
-        stage: 'published',
-        mode: 'live',
+        status: 'sandbox',
         config: savedConfig,
         endpointCount: 0,
         planCount: 0,
@@ -158,18 +153,6 @@ function fixture(options: { coupon?: CouponView } = {}) {
         updatedAt: input.now,
       };
     }),
-    publishProject: vi.fn<OfferStore['publishProject']>(async (input) => ({
-      id: input.projectId,
-      name: 'Default',
-      stage: 'published',
-      mode: 'live',
-      config: liveConfig(),
-      endpointCount: 0,
-      planCount: 0,
-      itemCount: 0,
-      createdAt: new Date('2026-01-01T00:00:00Z'),
-      updatedAt: input.now,
-    })),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
@@ -414,8 +397,7 @@ describe('offer use cases', () => {
     vi.mocked(store.findProject).mockResolvedValue({
       id: 'project-1',
       name: 'Default',
-      stage: 'published',
-      mode: 'live',
+      status: 'live',
       config: liveConfig(),
       endpointCount: 1,
       planCount: 1,
@@ -429,7 +411,6 @@ describe('offer use cases', () => {
       'item-1',
     );
     expect(published.stage).toBe('published');
-    expect(store.publishProject).not.toHaveBeenCalled();
 
     const archived = await useCases.archiveItem(
       'creator-1',
@@ -819,8 +800,7 @@ describe('offer use cases', () => {
     vi.mocked(store.findProject).mockResolvedValue({
       id: 'project-1',
       name: 'Default',
-      stage: 'archived',
-      mode: 'live',
+      status: 'archived',
       config: liveConfig(),
       endpointCount: 1,
       planCount: 1,
@@ -934,8 +914,7 @@ describe('offer use cases', () => {
     const archived = {
       id: 'project-1',
       name: 'Default',
-      stage: 'archived' as const,
-      mode: 'live' as const,
+      status: 'archived' as const,
       config: liveConfig(),
       endpointCount: 1,
       planCount: 1,
@@ -947,11 +926,11 @@ describe('offer use cases', () => {
     vi.mocked(store.listProjects).mockResolvedValue([archived]);
 
     expect(await useCases.listProjects('creator-1')).toEqual([
-      expect.objectContaining({ id: 'project-1', stage: 'archived' }),
+      expect.objectContaining({ id: 'project-1', status: 'archived' }),
     ]);
     expect(await useCases.getProject('creator-1', 'project-1')).toMatchObject({
       id: 'project-1',
-      stage: 'archived',
+      status: 'archived',
     });
     expect(await useCases.listPlans('creator-1', 'project-1')).toHaveLength(1);
     expect(
@@ -979,10 +958,10 @@ describe('offer use cases', () => {
     expect(store.listPlans).toHaveBeenCalledWith('creator-1', 'project-1');
   });
 
-  it('unarchives a project and records the live transition', async () => {
+  it('unarchives a project back to sandbox and records the transition', async () => {
     const { useCases, store } = fixture();
     const view = await useCases.unarchiveProject('creator-1', 'project-1');
-    expect(view.stage).toBe('published');
+    expect(view.status).toBe('sandbox');
     expect(store.unarchiveProject).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
@@ -991,8 +970,8 @@ describe('offer use cases', () => {
           entityType: 'project',
           entityId: 'project-1',
           action: 'project_unarchived',
-          before: { stage: 'archived' },
-          after: { stage: 'published' },
+          before: { status: 'archived' },
+          after: { status: 'sandbox' },
         }),
       }),
     );
@@ -1384,8 +1363,7 @@ describe('offer use cases', () => {
     vi.mocked(store.findProject).mockResolvedValue({
       id: 'project-1',
       name: 'Default',
-      stage: 'archived',
-      mode: 'live',
+      status: 'archived',
       config: liveConfig(),
       endpointCount: 1,
       planCount: 1,
