@@ -7,8 +7,11 @@
 //
 // Environment: PORT (4100), HOST (127.0.0.1; set 0.0.0.0 in a container so a
 // published port can reach it), HUMMINGBIRD_SERVER_KEY (dev-server-key outside
-// production). The server key is the bearer the creator and /fake/* faces
-// require.
+// production) and HUMMINGBIRD_ENDPOINT_SECRET (dev-endpoint-secret outside
+// production). The server key is the bearer the fault face requires and the
+// key the checkout and use faces present to the platform; the endpoint secret
+// is the bearer the creator face requires, the connection's generated secret.
+// The two are separate values.
 //
 // Checkout face: set PADDLE_NOTIFICATION_SECRET and HUMMINGBIRD_SERVER_KEY to
 // serve /checkout. Unset, the routes answer 404. The fake verifies the provider
@@ -64,12 +67,21 @@ if (port < 0 || port > 65535) throw new Error('PORT must be a port number');
 // the published port reaches the process instead of the container's loopback.
 const host = process.env.HOST ?? '127.0.0.1';
 
-// One key for both directions: the bearer this process requires and the key it
-// sends the paid notice with. Production has no fallback, so an unset key fails
-// closed; local development keeps the old default.
+// One key for inbound and outbound: the bearer the fault face requires and
+// the key the checkout and use faces present to the platform. Production has
+// no fallback, so an unset key fails closed; local development keeps the old
+// default.
 const serverKey =
   text('HUMMINGBIRD_SERVER_KEY') ??
   (process.env.NODE_ENV === 'production' ? undefined : 'dev-server-key');
+
+// The endpoint secret the connection stores. The platform sends it as the
+// bearer on POST /v1/availability, so it is separate from the server key.
+// Production has no fallback, so an unset secret answers 401; local
+// development keeps a fixed default.
+const endpointSecret =
+  text('HUMMINGBIRD_ENDPOINT_SECRET') ??
+  (process.env.NODE_ENV === 'production' ? undefined : 'dev-endpoint-secret');
 
 const notificationSecret = text('PADDLE_NOTIFICATION_SECRET');
 // The process names its platform. NODE_ENV used to pin staging here, which sent
@@ -97,6 +109,7 @@ const usage: FakeUsageOptions | undefined =
 
 const fake = createFakeCreator({
   ...(serverKey ? { serverKey } : {}),
+  ...(endpointSecret ? { endpointSecret } : {}),
   faults: true,
   ...(checkout ? { checkout } : {}),
   ...(usage ? { usage } : {}),
@@ -112,7 +125,7 @@ try {
     ? `use link served at /use using the ${usageOperation} operation`
     : 'use disabled, /use answers 404';
   process.stdout.write(
-    `fake-creator listening on ${url} (faults served at /fake/* behind the server key; ${checkoutLine}; ${usageLine})\n`,
+    `fake-creator listening on ${url} (creator face behind the endpoint secret; faults served at /fake/* behind the server key; ${checkoutLine}; ${usageLine})\n`,
   );
 } catch (error) {
   process.stderr.write(

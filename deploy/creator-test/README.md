@@ -22,13 +22,17 @@ cp deploy/creator-test/.env.example deploy/creator-test/.env   # then edit
 podman compose -f deploy/creator-test/compose.yaml up -d
 ```
 
-`GET /health` answers 200 once the container is up. Every other route requires
-the server key as a bearer:
+`GET /health` answers 200 once the container is up. The creator face requires
+the connection's endpoint secret as a bearer; the fault and report face
+requires the server key:
 
 ```bash
 curl -fsS http://127.0.0.1:4100/health
 curl -fsS -H 'authorization: Bearer dev-server-key' http://127.0.0.1:4100/fake/report
 curl -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4100/fake/report   # 401
+curl -fsS -H 'authorization: Bearer dev-endpoint-secret' \
+  -H 'content-type: application/json' -d '{}' \
+  http://127.0.0.1:4100/v1/availability                                   # 200
 ```
 
 The image is a Linux image. The flake declares the two Linux systems
@@ -43,7 +47,8 @@ sees it on `127.0.0.1:4100`; the podman machine must already be running. Inside
 the container the service listens on `HOST=0.0.0.0`, which is what lets a
 published port reach it; the service's own default is loopback, and `.env` can
 change it. The port is published on every interface of the host, so change
-`HUMMINGBIRD_SERVER_KEY` before anything but a trusted network can reach it.
+`HUMMINGBIRD_SERVER_KEY` and `HUMMINGBIRD_ENDPOINT_SECRET` before anything but
+a trusted network can reach it.
 
 To stop it and remove the container:
 
@@ -62,17 +67,20 @@ alone can leave the old build running.
 
 | face     | routes                                                                                                | when                                                              |
 | -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| creator  | `POST /v1/availability`                                                | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
+| creator  | `POST /v1/availability`                                                | always; bearer `HUMMINGBIRD_ENDPOINT_SECRET` required             |
 | checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and the server key are set |
 | use      | `GET /use`, `POST /use/settle`, `POST /use/release`                                                  | only when `USAGE_BASE_URL` and the server key are set             |
 | fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
 | health   | `GET /health`                                                                                         | always; no counters, no auth                                      |
 
-The fault face is always served, and requires the same bearer as the creator
-face. A wrong or missing bearer answers 401 without saying whether a key is
-set, so a public host exposes no way to arm a fault or read what the service
-saw. Outside production the server key falls back to `dev-server-key`; in
-production an unset key refuses every request.
+The fault face is always served and requires the server key. The creator face
+requires the connection's endpoint secret, which the platform generates and
+sends on `POST /v1/availability`; it is separate from the server key. A wrong
+or missing bearer answers 401 without saying whether a key is set, so a public
+host exposes no way to arm a fault or read what the service saw. Outside
+production the server key falls back to `dev-server-key` and the endpoint
+secret to `dev-endpoint-secret`; in production an unset secret refuses the
+calls it guards.
 
 Arm one fault, then read what the service saw. A mode is consumed by the next
 matching creator call. Modes are `slow`, `500` and `429`; `reset` clears
@@ -177,14 +185,14 @@ NODE_ENV=development
 CREATOR_ENDPOINT_ALLOWLIST=http://127.0.0.1:4100
 ```
 
-Provision the creator endpoint. The endpoint URL is
-the fake's creator face, and the bearer token is the container's
-`HUMMINGBIRD_SERVER_KEY`. The command reads the platform's `DATABASE_URL`,
-`COMMERCE_ENCRYPTION_KEY` and `CREATOR_ENDPOINT_ALLOWLIST` like any other
-provisioning call:
+Provision the creator endpoint. The endpoint URL is the fake's creator face,
+and the bearer token is the container's `HUMMINGBIRD_ENDPOINT_SECRET`, the
+connection's endpoint secret, not the server key. The command reads the
+platform's `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY` and
+`CREATOR_ENDPOINT_ALLOWLIST` like any other provisioning call:
 
 ```bash
-CREATOR_BEARER_TOKEN=<the HUMMINGBIRD_SERVER_KEY in .env> \
+CREATOR_BEARER_TOKEN=<the HUMMINGBIRD_ENDPOINT_SECRET in .env> \
   pnpm --filter @hummingbird/creator-api provision-connection \
   creator <creator-id> <actor-id> <project-id> http://127.0.0.1:4100
 ```

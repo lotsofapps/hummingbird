@@ -21,16 +21,24 @@ services:
       - '${PORT:-4100}:${PORT:-4100}'
     # Values come from the .env file beside this file, which compose reads for
     # interpolation. A variable set in the shell wins. Without a .env file the
-    # defaults below apply: the service starts behind dev-server-key.
+    # defaults below apply: the service starts behind dev-server-key on the
+    # fault face and dev-endpoint-secret on the creator face.
     environment:
       PORT: '${PORT:-4100}'
       # A container publishes the port on the host, so the service must listen
       # on every interface of the container; the host publishes it further.
       HOST: '${HOST:-0.0.0.0}'
-      # The creator's one key: every route, including the fault face, requires
-      # it as a bearer, and the checkout face presents it to the platform. When
-      # NODE_ENV is not production, an unset value falls back to dev-server-key.
+      # The creator's server key: the bearer the fault and report face requires,
+      # and the key the checkout and use faces present to the platform. It is
+      # separate from HUMMINGBIRD_ENDPOINT_SECRET, the creator face's bearer.
+      # When NODE_ENV is not production, an unset value falls back to
+      # dev-server-key.
       HUMMINGBIRD_SERVER_KEY: '${HUMMINGBIRD_SERVER_KEY:-dev-server-key}'
+      # The connection's endpoint secret: the bearer the creator face requires
+      # on POST /v1/availability. The platform generates it when the connection
+      # is created or regenerated and shows it once. When NODE_ENV is not
+      # production, an unset value falls back to dev-endpoint-secret.
+      HUMMINGBIRD_ENDPOINT_SECRET: '${HUMMINGBIRD_ENDPOINT_SECRET:-dev-endpoint-secret}'
       # Empty serves no checkout page. Set PADDLE_NOTIFICATION_SECRET and
       # HUMMINGBIRD_SERVER_KEY to serve GET /checkout and POST /checkout/pay.
       # HUMMINGBIRD_PLATFORM names the platform Pay finishes on; unset is the
