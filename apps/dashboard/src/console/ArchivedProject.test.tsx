@@ -10,11 +10,8 @@ import { ErrorNote } from './ui';
 
 const time = '2026-11-18T08:00:00.000Z';
 
-function project(
-  stage: ProjectView['stage'],
-  mode: ProjectView['mode'] = 'live',
-): ProjectView {
-  const config: ProjectView['config']['live'] = {
+function project(status: ProjectView['status']): ProjectView {
+  const config: ProjectView['config']['sandbox'] = {
     service_url: null,
     payment_paths: ['provider_checkout'],
     checkout_url: 'https://creator.example/checkout',
@@ -23,18 +20,24 @@ function project(
   return {
     id: 'project_1',
     name: 'Default',
-    stage,
-    mode,
+    status,
     config: { sandbox: config, live: config },
     on_sale:
-      stage === 'published' && mode === 'live'
+      status === 'live'
         ? { on_sale: true }
-        : {
-            on_sale: false,
-            reason_code: 'project_archived',
-            reason: 'The project is archived.',
-            fix_url: '/setup/project',
-          },
+        : status === 'archived'
+          ? {
+              on_sale: false,
+              reason_code: 'project_archived',
+              reason: 'The project is archived.',
+              fix_url: '/setup/project',
+            }
+          : {
+              on_sale: false,
+              reason_code: 'project_sandbox',
+              reason: 'This project is in Sandbox, so it cannot sell.',
+              fix_url: '/setup/project',
+            },
     endpoint_count: 1,
     plan_count: 1,
     item_count: 1,
@@ -107,10 +110,7 @@ describe('archived project console', () => {
   it('marks an archived project in the Projects list', () => {
     const html = renderToStaticMarkup(
       <ProjectSheet
-        projects={[
-          project('published'),
-          { ...project('archived'), name: 'Old' },
-        ]}
+        projects={[project('live'), { ...project('archived'), name: 'Old' }]}
         view="live"
         selectedId="project_1"
         onSelect={noop}
@@ -142,7 +142,7 @@ describe('archived project console', () => {
     expect(lifecycle).not.toContain('Archive project');
     const live = renderToStaticMarkup(
       <ProjectLifecycle
-        project={project('published')}
+        project={project('live')}
         navigate={noop}
         onProjectsChanged={noop}
         onChanged={noop}
@@ -170,7 +170,7 @@ describe('archived project console', () => {
     expect(action).toMatch(/<button[^>]*disabled[^>]*>New offer<\/button>/);
     expect(action).toContain('The project is archived.');
     const live = renderToStaticMarkup(
-      <NewOfferAction project={project('published')} onNew={noop} />,
+      <NewOfferAction project={project('live')} onNew={noop} />,
     );
     expect(live).toContain('href="#"');
     expect(live).not.toContain('disabled');
@@ -202,7 +202,7 @@ describe('archived project console', () => {
     expect(actions).toContain('The project is archived.');
     const live = renderToStaticMarkup(
       <OfferActions
-        project={project('published')}
+        project={project('live')}
         item={draftItem}
         busy={false}
         claimRefusal={null}

@@ -48,8 +48,7 @@ type FixtureProject = {
   id: string;
   creatorId: string;
   name: string;
-  environment: 'sandbox' | 'live';
-  stage: 'published' | 'archived';
+  status: 'sandbox' | 'live' | 'archived';
   madeLiveAt: Date | null;
   createdAt: Date;
 };
@@ -68,8 +67,7 @@ type FixtureOptions = {
     id: string;
     creatorId?: string;
     name?: string;
-    environment?: 'sandbox' | 'live';
-    stage?: 'published' | 'archived';
+    status?: 'sandbox' | 'live' | 'archived';
     madeLiveAt?: Date | null;
     createdAt?: Date;
   }>;
@@ -131,8 +129,7 @@ function setup(options: FixtureOptions = {}) {
       id: project.id,
       creatorId: project.creatorId ?? 'creator-1',
       name: project.name ?? 'Project',
-      environment: project.environment ?? 'sandbox',
-      stage: project.stage ?? 'published',
+      status: project.status ?? 'sandbox',
       madeLiveAt:
         project.madeLiveAt === undefined ? createdAt : project.madeLiveAt,
       createdAt,
@@ -168,8 +165,7 @@ function setup(options: FixtureOptions = {}) {
       .map((project) => ({
         id: project.id,
         name: project.name,
-        environment: project.environment,
-        stage: project.stage,
+        status: project.status,
         madeLiveAt: project.madeLiveAt,
         createdAt: project.createdAt,
       }));
@@ -247,6 +243,14 @@ function setup(options: FixtureOptions = {}) {
           'Your service plan is not active. Choose a plan to make this project live.',
           '/setup',
         );
+      if (project.status === 'archived')
+        throw new CommerceError(
+          'project_archived',
+          'This project is archived, so it cannot sell.',
+          '/setup/project',
+        );
+      if (project.status === 'live')
+        return { id: project.id, name: project.name, status: 'live' as const };
       const projectServices = domainServices(creatorId).filter(
         (service) => service.projectId === projectId,
       );
@@ -264,35 +268,45 @@ function setup(options: FixtureOptions = {}) {
           'The project has more live services than the plan allows.',
           '/setup',
         );
-      project.environment = 'live';
-      project.stage = 'published';
+      project.status = 'live';
       project.madeLiveAt = now;
       audits.push(audit);
-      return { id: project.id, name: project.name, environment: 'live' };
+      return { id: project.id, name: project.name, status: 'live' as const };
     },
     async demoteProject({ creatorId, projectId, now, audit }) {
       const project = projects.get(projectId);
       if (!project || project.creatorId !== creatorId)
         throw new CommerceError('not_found', 'project not found');
-      if (project.environment === 'sandbox')
-        return { id: project.id, name: project.name, environment: 'sandbox' };
-      if (project.stage !== 'archived') {
-        const sandboxCount = domainProjects(creatorId).filter(
-          (entry) =>
-            entry.environment === 'sandbox' && entry.stage !== 'archived',
-        ).length;
-        const limit = sandboxLimit(stateOf(planFor(creatorId), now), now);
-        if (sandboxCount >= limit)
-          throw new CommerceError(
-            'sandbox_limit',
-            `The sandbox project limit (${limit}) is reached. Choose a larger plan for another sandbox project.`,
-            '/setup',
-          );
-      }
-      project.environment = 'sandbox';
+      if (project.status === 'archived')
+        throw new CommerceError(
+          'project_archived',
+          'This project is archived, so it cannot sell.',
+          '/setup/project',
+        );
+      if (project.status === 'sandbox')
+        return {
+          id: project.id,
+          name: project.name,
+          status: 'sandbox' as const,
+        };
+      const sandboxCount = domainProjects(creatorId).filter(
+        (entry) => entry.status === 'sandbox',
+      ).length;
+      const limit = sandboxLimit(stateOf(planFor(creatorId), now), now);
+      if (sandboxCount >= limit)
+        throw new CommerceError(
+          'sandbox_limit',
+          `The sandbox project limit (${limit}) is reached. Choose a larger plan for another sandbox project.`,
+          '/setup',
+        );
+      project.status = 'sandbox';
       project.madeLiveAt = null;
       audits.push(audit);
-      return { id: project.id, name: project.name, environment: 'sandbox' };
+      return {
+        id: project.id,
+        name: project.name,
+        status: 'sandbox' as const,
+      };
     },
     async getNotificationEmailCiphertext() {
       return null;
@@ -350,8 +364,7 @@ function setup(options: FixtureOptions = {}) {
       {
         id: project.id,
         name: project.name,
-        environment: project.environment,
-        stage: project.stage,
+        status: project.status,
         madeLiveAt: project.madeLiveAt,
         createdAt: project.createdAt,
       },
@@ -367,8 +380,7 @@ function setup(options: FixtureOptions = {}) {
     return {
       id: project.id,
       name: project.name,
-      stage: project.stage,
-      mode: project.environment,
+      status: project.status,
       config: {
         sandbox: {
           service_url: null,
@@ -425,8 +437,7 @@ function setup(options: FixtureOptions = {}) {
       return {
         creatorId: project.creatorId,
         projectId: project.id,
-        projectStage: project.stage,
-        projectMode: project.environment,
+        projectStatus: project.status,
         plan: {
           paid: activePlanStatus(
             effectivePlanStatus(planFor(project.creatorId), NOW),
@@ -517,7 +528,7 @@ function auth(key = 'key-1') {
 describe('creator API routes', () => {
   it('refuses to sell a sandbox project and keeps its setup reads working', async () => {
     const { server } = setup({
-      projects: [{ id: projectA, environment: 'sandbox' }],
+      projects: [{ id: projectA, status: 'sandbox' }],
     });
 
     const projectsResponse = await server.inject({
@@ -528,7 +539,7 @@ describe('creator API routes', () => {
     expect(projectsResponse.statusCode).toBe(200);
     expect(projectsResponse.json()[0]).toMatchObject({
       id: projectA,
-      mode: 'sandbox',
+      status: 'sandbox',
     });
 
     const planResponse = await server.inject({
@@ -570,12 +581,12 @@ describe('creator API routes', () => {
       },
     });
     expect(ticket.statusCode).toBe(409);
-    expect(ticket.json().code).toBe('test_mode');
+    expect(ticket.json().code).toBe('project_sandbox');
   });
 
   it('refuses an unsigned or wrongly signed Paddle webhook and changes nothing', async () => {
     const { server, applySubscriptionEvent } = setup({
-      projects: [{ id: projectA, environment: 'sandbox' }],
+      projects: [{ id: projectA, status: 'sandbox' }],
     });
     const payload = JSON.stringify({
       event_id: 'evt_1',
@@ -617,7 +628,7 @@ describe('creator API routes', () => {
 
   it('never grants capacity from a browser return alone', async () => {
     const { server, plans, applySubscriptionEvent } = setup({
-      projects: [{ id: projectA, environment: 'sandbox' }],
+      projects: [{ id: projectA, status: 'sandbox' }],
     });
 
     const returned = await server.inject({
@@ -649,7 +660,7 @@ describe('creator API routes', () => {
 
   it('refuses promotion when the project has more services than the plan covers', async () => {
     const { server } = setup({
-      projects: [{ id: projectA, environment: 'sandbox' }],
+      projects: [{ id: projectA, status: 'sandbox' }],
       services: [{ id: serviceA, projectId: projectA }],
     });
 
@@ -672,13 +683,13 @@ describe('creator API routes', () => {
     });
     expect(projects.json()[0]).toMatchObject({
       id: projectA,
-      mode: 'sandbox',
+      status: 'sandbox',
     });
   });
 
   it('promotes a sandbox project with no services without a paid plan', async () => {
     const { server } = setup({
-      projects: [{ id: projectA, environment: 'sandbox' }],
+      projects: [{ id: projectA, status: 'sandbox' }],
     });
     const promoted = await server.inject({
       method: 'POST',
@@ -686,14 +697,14 @@ describe('creator API routes', () => {
       headers: auth(),
     });
     expect(promoted.statusCode).toBe(200);
-    expect(promoted.json().mode).toBe('live');
+    expect(promoted.json().status).toBe('live');
   });
 
   it('demotes a live project to sandbox, audits it and frees its live services', async () => {
     const { server, audits } = setup({
       plans: { 'creator-1': { tier: 'starter' } },
       projects: [
-        { id: projectA, environment: 'live', madeLiveAt: NOW, createdAt: NOW },
+        { id: projectA, status: 'live', madeLiveAt: NOW, createdAt: NOW },
       ],
       services: [{ id: serviceA, projectId: projectA }],
     });
@@ -716,15 +727,14 @@ describe('creator API routes', () => {
     expect(demoted.statusCode).toBe(200);
     expect(demoted.json()).toMatchObject({
       id: projectA,
-      mode: 'sandbox',
-      stage: 'published',
+      status: 'sandbox',
     });
     expect(audits.at(-1)).toMatchObject({
       action: 'project_demoted',
       entityType: 'project',
       entityId: projectA,
-      before: { environment: 'live' },
-      after: { environment: 'sandbox' },
+      before: { status: 'live' },
+      after: { status: 'sandbox' },
       projectId: projectA,
     });
 
@@ -742,8 +752,8 @@ describe('creator API routes', () => {
   it('refuses demotion when the sandbox project limit is reached', async () => {
     const { server, audits } = setup({
       projects: [
-        { id: projectA, environment: 'live', madeLiveAt: NOW, createdAt: NOW },
-        { id: projectB, environment: 'sandbox', createdAt: NOW },
+        { id: projectA, status: 'live', madeLiveAt: NOW, createdAt: NOW },
+        { id: projectB, status: 'sandbox', createdAt: NOW },
       ],
     });
 
@@ -770,12 +780,12 @@ describe('creator API routes', () => {
       projects
         .json()
         .find((project: { id: string }) => project.id === projectA),
-    ).toMatchObject({ mode: 'live' });
+    ).toMatchObject({ status: 'live' });
   });
 
   it('treats demoting a sandbox project as a no-op without an audit row', async () => {
     const { server, audits } = setup({
-      projects: [{ id: projectA, environment: 'sandbox' }],
+      projects: [{ id: projectA, status: 'sandbox' }],
     });
     const demoted = await server.inject({
       method: 'POST',
@@ -783,7 +793,7 @@ describe('creator API routes', () => {
       headers: auth(),
     });
     expect(demoted.statusCode).toBe(200);
-    expect(demoted.json().mode).toBe('sandbox');
+    expect(demoted.json().status).toBe('sandbox');
     expect(
       audits.filter((audit) => audit.action === 'project_demoted'),
     ).toEqual([]);
@@ -795,7 +805,7 @@ describe('creator API routes', () => {
         {
           id: foreignProject,
           creatorId: 'creator-2',
-          environment: 'live',
+          status: 'live',
           madeLiveAt: NOW,
           createdAt: NOW,
         },
@@ -807,13 +817,13 @@ describe('creator API routes', () => {
       headers: auth('key-1'),
     });
     expect(foreignDemote.statusCode).toBe(404);
-    expect(projects.get(foreignProject)!.environment).toBe('live');
+    expect(projects.get(foreignProject)!.status).toBe('live');
   });
 
   it('refuses new checkout, plan change and promotion on a restricted account', async () => {
     const { server } = setup({
       plans: { 'creator-1': { status: 'restricted', tier: 'starter' } },
-      projects: [{ id: projectA, environment: 'sandbox' }],
+      projects: [{ id: projectA, status: 'sandbox' }],
     });
 
     const plan = await server.inject({
@@ -870,8 +880,8 @@ describe('creator API routes', () => {
         },
       },
       projects: [
-        { id: projectA, creatorId: 'creator-1', environment: 'sandbox' },
-        { id: foreignProject, creatorId: 'creator-2', environment: 'sandbox' },
+        { id: projectA, creatorId: 'creator-1', status: 'sandbox' },
+        { id: foreignProject, creatorId: 'creator-2', status: 'sandbox' },
       ],
     });
 
@@ -954,7 +964,7 @@ describe('creator API routes', () => {
       projects: [
         {
           id: projectA,
-          environment: 'live',
+          status: 'live',
           createdAt: new Date(NOW.getTime() - 86_400_000),
         },
       ],
@@ -1034,19 +1044,19 @@ describe('creator API routes', () => {
         {
           id: projectA,
           name: 'Oldest',
-          environment: 'live',
+          status: 'live',
           createdAt: new Date('2026-01-01T00:00:00Z'),
         },
         {
           id: projectB,
           name: 'Middle',
-          environment: 'live',
+          status: 'live',
           createdAt: new Date('2026-02-01T00:00:00Z'),
         },
         {
           id: projectC,
           name: 'Newest',
-          environment: 'live',
+          status: 'live',
           createdAt: new Date('2026-03-01T00:00:00Z'),
         },
       ],

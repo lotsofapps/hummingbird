@@ -595,7 +595,7 @@ export function PlansPage({
   const data = remote.data;
   const plans = data?.plans ?? [];
   const current = currentPlans(plans);
-  const archived = project.stage === 'archived';
+  const archived = project.status === 'archived';
 
   function open(name: string) {
     navigate(`/offers/plans?plan=${encodeURIComponent(name)}`);

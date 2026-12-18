@@ -47,8 +47,7 @@ const projectConfig = {
 };
 
 const saleBase = {
-  projectStage: 'published' as const,
-  projectMode: 'live' as const,
+  projectStatus: 'live' as const,
   projectConfig,
   plan: { paid: true, within_live_slots: true },
   offerStage: 'published' as const,
@@ -297,7 +296,7 @@ describe('commerce use cases', () => {
     const f = fixture();
     vi.mocked(f.store.findPublishedItem).mockResolvedValue({
       ...saleBase,
-      projectStage: 'draft',
+      projectStatus: 'sandbox',
       snapshot: { ...snapshot, metadata: cachedMetadata },
       providerPriceId: 'price-1',
     });
@@ -307,8 +306,9 @@ describe('commerce use cases', () => {
         idempotency_key: 'checkout-key',
       }),
     ).rejects.toMatchObject({
-      code: 'project_draft',
-      message: 'This project is a draft. Publish it before it can sell.',
+      code: 'project_sandbox',
+      message:
+        'This project is in Sandbox, so it cannot sell. Go live before selling.',
       fixUrl: '/setup/project',
     });
     expect(f.store.beginCheckout).not.toHaveBeenCalled();

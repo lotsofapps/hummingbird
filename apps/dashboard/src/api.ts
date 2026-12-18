@@ -175,11 +175,6 @@ export const api = {
       `/v1/projects/${encodeURIComponent(id)}/config/${mode}`,
       input,
     ),
-  publishProject: (id: string) =>
-    request<ProjectView>(
-      'POST',
-      `/v1/projects/${encodeURIComponent(id)}/publish`,
-    ),
   archiveProject: (id: string) =>
     request<ProjectView>(
       'POST',

@@ -68,8 +68,8 @@ function promotionAudit(id: string, at: Date): ServicePlanAudit {
     entityType: 'project',
     entityId: id,
     action: 'project_promoted',
-    before: { environment: 'sandbox' },
-    after: { environment: 'live' },
+    before: { status: 'sandbox' },
+    after: { status: 'live' },
     occurredAt: at,
     projectId: id,
   };
@@ -82,8 +82,8 @@ function demotionAudit(id: string, at: Date): ServicePlanAudit {
     entityType: 'project',
     entityId: id,
     action: 'project_demoted',
-    before: { environment: 'live' },
-    after: { environment: 'sandbox' },
+    before: { status: 'live' },
+    after: { status: 'sandbox' },
     occurredAt: at,
     projectId: id,
   };
@@ -195,7 +195,7 @@ suite('db service plan integration', () => {
       studioExtraBlocks: 2,
     });
     expect(snapshot.projects).toEqual([
-      expect.objectContaining({ id: projectId, environment: 'sandbox' }),
+      expect.objectContaining({ id: projectId, status: 'sandbox' }),
     ]);
   });
 
@@ -317,8 +317,7 @@ suite('db service plan integration', () => {
     ]);
     expect(afterRestart.projects[0]).toMatchObject({
       id: projectId,
-      environment: 'live',
-      stage: 'published',
+      status: 'live',
     });
   });
 
@@ -363,7 +362,7 @@ suite('db service plan integration', () => {
       now,
       audit: audit('project_unarchived', projectId),
     });
-    expect(restored.stage).toBe('published');
+    expect(restored.status).toBe('sandbox');
   });
 
   it('derives service-level restriction from live order and restores in reverse', async () => {
@@ -533,12 +532,11 @@ suite('db service plan integration', () => {
         now: demotedAt,
         audit: demotionAudit(projectId, demotedAt),
       }),
-    ).resolves.toMatchObject({ id: projectId, environment: 'sandbox' });
+    ).resolves.toMatchObject({ id: projectId, status: 'sandbox' });
 
     const demoted = await planStore.getSnapshot(creatorId, demotedAt);
     expect(demoted.projects[0]).toMatchObject({
-      environment: 'sandbox',
-      stage: 'published',
+      status: 'sandbox',
       madeLiveAt: null,
     });
     expect(
@@ -572,8 +570,8 @@ suite('db service plan integration', () => {
     expect(audits.rows).toEqual([
       {
         action: 'project_demoted',
-        before_state: { environment: 'live' },
-        after_state: { environment: 'sandbox' },
+        before_state: { status: 'live' },
+        after_state: { status: 'sandbox' },
       },
     ]);
   });
@@ -596,7 +594,7 @@ suite('db service plan integration', () => {
     ).rejects.toMatchObject({ code: 'sandbox_limit', fixUrl: '/setup' });
     const stillLive = await pool.query(
       `SELECT 1 FROM project
-       WHERE creator_id = $1 AND id = $2 AND environment = 'live'`,
+       WHERE creator_id = $1 AND id = $2 AND status = 'live'`,
       [creatorId, projectId],
     );
     expect(stillLive.rowCount).toBe(1);
@@ -623,7 +621,7 @@ suite('db service plan integration', () => {
         now,
         audit: demotionAudit(projectId, now),
       }),
-    ).resolves.toMatchObject({ id: projectId, environment: 'sandbox' });
+    ).resolves.toMatchObject({ id: projectId, status: 'sandbox' });
   });
 
   it('treats demoting a sandbox project as a no-op without an audit row', async () => {
@@ -634,7 +632,7 @@ suite('db service plan integration', () => {
         now,
         audit: demotionAudit(projectId, now),
       }),
-    ).resolves.toMatchObject({ id: projectId, environment: 'sandbox' });
+    ).resolves.toMatchObject({ id: projectId, status: 'sandbox' });
     const audits = await pool.query(
       `SELECT 1 FROM audit_log
        WHERE creator_id = $1 AND action = 'project_demoted'`,
@@ -681,7 +679,7 @@ suite('db service plan integration', () => {
       fixUrl: '/setup',
     });
     const live = await pool.query(
-      `SELECT 1 FROM project WHERE creator_id = $1 AND environment = 'live'`,
+      `SELECT 1 FROM project WHERE creator_id = $1 AND status = 'live'`,
       [creatorId],
     );
     expect(live.rowCount).toBe(1);

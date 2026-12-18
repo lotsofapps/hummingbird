@@ -9,8 +9,7 @@ const time = '2026-12-18T08:00:00.000Z';
 const project: ProjectView = {
   id: '11111111-1111-4111-8111-111111111111',
   name: 'Default',
-  stage: 'published',
-  mode: 'live',
+  status: 'live',
   config: {
     sandbox: {
       service_url: null,
@@ -94,14 +93,14 @@ describe('sandbox switch dialog', () => {
     expect(markup).toContain('data-mode-alarm');
     expect(markup).toContain('Warning: live sales stop now');
     expect(markup).toContain('does not change the console view');
-    expect(markup).toContain('other projects keep their own modes');
+    expect(markup).toContain('other projects keep their own statuses');
     expect(markup).toContain('Offers selling now (1)');
     expect(markup).toContain('The console view stays as it is.');
   });
 
-  it('shows the project stage in the dialog meta', () => {
-    const markup = render({ project: { ...project, stage: 'draft' } });
-    expect(markup).toContain('Default · Draft · Live');
+  it('shows the project status in the dialog meta', () => {
+    const markup = render({ project: { ...project, status: 'sandbox' } });
+    expect(markup).toContain('Default · Sandbox');
   });
 
   it('shows an empty state when no offers are selling', () => {

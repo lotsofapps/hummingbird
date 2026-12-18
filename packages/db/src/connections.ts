@@ -270,19 +270,21 @@ export class PostgresConnectionStore implements ConnectionStore {
 
   async projectContext(creatorId: string, projectId: string) {
     const result = await this.pool.query<{
-      environment: 'sandbox' | 'live';
+      status: 'sandbox' | 'live' | 'archived';
       config: unknown;
     }>(
-      `SELECT environment, config FROM project
+      `SELECT status, config FROM project
        WHERE creator_id = $1 AND id = $2`,
       [creatorId, projectId],
     );
     const row = result.rows[0];
     if (!row) return { mode: 'live' as const, params: {}, serviceUrl: null };
+    const mode =
+      row.status === 'live' ? ('live' as const) : ('sandbox' as const);
     const config = normalizeProjectConfig(row.config);
-    const active = config[row.environment];
+    const active = config[mode];
     return {
-      mode: row.environment,
+      mode,
       params: active.params,
       serviceUrl: active.service_url,
     };

@@ -237,8 +237,7 @@ function ticketRecord(row: TicketRow): TicketRecord {
 type TicketItemRow = {
   creator_id: string;
   project_id: string;
-  project_stage: TicketItemRecord['projectStage'];
-  project_mode: TicketItemRecord['projectMode'];
+  project_status: TicketItemRecord['projectStatus'];
   project_config: unknown;
   plan_paid: boolean;
   plan_within_live_slots: boolean;
@@ -264,8 +263,7 @@ type TicketItemRow = {
 };
 
 const ticketItemSelect = `SELECT item.creator_id, item.project_id,
-  project.stage AS project_stage, project.environment AS project_mode,
-  project.config AS project_config,
+  project.status AS project_status, project.config AS project_config,
   ${planPaidSql('service_plan')} AS plan_paid,
   ${offerWithinLiveServicesSql(
     'item.service_id',
@@ -315,8 +313,7 @@ function ticketItemRecord(row: TicketItemRow): TicketItemRecord {
   return {
     creatorId: row.creator_id,
     projectId: row.project_id,
-    projectStage: row.project_stage,
-    projectMode: row.project_mode,
+    projectStatus: row.project_status,
     projectConfig: normalizeProjectConfig(row.project_config),
     plan: {
       paid: row.plan_paid,
@@ -579,8 +576,7 @@ export class PostgresCommerceStore implements CommerceStore {
       seller_name: string | null;
       project_name: string;
       operations: Record<string, number>;
-      project_stage: PublishedItem['projectStage'];
-      project_mode: PublishedItem['projectMode'];
+      project_status: PublishedItem['projectStatus'];
       project_config: unknown;
       plan_paid: boolean;
       plan_within_live_slots: boolean;
@@ -599,8 +595,7 @@ export class PostgresCommerceStore implements CommerceStore {
               plan.operation_costs AS operations,
               creator.display_name AS seller_name,
               project.name AS project_name,
-              project.stage AS project_stage,
-              project.environment AS project_mode,
+              project.status AS project_status,
               project.config AS project_config,
               ${planPaidSql('service_plan')} AS plan_paid,
               ${offerWithinLiveServicesSql(
@@ -649,7 +644,9 @@ export class PostgresCommerceStore implements CommerceStore {
     if (!row) return null;
     const metadata = row.display_metadata as Record<string, unknown>;
     const projectConfig = normalizeProjectConfig(row.project_config);
-    const active = projectConfig[row.project_mode];
+    const projectMode =
+      row.project_status === 'live' ? ('live' as const) : ('sandbox' as const);
+    const active = projectConfig[projectMode];
     const published: PublishedItem = {
       snapshot: {
         sellableItemId: row.sellable_item_id,
@@ -668,7 +665,7 @@ export class PostgresCommerceStore implements CommerceStore {
         validitySeconds: Number(row.validity_seconds),
         metadata,
         checkoutUrl: projectConfig.live.checkout_url,
-        mode: row.project_mode,
+        mode: projectMode,
         paymentPath: active.payment_paths[0] ?? null,
         handoffUrl: projectConfig.live.checkout_url,
         handoffParams: active.params,
@@ -677,8 +674,7 @@ export class PostgresCommerceStore implements CommerceStore {
       sellerName: row.seller_name ?? row.project_name,
       operations: row.operations,
       presentation: presentationView(row.presentation),
-      projectStage: row.project_stage,
-      projectMode: row.project_mode,
+      projectStatus: row.project_status,
       projectConfig,
       plan: {
         paid: row.plan_paid,
@@ -1750,8 +1746,7 @@ export class PostgresCommerceStore implements CommerceStore {
       if (!item) throw new CommerceError('not_found', 'item not found');
       const sale = deriveOnSale({
         project: {
-          stage: item.projectStage,
-          mode: item.projectMode,
+          status: item.projectStatus,
           config: item.projectConfig,
         },
         plan: item.plan,
@@ -1771,7 +1766,11 @@ export class PostgresCommerceStore implements CommerceStore {
           'invalid_request',
           'ticket item is not sellable',
         );
-      const active = item.projectConfig[item.projectMode];
+      const projectMode =
+        item.projectStatus === 'live'
+          ? ('live' as const)
+          : ('sandbox' as const);
+      const active = item.projectConfig[projectMode];
       const snapshot: PurchaseSnapshot = {
         sellableItemId: item.sellableItemId,
         creatorId: item.creatorId,
@@ -1794,7 +1793,7 @@ export class PostgresCommerceStore implements CommerceStore {
         checkoutUrl: null,
         couponId: null,
         couponCode: null,
-        mode: item.projectMode,
+        mode: projectMode,
         paymentPath: active.payment_paths[0] ?? null,
         handoffUrl: active.checkout_url,
         handoffParams: active.params,
@@ -1819,7 +1818,7 @@ export class PostgresCommerceStore implements CommerceStore {
           item.planVersionId,
           item.creatorConnectionId,
           snapshot,
-          item.projectMode,
+          projectMode,
           input.attestorId,
           input.now,
           input.paymentCode,
@@ -1854,7 +1853,7 @@ export class PostgresCommerceStore implements CommerceStore {
           input.channel,
           input.now,
           input.expiresAt,
-          item.projectMode,
+          projectMode,
         ],
       );
       const ticketId = ticket.rows[0]?.id;

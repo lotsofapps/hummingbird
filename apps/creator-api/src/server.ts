@@ -1204,27 +1204,6 @@ export function createServer({
   );
 
   app.post<{ Params: { id: string } }>(
-    '/v1/projects/:id/publish',
-    async (request, reply) => {
-      const creatorId = await creatorIdFrom(
-        request.headers.authorization,
-        request.headers.cookie,
-      );
-      if (!creatorId) return unauthorized(reply, 'creator key');
-      if (!uuidPattern.test(request.params.id))
-        return notFound(reply, 'project');
-      try {
-        return await offersUseCases.publishProject(
-          creatorId,
-          request.params.id,
-        );
-      } catch (error) {
-        return sendError(reply, error);
-      }
-    },
-  );
-
-  app.post<{ Params: { id: string } }>(
     '/v1/projects/:id/archive',
     async (request, reply) => {
       const creatorId = await creatorIdFrom(
@@ -3252,8 +3231,7 @@ function sendError(
       locked: 429,
       project_archived: 409,
       project_restricted: 409,
-      project_draft: 409,
-      test_mode: 409,
+      project_sandbox: 409,
       payment_path_missing: 409,
       plan_unpaid: 409,
       over_live_slots: 409,

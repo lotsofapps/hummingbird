@@ -38,11 +38,9 @@ export function OfferList({
       {items.map((item) => {
         const plan = planById.get(item.plan_version_id);
         const archived =
-          project.stage === 'archived' || item.stage === 'archived';
+          project.status === 'archived' || item.stage === 'archived';
         const live =
-          !archived &&
-          item.stage === 'published' &&
-          project.stage === 'published';
+          !archived && item.stage === 'published' && project.status === 'live';
         const state = archived ? 'archived' : live ? 'live' : item.stage;
         return (
           <a
@@ -103,7 +101,7 @@ export function NewOfferAction({
   project: ProjectView;
   onNew: () => void;
 }) {
-  if (project.stage === 'archived') {
+  if (project.status === 'archived') {
     return (
       <>
         <button
@@ -186,7 +184,7 @@ export function OffersPage({
   const plans = data?.plans ?? [];
   const planCount = new Set(plans.map((plan) => plan.name)).size;
   const liveCount = items.filter(
-    (item) => item.stage === 'published' && project.stage === 'published',
+    (item) => item.stage === 'published' && project.status === 'live',
   ).length;
   const draftCount = items.length - liveCount;
 
@@ -229,7 +227,7 @@ export function OffersPage({
         onOpen={(itemId) => navigate(`/offers/${encodeURIComponent(itemId)}`)}
       />
 
-      {wizard && data && project.stage !== 'archived' ? (
+      {wizard && data && project.status !== 'archived' ? (
         <OfferWizard
           project={project}
           plans={data.plans}

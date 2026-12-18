@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type {
   OrderView,
   ProjectMode,
+  ProjectStatus,
   ProjectView,
 } from '@hummingbird/contracts';
 import { ConsoleViewSwitch } from './ConsoleViewSwitch';
 import { ProjectSheet } from './Console';
 import {
+  archivedProjects,
   defaultConsoleView,
   ordersInView,
   pickProjectForView,
@@ -16,12 +18,7 @@ import {
 
 const time = '2026-12-18T08:00:00.000Z';
 
-function project(
-  id: string,
-  name: string,
-  mode: ProjectMode,
-  stage: ProjectView['stage'] = 'published',
-): ProjectView {
+function project(id: string, name: string, status: ProjectStatus): ProjectView {
   const config = {
     service_url: null,
     payment_paths: [],
@@ -31,18 +28,24 @@ function project(
   return {
     id,
     name,
-    stage,
-    mode,
+    status,
     config: { sandbox: config, live: config },
     on_sale:
-      stage === 'published' && mode === 'live'
+      status === 'live'
         ? { on_sale: true }
-        : {
-            on_sale: false,
-            reason_code: 'test_mode',
-            reason: 'Sandbox mode is for testing only.',
-            fix_url: '/setup/project',
-          },
+        : status === 'archived'
+          ? {
+              on_sale: false,
+              reason_code: 'project_archived',
+              reason: 'The project is archived.',
+              fix_url: '/setup/project',
+            }
+          : {
+              on_sale: false,
+              reason_code: 'project_sandbox',
+              reason: 'This project is in Sandbox, so it cannot sell.',
+              fix_url: '/setup/project',
+            },
     endpoint_count: 0,
     plan_count: 0,
     item_count: 0,
@@ -83,8 +86,8 @@ function order(id: string, mode: ProjectMode): OrderView {
 const projects = [
   project('live_1', 'Alpha Live', 'live'),
   project('sandbox_1', 'Beta Lab', 'sandbox'),
-  project('live_old', 'Old Live', 'live', 'archived'),
-  project('sandbox_old', 'Old Lab', 'sandbox', 'archived'),
+  project('live_old', 'Old Live', 'archived'),
+  project('sandbox_old', 'Old Lab', 'archived'),
 ];
 const noop = () => undefined;
 
@@ -95,13 +98,15 @@ describe('console view rules', () => {
     expect(defaultConsoleView([])).toBe('sandbox');
   });
 
-  it('lists only projects whose mode matches the view, archived included', () => {
+  it('lists only active projects whose status matches the view', () => {
     expect(projectsInView(projects, 'live').map((row) => row.id)).toEqual([
       'live_1',
-      'live_old',
     ]);
     expect(projectsInView(projects, 'sandbox').map((row) => row.id)).toEqual([
       'sandbox_1',
+    ]);
+    expect(archivedProjects(projects).map((row) => row.id)).toEqual([
+      'live_old',
       'sandbox_old',
     ]);
   });
@@ -195,7 +200,7 @@ describe('project sheet view filter', () => {
     expect(sandbox).toContain('Sandbox view · showing sandbox projects only');
     expect(sandbox).toContain('Beta Lab');
     expect(sandbox).not.toContain('Alpha Live');
-    expect(sandbox).toContain('New projects start in Sandbox mode.');
+    expect(sandbox).toContain('New projects start in Sandbox.');
 
     const empty = renderToStaticMarkup(
       <ProjectSheet

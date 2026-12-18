@@ -40,8 +40,8 @@ suite('db run events integration', () => {
     );
     const project = await pool.query<{ id: string }>(
       `INSERT INTO project
-         (creator_id, name, environment, stage, made_live_at, config)
-       VALUES ($1, 'Default', 'live', 'published', now(),
+         (creator_id, name, status, made_live_at, config)
+       VALUES ($1, 'Default', 'live', now(),
          '{"sandbox":{"service_url":null,"payment_path":null,"checkout_url":null,"params":{}},"live":{"service_url":"https://creator.example/api","payment_path":"provider_checkout","checkout_url":"https://creator.example/checkout","params":{}}}'::jsonb)
        RETURNING id`,
       [creatorId],

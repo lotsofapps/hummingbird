@@ -407,16 +407,6 @@ export async function runFakeBuyer(
         'PUT',
         `/v1/projects/${creator.projectId}/config/live`,
       );
-      accepted(
-        await request(
-          options.creatorApiUrl,
-          'POST',
-          `/v1/projects/${creator.projectId}/publish`,
-          { headers: creatorAuth },
-        ),
-        'POST',
-        `/v1/projects/${creator.projectId}/publish`,
-      );
       return null;
     });
 

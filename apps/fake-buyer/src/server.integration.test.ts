@@ -485,7 +485,7 @@ suite('fake-buyer server', () => {
       { headers: creatorAuth },
     );
     expect(promoted.status).toBe(200);
-    expect(promoted.body.mode).toBe('live');
+    expect(promoted.body.status).toBe('live');
     const config = await httpJson(
       creatorApiUrl,
       'PUT',
@@ -501,14 +501,6 @@ suite('fake-buyer server', () => {
       },
     );
     expect(config.status).toBe(200);
-    const publishedProject = await httpJson(
-      creatorApiUrl,
-      'POST',
-      `/v1/projects/${projectId}/publish`,
-      { headers: creatorAuth },
-    );
-    expect(publishedProject.status).toBe(200);
-
     const endpoint = await httpJson(
       creatorApiUrl,
       'POST',

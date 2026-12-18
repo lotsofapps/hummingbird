@@ -18,9 +18,11 @@ import { SalesPage } from './SalesPage';
 import { ConsoleViewSwitch } from './ConsoleViewSwitch';
 import {
   CONSOLE_VIEW_STORAGE_KEY,
+  archivedProjects,
   defaultConsoleView,
   isConsoleView,
   pickProjectForView,
+  projectsInView,
   viewLabel,
 } from './consoleView';
 import { OffersPage } from './OffersPage';
@@ -300,9 +302,8 @@ export function ProjectSheet({
     null,
   );
   const [archiveError, setArchiveError] = useState<unknown>(null);
-  const inView = projects.filter((project) => project.mode === view);
-  const live = inView.filter((project) => project.stage !== 'archived');
-  const archived = inView.filter((project) => project.stage === 'archived');
+  const live = projectsInView(projects, view);
+  const archived = archivedProjects(projects);
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -376,7 +377,7 @@ export function ProjectSheet({
                 <span className="n">{project.name}</span>
                 <span className="p">
                   {project.item_count} offers · {project.plan_count} plans
-                  {project.mode === 'sandbox' ? ' · sandbox' : ' · live'}
+                  {` · ${project.status}`}
                   {!project.on_sale.on_sale ? ` · not selling` : ''}
                 </span>
                 <span className={project.id === selectedId ? 's' : 's mut'}>
@@ -384,7 +385,7 @@ export function ProjectSheet({
                 </span>
               </button>
             ))}
-            {inView.length === 0 ? (
+            {live.length === 0 ? (
               <div className="empty" data-project-sheet-empty>
                 No {view} projects yet.
               </div>
@@ -411,7 +412,7 @@ export function ProjectSheet({
                     <div
                       className="orow archived"
                       key={project.id}
-                      data-stage="archived"
+                      data-status="archived"
                     >
                       <span className="n">{project.name}</span>
                       <span className="p">
@@ -439,8 +440,9 @@ export function ProjectSheet({
               <div className="clab">Confirm unarchive</div>
               <p className="cline">{`Unarchive ${confirmUnarchive.name}?`}</p>
               <p className="csub">
-                Unarchiving makes the project live again so buyers can open its
-                offers and you can edit and publish offers.
+                Unarchiving returns the project to Sandbox. You can edit and
+                publish offers there, but it will not sell until you go live
+                again.
               </p>
               <div className="acts">
                 <button
@@ -490,8 +492,8 @@ export function ProjectSheet({
             </button>
           </div>
           <p className="mut" data-new-project-mode-note>
-            New projects start in Sandbox mode. Creating one switches the
-            console to Sandbox view.
+            New projects start in Sandbox. Creating one switches the console to
+            Sandbox view.
           </p>
           <ErrorNote error={error} />
         </div>
@@ -690,7 +692,9 @@ export function Console({
   const selected = useMemo(
     () =>
       projects.find(
-        (entry) => entry.id === selectedId && entry.mode === view,
+        (entry) =>
+          entry.id === selectedId &&
+          (entry.status === view || entry.status === 'archived'),
       ) ?? null,
     [projects, selectedId, view],
   );
@@ -724,7 +728,8 @@ export function Console({
   const openProject = useCallback(
     (id: string) => {
       const target = projects.find((entry) => entry.id === id);
-      if (target && target.mode !== view) adoptView(target.mode);
+      if (target && target.status !== 'archived' && target.status !== view)
+        adoptView(target.status);
       selectProject(id);
     },
     [adoptView, projects, selectProject, view],
@@ -961,7 +966,7 @@ export function Console({
               onSelect={selectProject}
               onClose={() => setSheet(null)}
               onCreated={(changed) => {
-                changeView(changed.mode);
+                changeView(changed.status === 'live' ? 'live' : 'sandbox');
                 remember(changed);
                 reload();
                 reloadServicePlan();

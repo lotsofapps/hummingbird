@@ -93,7 +93,7 @@ export function GuidePage() {
               </h2>
               <p className="note">
                 A new project starts in sandbox. It can be set up and tested,
-                but it cannot sell until it is promoted to live.
+                but it cannot sell until you Go live.
               </p>
               <div className="track">
                 <div className="st">
@@ -129,8 +129,11 @@ export function GuidePage() {
                 </div>
                 <div className="st">
                   <div className="num">7</div>
-                  <h3>Promote</h3>
-                  <p>A live service plan moves the project to live.</p>
+                  <h3>Go live</h3>
+                  <p>
+                    An active plan with live-service capacity moves the project
+                    to live.
+                  </p>
                   <span className="mark">Live</span>
                 </div>
               </div>
@@ -206,11 +209,11 @@ export function GuidePage() {
                 </div>
                 <div className="srow">
                   <div className="num">7</div>
-                  <h3>Promote</h3>
+                  <h3>Go live</h3>
                   <p>
                     Choose a plan. After the platform subscription payment is
-                    verified, promote the project to live when it has enough
-                    live-service capacity.
+                    verified, Go live when the project has enough live-service
+                    capacity.
                   </p>
                   <div className="next">Next: a live offer</div>
                 </div>

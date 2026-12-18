@@ -564,7 +564,7 @@ suite('migrations against rows', () => {
     ]);
   });
 
-  it('backfills project stages, live config paths, offer stages and order modes', async () => {
+  it('backfills project status, live config paths, offer stages and order modes', async () => {
     await pool.query('DROP SCHEMA public CASCADE');
     await pool.query('CREATE SCHEMA public');
     await applyMigrations(pool, { until: '0043_paid_order_actuals.sql' });
@@ -679,13 +679,13 @@ suite('migrations against rows', () => {
 
     const migratedProjects = await pool.query<{
       name: string;
-      stage: string;
+      status: string;
       config: {
         sandbox: Record<string, unknown>;
         live: Record<string, unknown>;
       };
     }>(
-      `SELECT name, stage, config FROM project
+      `SELECT name, status, config FROM project
        WHERE creator_id = $1 ORDER BY name`,
       [creatorId],
     );
@@ -698,12 +698,12 @@ suite('migrations against rows', () => {
     expect(migratedProjects.rows).toEqual([
       {
         name: 'Archived',
-        stage: 'archived',
+        status: 'archived',
         config: { sandbox: empty, live: empty },
       },
       {
         name: 'LiveCheckout',
-        stage: 'published',
+        status: 'live',
         config: {
           sandbox: empty,
           live: {
@@ -715,7 +715,7 @@ suite('migrations against rows', () => {
       },
       {
         name: 'LiveNoPath',
-        stage: 'published',
+        status: 'live',
         config: { sandbox: empty, live: empty },
       },
     ]);
@@ -764,6 +764,62 @@ suite('migrations against rows', () => {
     expect(migratedTicket.rows[0]?.mode).toBe('live');
 
     expect(archivedId).toBeTruthy();
+  });
+
+  it('collapses project environment and stage into one status', async () => {
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+    await applyMigrations(pool, {
+      until: '0047_ticket_drop_reservations.sql',
+    });
+
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const creatorId = creator.rows[0]!.id;
+    const liveAt = '2026-01-01T00:00:00Z';
+    await pool.query(
+      `INSERT INTO project
+         (creator_id, name, environment, stage, made_live_at)
+       VALUES
+         ($1, 'PublishedSandbox', 'sandbox', 'published', null),
+         ($1, 'PublishedLive', 'live', 'published', $2),
+         ($1, 'DraftLive', 'live', 'draft', null),
+         ($1, 'ArchivedSandbox', 'sandbox', 'archived', null),
+         ($1, 'ArchivedLive', 'live', 'archived', $2)`,
+      [creatorId, liveAt],
+    );
+
+    await applyMigrations(pool);
+
+    const rows = await pool.query<{
+      name: string;
+      status: string;
+      made_live_at: Date | null;
+    }>(
+      `SELECT name, status, made_live_at FROM project
+       WHERE creator_id = $1 ORDER BY name`,
+      [creatorId],
+    );
+    expect(rows.rows).toEqual([
+      {
+        name: 'ArchivedLive',
+        status: 'archived',
+        made_live_at: new Date(liveAt),
+      },
+      { name: 'ArchivedSandbox', status: 'archived', made_live_at: null },
+      { name: 'DraftLive', status: 'sandbox', made_live_at: null },
+      { name: 'PublishedLive', status: 'live', made_live_at: new Date(liveAt) },
+      { name: 'PublishedSandbox', status: 'sandbox', made_live_at: null },
+    ]);
+    const columns = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'project'`,
+    );
+    expect(columns.rows.map((row) => row.column_name)).not.toContain(
+      'environment',
+    );
+    expect(columns.rows.map((row) => row.column_name)).not.toContain('stage');
   });
 
   it('migrates service plans, service paths, offer links and buyer snapshots', async () => {

@@ -132,7 +132,7 @@ async function startHarness(): Promise<void> {
     })
   ).id;
   await pool.query(
-    `UPDATE project SET environment = 'live', made_live_at = $3
+    `UPDATE project SET status = 'live', made_live_at = $3
      WHERE creator_id = $1 AND id = $2`,
     [creatorId, projectId, now],
   );
@@ -462,7 +462,7 @@ suite('creator-api combined offer integration', () => {
 
     const archived = await request('POST', `/v1/projects/${projectId}/archive`);
     expect(archived.status).toBe(200);
-    expect(archived.body).toMatchObject({ id: projectId, stage: 'archived' });
+    expect(archived.body).toMatchObject({ id: projectId, status: 'archived' });
 
     const publicArchived = await request(
       'GET',
@@ -608,7 +608,7 @@ suite('creator-api combined offer integration', () => {
     const projects = await request('GET', '/v1/projects');
     expect(projects.status).toBe(200);
     expect(projects.body).toEqual([
-      expect.objectContaining({ id: projectId, stage: 'archived' }),
+      expect.objectContaining({ id: projectId, status: 'archived' }),
     ]);
     for (const path of [
       `/v1/projects/${projectId}/offer-options`,
@@ -627,7 +627,7 @@ suite('creator-api combined offer integration', () => {
       `/v1/projects/${projectId}/unarchive`,
     );
     expect(restored.status).toBe(200);
-    expect(restored.body).toMatchObject({ id: projectId, stage: 'published' });
+    expect(restored.body).toMatchObject({ id: projectId, status: 'sandbox' });
     const audits = await pool.query<{ action: string }>(
       `SELECT action FROM audit_log
         WHERE creator_id = $1 AND project_id = $2
@@ -700,10 +700,6 @@ suite('creator-api combined offer integration', () => {
         )
       ).status,
     ).toBe(200);
-    expect(
-      (await request('POST', `/v1/projects/${projectId}/publish`)).status,
-    ).toBe(200);
-
     const publicBefore = await request(
       'GET',
       `/v1/public/items/${offer.item.link_id}`,
@@ -720,8 +716,7 @@ suite('creator-api combined offer integration', () => {
     expect(demoted.status).toBe(200);
     expect(demoted.body).toMatchObject({
       id: projectId,
-      stage: 'published',
-      mode: 'sandbox',
+      status: 'sandbox',
       config: { live, sandbox },
     });
 
@@ -734,7 +729,7 @@ suite('creator-api combined offer integration', () => {
       purchasable: false,
       on_sale: {
         on_sale: false,
-        reason_code: 'test_mode',
+        reason_code: 'project_sandbox',
         fix_url: '/setup/project',
       },
     });
@@ -743,7 +738,7 @@ suite('creator-api combined offer integration', () => {
       idempotency_key: '55555555-5555-4555-8555-555555555555',
     });
     expect(checkoutAfter.status).toBe(409);
-    expect(checkoutAfter.body).toMatchObject({ code: 'test_mode' });
+    expect(checkoutAfter.body).toMatchObject({ code: 'project_sandbox' });
 
     const items = await request('GET', `/v1/items?project_id=${projectId}`);
     expect(items.status).toBe(200);
@@ -752,7 +747,7 @@ suite('creator-api combined offer integration', () => {
         id: offer.item.id,
         on_sale: expect.objectContaining({
           on_sale: false,
-          reason_code: 'test_mode',
+          reason_code: 'project_sandbox',
         }),
       }),
     ]);
@@ -768,7 +763,7 @@ suite('creator-api combined offer integration', () => {
 
     const repeated = await request('POST', `/v1/projects/${projectId}/demote`);
     expect(repeated.status).toBe(200);
-    expect(repeated.body).toMatchObject({ mode: 'sandbox' });
+    expect(repeated.body).toMatchObject({ status: 'sandbox' });
     const audits = await pool.query<{ action: string }>(
       `SELECT action FROM audit_log
        WHERE creator_id = $1 AND project_id = $2 AND action = 'project_demoted'`,

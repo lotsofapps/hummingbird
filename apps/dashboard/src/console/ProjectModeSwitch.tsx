@@ -7,6 +7,7 @@ import type {
 } from '@hummingbird/contracts';
 import { api } from '../api';
 import { buyLink, formatMoney } from '../format';
+import { statusLabel } from './consoleView';
 import { goLiveGate } from './ServicePlan';
 import { ErrorNote, Sheet } from './ui';
 
@@ -40,12 +41,6 @@ function sellingOffers(
     });
 }
 
-const stageLabels: Record<ProjectView['stage'], string> = {
-  draft: 'Draft',
-  published: 'Published',
-  archived: 'Archived',
-};
-
 export function SandboxSwitchDialog({
   project,
   offers,
@@ -70,17 +65,17 @@ export function SandboxSwitchDialog({
     !acknowledged || busy || loading || Boolean(loadError);
   return (
     <Sheet
-      label="Project mode"
+      label="Project status"
       name="Switch to sandbox?"
-      meta={`${project.name} · ${stageLabels[project.stage]} · Live`}
+      meta={`${project.name} · ${statusLabel(project.status)}`}
       onClose={onClose}
     >
       <div className="mode-alarm" role="note" data-mode-alarm>
         <div className="mode-alarm-title">Warning: live sales stop now</div>
         <p>
           Switching this project to Sandbox stops every live offer selling
-          immediately. This changes the project mode only. It does not change
-          the console view, and other projects keep their own modes.
+          immediately. This changes the project status only. It does not change
+          the console view, and other projects keep their own statuses.
         </p>
       </div>
       <div className="sect first" data-sandbox-warning>
@@ -149,7 +144,7 @@ export function SandboxSwitchDialog({
               claims.
             </li>
             <li>
-              The console view stays as it is. Only this project changes mode.
+              The console view stays as it is. Only this project changes status.
             </li>
           </ul>
         </div>
@@ -218,7 +213,7 @@ export function ProjectModeSwitch({
   const [actionError, setActionError] = useState<unknown>(null);
 
   useEffect(() => {
-    if (project.mode !== 'sandbox' || project.stage === 'archived') {
+    if (project.status !== 'sandbox') {
       setServiceCount(null);
       setServiceError(null);
       return;
@@ -237,7 +232,7 @@ export function ProjectModeSwitch({
     return () => {
       active = false;
     };
-  }, [project.id, project.mode, project.stage]);
+  }, [project.id, project.status]);
 
   useEffect(() => {
     if (!dialogOpen) return;
@@ -267,9 +262,9 @@ export function ProjectModeSwitch({
     };
   }, [dialogOpen, project.id]);
 
-  if (project.stage === 'archived') return null;
+  if (project.status === 'archived') return null;
 
-  if (project.mode === 'sandbox') {
+  if (project.status === 'sandbox') {
     const loadingServices = serviceCount === null && !serviceError;
     const gate = goLiveGate(plan, serviceCount ?? 0);
     const ready = serviceCount !== null && !serviceError && gate.ready && !busy;

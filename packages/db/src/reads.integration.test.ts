@@ -56,8 +56,8 @@ suite('Postgres reads integration', () => {
     );
     creatorId = creator.rows[0]!.id;
     const project = await pool.query<{ id: string }>(
-      `INSERT INTO project (creator_id, name, environment, stage)
-       VALUES ($1, 'Default', 'live', 'published')
+      `INSERT INTO project (creator_id, name, status)
+       VALUES ($1, 'Default', 'live')
        RETURNING id`,
       [creatorId],
     );
@@ -922,10 +922,9 @@ suite('Postgres reads integration', () => {
       await store.findOrder(creatorId, projectId, sandboxOrder.rows[0]!.id),
     ).toBeNull();
 
-    await pool.query(
-      `UPDATE project SET environment = 'sandbox' WHERE id = $1`,
-      [projectId],
-    );
+    await pool.query(`UPDATE project SET status = 'sandbox' WHERE id = $1`, [
+      projectId,
+    ]);
     expect(
       (await store.listOrders(creatorId, projectId, 50)).map((row) => row.id),
     ).toEqual([sandboxOrder.rows[0]!.id]);

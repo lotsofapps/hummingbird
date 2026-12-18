@@ -279,7 +279,8 @@ export type OfferOptionsView = {
   updated_at: string | null;
 };
 
-export type ProjectStage = 'draft' | 'published' | 'archived';
+export type ProjectStatus = 'sandbox' | 'live' | 'archived';
+export type OfferStage = 'draft' | 'published' | 'archived';
 export type ProjectMode = 'sandbox' | 'live';
 
 export type ModeConfigView = {
@@ -295,9 +296,8 @@ export type ProjectConfigView = {
 };
 
 export type OnSaleReasonCode =
-  | 'project_draft'
+  | 'project_sandbox'
   | 'project_archived'
-  | 'test_mode'
   | 'payment_path_missing'
   | 'plan_unpaid'
   | 'over_live_slots'
@@ -316,8 +316,7 @@ export type OnSaleView =
 export type ProjectView = {
   id: string;
   name: string;
-  stage: ProjectStage;
-  mode: ProjectMode;
+  status: ProjectStatus;
   config: ProjectConfigView;
   on_sale: OnSaleView;
   endpoint_count: number;
@@ -362,7 +361,7 @@ export type ItemView = {
     image_url: string;
   };
   presentation: ItemPresentation;
-  stage: ProjectStage;
+  stage: OfferStage;
   on_sale: OnSaleView;
   published_at: string | null;
   created_at: string;

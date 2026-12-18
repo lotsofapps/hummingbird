@@ -129,9 +129,9 @@ ledger.
 | Term | Meaning |
 | --- | --- |
 | Creator account | A tenant provisioned by the platform operator. One creator can link several sign-in identities that share a verified email. |
-| Project | A creator-owned grouping of plans, offers, a stage (`draft` | `published` | `archived`), a mode (`sandbox` | `live`), one config per mode (`service_url`, enabled payment paths, checkout URL, params), and a service list. Buyers do not see the project name except as seller context. |
+| Project | A creator-owned grouping of plans, offers, one status (`sandbox` | `live` | `archived`), one config per mode (`service_url`, enabled payment paths, checkout URL, params), and a service list. Buyers do not see the project name except as seller context. |
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. Plan versions are immutable. |
-| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, provider, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project mode and enabled payment paths. Each item has a public `link_id`. |
+| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, provider, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project status and enabled payment paths. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that checks availability each time the offer page loads, creates an order with a 30-minute payment window, and sends the buyer to the provider checkout URL. The platform makes no reservation for public checkout. |
 | Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
 | Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or a Direct sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
@@ -175,10 +175,12 @@ step needs; full request and response shapes are in the linked sections.
    Next: `Authorization: Bearer <server key>`.
 2. **Create a project.** `POST /v1/projects` with `{"name":"..."}` returns a
    `project_id`; `GET /v1/projects` lists projects. A new project starts in
-   `sandbox` mode and `draft` stage: set it up and test it, but it cannot sell
-   until it is published, promoted to `live` (or switched back with
-   `POST /v1/projects/:id/demote`), and its live mode config enables at least
-   one payment path (with a checkout URL when Provider checkout is enabled). The sandbox project limit follows the plan tier: Free 1,
+   `sandbox` status: set it up and test it, but it cannot sell until you Go
+   live with `POST /v1/projects/:id/promote` (and its live mode config enables
+   at least one payment path, with a checkout URL when Provider checkout is
+   enabled). Switch a live project back with
+   `POST /v1/projects/:id/demote`. The sandbox project limit follows the plan
+   tier: Free 1,
    Starter 2, Builder 4, Studio 6 plus one per Studio extra block; restricted
    or canceled accounts keep 1. Optionally set pick lists with
    `PUT /v1/projects/:id/offer-options`, each mode config with
@@ -207,36 +209,36 @@ step needs; full request and response shapes are in the linked sections.
    read by `GET /v1/public/items/:linkId`, which asks the creator endpoint for
    availability on each load. A sandbox item stays unavailable to buyers.
    Next: a published item with a buy link.
-7. **Publish the project and enable live payment paths.** `POST
-   /v1/projects/:id/publish` sets the project stage to `published`. Set the live
-   mode config with `PUT /v1/projects/:id/config/live`: enable Provider
-   checkout (needs an HTTPS `checkout_url`), Direct sale (no URL), or both in
-   one mode. Sandbox values never carry over to live. A mode with no payment
-   path enabled, or Provider checkout without its checkout URL, leaves the
-   project not on sale with `payment_path_missing`.
-8. **Choose a plan tier and promote the project.** `GET /v1/service-plan` shows
+7. **Enable live payment paths.** Set the live mode config with
+   `PUT /v1/projects/:id/config/live`: enable Provider checkout (needs an HTTPS
+   `checkout_url`), Direct sale (no URL), or both in one mode. Sandbox values
+   never carry over to live. A mode with no payment path enabled, or Provider
+   checkout without its checkout URL, leaves the project not on sale with
+   `payment_path_missing`.
+8. **Choose a plan tier and Go live.** `GET /v1/service-plan` shows
    the account plan, tier, live services used and limit, sandbox limit and
    restricted services. `POST /v1/service-plan/checkout` with
    `{"tier":"starter|builder|studio","studio_extra_blocks":0}` returns a
    platform Paddle `checkout_url`. After Paddle sends a verified signed
    subscription webhook, the account has that tier's live-service capacity.
    `POST /v1/service-plan/change` changes an active subscribed plan. `POST
-   /v1/projects/:id/promote` moves the project to `live` mode when the plan is
+   /v1/projects/:id/promote` Goes live when the plan is
    active and enough live services are available for every service on the
    project; otherwise it refuses with `over_live_slots`, a reason and a plan
-   fix link. A project with no services promotes using 0 capacity. No project
+   fix link. A project with no services Goes live using 0 capacity. No project
    stores a paid flag, and config is never copied between modes. The project is
-   on sale when its stage is `published`, mode is `live`, the live config
-   enables at least one payment path (with a checkout URL when Provider checkout
-   is enabled), the account plan is active and the offer's live
-   service is unrestricted, and the offer stage is `published`. To switch a
-   live project back to sandbox, call `POST /v1/projects/:id/demote`: its mode
-   becomes `sandbox`, its offers stop selling with `test_mode`, its live
-   services are freed, stage and both mode configs stay as they are, and one
-   `project_demoted` audit row is written. Demotion answers `409 sandbox_limit`
+   on sale when its status is `live`, the live config enables at least one
+   payment path (with a checkout URL when Provider checkout is enabled), the
+   account plan is active and the offer's live service is unrestricted, and
+   the offer stage is `published`. To switch a
+   live project back to sandbox, call `POST /v1/projects/:id/demote`: its status
+   becomes `sandbox`, its offers stop selling with `project_sandbox`, its live
+   services are freed, both mode configs stay as they are, and one
+   `project_demoted` audit row is written. Switch to sandbox answers `409 sandbox_limit`
    with a reason and plan fix link when the account has no free sandbox project
-   slot. Past live orders and claims stay stored and redeemable, but the sales
-   list filters by the project's current mode and shows only orders whose stored
+   slot. Archived projects answer `project_archived`; unarchive always returns
+   a project to `sandbox`, so you must Go live again. Past live orders and claims stay stored and redeemable, but the sales
+   list filters by the project's current status and shows only orders whose stored
    mode matches the console view, so past live sales do not show in Sales while
    the project is in sandbox. Switching the console view changes nothing about a
    project, config, offer, order or live slot. Next: a live project whose
@@ -785,13 +787,12 @@ The response is a project view:
 {
   "id": "<uuid>",
   "name": "Northline",
-  "stage": "draft",
-  "mode": "sandbox",
+  "status": "sandbox",
   "config": {
     "sandbox": { "service_url": null, "payment_paths": [], "checkout_url": null, "params": {} },
     "live": { "service_url": null, "payment_paths": [], "checkout_url": null, "params": {} }
   },
-  "on_sale": { "on_sale": false, "reason_code": "project_draft", "reason": "Publish this project to start selling.", "fix_url": "/setup/project" },
+  "on_sale": { "on_sale": false, "reason_code": "project_sandbox", "reason": "This project is in Sandbox, so it cannot sell. Go live before selling.", "fix_url": "/setup/project" },
   "restricted": false,
   "endpoint_count": 0,
   "plan_count": 0,
@@ -801,12 +802,12 @@ The response is a project view:
 }
 ```
 
-A project stores `stage` (`draft` | `published` | `archived`), `mode` (`sandbox` | `live`) and one config per mode side by side. Each mode config holds `service_url`, `payment_paths` (none, `provider_checkout`, `direct_sale`, or both), `checkout_url`, and `params`. A legacy stored single `payment_path` is read as a one-item list. Edit one mode at a time in Settings → Project or with `PUT /v1/projects/:id/config/{sandbox|live}`; saving one mode never copies or changes the other. Provider checkout needs an HTTPS `checkout_url` without credentials ("Buyers pay on your provider's page — Stripe, Paddle, PayPal, WeChat, Alipay, any link. Clicking Buy sends them there."). Direct sale needs no URL and is always available ("You collect payment your own way; every cent stays with you. We record the sale and hand your buyer a claim code."). Settings → Project has checkboxes for the payment paths and a separate Checkout URL field. It does not ask for a Service URL or params; the page notes that the platform sends the active mode in `X-Hummingbird-Mode` and the mode's params in `X-Hummingbird-Params`. A mode with no payment path enabled, or Provider checkout enabled without a checkout URL, cannot be public or sell. Publish a project with `POST /v1/projects/:id/publish`; archived projects refuse config and publish writes.
+A project stores one `status` (`sandbox` | `live` | `archived`) and one config per mode side by side. Each mode config holds `service_url`, `payment_paths` (none, `provider_checkout`, `direct_sale`, or both), `checkout_url`, and `params`. A legacy stored single `payment_path` is read as a one-item list. Edit one mode at a time in Settings → Project or with `PUT /v1/projects/:id/config/{sandbox|live}`; saving one mode never copies or changes the other. Provider checkout needs an HTTPS `checkout_url` without credentials ("Buyers pay on your provider's page — Stripe, Paddle, PayPal, WeChat, Alipay, any link. Clicking Buy sends them there."). Direct sale needs no URL and is always available ("You collect payment your own way; every cent stays with you. We record the sale and hand your buyer a claim code."). Settings → Project has checkboxes for the payment paths and a separate Checkout URL field. It does not ask for a Service URL or params; the page notes that the platform sends the active mode in `X-Hummingbird-Mode` and the mode's params in `X-Hummingbird-Params`. A mode with no payment path enabled, or Provider checkout enabled without a checkout URL, cannot be public or sell. Go live moves a sandbox project to `live` with `POST /v1/projects/:id/promote`; Switch to sandbox moves a live project to `sandbox` with `POST /v1/projects/:id/demote`. Archiving works from either status and stops selling; reads still work.
 
-A new project starts in `sandbox` mode and `draft` stage. A sandbox project can
+A new project starts in `sandbox` status. A sandbox project can
 be set up and tested, but it never sells: its public item view answers
-unavailable with `test_mode`, and checkout, ticket mint and claim-code calls
-are refused. The plan tiers set the limits: Free has 0 live services and 1
+unavailable with `project_sandbox`, and checkout, ticket mint and claim-code calls
+are refused. An archived project answers `project_archived`. The plan tiers set the limits: Free has 0 live services and 1
 sandbox project; Starter (USD 5/month) has 1 live service and 2 sandbox
 projects; Builder (USD 10/month) has 3 live services and 4 sandbox projects;
 Studio (USD 20/month) has 10 live services and 6 sandbox projects. Studio can
@@ -822,45 +823,47 @@ and `canceled` fall back to Free capacity.
 The console header on every console page has an always-visible **View** switch
 with two parts, **Sandbox** and **Live**, and the active side is marked. This is
 a view switch, not a project change: it sends no write and changes no project,
-config, offer, order or live slot, and each project keeps its own mode. The
+config, offer, order or live slot, and each project keeps its own status. The
 default view is **Live** when the account has any live project, otherwise
 **Sandbox**; switching takes one click.
 
-- The Projects sheet and project list show only projects whose mode matches the
-  current view. Archived projects are folded and dimmed within their mode. A new
-  project starts in Sandbox mode and the console switches to Sandbox view.
+- The Projects sheet and project list show only active projects whose status
+  matches the current view. Archived projects are folded and dimmed. A new
+  project starts in Sandbox status and the console switches to Sandbox view.
 - **Sales** shows only orders whose stored mode matches the current view, so
   past live orders stay hidden in Sandbox view and sandbox orders stay hidden in
   Live view. Past live orders and claims stay stored and valid for buyers.
 - The selected project is always in the current view. If switching view leaves
   the selected project out, the console selects a project in the new view or
   shows an empty state with a button to switch back. Project-scoped tabs never
-  show a project of the other mode.
-- An offer link by item id opens in the item project's mode and switches the
+  show a project of the other view.
+- An offer link by item id opens in the item project's view and switches the
   view to match.
 - Account-level pages (service plan, account sheet, Settings, Plans,
-  Connections) are not filtered by view mode.
+  Connections) are not filtered by view.
+- Unarchiving a project returns it to Sandbox and the console switches to
+  Sandbox view.
 
 #### Switch a project between sandbox and live
 
-A project can move between `sandbox` and `live` in both directions. This is a
-project action, separate from the console **View** switch. The dashboard project
-header shows a stage badge, a **Project mode** label and a strong mode chip
-("Published · Live" in the current stage) with a switch control beside it:
+A project can move between `sandbox` and `live` status in both directions. This
+is a project action, separate from the console **View** switch. The dashboard project
+header shows one status badge (Sandbox, Live or Archived) beside a status switch:
 
-- In sandbox mode, **Go live** promotes the project directly. It is disabled
+- In sandbox status, **Go live** switches the project directly. It is disabled
   with the reason and a **Choose a plan** link when the service plan is not
   active or has too few available live services.
-- In live mode, **Switch to sandbox** opens a confirmation dialog with the
+- In live status, **Switch to sandbox** opens a confirmation dialog with the
   warning alarm **Warning: live sales stop now**. It says the change applies to
-  the project mode only, not the console view, and that other projects keep
-  their own modes. It lists every offer selling now with its name, price and
+  the project status only, not the console view, and that other projects keep
+  their own statuses. It lists every offer selling now with its name, price and
   slug or buy link and a count, and says that those offers stop selling
   immediately, the project's live service slots are freed, and past live sales
   will not show in Sales while the project is in sandbox. Check the
   acknowledgement box, then click **Switch to sandbox**; the final button stays
   disabled until the box is checked. A `sandbox_limit` refusal shows the reason
   and a plan fix link.
+- An archived project shows no status switch.
 
 Switch a live project back to sandbox:
 
@@ -869,19 +872,19 @@ curl -s -X POST "$PLATFORM/v1/projects/<project_id>/demote" \
   -H "authorization: Bearer $KEY"
 ```
 
-Demotion sets the mode to `sandbox`, keeps the stage and both mode configs
+Switch to sandbox sets the status to `sandbox`, keeps both mode configs
 untouched, frees the project's live services, and stops its offers selling with
-`test_mode` in the public item view and checkout. It checks the same sandbox
-project limit as project creation and sandbox unarchive; when no slot is free it
+`project_sandbox` in the public item view and checkout. It checks the same sandbox
+project limit as project creation and unarchive; when no slot is free it
 answers `409 sandbox_limit` with a reason and plan fix link and leaves the
-project live and unchanged. An archived live project switches mode without the
-sandbox slot check, and demoting an already sandbox project is an idempotent
+project live and unchanged. An archived project answers `project_archived`, and
+switching an already sandbox project is an idempotent
 no-op with no audit row. One `project_demoted` audit row records a real
 transition. Past live orders keep their stored mode, stay stored and valid for
 buyers, and their claims still redeem; the sales list filters by the project's
-current mode and shows only orders whose stored mode matches the console view,
+current status and shows only orders whose stored mode matches the console view,
 so past live sales do not show in Sales while the project is in sandbox.
-Demoting or promoting a project never changes the console view.
+Switching to sandbox or Going live never changes the console view.
 
 Start a new subscription through platform Paddle checkout:
 
@@ -912,7 +915,7 @@ without a Paddle call. All six platform Paddle variables are required:
 `PLATFORM_PADDLE_PRICE_STUDIO_EXTRA_BLOCK`; a missing value makes billing
 unavailable.
 
-Promote the project when the plan is active and enough live services are
+Go live when the plan is active and enough live services are
 available for every service on the project:
 
 ```bash
@@ -920,14 +923,20 @@ curl -s -X POST "$PLATFORM/v1/projects/<project_id>/promote" \
   -H "authorization: Bearer $KEY"
 ```
 
-A promotion over capacity answers `409 over_live_slots` with a reason and plan
-fix link, and the project stays sandbox; a project with no services promotes
+Go live over capacity answers `409 over_live_slots` with a reason and plan
+fix link, and the project stays sandbox; a project with no services Goes live
 using 0 capacity. Creating a live service also checks available live capacity
 (`over_live_slots`) or active plan (`service_plan_restricted`). Switch a live
 project back to sandbox with `POST /v1/projects/:id/demote`; it frees the
-project's live services, stops its offers selling with `test_mode`, keeps stage
-and configs, and answers `409 sandbox_limit` when the sandbox project slots are
+project's live services, stops its offers selling with `project_sandbox`, keeps
+both configs, and answers `409 sandbox_limit` when the sandbox project slots are
 full.
+
+Archiving a project works from sandbox or live and stops selling while reads,
+orders, claims and entitlements stay available. Unarchive with
+`POST /v1/projects/:id/unarchive` always returns the project to `sandbox`, clears
+`made_live_at`, and checks the sandbox project limit; use Go live again before it
+sells.
 
 `GET /v1/service-plan` returns `status`, `tier`, `studio_extra_blocks`,
 `price_minor`, `currency`, `live_service_limit`, `live_services`,
@@ -1917,8 +1926,8 @@ Request body (strict):
 - `channel` is optional, trimmed 1-100 characters.
 - `amount_minor` is optional positive integer; omit to use the item's price.
 - The item id is a UUID in the path. The item must belong to the creator and
-  project, be live and published with known display metadata, and use a
-  current plan version with a creator endpoint.
+  project, belong to a live project, be published with known display metadata,
+  and use a current plan version with a creator endpoint.
 
 Response `200`:
 
@@ -2085,7 +2094,7 @@ Field meanings:
 | `payment_status` | `pending`, `paid`, or `failed`. |
 | `fulfillment_status` | `awaiting_payment`, `expired`, `pending_confirmation`, `fulfilled`, or `resolution_required` (`awaiting_reservation` is legacy). A paid notice inside the 30-minute window sets `fulfilled` at once; the sweep sets due unpaid orders `expired`. A Direct sale ticket order starts `awaiting_reservation` until the ticket is spent, then becomes `fulfilled`. |
 | `price_minor`, `currency` | Order snapshot price and currency at checkout; a paid notice never changes them. |
-| `mode` | `sandbox` or `live`, stored at order creation. `GET /v1/orders` and the console sales list show only orders whose stored mode equals the project's current mode, and the console further shows only orders matching the current Sandbox or Live view. Past live sales do not show while the project is in sandbox; those orders and their claims stay stored and redeemable. Switching the console view changes no order. |
+| `mode` | `sandbox` or `live`, stored at order creation. While the project is active, `GET /v1/orders` filters by the project's current status; an archived project's reads include all stored modes; the console further shows only orders matching the current Sandbox or Live view. Past live sales do not show while the project is in sandbox; those orders and their claims stay stored and redeemable. Switching the console view changes no order. |
 | `paid_amount_minor`, `paid_currency` | Actual paid amount and currency reported when the order became paid (for a card sale, by the paid notice; for a Direct sale, by the attested sale). `null` while pending; may differ from `price_minor` and `currency`. |
 | `source` | Present only on a Direct sale, with value `direct_sale`. |
 | `payment_code` | Direct sale external payment reference (transaction or receipt code), or `null`. |
@@ -2337,14 +2346,13 @@ creator. Unknown, foreign, or malformed project ids answer `404`.
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
 | `GET /v1/projects` | None | `[ProjectView]` | `401` auth. |
-| `POST /v1/projects` | `{"name":"1-200 chars trimmed"}` | `201 ProjectView` starting in `stage: "draft", mode: "sandbox"` | `400` bad name; `401` auth; `409 sandbox_limit` when the sandbox quota is full. |
+| `POST /v1/projects` | `{"name":"1-200 chars trimmed"}` | `201 ProjectView` starting in `status: "sandbox"` | `400` bad name; `401` auth; `409 sandbox_limit` when the sandbox quota is full. |
 | `PATCH /v1/projects/:id` | `{"name":"..."}` | `200 ProjectView` | `404` project; `400` bad name. |
 | `PUT /v1/projects/:id/config/:mode` | `{service_url?, payment_paths?: ("provider_checkout"\|"direct_sale")[], checkout_url?, params?}` for `mode` `sandbox` or `live` | `200 ProjectView` with the saved mode config (paths returned in canonical order) | `400` not HTTPS, credentials, bad URL, Provider checkout without URL, or a checkout URL without Provider checkout; `404` project; `409 project_archived` while archived. |
-| `POST /v1/projects/:id/publish` | None | `200 ProjectView` with `stage: "published"` | `404` project; `409 project_archived`; draft project publishes once. |
-| `POST /v1/projects/:id/promote` | None | `200 ProjectView` with `mode: "live"` (no config copied) | `404` project; `409 over_live_slots` when the plan is not active or lacks enough available live services for the project's services, with a reason and plan fix link; `409 service_plan_restricted` when the plan is restricted. |
-| `POST /v1/projects/:id/demote` | None | `200 ProjectView` with `mode: "sandbox"` (stage and configs unchanged; offers stop selling with `test_mode`; live services freed; no config copied) | `404` project; `409 sandbox_limit` when no sandbox project slot is free, with a reason and plan fix link. An archived project skips the sandbox slot check; an already sandbox project is a no-op. |
-| `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `stage: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. Archiving a live project frees its live services. |
-| `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `stage: "published"` | `404` project; `409 over_live_slots` for a live project without active plan and enough available live services; `409 sandbox_limit` for a sandbox project over the quota. Restores selling writes. |
+| `POST /v1/projects/:id/promote` | None | `200 ProjectView` with `status: "live"` (no config copied; live project is a no-op) | `404` project; `409 project_archived` for an archived project; `409 over_live_slots` when the plan is not active or lacks enough available live services for the project's services, with a reason and plan fix link; `409 service_plan_restricted` when the plan is restricted. |
+| `POST /v1/projects/:id/demote` | None | `200 ProjectView` with `status: "sandbox"` (configs unchanged; offers stop selling with `project_sandbox`; live services freed; `made_live_at` cleared; no config copied; sandbox project is a no-op) | `404` project; `409 project_archived` for an archived project; `409 sandbox_limit` when no sandbox project slot is free, with a reason and plan fix link. |
+| `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `status: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. Archiving a live project frees its live services. |
+| `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `status: "sandbox"` (`made_live_at` cleared) | `404` project; `409 sandbox_limit` when no sandbox project slot is free. Returns to sandbox only; Go live again to sell. |
 | `GET /v1/service-plan` | None | `ServicePlanView` | `401` auth. |
 | `POST /v1/service-plan/checkout` | `{"tier":"starter\|builder\|studio","studio_extra_blocks":0}` (`studio_extra_blocks` optional, Studio only) | `200 {"checkout_url": "..."}` | `400` schema or blocks on a non-Studio tier; `401` auth; `409 service_plan_restricted`; `503` Paddle unavailable. |
 | `POST /v1/service-plan/change` | `{"tier":"starter\|builder\|studio","studio_extra_blocks":0}` | `200 ServicePlanView` with any pending change | `400` schema, no current subscription, or unknown period; `401` auth; `409 service_plan_restricted` or same target; `503` Paddle unavailable. |
@@ -2668,12 +2676,11 @@ paths to the staging fleet.
    `422 endpoint_unreachable`. Request the service `/health` (or the fake
    creator fixture's `/health`) first, wait for `200`, then run your test.
 2. **Sign in and create a project.** Use the staging dashboard origin and
-   sign-in provider configured for staging. Create or select a project, publish
-   it, enable the live payment paths in Settings → Project (Provider checkout with
-   its Checkout URL, Direct sale, or both), and promote it to live if buyers
-   should pay. Use the
-   console View switch to show sandbox or live projects and orders; it changes
-   no project or order.
+   sign-in provider configured for staging. Create or select a project, enable
+   the live payment paths in Settings → Project (Provider checkout with its
+   Checkout URL, Direct sale, or both), and Go live if buyers should pay. Use
+   the console View switch to show sandbox or live projects and orders; it
+   changes no project or order.
 3. **Issue a server key.** Setup → Server keys → Issue key. Put it in your test
    service as `HUMMINGBIRD_SERVER_KEY`; never commit it or paste it into logs.
 4. **Configure your test service endpoint.** Setup → Your service → Add

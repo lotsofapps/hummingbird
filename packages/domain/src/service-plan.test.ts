@@ -45,8 +45,7 @@ function project(
   return {
     id,
     name: id,
-    environment: 'live',
-    stage: 'published',
+    status: 'live',
     madeLiveAt: null,
     createdAt: at('2026-01-01T00:00:00Z'),
     ...overrides,
@@ -135,24 +134,21 @@ describe('domain service plan tiers and limits', () => {
 });
 
 describe('domain live service counting and ordering', () => {
-  it('counts every service on live, non-archived projects, even without offers', () => {
+  it('counts services on live projects only, even without offers', () => {
     const projects = [
       project('live'),
-      project('sandbox', { environment: 'sandbox' }),
-      project('archived', { stage: 'archived' }),
-      project('draft', { stage: 'draft' }),
+      project('sandbox', { status: 'sandbox' }),
+      project('archived', { status: 'archived' }),
     ];
     const services = [
       service('a', 'live'),
       service('b', 'live'),
       service('c', 'sandbox'),
       service('d', 'archived'),
-      service('e', 'draft'),
     ];
     expect(liveServices(projects, services).map((item) => item.id)).toEqual([
       'a',
       'b',
-      'e',
     ]);
   });
 
@@ -243,9 +239,16 @@ describe('domain live service counting and ordering', () => {
     ).toBe(false);
     expect(
       projectWithinLiveServices(
-        project('p4', { environment: 'sandbox' }),
+        project('p4', { status: 'sandbox' }),
         new Set(['s4']),
         [service('s4', 'p4')],
+      ),
+    ).toBe(true);
+    expect(
+      projectWithinLiveServices(
+        project('p5', { status: 'archived' }),
+        new Set(['s5']),
+        [service('s5', 'p5')],
       ),
     ).toBe(true);
     expect(offerWithinLiveServices(null, restricted)).toBe(true);

@@ -36,7 +36,7 @@
 // more projects. A missing project is created only on the first run. The
 // project can be sandbox or live; the plan and item names stay stg-fixture.
 // The order is project, configs, endpoint, service, plan version, item,
-// provider price, item publish, then project promote.
+// provider price, item publish, then project Go live.
 //
 // The project saves the fake checkout page above in both its sandbox and live
 // mode configs as Provider checkout, so every offer in the project uses it.
@@ -442,7 +442,7 @@ try {
           resetAuth,
         )
       ).payload;
-      if (archived?.stage !== 'archived')
+      if (archived?.status !== 'archived')
         throw new Error(`archive did not archive project ${project.id}`);
       // Archived projects drop out of the live-service and sandbox capacity
       // counts, so archiving frees their services. Service removal after
@@ -465,14 +465,14 @@ try {
       (entry) => entry?.name === fixtureName,
     );
     let project =
-      fixtureProjects.find((entry) => entry.stage !== 'archived') ??
+      fixtureProjects.find((entry) => entry.status !== 'archived') ??
       fixtureProjects[0] ??
       null;
     if (!project) {
       project = (
         await call('POST', '/v1/projects', { name: fixtureName }, creatorAuth)
       ).payload;
-    } else if (project.stage === 'archived') {
+    } else if (project.status === 'archived') {
       project = (
         await call(
           'POST',

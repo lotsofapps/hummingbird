@@ -139,13 +139,13 @@ export type ServicePlanStore = {
     projectId: string;
     now: Date;
     audit: ServicePlanAudit;
-  }): Promise<{ id: string; name: string; environment: 'live' }>;
+  }): Promise<{ id: string; name: string; status: 'live' }>;
   demoteProject(input: {
     creatorId: string;
     projectId: string;
     now: Date;
     audit: ServicePlanAudit;
-  }): Promise<{ id: string; name: string; environment: 'sandbox' }>;
+  }): Promise<{ id: string; name: string; status: 'sandbox' }>;
   getNotificationEmailCiphertext(creatorId: string): Promise<string | null>;
 };
 
@@ -300,10 +300,7 @@ export function createServicePlanUseCases({
         project_id: service.projectId,
         project_name: service.projectName,
       }));
-    const sandbox = projects.filter(
-      (project) =>
-        project.environment === 'sandbox' && project.stage !== 'archived',
-    );
+    const sandbox = projects.filter((project) => project.status === 'sandbox');
     const limit = liveServiceLimit(state, at);
     const notices: ServicePlanNotice[] = [];
     if (inLaunchGrace(plan, at) && ordered.length > 0) {
@@ -634,7 +631,7 @@ export function createServicePlanUseCases({
     async promoteProject(
       creatorId: string,
       projectId: string,
-    ): Promise<{ id: string; name: string; environment: 'live' }> {
+    ): Promise<{ id: string; name: string; status: 'live' }> {
       const at = now();
       return store.promoteProject({
         creatorId,
@@ -646,8 +643,8 @@ export function createServicePlanUseCases({
           entityType: 'project',
           entityId: projectId,
           action: 'project_promoted',
-          before: { environment: 'sandbox' },
-          after: { environment: 'live' },
+          before: { status: 'sandbox' },
+          after: { status: 'live' },
           occurredAt: at,
           projectId,
         },
@@ -657,7 +654,7 @@ export function createServicePlanUseCases({
     async demoteProject(
       creatorId: string,
       projectId: string,
-    ): Promise<{ id: string; name: string; environment: 'sandbox' }> {
+    ): Promise<{ id: string; name: string; status: 'sandbox' }> {
       const at = now();
       return store.demoteProject({
         creatorId,
@@ -669,8 +666,8 @@ export function createServicePlanUseCases({
           entityType: 'project',
           entityId: projectId,
           action: 'project_demoted',
-          before: { environment: 'live' },
-          after: { environment: 'sandbox' },
+          before: { status: 'live' },
+          after: { status: 'sandbox' },
           occurredAt: at,
           projectId,
         },
