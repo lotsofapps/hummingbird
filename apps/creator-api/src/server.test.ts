@@ -40,7 +40,7 @@ import {
   noCreatorEndpoints,
 } from '@hummingbird/providers';
 import type { ConnectionStore } from '@hummingbird/db';
-import { ConnectionExistsError } from '@hummingbird/db';
+import { ConnectionExistsError, ConnectionInputError } from '@hummingbird/db';
 import { CommerceError, LedgerError } from '@hummingbird/domain/errors';
 import type { DashboardAuth } from './server.js';
 import { parseTrustProxy } from './deployment.js';
@@ -224,7 +224,7 @@ function inMemoryConnections(
     creatorId: string;
     projectId: string;
     endpointUrl: string;
-    bearerToken: string;
+    endpointSecret: string;
   }> = [];
   let issued = 0;
   function nextId(): string {
@@ -251,7 +251,7 @@ function inMemoryConnections(
         creatorId: input.creatorId,
         projectId: input.projectId,
         endpointUrl,
-        bearerToken: input.bearerToken,
+        endpointSecret: input.bearerToken,
       });
       return id;
     },
@@ -267,7 +267,7 @@ function inMemoryConnections(
           candidate.projectId === projectId,
       );
       return row
-        ? { endpointUrl: row.endpointUrl, bearerToken: row.bearerToken }
+        ? { endpointUrl: row.endpointUrl, endpointSecret: row.endpointSecret }
         : null;
     },
     async saveCreatorEndpoint(input) {
@@ -283,18 +283,33 @@ function inMemoryConnections(
       if (input.connectionId && !row) return null;
       if (row) {
         row.endpointUrl = endpointUrl;
-        if (input.bearerToken) row.bearerToken = input.bearerToken;
+        if (input.endpointSecret) row.endpointSecret = input.endpointSecret;
         return row.id;
       }
+      if (!input.endpointSecret)
+        throw new ConnectionInputError(
+          'creator endpoint needs an endpoint secret',
+        );
       const id = nextId();
       creatorRows.push({
         id,
         creatorId: input.creatorId,
         projectId: input.projectId,
         endpointUrl,
-        bearerToken: input.bearerToken ?? '',
+        endpointSecret: input.endpointSecret,
       });
       return id;
+    },
+    async regenerateCreatorEndpointSecret(input) {
+      const row = creatorRows.find(
+        (candidate) =>
+          candidate.id === input.connectionId &&
+          candidate.creatorId === input.creatorId &&
+          candidate.projectId === input.projectId,
+      );
+      if (!row) return null;
+      row.endpointSecret = input.endpointSecret;
+      return row.id;
     },
     async removeCreatorEndpoint(input) {
       const index = creatorRows.findIndex(
@@ -313,7 +328,7 @@ function inMemoryConnections(
     async forCreatorConnection(id) {
       const row = creatorRows.find((candidate) => candidate.id === id);
       return row
-        ? { endpointUrl: row.endpointUrl, bearerToken: row.bearerToken }
+        ? { endpointUrl: row.endpointUrl, bearerToken: row.endpointSecret }
         : null;
     },
     async projectContext() {
@@ -1561,7 +1576,7 @@ describe('creator-api server', () => {
     expect(store.listConnections).toHaveBeenCalledWith('creator-1', projectId);
   });
 
-  it('a creator saves their own endpoint and reads the host back', async () => {
+  it('generates an endpoint secret on create and never returns it again', async () => {
     const connections = inMemoryConnections();
     const probeEndpoint = vi.fn(async () => {});
     server = creatorServer(connections, { probeEndpoint });
@@ -1571,24 +1586,26 @@ describe('creator-api server', () => {
       headers: { authorization: 'Bearer creator-key' },
       payload: {
         project_id: projectId,
-        url: 'https://creator.example/api',
-        bearer_token: 'token-1',
+        endpoint_url: 'https://creator.example/api',
       },
     });
     expect(saved.statusCode).toBe(201);
-    const { connection_id } = saved.json() as { connection_id: string };
+    const { connection_id, endpoint_secret } = saved.json() as {
+      connection_id: string;
+      endpoint_secret: string;
+    };
     expect(connection_id).toBeTruthy();
-    expect(JSON.stringify(saved.json())).not.toContain('token-1');
+    expect(endpoint_secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(probeEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://creator.example/api',
-      bearerToken: 'token-1',
+      bearerToken: endpoint_secret,
       mode: 'live',
       params: {},
       serviceUrl: null,
       runId: undefined,
     });
 
-    // The row is there for the tenant, with the token stored and never returned.
+    // The row is there for the tenant, with the generated secret stored.
     const stored = await connections.forCreatorEndpoint(
       'creator-1',
       projectId,
@@ -1596,10 +1613,10 @@ describe('creator-api server', () => {
     );
     expect(stored).toEqual({
       endpointUrl: 'https://creator.example/api',
-      bearerToken: 'token-1',
+      endpointSecret: endpoint_secret,
     });
 
-    // And the read route offers the host, which is what the page renders.
+    // Reads offer the host only; the endpoint secret never comes back.
     server = app(
       offers(),
       undefined,
@@ -1627,7 +1644,131 @@ describe('creator-api server', () => {
     expect(JSON.stringify(listed.json())).toContain(
       'https://creator.example/api',
     );
-    expect(JSON.stringify(listed.json())).not.toContain('token-1');
+    expect(JSON.stringify(listed.json())).not.toContain(endpoint_secret);
+    expect(JSON.stringify(listed.json())).not.toContain('endpoint_secret');
+  });
+
+  it('replaces the endpoint URL and keeps the stored endpoint secret', async () => {
+    const connections = inMemoryConnections();
+    const existing = await connections.provisionCreator({
+      creatorId: 'creator-1',
+      projectId,
+      endpointUrl: 'https://old.example/api',
+      bearerToken: 'old-secret',
+      actorId: 'operator-1',
+    });
+    const probeEndpoint = vi.fn(async () => {});
+    server = creatorServer(connections, { probeEndpoint });
+    const replaced = await server.inject({
+      method: 'PUT',
+      url: `/v1/connections/${existing}`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: {
+        project_id: projectId,
+        endpoint_url: 'https://new.example/api',
+      },
+    });
+    expect(replaced.statusCode).toBe(200);
+    expect(replaced.json()).toEqual({ connection_id: existing });
+    expect(probeEndpoint).toHaveBeenCalledWith({
+      endpointUrl: 'https://new.example/api',
+      bearerToken: 'old-secret',
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
+      runId: undefined,
+    });
+    await expect(
+      connections.forCreatorEndpoint('creator-1', projectId, existing),
+    ).resolves.toEqual({
+      endpointUrl: 'https://new.example/api',
+      endpointSecret: 'old-secret',
+    });
+  });
+
+  it('regenerates the endpoint secret in place without a probe', async () => {
+    const connections = inMemoryConnections();
+    const existing = await connections.provisionCreator({
+      creatorId: 'creator-1',
+      projectId,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'old-secret',
+      actorId: 'operator-1',
+    });
+    const probeEndpoint = vi.fn(async (): Promise<void> => {
+      throw new Error('creator request timed out');
+    });
+    server = creatorServer(connections, { probeEndpoint });
+    const rotated = await server.inject({
+      method: 'POST',
+      url: `/v1/connections/${existing}/secret?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(rotated.statusCode).toBe(200);
+    const body = rotated.json() as {
+      connection_id: string;
+      endpoint_secret: string;
+    };
+    expect(body.connection_id).toBe(existing);
+    expect(body.endpoint_secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(body.endpoint_secret).not.toBe('old-secret');
+    expect(probeEndpoint).not.toHaveBeenCalled();
+
+    await expect(
+      connections.forCreatorEndpoint('creator-1', projectId, existing),
+    ).resolves.toEqual({
+      endpointUrl: 'https://creator.example/api',
+      endpointSecret: body.endpoint_secret,
+    });
+
+    // The next probe sends only the new endpoint secret.
+    probeEndpoint.mockImplementation(async () => {});
+    const reachable = await server.inject({
+      method: 'POST',
+      url: `/v1/connections/${existing}/test?project_id=${projectId}`,
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(reachable.statusCode).toBe(200);
+    expect(probeEndpoint).toHaveBeenCalledWith({
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: body.endpoint_secret,
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
+      runId: undefined,
+    });
+  });
+
+  it('answers 404 when regenerating an unknown or foreign endpoint', async () => {
+    const connections = inMemoryConnections();
+    const foreign = await connections.provisionCreator({
+      creatorId: 'creator-2',
+      projectId,
+      endpointUrl: 'https://other.example/api',
+      bearerToken: 'other-secret',
+      actorId: 'operator-1',
+    });
+    const probeEndpoint = vi.fn(async () => {});
+    server = creatorServer(connections, { probeEndpoint });
+    for (const id of [
+      foreign,
+      '00000000-0000-4000-8000-000000000999',
+      'not-a-uuid',
+    ]) {
+      const response = await server.inject({
+        method: 'POST',
+        url: `/v1/connections/${id}/secret?project_id=${projectId}`,
+        headers: { authorization: 'Bearer creator-key' },
+      });
+      expect(response.statusCode).toBe(404);
+    }
+    expect(probeEndpoint).not.toHaveBeenCalled();
+    await expect(
+      connections.forCreatorEndpoint('creator-2', projectId, foreign),
+    ).resolves.toEqual({
+      endpointUrl: 'https://other.example/api',
+      endpointSecret: 'other-secret',
+    });
   });
 
   it('probes a stored creator endpoint with its stored token and writes nothing', async () => {
@@ -1665,7 +1806,7 @@ describe('creator-api server', () => {
       ),
     ).toEqual({
       endpointUrl: 'https://creator.example/api',
-      bearerToken: 'token-1',
+      endpointSecret: 'token-1',
     });
 
     server = creatorServer(connections, {
@@ -1751,7 +1892,10 @@ describe('creator-api server', () => {
       method: 'PUT',
       url: `/v1/connections/${existing}?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
-      payload: { project_id: projectId, url: 'https://new.example/api' },
+      payload: {
+        project_id: projectId,
+        endpoint_url: 'https://new.example/api',
+      },
     });
     expect(response.statusCode).toBe(422);
     expect(response.json()).toMatchObject({ code: 'endpoint_unreachable' });
@@ -1761,7 +1905,7 @@ describe('creator-api server', () => {
       connections.forCreatorEndpoint('creator-1', projectId, existing),
     ).resolves.toEqual({
       endpointUrl: 'https://old.example/api',
-      bearerToken: 'old-token',
+      endpointSecret: 'old-token',
     });
   });
 
@@ -1782,7 +1926,10 @@ describe('creator-api server', () => {
       method: 'PUT',
       url: `/v1/connections/${foreign}?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
-      payload: { project_id: projectId, url: 'https://mine.example/api' },
+      payload: {
+        project_id: projectId,
+        endpoint_url: 'https://mine.example/api',
+      },
     });
     expect(replace.statusCode).toBe(404);
     const remove = await server.inject({
@@ -1795,7 +1942,7 @@ describe('creator-api server', () => {
       connections.forCreatorEndpoint('creator-2', projectId, foreign),
     ).resolves.toEqual({
       endpointUrl: 'https://other.example/api',
-      bearerToken: 'other-token',
+      endpointSecret: 'other-token',
     });
 
     // And the read is scoped by the store, not by the response shape.

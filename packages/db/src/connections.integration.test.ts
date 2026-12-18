@@ -175,7 +175,6 @@ suite('db connection store', () => {
       connectionId: creatorConnectionId,
       projectId,
       endpointUrl: 'https://moved.example/api',
-      bearerToken: 'creator-token-2',
       actorId: creatorId,
     });
 
@@ -204,7 +203,7 @@ suite('db connection store', () => {
       ),
     ).toEqual({
       endpointUrl: 'https://moved.example/api',
-      bearerToken: 'creator-token-2',
+      endpointSecret: 'creator-secret-fixture',
     });
   });
 
@@ -217,8 +216,8 @@ suite('db connection store', () => {
       actorId: creatorId,
     });
 
-    // The token is write-only: a creator moving the host does not retype a
-    // secret, and the coalesce must not write null over the stored one.
+    // The endpoint secret is write-only: a creator moving the host does not
+    // retype a secret, and the coalesce must not write null over the stored one.
     expect(
       await ownStore.forCreatorEndpoint(
         creatorId,
@@ -227,7 +226,7 @@ suite('db connection store', () => {
       ),
     ).toEqual({
       endpointUrl: 'https://moved.example/api',
-      bearerToken: 'creator-secret-fixture',
+      endpointSecret: 'creator-secret-fixture',
     });
   });
 
@@ -270,7 +269,7 @@ suite('db connection store', () => {
       ),
     ).toEqual({
       endpointUrl: 'https://moved.example/api',
-      bearerToken: 'creator-secret-fixture',
+      endpointSecret: 'creator-secret-fixture',
     });
   });
 
@@ -280,7 +279,7 @@ suite('db connection store', () => {
         creatorId,
         projectId,
         endpointUrl: 'https://creator.example/api',
-        bearerToken: 'creator-token-2',
+        endpointSecret: 'creator-token-2',
         actorId: creatorId,
       }),
     ).rejects.toThrow('already exists');
@@ -337,5 +336,125 @@ suite('db connection store', () => {
         actorId: creatorId,
       }),
     ).resolves.toEqual({ outcome: 'removed' });
+  });
+
+  it('creates an endpoint only with a generated endpoint secret', async () => {
+    await expect(
+      ownStore.saveCreatorEndpoint({
+        creatorId,
+        projectId,
+        endpointUrl: 'https://new.example/api',
+        actorId: creatorId,
+      }),
+    ).rejects.toThrow('creator endpoint needs an endpoint secret');
+
+    const id = await ownStore.saveCreatorEndpoint({
+      creatorId,
+      projectId,
+      endpointUrl: 'https://new.example/api',
+      endpointSecret: 'generated-secret-1',
+      actorId: creatorId,
+    });
+    expect(id).not.toBeNull();
+    expect(
+      await ownStore.forCreatorEndpoint(creatorId, projectId, id!),
+    ).toEqual({
+      endpointUrl: 'https://new.example/api',
+      endpointSecret: 'generated-secret-1',
+    });
+  });
+
+  it('regenerates the stored endpoint secret in place and audits it', async () => {
+    const updatedId = await ownStore.regenerateCreatorEndpointSecret({
+      creatorId,
+      projectId,
+      connectionId: creatorConnectionId,
+      endpointSecret: 'generated-secret-2',
+      actorId: creatorId,
+    });
+    expect(updatedId).toBe(creatorConnectionId);
+
+    // The old secret is no longer stored or returned; one row remains.
+    expect(
+      await ownStore.forCreatorEndpoint(
+        creatorId,
+        projectId,
+        creatorConnectionId,
+      ),
+    ).toEqual({
+      endpointUrl: 'https://creator.example/api',
+      endpointSecret: 'generated-secret-2',
+    });
+    const rows = await ownPool.query<{ count: string }>(
+      'SELECT count(*) FROM creator_connection WHERE creator_id = $1 AND project_id = $2',
+      [creatorId, projectId],
+    );
+    expect(rows.rows[0]?.count).toBe('1');
+
+    const audit = await ownPool.query<{ actor_id: string; actor_kind: string }>(
+      `SELECT actor_id, actor_kind
+       FROM operator_connection_audit
+       WHERE connection_id = $1 AND connection_type = 'creator'
+       ORDER BY id DESC LIMIT 1`,
+      [creatorConnectionId],
+    );
+    expect(audit.rows[0]).toEqual({
+      actor_id: creatorId,
+      actor_kind: 'creator',
+    });
+  });
+
+  it('answers null when regenerating an unknown or foreign endpoint', async () => {
+    const otherCreator = await ownPool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const otherId = otherCreator.rows[0]!.id;
+    const otherProject = await ownPool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name) VALUES ($1, 'Other')
+       RETURNING id`,
+      [otherId],
+    );
+    const foreignId = await ownStore.provisionCreator({
+      creatorId: otherId,
+      projectId: otherProject.rows[0]!.id,
+      endpointUrl: 'https://other.example/api',
+      bearerToken: 'other-secret',
+      actorId: 'operator-test',
+    });
+
+    expect(
+      await ownStore.regenerateCreatorEndpointSecret({
+        creatorId,
+        projectId,
+        connectionId: foreignId,
+        endpointSecret: 'must-not-store',
+        actorId: creatorId,
+      }),
+    ).toBeNull();
+    expect(
+      await ownStore.forCreatorEndpoint(
+        otherId,
+        otherProject.rows[0]!.id,
+        foreignId,
+      ),
+    ).toEqual({
+      endpointUrl: 'https://other.example/api',
+      endpointSecret: 'other-secret',
+    });
+    expect(
+      await ownStore.regenerateCreatorEndpointSecret({
+        creatorId,
+        projectId,
+        connectionId: '00000000-0000-4000-8000-000000000000',
+        endpointSecret: 'must-not-store',
+        actorId: creatorId,
+      }),
+    ).toBeNull();
+    const audit = await ownPool.query(
+      `SELECT 1 FROM operator_connection_audit
+       WHERE connection_id = $1 AND connection_type = 'creator'`,
+      [foreignId],
+    );
+    expect(audit.rowCount).toBe(0);
   });
 });

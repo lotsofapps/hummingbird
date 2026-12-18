@@ -10,9 +10,10 @@ function store(overrides: Record<string, unknown> = {}) {
   return {
     forCreatorEndpoint: vi.fn(async () => ({
       endpointUrl: 'https://old.example/api',
-      bearerToken: 'old-token',
+      endpointSecret: 'old-secret',
     })),
     saveCreatorEndpoint: vi.fn(async () => 'connection-1'),
+    regenerateCreatorEndpointSecret: vi.fn(async () => 'connection-1'),
     removeCreatorEndpoint: vi.fn(async () => ({ outcome: 'removed' as const })),
     setDisplayName: vi.fn(async () => {}),
     ...overrides,
@@ -20,6 +21,40 @@ function store(overrides: Record<string, unknown> = {}) {
 }
 
 describe('creator endpoint guard', () => {
+  it('generates an endpoint secret, probes with it and stores it once', async () => {
+    const endpointStore = store();
+    const probeEndpoint = vi.fn(async () => {});
+    const useCases = createCreatorEndpointUseCases({
+      store: endpointStore,
+      creator: { probeEndpoint },
+      newSecret: () => 'generated-secret-1',
+    });
+
+    await expect(
+      useCases.save({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        actorId: 'creator-1',
+        endpointUrl: 'https://new.example/api',
+      }),
+    ).resolves.toEqual({
+      id: 'connection-1',
+      endpointSecret: 'generated-secret-1',
+    });
+    expect(probeEndpoint).toHaveBeenCalledWith({
+      endpointUrl: 'https://new.example/api',
+      bearerToken: 'generated-secret-1',
+      runId: undefined,
+    });
+    expect(endpointStore.saveCreatorEndpoint).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      projectId: 'project-1',
+      actorId: 'creator-1',
+      endpointUrl: 'https://new.example/api',
+      endpointSecret: 'generated-secret-1',
+    });
+  });
+
   it('stores nothing when the candidate is unreachable', async () => {
     const endpointStore = store();
     const probeEndpoint = vi.fn(async () => {
@@ -28,6 +63,7 @@ describe('creator endpoint guard', () => {
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
       creator: { probeEndpoint },
+      newSecret: () => 'generated-secret-1',
     });
 
     await expect(
@@ -40,19 +76,102 @@ describe('creator endpoint guard', () => {
       }),
     ).rejects.toBeInstanceOf(CreatorEndpointUnreachableError);
 
-    // The candidate is asked once, with the stored token because the creator did
-    // not retype one, and the store is never called: nothing is written.
+    // The candidate is asked once, with the stored endpoint secret because
+    // the creator does not type one on replace, and nothing is written.
     expect(probeEndpoint).toHaveBeenCalledTimes(1);
     expect(probeEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://new.example/api',
-      bearerToken: 'old-token',
+      bearerToken: 'old-secret',
       runId: undefined,
     });
     expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();
     expect(endpointStore.removeCreatorEndpoint).not.toHaveBeenCalled();
   });
 
-  it('probes the stored endpoint with its stored token and writes nothing', async () => {
+  it('replaces the URL with the stored secret and returns no secret', async () => {
+    const endpointStore = store();
+    const probeEndpoint = vi.fn(async () => {});
+    const useCases = createCreatorEndpointUseCases({
+      store: endpointStore,
+      creator: { probeEndpoint },
+      newSecret: () => 'must-not-be-used',
+    });
+
+    await expect(
+      useCases.save({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        actorId: 'creator-1',
+        connectionId: 'connection-1',
+        endpointUrl: 'https://new.example/api',
+      }),
+    ).resolves.toEqual({ id: 'connection-1' });
+    expect(probeEndpoint).toHaveBeenCalledWith({
+      endpointUrl: 'https://new.example/api',
+      bearerToken: 'old-secret',
+      runId: undefined,
+    });
+    expect(endpointStore.saveCreatorEndpoint).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      projectId: 'project-1',
+      actorId: 'creator-1',
+      connectionId: 'connection-1',
+      endpointUrl: 'https://new.example/api',
+    });
+  });
+
+  it('regenerates the endpoint secret in place without a probe', async () => {
+    const endpointStore = store();
+    const probeEndpoint = vi.fn(async () => {});
+    const useCases = createCreatorEndpointUseCases({
+      store: endpointStore,
+      creator: { probeEndpoint },
+      newSecret: () => 'generated-secret-2',
+    });
+
+    await expect(
+      useCases.regenerateSecret({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        connectionId: 'connection-1',
+        actorId: 'creator-1',
+      }),
+    ).resolves.toEqual({
+      id: 'connection-1',
+      endpointSecret: 'generated-secret-2',
+    });
+    expect(probeEndpoint).not.toHaveBeenCalled();
+    expect(endpointStore.regenerateCreatorEndpointSecret).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      projectId: 'project-1',
+      connectionId: 'connection-1',
+      actorId: 'creator-1',
+      endpointSecret: 'generated-secret-2',
+    });
+  });
+
+  it('answers not found when regenerating another tenant endpoint', async () => {
+    const endpointStore = store({
+      regenerateCreatorEndpointSecret: vi.fn(async () => null),
+    });
+    const probeEndpoint = vi.fn(async () => {});
+    const useCases = createCreatorEndpointUseCases({
+      store: endpointStore,
+      creator: { probeEndpoint },
+    });
+
+    await expect(
+      useCases.regenerateSecret({
+        creatorId: 'creator-1',
+        projectId: 'project-1',
+        connectionId: 'connection-of-creator-2',
+        actorId: 'creator-1',
+      }),
+    ).rejects.toBeInstanceOf(CreatorEndpointNotFoundError);
+    expect(probeEndpoint).not.toHaveBeenCalled();
+  });
+
+  it('probes the stored endpoint with its stored secret and writes nothing', async () => {
     const endpointStore = store();
     const probeEndpoint = vi.fn(async () => {});
     const useCases = createCreatorEndpointUseCases({
@@ -69,7 +188,7 @@ describe('creator endpoint guard', () => {
     ).resolves.toEqual({ reachable: true });
     expect(probeEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://old.example/api',
-      bearerToken: 'old-token',
+      bearerToken: 'old-secret',
       runId: undefined,
     });
     expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();
@@ -151,7 +270,6 @@ describe('creator endpoint guard', () => {
         actorId: 'creator-1',
         connectionId: 'connection-of-creator-2',
         endpointUrl: 'https://new.example/api',
-        bearerToken: 'token-1',
       }),
     ).rejects.toBeInstanceOf(CreatorEndpointNotFoundError);
     expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();

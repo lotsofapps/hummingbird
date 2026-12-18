@@ -235,6 +235,17 @@ export type TicketClaimCodeResponse = {
 };
 
 /** An integration link is a bearer credential shown once at creation. */
+/** The only response that carries a generated creator endpoint secret. */
+export type CreatorEndpointSecretView = {
+  connection_id: string;
+  endpoint_secret: string;
+};
+
+/** A replace keeps the stored endpoint secret, so its response omits it. */
+export type CreatorEndpointSavedView = {
+  connection_id: string;
+};
+
 export type CreatedIntegrationLink = {
   id: string;
   link: string;

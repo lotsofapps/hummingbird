@@ -4468,7 +4468,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'replaces the endpoint and keeps the stored key unless a new one is typed',
+    'replaces the endpoint URL, keeps the stored secret, and regenerates it once',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -4484,7 +4484,15 @@ describe('dashboard visual', () => {
               status: 200,
               body: { connection_id: 'connection_1' },
             },
+            '/v1/connections/connection_1/secret': {
+              status: 200,
+              body: {
+                connection_id: 'connection_1',
+                endpoint_secret: 'hb_endpoint_secret_rotated',
+              },
+            },
           },
+          writeDelays: { '/v1/connections/connection_1/secret': 800 },
         },
       );
       try {
@@ -4495,13 +4503,22 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Replace' }).click();
         let sheet = page.locator('.sheet');
         await visible(sheet, 'endpoint sheet');
-        expect(await sheet.getByLabel('Bearer token').count()).toBe(0);
-        const key = sheet.getByLabel('Server key');
-        expect(await key.getAttribute('type')).toBe('password');
-        expect(await key.inputValue()).toBe('');
+        expect(await sheet.getByLabel('Server key').count()).toBe(0);
+        expect(await sheet.getByLabel('Endpoint secret').count()).toBe(0);
+        expect(
+          await sheet.getByText('Endpoint secret', { exact: true }).count(),
+        ).toBe(1);
+        expect(await sheet.innerText()).toContain('Secret stored — write-only');
         expect(await sheet.innerText()).toContain(
-          'leave blank to keep the stored key',
+          'Hummingbird sends this secret as Authorization: Bearer when it calls your service.',
         );
+        expect(await sheet.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
+        expect(
+          await sheet
+            .getByRole('button', { name: 'Go to Server keys' })
+            .count(),
+        ).toBe(0);
+        expect(await sheet.innerText()).not.toContain('Go to Server keys');
         const url = sheet.getByLabel('URL');
         expect(await url.inputValue()).toBe('https://creator.example/metadata');
         await url.fill('https://moved.example/api');
@@ -4511,7 +4528,7 @@ describe('dashboard visual', () => {
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toEqual({
             project_id: project.id,
-            url: 'https://moved.example/api',
+            endpoint_url: 'https://moved.example/api',
           });
         expect(written.at(-1)).toMatchObject({
           path: '/v1/connections/connection_1',
@@ -4524,16 +4541,37 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Replace' }).click();
         sheet = page.locator('.sheet');
         await visible(sheet, 'endpoint sheet again');
-        await sheet.getByLabel('URL').fill('https://moved.example/api');
-        await sheet.getByLabel('Server key').fill('hb_new_server_key');
-        await sheet.getByRole('button', { name: 'Save endpoint' }).click();
+        expect(await sheet.innerText()).toContain('Secret stored — write-only');
+        const regenerate = sheet.getByRole('button', { name: 'Regenerate' });
+        await regenerate.click();
         await expect
-          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
-          .toEqual({
-            project_id: project.id,
-            url: 'https://moved.example/api',
-            bearer_token: 'hb_new_server_key',
-          });
+          .poll(() => regenerate.getAttribute('aria-busy'), { timeout: 15_000 })
+          .toBe('true');
+        await visible(
+          sheet.getByText('hb_endpoint_secret_rotated', { exact: true }),
+          'the regenerated endpoint secret shown once',
+        );
+        expect(written.at(-1)).toMatchObject({
+          path: '/v1/connections/connection_1/secret',
+          method: 'POST',
+          body: null,
+        });
+        expect(written.at(-1)?.path).not.toBe('/v1/connections/connection_1');
+        expect(await sheet.innerText()).toContain('Secret stored — write-only');
+        expect(await sheet.innerText()).toContain(
+          'Copy it now — it will not be shown again.',
+        );
+        expect(await sheet.innerText()).not.toContain('Server key');
+        await sheet.getByRole('button', { name: 'Copy' }).click();
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+          'hb_endpoint_secret_rotated',
+        );
+        const close = sheet.getByRole('button', { name: 'Close' }).first();
+        await visible(close, 'close after the secret is shown');
+        await close.click();
+        await expect
+          .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
+          .toBe(0);
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -4658,7 +4696,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'adds an endpoint after a reload with the typed server key',
+    'adds an endpoint, generates the endpoint secret once and never shows it again',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -4678,9 +4716,13 @@ describe('dashboard visual', () => {
           replies: {
             '/v1/connections': {
               status: 201,
-              body: { connection_id: 'connection_new' },
+              body: {
+                connection_id: 'connection_new',
+                endpoint_secret: 'hb_endpoint_secret_new',
+              },
             },
           },
+          writeDelays: { '/v1/connections': 800 },
         },
       );
       try {
@@ -4691,35 +4733,69 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Add endpoint' }).click();
         const sheet = page.locator('.sheet');
         await visible(sheet, 'endpoint sheet');
-        const save = sheet.getByRole('button', { name: 'Save endpoint' });
+        const generate = sheet.getByRole('button', { name: 'Generate' });
         const url = sheet.getByLabel('URL');
-        const key = sheet.getByLabel('Server key');
-        expect(await key.getAttribute('type')).toBe('password');
-        expect(await save.isDisabled()).toBe(true);
-        await url.fill('https://northline.dev/meta');
-        expect(await save.isDisabled()).toBe(true);
-        await key.fill('hb_existing_server_key');
-        expect(await save.isDisabled()).toBe(false);
-        await visible(
-          sheet.getByRole('button', { name: 'Go to Server keys' }),
-          'the Server keys link',
+        expect(await sheet.getByLabel('Server key').count()).toBe(0);
+        expect(
+          await sheet.getByText('Endpoint secret', { exact: true }).count(),
+        ).toBe(1);
+        expect(await sheet.innerText()).toContain(
+          'Hummingbird sends this secret as Authorization: Bearer when it calls your service.',
         );
-        await save.click();
+        expect(await sheet.innerText()).toContain('It is not your server key.');
+        expect(await sheet.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
+        expect(
+          await sheet
+            .getByRole('button', { name: 'Go to Server keys' })
+            .count(),
+        ).toBe(0);
+        expect(await generate.isDisabled()).toBe(true);
+        await url.fill('https://northline.dev/meta');
+        expect(await generate.isDisabled()).toBe(false);
+        await generate.click();
+        await expect
+          .poll(() => generate.getAttribute('aria-busy'), { timeout: 15_000 })
+          .toBe('true');
 
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toEqual({
             project_id: project.id,
-            url: 'https://northline.dev/meta',
-            bearer_token: 'hb_existing_server_key',
+            endpoint_url: 'https://northline.dev/meta',
           });
         expect(written.at(-1)).toMatchObject({
           path: '/v1/connections',
           method: 'POST',
         });
+        const secretText = sheet.getByText('hb_endpoint_secret_new', {
+          exact: true,
+        });
+        await visible(secretText, 'the generated endpoint secret once');
+        expect(await sheet.innerText()).toContain('Secret stored — write-only');
+        expect(await sheet.innerText()).toContain(
+          'Copy it now — it will not be shown again.',
+        );
+        await sheet.getByRole('button', { name: 'Copy' }).click();
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+          'hb_endpoint_secret_new',
+        );
+        await sheet.getByRole('button', { name: 'Close' }).first().click();
         await expect
           .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
           .toBe(0);
+
+        // Reopening starts again without the old generated secret.
+        await page.getByRole('button', { name: 'Add endpoint' }).click();
+        const reopened = page.locator('.sheet');
+        await visible(reopened, 'a fresh endpoint sheet');
+        expect(
+          await reopened
+            .getByText('hb_endpoint_secret_new', { exact: true })
+            .count(),
+        ).toBe(0);
+        expect(
+          await reopened.getByRole('button', { name: 'Generate' }).count(),
+        ).toBe(1);
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();

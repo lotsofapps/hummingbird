@@ -406,8 +406,7 @@ describe('stg-fixtures', () => {
       const connectionPut = mock.requests[4]!;
       expect(connectionPut.body).toEqual({
         project_id: projectId,
-        url: 'https://creator.example/api',
-        bearer_token: 'server-key',
+        endpoint_url: 'https://creator.example/api',
       });
       expect(mock.requests[6]!.body).toEqual({
         project_id: projectId,

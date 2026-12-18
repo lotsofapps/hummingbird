@@ -54,6 +54,62 @@ describe('dashboard API client', () => {
     );
   });
 
+  it('saves the endpoint URL and regenerates its endpoint secret', async () => {
+    fetchMock.mockReturnValueOnce(
+      json(201, {
+        connection_id: 'connection-1',
+        endpoint_secret: 'secret-1',
+      }),
+    );
+    expect(
+      await api.saveCreatorEndpoint({
+        projectId: 'project-1',
+        endpointUrl: 'https://creator.example/api',
+      }),
+    ).toEqual({ connection_id: 'connection-1', endpoint_secret: 'secret-1' });
+    expect(fetchMock).toHaveBeenLastCalledWith('/v1/connections', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        project_id: 'project-1',
+        endpoint_url: 'https://creator.example/api',
+      }),
+    });
+
+    fetchMock.mockReturnValueOnce(json(200, { connection_id: 'connection-1' }));
+    expect(
+      await api.saveCreatorEndpoint({
+        id: 'connection-1',
+        projectId: 'project-1',
+        endpointUrl: 'https://moved.example/api',
+      }),
+    ).toEqual({ connection_id: 'connection-1' });
+    expect(fetchMock).toHaveBeenLastCalledWith('/v1/connections/connection-1', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        project_id: 'project-1',
+        endpoint_url: 'https://moved.example/api',
+      }),
+    });
+
+    fetchMock.mockReturnValueOnce(
+      json(200, {
+        connection_id: 'connection-1',
+        endpoint_secret: 'secret-2',
+      }),
+    );
+    expect(
+      await api.regenerateCreatorEndpointSecret('project-1', 'connection-1'),
+    ).toEqual({ connection_id: 'connection-1', endpoint_secret: 'secret-2' });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/connections/connection-1/secret?project_id=project-1',
+      { method: 'POST', credentials: 'include', headers: {} },
+    );
+  });
+
   it('sends a JSON body and maps an error envelope', async () => {
     fetchMock.mockReturnValueOnce(
       json(409, {

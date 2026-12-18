@@ -22,9 +22,11 @@
 // stg-fixture-. It never touches Default, test or any other project.
 //
 // The supplied key is the only creator input the rehearsal needs. It is the
-// connection bearer, created in the dashboard and never printed, and the run
-// calls no /v1/operator route. It registers the endpoint through
-// POST /v1/connections, the same route the dashboard uses for Add endpoint.
+// creator's server key, created in the dashboard and never printed, and the
+// run calls no /v1/operator route. It registers the endpoint through
+// POST /v1/connections, the same route the dashboard uses for Add endpoint;
+// the platform generates the endpoint secret itself and the script never
+// prints it.
 //
 // Without HUMMINGBIRD_SERVER_KEY the run needs OPERATOR_TOKEN and provisions
 // or reuses a creator, issuing a fresh key. It then prints a note that the
@@ -497,7 +499,11 @@ try {
       );
     }
 
-    const endpointBody = {
+    const creatorEndpointBody = {
+      project_id: project.id,
+      endpoint_url: creatorEndpoint,
+    };
+    const operatorEndpointBody = {
       project_id: project.id,
       url: creatorEndpoint,
       bearer_token: creatorKey,
@@ -530,10 +536,15 @@ try {
         ? await call(
             'PUT',
             `/v1/connections/${existing.id}`,
-            endpointBody,
+            creatorEndpointBody,
             creatorAuth,
           )
-        : await call('POST', '/v1/connections', endpointBody, creatorAuth);
+        : await call(
+            'POST',
+            '/v1/connections',
+            creatorEndpointBody,
+            creatorAuth,
+          );
       if (typeof saved.payload?.connection_id !== 'string')
         throw new Error('the creator endpoint route returned no connection id');
       creatorConnectionId = saved.payload.connection_id;
@@ -544,7 +555,7 @@ try {
       const savedEndpoint = await send(
         'POST',
         `/v1/operator/creators/${creatorId}/endpoint`,
-        { body: endpointBody, headers: operatorAuth },
+        { body: operatorEndpointBody, headers: operatorAuth },
       );
       if (savedEndpoint.status === 201) {
         creatorConnectionId = savedEndpoint.payload.connection_id;
