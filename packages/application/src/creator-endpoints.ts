@@ -46,7 +46,7 @@ export type CreatorEndpointStore = {
 
 export type CreatorEndpointDependencies = {
   store: CreatorEndpointStore;
-  creator: Pick<CreatorService, 'probeEndpoint' | 'fetchMetadata'>;
+  creator: Pick<CreatorService, 'probeEndpoint'>;
 };
 
 /** The row does not exist for this tenant, or the id names nothing. */
@@ -173,45 +173,6 @@ export function createCreatorEndpointUseCases({
         );
       }
       return { reachable: true };
-    },
-
-    /**
-     * Read the display metadata the creator endpoint serves for one product
-     * reference. The item form pre-fills from it; nothing is written, and the
-     * creator still saves the form to change the item.
-     */
-    async readMetadata(input: {
-      creatorId: string;
-      projectId: string;
-      creatorConnectionId: string;
-      productRef: string;
-      runId?: string | undefined;
-    }): Promise<{ name: string; description: string; image_url: string }> {
-      const stored = await store.forCreatorEndpoint(
-        input.creatorId,
-        input.projectId,
-        input.creatorConnectionId,
-      );
-      if (!stored) throw new CreatorEndpointNotFoundError();
-      const context =
-        (await store.projectContext?.(input.creatorId, input.projectId)) ?? {};
-      try {
-        const fetched = await creator.fetchMetadata({
-          connectionId: input.creatorConnectionId,
-          productRef: input.productRef,
-          ...context,
-          runId: input.runId,
-        });
-        return {
-          name: fetched.name,
-          description: fetched.description,
-          image_url: fetched.image_url,
-        };
-      } catch {
-        throw new CreatorEndpointUnreachableError(
-          'creator metadata did not answer',
-        );
-      }
     },
 
     async remove(input: {

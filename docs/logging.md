@@ -75,7 +75,7 @@ request the platform makes.
 ```
 order.paid            claim.redeemed        usage.authorized
 checkout.handed_off                         checkout.started
-entitlement.created   reservation.created   run.failed
+entitlement.created   availability.check.failed   run.failed
 ```
 
 A name is added to the catalogue in one place and used everywhere. A misspelled
@@ -85,8 +85,8 @@ name fails the build instead of creating a second, quieter vocabulary.
 
 - `info` — a state transition happened. The default, and the only level a
   successful run needs.
-- `warn` — degraded but served: last-good metadata, a retried alert, a
-  forwarded header with no trusted proxy.
+- `warn` — degraded but served: an availability check failed and the offer
+  shows unavailable, a retried alert, a forwarded header with no trusted proxy.
 - `error` — a request was refused or a step is impossible. One line, with
   `cause`.
 - `debug` — development only; never enabled in production.

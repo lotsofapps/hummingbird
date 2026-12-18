@@ -14,6 +14,7 @@ import { errorFixUrl, errorMessage } from '../api';
 
 export type Stage =
   | 'awaiting_payment'
+  | 'expired'
   | 'confirming'
   | 'code_issued'
   | 'in_use'
@@ -22,6 +23,7 @@ export type Stage =
 
 export const stageLabels: Record<Stage, string> = {
   awaiting_payment: 'awaiting payment',
+  expired: 'expired',
   confirming: 'confirming',
   code_issued: 'code issued',
   in_use: 'in use',
@@ -37,6 +39,7 @@ export function stageOf(
   if (order.payment_status === 'failed') return 'failed';
   if (order.fulfillment_status === 'resolution_required')
     return 'needs_support';
+  if (order.fulfillment_status === 'expired') return 'expired';
   if (order.source === 'direct_sale') {
     if (order.ticket_state === 'spent') return 'in_use';
     if (order.ticket_state === 'expired') return 'failed';
@@ -66,6 +69,8 @@ export function stageHelp(
   switch (stage) {
     case 'awaiting_payment':
       return 'Payment is not confirmed yet. If the buyer already paid, resend the paid notice.';
+    case 'expired':
+      return 'The buyer did not pay within the 30-minute payment window. The order is closed; the buyer can buy again.';
     case 'confirming':
       return 'Payment is confirmed. The claim code is being issued.';
     case 'code_issued':

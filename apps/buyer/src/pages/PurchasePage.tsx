@@ -56,6 +56,7 @@ export function PurchasePage() {
 
   const status = remote.data;
   const paid = status?.payment_status === 'paid';
+  const expired = status?.fulfillment_status === 'expired';
   const claimReady = paid && status.fulfillment_status === 'fulfilled';
   const claimCode = status?.claim_code ?? null;
   const claimed = secret !== null || status?.claimed_at != null;
@@ -82,24 +83,29 @@ export function PurchasePage() {
       {status ? (
         <ReceiptShell
           paid={paid ?? false}
+          expired={expired}
           stampDate={status.created_at}
           title={
-            !paid
-              ? 'Payment received.'
-              : claimed && live
-                ? 'Your access is live.'
-                : claimed
-                  ? 'Your order is paid.'
-                  : 'Payment received.'
+            expired
+              ? 'The payment window closed'
+              : !paid
+                ? 'Payment received.'
+                : claimed && live
+                  ? 'Your access is live.'
+                  : claimed
+                    ? 'Your order is paid.'
+                    : 'Payment received.'
           }
           subtitle={
-            !paid || !claimed
-              ? 'Keep this page. It is your receipt.'
-              : live
-                ? useLink
-                  ? 'Your order is paid. Use the link below to open the service.'
-                  : 'Use this key with the endpoint.'
-                : 'Your order is paid. This access is no longer active.'
+            expired
+              ? 'This order is closed because payment did not arrive within the 30-minute payment window.'
+              : !paid || !claimed
+                ? 'Keep this page. It is your receipt.'
+                : live
+                  ? useLink
+                    ? 'Your order is paid. Use the link below to open the service.'
+                    : 'Use this key with the endpoint.'
+                  : 'Your order is paid. This access is no longer active.'
           }
           facts={[
             { label: 'Offer', value: status.offer_name },
@@ -125,11 +131,13 @@ export function PurchasePage() {
             },
           ]}
           stateDetail={
-            claimed
-              ? 'Claimed'
-              : claimReady
-                ? 'Ready to claim'
-                : 'Awaiting delivery'
+            expired
+              ? 'Expired'
+              : claimed
+                ? 'Claimed'
+                : claimReady
+                  ? 'Ready to claim'
+                  : 'Awaiting delivery'
           }
           lost={
             hasServiceUrl
@@ -149,7 +157,21 @@ export function PurchasePage() {
             </>
           }
         >
-          {!paid ? (
+          {expired ? (
+            <section className="receipt-wait">
+              <p>The payment window closed. This order is closed.</p>
+              {status.offer_link_id ? (
+                <a
+                  className="buyer-buy buyer-buy-link"
+                  href={`/buy/${encodeURIComponent(status.offer_link_id)}`}
+                >
+                  Buy again
+                </a>
+              ) : null}
+            </section>
+          ) : null}
+
+          {!paid && !expired ? (
             <p className="receipt-wait">
               The payment provider has not confirmed this order yet. This page
               refreshes itself when payment arrives.

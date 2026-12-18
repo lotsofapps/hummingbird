@@ -20,12 +20,9 @@ import { createServiceLog } from '@hummingbird/observability';
 // A stand-in for the two outbound dependencies the buyer path calls. One
 // process carries three faces:
 //
-//   creator   POST /v1/metadata
-//             POST /v1/reservations
-//             POST /v1/reservations/confirm
+//   creator   POST /v1/availability
 //             The contract the real client expects, with the server key as the
-//             bearer, idempotent reservations, and a fixed capacity and
-//             reservation lifetime.
+//             bearer. The fake is always available.
 //   checkout  GET  /checkout       the fake Paddle page a creator-owned
 //             POST /checkout/pay   connection hands the buyer to. Pay acts as
 //                                  the creator: it receives the provider's
@@ -45,9 +42,8 @@ import { createServiceLog } from '@hummingbird/observability';
 // the process allowlists. The page never shows or logs either secret.
 //
 // The fault face is deterministic: one armed mode is consumed by the next
-// matching creator call (metadata for bad-metadata, reservations for
-// dup-reservation, any creator call for slow, 500 and 429). It is a test and
-// development tool only and is never imported by a production entrypoint.
+// creator call (slow, 500 or 429). It is a test and development tool only and
+// is never imported by a production entrypoint.
 //
 // Every /fake route requires the same Authorization: Bearer <server key> as the
 // creator face, so a fake reachable through a public tunnel cannot be armed by
@@ -56,13 +52,7 @@ import { createServiceLog } from '@hummingbird/observability';
 // /fake route answers 404 exactly like an unknown route. The checkout face is
 // opt-in the same way. The creator face and /health stay unconditional.
 
-export const faultModes = [
-  'slow',
-  '500',
-  'bad-metadata',
-  'dup-reservation',
-  '429',
-] as const;
+export const faultModes = ['slow', '500', '429'] as const;
 
 export type FaultMode = (typeof faultModes)[number];
 
@@ -71,12 +61,6 @@ export type FaultMode = (typeof faultModes)[number];
 // expiry.
 const useHoldUnits = 1;
 const useHoldTtlSeconds = 300;
-
-export type FakeCreatorItem = {
-  name: string;
-  description: string;
-  image_url: string;
-};
 
 /**
  * The checkout face: the fake Paddle page a creator-owned connection hands the
@@ -123,9 +107,6 @@ export type FakeUsageOptions = {
 export type FakeCreatorOptions = {
   /** The bearer the creator face and the fault face require. Unset fails closed. */
   serverKey?: string;
-  capacity?: number;
-  reservationTtlSeconds?: number;
-  item?: Partial<FakeCreatorItem>;
   /** How long a slow fault waits. Must exceed the client timeout. */
   slowDelayMs?: number;
   /**
@@ -155,11 +136,6 @@ export type FakeCreatorReport = {
     path: string;
     received_at: string;
   } | null;
-  reservations: {
-    granted: number;
-    capacity: number;
-    open: number;
-  };
   fault: { mode: FaultMode; remaining: number } | null;
 };
 
@@ -173,22 +149,8 @@ export type FakeCreatorServer = {
 type Body = Record<string, unknown>;
 type Result = { status: number; body?: unknown };
 
-type Reservation = {
-  reservationId: string;
-  expiresAt: string;
-  confirmed: boolean;
-};
-
 const maxBodyBytes = 64 * 1024;
-const metadataRoute = 'POST /v1/metadata';
-const reservationsRoute = 'POST /v1/reservations';
-const confirmRoute = 'POST /v1/reservations/confirm';
-
-const defaultItem: FakeCreatorItem = {
-  name: 'Local fake item',
-  description: 'Served by apps/fake-creator on the loopback interface.',
-  image_url: 'https://img.example/fake-creator.png',
-};
+const availabilityRoute = 'POST /v1/availability';
 
 function send(response: ServerResponse, status: number, body?: unknown): void {
   if (response.writableEnded || response.destroyed) return;
@@ -519,8 +481,6 @@ export function createFakeCreator(
   options: FakeCreatorOptions = {},
 ): FakeCreatorServer {
   const serverKey = options.serverKey;
-  const capacity = options.capacity ?? 5;
-  const reservationTtlSeconds = options.reservationTtlSeconds ?? 3600;
   const slowDelayMs = options.slowDelayMs ?? 6_000;
   const faultsEnabled = options.faults ?? false;
   const checkout = options.checkout
@@ -556,12 +516,7 @@ export function createFakeCreator(
     return allowedOrigins.has(origin) ? origin : undefined;
   }
   const now = options.now ?? Date.now;
-  const item: FakeCreatorItem = { ...defaultItem, ...options.item };
 
-  if (!Number.isInteger(capacity) || capacity < 1)
-    throw new Error('capacity must be a positive integer');
-  if (!Number.isInteger(reservationTtlSeconds) || reservationTtlSeconds < 1)
-    throw new Error('reservationTtlSeconds must be a positive integer');
   if (!Number.isInteger(slowDelayMs) || slowDelayMs < 1)
     throw new Error('slowDelayMs must be a positive integer');
 
@@ -593,9 +548,7 @@ export function createFakeCreator(
     });
   }
 
-  const reservations = new Map<string, Reservation>();
   const counters = new Map<string, number>();
-  let granted = 0;
   let lastRequest: FakeCreatorReport['last_request'] = null;
   let fault: { mode: FaultMode; remaining: number } | null = null;
 
@@ -609,82 +562,19 @@ export function createFakeCreator(
     };
   }
 
-  function takeFault(route: string): FaultMode | null {
+  function takeFault(): FaultMode | null {
     if (!faultsEnabled || !fault) return null;
-    if (fault.mode === 'bad-metadata' && route !== metadataRoute) return null;
-    if (fault.mode === 'dup-reservation' && route !== reservationsRoute)
-      return null;
     const mode = fault.mode;
     fault.remaining -= 1;
     if (fault.remaining <= 0) fault = null;
     return mode;
   }
 
-  function expiresIn(): string {
-    return new Date(now() + reservationTtlSeconds * 1000).toISOString();
-  }
-
-  function reserved(reservation: Reservation, duplicate: boolean): Result {
-    return {
-      status: 200,
-      body: {
-        status: 'reserved',
-        reservation_id: duplicate
-          ? `${reservation.reservationId}-dup`
-          : reservation.reservationId,
-        expires_at: reservation.expiresAt,
-      },
-    };
-  }
-
-  function reserve(body: Body | null, duplicate: boolean): Result {
-    const productRef = stringField(body, 'product_ref');
-    const attemptKey = stringField(body, 'attempt_key');
-    if (productRef === null)
-      return { status: 400, body: { error: 'product_ref is required' } };
-    if (attemptKey === null)
-      return { status: 400, body: { error: 'attempt_key is required' } };
-    const recorded = reservations.get(attemptKey);
-    if (recorded) return reserved(recorded, duplicate);
-    if (granted >= capacity)
-      return { status: 200, body: { status: 'unavailable' } };
-    granted += 1;
-    const reservation: Reservation = {
-      reservationId: `reservation-${granted}`,
-      expiresAt: expiresIn(),
-      confirmed: false,
-    };
-    reservations.set(attemptKey, reservation);
-    return reserved(reservation, false);
-  }
-
-  function confirm(body: Body | null): Result {
-    const reservationId = stringField(body, 'reservation_id');
-    if (reservationId === null)
-      return { status: 400, body: { error: 'reservation_id is required' } };
-    const reservation = [...reservations.values()].find(
-      (candidate) => candidate.reservationId === reservationId,
-    );
-    if (!reservation) return { status: 200, body: { status: 'unknown' } };
-    if (Date.parse(reservation.expiresAt) <= now())
-      return { status: 200, body: { status: 'expired' } };
-    reservation.confirmed = true;
-    return { status: 200, body: { status: 'consumed' } };
-  }
-
-  function metadata(body: Body | null, invalid: boolean): Result {
+  function availability(body: Body | null): Result {
     const productRef = stringField(body, 'product_ref');
     if (productRef === null)
       return { status: 400, body: { error: 'product_ref is required' } };
-    return {
-      status: 200,
-      body: {
-        product_ref: productRef,
-        name: invalid ? '' : item.name,
-        description: item.description,
-        image_url: item.image_url,
-      },
-    };
+    return { status: 200, body: { available: true } };
   }
 
   function usageError(error: unknown): { status: number; message: string } {
@@ -1016,13 +906,6 @@ export function createFakeCreator(
     return {
       calls: Object.fromEntries(counters),
       last_request: lastRequest,
-      reservations: {
-        granted,
-        capacity,
-        open: [...reservations.values()].filter(
-          (reservation) => !reservation.confirmed,
-        ).length,
-      },
       fault: fault ? { ...fault } : null,
     };
   }
@@ -1132,10 +1015,7 @@ export function createFakeCreator(
       return;
     }
 
-    const known =
-      route === metadataRoute ||
-      route === reservationsRoute ||
-      route === confirmRoute;
+    const known = route === availabilityRoute;
     if (!known) {
       // Drain any body so a disabled or unknown route keeps the connection
       // reusable and answers exactly like any other missing route.
@@ -1152,7 +1032,7 @@ export function createFakeCreator(
       return;
     }
 
-    const mode = creatorCall ? takeFault(route) : null;
+    const mode = creatorCall ? takeFault() : null;
     if (mode === '500') {
       const result: Result = { status: 500, body: { error: 'injected 500' } };
       if (creatorCall) writeAnswer(request, route, result);
@@ -1171,12 +1051,7 @@ export function createFakeCreator(
     }
 
     const body = await readJson(request);
-    let result: Result;
-    if (route === metadataRoute)
-      result = metadata(body, mode === 'bad-metadata');
-    else if (route === reservationsRoute)
-      result = reserve(body, mode === 'dup-reservation');
-    else result = confirm(body);
+    const result = availability(body);
     if (creatorCall) writeAnswer(request, route, result);
     send(response, result.status, result.body);
   }

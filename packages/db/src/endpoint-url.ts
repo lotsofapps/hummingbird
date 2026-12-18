@@ -1,7 +1,7 @@
 /**
  * The one stored form of a creator endpoint: its absolute URL with no trailing
  * slash on the path. Request paths join onto this value, so an endpoint saved
- * as `https://creator.example/` calls `https://creator.example/v1/metadata`,
+ * as `https://creator.example/` calls `https://creator.example/v1/availability`,
  * never a path with a doubled slash.
  */
 export function normalizeCreatorEndpoint(endpoint: URL): string {

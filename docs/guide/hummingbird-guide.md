@@ -84,7 +84,7 @@ Raw guide files:
 | Project services | `GET /v1/services?project_id=`, `POST /v1/services`, `PUT /v1/services/:id`, `DELETE /v1/services/:id?project_id=` |
 | Service plan | `GET /v1/service-plan`, `POST /v1/service-plan/checkout`, `POST /v1/service-plan/change`, `POST /v1/projects/:id/promote`, `POST /v1/billing/paddle/webhook` |
 | Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
-| Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id`, `GET /v1/items/:id/preview?project_id=`, `POST /v1/items/metadata-preview`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
+| Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id`, `GET /v1/items/:id/preview?project_id=`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
 | Provider price | `GET /v1/provider/catalog`, `PUT /v1/items/:id/provider-price` |
 | Creator endpoint | `GET /v1/connections?project_id=`, `POST /v1/connections`, `PUT /v1/connections/:id`, `DELETE /v1/connections/:id?project_id=`, `POST /v1/connections/:id/test?project_id=` |
 | Profile and notifications | `PUT /v1/profile`, `PUT /v1/notifications` |
@@ -132,28 +132,27 @@ ledger.
 | Project | A creator-owned grouping of plans, offers, a stage (`draft` | `published` | `archived`), a mode (`sandbox` | `live`), one config per mode (`service_url`, payment path, checkout URL, params), and a service list. Buyers do not see the project name except as seller context. |
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. Plan versions are immutable. |
 | Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, provider, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project mode and payment path. Each item has a public `link_id`. |
-| Buyer checkout | The public flow that creates an order, reserves one fulfillment unit, and sends the buyer to the provider checkout URL. |
+| Buyer checkout | The public flow that checks availability each time the offer page loads, creates an order with a 30-minute payment window, and sends the buyer to the provider checkout URL. The platform makes no reservation for public checkout. |
 | Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
 | Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or a Direct sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
 | Claim link / ticket | A Direct sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
 | Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the order snapshot has an offer service URL, a `use_link`. |
 | Use link | A buyer's link to the creator's own service. Its shape is `<service_url>?hb_use=<access_secret>`, or `<service_url>&hb_use=<access_secret>` when `service_url` already has a query string. The URL comes from the order snapshot captured at sale or ticket mint, so editing or deleting a service does not remove buyer access. The creator's server reads `hb_use` and validates it with the Usage API. |
 | Usage API | The service that holds blocks of units and records spending against an entitlement's budget with atomic holds. |
-| Paid notice | The creator service's authenticated statement that a provider payment completed. The platform checks the stored order key, tenant, pending state, and 7-day window, then records the reported amount and currency as the actual paid amount and currency. |
+| Paid notice | The creator service's authenticated statement that a provider payment completed. The platform checks the stored order key, tenant, pending state, and 30-minute payment window, then records the reported amount and currency as the actual paid amount and currency, commits any coupon use, and issues the claim code at once. |
 | Service URL | The resolved HTTPS page a paid buyer's use link opens: `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query. It is computed from the linked project service path and the project's current Creator endpoint origin; an offer requires a linked service and a resolvable URL to publish. |
 | Service plan | The account-bound platform subscription: Free (USD 0, 0 live services, 1 sandbox project), Starter (USD 5, 1 live service, 2 sandbox projects), Builder (USD 10, 3 live services, 4 sandbox projects) or Studio (USD 20, 10 live services, 6 sandbox projects), plus optional Studio-only extra blocks at USD 5 per month each adding 5 live services and 1 sandbox project. Live services are every service row of a live non-archived project, counted even when no offer uses it. Capacity applies while active or past_due inside the 7-day grace; restricted or canceled falls back to Free capacity. |
-| Creator endpoint | The HTTPS host the platform calls for product metadata, reservations, and reservation confirmation. |
+| Creator endpoint | The HTTPS host the platform calls to check offer availability. Direct sale ticket routes still use reservation calls. |
 | Direct sale | The sales mode where the creator collects payment directly (bank transfer, chat payment, invoice, cash, or any provider). Hummingbird records the sale and issues a claim code; no provider cut, no checkout URL needed, and it joins the same order, claim, and ledger path. Never called "off platform". Provider checkout is the other mode: the buyer pays on the provider page via a checkout URL. |
 
 Two paths meet at entitlement redemption:
 
 ```text
-Buyer → Creator API public purchase routes → reserve unit + write pending order
+Buyer → Creator API public purchase routes → write pending order (30-minute window)
        → redirect to provider checkout
        → provider webhook to creator service (creator verifies signature)
-       → creator service posts paid notice with server key
-       → platform confirms reservation consumption
-       → claim code issued → buyer redeems → entitlement + access secret + use link
+       → creator service posts paid notice with server key inside the window
+       → claim code issued at once → buyer redeems → entitlement + access secret + use link
 
 Buyer → use link (`hb_use`) → Creator service → Usage API → PostgreSQL budget ledger (hold / settle / release)
 
@@ -186,8 +185,7 @@ step needs; full request and response shapes are in the linked sections.
    Project), and the seller name with `PUT /v1/profile`. Next: `project_id`.
 3. **Connect the service endpoint.** `POST /v1/connections` with
    `{project_id, url, bearer_token}` returns `connection_id`. The endpoint
-   answers `POST /v1/metadata`, `POST /v1/reservations`, and
-   `POST /v1/reservations/confirm`; verify it with
+   answers `POST /v1/availability`; verify it with
    `POST /v1/connections/:id/test?project_id=`. Next: `creator_connection_id`.
 4. **Create a plan, service and offer.** `POST /v1/services` with
    `{project_id, name, path}` adds a project service; its resolved
@@ -202,10 +200,11 @@ step needs; full request and response shapes are in the linked sections.
    to create in the provider account; `PUT /v1/items/:id/provider-price` with
    `{plan_version_id, provider_price_id}` records the provider price id. Next:
    acknowledged price on the current plan version.
-6. **Publish the item.** `POST /v1/items/:id/publish?project_id=` fetches
-   display metadata from the creator endpoint and sets the item stage to
-   `published`. The public buy link is `/buy/<link_id>`, read by
-   `GET /v1/public/items/:linkId`. A sandbox item stays unavailable to buyers.
+6. **Publish the item.** `POST /v1/items/:id/publish?project_id=` sets the
+   item stage to `published` using the display metadata saved on the item; it
+   does not call the creator endpoint. The public buy link is `/buy/<link_id>`,
+   read by `GET /v1/public/items/:linkId`, which asks the creator endpoint for
+   availability on each load. A sandbox item stays unavailable to buyers.
    Next: a published item with a buy link.
 7. **Publish the project and choose a live payment path.** `POST
    /v1/projects/:id/publish` sets the project stage to `published`. Set the live
@@ -238,10 +237,10 @@ step needs; full request and response shapes are in the linked sections.
    `link_id` and optional `coupon_code`.
 2. **Start checkout.** `POST /v1/public/checkouts` with
    `{sellable_item_link_id, idempotency_key, coupon_code?, recovery_email?}`
-   runs the derived on-sale check, reserves one unit at the creator endpoint
-   with the mode and active mode params, writes the order with the mode, the
-   resolved offer service URL from the linked service as `offerServiceUrl`, and
-   resolved handoff, sets the `fm_purchase` cookie, and returns
+   runs the derived on-sale check, creates no reservation, writes the order
+   with a 30-minute payment window (`payment_due_at`), the mode, the resolved
+   offer service URL from the linked service as `offerServiceUrl`, and resolved
+   handoff, sets the `fm_purchase` cookie, and returns
    `{order_id, checkout_url}`. Next: the buyer pays on `checkout_url`. A project
    that is not on sale refuses with its reason code and never falls back to
    `/purchase`.
@@ -251,10 +250,12 @@ step needs; full request and response shapes are in the linked sections.
    `{checkout_key, amount_minor, currency, mode}`. Callbacks carry the same mode
    as the order; a different mode is refused. The platform records the reported
    amount and currency as the order's actual paid amount and currency, even if
-   they differ from the order snapshot. The platform calls the creator
-   endpoint's `POST /v1/reservations/confirm` and, on `consumed`, marks the
-   order `fulfilled` and issues the claim. Next: `GET /v1/public/purchase`
-   (cookie or handle) or `GET /v1/orders/:id?project_id=` for the creator.
+   they differ from the order snapshot. Inside the 30-minute window, the same
+   transaction commits any coupon use, marks the order paid and `fulfilled`,
+   and issues the claim code at once. A notice at or after the payment due time
+   answers `409 conflict` with `the payment window has closed` and changes
+   nothing. Next: `GET /v1/public/purchase` (cookie or handle) or
+   `GET /v1/orders/:id?project_id=` for the creator.
 4. **Read status and redeem the claim.** `GET /v1/public/purchase` returns
    payment and fulfillment state, `claim_code` while unredeemed,
    `access_active`, and `use_link` when access is active. The buyer redeems
@@ -426,13 +427,19 @@ Response:
   "endpoint_url": "https://creator.example",
   "seller_name": "Northline",
   "operations": { "generate": 1, "analyze": 2 },
+  "available": true,
+  "unavailable_reason": null,
   "purchasable": true
 }
 ```
 
-`purchasable` is false only for a state that refuses checkout, such as a
-missing provider price acknowledgement. Unknown links answer `404` with
-`{"code":"not_found"}`.
+On each load the platform asks the creator endpoint `POST /v1/availability`
+with the item's `product_ref`. The response also carries `available` and
+`unavailable_reason`; an unavailable answer or a failed call makes the offer
+unavailable with a reason such as `the seller's service is not answering`.
+`purchasable` is false for a state that refuses checkout, such as a missing
+provider price acknowledgement or an unavailable service. Unknown links answer
+`404` with `{"code":"not_found"}`.
 
 ### 2. Apply a coupon, optionally
 
@@ -466,9 +473,9 @@ Invalid or inactive codes return `{"valid": false}`.
 ```
 
 `recovery_email` and `coupon_code` are optional. `idempotency_key` must be a
-UUID and is how a retried checkout avoids a second order. The request reserves
-one fulfillment unit from the creator endpoint before writing the order, then
-sets the `fm_purchase` HttpOnly cookie and returns:
+UUID and is how a retried checkout avoids a second order. The request makes no
+creator call and no reservation; it writes the order with a 30-minute payment
+window (`payment_due_at`), sets the `fm_purchase` HttpOnly cookie and returns:
 
 ```json
 { "order_id": "<uuid>", "checkout_url": "https://creator.example/checkout?..." }
@@ -508,19 +515,15 @@ currency; they may differ from the order price, for example after currency
 conversion. The order snapshot stays as sold. A browser redirect is never
 proof of payment.
 
-The platform confirms the order only when both are true:
-
-1. the paid notice is valid for the order, tenant, stored checkout key,
-   pending state, and 7-day window;
-2. the creator endpoint confirms that the reserved fulfillment unit was
-   consumed (`status: "consumed"`).
-
-After both, the platform creates the claim code. The purchase status endpoint
-then reports payment `paid`, fulfillment `fulfilled`, and the claim code.
-
-If confirmation times out, the order stays `pending_confirmation` and is
-retried. One alert is sent after 15 minutes and retries continue. A timeout
-alone never sets `resolution_required` and never permits a support override.
+The platform accepts the notice only while the order is pending and the
+arrival time is before `payment_due_at`, the 30-minute payment window. In one
+transaction it records the notice, marks the order paid and `fulfilled`,
+commits any coupon use, and issues the claim code at once. The purchase status
+endpoint then reports payment `paid`, fulfillment `fulfilled`, and the claim
+code. A notice at or after the payment due time, or for an expired order,
+answers `409 conflict` with `the payment window has closed` and changes
+nothing. The sweep marks due unpaid orders `expired` after 30 minutes; legacy
+`pending_confirmation` orders keep their retry path until drained.
 
 ### 5. View purchase status and redeem the claim
 
@@ -550,6 +553,8 @@ with `404`. Response:
   "quota_unit": "requests",
   "validity_seconds": 2592000,
   "created_at": "2026-12-15T10:00:00.000Z",
+  "payment_due_at": "2026-12-15T10:30:00.000Z",
+  "offer_link_id": "ab12cd34ef56",
   "claimed_at": null,
   "service_url": "https://creator.example/use",
   "access_active": false,
@@ -557,8 +562,12 @@ with `404`. Response:
 }
 ```
 
-`claim_code` is present only after payment and fulfillment while the claim is
-unredeemed. `service_url` is the resolved offer service URL captured in the
+`payment_due_at` is the end of the 30-minute payment window, or null for an
+order stored without one. `offer_link_id` lets an expired order link back to
+the offer page. An expired order shows `The payment window closed` and the
+buy-a-again link, and issues no claim. `claim_code` is present only after
+payment and fulfillment while the claim is unredeemed. `service_url` is the
+resolved offer service URL captured in the
 order snapshot at sale or ticket mint, or null for an older order stored
 without one. `access_active` is true while a redeemed entitlement is
 unrevoked and unexpired. `use_link` is present only while `access_active` is
@@ -684,10 +693,9 @@ curl -s -X POST "$PLATFORM/v1/items/<item_id>/claim-code" \
   -d '{"idempotency_key":"sale:123"}'
 ```
 
-The platform calls your service endpoint for `POST /v1/metadata`,
-`POST /v1/reservations`, and `POST /v1/reservations/confirm`; every request
-carries the mode in `X-Hummingbird-Mode` and the JSON body plus the active
-mode params in `X-Hummingbird-Params` and the body; see
+The platform calls your service endpoint for `POST /v1/availability`; every
+request carries the mode in `X-Hummingbird-Mode` and the JSON body plus the
+active mode params in `X-Hummingbird-Params` and the body; see
 [Your service endpoint contract](#your-service-endpoint-contract). Your service
 calls `POST /v1/orders/:id/paid-notice` for payment proof,
 `POST /v1/items/:id/claim-code` for a Direct sale, and
@@ -852,9 +860,9 @@ curl -s -X PUT "$PLATFORM/v1/profile" \
 
 ### 4. Connect your service endpoint
 
-Your service is an HTTPS endpoint that answers the platform's metadata,
-reservation, and confirmation calls. It is scoped to a project. When you save
-it, the platform probes it by sending `POST <endpoint>/v1/metadata` with the
+Your service is an HTTPS endpoint that answers the platform's availability
+check. It is scoped to a project. When you save it, the platform probes it by
+sending `POST <endpoint>/v1/availability` with `product_ref: "probe"` and the
 bearer token you supply. Any HTTP answer counts as reachable; no answer within
 the deadline fails with `422 endpoint_unreachable` and writes nothing.
 
@@ -965,7 +973,7 @@ reference a project service in the same project; the item view returns
 `service_id`, `service_name` and the resolved current `service_url`. The
 resolved URL is the buyer-facing page that serves the use link; the platform
 appends the `hb_use` query parameter (`?` or `&` as needed). It is separate
-from the creator endpoint the platform calls for metadata and reservations. A
+from the creator endpoint the platform calls for availability. A
 legacy item stored without a service may remain, and an update may set a
 service on it.
 
@@ -1008,17 +1016,16 @@ curl -s -X PUT "$PLATFORM/v1/items/<item_id>/provider-price" \
 An item becomes purchasable only when the current plan version has a matching
 provider price acknowledgement.
 
-Publishing fetches display metadata from the item's creator endpoint and sets
-the item stage to `published`:
+Publishing uses the display metadata saved on the item and sets the item
+stage to `published` without calling the creator endpoint:
 
 ```bash
 curl -s -X POST "$PLATFORM/v1/items/<item_id>/publish?project_id=<project_id>" \
   -H "authorization: Bearer $KEY"
 ```
 
-To preview metadata without saving, call `POST /v1/items/metadata-preview` with
-`{project_id, creator_connection_id, product_ref}`. It returns `{name,
-description, image_url}` and writes nothing.
+Display metadata lives only in the platform. It is never fetched from the
+creator endpoint, and publish does not fetch it.
 
 ### 7. Receive the payment and send the paid notice
 
@@ -1106,10 +1113,13 @@ Response `200 {"outcome":"paid"}` on the first valid notice, or
 `200 {"outcome":"duplicate"}` for a repeated valid notice. Treat both as
 success. Retry any other answer with the same values; the order stays pending.
 A dashboard resend may omit `checkout_key`; the server then uses the stored key.
-A paid notice is accepted only while the order is pending and within 7 days of
-checkout start. The platform records its `amount_minor` and `currency` as the
-order's actual paid amount and currency, even when they differ from the order
-snapshot. Send the values from the provider event (for Paddle,
+A paid notice is accepted only while the order is pending and the arrival time
+is before `payment_due_at`, 30 minutes after checkout start. The platform
+records its `amount_minor` and `currency` as the order's actual paid amount and
+currency, even when they differ from the order snapshot, commits any coupon
+use, and issues the claim code at once. A notice at or after the due time, or
+for an expired order, answers `409 conflict` with `the payment window has
+closed`. Send the values from the provider event (for Paddle,
 `details.totals.subtotal` and `currency_code`).
 
 ### 8. Serve usage requests
@@ -1420,32 +1430,23 @@ When the platform calls your service endpoint, it sends:
 The endpoint must be HTTPS on a public host. Private and loopback addresses are
 refused outside development, where an allowlist can permit local fixtures.
 
-Your service answers three routes under the base URL you saved:
+Your service answers one route under the base URL you saved:
 
-### `POST /v1/metadata`
+### `POST /v1/availability`
 
-Request: `{"product_ref":"<ref>","mode":"sandbox|live","params":{...}}`. The mode and params match the active mode config (`service_url` overrides the connection base URL when set). Response: `{name, description, image_url,
-product_ref}`. The returned `product_ref` must match. `name` is 1-200
-characters, `description` up to 4000, `image_url` a URL up to 2000. The platform
-also uses this route as the reachability probe with `product_ref: "probe"`.
+Request: `{"product_ref":"<ref>","mode":"sandbox|live","params":{...}}`. The
+mode and params match the active mode config (`service_url` overrides the
+connection base URL when set). Response: `{"available": true}` or
+`{"available": false, "reason": "<short text>"}`. The optional reason is shown
+to the buyer and is at most 200 characters. The platform asks on each offer
+page load with no cache. Any timeout, transport error, non-2xx answer, or
+invalid body means the offer is not available with the reason `the seller's
+service is not answering`. The platform also uses this route as the
+reachability probe with `product_ref: "probe"`.
 
-### `POST /v1/reservations`
-
-Request: `{"product_ref":"<ref>","attempt_key":"<opaque key>","mode":"sandbox|live","params":{...}}`. Response is
-either `{"status":"unavailable"}` or `{"status":"reserved",
-"reservation_id":"...","expires_at":"<ISO date>"}`. Reserve a real fulfillment
-unit. The reservation must outlast checkout; do not use a short expiry. Work
-with the same `attempt_key` must be idempotent.
-
-### `POST /v1/reservations/confirm`
-
-Request: `{"reservation_id":"...","confirmation_key":"...","mode":"sandbox|live","params":{...}}`. Response:
-`{"status":"consumed"}`, `{"status":"expired"}`, or `{"status":"unknown"}`.
-Confirm must be idempotent for the same `confirmation_key`. A claim is issued
-only after the platform sees `consumed`. On timeout or `unknown`, the order
-stays `pending_confirmation` and retries; an alert fires once after 15 minutes
-and retries continue. A timeout never sets `resolution_required` and never
-permits a support override.
+Public checkout makes no reservation. Legacy `POST /v1/reservations` and
+`POST /v1/reservations/confirm` calls remain only for Direct sale tickets and
+orders already in `pending_confirmation`.
 
 ### Endpoint errors and remedies
 
@@ -1453,20 +1454,21 @@ permits a support override.
   returns `422 endpoint_unreachable` and writes nothing. Check the public HTTPS
   URL, TLS certificate, bearer token, and wake a sleeping staging service.
 - A response larger than 16 KiB or slower than 5 seconds fails the call. Keep
-  metadata small and answer quickly.
-- Return valid JSON with the exact fields. Publish refuses with a clear error
-  when metadata is missing or invalid.
+  the answer small and answer quickly.
+- Return valid JSON with `available`. Any invalid body makes the offer
+  unavailable with `the seller's service is not answering`.
 - Do not log the bearer token or full request bodies.
 
 ## Paid notice
 
 `POST /v1/orders/:id/paid-notice` is the creator service's authenticated
 statement that the provider reported a completed payment. The platform still
-validates the order, tenant, stored checkout key, pending state, and 7-day
-window. It records the notice's `amount_minor` and `currency` as the order's
-actual paid amount and currency, even when they differ from the order snapshot
-(for example after provider currency conversion); the snapshot price and
-currency stay unchanged.
+validates the order, tenant, stored checkout key, pending state, and the
+30-minute payment window. It records the notice's `amount_minor` and `currency`
+as the order's actual paid amount and currency, even when they differ from the
+order snapshot (for example after provider currency conversion); the snapshot
+price and currency stay unchanged. A notice inside the window marks the order
+`fulfilled` and issues the claim code at once.
 Read the order with `GET /v1/orders/:id` in
 [Orders, entitlements, and claims API](#orders-entitlements-and-claims-api).
 
@@ -1492,13 +1494,13 @@ or `{"outcome":"duplicate"}` for a repeated notice. Outcomes:
 
 | Status | Code or meaning | Remedy |
 | --- | --- | --- |
-| `200 paid` | First valid notice | Continue; platform will confirm the reservation and issue the claim. |
+| `200 paid` | First valid notice | Continue; the platform has issued the claim. |
 | `200 duplicate` | Already recorded | Treat as success. |
 | `400 invalid_request` | Bad body or invalid values | Send positive integer minor units and three uppercase currency letters from the provider event. |
 | `409 conflict` | Order mode does not match the supplied `mode` | Read the order's mode and send the same mode it was created with. |
 | `403 forbidden` | Checkout key does not match | Use `custom_data.checkout_nonce` from the same handoff. Never reuse a key across orders. |
 | `404 not_found` | Order id unknown to this creator or malformed | Check the order id and that the server key belongs to the same tenant. |
-| `409 conflict` | Order is not pending, or the notice is later than 7 days after checkout start | Read `GET /v1/orders/:id`; a late or already-closed order needs support, not a retry loop. |
+| `409 conflict` | Order is not pending, the payment window has closed, or the notice is later than `payment_due_at` | Message `the payment window has closed` for a late notice or an expired order. Read `GET /v1/orders/:id`; an expired or closed order needs a refund or a new purchase, not a retry loop. |
 | `401 unauthorized` | Missing or revoked key | Check `HUMMINGBIRD_SERVER_KEY`. |
 | `503 unavailable` | Temporary failure | Retry with the same values; the order remains pending. |
 
@@ -1970,7 +1972,7 @@ Field meanings:
 | Field | Values |
 | --- | --- |
 | `payment_status` | `pending`, `paid`, or `failed`. |
-| `fulfillment_status` | `awaiting_reservation`, `awaiting_payment`, `pending_confirmation`, `fulfilled`, or `resolution_required`. |
+| `fulfillment_status` | `awaiting_payment`, `expired`, `pending_confirmation`, `fulfilled`, or `resolution_required` (`awaiting_reservation` is legacy). A paid notice inside the 30-minute window sets `fulfilled` at once; the sweep sets due unpaid orders `expired`. |
 | `price_minor`, `currency` | Order snapshot price and currency at checkout; a paid notice never changes them. |
 | `mode` | `sandbox` or `live`, stored at order creation. The sales list shows only orders in the project's current mode. |
 | `paid_amount_minor`, `paid_currency` | Actual paid amount and currency reported when the order became paid (for a card sale, by the paid notice; for a Direct sale, by the attested sale). `null` while pending; may differ from `price_minor` and `currency`. |
@@ -2317,9 +2319,8 @@ Creator auth.
 | `GET /v1/items?project_id=` | Query `project_id` | `200 [ItemView]` | `404` project. |
 | `GET /v1/items/:id` | Query `project_id` optional | `200 ItemDetailView`: `{item, plan_version, provider_price_id}` | `404` item/project. Without `project_id`, the item resolves within the creator's tenant and `item.project_id` names its project. |
 | `GET /v1/items/:id/preview?project_id=` | Query `project_id` | Public item preview view | `404` item/project. |
-| `POST /v1/items/metadata-preview` | `{project_id, creator_connection_id, product_ref}` | `200 {name, description, image_url}` | `400` schema; `404` project/connection; `422` unreachable endpoint; timeout/5s applies. |
 | `PATCH /v1/items/:id` | `{project_id, optional: plan_version_id, provider, product_ref, endpoint_url, service_id, creator_connection_id, display_metadata, presentation}` | `200 ItemView` | `400` validation; `404` item/project/creator connection/service. Plan changes may require a new provider price ack. `service_id` may be replaced but not null. |
-| `POST /v1/items/:id/publish?project_id=` | Query `project_id` | Published `ItemView` | `400` draft needs a creator connection and a linked service with a resolved URL; `404`; `422` or `503` metadata fetch failed/timeout. Check the endpoint and retry. |
+| `POST /v1/items/:id/publish?project_id=` | Query `project_id` | Published `ItemView` | `400` draft needs a creator connection, saved display metadata and a linked service with a resolved URL; `404`. Publish does not call the creator endpoint. |
 
 Item fields: `slug` matches `^[a-z0-9][a-z0-9-]{0,127}$`; `provider` is
 `stripe`, `paddle`, or `paypal`; `product_ref` 1-255; `endpoint_url` URL up to
@@ -2422,8 +2423,8 @@ No auth unless noted.
 | `GET /v1/public/config` | None | `{"buyer_url": string or null}` | `200`; buyer host for building ticket links. |
 | `GET /v1/public/items/:linkId` | Path public link id | `PublicItem` with `on_sale` and derived reason when not on sale, `purchasable` true only when on sale and the live path is Provider checkout | `404` unknown item; `401` never required. `purchasable: false` means checkout will refuse with the derived reason. |
 | `POST /v1/public/coupons/quote` | `{sellable_item_link_id, code}` | `{valid:true, discount_minor, final_price_minor}` or `{valid:false}` | `400` bad body; `404` unknown item; `409` unavailable coupon state. |
-| `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}` (live config URL), sets `fm_purchase` cookie | `400` schema; `404` item; `409` not on sale (with reason code) or idempotency conflict; `503` reservation unavailable. Never falls back to `/purchase`. Retry same idempotency key; never log recovery email. |
-| `GET /v1/public/purchase` | Cookie or `Authorization: Bearer <purchase handle>` | `PurchaseStatus` including `service_url`, `access_active`, and `use_link` | `404` missing/unknown/mismatched handles; `401` never; clear cookie if stale. |
+| `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}` (live config URL), sets `fm_purchase` cookie | `400` schema; `404` item; `409` not on sale (with reason code) or idempotency conflict. Makes no creator call or reservation. Never falls back to `/purchase`. Retry same idempotency key; never log recovery email. |
+| `GET /v1/public/purchase` | Cookie or `Authorization: Bearer <purchase handle>` | `PurchaseStatus` including `payment_due_at`, `offer_link_id`, `service_url`, `access_active`, and `use_link` | `404` missing/unknown/mismatched handles; `401` never; clear cookie if stale. |
 | `POST /v1/public/claims/preview` | `{claim_code}` | `ClaimPreview`: item, price, quota, validity, seller and endpoint facts from the order snapshot | `400` bad body; generic `404 not_found` for unknown/redeemed code; `429` over 60/min/IP. No-store and no-referrer. |
 | `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` | `400`, `404` unknown/spent, `409` claim not redeemable, `429`. Never log the code or use link. Show secret once. |
 
@@ -2486,7 +2487,7 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
 | Creator endpoint host | HTTPS public host; private/loopback refused outside development allowlist |
 | Usage API budget | 250 ms hard timeout; fail closed |
 | Usage hold block | Positive integer `units`; `ttl_seconds` 1-3600, default 300; unused units return at settle or expiry |
-| Paid notice window | While order is pending, within 7 days of checkout start |
+| Paid notice window | While order is pending, before `payment_due_at` (30 minutes after checkout start) |
 | Checkout idempotency key | UUID |
 | Ticket idempotency key | UUID |
 | Claim-code and integration-link idempotency key | 8-128 printable ASCII characters (link calls namespaced by link id) |
@@ -2498,13 +2499,14 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
 | Recovery email retention | Deleted no later than 30 days after checkout |
 | List limit | 1-100, default 50 |
 | Profile display name | Max 120 characters |
-| Confirmation alert | Once after 15 minutes, retries continue |
+| Payment window | 30 minutes after checkout start; unpaid orders expire on the next sweep |
 
 ## Security and logging
 
 - Browser redirects and buyer claims are never payment proof. Only a valid
-  creator-authenticated paid notice marks payment; only confirmed reservation
-  consumption plus payment issues a claim.
+  creator-authenticated paid notice inside the 30-minute window marks payment
+  and issues a claim at once. Direct sale tickets still require a consumed
+  reservation.
 - Overspend is the primary failure to prevent. Usage holds blocks and reserves
   atomically in PostgreSQL, expires holds, and fails closed on timeout,
   unavailable storage, or bad configuration. Never treat a timeout as allowed.
@@ -2563,8 +2565,8 @@ paths to the staging fleet.
    action or `POST /v1/connections/:id/test`. A local service needs a tunnel or
    the development allowlist in a local stack.
 5. **Create a plan and item, acknowledge the provider price, and publish.**
-   The staging fake creator provides metadata,
-   reservation, and confirmation routes for contract testing. The provider
+   The staging fake creator provides the availability route for contract
+   testing and answers the probe. The provider
    checkout face is for test purchases; no real money should be charged.
    Staging is the production target for the fake creator until a production
    domain exists, so the staging fixture runs with
@@ -2604,9 +2606,10 @@ production use different databases and keys.
 | `401 unauthorized` on a creator route | Missing, malformed, or revoked key; key-management route called with API key; expired session. | Check `Authorization: Bearer`; sign in for `/v1/keys`; issue a new key if revoked. |
 | `403 forbidden` with `checkout_key does not match` | Paid notice used the wrong handoff's nonce. | Read `custom_data.checkout_nonce` from the same checkout URL; do not reuse across orders. |
 | `404` on a project, item, claim, or order | Wrong id, foreign tenant, archived project, or generic refusal for an unknown/spent ticket. | Confirm the project and id under the same tenant; use `link_id` for `/buy/*`; re-read lists. |
-| `422 endpoint_unreachable` | URL is not public HTTPS, timeout over 5s, service asleep, wrong route, local host in production. | Wake staging, check TLS/firewall/path, answer quickly at `/v1/metadata`; test from the console. |
-| Buyer paid but order still pending | Provider webhook not delivered, signature not verified, paid notice not sent or rejected, or reservation confirmation pending. | Check creator service logs and the paid notice response; inspect `GET /v1/orders/:id`; retry valid paid notice and confirm with the same keys. A browser redirect is not enough. |
-| Order `pending_confirmation` | Reservation confirm timed out or returned unknown. | Platform retries; ensure `/v1/reservations/confirm` is idempotent and fast. Alert fires once after 15 minutes. Do not set resolution from a timeout alone. |
+| `422 endpoint_unreachable` | URL is not public HTTPS, timeout over 5s, service asleep, wrong route, local host in production. | Wake staging, check TLS/firewall/path, answer quickly at `/v1/availability`; test from the console. |
+| Buyer paid but order still pending | Provider webhook not delivered, signature not verified, or paid notice not sent or rejected. | Check creator service logs and the paid notice response; inspect `GET /v1/orders/:id`; resend a valid paid notice inside the 30-minute window. A browser redirect is not enough. |
+| Order `expired` | The buyer did not pay within the 30-minute payment window. | The order is closed; the buyer can buy again. A late paid notice answers `409`; refund through the provider. |
+| Offer shows unavailable | `POST /v1/availability` answered false, failed, timed out, or returned an invalid body. | Check the creator service logs; an unreachable service shows `the seller's service is not answering`. |
 | `400 invalid_request` | Missing field, wrong type, uppercase/lowercase currency, extra field on strict body. | Match the exact schema; amounts are positive integer minor units; remove unknown fields from strict routes. |
 | `409` on claim code or ticket retry | The idempotency key was already spent or expired, or an earlier request completed. | For the same sale reuse the original key only while resolving a failed response; for a new sale use a new key. Check orders/claims. |
 | `503` from claim code or ticket mint | Creator endpoint unavailable or reservation refused; no code was written. | Retry with the same idempotency key after the endpoint recovers. |

@@ -43,36 +43,6 @@ describe('dashboard API client', () => {
     });
   });
 
-  it('reads item metadata from the creator endpoint without saving', async () => {
-    fetchMock.mockReturnValueOnce(
-      json(200, {
-        name: 'Cover art',
-        description: 'One cover',
-        image_url: 'https://creator.example/cover.png',
-      }),
-    );
-    const preview = await api.itemMetadataPreview({
-      project_id: 'project-1',
-      creator_connection_id: 'connection-1',
-      product_ref: 'prod-1',
-    });
-    expect(preview).toEqual({
-      name: 'Cover art',
-      description: 'One cover',
-      image_url: 'https://creator.example/cover.png',
-    });
-    expect(fetchMock).toHaveBeenCalledWith('/v1/items/metadata-preview', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        project_id: 'project-1',
-        creator_connection_id: 'connection-1',
-        product_ref: 'prod-1',
-      }),
-    });
-  });
-
   it('asks the platform to probe the stored creator endpoint', async () => {
     fetchMock.mockReturnValueOnce(json(200, { reachable: true }));
     expect(await api.testCreatorEndpoint('project-1', 'connection-1')).toEqual({

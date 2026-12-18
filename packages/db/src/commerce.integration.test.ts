@@ -89,6 +89,7 @@ async function createCheckoutRecord(
   const payloadHash = hash(
     key === 'checkout-key' ? 'checkout-payload' : `${key}:payload`,
   );
+  const now = new Date();
   return store.beginCheckout({
     snapshot,
     idempotencyKeyHash,
@@ -98,11 +99,12 @@ async function createCheckoutRecord(
     purchaseHandleKeyVersion: 'v1',
     providerIdempotencyKey: 'provider-key-1',
     reservationAttemptKey: 'reservation-key-1',
+    paymentDueAt: new Date(now.getTime() + 30 * 60_000),
     checkoutNonceHash: hash(key),
     checkoutNonceCiphertext: `cipher:${key}`,
     recoveryEmail,
     couponCode,
-    now: new Date(),
+    now,
     audit: audit('checkout_started', 'order', snapshot.sellableItemId),
   });
 }
@@ -114,20 +116,11 @@ async function createPaidOrder(
     hash: string;
     deleteAt: Date;
   } | null = null,
+  code?: string,
 ) {
   const order = await createCheckoutRecord(eventId, recoveryEmail);
   const now = new Date();
   const providerSessionId = `stripe-session-${eventId}`;
-  await store.saveReservation({
-    record: order,
-    result: {
-      status: 'reserved',
-      reservationId: 'reservation-original',
-      expiresAt: new Date(now.getTime() + 60_000),
-    },
-    now,
-    audit: audit('reservation_created', 'reservation_attempt', order.orderId),
-  });
   await store.saveProviderCheckout({
     record: order,
     providerSessionId,
@@ -146,6 +139,7 @@ async function createPaidOrder(
       orderId: order.orderId,
       checkoutKey: eventId,
       now,
+      ...(code ? { code } : {}),
     },
     paymentOrder!,
   );
@@ -173,22 +167,13 @@ async function createKeyedOrder(
     purchaseHandleKeyVersion: 'v1',
     providerIdempotencyKey: `provider-${idempotencyKey}`,
     reservationAttemptKey: `reservation-${idempotencyKey}`,
+    paymentDueAt: new Date(at.getTime() + 30 * 60_000),
     checkoutNonceHash: hash(checkoutKey),
     checkoutNonceCiphertext: `cipher:${checkoutKey}`,
     recoveryEmail: null,
     couponCode: null,
     now: at,
     audit: audit('checkout_started', 'order', snapshot.sellableItemId),
-  });
-  await store.saveReservation({
-    record: order,
-    result: {
-      status: 'reserved',
-      reservationId: `reservation-${idempotencyKey}`,
-      expiresAt: new Date(at.getTime() + 60_000),
-    },
-    now: at,
-    audit: audit('reservation_created', 'reservation_attempt', order.orderId),
   });
   await store.saveProviderCheckout({
     record: order,
@@ -206,7 +191,6 @@ async function createKeyedOrder(
   return {
     order,
     paymentOrder: paymentOrder!,
-    reservationId: `reservation-${idempotencyKey}`,
   };
 }
 
@@ -218,10 +202,12 @@ function paidNotice(
     amountMinor?: number;
     currency?: string;
     now?: Date;
+    code?: string;
   },
   paymentOrder: PaymentOrder,
 ) {
   const at = input.now ?? new Date();
+  const code = input.code ?? `claim-${input.orderId}`;
   return store.recordPaidNotice({
     creatorId: input.creatorId ?? creatorId,
     order: paymentOrder,
@@ -230,24 +216,40 @@ function paidNotice(
     checkoutKey: input.checkoutKey,
     amountMinor: input.amountMinor ?? 500,
     currency: input.currency ?? 'USD',
+    claimCodeHash: hash(code),
+    claimCodeCiphertext: `encrypted:${code}`,
     now: at,
     audit: audit('paid_notice', 'order', input.orderId),
   });
 }
 
 async function createClaimedOrder(eventId: string, code: string) {
-  const paid = await createPaidOrder(eventId);
-  await store.completeFulfillment({
-    creatorId,
-    orderId: paid.order.orderId,
-    reservationId: 'reservation-original',
-    confirmationKey: paid.payment.confirmationKey,
-    codeHash: hash(code),
-    codeCiphertext: `encrypted:${code}`,
-    now: paid.now,
-    audit: audit('reservation_consumed', 'order', paid.order.orderId),
-  });
-  return paid;
+  return createPaidOrder(eventId, null, code);
+}
+
+/**
+ * Turn a paid order into the legacy pending_confirmation shape so the retry
+ * and alert paths can be tested until those rows are drained.
+ */
+async function makeLegacyPending(
+  orderId: string,
+  at: Date,
+  reservationId = 'reservation-original',
+  confirmationKey = `confirm:${orderId}`,
+) {
+  await pool.query(
+    `UPDATE commerce_order
+     SET fulfillment_status = 'pending_confirmation', claim_id = NULL,
+         reservation_id = $3, confirmation_key = $4,
+         confirmation_started_at = $2, confirmation_next_attempt_at = $2
+     WHERE creator_id = $1 AND id = $5`,
+    [creatorId, at, reservationId, confirmationKey, orderId],
+  );
+  await pool.query(
+    'DELETE FROM claim_code WHERE creator_id = $1 AND order_id = $2',
+    [creatorId, orderId],
+  );
+  return { reservationId, confirmationKey };
 }
 
 function redemptionAudit(code: string, client: string) {
@@ -381,12 +383,7 @@ suite('Postgres offer store', () => {
       creator: {
         reserve: async () => ({ status: 'unavailable' }),
         confirm: async () => 'unknown',
-        fetchMetadata: async () => ({
-          product_ref: 'product-1',
-          name: 'Starter',
-          description: '',
-          image_url: 'https://img.example/item.png',
-        }),
+        checkAvailability: async () => ({ available: true }),
         probeEndpoint: async () => {},
       },
       handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
@@ -528,7 +525,6 @@ suite('Postgres commerce store', () => {
     const item = await store.findPublishedItem('commerce0001');
     expect(item).toEqual({
       snapshot,
-      metadataExpiresAt: null,
       providerPriceId: 'price_test',
       sellerName: 'Default',
       operations: { call: 3 },
@@ -599,20 +595,20 @@ suite('Postgres commerce store', () => {
     });
   });
 
-  it('serves cached metadata for the five-minute window', async () => {
-    const fetchedAt = new Date();
-    await store.saveItemMetadata({
-      creatorId,
-      sellableItemId: snapshot.sellableItemId,
-      productRef: 'product-1',
-      metadata: {
-        name: 'Fresh Starter',
-        description: 'Fetched from the creator',
-        image_url: 'https://img.example/fresh.png',
-      },
-      now: fetchedAt,
-      expiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
-    });
+  it('serves the saved display metadata without a creator fetch', async () => {
+    await pool.query(
+      `UPDATE sellable_item SET display_metadata = $3
+       WHERE creator_id = $1 AND id = $2`,
+      [
+        creatorId,
+        snapshot.sellableItemId,
+        JSON.stringify({
+          name: 'Fresh Starter',
+          description: 'Saved by the creator',
+          image_url: 'https://img.example/fresh.png',
+        }),
+      ],
+    );
 
     const item = await store.findPublishedItem('commerce0001');
     expect(item).toEqual({
@@ -620,50 +616,10 @@ suite('Postgres commerce store', () => {
         ...snapshot,
         metadata: {
           name: 'Fresh Starter',
-          description: 'Fetched from the creator',
+          description: 'Saved by the creator',
           image_url: 'https://img.example/fresh.png',
         },
       },
-      metadataExpiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
-      providerPriceId: 'price_test',
-      sellerName: 'Default',
-      operations: { call: 3 },
-      ...publishedContext,
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
-    });
-  });
-
-  it('keeps the cached columns readable after the cache expires', async () => {
-    const fetchedAt = new Date('2026-10-29T11:54:00Z');
-    await store.saveItemMetadata({
-      creatorId,
-      sellableItemId: snapshot.sellableItemId,
-      productRef: 'product-1',
-      metadata: {
-        name: 'Stale Starter',
-        description: 'Fetched before the creator went quiet',
-        image_url: 'https://img.example/stale.png',
-      },
-      now: fetchedAt,
-      expiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
-    });
-
-    const item = await store.findPublishedItem('commerce0001');
-    expect(item).toEqual({
-      snapshot: {
-        ...snapshot,
-        metadata: {
-          name: 'Stale Starter',
-          description: 'Fetched before the creator went quiet',
-          image_url: 'https://img.example/stale.png',
-        },
-      },
-      metadataExpiresAt: new Date(fetchedAt.getTime() + 5 * 60_000),
       providerPriceId: 'price_test',
       sellerName: 'Default',
       operations: { call: 3 },
@@ -719,26 +675,12 @@ suite('Postgres commerce store', () => {
     );
     const order = await store.getOrderForPayment(paid.order.orderId);
     expect(order?.productRef).toBe('product-1');
-
-    const due = await store.claimDueConfirmations(
-      new Date(paid.now.getTime() + 1_000),
-      10,
+    expect(paid.order.paymentDueAt).toBeInstanceOf(Date);
+    const claims = await pool.query(
+      'SELECT 1 FROM claim_code WHERE creator_id = $1 AND order_id = $2',
+      [creatorId, paid.order.orderId],
     );
-    expect(due).toEqual([
-      {
-        creatorId,
-        orderId: paid.order.orderId,
-        creatorConnectionId: snapshot.creatorConnectionId,
-        productRef: 'product-1',
-        reservationId: 'reservation-original',
-        confirmationKey: paid.payment.confirmationKey,
-        replacement: null,
-        runId: null,
-        mode: 'live',
-        params: {},
-        serviceUrl: null,
-      },
-    ]);
+    expect(claims.rowCount).toBe(1);
   });
 
   it('serializes duplicate checkout creation and returns the saved idempotent record', async () => {
@@ -752,6 +694,7 @@ suite('Postgres commerce store', () => {
       purchaseHandleKeyVersion: 'v1',
       providerIdempotencyKey: 'parallel-provider-key',
       reservationAttemptKey: 'parallel-reservation-key',
+      paymentDueAt: new Date(Date.now() + 30 * 60_000),
       recoveryEmail: null,
       now: new Date(),
       audit: audit(
@@ -834,16 +777,6 @@ suite('Postgres commerce store', () => {
 
   it('stores only hashed purchase handles and encrypted provider URLs', async () => {
     const order = await createCheckoutRecord();
-    await store.saveReservation({
-      record: order,
-      result: {
-        status: 'reserved',
-        reservationId: 'reservation-1',
-        expiresAt: new Date(Date.now() + 60_000),
-      },
-      now: new Date(),
-      audit: audit('reservation_created', 'reservation_attempt', order.orderId),
-    });
     await store.saveProviderCheckout({
       record: order,
       providerSessionId: 'provider-session-1',
@@ -925,6 +858,7 @@ suite('Postgres commerce store', () => {
       purchaseHandleKeyVersion: 'v1',
       providerIdempotencyKey: 'unused-provider-key',
       reservationAttemptKey: 'unused-reservation-key',
+      paymentDueAt: new Date(now.getTime() + 30 * 60_000),
       recoveryEmail: null,
       now,
       audit: audit('checkout_started', 'order', snapshot.sellableItemId),
@@ -932,181 +866,166 @@ suite('Postgres commerce store', () => {
     expect(unchanged.payloadHash).toBe(hash('checkout-payload'));
   });
 
-  it('persists one replacement attempt and resolves explicit unavailability', async () => {
-    const { order, now, payment } = await createPaidOrder('event-recovery');
-    const createInput = {
-      creatorId,
-      orderId: order.orderId,
-      now,
-      attemptKey: 'replacement-attempt-key',
-      confirmationKey: 'replacement-confirmation-key',
-      audit: audit(
-        'replacement_reservation_started',
-        'reservation_attempt',
-        order.orderId,
-      ),
-    };
-    const [first, second] = await Promise.all([
-      store.startReplacementReservation(createInput),
-      store.startReplacementReservation({
-        ...createInput,
-        attemptKey: 'other-attempt-key',
-        confirmationKey: 'other-confirmation-key',
-      }),
-    ]);
-    expect(first.attemptKey).toBe(second.attemptKey);
-    expect(first.confirmationKey).toBe(second.confirmationKey);
-    expect(first).toMatchObject({ state: 'pending' });
-    expect(second).toEqual(first);
-    const { attemptKey, confirmationKey } = first;
-    const persisted = await pool.query(
-      `SELECT attempt_key, confirmation_key, state
-       FROM reservation_attempt
-       WHERE creator_id = $1 AND order_id = $2 AND kind = 'replacement'`,
-      [creatorId, order.orderId],
+  it('closes due unpaid platform orders and records one audit row', async () => {
+    const now = new Date();
+    const due = await createKeyedOrder(
+      'expire-due',
+      'expire-due-key',
+      new Date(now.getTime() - 31 * 60_000),
     );
-    expect(persisted.rows).toEqual([
-      {
-        attempt_key: attemptKey,
-        confirmation_key: confirmationKey,
-        state: 'pending',
-      },
-    ]);
-    const due = await store.claimDueConfirmations(
-      new Date(now.getTime() + 1),
-      10,
+    const later = await createKeyedOrder(
+      'expire-later',
+      'expire-later-key',
+      new Date(now.getTime() - 29 * 60_000),
     );
-    expect(due).toHaveLength(1);
-    expect(due[0]).toMatchObject({
-      orderId: order.orderId,
-      reservationId: 'reservation-original',
-      replacement: {
-        attemptKey,
-        confirmationKey,
-        state: 'pending',
-      },
-    });
-    await store.markReplacementUnavailable({
-      creatorId,
-      orderId: order.orderId,
-      now,
-      attemptKey,
-      confirmationKey,
-      audit: audit(
-        'replacement_reservation_unavailable',
-        'reservation_attempt',
-        order.orderId,
-      ),
-    });
-    const alerts = await store.claimDueAlerts(new Date(now.getTime() + 1), 10);
-    expect(alerts).toEqual([
-      {
-        creatorId,
-        orderId: order.orderId,
-        type: 'replacement_unavailable',
-      },
-    ]);
-    const reservedOrder = await createPaidOrder('event-reserved-recovery');
-    const reservedAttempt = await store.startReplacementReservation({
-      creatorId,
-      orderId: reservedOrder.order.orderId,
-      now: reservedOrder.now,
-      attemptKey: 'reserved-attempt-key',
-      confirmationKey: 'reserved-confirmation-key',
-      audit: audit(
-        'replacement_reservation_started',
-        'reservation_attempt',
-        reservedOrder.order.orderId,
-      ),
-    });
-    await store.saveReplacementReservation({
-      creatorId,
-      orderId: reservedOrder.order.orderId,
-      now: reservedOrder.now,
-      attemptKey: reservedAttempt.attemptKey,
-      confirmationKey: reservedAttempt.confirmationKey,
-      result: {
-        status: 'reserved',
-        reservationId: 'reservation-replacement',
-        expiresAt: new Date(reservedOrder.now.getTime() + 120_000),
-      },
-      audit: audit(
-        'replacement_reservation_created',
-        'reservation_attempt',
-        reservedOrder.order.orderId,
-      ),
-    });
-    const reserved = await store.claimDueConfirmations(
-      new Date(reservedOrder.now.getTime() + 10_000),
-      10,
-    );
-    expect(reserved[0]).toMatchObject({
-      orderId: reservedOrder.order.orderId,
-      reservationId: 'reservation-replacement',
-      confirmationKey: 'reserved-confirmation-key',
-      replacement: {
-        state: 'reserved',
-        reservationId: 'reservation-replacement',
-      },
-    });
-    const transition = await store.startReplacementReservation({
-      creatorId,
-      orderId: reservedOrder.order.orderId,
-      now: reservedOrder.now,
-      attemptKey: 'different-key',
-      confirmationKey: 'different-confirm',
-      audit: audit(
-        'replacement_reservation_started',
-        'reservation_attempt',
-        reservedOrder.order.orderId,
-      ),
-    });
-    expect(transition).toMatchObject({
-      attemptKey: reservedAttempt.attemptKey,
-      confirmationKey: reservedAttempt.confirmationKey,
-      state: 'reserved',
-    });
-    const state = await pool.query<{
+
+    await expect(store.closeDueOrders(now, 10)).resolves.toBe(1);
+    await expect(store.closeDueOrders(now, 10)).resolves.toBe(0);
+
+    const rows = await pool.query<{
+      id: string;
+      payment_status: string;
       fulfillment_status: string;
-      next_attempt: Date | null;
-      claim_count: number;
     }>(
-      `SELECT fulfillment_status, confirmation_next_attempt_at AS next_attempt,
-         (SELECT count(*)::int FROM claim_code WHERE order_id = commerce_order.id) AS claim_count
-       FROM commerce_order WHERE id = $1`,
-      [order.orderId],
+      `SELECT id, payment_status, fulfillment_status FROM commerce_order
+       WHERE creator_id = $1 ORDER BY id`,
+      [creatorId],
     );
-    expect(state.rows[0]).toEqual({
-      fulfillment_status: 'resolution_required',
-      next_attempt: null,
-      claim_count: 0,
+    expect(rows.rows).toEqual(
+      expect.arrayContaining([
+        {
+          id: due.order.orderId,
+          payment_status: 'pending',
+          fulfillment_status: 'expired',
+        },
+        {
+          id: later.order.orderId,
+          payment_status: 'pending',
+          fulfillment_status: 'awaiting_payment',
+        },
+      ]),
+    );
+    const auditRows = await pool.query<{
+      actor_type: string;
+      actor_id: string;
+      action: string;
+      entity_id: string;
+    }>(
+      `SELECT actor_type, actor_id, action, entity_id FROM audit_log
+       WHERE creator_id = $1 AND action = 'payment_window_closed'`,
+      [creatorId],
+    );
+    expect(auditRows.rows).toEqual([
+      {
+        actor_type: 'system',
+        actor_id: 'order-expiry',
+        action: 'payment_window_closed',
+        entity_id: due.order.orderId,
+      },
+    ]);
+  });
+
+  it('refuses a paid notice at or after payment_due_at without changing the order', async () => {
+    const at = new Date('2026-10-29T12:00:00Z');
+    const due = new Date(at.getTime() + 30 * 60_000);
+    const late = await createKeyedOrder('window-late', 'window-late-key', at);
+    const boundary = await createKeyedOrder(
+      'window-boundary',
+      'window-boundary-key',
+      at,
+    );
+    const before = await createKeyedOrder(
+      'window-before',
+      'window-before-key',
+      at,
+    );
+
+    await expect(
+      paidNotice(
+        {
+          orderId: late.order.orderId,
+          checkoutKey: 'window-late-key',
+          now: due,
+        },
+        late.paymentOrder,
+      ),
+    ).resolves.toMatchObject({ outcome: 'refused', reason: 'late' });
+    await expect(
+      paidNotice(
+        {
+          orderId: boundary.order.orderId,
+          checkoutKey: 'window-boundary-key',
+          now: due,
+        },
+        boundary.paymentOrder,
+      ),
+    ).resolves.toMatchObject({ outcome: 'refused', reason: 'late' });
+    await expect(
+      paidNotice(
+        {
+          orderId: before.order.orderId,
+          checkoutKey: 'window-before-key',
+          now: new Date(due.getTime() - 1),
+        },
+        before.paymentOrder,
+      ),
+    ).resolves.toMatchObject({ outcome: 'paid' });
+
+    await store.closeDueOrders(due, 10);
+    await expect(
+      paidNotice(
+        {
+          orderId: late.order.orderId,
+          checkoutKey: 'window-late-key',
+          now: new Date(due.getTime() + 60_000),
+        },
+        late.paymentOrder,
+      ),
+    ).resolves.toMatchObject({ outcome: 'refused', reason: 'late' });
+
+    const rows = await pool.query<{
+      id: string;
+      payment_status: string;
+      fulfillment_status: string;
+      claims: number;
+      notices: number;
+    }>(
+      `SELECT order_row.id, order_row.payment_status,
+              order_row.fulfillment_status,
+              (SELECT count(*)::int FROM claim_code
+                 WHERE order_id = order_row.id) AS claims,
+              (SELECT count(*)::int FROM paid_notice
+                 WHERE order_id = order_row.id) AS notices
+       FROM commerce_order AS order_row WHERE creator_id = $1`,
+      [creatorId],
+    );
+    const byId = new Map(rows.rows.map((row) => [row.id, row]));
+    expect(byId.get(late.order.orderId)).toEqual({
+      id: late.order.orderId,
+      payment_status: 'pending',
+      fulfillment_status: 'expired',
+      claims: 0,
+      notices: 0,
     });
-    await expect(
-      store.startReplacementReservation({
-        ...createInput,
-        attemptKey: 'third',
-        confirmationKey: 'third-confirm',
-      }),
-    ).rejects.toThrow('order is not pending confirmation');
-    await expect(
-      store.startReplacementReservation({
-        creatorId,
-        orderId: reservedOrder.order.orderId,
-        now: reservedOrder.now,
-        attemptKey: 'third-reserved',
-        confirmationKey: 'third-reserved-confirm',
-        audit: audit(
-          'replacement_reservation_started',
-          'reservation_attempt',
-          reservedOrder.order.orderId,
-        ),
-      }),
-    ).resolves.toMatchObject({ state: 'reserved' });
-    expect(payment.confirmationKey).toBe(`confirm:${order.orderId}`);
+    expect(byId.get(boundary.order.orderId)).toEqual({
+      id: boundary.order.orderId,
+      payment_status: 'pending',
+      fulfillment_status: 'expired',
+      claims: 0,
+      notices: 0,
+    });
+    expect(byId.get(before.order.orderId)).toEqual({
+      id: before.order.orderId,
+      payment_status: 'paid',
+      fulfillment_status: 'fulfilled',
+      claims: 1,
+      notices: 1,
+    });
   });
 
   it('queues one confirmation alert and marks its delivery', async () => {
     const { order, now } = await createPaidOrder('event-alerts');
+    await makeLegacyPending(order.orderId, now);
     const deadline = new Date(now.getTime() + 16 * 60_000);
     const failure = await store.recordConfirmationFailure({
       creatorId,
@@ -1141,6 +1060,7 @@ suite('Postgres commerce store', () => {
 
   it('alerts once at fifteen minutes after payment and keeps retrying without a claim', async () => {
     const { order, now } = await createPaidOrder('event-alert-window');
+    await makeLegacyPending(order.orderId, now);
     const minute = 60_000;
     const early = await store.recordConfirmationFailure({
       creatorId,
@@ -1192,6 +1112,7 @@ suite('Postgres commerce store', () => {
 
   it('queues one alert when a confirmation requires resolution', async () => {
     const { order, now } = await createPaidOrder('event-resolution-alert');
+    await makeLegacyPending(order.orderId, now);
     await store.setResolutionRequired({
       creatorId,
       orderId: order.orderId,
@@ -1205,7 +1126,7 @@ suite('Postgres commerce store', () => {
     ]);
   });
 
-  it('records one paid notice, consumed fulfillment, and one claim atomically', async () => {
+  it('records one paid notice and issues one claim atomically', async () => {
     const keyed = await createKeyedOrder('paid-concurrent', 'paid-key');
     const now = new Date();
     const notices = await Promise.all(
@@ -1220,7 +1141,7 @@ suite('Postgres commerce store', () => {
     expect(first).toBeDefined();
     expect(first).toMatchObject({
       outcome: 'paid',
-      confirmationKey: `confirm:${keyed.order.orderId}`,
+      claimId: expect.any(String),
     });
     expect(
       notices.filter((result) => result.outcome === 'duplicate'),
@@ -1247,57 +1168,37 @@ suite('Postgres commerce store', () => {
     expect(wrongCurrency).toMatchObject({ outcome: 'duplicate' });
     const stillPaid = await pool.query<{
       payment_status: string;
+      fulfillment_status: string;
+      claim_id: string | null;
       paid_amount_minor: string;
       paid_currency: string;
+      claims: number;
+      notices: number;
     }>(
-      `SELECT payment_status, paid_amount_minor, paid_currency
+      `SELECT payment_status, fulfillment_status, claim_id,
+              paid_amount_minor, paid_currency,
+              (SELECT count(*)::int FROM claim_code
+                 WHERE order_id = commerce_order.id) AS claims,
+              (SELECT count(*)::int FROM paid_notice
+                 WHERE order_id = commerce_order.id) AS notices
        FROM commerce_order WHERE id = $1`,
       [keyed.order.orderId],
     );
     expect(stillPaid.rows[0]).toEqual({
       payment_status: 'paid',
+      fulfillment_status: 'fulfilled',
+      claim_id: expect.any(String),
       paid_amount_minor: '500',
       paid_currency: 'USD',
+      claims: 1,
+      notices: 1,
     });
-    const code = 'claim-code';
-    const fulfillmentInput = {
-      creatorId,
-      orderId: keyed.order.orderId,
-      reservationId: keyed.reservationId,
-      confirmationKey: first!.confirmationKey,
-      codeHash: hash(code),
-      codeCiphertext: `encrypted:${code}`,
-      now,
-      audit: audit('reservation_consumed', 'order', keyed.order.orderId),
-    };
-    await store.completeFulfillment(fulfillmentInput);
-    await store.completeFulfillment({
-      ...fulfillmentInput,
-      codeHash: hash('duplicate-code'),
-    });
-    const rows = await pool.query<{
-      payment_status: string;
-      fulfillment_status: string;
-      claim_count: number;
-    }>(
-      `SELECT payment_status, fulfillment_status,
-              (SELECT count(*)::int FROM claim_code WHERE order_id = commerce_order.id) AS claim_count
-       FROM commerce_order WHERE id = $1`,
-      [keyed.order.orderId],
-    );
-    expect(rows.rows).toEqual([
-      {
-        payment_status: 'paid',
-        fulfillment_status: 'fulfilled',
-        claim_count: 1,
-      },
-    ]);
   });
 
   it('issues one claim when the same paid notice arrives three times', async () => {
     const keyed = await createKeyedOrder('three-notices', 'three-key');
     const now = new Date();
-    const deliveries: { outcome: string; confirmationKey?: string }[] = [];
+    const deliveries: { outcome: string; claimId?: string }[] = [];
     for (let delivery = 0; delivery < 3; delivery += 1)
       deliveries.push(
         await paidNotice(
@@ -1314,36 +1215,29 @@ suite('Postgres commerce store', () => {
       'duplicate',
       'duplicate',
     ]);
-    await store.completeFulfillment({
-      creatorId,
-      orderId: keyed.order.orderId,
-      reservationId: keyed.reservationId,
-      confirmationKey: deliveries[0]!.confirmationKey!,
-      codeHash: hash('claim-code-three'),
-      codeCiphertext: 'encrypted:claim-code-three',
-      now,
-      audit: audit('reservation_consumed', 'order', keyed.order.orderId),
-    });
     const rows = await pool.query<{
       orders: number;
       claim_codes: number;
       reservations: number;
+      paid_notices: number;
       payment_status: string;
       fulfillment_status: string;
     }>(
       `SELECT (SELECT count(*)::int FROM commerce_order WHERE creator_id = $1) AS orders,
               (SELECT count(*)::int FROM claim_code WHERE order_id = $2) AS claim_codes,
               (SELECT count(*)::int FROM reservation_attempt
-                 WHERE order_id = $2 AND reservation_id = $3) AS reservations,
+                 WHERE order_id = $2) AS reservations,
+              (SELECT count(*)::int FROM paid_notice WHERE order_id = $2) AS paid_notices,
               (SELECT payment_status FROM commerce_order WHERE id = $2) AS payment_status,
               (SELECT fulfillment_status FROM commerce_order WHERE id = $2) AS fulfillment_status`,
-      [creatorId, keyed.order.orderId, keyed.reservationId],
+      [creatorId, keyed.order.orderId],
     );
     expect(rows.rows).toEqual([
       {
         orders: 1,
         claim_codes: 1,
-        reservations: 1,
+        reservations: 0,
+        paid_notices: 1,
         payment_status: 'paid',
         fulfillment_status: 'fulfilled',
       },
@@ -1351,14 +1245,15 @@ suite('Postgres commerce store', () => {
   });
 
   it('refuses fulfillment after the order requires resolution', async () => {
-    const { order, now, payment } = await createPaidOrder(
+    const { order, now } = await createPaidOrder(
       'event-resolution-fulfillment',
     );
+    const legacy = await makeLegacyPending(order.orderId, now);
     await store.setResolutionRequired({
       creatorId,
       orderId: order.orderId,
       now,
-      reason: 'replacement confirmation rejected',
+      reason: 'confirmation rejected',
       audit: audit('resolution_required', 'order', order.orderId),
     });
 
@@ -1366,8 +1261,8 @@ suite('Postgres commerce store', () => {
       store.completeFulfillment({
         creatorId,
         orderId: order.orderId,
-        reservationId: 'reservation-original',
-        confirmationKey: payment.confirmationKey,
+        reservationId: legacy.reservationId,
+        confirmationKey: legacy.confirmationKey,
         codeHash: hash('late-code'),
         codeCiphertext: 'encrypted:late-code',
         now,
@@ -2169,21 +2064,11 @@ suite('Postgres commerce store', () => {
     );
     expect(stored.rows[0]).toEqual({
       payment_status: 'paid',
-      fulfillment_status: 'pending_confirmation',
+      fulfillment_status: 'fulfilled',
       paid_amount_minor: '4500',
       paid_currency: 'EUR',
       price_minor: '500',
       currency: 'USD',
-    });
-    await store.completeFulfillment({
-      creatorId,
-      orderId: keyed.order.orderId,
-      reservationId: keyed.reservationId,
-      confirmationKey: result.confirmationKey!,
-      codeHash: hash('differing-code'),
-      codeCiphertext: 'encrypted:differing-code',
-      now: new Date(),
-      audit: audit('reservation_consumed', 'order', keyed.order.orderId),
     });
     const claims = await pool.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM claim_code WHERE order_id = $1',
@@ -2425,16 +2310,6 @@ suite('Postgres commerce store', () => {
       keyed.paymentOrder,
     );
     expect(recorded.outcome).toBe('paid');
-    await store.completeFulfillment({
-      creatorId,
-      orderId: keyed.order.orderId,
-      reservationId: keyed.reservationId,
-      confirmationKey: recorded.confirmationKey!,
-      codeHash: hash('notice-code'),
-      codeCiphertext: 'encrypted:notice-code',
-      now: new Date(),
-      audit: audit('reservation_consumed', 'order', keyed.order.orderId),
-    });
     const claims = await pool.query(
       'SELECT 1 FROM claim_code WHERE creator_id = $1 AND order_id = $2',
       [creatorId, keyed.order.orderId],
@@ -2476,6 +2351,7 @@ suite('Postgres commerce store', () => {
       purchaseHandleKeyVersion: 'v1',
       providerIdempotencyKey: 'provider-handoff',
       reservationAttemptKey: 'reservation-handoff',
+      paymentDueAt: new Date(at.getTime() + 30 * 60_000),
       checkoutNonceHash: hash(idempotencyKey),
       checkoutNonceCiphertext: 'cipher:handoff',
       recoveryEmail: null,
@@ -2545,22 +2421,13 @@ suite('Postgres commerce store', () => {
       purchaseHandleKeyVersion: 'v1',
       providerIdempotencyKey: 'provider-sandbox-mode',
       reservationAttemptKey: 'reservation-sandbox-mode',
+      paymentDueAt: new Date(at.getTime() + 30 * 60_000),
       checkoutNonceHash: hash(key),
       checkoutNonceCiphertext: 'cipher:sandbox-mode',
       recoveryEmail: null,
       couponCode: null,
       now: at,
       audit: audit('checkout_started', 'order', snapshot.sellableItemId),
-    });
-    await store.saveReservation({
-      record: order,
-      result: {
-        status: 'reserved',
-        reservationId: 'reservation-sandbox-mode',
-        expiresAt: new Date(at.getTime() + 60_000),
-      },
-      now: at,
-      audit: audit('reservation_created', 'reservation_attempt', order.orderId),
     });
     await store.saveProviderCheckout({
       record: order,
@@ -2580,16 +2447,6 @@ suite('Postgres commerce store', () => {
       paymentOrder,
     );
     expect(paid.outcome).toBe('paid');
-    await store.completeFulfillment({
-      creatorId,
-      orderId: order.orderId,
-      reservationId: 'reservation-sandbox-mode',
-      confirmationKey: paid.confirmationKey!,
-      codeHash: hash('sandbox-claim'),
-      codeCiphertext: 'cipher:sandbox-claim',
-      now: at,
-      audit: audit('reservation_consumed', 'order', order.orderId),
-    });
     const rows = await pool.query<{ order_mode: string; claim_mode: string }>(
       `SELECT commerce_order.mode AS order_mode, claim_code.mode AS claim_mode
        FROM commerce_order JOIN claim_code ON claim_code.order_id = commerce_order.id
@@ -2656,30 +2513,22 @@ suite('Postgres commerce store', () => {
     });
   });
 
-  it('returns the first claim for a duplicate paid notice', async () => {
+  it('answers duplicate for a repeated paid notice and keeps the first claim', async () => {
     const keyed = await createKeyedOrder('notice-duplicate', 'dup-key');
     const first = await paidNotice(
       { orderId: keyed.order.orderId, checkoutKey: 'dup-key' },
       keyed.paymentOrder,
     );
-    expect(first.outcome).toBe('paid');
+    expect(first).toMatchObject({
+      outcome: 'paid',
+      claimId: expect.any(String),
+    });
     const second = await paidNotice(
       { orderId: keyed.order.orderId, checkoutKey: 'dup-key' },
       keyed.paymentOrder,
     );
     expect(second.outcome).toBe('duplicate');
-    expect(second.confirmationKey).toBe(first.confirmationKey);
 
-    await store.completeFulfillment({
-      creatorId,
-      orderId: keyed.order.orderId,
-      reservationId: keyed.reservationId,
-      confirmationKey: first.confirmationKey!,
-      codeHash: hash('dup-code'),
-      codeCiphertext: 'encrypted:dup-code',
-      now: new Date(),
-      audit: audit('reservation_consumed', 'order', keyed.order.orderId),
-    });
     const claims = await pool.query(
       'SELECT 1 FROM claim_code WHERE creator_id = $1 AND order_id = $2',
       [creatorId, keyed.order.orderId],
@@ -2690,5 +2539,11 @@ suite('Postgres commerce store', () => {
       [keyed.order.orderId],
     );
     expect(notices.rowCount).toBe(1);
+    const orderRow = await pool.query<{ claim_id: string | null }>(
+      'SELECT claim_id FROM commerce_order WHERE id = $1',
+      [keyed.order.orderId],
+    );
+    if (first.outcome === 'paid')
+      expect(orderRow.rows[0]?.claim_id).toBe(first.claimId);
   });
 });

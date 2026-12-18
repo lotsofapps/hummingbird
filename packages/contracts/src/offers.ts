@@ -161,17 +161,6 @@ export const createOfferRequest = z.object({
   }),
 });
 
-/**
- * A read-only metadata preview for the item form. It asks the item's creator
- * endpoint for the display fields this product reference answers with; it
- * writes nothing and the creator still saves the form.
- */
-export const itemMetadataPreviewRequest = z.object({
-  project_id: projectId,
-  creator_connection_id: z.string().uuid(),
-  product_ref: z.string().min(1).max(255),
-});
-
 export const updateItemRequest = z.object({
   project_id: projectId,
   plan_version_id: z.string().uuid().optional(),
@@ -262,14 +251,6 @@ export type CreatePlanVersionRequest = z.infer<typeof createPlanVersionRequest>;
 export type CreateOfferRequest = z.infer<typeof createOfferRequest>;
 export type RollbackPlanRequest = z.infer<typeof rollbackPlanRequest>;
 export type CreateItemRequest = z.infer<typeof createItemRequest>;
-export type ItemMetadataPreviewRequest = z.infer<
-  typeof itemMetadataPreviewRequest
->;
-export type ItemMetadataPreview = {
-  name: string;
-  description: string;
-  image_url: string;
-};
 export type UpdateItemRequest = z.infer<typeof updateItemRequest>;
 export type ProvisionCreatorRequest = z.infer<typeof provisionCreatorRequest>;
 export type SetCreatorVerifiedEmailRequest = z.infer<

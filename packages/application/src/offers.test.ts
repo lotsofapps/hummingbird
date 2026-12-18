@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CouponView, ProjectConfigView } from '@hummingbird/contracts';
-import {
-  CreatorRequestError,
-  type CreatorService,
-} from '@hummingbird/providers/commerce';
 import { CommerceError } from '@hummingbird/domain/errors';
 import type { ItemRecord, OfferStore, PlanRecord } from './offers.js';
 import { createOfferUseCases } from './offers.js';
@@ -91,24 +87,7 @@ const coupon: CouponView = {
   provider_discount_ref: 'provider-coupon-1',
 };
 
-function fixture(
-  log?: {
-    warn: (context: Record<string, unknown>, message: string) => void;
-  },
-  options: { coupon?: CouponView } = {},
-) {
-  const fetchMetadata = vi.fn<CreatorService['fetchMetadata']>(async () => ({
-    product_ref: 'product-1',
-    name: 'Fetched',
-    description: 'Fetched description',
-    image_url: 'https://creator.example/fetched.png',
-  }));
-  const creator: CreatorService = {
-    reserve: vi.fn(),
-    confirm: vi.fn(),
-    fetchMetadata,
-    probeEndpoint: vi.fn<CreatorService['probeEndpoint']>(async () => {}),
-  };
+function fixture(options: { coupon?: CouponView } = {}) {
   let savedConfig = liveConfig();
   const store: OfferStore = {
     findActiveCreatorKey: vi.fn<OfferStore['findActiveCreatorKey']>(
@@ -258,15 +237,13 @@ function fixture(
   };
   const useCases = createOfferUseCases({
     store,
-    creator,
     hashKey: (raw) => `hashed:${raw}`,
     now: () => new Date('2026-01-01T00:00:00Z'),
     newKey: () => 'raw-key',
     newLinkId: () => 'linkid123456',
     newServiceId: () => 'service-1',
-    ...(log ? { log } : {}),
   });
-  return { useCases, store, fetchMetadata };
+  return { useCases, store };
 }
 
 const planRequest = {
@@ -585,7 +562,7 @@ describe('offer use cases', () => {
   });
 
   it('refuses to publish or restore an item without a linked service', async () => {
-    const { useCases, store, fetchMetadata } = fixture();
+    const { useCases, store } = fixture();
     vi.mocked(store.findItem).mockResolvedValueOnce({
       ...item,
       serviceId: null,
@@ -598,7 +575,6 @@ describe('offer use cases', () => {
       code: 'invalid_request',
       message: 'item needs a service before publishing',
     });
-    expect(fetchMetadata).not.toHaveBeenCalled();
     expect(store.publishItem).not.toHaveBeenCalled();
 
     vi.mocked(store.findItem).mockResolvedValueOnce({
@@ -617,7 +593,7 @@ describe('offer use cases', () => {
   });
 
   it('refuses to publish when the linked service has no resolved URL', async () => {
-    const { useCases, store, fetchMetadata } = fixture();
+    const { useCases, store } = fixture();
     vi.mocked(store.findItem).mockResolvedValueOnce({
       ...item,
       serviceUrl: null,
@@ -629,7 +605,6 @@ describe('offer use cases', () => {
       message:
         'service URL is unavailable. Set the Creator endpoint URL first.',
     });
-    expect(fetchMetadata).not.toHaveBeenCalled();
     expect(store.publishItem).not.toHaveBeenCalled();
   });
 
@@ -648,167 +623,18 @@ describe('offer use cases', () => {
     expect(store.updateItem).not.toHaveBeenCalled();
   });
 
-  it('publishes an item only after creator metadata validates', async () => {
-    const { useCases, store, fetchMetadata } = fixture();
+  it('publishes an item with its saved display metadata and no creator call', async () => {
+    const { useCases, store } = fixture();
     const view = await useCases.publishItem('creator-1', 'project-1', 'item-1');
-    expect(fetchMetadata).toHaveBeenCalledWith({
-      connectionId: 'creator-connection-1',
-      productRef: 'product-1',
-    });
     expect(store.publishItem).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
         projectId: 'project-1',
         itemId: 'item-1',
-        displayMetadata: {
-          name: 'Fetched',
-          description: 'Fetched description',
-          image_url: 'https://creator.example/fetched.png',
-        },
+        displayMetadata: item.displayMetadata,
       }),
     );
     expect(view.published_at).toBe('2026-01-02T00:00:00.000Z');
-  });
-
-  it('refuses metadata for a different product reference', async () => {
-    const warn = vi.fn();
-    const { useCases, store, fetchMetadata } = fixture({ warn });
-    fetchMetadata.mockResolvedValueOnce({
-      product_ref: 'another-product',
-      name: 'Fetched',
-      description: '',
-      image_url: 'https://creator.example/fetched.png',
-    });
-    await expect(
-      useCases.publishItem('creator-1', 'project-1', 'item-1'),
-    ).rejects.toThrow(
-      'Creator metadata came back for a different product reference. Check the item product reference and the creator service.',
-    );
-    expect(warn).toHaveBeenCalledWith(
-      {
-        event: 'metadata.fetch.failed',
-        creator_connection_id: 'creator-connection-1',
-        cause: 'creator metadata product reference does not match the item',
-        failure_kind: 'product_mismatch',
-      },
-      'creator metadata fetch failed during publish',
-    );
-    expect(store.publishItem).not.toHaveBeenCalled();
-  });
-
-  it('warns once with the connection and cause when metadata fails', async () => {
-    const warn = vi.fn();
-    const { useCases, store, fetchMetadata } = fixture({ warn });
-    fetchMetadata.mockRejectedValueOnce(
-      new Error('invalid creator metadata response'),
-    );
-    await expect(
-      useCases.publishItem('creator-1', 'project-1', 'item-1'),
-    ).rejects.toThrow(
-      'Creator metadata response was invalid. Check that the creator service answers /v1/metadata in the expected format.',
-    );
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(
-      {
-        event: 'metadata.fetch.failed',
-        creator_connection_id: 'creator-connection-1',
-        cause: 'invalid creator metadata response',
-        failure_kind: 'invalid_response',
-      },
-      'creator metadata fetch failed during publish',
-    );
-    expect(store.publishItem).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    [
-      404,
-      'Creator metadata endpoint returned 404 (not found). Check the creator connection endpoint URL in Setup.',
-    ],
-    [
-      401,
-      'Creator metadata endpoint returned 401 (unauthorized). Check the creator connection server key in Setup.',
-    ],
-    [
-      500,
-      'Creator metadata endpoint returned 500. Check the creator service health and the creator connection in Setup.',
-    ],
-  ])(
-    'names the creator HTTP status when metadata answers %i',
-    async (status, message) => {
-      const warn = vi.fn();
-      const { useCases, store, fetchMetadata } = fixture({ warn });
-      fetchMetadata.mockRejectedValueOnce(
-        new CreatorRequestError(
-          'http_status',
-          `creator request failed with status ${status}`,
-          status,
-        ),
-      );
-      await expect(
-        useCases.publishItem('creator-1', 'project-1', 'item-1'),
-      ).rejects.toThrow(message);
-      expect(warn).toHaveBeenCalledWith(
-        {
-          event: 'metadata.fetch.failed',
-          creator_connection_id: 'creator-connection-1',
-          cause: `creator request failed with status ${status}`,
-          failure_kind: 'http_status',
-          http_status: status,
-        },
-        'creator metadata fetch failed during publish',
-      );
-      expect(store.publishItem).not.toHaveBeenCalled();
-    },
-  );
-
-  it('names a timeout in the publish error and log', async () => {
-    const warn = vi.fn();
-    const { useCases, store, fetchMetadata } = fixture({ warn });
-    fetchMetadata.mockRejectedValueOnce(
-      new CreatorRequestError('timeout', 'creator request timed out'),
-    );
-    await expect(
-      useCases.publishItem('creator-1', 'project-1', 'item-1'),
-    ).rejects.toThrow(
-      'Creator metadata request timed out. Check that the creator service is running and reachable.',
-    );
-    expect(warn).toHaveBeenCalledWith(
-      {
-        event: 'metadata.fetch.failed',
-        creator_connection_id: 'creator-connection-1',
-        cause: 'creator request timed out',
-        failure_kind: 'timeout',
-      },
-      'creator metadata fetch failed during publish',
-    );
-    expect(store.publishItem).not.toHaveBeenCalled();
-  });
-
-  it('names an unreachable creator endpoint in the publish error and log', async () => {
-    const warn = vi.fn();
-    const { useCases, store, fetchMetadata } = fixture({ warn });
-    fetchMetadata.mockRejectedValueOnce(
-      new CreatorRequestError(
-        'unreachable',
-        'could not reach creator service (ECONNREFUSED)',
-      ),
-    );
-    await expect(
-      useCases.publishItem('creator-1', 'project-1', 'item-1'),
-    ).rejects.toThrow(
-      'Could not reach the creator metadata endpoint. Check the creator connection endpoint URL in Setup.',
-    );
-    expect(warn).toHaveBeenCalledWith(
-      {
-        event: 'metadata.fetch.failed',
-        creator_connection_id: 'creator-connection-1',
-        cause: 'could not reach creator service (ECONNREFUSED)',
-        failure_kind: 'unreachable',
-      },
-      'creator metadata fetch failed during publish',
-    );
-    expect(store.publishItem).not.toHaveBeenCalled();
   });
 
   it('refuses to publish an item without a creator connection', async () => {
@@ -980,7 +806,7 @@ describe('offer use cases', () => {
   });
 
   it('refuses every selling write in an archived project and writes nothing', async () => {
-    const { useCases, store, fetchMetadata } = fixture();
+    const { useCases, store } = fixture();
     vi.mocked(store.findProject).mockResolvedValue({
       id: 'project-1',
       name: 'Default',
@@ -1092,7 +918,6 @@ describe('offer use cases', () => {
       useCases.publishItem('creator-1', 'project-1', 'item-1'),
     ).rejects.toMatchObject(refused);
     expect(store.publishItem).not.toHaveBeenCalled();
-    expect(fetchMetadata).not.toHaveBeenCalled();
   });
 
   it('keeps offer reads working in an archived project', async () => {

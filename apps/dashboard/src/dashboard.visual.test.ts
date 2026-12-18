@@ -2596,7 +2596,7 @@ describe('dashboard visual', () => {
         await visible(
           page
             .getByText(
-              'This is the creator service endpoint URL the platform calls for metadata, reservations, and confirmation.',
+              'This is the creator service endpoint URL the platform calls to check offer availability.',
               { exact: false },
             )
             .first(),
@@ -4141,7 +4141,7 @@ describe('dashboard visual', () => {
           await visible(page.locator('h1'), 'guide title');
           expect(await text(page.locator('h1'))).toBe('guide');
           expect(await text(page.locator('.guide-human .doc'))).toContain(
-            'post /v1/metadata',
+            'post /v1/availability',
           );
           expect(await text(page.locator('.guide-human .doc'))).toContain(
             'keys and secrets',

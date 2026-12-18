@@ -357,13 +357,14 @@ Metrics:
 | `hummingbird_forwarded_for_ignored_total` | counter   | Creator API requests that carried `X-Forwarded-For` while no proxy was trusted. Only registered when `TRUST_PROXY` is off. |
 | `hummingbird_claims_issued`               | gauge     | Claim codes issued.                                                                                                        |
 | `hummingbird_claims_redeemed`             | gauge     | Claim codes redeemed.                                                                                                      |
-| `hummingbird_orders_pending_confirmation` | gauge     | Paid orders waiting for confirmation.                                                                                      |
+| `hummingbird_orders_pending_confirmation` | gauge     | Legacy paid orders still waiting for confirmation; drains to zero.                                                         |
 | `hummingbird_orders_resolution_required`  | gauge     | Orders that need creator resolution.                                                                                       |
 
 Alert suggestions:
 
-- `hummingbird_orders_pending_confirmation > 0` for more than 15 minutes: the platform
-  already sends one `confirmation_pending` webhook; this gauge is the backstop.
+- `hummingbird_orders_pending_confirmation > 0` for more than 15 minutes: a legacy
+  order remains in `pending_confirmation`; the platform already sends one
+  `confirmation_pending` webhook, and this gauge is the backstop until it drains.
 - `hummingbird_orders_resolution_required > 0`: a creator must resolve or refund.
 - `increase(http_request_duration_seconds_count{route="/v1/usage/hold"}[5m])`
   and the matching `_bucket` series measure the hold p99 KPI.
@@ -607,9 +608,12 @@ database run.
 
 ## Background work
 
-The Creator API runs a 30-second sweep in-process: confirmation and reservation
-retries, alert delivery, and deletion of recovery data older than 30 days. The
-sweep is idempotent, so several replicas may run it. The Usage API has no
+The Creator API runs a 30-second sweep in-process: unpaid-order expiry after
+the 30-minute payment window, legacy confirmation retries, alert delivery,
+coupon release, and deletion of recovery data older than 30 days. The sweep is
+idempotent, so several replicas may run it. Expiry marks due pending platform
+checkouts `expired` and writes one `payment_window_closed` audit row per order;
+it makes no creator call, sends no alert and releases no capacity. The Usage API has no
 in-process scheduler. Open holds also expire inside every ledger transaction,
 which covers all normal traffic; the scheduled sweep below releases budget on
 entitlements that get no traffic, and deletes `run_event` rows past their
@@ -836,43 +840,42 @@ POST /v1/connections/<connection-id>/test?project_id=<project-id>
 Authorization: Bearer <creator API key or session cookie>
 ```
 
-The platform sends `{"product_ref":"probe"}` to `POST <endpoint>/v1/metadata`
+The platform sends `{"product_ref":"probe"}` to `POST <endpoint>/v1/availability`
 with the stored bearer. It answers `200 {"reachable": true}` when the endpoint
 answers, whatever its HTTP status, and `422 endpoint_unreachable` when it does
 not. The probe writes nothing.
 
 ## Creator endpoint contract
 
-The platform calls three routes on the creator endpoint configured for a
-creator connection. Paths are relative to that endpoint:
+The platform calls one route on the creator endpoint configured for a creator
+connection. Paths are relative to that endpoint:
 
-| Route                          | Request                              | Response                                                                        |
-| ------------------------------ | ------------------------------------ | ------------------------------------------------------------------------------- |
-| `POST v1/metadata`             | `{product_ref}`                      | `{product_ref, name, description, image_url}`                                   |
-| `POST v1/reservations`         | `{product_ref, attempt_key}`         | `{status: "unavailable"}` or `{status: "reserved", reservation_id, expires_at}` |
-| `POST v1/reservations/confirm` | `{reservation_id, confirmation_key}` | `{status: "consumed"}`, `"expired"` or `"unknown"`                              |
+| Route                  | Request         | Response                                        |
+| ---------------------- | --------------- | ----------------------------------------------- |
+| `POST v1/availability` | `{product_ref}` | `{available: true}` or `{available: false, reason?}` |
 
-The creator service owns capacity and reservation lifetime. It must:
+The platform asks on each offer page load with no cache. Any timeout, transport
+error, non-2xx answer or invalid body means the offer is not available with the
+reason `the seller's service is not answering`. The optional `reason` is shown
+to the buyer and is at most 200 characters. The reachability probe uses the
+same route with `product_ref: "probe"`.
 
-- Reserve atomically. Concurrent reservation requests never grant more than the
-  available capacity.
-- Return the same result when an attempt key is repeated, and `consumed` on a
-  repeated confirmation.
-- Reject a confirmation it cannot resolve with `expired` or `unknown`.
-- Return `expires_at` far enough ahead for the provider checkout to complete.
+Legacy reservation calls (`POST v1/reservations` and
+`POST v1/reservations/confirm`) remain only for Direct sale tickets and for
+already-recorded `pending_confirmation` orders. Public checkout makes no
+reservation.
 
 Before an item is published on a new creator connection, run the contract
 check against a test product on that endpoint:
 
 ```bash
 CREATOR_ENDPOINT=https://creator.example/api HUMMINGBIRD_SERVER_KEY=<server-key> \
-PRODUCT_REF=<product-ref> CAPACITY=<available-reservations> \
+PRODUCT_REF=<product-ref> \
 node scripts/creator-contract.mjs
 ```
 
-The check reserves one unit per available reservation, confirms one of them,
-and repeats the confirmation. Use a product whose reservations expire. It exits
-non-zero on any contract breach, including over-allocation under concurrency.
+The check calls availability for the product and for the `probe` sentinel and
+exits non-zero on any contract breach.
 The check itself is covered by
 `packages/providers/src/creator-contract-check.test.ts`, which runs in
 `pnpm check`: a reference endpoint that reserves atomically must pass, and one
@@ -1032,9 +1035,8 @@ A 302 to Google with `hb_oidc=…` means the header passes through. No
 would still never reach the browser.
 
 **The fake creator is a fixture, not a role.** It stands in for the buyer path's
-counterparty — metadata, reservations, the checkout page — so the path can be
-exercised by hand with no laptop awake, no tunnel, and no re-attach after every
-restart. Three properties keep that honest:
+counterparty — availability, the checkout page — so the path can be exercised
+by hand with no laptop awake, no tunnel, and no re-attach after every restart. Three properties keep that honest:
 
 - It is **built from this repository**, not pulled as an image. A test double is
   not a released artifact, so no tag points at one and no release smoke-tests
@@ -1044,16 +1046,16 @@ restart. Three properties keep that honest:
   minutes, and its cold start is **longer than the creator client's 5-second
   deadline** (`creator-http.ts`), which is not configurable and is not meant to
   be. Measured on staging: 24 s from sleep, 2.7 s warm. So the first creator
-  call after any idle period fails by timeout, and publish answers 503 with
-  `metadata.fetch.failed` while the fixture's own log shows no request at all —
-  the platform gave up before the request arrived. Begin a manual test with one
-  `GET /health`; the publish that follows then answers in seconds. Nothing is
-  wrong with the platform when this happens, and nothing should be relaxed to
-  hide it: a real creator service is warm.
-- Its **capacity is a fixed `1000`, and it is a lifetime counter, not a
-  concurrency limit**: the fake increments it on every reservation, idempotency
-  key aside, and never decrements — not on confirm, not on expiry. A restart
-  resets the counter. There is no capacity variable to set.
+  call after any idle period fails by timeout, and the offer page shows
+  `the seller's service is not answering` while the fixture's own log shows no
+  request at all — the platform gave up before the request arrived. Begin a
+  manual test with one `GET /health`; calls that follow then answer in seconds.
+  Nothing is wrong with the platform when this happens, and nothing should be
+  relaxed to hide it: a real creator service is warm.
+- Its **creator face is availability only**. `POST /v1/availability` answers
+  `{available: true}` for any `product_ref`, including `probe`, and retired
+  metadata and reservation paths answer 404. There is no capacity variable to
+  set.
 - Its **fault face is always on, behind the server key**. Every `/fake` route
   requires `Authorization: Bearer <HUMMINGBIRD_SERVER_KEY>`; a wrong or missing
   bearer answers 401 without saying whether a key is set. A public host is safe
@@ -1483,15 +1485,16 @@ same code, images and env file shape.
 
 A green run proves:
 
-- the creator endpoint is reached over loopback and its metadata is stored;
-- the item is published and readable on the public buyer route;
-- checkout takes one reservation and hands the buyer to the creator checkout
-  page;
-- the creator's paid notice is accepted, the order becomes `paid`, the
-  confirmation sweep fulfills it, and exactly one claim code exists for it;
+- the creator endpoint is reached over loopback and availability is checked on
+  each public offer load;
+- the item is published with its saved display metadata and readable on the
+  public buyer route;
+- checkout writes a 30-minute payment window with no creator call and hands the
+  buyer to the creator checkout page;
+- the creator's paid notice is accepted inside the window, the order becomes
+  `paid` and `fulfilled` at once, and exactly one claim code exists for it;
 - repeating the same paid notice changes nothing: it is reported as a
-  duplicate, the purchase status is unchanged and no second reservation
-  confirmation is sent;
+  duplicate, the purchase status is unchanged and no second claim is issued;
 - the claim code redeems into exactly one active entitlement carrying the plan
   budget, with an access secret, and a second redemption is refused with 409;
 - the Usage API denies an operation that costs more than the remaining budget
@@ -1574,15 +1577,14 @@ run provisions through the same `creator-provision` CLI the deployment uses, so
 `USAGE_BASE_URL` select the two APIs (defaults `http://127.0.0.1:3000` and
 `http://127.0.0.1:3001`).
 
-The fake grants five reservations by default, expires them after an hour (longer
-than the 30-minute provider checkout), and enforces the bearer token, so a
-credential mistake fails the same way a real endpoint would. Its `/fake/report`
-route reports call counts per route and the last request, so the check can
-assert one reservation and one checkout handoff. The check reads the checkout
-key from the handoff URL and sends a paid notice that names the same order the
-buyer paid for. `POST /fake/fault` arms
-deterministic `slow`, `500`, `bad-metadata`, `dup-reservation` and `429` faults
-for the next creator calls, and `DELETE /fake/fault` clears them. The smoke check
+The fake answers `POST /v1/availability` with `{available: true}` and enforces
+the bearer token, so a credential mistake fails the same way a real endpoint
+would. Its `/fake/report` route reports call counts per route and the last
+request, so the check can assert availability calls and one checkout handoff.
+The check reads the checkout key from the handoff URL and sends a paid notice
+that names the same order the buyer paid for. `POST /fake/fault` arms
+deterministic `slow`, `500` and `429` faults for the next creator calls, and
+`DELETE /fake/fault` clears them. The smoke check
 reuses a fake that already answers on the port and starts one otherwise.
 
 The fault and report face is always served, behind the same
@@ -1682,7 +1684,7 @@ refuses to start without `DATABASE_URL`, `CREATOR_ENDPOINT` and
 unset; it names every missing variable in one line.
 
 `PRODUCT_REF` defaults to `stg-fixture`. `CREATOR_ENDPOINT` names the creator
-service the item calls for metadata, reservations and confirmations.
+service the item calls for availability.
 
 To prove a rerun resumes, run again with the same `HUMMINGBIRD_SERVER_KEY`:
 

@@ -1,9 +1,9 @@
 # The creator-side service, on its own
 
 `apps/fake-creator` stands in for the creator's own service: the process that
-owns capacity and hands out reservations. This directory deploys it as one
-container under the compose project `creator-test`, so a person can start it,
-mark it unavailable, make it slow, make it serve bad metadata and read its log
+answers availability checks and serves checkout. This directory deploys it as
+one container under the compose project `creator-test`, so a person can start
+it, mark it unavailable, make it slow, make availability fail and read its log
 without the platform running.
 
 It is not part of the platform stack: it is not in the root `compose.yaml`, it
@@ -62,7 +62,7 @@ alone can leave the old build running.
 
 | face     | routes                                                                                                | when                                                              |
 | -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| creator  | `POST /v1/metadata`, `POST /v1/reservations`, `POST /v1/reservations/confirm` | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
+| creator  | `POST /v1/availability`                                                | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
 | checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and the server key are set |
 | use      | `GET /use`, `POST /use/settle`, `POST /use/release`                                                  | only when `USAGE_BASE_URL` and the server key are set             |
 | fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
@@ -75,8 +75,8 @@ saw. Outside production the server key falls back to `dev-server-key`; in
 production an unset key refuses every request.
 
 Arm one fault, then read what the service saw. A mode is consumed by the next
-matching creator call. Modes are `slow`, `500`, `bad-metadata`,
-`dup-reservation` and `429`; `reset` clears every armed fault.
+matching creator call. Modes are `slow`, `500` and `429`; `reset` clears
+every armed fault.
 
 ```bash
 curl -fsS -X POST http://127.0.0.1:4100/fake/fault \
@@ -190,8 +190,7 @@ CREATOR_BEARER_TOKEN=<the HUMMINGBIRD_SERVER_KEY in .env> \
 ```
 
 The command prints the connection id. The endpoint contract is
-`POST <endpoint>/v1/metadata`, `POST <endpoint>/v1/reservations` and
-`POST <endpoint>/v1/reservations/confirm`, which is why the URL is the fake's
+`POST <endpoint>/v1/availability`, which is why the URL is the fake's
 origin. The unsafe-address guard still runs on every call, so a published
 name that resolves to a loopback or private address is refused at checkout even
 with the allowlist entry.
@@ -234,7 +233,7 @@ One creator call looks like this, with the identifiers of the run you started
   "service": "fake-creator",
   "event": "creator.request",
   "run_id": "<run-id>",
-  "route": "POST /v1/metadata",
+  "route": "POST /v1/availability",
   "outcome": "ok"
 }
 ```

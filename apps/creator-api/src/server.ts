@@ -71,7 +71,6 @@ import {
   createProjectRequest,
   integrationClaimCodeRequest,
   createProjectServiceRequest,
-  itemMetadataPreviewRequest,
   issueClaimCodeRequest,
   mintTicketRequest,
   paidNoticeRequest,
@@ -476,12 +475,7 @@ export function createServer({
   });
   const offersUseCases = createOfferUseCases({
     store: offers,
-    creator,
     hashKey,
-    log: {
-      warn: (context, message) =>
-        systemLog.write({ ...context, level: 'warn', msg: message }),
-    },
   });
   const readUseCases = createReadUseCases(reads, encryption);
   const balanceUseCase = createBalanceUseCase(ledger);
@@ -693,7 +687,8 @@ export function createServer({
 
   const sweep = async () => {
     try {
-      await commerce.retryConfirmations();
+      await commerce.expireUnpaidOrders();
+      await commerce.retryLegacyConfirmations();
       await commerce.releaseExpiredCoupons();
       await commerce.expireTickets();
       if (alert) await commerce.deliverAlerts();
@@ -1619,28 +1614,6 @@ export function createServer({
     },
   );
 
-  app.post('/v1/items/metadata-preview', async (request, reply) => {
-    const creatorId = await creatorIdFrom(
-      request.headers.authorization,
-      request.headers.cookie,
-    );
-    if (!creatorId) return unauthorized(reply, 'creator key');
-    const parsed = itemMetadataPreviewRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
-    if (!(await projectExists(creatorId, parsed.data.project_id)))
-      return notFound(reply, 'project');
-    try {
-      return await creatorEndpointUseCases.readMetadata({
-        creatorId,
-        projectId: parsed.data.project_id,
-        creatorConnectionId: parsed.data.creator_connection_id,
-        productRef: parsed.data.product_ref,
-      });
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
   app.patch<{ Params: { id: string } }>(
     '/v1/items/:id',
     async (request, reply) => {
@@ -1922,16 +1895,19 @@ export function createServer({
         ? 'service'
         : 'dashboard';
       try {
-        const result = await commerce.markPaidNotice({
-          creatorId,
-          orderId: request.params.id,
-          actorId: creatorId,
-          source,
-          checkoutKey: parsed.data.checkout_key,
-          amountMinor: parsed.data.amount_minor,
-          currency: parsed.data.currency,
-          mode: parsed.data.mode,
-        });
+        const result = await commerce.markPaidNotice(
+          {
+            creatorId,
+            orderId: request.params.id,
+            actorId: creatorId,
+            source,
+            checkoutKey: parsed.data.checkout_key,
+            amountMinor: parsed.data.amount_minor,
+            currency: parsed.data.currency,
+            mode: parsed.data.mode,
+          },
+          runLogFor(request),
+        );
         return reply.code(200).send(result);
       } catch (error) {
         return sendError(reply, error);

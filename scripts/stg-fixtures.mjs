@@ -467,7 +467,7 @@ try {
         creator_connection_id: creatorConnectionId,
         display_metadata: {
           name: 'Staging fixture item',
-          description: 'Replaced by the creator endpoint on publish.',
+          description: 'Sold by the staging fixture run.',
           image_url: 'https://img.example/stg-fixture.png',
         },
       },

@@ -22,6 +22,8 @@ export function draftPublicItem(
     endpoint_url: item.endpoint_url,
     seller_name: sellerName,
     operations: plan?.operations ?? {},
+    available: true,
+    unavailable_reason: null,
     purchasable: true,
   };
 }

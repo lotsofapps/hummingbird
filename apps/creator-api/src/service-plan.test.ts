@@ -472,7 +472,7 @@ function setup(options: FixtureOptions = {}) {
     creator: {
       reserve: vi.fn(),
       confirm: vi.fn(),
-      fetchMetadata: vi.fn(),
+      checkAvailability: vi.fn(async () => ({ available: true as const })),
       probeEndpoint: vi.fn(),
     } as CreatorService,
     connections: {} as ConnectionStore,

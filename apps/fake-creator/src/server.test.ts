@@ -13,12 +13,7 @@ afterEach(async () => {
 });
 
 async function start(options: FakeCreatorOptions = {}): Promise<string> {
-  fake = createFakeCreator({
-    serverKey: token,
-    capacity: 2,
-    faults: true,
-    ...options,
-  });
+  fake = createFakeCreator({ serverKey: token, faults: true, ...options });
   const { url } = await fake.listen();
   return url;
 }
@@ -48,7 +43,6 @@ async function report(url: string) {
     .body as {
     calls: Record<string, number>;
     last_request: { method: string; path: string } | null;
-    reservations: { granted: number; capacity: number; open: number };
     fault: { mode: string; remaining: number } | null;
   };
 }
@@ -60,14 +54,14 @@ describe('fake-creator server', () => {
 
     for (const mode of ['500', '429'] as const) {
       await post(url, '/fake/fault', { mode, count: 1 });
-      const response = await fetch(`${url}/v1/reservations`, {
+      const response = await fetch(`${url}/v1/availability`, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${token}`,
           'content-type': 'application/json',
           'x-run-id': 'run-faults',
         },
-        body: JSON.stringify({ product_ref: 'product-1', attempt_key: mode }),
+        body: JSON.stringify({ product_ref: 'product-1' }),
       });
       expect(response.status, `the ${mode} face answers`).toBe(Number(mode));
     }
@@ -79,7 +73,7 @@ describe('fake-creator server', () => {
       expect(line).toMatchObject({
         event: 'creator.request',
         run_id: 'run-faults',
-        route: 'POST /v1/reservations',
+        route: 'POST /v1/availability',
         outcome: 'refused',
       });
   });
@@ -87,14 +81,14 @@ describe('fake-creator server', () => {
     const lines: Record<string, unknown>[] = [];
     const url = await start({ log: (line) => lines.push(line) });
 
-    const response = await fetch(`${url}/v1/reservations`, {
+    const response = await fetch(`${url}/v1/availability`, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${token}`,
         'content-type': 'application/json',
         'x-run-id': 'run-41',
       },
-      body: JSON.stringify({ product_ref: 'product-1', attempt_key: 'a-1' }),
+      body: JSON.stringify({ product_ref: 'product-1' }),
     });
     expect(response.status).toBe(200);
 
@@ -107,8 +101,8 @@ describe('fake-creator server', () => {
       service: 'fake-creator',
       event: 'creator.request',
       run_id: 'run-41',
-      route: 'POST /v1/reservations',
-      outcome: 'reserved',
+      route: 'POST /v1/availability',
+      outcome: 'ok',
     });
   });
 
@@ -117,70 +111,37 @@ describe('fake-creator server', () => {
 
     const unauthorized = await post(
       url,
-      '/v1/metadata',
+      '/v1/availability',
       { product_ref: 'product-1' },
       { authorization: false },
     );
     expect(unauthorized.status).toBe(401);
 
-    const oldPath = await post(url, '/creator/v1/metadata', {
+    const oldPath = await post(url, '/creator/v1/availability', {
       product_ref: 'product-1',
     });
     expect(oldPath.status).toBe(404);
 
-    const metadata = await post(url, '/v1/metadata', {
+    const availability = await post(url, '/v1/availability', {
       product_ref: 'product-1',
     });
-    expect(metadata.status).toBe(200);
-    expect(metadata.body).toMatchObject({
-      product_ref: 'product-1',
-      image_url: 'https://img.example/fake-creator.png',
-    });
+    expect(availability.status).toBe(200);
+    expect(availability.body).toEqual({ available: true });
 
-    const first = await post(url, '/v1/reservations', {
-      product_ref: 'product-1',
-      attempt_key: 'attempt-1',
+    const probe = await post(url, '/v1/availability', {
+      product_ref: 'probe',
     });
-    const repeat = await post(url, '/v1/reservations', {
-      product_ref: 'product-1',
-      attempt_key: 'attempt-1',
-    });
-    expect(first.status).toBe(200);
-    expect(repeat.body).toEqual(first.body);
-    const reservation = first.body as {
-      status: string;
-      reservation_id: string;
-      expires_at: string;
-    };
-    expect(reservation.status).toBe('reserved');
-    expect(Number.isNaN(Date.parse(reservation.expires_at))).toBe(false);
+    expect(probe.status).toBe(200);
+    expect(probe.body).toEqual({ available: true });
 
-    const second = await post(url, '/v1/reservations', {
-      product_ref: 'product-1',
-      attempt_key: 'attempt-2',
-    });
-    expect((second.body as { status: string }).status).toBe('reserved');
-    const over = await post(url, '/v1/reservations', {
-      product_ref: 'product-1',
-      attempt_key: 'attempt-3',
-    });
-    expect(over.body).toEqual({ status: 'unavailable' });
-
-    const consumed = await post(url, '/v1/reservations/confirm', {
-      reservation_id: reservation.reservation_id,
-      confirmation_key: 'confirmation-1',
-    });
-    const repeated = await post(url, '/v1/reservations/confirm', {
-      reservation_id: reservation.reservation_id,
-      confirmation_key: 'confirmation-1',
-    });
-    const unknown = await post(url, '/v1/reservations/confirm', {
-      reservation_id: 'reservation-missing',
-      confirmation_key: 'confirmation-2',
-    });
-    expect(consumed.body).toEqual({ status: 'consumed' });
-    expect(repeated.body).toEqual({ status: 'consumed' });
-    expect(unknown.body).toEqual({ status: 'unknown' });
+    for (const retired of [
+      '/v1/metadata',
+      '/v1/reservations',
+      '/v1/reservations/confirm',
+    ]) {
+      const gone = await post(url, retired, { product_ref: 'product-1' });
+      expect(gone.status, `${retired} is gone`).toBe(404);
+    }
   });
 
   it('applies a 500 fault to exactly the next creator calls', async () => {
@@ -188,7 +149,7 @@ describe('fake-creator server', () => {
     const armed = await post(url, '/fake/fault', { mode: '500', count: 2 });
     expect(armed.body).toEqual({ mode: '500', count: 2 });
 
-    const paths = ['/v1/metadata', '/v1/metadata', '/v1/metadata'];
+    const paths = ['/v1/availability', '/v1/availability', '/v1/availability'];
     const responses = [];
     for (const path of paths)
       responses.push(await post(url, path, { product_ref: 'product-1' }));
@@ -198,38 +159,15 @@ describe('fake-creator server', () => {
     expect((await report(url)).fault).toBeNull();
   });
 
-  it('applies bad-metadata only to metadata and leaves other calls alone', async () => {
-    const url = await start();
-    await post(url, '/fake/fault', { mode: 'bad-metadata', count: 1 });
-
-    await post(url, '/v1/reservations', {
-      product_ref: 'product-1',
-      attempt_key: 'attempt-1',
-    });
-    const metadata = await post(url, '/v1/metadata', {
-      product_ref: 'product-1',
-    });
-    expect(metadata.status).toBe(200);
-    expect((metadata.body as { name: string }).name).toBe('');
-    expect((await report(url)).fault).toBeNull();
-
-    const healthy = await post(url, '/v1/metadata', {
-      product_ref: 'product-1',
-    });
-    expect((healthy.body as { name: string }).name).toBe('Local fake item');
-  });
-
   it('applies a 429 fault to the next creator call', async () => {
     const url = await start();
     await post(url, '/fake/fault', { mode: '429', count: 1 });
-    const refused = await post(url, '/v1/reservations', {
+    const refused = await post(url, '/v1/availability', {
       product_ref: 'product-1',
-      attempt_key: 'attempt-1',
     });
     expect(refused.status).toBe(429);
-    const accepted = await post(url, '/v1/reservations', {
+    const accepted = await post(url, '/v1/availability', {
       product_ref: 'product-1',
-      attempt_key: 'attempt-1',
     });
     expect(accepted.status).toBe(200);
   });
@@ -238,32 +176,11 @@ describe('fake-creator server', () => {
     const url = await start({ slowDelayMs: 80 });
     await post(url, '/fake/fault', { mode: 'slow', count: 1 });
     const started = Date.now();
-    const response = await post(url, '/v1/metadata', {
+    const response = await post(url, '/v1/availability', {
       product_ref: 'product-1',
     });
     expect(response.status).toBe(200);
     expect(Date.now() - started).toBeGreaterThanOrEqual(80);
-  });
-
-  it('breaks idempotency for a repeated reservation under dup-reservation', async () => {
-    const url = await start();
-    await post(url, '/fake/fault', {
-      mode: 'dup-reservation',
-      count: 2,
-    });
-    const first = await post(url, '/v1/reservations', {
-      product_ref: 'product-1',
-      attempt_key: 'attempt-dup',
-    });
-    const second = await post(url, '/v1/reservations', {
-      product_ref: 'product-1',
-      attempt_key: 'attempt-dup',
-    });
-    const firstId = (first.body as { reservation_id: string }).reservation_id;
-    const secondId = (second.body as { reservation_id: string }).reservation_id;
-    expect(secondId).not.toBe(firstId);
-    expect(secondId).toBe(`${firstId}-dup`);
-    expect((await report(url)).reservations.granted).toBe(1);
   });
 
   it('resets an armed fault on request', async () => {
@@ -283,10 +200,10 @@ describe('fake-creator server', () => {
       method: 'DELETE',
     });
     expect(cleared.body).toEqual({ mode: null, count: 0 });
-    const metadata = await post(url, '/v1/metadata', {
+    const availability = await post(url, '/v1/availability', {
       product_ref: 'product-1',
     });
-    expect(metadata.status).toBe(200);
+    expect(availability.status).toBe(200);
   });
 
   it('rejects an unknown fault mode and a bad count', async () => {
@@ -327,11 +244,11 @@ describe('fake-creator server', () => {
     expect(seen.status).toBe(404);
     expect(seen.body).toEqual({ error: 'not found' });
 
-    const metadata = await post(url, '/v1/metadata', {
+    const availability = await post(url, '/v1/availability', {
       product_ref: 'product-1',
     });
-    expect(metadata.status).toBe(200);
-    expect((metadata.body as { name: string }).name).toBe('Local fake item');
+    expect(availability.status).toBe(200);
+    expect(availability.body).toEqual({ available: true });
   });
 
   it('keeps the fault face off and /health on by default', async () => {
@@ -385,7 +302,7 @@ describe('fake-creator server', () => {
     expect(fault.status).toBe(401);
     expect(report.status).toBe(401);
 
-    const creator = await post(url, '/v1/metadata', {
+    const creator = await post(url, '/v1/availability', {
       product_ref: 'product-1',
     });
     expect(creator.status).toBe(401);

@@ -143,6 +143,7 @@ export type ReceiptFact = {
 
 export function ReceiptShell({
   paid,
+  expired = false,
   stampDate,
   title,
   subtitle,
@@ -154,6 +155,7 @@ export function ReceiptShell({
   children,
 }: {
   paid: boolean;
+  expired?: boolean;
   stampDate: string;
   title: string;
   subtitle: string;
@@ -193,7 +195,7 @@ export function ReceiptShell({
 
       <div className="receipt-state">
         <span className={paid ? 'receipt-state-paid' : ''}>
-          {paid ? 'Paid' : 'Awaiting payment'}
+          {paid ? 'Paid' : expired ? 'Expired' : 'Awaiting payment'}
         </span>
         <span>{stateDetail}</span>
       </div>

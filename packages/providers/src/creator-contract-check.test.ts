@@ -7,25 +7,21 @@ import { describe, expect, it } from 'vitest';
 
 // AC-15 depends on the creator endpoint, which the platform does not run. The
 // platform verifies it with scripts/creator-contract.mjs. These tests prove the
-// check itself works: a reference endpoint that reserves capacity atomically
-// passes, and an endpoint that grants more than its capacity under concurrency
-// fails.
+// check itself works: a reference endpoint that answers availability passes,
+// and an endpoint that returns a malformed availability answer fails.
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const contractScript = fileURLToPath(
   new URL('../../../scripts/creator-contract.mjs', import.meta.url),
 );
 
-type Mode = 'atomic' | 'racy';
+type Mode = 'valid' | 'invalid';
 
 type Fixture = {
   endpoint: string;
-  grants: () => number;
-  reservationRequests: () => number;
+  requests: () => number;
   close: () => Promise<void>;
 };
-
-type Reservation = { reservation_id: string; expires_at: string };
 
 async function readJsonBody(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -47,90 +43,19 @@ function listen(server: ReturnType<typeof createServer>): Promise<AddressInfo> {
   });
 }
 
-// Starts a reference creator endpoint. In `atomic` mode a reservation decision
-// is made synchronously on arrival, so the capacity check cannot interleave. In
-// `racy` mode every concurrent request reads the remaining capacity before any
-// grant is recorded, which reproduces a non-atomic endpoint that over-allocates.
-async function startCreator(mode: Mode, capacity: number): Promise<Fixture> {
-  const reservations = new Map<string, Reservation>();
-  let granted = 0;
-  let reservationRequests = 0;
-
-  const gate = { arrived: 0, waiting: [] as Array<() => void> };
-  function waitForAllConcurrent(): Promise<void> {
-    return new Promise((resolve) => {
-      gate.arrived += 1;
-      if (gate.arrived >= capacity + 1) {
-        for (const release of gate.waiting) release();
-        gate.waiting.length = 0;
-        resolve();
-        return;
-      }
-      gate.waiting.push(resolve);
-    });
-  }
-
-  function decide(remainingAtArrival: number): Reservation | null {
-    if (remainingAtArrival < 1) return null;
-    granted += 1;
-    return {
-      reservation_id: `reservation-${granted}`,
-      expires_at: new Date(Date.now() + 600_000).toISOString(),
-    };
-  }
-
-  async function reserve(request: IncomingMessage): Promise<unknown> {
-    reservationRequests += 1;
-    const body = (await readJsonBody(request)) as {
-      attempt_key?: unknown;
-    } | null;
-    const attemptKey =
-      typeof body?.attempt_key === 'string' ? body.attempt_key : '';
-    const recorded = reservations.get(attemptKey);
-    if (recorded) return { status: 'reserved', ...recorded };
-    const remainingAtArrival = capacity - granted;
-    if (mode === 'racy') await waitForAllConcurrent();
-    const decision = decide(remainingAtArrival);
-    if (decision === null) return { status: 'unavailable' };
-    reservations.set(attemptKey, decision);
-    return { status: 'reserved', ...decision };
-  }
-
+async function startCreator(mode: Mode): Promise<Fixture> {
+  let requestCount = 0;
   const server = createServer((request, response) => {
     const route = (request.url ?? '').replace(/^\/+/, '');
     void (async () => {
-      if (request.method !== 'POST') {
+      if (request.method !== 'POST' || route !== 'v1/availability') {
         response.writeHead(404).end();
         return;
       }
-      switch (route) {
-        case 'v1/metadata':
-          await readJsonBody(request);
-          reply(response, {
-            product_ref: 'product-1',
-            name: 'Reference item',
-            description: 'Reserves capacity atomically.',
-            image_url: 'https://img.example/reference.png',
-          });
-          return;
-        case 'v1/reservations':
-          reply(response, await reserve(request));
-          return;
-        case 'v1/reservations/confirm': {
-          const body = (await readJsonBody(request)) as {
-            reservation_id?: unknown;
-          } | null;
-          const id =
-            typeof body?.reservation_id === 'string' ? body.reservation_id : '';
-          const known = [...reservations.values()].some(
-            (reservation) => reservation.reservation_id === id,
-          );
-          reply(response, { status: known ? 'consumed' : 'unknown' });
-          return;
-        }
-        default:
-          response.writeHead(404).end();
-      }
+      requestCount += 1;
+      await readJsonBody(request);
+      if (mode === 'invalid') return reply(response, { status: 'available' });
+      reply(response, { available: true });
     })().catch(() => {
       if (!response.headersSent) response.writeHead(500).end();
     });
@@ -139,8 +64,7 @@ async function startCreator(mode: Mode, capacity: number): Promise<Fixture> {
   const address = await listen(server);
   return {
     endpoint: `http://127.0.0.1:${address.port}`,
-    grants: () => granted,
-    reservationRequests: () => reservationRequests,
+    requests: () => requestCount,
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections();
@@ -167,47 +91,39 @@ function runContractCheck(env: Record<string, string>): Promise<{
   });
 }
 
-const capacity = 3;
-
 describe('creator endpoint contract check (AC-15)', () => {
-  it('passes an endpoint that rejects reservations beyond its capacity under concurrency', async () => {
-    const fixture = await startCreator('atomic', capacity);
+  it('passes an endpoint that answers availability and its probe', async () => {
+    const fixture = await startCreator('valid');
     try {
       const result = await runContractCheck({
         CREATOR_ENDPOINT: fixture.endpoint,
         HUMMINGBIRD_SERVER_KEY: 'token',
         PRODUCT_REF: 'product-1',
-        CAPACITY: String(capacity),
       });
 
       expect(result.code).toBe(0);
-      expect(result.stdout).toContain('PASS atomic capacity');
+      expect(result.stdout).toContain('PASS availability');
+      expect(result.stdout).toContain('PASS probe');
       expect(result.stdout).toContain('creator endpoint contract passed');
-      // capacity + 1 concurrent attempts, plus one idempotent repeat.
-      expect(fixture.reservationRequests()).toBe(capacity + 2);
-      expect(fixture.grants()).toBe(capacity);
+      expect(fixture.requests()).toBe(2);
     } finally {
       await fixture.close();
     }
   }, 20_000);
 
-  it('fails an endpoint that grants capacity twice under concurrency', async () => {
-    const fixture = await startCreator('racy', capacity);
+  it('fails an endpoint that breaks the availability contract', async () => {
+    const fixture = await startCreator('invalid');
     try {
       const result = await runContractCheck({
         CREATOR_ENDPOINT: fixture.endpoint,
         HUMMINGBIRD_SERVER_KEY: 'token',
         PRODUCT_REF: 'product-1',
-        CAPACITY: String(capacity),
       });
 
       expect(result.code).toBe(1);
-      expect(result.stdout).toContain('FAIL atomic capacity');
-      expect(result.stdout).toContain(
-        `${capacity + 1} reservations granted for capacity ${capacity}`,
-      );
-      expect(result.stdout).not.toContain('PASS atomic capacity');
-      expect(fixture.grants()).toBe(capacity + 1);
+      expect(result.stdout).toContain('FAIL availability');
+      expect(result.stdout).toContain('FAIL probe');
+      expect(result.stdout).not.toContain('PASS availability');
     } finally {
       await fixture.close();
     }

@@ -78,10 +78,8 @@ function fixture(
       ...saleBase,
       projectConfig: fixtureConfig,
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
       providerPriceId: 'price-1',
     })),
-    saveItemMetadata: vi.fn(async () => undefined),
     findCheckout: vi.fn(async () => record),
     beginCheckout: vi.fn(async (input) => {
       if (record) return record;
@@ -98,24 +96,12 @@ function fixture(
         reservationAttemptKey: input.reservationAttemptKey,
         reservationId: null,
         reservationExpiresAt: null,
+        paymentDueAt: input.paymentDueAt,
         providerSessionId: null,
         providerCheckoutUrlCiphertext: null,
         providerCheckoutExpiresAt: null,
       };
       return record;
-    }),
-    saveReservation: vi.fn(async ({ record: saved, result }) => {
-      if (
-        record &&
-        record.orderId === saved.orderId &&
-        result.status === 'reserved'
-      ) {
-        record = {
-          ...record,
-          reservationId: result.reservationId,
-          reservationExpiresAt: result.expiresAt,
-        };
-      }
     }),
     saveProviderCheckout: vi.fn(
       async ({
@@ -143,31 +129,18 @@ function fixture(
       fulfillmentStatus: 'awaiting_payment' as const,
       amountMinor: 500,
       currency: 'USD',
-      reservationId: 'reservation-1',
+      reservationId: null,
       mode: 'live' as const,
       creatorConnectionId: snapshot.creatorConnectionId,
-      confirmationKey: 'confirm:order-1',
+      confirmationKey: null,
       providerSessionId: 'session-1',
       productRef: snapshot.productRef,
       createdAt: new Date('2026-02-01T00:00:00Z'),
+      paymentDueAt: new Date('2026-10-29T12:30:00Z'),
     })),
     completeFulfillment: vi.fn(async () => ({ claimId: 'claim-1' })),
-    startReplacementReservation: vi.fn(async (input) => ({
-      attemptKey: input.attemptKey,
-      confirmationKey: input.confirmationKey,
-      state: 'pending' as const,
-      reservationId: null,
-      expiresAt: null,
-    })),
-    saveReplacementReservation: vi.fn(async (input) => ({
-      attemptKey: input.attemptKey,
-      confirmationKey: input.confirmationKey,
-      state: 'reserved' as const,
-      reservationId: input.result.reservationId,
-      expiresAt: input.result.expiresAt,
-    })),
-    markReplacementUnavailable: vi.fn(async () => undefined),
     setResolutionRequired: vi.fn(async () => undefined),
+    closeDueOrders: vi.fn(async () => 0),
     claimDueConfirmations: vi.fn(async () => []),
     recordConfirmationFailure: vi.fn(async () => ({
       alert: false,
@@ -231,6 +204,8 @@ function fixture(
       orderId: 'order-1',
       snapshot,
       createdAt: new Date('2026-10-29T12:00:00Z'),
+      paymentDueAt: new Date('2026-10-29T12:30:00Z'),
+      offerLinkId: 'starter',
       redeemedAt: null,
       serviceUrl: null,
       entitlement: null,
@@ -242,17 +217,14 @@ function fixture(
     expiresAt: new Date('2026-10-29T12:10:00Z'),
   }));
   const confirm = vi.fn<CreatorService['confirm']>(async () => 'consumed');
-  const fetchMetadata = vi.fn<CreatorService['fetchMetadata']>(async () => ({
-    product_ref: 'product-1',
-    name: 'Fresh name',
-    description: 'Fresh description',
-    image_url: 'https://img.example/fresh.png',
-  }));
+  const checkAvailability = vi.fn<CreatorService['checkAvailability']>(
+    async () => ({ available: true }),
+  );
   const probeEndpoint = vi.fn<CreatorService['probeEndpoint']>(async () => {});
   const reservationCalls: CreatorService = {
     reserve,
     confirm,
-    fetchMetadata,
+    checkAvailability,
     probeEndpoint,
   };
   const creator = reservationCalls satisfies CreatorService;
@@ -281,7 +253,7 @@ function fixture(
     creator,
     reserve,
     confirm,
-    fetchMetadata,
+    checkAvailability,
     encryption,
     handles,
     alert,
@@ -292,7 +264,7 @@ function fixture(
 }
 
 describe('commerce use cases', () => {
-  it('reserves before handing the buyer to the creator checkout and reuses persisted results on retry', async () => {
+  it('hands the buyer to the creator checkout with a 30-minute payment window and reuses persisted results on retry', async () => {
     const f = fixture({ checkoutUrl: 'https://creator.example/checkout' });
     const request = {
       sellable_item_link_id: 'starter',
@@ -305,8 +277,15 @@ describe('commerce use cases', () => {
     expect(retry.order_id).toBe(first.order_id);
     expect(retry.checkout_url).toBe(first.checkout_url);
     expect(retry.purchase_handle).toBe(first.purchase_handle);
-    expect(f.creator.reserve).toHaveBeenCalledTimes(1);
+    expect(f.store.beginCheckout).toHaveBeenCalledTimes(1);
+    expect(f.store.beginCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentDueAt: new Date('2026-10-29T12:30:00Z'),
+      }),
+    );
     expect(f.store.saveProviderCheckout).toHaveBeenCalledTimes(1);
+    expect(f.reserve).not.toHaveBeenCalled();
+    expect(f.checkAvailability).not.toHaveBeenCalled();
   });
 
   it('refuses checkout with the derived on-sale reason and never falls back to purchase', async () => {
@@ -315,7 +294,6 @@ describe('commerce use cases', () => {
       ...saleBase,
       projectStage: 'draft',
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
       providerPriceId: 'price-1',
     });
     await expect(
@@ -352,7 +330,6 @@ describe('commerce use cases', () => {
         live: { ...projectConfig.live, payment_path: null, checkout_url: null },
       },
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
       providerPriceId: 'price-1',
     });
     await expect(
@@ -377,7 +354,6 @@ describe('commerce use cases', () => {
       ...saleBase,
       projectConfig: { ...projectConfig, live },
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
       providerPriceId: 'price-1',
     });
     const result = await f.useCases.checkout({
@@ -396,13 +372,8 @@ describe('commerce use cases', () => {
     expect(handoff.searchParams.get('params')).toBe(
       JSON.stringify({ tier: 'live' }),
     );
-    expect(vi.mocked(f.creator.reserve).mock.calls[0]![0]).toEqual(
-      expect.objectContaining({
-        mode: 'live',
-        params: { tier: 'live' },
-        serviceUrl: 'https://creator.example/service',
-      }),
-    );
+    expect(f.reserve).not.toHaveBeenCalled();
+    expect(f.checkAvailability).not.toHaveBeenCalled();
     expect(vi.mocked(f.store.beginCheckout).mock.calls[0]![0].snapshot).toEqual(
       expect.objectContaining({
         mode: 'live',
@@ -413,7 +384,7 @@ describe('commerce use cases', () => {
     );
     f.store.recordPaidNotice = vi.fn<
       NonNullable<CommerceStore['recordPaidNotice']>
-    >(async () => ({ outcome: 'paid', confirmationKey: 'confirm:order-1' }));
+    >(async () => ({ outcome: 'paid', claimId: 'claim-1' }));
     await expect(
       f.useCases.markPaidNotice({
         creatorId: 'creator-1',
@@ -470,14 +441,13 @@ describe('commerce use cases', () => {
     expect(handoff.searchParams.has('platform_base_url')).toBe(false);
   });
 
-  it('reuses the stored snapshot on retry while metadata is unavailable', async () => {
+  it('reuses the stored snapshot on retry without checking availability again', async () => {
     const f = fixture();
     const request = {
       sellable_item_link_id: 'starter',
       idempotency_key: 'checkout-key',
     };
     const first = await f.useCases.checkout(request);
-    f.fetchMetadata.mockRejectedValueOnce(new Error('metadata down'));
     vi.mocked(f.store.findPublishedItem).mockResolvedValueOnce({
       ...saleBase,
       snapshot: {
@@ -485,45 +455,31 @@ describe('commerce use cases', () => {
         priceMinor: 900,
         metadata: cachedMetadata,
       },
-      metadataExpiresAt: new Date('2026-10-29T11:00:00Z'),
       providerPriceId: 'price-1',
     });
     const retry = await f.useCases.checkout(request);
     expect(retry.order_id).toBe(first.order_id);
     expect(retry.checkout_url).toBe(first.checkout_url);
-    expect(f.fetchMetadata).not.toHaveBeenCalled();
+    expect(f.checkAvailability).not.toHaveBeenCalled();
     expect(f.store.beginCheckout).toHaveBeenCalledTimes(1);
   });
 
-  it('does not hand the buyer off when reservation is unavailable', async () => {
+  it('starts checkout even when availability reports the service unavailable', async () => {
     const f = fixture();
-    f.reserve.mockResolvedValueOnce({ status: 'unavailable' });
+    f.checkAvailability.mockResolvedValueOnce({
+      available: false,
+      reason: 'maintenance',
+    });
     await expect(
       f.useCases.checkout({
         sellable_item_link_id: 'starter',
         idempotency_key: 'key',
       }),
-    ).rejects.toMatchObject({ code: 'unavailable' });
-    expect(f.store.saveProviderCheckout).not.toHaveBeenCalled();
+    ).resolves.toMatchObject({ order_id: 'order-1' });
+    expect(f.checkAvailability).not.toHaveBeenCalled();
+    expect(f.reserve).not.toHaveBeenCalled();
+    expect(f.store.saveProviderCheckout).toHaveBeenCalledTimes(1);
   });
-
-  it.each([
-    ['times out', 'creator timed out'],
-    ['gets a malformed response', 'invalid creator reservation response'],
-  ])(
-    'does not hand the buyer off when reservation %s',
-    async (_case, message) => {
-      const f = fixture();
-      f.reserve.mockRejectedValueOnce(new Error(message));
-      await expect(
-        f.useCases.checkout({
-          sellable_item_link_id: 'starter',
-          idempotency_key: 'key',
-        }),
-      ).rejects.toMatchObject({ code: 'unavailable' });
-      expect(f.store.saveProviderCheckout).not.toHaveBeenCalled();
-    },
-  );
 
   it('records actor, time, before and after for each state change', async () => {
     const f = fixture();
@@ -547,15 +503,10 @@ describe('commerce use cases', () => {
     expect(started).toMatchObject({
       actorType: 'buyer',
       action: 'checkout_started',
-      after: { paymentStatus: 'pending' },
-    });
-    const reserved = vi.mocked(f.store.saveReservation).mock.calls[0]![0].audit;
-    expectAudit(reserved);
-    expect(reserved).toMatchObject({
-      actorType: 'system',
-      action: 'reservation_created',
-      before: { state: 'pending' },
-      after: { state: 'reserved' },
+      after: {
+        paymentStatus: 'pending',
+        fulfillmentStatus: 'awaiting_payment',
+      },
     });
     const session = vi.mocked(f.store.saveProviderCheckout).mock.calls[0]![0]
       .audit;
@@ -573,10 +524,9 @@ describe('commerce use cases', () => {
         productRef: snapshot.productRef,
         reservationId: 'reservation-1',
         confirmationKey: 'confirmation-1',
-        replacement: null,
       },
     ]);
-    await f.useCases.retryConfirmations();
+    await f.useCases.retryLegacyConfirmations();
     const fulfilled = vi.mocked(f.store.completeFulfillment).mock.calls[0]![0]
       .audit;
     expectAudit(fulfilled);
@@ -596,7 +546,7 @@ describe('commerce use cases', () => {
     });
   });
 
-  it('issues a claim after confirmation consumes the reservation', async () => {
+  it('drains legacy pending_confirmation orders after confirmation consumes the reservation', async () => {
     const f = fixture();
     vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
       {
@@ -606,10 +556,9 @@ describe('commerce use cases', () => {
         productRef: snapshot.productRef,
         reservationId: 'reservation-1',
         confirmationKey: 'confirm:order-1',
-        replacement: null,
       },
     ]);
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
+    await expect(f.useCases.retryLegacyConfirmations()).resolves.toBe(1);
     expect(f.creator.confirm).toHaveBeenCalledWith({
       connectionId: snapshot.creatorConnectionId,
       mode: 'live',
@@ -629,7 +578,7 @@ describe('commerce use cases', () => {
   });
 
   it.each(['expired', 'unknown'] as const)(
-    'creates one persisted replacement after explicit %s confirmation',
+    'moves a legacy confirmation to resolution_required when it is explicitly %s',
     async (status) => {
       const f = fixture();
       vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
@@ -640,42 +589,23 @@ describe('commerce use cases', () => {
           productRef: snapshot.productRef,
           reservationId: 'reservation-1',
           confirmationKey: 'confirm:order-1',
-          replacement: null,
         },
       ]);
       f.confirm.mockResolvedValueOnce(status);
-      f.reserve.mockResolvedValueOnce({
-        status: 'reserved',
-        reservationId: 'replacement-reservation',
-        expiresAt: new Date('2026-10-29T12:10:00Z'),
-      });
-      f.confirm.mockResolvedValueOnce('consumed');
 
-      await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
+      await expect(f.useCases.retryLegacyConfirmations()).resolves.toBe(0);
 
-      expect(f.store.startReplacementReservation).toHaveBeenCalledOnce();
-      expect(f.reserve).toHaveBeenCalledWith({
-        connectionId: snapshot.creatorConnectionId,
-        mode: 'live',
-        params: {},
-        serviceUrl: null,
-        productRef: snapshot.productRef,
-        attemptKey: expect.any(String),
-      });
-      expect(f.store.saveReplacementReservation).toHaveBeenCalledOnce();
-      expect(f.confirm).toHaveBeenLastCalledWith({
-        connectionId: snapshot.creatorConnectionId,
-        mode: 'live',
-        params: {},
-        serviceUrl: null,
-        reservationId: 'replacement-reservation',
-        confirmationKey: expect.stringMatching(/^confirm:order-1:replacement:/),
-      });
-      expect(f.store.completeFulfillment).toHaveBeenCalledOnce();
+      expect(f.store.setResolutionRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reason: `reservation confirmation ${status}`,
+        }),
+      );
+      expect(f.reserve).not.toHaveBeenCalled();
+      expect(f.store.completeFulfillment).not.toHaveBeenCalled();
     },
   );
 
-  it('does not replace a reservation when confirmation times out', async () => {
+  it('does not replace a reservation when a legacy confirmation times out', async () => {
     const f = fixture();
     await f.useCases.checkout({
       sellable_item_link_id: 'starter',
@@ -689,73 +619,14 @@ describe('commerce use cases', () => {
         productRef: snapshot.productRef,
         reservationId: 'reservation-1',
         confirmationKey: 'confirm:order-1',
-        replacement: null,
       },
     ]);
     f.confirm.mockRejectedValueOnce(new Error('creator timed out'));
 
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(0);
+    await expect(f.useCases.retryLegacyConfirmations()).resolves.toBe(0);
 
-    expect(f.store.startReplacementReservation).not.toHaveBeenCalled();
-    expect(f.reserve).toHaveBeenCalledOnce();
-    expect(f.store.setResolutionRequired).not.toHaveBeenCalled();
-    expect(f.store.completeFulfillment).not.toHaveBeenCalled();
-  });
-
-  it('keeps a timed-out replacement reservation pending with the same attempt key', async () => {
-    const f = fixture();
-    const replacement = {
-      attemptKey: 'persisted-replacement-attempt',
-      confirmationKey: 'persisted-replacement-confirmation',
-      state: 'pending' as const,
-      reservationId: null,
-      expiresAt: null,
-    };
-    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
-      {
-        creatorId: 'creator-1',
-        orderId: 'order-1',
-        creatorConnectionId: snapshot.creatorConnectionId,
-        productRef: snapshot.productRef,
-        reservationId: 'old-reservation',
-        confirmationKey: 'old-confirmation',
-        replacement,
-      },
-    ]);
-    f.reserve.mockRejectedValueOnce(new Error('creator timed out'));
-
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(0);
-    expect(f.reserve).toHaveBeenCalledWith({
-      connectionId: snapshot.creatorConnectionId,
-      mode: 'live',
-      params: {},
-      serviceUrl: null,
-      productRef: snapshot.productRef,
-      attemptKey: replacement.attemptKey,
-    });
+    expect(f.reserve).not.toHaveBeenCalled();
     expect(f.store.recordConfirmationFailure).toHaveBeenCalledOnce();
-    expect(f.store.setResolutionRequired).not.toHaveBeenCalled();
-  });
-
-  it('moves to resolution_required when the replacement is unavailable', async () => {
-    const f = fixture();
-    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
-      {
-        creatorId: 'creator-1',
-        orderId: 'order-1',
-        creatorConnectionId: snapshot.creatorConnectionId,
-        productRef: snapshot.productRef,
-        reservationId: 'reservation-1',
-        confirmationKey: 'confirm:order-1',
-        replacement: null,
-      },
-    ]);
-    f.confirm.mockResolvedValueOnce('expired');
-    f.reserve.mockResolvedValueOnce({ status: 'unavailable' });
-
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(0);
-
-    expect(f.store.markReplacementUnavailable).toHaveBeenCalledOnce();
     expect(f.store.setResolutionRequired).not.toHaveBeenCalled();
     expect(f.store.completeFulfillment).not.toHaveBeenCalled();
   });
@@ -806,38 +677,7 @@ describe('commerce use cases', () => {
     });
   });
 
-  it('does not allow a second replacement after explicit replacement expiry', async () => {
-    const f = fixture();
-    const replacement = {
-      attemptKey: 'replacement-attempt',
-      confirmationKey: 'replacement-confirmation',
-      state: 'reserved' as const,
-      reservationId: 'replacement-reservation',
-      expiresAt: new Date('2026-10-29T12:10:00Z'),
-    };
-    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
-      {
-        creatorId: 'creator-1',
-        orderId: 'order-1',
-        creatorConnectionId: snapshot.creatorConnectionId,
-        productRef: snapshot.productRef,
-        reservationId: 'old-reservation',
-        confirmationKey: 'old-confirmation',
-        replacement,
-      },
-    ]);
-    f.confirm.mockResolvedValueOnce('unknown');
-
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(0);
-    expect(f.store.startReplacementReservation).not.toHaveBeenCalled();
-    expect(f.store.setResolutionRequired).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: 'replacement confirmation unknown' }),
-    );
-    expect(f.reserve).not.toHaveBeenCalled();
-    expect(f.store.completeFulfillment).not.toHaveBeenCalled();
-  });
-
-  it('retries pending confirmation with the persisted key and completes once', async () => {
+  it('retries legacy pending confirmation with the persisted key and completes once', async () => {
     const f = fixture();
     vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
       {
@@ -847,12 +687,11 @@ describe('commerce use cases', () => {
         productRef: snapshot.productRef,
         reservationId: 'reservation-1',
         confirmationKey: 'persisted-confirmation-key',
-        replacement: null,
       },
     ]);
     f.confirm.mockResolvedValueOnce('consumed');
 
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
+    await expect(f.useCases.retryLegacyConfirmations()).resolves.toBe(1);
     expect(f.confirm).toHaveBeenCalledWith({
       connectionId: snapshot.creatorConnectionId,
       mode: 'live',
@@ -865,7 +704,7 @@ describe('commerce use cases', () => {
     expect(f.store.recordConfirmationFailure).not.toHaveBeenCalled();
   });
 
-  it('keeps retry work pending when confirmation is unknown or fails', async () => {
+  it('keeps legacy retry work pending when confirmation fails', async () => {
     const f = fixture();
     const work = {
       creatorId: 'creator-1',
@@ -874,7 +713,6 @@ describe('commerce use cases', () => {
       productRef: snapshot.productRef,
       reservationId: 'reservation-1',
       confirmationKey: 'persisted-confirmation-key',
-      replacement: null,
     };
     vi.mocked(f.store.claimDueConfirmations)
       .mockResolvedValueOnce([work])
@@ -883,8 +721,8 @@ describe('commerce use cases', () => {
       .mockRejectedValueOnce(new Error('creator timed out'))
       .mockRejectedValueOnce(new Error('creator timed out'));
 
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(0);
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(0);
+    await expect(f.useCases.retryLegacyConfirmations()).resolves.toBe(0);
+    await expect(f.useCases.retryLegacyConfirmations()).resolves.toBe(0);
     expect(f.confirm).toHaveBeenNthCalledWith(1, {
       connectionId: snapshot.creatorConnectionId,
       mode: 'live',
@@ -905,6 +743,47 @@ describe('commerce use cases', () => {
     expect(f.store.completeFulfillment).not.toHaveBeenCalled();
   });
 
+  it('records a legacy order with missing confirmation data as a retry failure', async () => {
+    const f = fixture();
+    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
+      {
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        creatorConnectionId: snapshot.creatorConnectionId,
+        productRef: snapshot.productRef,
+        reservationId: null,
+        confirmationKey: null,
+      },
+    ]);
+
+    await expect(f.useCases.retryLegacyConfirmations()).resolves.toBe(0);
+    expect(f.confirm).not.toHaveBeenCalled();
+    expect(f.store.recordConfirmationFailure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: 'reservation confirmation data missing',
+      }),
+    );
+  });
+
+  it('expires due unpaid orders through the store in bounded batches', async () => {
+    const f = fixture();
+    vi.mocked(f.store.closeDueOrders)
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(0);
+    await expect(f.useCases.expireUnpaidOrders()).resolves.toBe(2);
+    expect(f.store.closeDueOrders).toHaveBeenCalledTimes(2);
+    expect(f.store.closeDueOrders).toHaveBeenNthCalledWith(
+      1,
+      new Date('2026-10-29T12:00:00Z'),
+      100,
+    );
+    expect(f.store.closeDueOrders).toHaveBeenNthCalledWith(
+      2,
+      new Date('2026-10-29T12:00:00Z'),
+      98,
+    );
+  });
+
   it('keeps claim codes hidden until both order states are complete', async () => {
     const f = fixture();
     vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce({
@@ -914,6 +793,8 @@ describe('commerce use cases', () => {
       orderId: 'order-1',
       snapshot,
       createdAt: new Date('2026-10-29T12:00:00Z'),
+      paymentDueAt: new Date('2026-10-29T12:30:00Z'),
+      offerLinkId: 'starter',
       redeemedAt: null,
       serviceUrl: null,
       entitlement: null,
@@ -928,12 +809,35 @@ describe('commerce use cases', () => {
       orderId: 'order-1',
       snapshot,
       createdAt: new Date('2026-10-29T12:00:00Z'),
+      paymentDueAt: new Date('2026-10-29T12:30:00Z'),
+      offerLinkId: 'starter',
       redeemedAt: null,
       serviceUrl: null,
       entitlement: null,
     });
     expect(await f.useCases.purchaseStatus('handle')).toMatchObject({
       claim_code: 'claim-secret',
+    });
+  });
+
+  it('reports the payment due time and offer link id on purchase status', async () => {
+    const f = fixture();
+    vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce({
+      paymentStatus: 'pending',
+      fulfillmentStatus: 'awaiting_payment',
+      claimCodeCiphertext: null,
+      orderId: 'order-1',
+      snapshot,
+      createdAt: new Date('2026-10-29T12:00:00Z'),
+      paymentDueAt: new Date('2026-10-29T12:30:00Z'),
+      offerLinkId: 'starter',
+      redeemedAt: null,
+      serviceUrl: null,
+      entitlement: null,
+    });
+    await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
+      payment_due_at: '2026-10-29T12:30:00.000Z',
+      offer_link_id: 'starter',
     });
   });
 
@@ -977,6 +881,8 @@ describe('commerce use cases', () => {
       orderId: 'order-1',
       snapshot,
       createdAt: new Date('2026-10-29T12:00:00Z'),
+      paymentDueAt: new Date('2026-10-29T12:30:00Z'),
+      offerLinkId: 'starter',
       redeemedAt: new Date('2026-10-29T12:00:00Z'),
       serviceUrl,
       entitlement: {
@@ -1000,6 +906,8 @@ describe('commerce use cases', () => {
       orderId: 'order-1',
       snapshot,
       createdAt: new Date('2026-10-29T12:00:00Z'),
+      paymentDueAt: new Date('2026-10-29T12:30:00Z'),
+      offerLinkId: 'starter',
       redeemedAt: new Date('2026-10-29T12:00:00Z'),
       serviceUrl: 'https://creator.example/use',
       entitlement: {
@@ -1047,9 +955,9 @@ describe('commerce use cases', () => {
     });
   });
 
-  it('serves cached item metadata while it is fresh', async () => {
+  it('serves saved display metadata and checks creator availability on each offer load', async () => {
     const f = fixture();
-    await expect(f.useCases.getPublicItem('starter')).resolves.toEqual({
+    const item = {
       slug: 'starter',
       name: 'Starter',
       description: 'A starter plan',
@@ -1070,9 +978,21 @@ describe('commerce use cases', () => {
       seller_name: 'the seller',
       operations: {},
       on_sale: { on_sale: true },
+      available: true,
+      unavailable_reason: null,
       purchasable: true,
+    };
+    await expect(f.useCases.getPublicItem('starter')).resolves.toEqual(item);
+    await expect(f.useCases.getPublicItem('starter')).resolves.toEqual(item);
+    expect(f.checkAvailability).toHaveBeenCalledTimes(2);
+    expect(f.checkAvailability).toHaveBeenCalledWith({
+      connectionId: snapshot.creatorConnectionId,
+      productRef: snapshot.productRef,
+      mode: 'live',
+      params: {},
+      serviceUrl: null,
     });
-    expect(f.fetchMetadata).not.toHaveBeenCalled();
+    expect(f.reserve).not.toHaveBeenCalled();
   });
 
   it('refuses a published item until its provider price is acknowledged', async () => {
@@ -1080,11 +1000,12 @@ describe('commerce use cases', () => {
     vi.mocked(f.store.findPublishedItem).mockResolvedValue({
       ...saleBase,
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      metadataExpiresAt: new Date('2026-10-29T12:05:00Z'),
       providerPriceId: null,
     });
 
     await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
+      available: true,
+      unavailable_reason: null,
       purchasable: false,
     });
     await expect(
@@ -1099,73 +1020,46 @@ describe('commerce use cases', () => {
     expect(f.store.beginCheckout).not.toHaveBeenCalled();
   });
 
-  it('refreshes expired item metadata and caches it', async () => {
+  it('shows the reason the creator returned when availability is false', async () => {
     const f = fixture();
-    vi.mocked(f.store.findPublishedItem).mockResolvedValueOnce({
-      ...saleBase,
-      snapshot: { ...snapshot, metadata: { name: 'Old' } },
-      metadataExpiresAt: new Date('2026-10-29T11:59:00Z'),
-      providerPriceId: 'price-1',
+    f.checkAvailability.mockResolvedValueOnce({
+      available: false,
+      reason: 'maintenance',
     });
 
     await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
-      name: 'Fresh name',
-      description: 'Fresh description',
-      image_url: 'https://img.example/fresh.png',
-    });
-    expect(f.fetchMetadata).toHaveBeenCalledWith({
-      connectionId: snapshot.creatorConnectionId,
-      productRef: snapshot.productRef,
-      mode: 'live',
-      params: {},
-      serviceUrl: null,
-    });
-    expect(f.store.saveItemMetadata).toHaveBeenCalledWith({
-      creatorId: 'creator-1',
-      sellableItemId: 'item-1',
-      productRef: 'product-1',
-      metadata: {
-        name: 'Fresh name',
-        description: 'Fresh description',
-        image_url: 'https://img.example/fresh.png',
-      },
-      now: new Date('2026-10-29T12:00:00Z'),
-      expiresAt: new Date('2026-10-29T12:05:00Z'),
+      name: 'Starter',
+      description: 'A starter plan',
+      available: false,
+      unavailable_reason: 'maintenance',
+      purchasable: false,
     });
   });
 
-  it('serves the metadata already loaded when the refresh fails and warns once', async () => {
+  it('uses the not-answering reason when availability has no reason', async () => {
     const f = fixture();
-    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
-      ...saleBase,
-      snapshot: { ...snapshot, metadata: cachedMetadata },
-      metadataExpiresAt: new Date('2026-10-29T11:59:00Z'),
-      providerPriceId: 'price-1',
+    f.checkAvailability.mockResolvedValueOnce({
+      available: false,
+      reason: null,
     });
-    f.fetchMetadata.mockRejectedValue(new Error('creator request failed'));
 
-    await expect(f.useCases.getPublicItem('starter')).resolves.toEqual({
-      slug: 'starter',
+    await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
+      available: false,
+      unavailable_reason: "the seller's service is not answering",
+      purchasable: false,
+    });
+  });
+
+  it('treats an availability transport failure as not available and still allows checkout', async () => {
+    const f = fixture();
+    f.checkAvailability.mockRejectedValueOnce(new Error('creator timed out'));
+
+    await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
       name: 'Starter',
       description: 'A starter plan',
-      image_url: 'https://img.example/starter.png',
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
-      price_minor: 500,
-      currency: 'USD',
-      quota: 100,
-      quota_unit: 'credits',
-      validity_seconds: 86400,
-      provider: 'stripe',
-      endpoint_url: 'https://creator.example/api',
-      seller_name: 'the seller',
-      operations: {},
-      on_sale: { on_sale: true },
-      purchasable: true,
+      available: false,
+      unavailable_reason: "the seller's service is not answering",
+      purchasable: false,
     });
     await expect(
       f.useCases.checkout({
@@ -1173,40 +1067,16 @@ describe('commerce use cases', () => {
         idempotency_key: 'key',
       }),
     ).resolves.toMatchObject({ order_id: 'order-1' });
-    expect(f.store.saveItemMetadata).not.toHaveBeenCalled();
-    expect(f.log.warn).toHaveBeenCalledTimes(2);
+    expect(f.log.warn).toHaveBeenCalledTimes(1);
     expect(f.log.warn).toHaveBeenCalledWith(
       {
-        event: 'metadata.refresh.failed',
+        event: 'availability.check.failed',
         slug: 'starter',
         product_ref: 'product-1',
-        cause: 'creator request failed',
+        cause: 'creator timed out',
       },
-      'creator metadata refresh failed; serving cached metadata',
+      'creator availability check failed; showing the offer unavailable',
     );
-  });
-
-  it('refuses when nothing is known and the refresh fails', async () => {
-    const f = fixture();
-    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
-      ...saleBase,
-      snapshot: { ...snapshot, metadata: {} },
-      metadataExpiresAt: null,
-      providerPriceId: 'price-1',
-    });
-    f.fetchMetadata.mockRejectedValue(new Error('creator request failed'));
-
-    await expect(f.useCases.getPublicItem('starter')).rejects.toMatchObject({
-      code: 'unavailable',
-    });
-    await expect(
-      f.useCases.checkout({
-        sellable_item_link_id: 'starter',
-        idempotency_key: 'key',
-      }),
-    ).rejects.toMatchObject({ code: 'unavailable' });
-    expect(f.store.saveItemMetadata).not.toHaveBeenCalled();
-    expect(f.log.warn).not.toHaveBeenCalled();
   });
 
   it('previews an unredeemed claim by hashed code without redeeming it', async () => {
@@ -1516,25 +1386,27 @@ describe('commerce use cases', () => {
     expect(stored?.deleteAt).toEqual(new Date('2026-11-28T12:00:00Z'));
   });
 
-  it('emails the claim code once confirmation succeeds', async () => {
+  it('emails the claim code at once when a paid notice issues the claim', async () => {
     const f = fixture();
-    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
-      {
-        creatorId: 'creator-1',
-        orderId: 'order-1',
-        creatorConnectionId: snapshot.creatorConnectionId,
-        productRef: snapshot.productRef,
-        reservationId: 'reservation-1',
-        confirmationKey: 'persisted-confirmation-key',
-        replacement: null,
-      },
-    ]);
+    f.store.recordPaidNotice = vi.fn<
+      NonNullable<CommerceStore['recordPaidNotice']>
+    >(async () => ({ outcome: 'paid', claimId: 'claim-1' }));
     vi.mocked(f.store.getRecoveryEmail).mockResolvedValueOnce(
       f.encryption.encrypt('buyer@example.com'),
     );
-    f.confirm.mockResolvedValueOnce('consumed');
 
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
+    await expect(
+      f.useCases.markPaidNotice({
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        actorId: 'creator-1',
+        source: 'service',
+        checkoutKey: 'checkout-key',
+        amountMinor: 500,
+        currency: 'USD',
+        mode: 'live',
+      }),
+    ).resolves.toEqual({ outcome: 'paid' });
     expect(f.email.send).toHaveBeenCalledTimes(1);
     expect(f.email.send).toHaveBeenCalledWith({
       to: 'buyer@example.com',
@@ -1546,74 +1418,76 @@ describe('commerce use cases', () => {
       'order-1',
       new Date('2026-10-29T12:00:00Z'),
     );
+    expect(f.checkAvailability).not.toHaveBeenCalled();
+    expect(f.reserve).not.toHaveBeenCalled();
   });
 
   it('does not email a claim when the buyer left no address', async () => {
     const f = fixture();
-    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
-      {
+    f.store.recordPaidNotice = vi.fn<
+      NonNullable<CommerceStore['recordPaidNotice']>
+    >(async () => ({ outcome: 'paid', claimId: 'claim-1' }));
+
+    await expect(
+      f.useCases.markPaidNotice({
         creatorId: 'creator-1',
         orderId: 'order-1',
-        creatorConnectionId: snapshot.creatorConnectionId,
-        productRef: snapshot.productRef,
-        reservationId: 'reservation-1',
-        confirmationKey: 'persisted-confirmation-key',
-        replacement: null,
-      },
-    ]);
-    f.confirm.mockResolvedValueOnce('consumed');
-
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
+        actorId: 'creator-1',
+        source: 'service',
+        amountMinor: 500,
+        currency: 'USD',
+      }),
+    ).resolves.toEqual({ outcome: 'paid' });
     expect(f.email.send).not.toHaveBeenCalled();
     expect(f.store.markClaimDelivered).not.toHaveBeenCalled();
   });
 
   it('retries claim delivery three times before giving up', async () => {
     const f = fixture();
-    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
-      {
-        creatorId: 'creator-1',
-        orderId: 'order-1',
-        creatorConnectionId: snapshot.creatorConnectionId,
-        productRef: snapshot.productRef,
-        reservationId: 'reservation-1',
-        confirmationKey: 'persisted-confirmation-key',
-        replacement: null,
-      },
-    ]);
+    f.store.recordPaidNotice = vi.fn<
+      NonNullable<CommerceStore['recordPaidNotice']>
+    >(async () => ({ outcome: 'paid', claimId: 'claim-1' }));
     vi.mocked(f.store.getRecoveryEmail).mockResolvedValueOnce(
       f.encryption.encrypt('buyer@example.com'),
     );
-    f.confirm.mockResolvedValueOnce('consumed');
     f.email.send.mockRejectedValue(new Error('smtp down'));
 
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
+    await expect(
+      f.useCases.markPaidNotice({
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        actorId: 'creator-1',
+        source: 'service',
+        amountMinor: 500,
+        currency: 'USD',
+      }),
+    ).resolves.toEqual({ outcome: 'paid' });
     expect(f.email.send).toHaveBeenCalledTimes(3);
     expect(f.store.markClaimDelivered).not.toHaveBeenCalled();
   });
 
   it('stops retrying claim delivery after a success', async () => {
     const f = fixture();
-    vi.mocked(f.store.claimDueConfirmations).mockResolvedValueOnce([
-      {
-        creatorId: 'creator-1',
-        orderId: 'order-1',
-        creatorConnectionId: snapshot.creatorConnectionId,
-        productRef: snapshot.productRef,
-        reservationId: 'reservation-1',
-        confirmationKey: 'persisted-confirmation-key',
-        replacement: null,
-      },
-    ]);
+    f.store.recordPaidNotice = vi.fn<
+      NonNullable<CommerceStore['recordPaidNotice']>
+    >(async () => ({ outcome: 'paid', claimId: 'claim-1' }));
     vi.mocked(f.store.getRecoveryEmail).mockResolvedValueOnce(
       f.encryption.encrypt('buyer@example.com'),
     );
-    f.confirm.mockResolvedValueOnce('consumed');
     f.email.send
       .mockRejectedValueOnce(new Error('smtp down'))
       .mockResolvedValueOnce(undefined);
 
-    await expect(f.useCases.retryConfirmations()).resolves.toBe(1);
+    await expect(
+      f.useCases.markPaidNotice({
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        actorId: 'creator-1',
+        source: 'service',
+        amountMinor: 500,
+        currency: 'USD',
+      }),
+    ).resolves.toEqual({ outcome: 'paid' });
     expect(f.email.send).toHaveBeenCalledTimes(2);
     expect(f.store.markClaimDelivered).toHaveBeenCalledOnce();
   });
@@ -1687,11 +1561,11 @@ describe('support handle recovery', () => {
     });
   });
 
-  it('marks an order paid from a creator notice and passes its reported amount and currency', async () => {
+  it('marks an order paid from a creator notice with its reported amount, currency and claim code', async () => {
     const f = fixture();
     f.store.recordPaidNotice = vi.fn<
       NonNullable<CommerceStore['recordPaidNotice']>
-    >(async () => ({ outcome: 'paid', confirmationKey: 'confirm:order-1' }));
+    >(async () => ({ outcome: 'paid', claimId: 'claim-1' }));
     expect(
       await f.useCases.markPaidNotice({
         creatorId: 'creator-1',
@@ -1705,23 +1579,31 @@ describe('support handle recovery', () => {
     ).toEqual({ outcome: 'paid' });
     expect(f.store.recordPaidNotice).toHaveBeenCalledWith(
       expect.objectContaining({
-        order: expect.objectContaining({ orderId: 'order-1' }),
+        order: expect.objectContaining({
+          orderId: 'order-1',
+          paymentDueAt: new Date('2026-10-29T12:30:00Z'),
+        }),
         actorId: 'creator-1',
         source: 'service',
         checkoutKey: 'checkout-key',
         amountMinor: 499,
         currency: 'EUR',
+        claimCodeHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        claimCodeCiphertext: expect.any(String),
+        now: new Date('2026-10-29T12:00:00Z'),
       }),
     );
+    const stored = vi.mocked(f.store.recordPaidNotice).mock.calls[0]![0];
+    expect(f.encryption.decrypt(stored.claimCodeCiphertext)).toBe('random-1');
+    expect(stored.claimCodeHash).toBe(id('random-1'));
   });
 
-  it('answers duplicate when the paid notice was already recorded', async () => {
+  it('answers duplicate when the paid notice was already recorded and sends no email', async () => {
     const f = fixture();
     f.store.recordPaidNotice = vi.fn<
       NonNullable<CommerceStore['recordPaidNotice']>
     >(async () => ({
       outcome: 'duplicate',
-      confirmationKey: 'confirm:order-1',
     }));
     expect(
       await f.useCases.markPaidNotice({
@@ -1733,13 +1615,14 @@ describe('support handle recovery', () => {
         currency: 'USD',
       }),
     ).toEqual({ outcome: 'duplicate' });
+    expect(f.email.send).not.toHaveBeenCalled();
   });
 
   it('refuses a paid notice for another tenant order', async () => {
     const f = fixture();
     f.store.recordPaidNotice = vi.fn<
       NonNullable<CommerceStore['recordPaidNotice']>
-    >(async () => ({ outcome: 'paid', confirmationKey: 'confirm:order-1' }));
+    >(async () => ({ outcome: 'paid', claimId: 'claim-1' }));
     await expect(
       f.useCases.markPaidNotice({
         creatorId: 'creator-2',
@@ -1753,11 +1636,28 @@ describe('support handle recovery', () => {
     expect(f.store.recordPaidNotice).not.toHaveBeenCalled();
   });
 
+  it('refuses a paid notice from another tenant inside the store', async () => {
+    const f = fixture();
+    f.store.recordPaidNotice = vi.fn<
+      NonNullable<CommerceStore['recordPaidNotice']>
+    >(async () => ({ outcome: 'refused', reason: 'tenant' }));
+    await expect(
+      f.useCases.markPaidNotice({
+        creatorId: 'creator-1',
+        orderId: 'order-1',
+        actorId: 'creator-1',
+        source: 'service',
+        amountMinor: 500,
+        currency: 'USD',
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
   it.each([
-    ['key', 'forbidden'],
-    ['late', 'conflict'],
-    ['state', 'conflict'],
-  ] as const)('maps a %s refusal to %s', async (reason, code) => {
+    ['key', 'forbidden', 'checkout key does not match'],
+    ['late', 'conflict', 'the payment window has closed'],
+    ['state', 'conflict', 'the order is not pending payment'],
+  ] as const)('maps a %s refusal to %s', async (reason, code, message) => {
     const f = fixture();
     f.store.recordPaidNotice = vi.fn<
       NonNullable<CommerceStore['recordPaidNotice']>
@@ -1772,6 +1672,6 @@ describe('support handle recovery', () => {
         amountMinor: 500,
         currency: 'USD',
       }),
-    ).rejects.toMatchObject({ code });
+    ).rejects.toMatchObject({ code, message });
   });
 });

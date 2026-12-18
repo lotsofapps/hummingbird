@@ -1385,10 +1385,10 @@ function YourServiceSection({
             <>
               {connection.endpoint_url}
               <p className="note">
-                This is the creator service endpoint URL the platform calls for
-                metadata, reservations, and confirmation. Every offer in this
-                project uses it. Each offer also picks one service below for the
-                buyer's use link.
+                This is the creator service endpoint URL the platform calls to
+                check offer availability. Every offer in this project uses it.
+                Each offer also picks one service below for the buyer's use
+                link.
               </p>
               <div className="acts">
                 <button
@@ -1413,9 +1413,8 @@ function YourServiceSection({
             <>
               No endpoint yet
               <p className="note">
-                Add the creator service endpoint URL the platform calls for
-                metadata, reservations, and confirmation. Every offer in this
-                project uses it.
+                Add the creator service endpoint URL the platform calls to check
+                offer availability. Every offer in this project uses it.
               </p>
             </>
           )}
@@ -1471,10 +1470,10 @@ function YourServiceSection({
             ) : null}
           </div>
           <p className="note">
-            Saving asks your service for metadata first and writes nothing when
-            it does not answer. Test asks the same question again. Remove is
-            refused while an offer still names this endpoint, and the page says
-            which offer.
+            Saving asks your service for availability first and writes nothing
+            when it does not answer. Test asks the same question again. Remove
+            is refused while an offer still names this endpoint, and the page
+            says which offer.
           </p>
         </div>
       </div>

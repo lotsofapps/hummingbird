@@ -1393,7 +1393,7 @@ export function OfferPage({
         </div>
         <div className="k">Display</div>
         <div className="v">
-          {item.display_metadata.name} <i>· from your endpoint</i>
+          {item.display_metadata.name} <i>· saved on this offer</i>
         </div>
       </div>
 

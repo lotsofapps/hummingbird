@@ -68,8 +68,7 @@ export const logEventNames = [
   'signin.failed',
   'signin.refused',
   // Degraded but served, and work that runs outside a request.
-  'metadata.refresh.failed',
-  'metadata.fetch.failed',
+  'availability.check.failed',
   'gauges.failed',
   'commerce.sweep.failed',
   'service_plan.sweep.failed',

@@ -293,7 +293,7 @@ try {
         creator_connection_id: creatorConnectionId,
         display_metadata: {
           name: 'Placeholder item',
-          description: 'Replaced by the creator endpoint on publish.',
+          description: 'Sold by the buyer smoke run.',
           image_url: 'https://img.example/placeholder.png',
         },
       },
@@ -335,19 +335,20 @@ try {
   pass('checkout', `order ${checkout.order_id} at ${checkout.checkout_url}`);
 
   // Counters accumulate across runs when the fake is reused, so compare with
-  // the report taken before this checkout.
+  // the report taken before this checkout. Buying makes no creator call: the
+  // public item read above asked availability once, and checkout is only the
+  // creator checkout page handoff.
   const after = await fakeReport();
   const since = (route) =>
     (after.calls?.[route] ?? 0) - (before.calls?.[route] ?? 0);
-  if (since('POST /v1/reservations') !== 1)
+  if (since('POST /v1/availability') !== 0)
     throw new Error(
-      `the fake creator received ${since('POST /v1/reservations')} reservation requests`,
+      `checkout asked the fake creator for availability ${since('POST /v1/availability')} times`,
     );
-  const grantedSince =
-    (after.reservations?.granted ?? 0) - (before.reservations?.granted ?? 0);
-  if (grantedSince !== 1)
-    throw new Error(`the fake creator granted ${grantedSince} reservations`);
-  pass('provider boundary', 'one reservation, one checkout handoff');
+  pass(
+    'provider boundary',
+    'availability at item read, no creator call at checkout',
+  );
 
   // Phase: the creator's paid notice. The checkout URL carries the key the
   // creator page returns in its notice; in production the creator service
@@ -379,8 +380,7 @@ try {
         authorization: `Bearer ${purchaseHandle}`,
       })
     ).payload;
-  // The Creator API confirms reservations on a 30-second sweep, so this wait
-  // spans more than one sweep.
+  // The paid notice records payment and issues the claim in one transaction.
   const paid = await waitFor(
     'the purchase status',
     readPurchase,
@@ -433,16 +433,13 @@ try {
   )
     throw new Error('the repeated paid notice changed the purchase status');
   const afterRepeat = await fakeReport();
-  for (const route of [
-    'POST /v1/reservations',
-    'POST /v1/reservations/confirm',
-  ]) {
+  for (const route of ['POST /v1/availability']) {
     if (
       (afterRepeat.calls?.[route] ?? 0) !== (beforeRepeat.calls?.[route] ?? 0)
     )
       throw new Error(`the repeated paid notice sent another ${route}`);
   }
-  pass('idempotent notice', 'same status, no second confirmation');
+  pass('idempotent notice', 'same status, no second creator call');
 
   // Phase: claim redemption.
   const redemption = (

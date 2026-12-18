@@ -86,6 +86,22 @@ describe('stageHelp', () => {
     );
   });
 
+  it('explains an expired order', () => {
+    expect(
+      stageHelp(
+        {
+          ...order,
+          payment_status: 'pending',
+          fulfillment_status: 'expired',
+        },
+        undefined,
+        undefined,
+      ),
+    ).toBe(
+      'The buyer did not pay within the 30-minute payment window. The order is closed; the buyer can buy again.',
+    );
+  });
+
   it('explains confirming', () => {
     expect(
       stageHelp(

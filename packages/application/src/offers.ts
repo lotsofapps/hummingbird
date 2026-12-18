@@ -35,88 +35,8 @@ import {
   normalizeServicePath,
   resolveServiceUrl,
 } from '@hummingbird/domain';
-import {
-  CreatorRequestError,
-  type CreatorFailureKind,
-  type CreatorService,
-} from '@hummingbird/providers/commerce';
 import { CommerceError } from '@hummingbird/domain/errors';
-import type { LogWrite } from '@hummingbird/observability';
 import { normalizeVerifiedEmail } from './session.js';
-
-type MetadataFailure = {
-  message: string;
-  cause: string;
-  kind?: CreatorFailureKind | undefined;
-  status?: number | undefined;
-};
-
-function metadataFailureMessage(
-  kind: CreatorFailureKind,
-  status?: number,
-): string {
-  switch (kind) {
-    case 'http_status':
-      if (status === 404)
-        return 'Creator metadata endpoint returned 404 (not found). Check the creator connection endpoint URL in Setup.';
-      if (status === 401 || status === 403)
-        return `Creator metadata endpoint returned ${status} (unauthorized). Check the creator connection server key in Setup.`;
-      if (status !== undefined && status >= 500)
-        return `Creator metadata endpoint returned ${status}. Check the creator service health and the creator connection in Setup.`;
-      if (status !== undefined)
-        return `Creator metadata endpoint returned ${status}. Check the creator connection in Setup.`;
-      return 'Creator metadata endpoint returned an error. Check the creator connection in Setup.';
-    case 'timeout':
-      return 'Creator metadata request timed out. Check that the creator service is running and reachable.';
-    case 'unreachable':
-      return 'Could not reach the creator metadata endpoint. Check the creator connection endpoint URL in Setup.';
-    case 'invalid_response':
-      return 'Creator metadata response was invalid. Check that the creator service answers /v1/metadata in the expected format.';
-    case 'product_mismatch':
-      return 'Creator metadata came back for a different product reference. Check the item product reference and the creator service.';
-    case 'unsafe_host':
-      return 'Creator connection endpoint is not allowed. Check the creator connection endpoint URL in Setup.';
-    case 'connection_not_found':
-      return 'Creator connection was not found. Check the creator connection in Setup.';
-  }
-}
-
-function plainFailureKind(cause: string): CreatorFailureKind | undefined {
-  if (
-    cause === 'invalid creator metadata response' ||
-    cause === 'invalid creator response' ||
-    cause === 'creator response too large'
-  )
-    return 'invalid_response';
-  if (
-    cause === 'creator metadata product reference does not match the item' ||
-    cause === 'metadata product reference does not match the item'
-  )
-    return 'product_mismatch';
-  if (cause === 'creator request timed out') return 'timeout';
-  if (cause === 'unsafe creator host' || cause === 'unsafe creator endpoint')
-    return 'unsafe_host';
-  if (cause === 'creator connection not found') return 'connection_not_found';
-  return undefined;
-}
-
-function metadataFailure(error: unknown): MetadataFailure {
-  const cause = error instanceof Error ? error.message : 'unknown error';
-  if (error instanceof CreatorRequestError)
-    return {
-      cause,
-      kind: error.kind,
-      status: error.status,
-      message: metadataFailureMessage(error.kind, error.status),
-    };
-  const kind = plainFailureKind(cause);
-  if (kind) return { cause, kind, message: metadataFailureMessage(kind) };
-  return {
-    cause,
-    message:
-      'Could not fetch item metadata from the creator service. Check the creator connection in Setup.',
-  };
-}
 
 export type OfferAudit = {
   actorType: 'operator' | 'creator_service';
@@ -532,19 +452,13 @@ export type OfferStore = {
   }): Promise<boolean>;
 };
 
-export type OfferLog = {
-  warn(context: LogWrite, message: string): void;
-};
-
 export type OfferDependencies = {
   store: OfferStore;
-  creator: CreatorService;
   hashKey: (rawKey: string) => string;
   now?: (() => Date) | undefined;
   newKey?: (() => string) | undefined;
   newLinkId?: (() => string) | undefined;
   newServiceId?: (() => string) | undefined;
-  log?: OfferLog | undefined;
 };
 
 function onSaleFor(
@@ -748,13 +662,11 @@ function validateCoupon(request: CreateCouponRequest): void {
 
 export function createOfferUseCases({
   store,
-  creator,
   hashKey,
   now = () => new Date(),
   newKey = () => randomBytes(32).toString('base64url'),
   newLinkId = () => randomBytes(9).toString('base64url'),
   newServiceId = () => randomUUID(),
-  log = { warn: () => undefined },
 }: OfferDependencies) {
   async function requireLiveProject(
     creatorId: string,
@@ -773,20 +685,6 @@ export function createOfferUseCases({
         'project_restricted',
         'The project is restricted.',
       );
-  }
-
-  function projectConfig(project: ProjectRecord): ProjectConfigView {
-    return project.config ?? emptyProjectConfig();
-  }
-
-  function creatorContext(project: ProjectRecord | null | undefined) {
-    if (!project) return {};
-    const config = projectConfig(project)[project.mode];
-    return {
-      mode: project.mode,
-      params: config?.params ?? {},
-      serviceUrl: config?.service_url ?? null,
-    };
   }
 
   async function itemOnSale(
@@ -1481,7 +1379,6 @@ export function createOfferUseCases({
       if (!item) throw new CommerceError('not_found', 'item not found');
       if (item.stage === 'archived')
         throw new CommerceError('conflict', 'The offer is archived.');
-      const project = await store.findProject(creatorId, projectId);
       if (!item.serviceId)
         throw new CommerceError(
           'invalid_request',
@@ -1497,39 +1394,7 @@ export function createOfferUseCases({
           'invalid_request',
           'item needs a creator connection before publishing',
         );
-      let metadata: ItemView['display_metadata'];
-      try {
-        const fetched = await creator.fetchMetadata({
-          connectionId: item.creatorConnectionId,
-          productRef: item.productRef,
-          ...creatorContext(project),
-        });
-        if (fetched.product_ref !== item.productRef)
-          throw new CreatorRequestError(
-            'product_mismatch',
-            'creator metadata product reference does not match the item',
-          );
-        metadata = {
-          name: fetched.name,
-          description: fetched.description,
-          image_url: fetched.image_url,
-        };
-      } catch (error) {
-        const failure = metadataFailure(error);
-        log.warn(
-          {
-            event: 'metadata.fetch.failed',
-            creator_connection_id: item.creatorConnectionId,
-            cause: failure.cause,
-            ...(failure.kind ? { failure_kind: failure.kind } : {}),
-            ...(failure.status !== undefined
-              ? { http_status: failure.status }
-              : {}),
-          },
-          'creator metadata fetch failed during publish',
-        );
-        throw new CommerceError('unavailable', failure.message);
-      }
+      const metadata = item.displayMetadata;
       const at = now();
       const published = await store.publishItem({
         creatorId,
@@ -1692,6 +1557,8 @@ export function createOfferUseCases({
         endpoint_url: item.endpointUrl,
         seller_name: project?.name ?? 'the seller',
         operations: version.operations,
+        available: true,
+        unavailable_reason: null,
         purchasable:
           onSale.on_sale &&
           project?.config?.live.payment_path === 'provider_checkout',
