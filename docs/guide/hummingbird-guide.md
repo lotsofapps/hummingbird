@@ -2598,8 +2598,9 @@ paths to the staging fleet.
    `HUMMINGBIRD_PLATFORM=production`. A project using it has both `sandbox` and
    `live` configs set to Provider checkout with
    `https://flea-market-fake-creator-sg.onrender.com/checkout`. The
-   `scripts/stg-fixtures.mjs --verify` flow writes both mode configs for a new
-   project and completes one checkout through the fake checkout page.
+   `scripts/stg-fixtures.mjs --verify` flow creates the `stg-fixture` project or
+   reuses it on later runs, sets both mode configs, and completes one checkout
+   through the fake checkout page.
 6. **Run a card-path test.** Open `/buy/<link_id>`, complete test checkout,
    verify the fake service sends a paid notice, watch the order move to
    `fulfilled`, copy the claim code from `/purchase`, redeem it, and call the

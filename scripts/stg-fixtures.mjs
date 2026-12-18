@@ -99,7 +99,7 @@ Environment: DATABASE_URL, BASE_URL (default http://127.0.0.1:3000).
 A normal run also needs CREATOR_ENDPOINT, FAKE_CHECKOUT_URL, PRODUCT_REF, and
 either HUMMINGBIRD_SERVER_KEY (the creator's server key, created in the
 dashboard; the only creator input the rehearsal needs; never printed) or
-OPERATOR_TOKEN. --reset needs HUMMINGBIRD_SERVER_KEY only.`;
+OPERATOR_TOKEN. --reset needs DATABASE_URL and HUMMINGBIRD_SERVER_KEY.`;
 
 let verify = false;
 let reset = false;
