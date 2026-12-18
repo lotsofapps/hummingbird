@@ -15,6 +15,7 @@ import {
   providerName,
 } from '../format';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
+import { SetupPrerequisiteSheet } from './SetupSheets';
 import { ErrorNote, Field, Sheet } from './ui';
 
 type Props = {
@@ -24,7 +25,7 @@ type Props = {
   connections: CreatorConnectionView[];
   services: ProjectServiceView[];
   options: OfferOptionsView;
-  navigate: (next: string) => void;
+  onRefresh: () => void;
   onClose: () => void;
   onCreated: (itemId: string) => void;
 };
@@ -63,7 +64,7 @@ export function OfferWizard({
   connections,
   services,
   options,
-  navigate,
+  onRefresh,
   onClose,
   onCreated,
 }: Props) {
@@ -95,6 +96,7 @@ export function OfferWizard({
   const [error, setError] = useState<unknown>(null);
   const [inline, setInline] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
 
   const endpoint = connections.find((entry) => entry.id === endpointId);
   const service = services.find((entry) => entry.id === serviceId);
@@ -197,307 +199,330 @@ export function OfferWizard({
   );
 
   return (
-    <Sheet
-      label="New offer"
-      name={step === 1 ? 'Price' : step === 2 ? 'Service' : 'Review'}
-      meta={`Step ${step} of 3`}
-      onClose={onClose}
-    >
-      <form onSubmit={next}>
-        <ErrorNote error={error} />
-        {step === 1 ? (
-          <div className="sect first">
-            <div className="k">Price</div>
-            <div className="v">
-              {livePlans.length > 0 ? (
-                <Field label="Plan">
-                  <select
-                    value={mode === 'existing' ? planName : '__new'}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      if (value === '__new') {
-                        setMode('new');
-                      } else {
-                        setMode('existing');
-                        setPlanName(value);
-                      }
-                    }}
-                  >
-                    {livePlans.map((plan) => (
-                      <option key={plan.name} value={plan.name}>
-                        {plan.name} · v{plan.version} ·{' '}
-                        {formatMoney(plan.price_minor, plan.currency)}
-                      </option>
-                    ))}
-                    <option value="__new">New plan</option>
-                  </select>
-                </Field>
-              ) : null}
-              {mode === 'new' ? (
-                <>
-                  <Field label="Plan name">
-                    <input
-                      value={name}
-                      onChange={(event) => setName(event.target.value)}
-                      placeholder="Starter"
-                    />
-                  </Field>
-                  <Field label="Price">
-                    <input
-                      inputMode="decimal"
-                      value={price}
-                      onChange={(event) => setPrice(event.target.value)}
-                      placeholder="12.00"
-                    />
-                  </Field>
-                  <Field label="Currency">
-                    <select
-                      value={currency}
-                      onChange={(event) => setCurrency(event.target.value)}
-                    >
-                      {options.currencies.map((code) => (
-                        <option key={code} value={code}>
-                          {code}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Quota">
-                    <input
-                      inputMode="numeric"
-                      value={quota}
-                      onChange={(event) => setQuota(event.target.value)}
-                      placeholder="500"
-                    />
-                  </Field>
-                  <Field label="Unit">
-                    <select
-                      value={unit}
-                      onChange={(event) => setUnit(event.target.value)}
-                    >
-                      {options.quota_units.map((value) => (
-                        <option key={value} value={value}>
-                          {value}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Validity">
-                    <select
-                      value={validity}
-                      onChange={(event) => setValidity(event.target.value)}
-                    >
-                      {options.validity_presets.map((seconds) => (
-                        <option key={seconds} value={String(seconds)}>
-                          {formatDuration(seconds)}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-
-        {step === 2 ? (
-          <div className="sect first">
-            <div className="k">Service</div>
-            <div className="v">
-              <Field label="Display name" hint="the buyer sees this name">
-                <input
-                  value={displayName}
-                  onChange={(event) => setDisplayName(event.target.value)}
-                  placeholder="Credit lookup"
-                />
-              </Field>
-              <Field label="Description">
-                <textarea
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  placeholder="What the buyer gets"
-                />
-              </Field>
-              <Field label="Image">
-                <select
-                  value={imageUrl}
-                  onChange={(event) => setImageUrl(event.target.value)}
-                >
-                  {defaultImages.map((image) => (
-                    <option key={image.id} value={defaultImageUrl(image.path)}>
-                      {image.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Provider product reference">
-                <input
-                  value={productRef}
-                  onChange={(event) => setProductRef(event.target.value)}
-                  placeholder="pri_…"
-                />
-              </Field>
-              <Field
-                label="Service"
-                hint="required · picks the Service URL the buyer's use link opens"
-              >
-                {services.length > 0 ? (
-                  <select
-                    value={serviceId}
-                    onChange={(event) => setServiceId(event.target.value)}
-                    aria-label="Service"
-                    aria-required="true"
-                  >
-                    {services.map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.name} · {entry.service_url ?? entry.path}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="mut">
-                    No services yet.{' '}
-                    <a
-                      href="/setup/your-service"
-                      onClick={(event) => {
-                        event.preventDefault();
-                        navigate('/setup/your-service');
-                        onClose();
-                      }}
-                    >
-                      Open Your service
-                    </a>
-                  </span>
-                )}
-              </Field>
-              <Field label="Service endpoint">
-                {connections.length > 0 ? (
-                  <select
-                    value={endpointId}
-                    onChange={(event) => setEndpointId(event.target.value)}
-                  >
-                    {connections.map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.endpoint_url}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="mut">
-                    No endpoint yet.{' '}
-                    <a
-                      href="/setup/your-service"
-                      onClick={(event) => {
-                        event.preventDefault();
-                        navigate('/setup/your-service');
-                        onClose();
-                      }}
-                    >
-                      Open Your service
-                    </a>
-                  </span>
-                )}
-              </Field>
-              <Field label="Payment provider">
-                <select
-                  value={provider}
-                  onChange={(event) =>
-                    setProvider(
-                      event.target.value as 'stripe' | 'paddle' | 'paypal',
-                    )
-                  }
-                >
-                  {(['stripe', 'paddle', 'paypal'] as const).map((name) => (
-                    <option key={name} value={name}>
-                      {providerName(name)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </div>
-          </div>
-        ) : null}
-
-        {step === 3 ? (
-          <>
+    <>
+      <Sheet
+        label="New offer"
+        name={step === 1 ? 'Price' : step === 2 ? 'Service' : 'Review'}
+        meta={`Step ${step} of 3`}
+        onClose={setupOpen ? () => undefined : onClose}
+      >
+        <form onSubmit={next}>
+          <ErrorNote error={error} />
+          {step === 1 ? (
             <div className="sect first">
-              <div className="k">Offer</div>
-              <div className="v">
-                {displayName}{' '}
-                <span className="mut">· draft until published</span>
-              </div>
-            </div>
-            <div className="sect">
               <div className="k">Price</div>
               <div className="v">
-                {reviewPrice} · {reviewQuota} · {reviewValidity}
+                {livePlans.length > 0 ? (
+                  <Field label="Plan">
+                    <select
+                      value={mode === 'existing' ? planName : '__new'}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value === '__new') {
+                          setMode('new');
+                        } else {
+                          setMode('existing');
+                          setPlanName(value);
+                        }
+                      }}
+                    >
+                      {livePlans.map((plan) => (
+                        <option key={plan.name} value={plan.name}>
+                          {plan.name} · v{plan.version} ·{' '}
+                          {formatMoney(plan.price_minor, plan.currency)}
+                        </option>
+                      ))}
+                      <option value="__new">New plan</option>
+                    </select>
+                  </Field>
+                ) : null}
+                {mode === 'new' ? (
+                  <>
+                    <Field label="Plan name">
+                      <input
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        placeholder="Starter"
+                      />
+                    </Field>
+                    <Field label="Price">
+                      <input
+                        inputMode="decimal"
+                        value={price}
+                        onChange={(event) => setPrice(event.target.value)}
+                        placeholder="12.00"
+                      />
+                    </Field>
+                    <Field label="Currency">
+                      <select
+                        value={currency}
+                        onChange={(event) => setCurrency(event.target.value)}
+                      >
+                        {options.currencies.map((code) => (
+                          <option key={code} value={code}>
+                            {code}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Quota">
+                      <input
+                        inputMode="numeric"
+                        value={quota}
+                        onChange={(event) => setQuota(event.target.value)}
+                        placeholder="500"
+                      />
+                    </Field>
+                    <Field label="Unit">
+                      <select
+                        value={unit}
+                        onChange={(event) => setUnit(event.target.value)}
+                      >
+                        {options.quota_units.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Validity">
+                      <select
+                        value={validity}
+                        onChange={(event) => setValidity(event.target.value)}
+                      >
+                        {options.validity_presets.map((seconds) => (
+                          <option key={seconds} value={String(seconds)}>
+                            {formatDuration(seconds)}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  </>
+                ) : null}
               </div>
             </div>
-            <div className="sect">
-              <div className="k">Plan</div>
-              <div className="v">
-                {mode === 'existing'
-                  ? `${selectedPlan?.name} · v${selectedPlan?.version}`
-                  : `${name} · new plan`}
-              </div>
-            </div>
-            <div className="sect">
+          ) : null}
+
+          {step === 2 ? (
+            <div className="sect first">
               <div className="k">Service</div>
               <div className="v">
-                {service ? (
-                  <>
-                    {service.name}
-                    <div className="mut">
-                      {service.service_url ?? service.path}
-                    </div>
-                  </>
-                ) : (
-                  '—'
-                )}
-                <div className="mut">{endpoint?.endpoint_url}</div>
-                <div className="mut">
-                  {providerName(provider)} · {productRef || '—'}
+                <Field label="Display name" hint="the buyer sees this name">
+                  <input
+                    value={displayName}
+                    onChange={(event) => setDisplayName(event.target.value)}
+                    placeholder="Credit lookup"
+                  />
+                </Field>
+                <Field label="Description">
+                  <textarea
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                    placeholder="What the buyer gets"
+                  />
+                </Field>
+                <Field label="Image">
+                  <select
+                    value={imageUrl}
+                    onChange={(event) => setImageUrl(event.target.value)}
+                  >
+                    {defaultImages.map((image) => (
+                      <option
+                        key={image.id}
+                        value={defaultImageUrl(image.path)}
+                      >
+                        {image.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Provider product reference">
+                  <input
+                    value={productRef}
+                    onChange={(event) => setProductRef(event.target.value)}
+                    placeholder="pri_…"
+                  />
+                </Field>
+                <Field
+                  label="Service"
+                  hint="required · picks the Service URL the buyer's use link opens"
+                >
+                  {services.length > 0 ? (
+                    <select
+                      value={serviceId}
+                      onChange={(event) => setServiceId(event.target.value)}
+                      aria-label="Service"
+                      aria-required="true"
+                    >
+                      {services.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.name} · {entry.service_url ?? entry.path}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="mut">
+                      No services yet.{' '}
+                      <a
+                        href="/setup/your-service"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          setSetupOpen(true);
+                        }}
+                      >
+                        Open Your service
+                      </a>
+                    </span>
+                  )}
+                </Field>
+                <Field label="Service endpoint">
+                  {connections.length > 0 ? (
+                    <select
+                      value={endpointId}
+                      onChange={(event) => setEndpointId(event.target.value)}
+                    >
+                      {connections.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.endpoint_url}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="mut">
+                      No endpoint yet.{' '}
+                      <a
+                        href="/setup/your-service"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          setSetupOpen(true);
+                        }}
+                      >
+                        Open Your service
+                      </a>
+                    </span>
+                  )}
+                </Field>
+                <Field label="Payment provider">
+                  <select
+                    value={provider}
+                    onChange={(event) =>
+                      setProvider(
+                        event.target.value as 'stripe' | 'paddle' | 'paypal',
+                      )
+                    }
+                  >
+                    {(['stripe', 'paddle', 'paypal'] as const).map((name) => (
+                      <option key={name} value={name}>
+                        {providerName(name)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+            </div>
+          ) : null}
+
+          {step === 3 ? (
+            <>
+              <div className="sect first">
+                <div className="k">Offer</div>
+                <div className="v">
+                  {displayName}{' '}
+                  <span className="mut">· draft until published</span>
                 </div>
               </div>
-            </div>
-            <div className="sect">
-              <div className="k">Display</div>
-              <div className="v">
-                {displayName}
-                {description ? <div className="mut">{description}</div> : null}
+              <div className="sect">
+                <div className="k">Price</div>
+                <div className="v">
+                  {reviewPrice} · {reviewQuota} · {reviewValidity}
+                </div>
               </div>
-            </div>
-          </>
-        ) : null}
-
-        {inline ? <div className="mut">{inline}</div> : null}
-        <div className="acts">
-          {step > 1 ? (
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => {
-                setInline(null);
-                setError(null);
-                setStep(step - 1);
-              }}
-            >
-              Back
-            </button>
+              <div className="sect">
+                <div className="k">Plan</div>
+                <div className="v">
+                  {mode === 'existing'
+                    ? `${selectedPlan?.name} · v${selectedPlan?.version}`
+                    : `${name} · new plan`}
+                </div>
+              </div>
+              <div className="sect">
+                <div className="k">Service</div>
+                <div className="v">
+                  {service ? (
+                    <>
+                      {service.name}
+                      <div className="mut">
+                        {service.service_url ?? service.path}
+                      </div>
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                  <div className="mut">{endpoint?.endpoint_url}</div>
+                  <div className="mut">
+                    {providerName(provider)} · {productRef || '—'}
+                  </div>
+                </div>
+              </div>
+              <div className="sect">
+                <div className="k">Display</div>
+                <div className="v">
+                  {displayName}
+                  {description ? (
+                    <div className="mut">{description}</div>
+                  ) : null}
+                </div>
+              </div>
+            </>
           ) : null}
-          <button
-            type="submit"
-            className="btn"
-            disabled={busy || (step === 2 && (!service || !endpoint))}
-            aria-busy={busy || undefined}
-          >
-            {step === 3 ? 'Create & publish' : 'Next'}
-          </button>
-          <button type="button" className="lnk" onClick={onClose}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </Sheet>
+
+          {inline ? <div className="mut">{inline}</div> : null}
+          <div className="acts">
+            {step > 1 ? (
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => {
+                  setInline(null);
+                  setError(null);
+                  setStep(step - 1);
+                }}
+              >
+                Back
+              </button>
+            ) : null}
+            <button
+              type="submit"
+              className="btn"
+              disabled={busy || (step === 2 && (!service || !endpoint))}
+              aria-busy={busy || undefined}
+            >
+              {step === 3 ? 'Create & publish' : 'Next'}
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </Sheet>
+      {setupOpen ? (
+        <SetupPrerequisiteSheet
+          projectId={project.id}
+          endpointUrl={
+            endpoint?.endpoint_url ?? connections[0]?.endpoint_url ?? null
+          }
+          needsService={services.length === 0}
+          onClose={() => setSetupOpen(false)}
+          onEndpointSaved={(connectionId) => {
+            setEndpointId(connectionId);
+            onRefresh();
+          }}
+          onServiceSaved={(saved) => {
+            setServiceId(saved.id);
+            onRefresh();
+          }}
+        />
+      ) : null}
+    </>
   );
 }

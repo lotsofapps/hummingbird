@@ -2016,6 +2016,489 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'keeps the offer wizard values while adding a missing service and selects it',
+    { timeout: 120_000 },
+    async () => {
+      const newService = {
+        ...service,
+        id: 'service_new',
+        name: 'New lookup',
+        path: '/new',
+        normalized_path: '/new',
+        service_url: 'https://creator.example/new',
+        linked_offers: 0,
+      };
+      let currentServices: unknown[] = [];
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers',
+        {
+          written,
+          bodies: { '/v1/services': () => currentServices },
+          replies: {
+            '/v1/services': { status: 201, body: newService },
+            '/v1/offers': { status: 201, body: stubs['/v1/offers'] },
+            '/v1/items/item_2/publish': {
+              status: 200,
+              body: { ...item, id: 'item_2', published_at: fixtureTime },
+            },
+          },
+        },
+      );
+      page.on('request', (request) => {
+        if (
+          request.method() === 'POST' &&
+          new URL(request.url()).pathname === '/v1/services'
+        ) {
+          currentServices = [newService];
+        }
+      });
+      try {
+        await page.getByRole('link', { name: 'New offer' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Price' }),
+          'price step',
+        );
+        const planSelect = page.locator('.sheet select').first();
+        await expect
+          .poll(() => planSelect.locator('option').count(), { timeout: 15_000 })
+          .toBe(2);
+        await planSelect.selectOption('__new');
+        await page.getByLabel('Plan name').fill('Growth');
+        await page.getByPlaceholder('12.00').fill('12.50');
+        await page.getByLabel('Currency').selectOption('EUR');
+        await page.getByLabel('Quota').fill('500');
+        await page.getByLabel('Unit').selectOption('requests');
+        await page.getByLabel('Validity').selectOption('7776000');
+        await page.getByRole('button', { name: 'Next' }).click();
+
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Service' }),
+          'service step',
+        );
+        await page.getByLabel('Display name').fill('Kept offer');
+        await page.getByLabel('Description').fill('Kept description');
+        await page.getByLabel('Provider product reference').fill('prod_kept');
+
+        await page
+          .getByRole('link', { name: 'Open Your service' })
+          .first()
+          .click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Add service' }),
+          'add service sheet',
+        );
+        const setup = page.locator('.sheet').last();
+        await setup.getByLabel('Name').fill('New lookup');
+        await setup.getByLabel('Path').fill('/new');
+        await setup.getByRole('button', { name: 'Add service' }).click();
+
+        const serviceSelect = page
+          .locator('.sheet')
+          .getByRole('combobox', { name: 'Service', exact: true });
+        await expect
+          .poll(() => serviceSelect.locator('option').count(), {
+            timeout: 15_000,
+          })
+          .toBe(1);
+        await expect
+          .poll(() => serviceSelect.inputValue(), { timeout: 15_000 })
+          .toBe('service_new');
+        expect(new URL(page.url()).pathname).toBe('/offers');
+        expect(await page.getByLabel('Display name').inputValue()).toBe(
+          'Kept offer',
+        );
+        expect(await page.getByLabel('Description').inputValue()).toBe(
+          'Kept description',
+        );
+        expect(
+          await page.getByLabel('Provider product reference').inputValue(),
+        ).toBe('prod_kept');
+
+        await page
+          .locator('.sheet form')
+          .getByRole('button', { name: 'Back' })
+          .click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Price' }),
+          'price step after add',
+        );
+        expect(await page.getByLabel('Plan name').inputValue()).toBe('Growth');
+        expect(await page.getByPlaceholder('12.00').inputValue()).toBe('12.50');
+        expect(await page.getByLabel('Quota').inputValue()).toBe('500');
+        await page.getByRole('button', { name: 'Next' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Service' }),
+          'service step again',
+        );
+        await page.getByRole('button', { name: 'Next' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Review' }),
+          'review step',
+        );
+        const reviewText = await page.locator('.sheet').innerText();
+        expect(reviewText).toContain('Kept offer');
+        expect(reviewText).toContain('Growth · new plan');
+        expect(reviewText).toContain('New lookup');
+        expect(reviewText).toContain('https://creator.example/new');
+        await page.getByRole('button', { name: 'Create & publish' }).click();
+
+        await expect
+          .poll(
+            () =>
+              written.find(
+                (entry) =>
+                  entry.path === '/v1/offers' && entry.method === 'POST',
+              )?.body,
+            { timeout: 15_000 },
+          )
+          .toMatchObject({
+            project_id: project.id,
+            plan: {
+              name: 'Growth',
+              price_minor: 1250,
+              currency: 'EUR',
+              quota: 500,
+              quota_unit: 'requests',
+              validity_seconds: 7_776_000,
+            },
+            item: {
+              slug: 'kept-offer',
+              provider: 'stripe',
+              product_ref: 'prod_kept',
+              endpoint_url: 'https://creator.example/metadata',
+              service_id: 'service_new',
+              creator_connection_id: 'connection_1',
+              display_metadata: {
+                name: 'Kept offer',
+                description: 'Kept description',
+              },
+            },
+          });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps the item edit values while adding a missing service and selects it',
+    { timeout: 120_000 },
+    async () => {
+      const newService = {
+        ...service,
+        id: 'service_new',
+        name: 'New lookup',
+        path: '/new',
+        normalized_path: '/new',
+        service_url: 'https://creator.example/new',
+        linked_offers: 0,
+      };
+      let currentServices: unknown[] = [];
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        {
+          written,
+          bodies: { '/v1/services': () => currentServices },
+          replies: {
+            '/v1/services': { status: 201, body: newService },
+            '/v1/items/item_1': {
+              status: 200,
+              body: {
+                ...item,
+                service_id: newService.id,
+                service_name: newService.name,
+                service_url: newService.service_url,
+              },
+            },
+          },
+        },
+      );
+      page.on('request', (request) => {
+        if (
+          request.method() === 'POST' &&
+          new URL(request.url()).pathname === '/v1/services'
+        ) {
+          currentServices = [newService];
+        }
+      });
+      try {
+        await page.getByRole('link', { name: 'Edit' }).click();
+        const editSheet = page.locator('.sheet.wide');
+        await visible(editSheet, 'edit sheet');
+        await editSheet
+          .getByRole('textbox', { name: 'Name', exact: true })
+          .fill('Kept name');
+        await editSheet.getByLabel('Description').fill('Kept description');
+        await editSheet
+          .getByRole('link', { name: 'Open Your service' })
+          .click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Add service' }),
+          'add service sheet',
+        );
+        const setup = page.locator('.sheet').last();
+        await setup.getByLabel('Name').fill('New lookup');
+        await setup.getByLabel('Path').fill('/new');
+        await setup.getByRole('button', { name: 'Add service' }).click();
+
+        const serviceSelect = editSheet.getByRole('combobox', {
+          name: 'Service',
+          exact: true,
+        });
+        await expect
+          .poll(() => serviceSelect.locator('option').count(), {
+            timeout: 15_000,
+          })
+          .toBe(1);
+        await expect
+          .poll(() => serviceSelect.inputValue(), { timeout: 15_000 })
+          .toBe('service_new');
+        expect(new URL(page.url()).pathname).toBe('/offers/item_1');
+        expect(
+          await editSheet
+            .getByRole('textbox', { name: 'Name', exact: true })
+            .inputValue(),
+        ).toBe('Kept name');
+        expect(await editSheet.getByLabel('Description').inputValue()).toBe(
+          'Kept description',
+        );
+        await editSheet.getByRole('button', { name: 'Save' }).click();
+
+        await expect
+          .poll(
+            () =>
+              written.find(
+                (entry) =>
+                  entry.path === '/v1/items/item_1' && entry.method === 'PATCH',
+              )?.body,
+            { timeout: 15_000 },
+          )
+          .toMatchObject({
+            project_id: project.id,
+            service_id: 'service_new',
+            display_metadata: {
+              name: 'Kept name',
+              description: 'Kept description',
+            },
+          });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps the offer wizard values while adding a missing endpoint and service',
+    { timeout: 120_000 },
+    async () => {
+      const endpointUrl = 'https://new.example/meta';
+      const newConnection = {
+        id: 'connection_new',
+        project_id: project.id,
+        endpoint_url: endpointUrl,
+        created_at: fixtureTime,
+        updated_at: fixtureTime,
+      };
+      const newService = {
+        ...service,
+        id: 'service_new',
+        name: 'Endpoint service',
+        path: '/use',
+        normalized_path: '/use',
+        service_url: 'https://new.example/use',
+        linked_offers: 0,
+      };
+      let currentServices: unknown[] = [];
+      let currentConnections: unknown[] = [];
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const created = {
+        ...item,
+        id: 'item_new',
+        slug: 'endpoint-offer',
+        service_id: newService.id,
+        service_name: newService.name,
+        service_url: newService.service_url,
+        creator_connection_id: newConnection.id,
+        endpoint_url: endpointUrl,
+        display_metadata: {
+          ...item.display_metadata,
+          name: 'Endpoint offer',
+          description: 'Kept description',
+        },
+        published_at: null,
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers',
+        {
+          written,
+          bodies: {
+            '/v1/services': () => currentServices,
+            '/v1/connections': () => ({
+              display_name: null,
+              creator_connections: currentConnections,
+            }),
+          },
+          replies: {
+            '/v1/connections': {
+              status: 201,
+              body: { connection_id: newConnection.id },
+            },
+            '/v1/services': { status: 201, body: newService },
+            '/v1/items': { status: 201, body: created },
+            '/v1/items/item_new/publish': {
+              status: 200,
+              body: { ...created, published_at: fixtureTime },
+            },
+          },
+        },
+      );
+      page.on('request', (request) => {
+        const pathname = new URL(request.url()).pathname;
+        if (request.method() === 'POST' && pathname === '/v1/connections') {
+          currentConnections = [newConnection];
+        }
+        if (request.method() === 'POST' && pathname === '/v1/services') {
+          currentServices = [newService];
+        }
+      });
+      try {
+        await page.getByRole('link', { name: 'New offer' }).click();
+        await page.getByRole('button', { name: 'Next' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Service' }),
+          'service step',
+        );
+        await page.getByLabel('Display name').fill('Endpoint offer');
+        await page.getByLabel('Description').fill('Kept description');
+        await page
+          .getByLabel('Provider product reference')
+          .fill('prod_endpoint');
+
+        await page
+          .getByRole('link', { name: 'Open Your service' })
+          .last()
+          .click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Add endpoint' }),
+          'add endpoint sheet',
+        );
+        let setup = page.locator('.sheet').last();
+        await setup.getByLabel('URL').fill(endpointUrl);
+        await setup.getByLabel('Server key').fill('server-secret');
+        await setup.getByRole('button', { name: 'Save endpoint' }).click();
+
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Add service' }),
+          'add service sheet after endpoint',
+        );
+        setup = page.locator('.sheet').last();
+        await setup.getByLabel('Name').fill('Endpoint service');
+        await setup.getByLabel('Path').fill('/use');
+        await setup.getByRole('button', { name: 'Add service' }).click();
+
+        const serviceSelect = page
+          .locator('.sheet')
+          .getByRole('combobox', { name: 'Service', exact: true });
+        const endpointSelect = page
+          .locator('.sheet .field', { hasText: 'Service endpoint' })
+          .locator('select');
+        await expect
+          .poll(() => serviceSelect.inputValue(), { timeout: 15_000 })
+          .toBe('service_new');
+        await expect
+          .poll(() => endpointSelect.inputValue(), { timeout: 15_000 })
+          .toBe('connection_new');
+        expect(await serviceSelect.locator('option').allTextContents()).toEqual(
+          ['Endpoint service · https://new.example/use'],
+        );
+        expect(
+          await endpointSelect.locator('option').allTextContents(),
+        ).toEqual([endpointUrl]);
+        expect(new URL(page.url()).pathname).toBe('/offers');
+        expect(await page.getByLabel('Display name').inputValue()).toBe(
+          'Endpoint offer',
+        );
+        expect(await page.getByLabel('Description').inputValue()).toBe(
+          'Kept description',
+        );
+        expect(
+          await page.getByLabel('Provider product reference').inputValue(),
+        ).toBe('prod_endpoint');
+
+        expect(written).toContainEqual({
+          path: '/v1/connections',
+          method: 'POST',
+          body: {
+            project_id: project.id,
+            url: endpointUrl,
+            bearer_token: 'server-secret',
+          },
+        });
+        expect(written).toContainEqual({
+          path: '/v1/services',
+          method: 'POST',
+          body: {
+            project_id: project.id,
+            name: 'Endpoint service',
+            path: '/use',
+          },
+        });
+
+        await page.getByRole('button', { name: 'Next' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Review' }),
+          'review step',
+        );
+        const reviewText = await page.locator('.sheet').innerText();
+        expect(reviewText).toContain('Endpoint service');
+        expect(reviewText).toContain('https://new.example/use');
+        expect(reviewText).toContain(endpointUrl);
+        await page.getByRole('button', { name: 'Create & publish' }).click();
+
+        await expect
+          .poll(
+            () =>
+              written.find(
+                (entry) =>
+                  entry.path === '/v1/items' && entry.method === 'POST',
+              )?.body,
+            { timeout: 15_000 },
+          )
+          .toMatchObject({
+            project_id: project.id,
+            plan_version_id: plan.id,
+            slug: 'endpoint-offer',
+            provider: 'stripe',
+            product_ref: 'prod_endpoint',
+            endpoint_url: endpointUrl,
+            service_id: 'service_new',
+            creator_connection_id: 'connection_new',
+            display_metadata: {
+              name: 'Endpoint offer',
+              description: 'Kept description',
+            },
+          });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'blocks an offer when the project has no services and links to Your service',
     { timeout: 120_000 },
     async () => {

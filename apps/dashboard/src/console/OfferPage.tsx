@@ -31,6 +31,7 @@ import {
 import { useRemote } from '../useRemote';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
 import { OfferPreview } from './OfferPreview';
+import { SetupPrerequisiteSheet } from './SetupSheets';
 import {
   EmptyNote,
   ErrorNote,
@@ -97,14 +98,16 @@ function OfferEditSheet({
   project,
   item,
   services,
-  navigate,
+  connections,
+  onRefresh,
   onClose,
   onSaved,
 }: {
   project: ProjectView;
   item: ItemView;
   services: ProjectServiceView[];
-  navigate: (next: string) => void;
+  connections: CreatorConnectionView[];
+  onRefresh: () => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -122,6 +125,7 @@ function OfferEditSheet({
   const [serviceId, setServiceId] = useState(item.service_id ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
   const selectedService = services.find((service) => service.id === serviceId);
 
   async function save(event: FormEvent) {
@@ -164,189 +168,208 @@ function OfferEditSheet({
   }
 
   return (
-    <Sheet
-      label="Offer"
-      name="Edit"
-      meta={`${item.slug} · ${
-        item.stage === 'archived'
-          ? 'archived'
-          : item.stage === 'published' && project.status === 'live'
-            ? 'live'
-            : item.stage
-      }`}
-      wide
-      onClose={onClose}
-    >
-      <form className="sect first" onSubmit={save}>
-        <div className="k">Display</div>
-        <div className="v">
-          <Field label="Name">
-            <input
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-            />
-          </Field>
-          <Field label="Description">
-            <textarea
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </Field>
-          <Field label="Image">
-            <select
-              value={imageUrl}
-              onChange={(event) => setImageUrl(event.target.value)}
-            >
-              {!defaultImages.some(
-                (image) => defaultImageUrl(image.path) === imageUrl,
-              ) ? (
-                <option value={imageUrl}>Current image</option>
-              ) : null}
-              {defaultImages.map((image) => (
-                <option key={image.id} value={defaultImageUrl(image.path)}>
-                  {image.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field
-            label="Service"
-            hint="required · picks the service URL the buyer's use link opens"
-          >
-            {services.length > 0 ? (
+    <>
+      <Sheet
+        label="Offer"
+        name="Edit"
+        meta={`${item.slug} · ${
+          item.stage === 'archived'
+            ? 'archived'
+            : item.stage === 'published' && project.status === 'live'
+              ? 'live'
+              : item.stage
+        }`}
+        wide
+        onClose={setupOpen ? () => undefined : onClose}
+      >
+        <form className="sect first" onSubmit={save}>
+          <div className="k">Display</div>
+          <div className="v">
+            <Field label="Name">
+              <input
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+              />
+            </Field>
+            <Field label="Description">
+              <textarea
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </Field>
+            <Field label="Image">
               <select
-                value={serviceId}
-                onChange={(event) => setServiceId(event.target.value)}
-                aria-label="Service"
-                aria-required="true"
+                value={imageUrl}
+                onChange={(event) => setImageUrl(event.target.value)}
               >
-                {!serviceId ? <option value="">Choose a service</option> : null}
-                {services.map((service) => (
-                  <option key={service.id} value={service.id}>
-                    {service.name} · {service.service_url ?? service.path}
+                {!defaultImages.some(
+                  (image) => defaultImageUrl(image.path) === imageUrl,
+                ) ? (
+                  <option value={imageUrl}>Current image</option>
+                ) : null}
+                {defaultImages.map((image) => (
+                  <option key={image.id} value={defaultImageUrl(image.path)}>
+                    {image.label}
                   </option>
                 ))}
               </select>
-            ) : (
-              <span className="mut">
-                No services yet.{' '}
-                <a
-                  href="/setup/your-service"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    navigate('/setup/your-service');
-                  }}
-                >
-                  Open Your service
-                </a>
-              </span>
-            )}
-            {selectedService ? (
-              <div className="mut" data-service-url>
-                {selectedService.service_url ?? selectedService.path}
-              </div>
-            ) : null}
-          </Field>
-          <div className="layout-block">
-            <div className="label">Layout</div>
-            <div
-              className="layout-choices"
-              role="radiogroup"
-              aria-label="Buyer page layout"
+            </Field>
+            <Field
+              label="Service"
+              hint="required · picks the service URL the buyer's use link opens"
             >
-              {layoutChoices.map((choice) => (
-                <label
-                  key={choice.value}
-                  className={
-                    layout === choice.value
-                      ? 'layout-choice on'
-                      : 'layout-choice'
-                  }
+              {services.length > 0 ? (
+                <select
+                  value={serviceId}
+                  onChange={(event) => setServiceId(event.target.value)}
+                  aria-label="Service"
+                  aria-required="true"
                 >
-                  <input
-                    type="radio"
-                    name="buyer-layout"
-                    value={choice.value}
-                    checked={layout === choice.value}
-                    onChange={() => setLayout(choice.value)}
-                  />
-                  <b>{choice.label}</b>
-                  <span>{choice.hint}</span>
-                </label>
-              ))}
-            </div>
-            <Field label="Icon URL" hint="square, shown beside the name">
-              <input
-                value={iconUrl}
-                onChange={(event) => setIconUrl(event.target.value)}
-                maxLength={2000}
-                placeholder="https://…"
-              />
+                  {!serviceId ? (
+                    <option value="">Choose a service</option>
+                  ) : null}
+                  {services.map((service) => (
+                    <option key={service.id} value={service.id}>
+                      {service.name} · {service.service_url ?? service.path}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="mut">
+                  No services yet.{' '}
+                  <a
+                    href="/setup/your-service"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      setSetupOpen(true);
+                    }}
+                  >
+                    Open Your service
+                  </a>
+                </span>
+              )}
+              {selectedService ? (
+                <div className="mut" data-service-url>
+                  {selectedService.service_url ?? selectedService.path}
+                </div>
+              ) : null}
             </Field>
-            <Field label="Hero URL" hint="wide; the item image when blank">
-              <input
-                value={heroUrl}
-                onChange={(event) => setHeroUrl(event.target.value)}
-                maxLength={2000}
-                placeholder="https://…"
-              />
-            </Field>
-            <Field label="Gallery" hint="up to 5 images">
-              <div className="gallery-rows">
-                {gallery.map((url, index) => (
-                  <div className="gallery-row" key={index}>
+            <div className="layout-block">
+              <div className="label">Layout</div>
+              <div
+                className="layout-choices"
+                role="radiogroup"
+                aria-label="Buyer page layout"
+              >
+                {layoutChoices.map((choice) => (
+                  <label
+                    key={choice.value}
+                    className={
+                      layout === choice.value
+                        ? 'layout-choice on'
+                        : 'layout-choice'
+                    }
+                  >
                     <input
-                      value={url}
-                      onChange={(event) =>
-                        setGallery(
-                          gallery.map((entry, at) =>
-                            at === index ? event.target.value : entry,
-                          ),
-                        )
-                      }
-                      maxLength={2000}
-                      placeholder="https://…"
+                      type="radio"
+                      name="buyer-layout"
+                      value={choice.value}
+                      checked={layout === choice.value}
+                      onChange={() => setLayout(choice.value)}
                     />
+                    <b>{choice.label}</b>
+                    <span>{choice.hint}</span>
+                  </label>
+                ))}
+              </div>
+              <Field label="Icon URL" hint="square, shown beside the name">
+                <input
+                  value={iconUrl}
+                  onChange={(event) => setIconUrl(event.target.value)}
+                  maxLength={2000}
+                  placeholder="https://…"
+                />
+              </Field>
+              <Field label="Hero URL" hint="wide; the item image when blank">
+                <input
+                  value={heroUrl}
+                  onChange={(event) => setHeroUrl(event.target.value)}
+                  maxLength={2000}
+                  placeholder="https://…"
+                />
+              </Field>
+              <Field label="Gallery" hint="up to 5 images">
+                <div className="gallery-rows">
+                  {gallery.map((url, index) => (
+                    <div className="gallery-row" key={index}>
+                      <input
+                        value={url}
+                        onChange={(event) =>
+                          setGallery(
+                            gallery.map((entry, at) =>
+                              at === index ? event.target.value : entry,
+                            ),
+                          )
+                        }
+                        maxLength={2000}
+                        placeholder="https://…"
+                      />
+                      <button
+                        type="button"
+                        className="lnk"
+                        onClick={() =>
+                          setGallery(
+                            gallery.filter((_entry, at) => at !== index),
+                          )
+                        }
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                  {gallery.length < 5 ? (
                     <button
                       type="button"
                       className="lnk"
-                      onClick={() =>
-                        setGallery(gallery.filter((_entry, at) => at !== index))
-                      }
+                      onClick={() => setGallery([...gallery, ''])}
                     >
-                      Remove
+                      Add image
                     </button>
-                  </div>
-                ))}
-                {gallery.length < 5 ? (
-                  <button
-                    type="button"
-                    className="lnk"
-                    onClick={() => setGallery([...gallery, ''])}
-                  >
-                    Add image
-                  </button>
-                ) : null}
-              </div>
-            </Field>
+                  ) : null}
+                </div>
+              </Field>
+            </div>
+            <div className="acts">
+              <button
+                type="submit"
+                className="btn"
+                disabled={busy}
+                aria-busy={busy || undefined}
+              >
+                Save
+              </button>
+              <button type="button" className="lnk" onClick={onClose}>
+                Cancel
+              </button>
+            </div>
+            <ErrorNote error={error} />
           </div>
-          <div className="acts">
-            <button
-              type="submit"
-              className="btn"
-              disabled={busy}
-              aria-busy={busy || undefined}
-            >
-              Save
-            </button>
-            <button type="button" className="lnk" onClick={onClose}>
-              Cancel
-            </button>
-          </div>
-          <ErrorNote error={error} />
-        </div>
-      </form>
-    </Sheet>
+        </form>
+      </Sheet>
+      {setupOpen ? (
+        <SetupPrerequisiteSheet
+          projectId={project.id}
+          endpointUrl={connections[0]?.endpoint_url ?? null}
+          needsService={services.length === 0}
+          onClose={() => setSetupOpen(false)}
+          onEndpointSaved={() => onRefresh()}
+          onServiceSaved={(saved) => {
+            setServiceId(saved.id);
+            onRefresh();
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -1516,7 +1539,8 @@ export function OfferPage({
           project={project}
           item={item}
           services={data?.services ?? []}
-          navigate={navigate}
+          connections={data?.connections ?? []}
+          onRefresh={remote.reload}
           onClose={() => setEdit(false)}
           onSaved={remote.reload}
         />

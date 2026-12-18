@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useRef,
   type ReactNode,
 } from 'react';
@@ -358,6 +359,7 @@ export function Sheet({
   children: ReactNode;
 }) {
   const layer = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   const canGoBack = useContext(ConsoleBackContext);
   const pageSheet = useContext(PageSheetContext);
 
@@ -410,13 +412,13 @@ export function Sheet({
         className={wide ? 'sheet wide' : 'sheet'}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="sheet-name"
+        aria-labelledby={titleId}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="stop">
           <div>
             <div className="slab">{label}</div>
-            <h3 className="sname" id="sheet-name">
+            <h3 className="sname" id={titleId}>
               {name}
             </h3>
             {meta ? <div className="smeta">{meta}</div> : null}
