@@ -92,7 +92,7 @@ Raw guide files:
 | Direct sale | `POST /v1/tickets`, `POST /v1/items/:id/claim-code`, `POST /v1/items/:id/integration-links`, `GET /v1/items/:id/integration-links?project_id=`, `DELETE /v1/integration-links/:id?project_id=` |
 | Paid notice | `POST /v1/orders/:id/paid-notice` |
 | Orders and creator reads | `GET /v1/orders?project_id=&limit=`, `GET /v1/orders/:id?project_id=`, `GET /v1/entitlements?project_id=&limit=`, `GET /v1/claims?project_id=&limit=`, `POST /v1/claims/:id/reveal?project_id=`, `GET /v1/entitlements/:id/balance?project_id=`, `GET /v1/audit?project_id=&limit=`, `GET /v1/alerts?project_id=&limit=`, `GET /v1/provider-fees` |
-| Public buyer | `GET /v1/public/config`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `POST /v1/public/claims/preview`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code`, `POST /v1/public/integrations/:token/claim-code` |
+| Public buyer | `GET /v1/public/config`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `GET /v1/public/purchases`, `POST /v1/public/claims/preview`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code`, `POST /v1/public/integrations/:token/claim-code` |
 | Purchase recovery | `POST /v1/public/purchase-recovery`, `POST /v1/public/purchase-recovery/verify`, `GET /v1/public/purchase-recovery/orders`, `POST /v1/public/purchase-recovery/handle` |
 | Usage API | `POST /v1/usage/hold`, `POST /v1/usage/settle`, `POST /v1/usage/release`, `GET /v1/entitlements/:id/balance` |
 | Operator | `/v1/operator/creators`, `/v1/operator/creators/:creatorId/verified-email`, `/v1/operator/creators/:creatorId/keys`, `/v1/operator/creators/:creatorId/endpoint`, `/v1/operator/creators/:creatorId/keys/:keyId`, `/v1/operator/entitlements/:entitlementId/revoke`, `/v1/operator/requests`, `/v1/operator/orders/:orderId/support-handle` |
@@ -133,7 +133,7 @@ ledger.
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. Plan versions are immutable. |
 | Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, provider, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project mode and payment path. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that creates an order, reserves one fulfillment unit, and sends the buyer to the provider checkout URL. |
-| Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
+| Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
 | Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or a Direct sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
 | Claim link / ticket | A Direct sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
 | Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the order snapshot has an offer service URL, a `use_link`. |
@@ -241,7 +241,8 @@ step needs; full request and response shapes are in the linked sections.
    runs the derived on-sale check, reserves one unit at the creator endpoint
    with the mode and active mode params, writes the order with the mode, the
    resolved offer service URL from the linked service as `offerServiceUrl`, and
-   resolved handoff, sets the `fm_purchase` cookie, and returns
+   resolved handoff, adds the purchase handle to the `fm_purchase` cookie list
+   (newest first, no duplicates, at most five), and returns
    `{order_id, checkout_url}`. Next: the buyer pays on `checkout_url`. A project
    that is not on sale refuses with its reason code and never falls back to
    `/purchase`.
@@ -260,8 +261,10 @@ step needs; full request and response shapes are in the linked sections.
    `access_active`, and `use_link` when access is active. The buyer redeems
    with `POST /v1/public/claims/redeem` and `{claim_code}`; the response has
    `entitlement_id`, `access_secret`, `expires_at`, and `use_link` when the
-   order snapshot has an offer service URL. A buyer who only has the code can open `/redeem`:
-   `POST /v1/public/claims/preview` shows the item before claiming. Next:
+   order snapshot has an offer service URL. Redemption also adds the order's
+   purchase handle to the `fm_purchase` cookie list and extends its 30-day life.
+   A buyer who only has the code can open `/redeem`: `POST
+   /v1/public/claims/preview` shows the item before claiming. Next:
    `access_secret` (and `entitlement_id` if stored).
 5. **Serve the use link and meter usage.** The use link is
    `<service_url>?hb_use=<secret>` (or `&hb_use=<secret>` when the service URL
@@ -289,8 +292,9 @@ When a buyer has no purchase cookie, `POST /v1/public/purchase-recovery` with
 with `{email, code}` returns `recovery_session`;
 `GET /v1/public/purchase-recovery/orders` with the session Bearer lists
 recoverable orders; `POST /v1/public/purchase-recovery/handle` with
-`{order_id}` sets the purchase cookie so `/purchase` can read status and the
-use link. See [Recover a purchase](#6-recover-a-purchase).
+`{order_id}` adds the order's purchase handle to, and extends, the
+`fm_purchase` cookie list so `/purchase` and `/purchases` can read status and
+the use link. See [Recover a purchase](#6-recover-a-purchase).
 
 ### Workflow 4: Direct sale
 
@@ -305,11 +309,13 @@ use link. See [Recover a purchase](#6-recover-a-purchase).
 2. **Deliver access.** For a ticket link the buyer opens `/ticket/<token>` and
    chooses `POST /v1/public/tickets/:token/redeem` (returns
    `{entitlement_id, access_secret, expires_at}`) or
-   `POST /v1/public/tickets/:token/claim-code` (returns `{claim_code}`); for a
-   claim code the buyer opens `/redeem` or calls `POST /v1/public/claims/redeem`
-   (returns `{entitlement_id, access_secret, expires_at, use_link}`). Next: the service
-   calls the Usage API as in Workflow 2. See
-   [Direct sales and claim codes](#direct-sales-and-claim-codes).
+   `POST /v1/public/tickets/:token/claim-code` (returns `{claim_code}`); both
+   add the order's purchase handle to, and extend, the `fm_purchase` cookie
+   list. For a claim code the buyer opens `/redeem` or calls
+   `POST /v1/public/claims/redeem` (returns
+   `{entitlement_id, access_secret, expires_at, use_link}`), which also adds
+   and extends the cookie list. Next: the service calls the Usage API as in
+   Workflow 2. See [Direct sales and claim codes](#direct-sales-and-claim-codes).
 
 ## Environments and base URLs
 
@@ -334,7 +340,7 @@ explicit origin you already checked against an allowlist.
 | --- | --- | --- | --- |
 | Creator service | Creator API key (server key) | `Authorization: Bearer <key>` | Creator routes except `/v1/keys`; Usage API. |
 | Signed-in creator browser | Session cookie `hb_session` | `Cookie` (HttpOnly, server-managed) | Creator routes including `/v1/keys`. |
-| Public buyer | None, or purchase cookie / handle, or ticket / integration-link token | `fm_purchase` cookie scoped to `/v1/public/purchase`; token in the ticket or integration-link path | Public item, checkout, purchase status, ticket, claim preview and redemption, recovery; an integration-link token authorizes sales for its one item only. |
+| Public buyer | None, or purchase cookie / handle, or ticket / integration-link token | `fm_purchase` HttpOnly cookie scoped to `/v1/public`, holding up to five purchase handles newest first; token in the ticket or integration-link path | Public item, checkout, purchase status and list, ticket, claim preview and redemption, recovery; an integration-link token authorizes sales for its one item only. |
 | Operator | `OPERATOR_TOKEN` | `Authorization: Bearer <token>` | `/v1/operator/*` only. |
 | Payment provider | Provider webhook signed with creator's own provider secret | Sent to the creator service, not to Hummingbird | The creator service verifies it and sends a paid notice. |
 
@@ -494,9 +500,16 @@ the live mode has no payment path chosen, checkout refuses with
 `payment_path_missing`; if the live path is Direct sale, on-site checkout
 refuses with no order. There is no fallback to `/purchase`.
 
-The purchase cookie has path `/v1/public/purchase`, life 30 days, `SameSite=Lax`
-on same-site flows or `SameSite=None; Secure` on cross-site HTTPS flows. It is
-HttpOnly and page script never reads it.
+The `fm_purchase` cookie is an HttpOnly list of purchase handles, not access
+keys or secrets. A new purchase adds its handle at the front instead of
+replacing earlier ones; duplicates are removed and the list holds at most five
+handles. The server stays the source of the purchase and looks every handle up.
+The cookie has path `/v1/public`, life 30 days, `SameSite=Lax` on same-site
+flows or `SameSite=None; Secure` on cross-site HTTPS flows. It is HttpOnly and
+page script never reads it. Checkout, recovery, claim redemption, and spending
+a ticket link or its claim code all set or extend the list. A pre-list
+single-handle cookie is read as one handle and migrated to the list when it is
+next set.
 
 ### 4. Pay and receive the claim
 
@@ -524,16 +537,21 @@ alone never sets `resolution_required` and never permits a support override.
 
 ### 5. View purchase status and redeem the claim
 
-The buyer's browser can read its purchase with the cookie:
+The buyer's browser can read its most recent purchase with the cookie:
 
 ```bash
 curl -s https://flea-market-dashboard.onrender.com/v1/public/purchase \
   -b purchase.cookies
 ```
 
-Or a service can send the purchase handle as `Authorization: Bearer <handle>`.
-If both a cookie and a header are sent and they differ, the request is refused
-with `404`. Response:
+Add `?order_id=<uuid>` to select a purchase from the cookie list. Or a service
+can send the purchase handle as `Authorization: Bearer <handle>`. If both a
+cookie and a header are sent and the header is not in the list, the request is
+refused with `404`. `GET /v1/public/purchases` returns
+`{purchases:[{order_id, offer_name, created_at, payment_status,
+fulfillment_status, claimed_at, access_active, use_link}]}` for every handle
+in the cookie, newest first, skipping unknown handles; `use_link` is present
+only while access is active. Response:
 
 ```json
 {
@@ -610,14 +628,16 @@ Give the buyer the `entitlement_id` and `access_secret`, and tell them to store
 the secret safely. When the order snapshot has an offer service URL,
 `use_link` is the buyer's direct link to the creator's service:
 `<service_url>?hb_use=<secret>`, or `&hb_use=<secret>` when `service_url`
-already has a query string. The
-purchase page shows **USE LINK** with a copy button while access is active. The
-same link is returned by `GET /v1/public/purchase` to a valid purchase handle or
-recovered handle until expiry or revocation. The validity window starts at
-redemption, not at purchase. While the entitlement is active and unrevoked, the
-purchase page can re-display the same use link; otherwise the platform stores
-only hashes or ciphertext and cannot show the access secret again. The
-use-link contract is in
+already has a query string. The purchase page shows **USE LINK** with a copy
+button while access is active and tells the buyer to copy and save the link; the
+cookie is only a reminder, not a copy. `/purchases` lists the purchases
+remembered on this browser, newest first, with each entry's `/purchase` link
+and the use link while active. The same link is returned by
+`GET /v1/public/purchase` to a valid purchase handle or recovered handle until
+expiry or revocation. The validity window starts at redemption, not at
+purchase. While the entitlement is active and unrevoked, the purchase page can
+re-display the same use link; otherwise the platform stores only hashes or
+ciphertext and cannot show the access secret again. The use-link contract is in
 [Serve the buyer's use link](#serve-the-buyers-use-link).
 
 ### 6. Recover a purchase
@@ -637,12 +657,14 @@ cookie can recover a paid, unredeemed purchase at `/recover`:
    `Authorization: Bearer <recovery_session>` returns
    `{"orders":[{"order_id":"...","item_slug":"...","purchased_at":"..."}]}`.
 4. `POST /v1/public/purchase-recovery/handle` with the session Bearer and
-   `{"order_id":"<uuid>"}` sets the purchase cookie and returns
-   `{"received":true}`. The browser can then open `/purchase`.
+   `{"order_id":"<uuid>"}` adds the order's purchase handle to the `fm_purchase`
+   cookie list, extends its 30-day life, and returns `{"received":true}`. The
+   browser can then open `/purchase` or `/purchases`.
 
-Recovery only returns orders that still have access to recover. After the
-30-day email window, support can issue a fresh purchase handle through the
-operator route if the claim is unredeemed.
+Recovery by email at `/recover` remains the way back when the cookie is gone or
+the purchase is older than 30 days. Recovery only returns orders that still
+have access to recover. After the 30-day email window, support can issue a
+fresh purchase handle through the operator route if the claim is unredeemed.
 
 ## Creator and service setup
 
@@ -1330,8 +1352,9 @@ export async function handleUse(request, response) {
 }
 ```
 
-`GET /v1/public/purchase` returns the same `use_link` to a valid purchase
-handle or recovered handle while access is active. The Usage API accepts
+`GET /v1/public/purchase` and `GET /v1/public/purchases` return the same
+`use_link` to a valid purchase handle or recovered handle while access is
+active. The Usage API accepts
 `access_secret` alone; `entitlement_id` in `hold` is optional.
 
 ### Hold, settle, and release directly
@@ -1762,13 +1785,14 @@ The buyer opens `/ticket/<token>`. That page can:
 - get a claim code (`POST /v1/public/tickets/:token/claim-code`, returning
   `{claim_code}`).
 
-Either choice spends the ticket exactly once; the other choice and later reads
-answer a generic `404 {"code":"not_found","message":"ticket not found"}`. The
-buyer can then redeem the claim code on `/redeem`, on `/purchase`, or via
-`POST /v1/public/claims/redeem`. The public claim preview and ticket routes are
-limited to 60 requests per minute per client IP and answer `429 rate_limited`
-when exceeded; they also send `Referrer-Policy: no-referrer` and no-store cache
-headers.
+Either choice spends the ticket exactly once and adds the order's purchase
+handle to, and extends, the `fm_purchase` cookie list; the other choice and
+later reads answer a generic `404 {"code":"not_found","message":"ticket not found"}`.
+The buyer can then redeem the claim code on `/redeem`, on `/purchase`, or via
+`POST /v1/public/claims/redeem`, which also adds and extends the cookie list.
+The public claim preview and ticket routes are limited to 60 requests per
+minute per client IP and answer `429 rate_limited` when exceeded; they also
+send `Referrer-Policy: no-referrer` and no-store cache headers.
 
 ### Claim code
 
@@ -2395,10 +2419,10 @@ carry the ticket token or claim code.
 | `DELETE /v1/integration-links/:id?project_id=` | Query `project_id` | `204` | `400`, `401`, `404` unknown/foreign/already revoked. |
 | `POST /v1/public/integrations/:token/claim-code` | Strict `{idempotency_key (8-128 printable ASCII), payment_code?, channel?, amount_minor?}`; no key | `200 {"claim_code"}` | Generic `404 not_found integration link not found` for unknown/malformed/revoked token; `400`; `429` over 60/min/IP. Retry same key after `503`. |
 | `GET /v1/public/tickets/:token` | Path token | `TicketView`: `{name, description, image_url, price_minor, currency, quota, quota_unit, validity_seconds, seller_name, channel, expires_at}` | Unknown/spent/expired/invalid token: `404 not_found ticket not found` with no-store and no-referrer. `429 rate_limited` over 60/min/IP. |
-| `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at}`; no `use_link` | Same generic `404` after spend/expiry; `429`. One spend wins. |
-| `POST /v1/public/tickets/:token/claim-code` | None | `{claim_code}` | Same generic `404` after spend/expiry; `429`. One spend wins. |
+| `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at}`; no `use_link`; sets/extends the `fm_purchase` cookie list | Same generic `404` after spend/expiry; `429`. One spend wins. |
+| `POST /v1/public/tickets/:token/claim-code` | None | `{claim_code}`; sets/extends the `fm_purchase` cookie list | Same generic `404` after spend/expiry; `429`. One spend wins. |
 | `POST /v1/public/claims/preview` | `{claim_code}` | `ClaimPreview`: `{name, description, image_url, price_minor, currency, quota, quota_unit, validity_seconds, seller_name, endpoint_url, created_at}` | `400` invalid body; generic `404 not_found claim not found` for unknown/redeemed code; `429` over 60/min/IP. No write. No-store and no-referrer. Never log the code. |
-| `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` (`use_link` is `<service_url>?hb_use=<secret>` or `&hb_use=<secret>` when present) | `400` invalid body; `404` unknown/invalid code (generic); `409` claim not redeemable; `429` rate limit. Never log the code or the use link. Show secret once. |
+| `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` (`use_link` is `<service_url>?hb_use=<secret>` or `&hb_use=<secret>` when present); sets/extends the `fm_purchase` cookie list | `400` invalid body; `404` unknown/invalid code (generic); `409` claim not redeemable; `429` rate limit. Never log the code or the use link. Show secret once. |
 
 ### Paid notice
 
@@ -2422,10 +2446,11 @@ No auth unless noted.
 | `GET /v1/public/config` | None | `{"buyer_url": string or null}` | `200`; buyer host for building ticket links. |
 | `GET /v1/public/items/:linkId` | Path public link id | `PublicItem` with `on_sale` and derived reason when not on sale, `purchasable` true only when on sale and the live path is Provider checkout | `404` unknown item; `401` never required. `purchasable: false` means checkout will refuse with the derived reason. |
 | `POST /v1/public/coupons/quote` | `{sellable_item_link_id, code}` | `{valid:true, discount_minor, final_price_minor}` or `{valid:false}` | `400` bad body; `404` unknown item; `409` unavailable coupon state. |
-| `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}` (live config URL), sets `fm_purchase` cookie | `400` schema; `404` item; `409` not on sale (with reason code) or idempotency conflict; `503` reservation unavailable. Never falls back to `/purchase`. Retry same idempotency key; never log recovery email. |
-| `GET /v1/public/purchase` | Cookie or `Authorization: Bearer <purchase handle>` | `PurchaseStatus` including `service_url`, `access_active`, and `use_link` | `404` missing/unknown/mismatched handles; `401` never; clear cookie if stale. |
+| `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}` (live config URL), adds the handle to the `fm_purchase` cookie list (newest first, no duplicates, cap 5) | `400` schema; `404` item; `409` not on sale (with reason code) or idempotency conflict; `503` reservation unavailable. Never falls back to `/purchase`. Retry same idempotency key; never log recovery email. |
+| `GET /v1/public/purchase?order_id=` | Cookie list or `Authorization: Bearer <purchase handle>`; optional `order_id` selects an entry from the list | `PurchaseStatus` including `service_url`, `access_active`, and `use_link` | `404` missing/unknown/mismatched handles or order not in list; `401` never; clear cookie if every handle is stale. |
+| `GET /v1/public/purchases` | Cookie list (`fm_purchase`) | `{purchases:[{order_id, offer_name, created_at, payment_status, fulfillment_status, claimed_at, access_active, use_link}]}` newest first, skipping unknown handles; `use_link` only while active | `200 {purchases:[]}` when empty; clear cookie if every handle is stale. |
 | `POST /v1/public/claims/preview` | `{claim_code}` | `ClaimPreview`: item, price, quota, validity, seller and endpoint facts from the order snapshot | `400` bad body; generic `404 not_found` for unknown/redeemed code; `429` over 60/min/IP. No-store and no-referrer. |
-| `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}` | `400`, `404` unknown/spent, `409` claim not redeemable, `429`. Never log the code or use link. Show secret once. |
+| `POST /v1/public/claims/redeem` | `{claim_code}` | `{entitlement_id, access_secret, expires_at, use_link}`; sets/extends the `fm_purchase` cookie list | `400`, `404` unknown/spent, `409` claim not redeemable, `429`. Never log the code or use link. Show secret once. |
 
 ### Purchase recovery
 
@@ -2436,7 +2461,7 @@ No auth for request/verify; Bearer recovery session for orders/handle.
 | `POST /v1/public/purchase-recovery` | `{email}` | `202 {received:true}` always on valid email | `400` invalid email; `429` throttled. Do not reveal whether email matched. |
 | `POST /v1/public/purchase-recovery/verify` | `{email, code (6 digits)}` | `{recovery_session}` | `400` bad format; `404`/`403` invalid or expired code or too many attempts; `429`. Code lasts 15 minutes, single-use, five attempts max. |
 | `GET /v1/public/purchase-recovery/orders` | Bearer recovery session | `{orders:[{order_id, item_slug, purchased_at}]}` | `404` missing/expired session. |
-| `POST /v1/public/purchase-recovery/handle` | Bearer session, `{order_id}` | `{received:true}`, sets purchase cookie | `404` session/order; `400` body. Browser then opens `/purchase`. |
+| `POST /v1/public/purchase-recovery/handle` | Bearer session, `{order_id}` | `{received:true}`, adds the handle to the `fm_purchase` cookie list and extends its 30-day life | `404` session/order; `400` body. Browser then opens `/purchase` or `/purchases`. |
 
 ### Usage API endpoints
 

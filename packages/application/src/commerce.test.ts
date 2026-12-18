@@ -220,6 +220,11 @@ function fixture(
     issueReplacementHandle: vi.fn(
       async (): Promise<'ok' | 'not_found' | 'claim_not_redeemable'> => 'ok',
     ),
+    ensurePurchaseHandle: vi.fn(async (input) => ({
+      handleHash: input.handleHash,
+      nonceCiphertext: input.nonceCiphertext,
+      keyVersion: input.keyVersion,
+    })),
     issueSupportHandle: vi.fn(async () => 'ok' as const),
     purgeRecoveryData: vi.fn(async () => undefined),
     getRecoveryEmail: vi.fn(async () => null),
@@ -954,6 +959,70 @@ describe('commerce use cases', () => {
     expect(f.encryption.decrypt(redeemed.accessSecretCiphertext)).toBe(
       'random-1',
     );
+  });
+
+  it('returns the existing purchase handle when redemption extends it', async () => {
+    const f = fixture();
+    const existing = f.handles.sign('existing-nonce');
+    vi.mocked(f.store.ensurePurchaseHandle!).mockResolvedValueOnce({
+      handleHash: existing.hash,
+      nonceCiphertext: f.encryption.encrypt('existing-nonce'),
+      keyVersion: 'v1',
+    });
+    vi.mocked(f.store.redeemClaim).mockResolvedValueOnce({
+      status: 'redeemed',
+      orderId: 'order-1',
+      entitlementId: 'entitlement-1',
+      expiresAt: new Date('2026-10-30T12:00:00Z'),
+      serviceUrl: null,
+    });
+    const redeemed = await f.useCases.redeemClaim(
+      { claim_code: 'code-1' },
+      '203.0.113.5',
+    );
+    expect(redeemed.purchase_handle).toBe(existing.raw);
+    const input = vi.mocked(f.store.ensurePurchaseHandle!).mock.calls[0]![0];
+    expect(input).toMatchObject({
+      orderId: 'order-1',
+      keyVersion: 'v1',
+      expiresAt: new Date('2026-11-28T12:00:00Z'),
+      now: new Date('2026-10-29T12:00:00Z'),
+    });
+    expect(
+      f.handles.sign(f.encryption.decrypt(input.nonceCiphertext)).hash,
+    ).toBe(input.handleHash);
+  });
+
+  it('keeps redemption working when the purchase handle cannot be added', async () => {
+    const f = fixture();
+    vi.mocked(f.store.ensurePurchaseHandle!).mockRejectedValueOnce(
+      new Error('database unavailable'),
+    );
+    vi.mocked(f.store.redeemClaim).mockResolvedValueOnce({
+      status: 'redeemed',
+      orderId: 'order-1',
+      entitlementId: 'entitlement-1',
+      expiresAt: new Date('2026-10-30T12:00:00Z'),
+      serviceUrl: null,
+    });
+    const redeemed = await f.useCases.redeemClaim(
+      { claim_code: 'code-1' },
+      '203.0.113.5',
+    );
+    expect(redeemed).toMatchObject({
+      entitlement_id: 'entitlement-1',
+      access_secret: 'random-1',
+    });
+    expect(redeemed).not.toHaveProperty('purchase_handle');
+    expect(f.log.warn).toHaveBeenCalledWith(
+      {
+        event: 'purchase_handle.ensure.failed',
+        order_id: 'order-1',
+        cause: 'database unavailable',
+      },
+      'purchase handle was not added for this order',
+    );
+    expect(JSON.stringify(f.log.warn.mock.calls)).not.toContain('random-1');
   });
 
   it('appends hb_use to a service URL that already has a query', async () => {

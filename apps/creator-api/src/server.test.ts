@@ -327,6 +327,7 @@ function creatorServer(
     offers?: OfferStore;
     reads?: CreatorReadStore;
     operatorToken?: string;
+    handles?: PurchaseHandleSigner;
   } = {},
 ): FastifyInstance {
   return createServer({
@@ -344,7 +345,7 @@ function creatorServer(
       ...creator,
     } as CreatorService,
     connections,
-    handles: {} as PurchaseHandleSigner,
+    handles: options.handles ?? ({} as PurchaseHandleSigner),
     encryption: claimEncryption,
     hashKey: (raw) => `hashed:${raw}`,
     ticketBaseUrl: 'https://dash.example',
@@ -4701,6 +4702,11 @@ function purchaseServer(
       orderIds: ['3f0e8a7c-1b2d-4c6e-8a90-123456789abc'],
     })),
     issueReplacementHandle: vi.fn(async () => {}),
+    ensurePurchaseHandle: vi.fn(async () => ({
+      handleHash: hash(statusHandle),
+      nonceCiphertext: encryption.encrypt('status-nonce'),
+      keyVersion: 'v1',
+    })),
     redeemClaim: vi.fn(async () => ({ status: 'not_found' as const })),
     findClaimPreview: vi.fn(async () => null),
     getPurchaseStatus: vi.fn(async (handleHash: string) =>
@@ -4754,7 +4760,14 @@ function purchaseServer(
     ticketBaseUrl: options.ticketBaseUrl,
     trustProxy: options.trustProxy ?? true,
   });
-  return { server, store, checkoutHandle, statusHandle, recoverySession };
+  return {
+    server,
+    store,
+    handles,
+    checkoutHandle,
+    statusHandle,
+    recoverySession,
+  };
 }
 
 function responseCookies(response: {
@@ -4791,9 +4804,11 @@ describe('purchase handle cookie transport', () => {
       value.startsWith('fm_purchase='),
     );
     expect(cookie).toContain(
-      `fm_purchase=${encodeURIComponent(fixture.checkoutHandle)}`,
+      `fm_purchase=${encodeURIComponent(
+        JSON.stringify([fixture.checkoutHandle]),
+      )}`,
     );
-    expect(cookie).toContain('Path=/v1/public/purchase');
+    expect(cookie).toContain('Path=/v1/public');
     expect(cookie).toContain('Max-Age=2592000');
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=None');
@@ -4962,11 +4977,324 @@ describe('purchase handle cookie transport', () => {
     expect(response.statusCode).toBe(404);
     expect(response.json()).toMatchObject({ code: 'not_found' });
     expect(responseCookies(response)[0]).toContain(
-      'fm_purchase=; Path=/v1/public/purchase; Max-Age=0',
+      'fm_purchase=; Path=/v1/public; Max-Age=0',
     );
     expect(responseCookies(response)[0]).toContain(
       'HttpOnly; SameSite=None; Secure',
     );
+    expect(responseCookies(response)[1]).toContain(
+      'fm_purchase=; Path=/v1/public/purchase; Max-Age=0',
+    );
+  });
+
+  function purchaseCookieHandles(response: {
+    headers: Record<string, unknown>;
+  }): string[] {
+    const cookie = responseCookies(response).find((value) =>
+      value.startsWith('fm_purchase='),
+    );
+    const value = cookie?.split(';')[0]?.slice('fm_purchase='.length) ?? '';
+    return JSON.parse(decodeURIComponent(value)) as string[];
+  }
+
+  it('adds a new checkout handle to the list, newest first and deduped', async () => {
+    const fixture = purchaseServer();
+    server = fixture.server;
+    const existing = ['older-handle', fixture.checkoutHandle, 'oldest-handle'];
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/checkouts',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(JSON.stringify(existing))}`,
+        'sec-fetch-site': 'same-origin',
+      },
+      payload: {
+        sellable_item_link_id: 'starter-pack',
+        idempotency_key: '11111111-1111-4111-8111-111111111112',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(purchaseCookieHandles(response)).toEqual([
+      fixture.checkoutHandle,
+      'older-handle',
+      'oldest-handle',
+    ]);
+    expect(responseCookies(response)).toHaveLength(1);
+  });
+
+  it('caps the purchase list at five newest handles', async () => {
+    const fixture = purchaseServer();
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/checkouts',
+      payload: {
+        sellable_item_link_id: 'starter-pack',
+        idempotency_key: '11111111-1111-4111-8111-111111111113',
+      },
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(
+          JSON.stringify([
+            'handle-1',
+            'handle-2',
+            'handle-3',
+            'handle-4',
+            'handle-5',
+          ]),
+        )}`,
+        'sec-fetch-site': 'same-origin',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(purchaseCookieHandles(response)).toEqual([
+      fixture.checkoutHandle,
+      'handle-1',
+      'handle-2',
+      'handle-3',
+      'handle-4',
+    ]);
+  });
+
+  it('migrates a legacy single-handle cookie into the list and clears the old path', async () => {
+    const fixture = purchaseServer();
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/checkouts',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent('legacy-handle')}`,
+        'sec-fetch-site': 'same-origin',
+      },
+      payload: {
+        sellable_item_link_id: 'starter-pack',
+        idempotency_key: '11111111-1111-4111-8111-111111111114',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(responseCookies(response)).toHaveLength(2);
+    expect(purchaseCookieHandles(response)).toEqual([
+      fixture.checkoutHandle,
+      'legacy-handle',
+    ]);
+    expect(responseCookies(response)[0]).toContain('Path=/v1/public;');
+    expect(responseCookies(response)[1]).toContain(
+      'fm_purchase=; Path=/v1/public/purchase; Max-Age=0',
+    );
+  });
+
+  it('migrates a legacy single-handle cookie on purchase status read', async () => {
+    const fixture = purchaseServer();
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(fixture.statusHandle)}`,
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().order_id).toBe(
+      '3f0e8a7c-1b2d-4c6e-8a90-123456789abc',
+    );
+    expect(responseCookies(response)).toHaveLength(2);
+    expect(purchaseCookieHandles(response)).toEqual([fixture.statusHandle]);
+    expect(responseCookies(response)[0]).toContain('Path=/v1/public;');
+    expect(responseCookies(response)[1]).toContain(
+      'fm_purchase=; Path=/v1/public/purchase; Max-Age=0',
+    );
+  });
+
+  it('adds a recovery handle to an existing list', async () => {
+    const fixture = purchaseServer({ dashboardOrigin: 'https://dash.example' });
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/purchase-recovery/handle',
+      headers: {
+        authorization: `Bearer ${fixture.recoverySession}`,
+        cookie: `fm_purchase=${encodeURIComponent(JSON.stringify(['older-handle']))}`,
+      },
+      payload: { order_id: '3f0e8a7c-1b2d-4c6e-8a90-123456789abc' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ received: true });
+    const handles = purchaseCookieHandles(response);
+    expect(handles).toHaveLength(2);
+    expect(handles[1]).toBe('older-handle');
+    expect(handles[0]).not.toBe('older-handle');
+  });
+
+  it('adds the handle to the list after claim redemption and strips it from JSON', async () => {
+    const fixture = purchaseServer({
+      useSecret: {
+        serviceUrl: 'https://creator.example/use',
+        secret: 'use-secret-1',
+      },
+    });
+    server = fixture.server;
+    vi.mocked(fixture.store.redeemClaim).mockResolvedValueOnce({
+      status: 'redeemed',
+      orderId: '3f0e8a7c-1b2d-4c6e-8a90-123456789abc',
+      entitlementId: 'entitlement-1',
+      expiresAt: new Date('2026-10-30T12:00:00Z'),
+      serviceUrl: 'https://creator.example/use',
+    });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/public/claims/redeem',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(JSON.stringify(['older-handle']))}`,
+        'sec-fetch-site': 'same-origin',
+      },
+      payload: { claim_code: 'code-1' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      entitlement_id: 'entitlement-1',
+      expires_at: '2026-10-30T12:00:00.000Z',
+      use_link: expect.stringContaining('https://creator.example/use?hb_use='),
+    });
+    expect(response.json()).not.toHaveProperty('purchase_handle');
+    expect(purchaseCookieHandles(response)).toEqual([
+      fixture.statusHandle,
+      'older-handle',
+    ]);
+    expect(responseCookies(response)[0]).toContain('Path=/v1/public;');
+    expect(responseCookies(response)[0]).toContain('Max-Age=2592000');
+  });
+
+  it('lists remembered purchases newest first with the active use link', async () => {
+    const fixture = purchaseServer({
+      useSecret: {
+        serviceUrl: 'https://creator.example/use',
+        secret: 'use-secret-1',
+      },
+    });
+    server = fixture.server;
+    const secondHandle = fixture.handles.sign('second-nonce').raw;
+    const getStatus = vi.mocked(fixture.store.getPurchaseStatus);
+    const base = await getStatus(hash(fixture.statusHandle), new Date());
+    if (!base) throw new Error('missing fixture status');
+    getStatus.mockImplementation(async (handleHash) => {
+      if (handleHash === hash(fixture.statusHandle)) return base;
+      if (handleHash === hash(secondHandle))
+        return {
+          ...base,
+          orderId: 'order-2',
+          createdAt: new Date('2026-03-02T00:00:00Z'),
+        };
+      return null;
+    });
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchases',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(
+          JSON.stringify([
+            secondHandle,
+            'unknown-handle',
+            fixture.statusHandle,
+          ]),
+        )}`,
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      purchases: [
+        {
+          order_id: 'order-2',
+          offer_name: 'Starter',
+          created_at: '2026-03-02T00:00:00.000Z',
+          payment_status: 'paid',
+          fulfillment_status: 'fulfilled',
+          claimed_at: null,
+          access_active: true,
+          use_link: 'https://creator.example/use?hb_use=use-secret-1',
+        },
+        {
+          order_id: '3f0e8a7c-1b2d-4c6e-8a90-123456789abc',
+          offer_name: 'Starter',
+          created_at: '2026-03-01T00:00:00.000Z',
+          payment_status: 'paid',
+          fulfillment_status: 'fulfilled',
+          claimed_at: null,
+          access_active: true,
+          use_link: 'https://creator.example/use?hb_use=use-secret-1',
+        },
+      ],
+    });
+    expect(responseCookies(response)).toEqual([]);
+  });
+
+  it('returns an empty purchase list and clears handles that no longer resolve', async () => {
+    const fixture = purchaseServer({ purchaseStatus: null });
+    server = fixture.server;
+    const missing = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchases',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent('expired-handle')}`,
+      },
+    });
+    expect(missing.statusCode).toBe(200);
+    expect(missing.json()).toEqual({ purchases: [] });
+    expect(responseCookies(missing)[0]).toContain(
+      'fm_purchase=; Path=/v1/public; Max-Age=0',
+    );
+
+    const empty = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchases',
+    });
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json()).toEqual({ purchases: [] });
+    expect(responseCookies(empty)).toEqual([]);
+  });
+
+  it('selects one purchase by order_id from the list', async () => {
+    const fixture = purchaseServer();
+    server = fixture.server;
+    const secondHandle = fixture.handles.sign('second-nonce').raw;
+    const getStatus = vi.mocked(fixture.store.getPurchaseStatus);
+    const base = await getStatus(hash(fixture.statusHandle), new Date());
+    if (!base) throw new Error('missing fixture status');
+    getStatus.mockImplementation(async (handleHash) => {
+      if (handleHash === hash(fixture.statusHandle)) return base;
+      if (handleHash === hash(secondHandle))
+        return { ...base, orderId: 'order-2' };
+      return null;
+    });
+    const cookie = `fm_purchase=${encodeURIComponent(
+      JSON.stringify([fixture.statusHandle, secondHandle]),
+    )}`;
+    const selected = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase?order_id=order-2',
+      headers: { cookie },
+    });
+    expect(selected.statusCode).toBe(200);
+    expect(selected.json()).toMatchObject({ order_id: 'order-2' });
+
+    const unknown = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase?order_id=missing',
+      headers: { cookie },
+    });
+    expect(unknown.statusCode).toBe(404);
+    expect(responseCookies(unknown)).toEqual([]);
+
+    const headerMismatch = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase?order_id=missing',
+      headers: { authorization: `Bearer ${fixture.statusHandle}` },
+    });
+    expect(headerMismatch.statusCode).toBe(404);
+    const headerMatch = await server.inject({
+      method: 'GET',
+      url: `/v1/public/purchase?order_id=${encodeURIComponent(base.orderId)}`,
+      headers: { authorization: `Bearer ${fixture.statusHandle}` },
+    });
+    expect(headerMatch.statusCode).toBe(200);
   });
 
   it('does not clear a cookie for an invalid header-only client', async () => {
@@ -5035,7 +5363,7 @@ describe('purchase handle cookie transport', () => {
     const cookie = responseCookies(checkout).find((value) =>
       value.startsWith('fm_purchase='),
     );
-    expect(cookie).toContain('Path=/v1/public/purchase');
+    expect(cookie).toContain('Path=/v1/public');
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Lax');
     expect(cookie).toContain('Secure');
@@ -6063,6 +6391,101 @@ describe('off-platform ticket routes', () => {
     expect(response.json()).not.toHaveProperty('access_secret');
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).not.toContain(token);
+  });
+
+  it('adds the redeemed ticket handle to the list and omits it from JSON', async () => {
+    const ticketHandles = createPurchaseHandleSigner('v1', '22'.repeat(32));
+    const signed = ticketHandles.sign('ticket-handle-nonce');
+    const store = ticketStore({
+      findTicketByTokenHash: vi.fn(async () => ticket()),
+      spendTicket: vi.fn(async () => ({
+        status: 'spent' as const,
+        entitlementId: 'entitlement-1',
+        expiresAt: new Date('2026-01-02T00:00:00Z'),
+      })),
+      ensurePurchaseHandle: vi.fn(async () => ({
+        handleHash: signed.hash,
+        nonceCiphertext: claimEncryption.encrypt('ticket-handle-nonce'),
+        keyVersion: 'v1',
+      })),
+    });
+    server = creatorServer(
+      inMemoryConnections(),
+      {
+        reserve: vi.fn(async () => ({
+          status: 'reserved' as const,
+          reservationId: 'reservation-1',
+          expiresAt: new Date('2030-02-01T00:00:00Z'),
+        })),
+        confirm: vi.fn(async () => 'consumed' as const),
+      },
+      { store, handles: ticketHandles },
+    );
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/public/tickets/${token}/redeem`,
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(JSON.stringify(['older-handle']))}`,
+        'sec-fetch-site': 'same-origin',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      entitlement_id: 'entitlement-1',
+      access_secret: expect.any(String),
+    });
+    expect(response.json()).not.toHaveProperty('purchase_handle');
+    const cookie = responseCookies(response).find((value) =>
+      value.startsWith('fm_purchase='),
+    );
+    expect(cookie).toContain('Path=/v1/public;');
+    const value = cookie?.split(';')[0]?.slice('fm_purchase='.length) ?? '';
+    expect(JSON.parse(decodeURIComponent(value))).toEqual([
+      signed.raw,
+      'older-handle',
+    ]);
+  });
+
+  it('adds the ticket claim-code handle to the list and returns only the claim code', async () => {
+    const ticketHandles = createPurchaseHandleSigner('v1', '22'.repeat(32));
+    const signed = ticketHandles.sign('ticket-claim-nonce');
+    const store = ticketStore({
+      findTicketByTokenHash: vi.fn(async () => ticket()),
+      spendTicket: vi.fn(async () => ({
+        status: 'spent' as const,
+        claimId: 'claim-1',
+      })),
+      ensurePurchaseHandle: vi.fn(async () => ({
+        handleHash: signed.hash,
+        nonceCiphertext: claimEncryption.encrypt('ticket-claim-nonce'),
+        keyVersion: 'v1',
+      })),
+    });
+    server = creatorServer(
+      inMemoryConnections(),
+      {
+        reserve: vi.fn(async () => ({
+          status: 'reserved' as const,
+          reservationId: 'reservation-1',
+          expiresAt: new Date('2030-02-01T00:00:00Z'),
+        })),
+        confirm: vi.fn(async () => 'consumed' as const),
+      },
+      { store, handles: ticketHandles },
+    );
+    const response = await server.inject({
+      method: 'POST',
+      url: `/v1/public/tickets/${token}/claim-code`,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ claim_code: expect.any(String) });
+    expect(response.json()).not.toHaveProperty('purchase_handle');
+    const cookie = responseCookies(response).find((value) =>
+      value.startsWith('fm_purchase='),
+    );
+    expect(cookie).toContain('Path=/v1/public;');
+    const value = cookie?.split(';')[0]?.slice('fm_purchase='.length) ?? '';
+    expect(JSON.parse(decodeURIComponent(value))).toEqual([signed.raw]);
   });
 
   it('records an external payment code on the sale and returns only the claim code', async () => {

@@ -171,7 +171,8 @@ export function RecoverPage() {
             </p>
             <a className="button" href="/purchase">
               View purchase
-            </a>
+            </a>{' '}
+            <a href="/purchases">Your purchases</a>
           </div>
         ) : null}
 

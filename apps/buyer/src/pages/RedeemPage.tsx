@@ -118,14 +118,15 @@ export function RedeemPage() {
           stateDetail="Claimed"
           lost={
             useLink
-              ? 'Keep this link safe. It is shown only now, and the claim code cannot be used again. Ask the seller for support if you lose it.'
-              : 'Keep this key safe. It is shown only now, and the claim code cannot be used again. Ask the seller for support if you lose it.'
+              ? 'Copy and save this link now. This browser is only a reminder; it is not a copy of the link. The claim code cannot be used again. Ask the seller for support if you lose it.'
+              : 'Copy and save this key now. It is shown only now, and the claim code cannot be used again. Ask the seller for support if you lose it.'
           }
           actions={
             <>
               <button className="secondary" type="button" onClick={reset}>
                 Redeem another code
               </button>
+              <a href="/purchases">Your purchases</a>
               <a href="/recover">Recover purchase</a>
             </>
           }
@@ -264,8 +265,8 @@ export function RedeemPage() {
         </form>
 
         <p className="muted">
-          Only have your purchase email?{' '}
-          <a href="/recover">Recover a purchase</a>.
+          Already claimed? <a href="/purchases">See your purchases</a>. Only
+          have your purchase email? <a href="/recover">Recover a purchase</a>.
         </p>
       </section>
     </BuyerShell>

@@ -3,6 +3,7 @@ import type {
   ClaimPreview,
   ClaimRedemptionResponse,
   PublicItem,
+  PurchaseList,
   PurchaseStatus,
   RecoveryHandleResponse,
   RecoveryOrders,
@@ -78,7 +79,14 @@ export const api = {
       discount_minor?: number;
       final_price_minor?: number;
     }>('POST', '/v1/public/coupons/quote', input),
-  purchaseStatus: () => request<PurchaseStatus>('GET', '/v1/public/purchase'),
+  purchaseStatus: (orderId?: string) =>
+    request<PurchaseStatus>(
+      'GET',
+      orderId
+        ? `/v1/public/purchase?order_id=${encodeURIComponent(orderId)}`
+        : '/v1/public/purchase',
+    ),
+  purchases: () => request<PurchaseList>('GET', '/v1/public/purchases'),
   previewClaim: (claim_code: string) =>
     request<ClaimPreview>('POST', '/v1/public/claims/preview', {
       claim_code,

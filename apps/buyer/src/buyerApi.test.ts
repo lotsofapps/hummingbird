@@ -112,6 +112,26 @@ describe('buyer API client', () => {
 
     fetchMock.mockReturnValueOnce(
       json(200, {
+        payment_status: 'paid',
+        fulfillment_status: 'fulfilled',
+        claim_code: null,
+      }),
+    );
+    await api.purchaseStatus('order 1');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/public/purchase?order_id=order%201',
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, { purchases: [] }));
+    expect(await api.purchases()).toEqual({ purchases: [] });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/public/purchases',
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    );
+
+    fetchMock.mockReturnValueOnce(
+      json(200, {
         entitlement_id: 'entitlement-1',
         access_secret: 'secret-1',
         expires_at: '2026-12-01T00:00:00.000Z',

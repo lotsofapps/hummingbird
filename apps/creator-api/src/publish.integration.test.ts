@@ -213,7 +213,18 @@ async function completePurchase(
   expect(checkout.statusCode).toBe(200);
   const orderId = checkout.json<{ order_id: string }>().order_id;
   const cookie = String(checkout.headers['set-cookie']);
-  const purchaseHandle = /fm_purchase=([^;]+)/.exec(cookie)?.[1];
+  const purchaseCookieValue = /fm_purchase=([^;]+)/.exec(cookie)?.[1];
+  const decodedPurchaseCookie = purchaseCookieValue
+    ? decodeURIComponent(purchaseCookieValue)
+    : '';
+  let purchaseHandle: string | undefined;
+  try {
+    const parsed: unknown = JSON.parse(decodedPurchaseCookie);
+    if (Array.isArray(parsed) && typeof parsed[0] === 'string')
+      purchaseHandle = parsed[0];
+  } catch {
+    purchaseHandle = decodedPurchaseCookie || undefined;
+  }
   if (!purchaseHandle)
     throw new Error('checkout did not set a purchase handle');
 

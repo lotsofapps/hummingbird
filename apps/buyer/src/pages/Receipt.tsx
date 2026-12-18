@@ -80,7 +80,8 @@ export function ReceiptAccess({
             <CopySecret secret={useLink} />
           </div>
           <p className="receipt-note">
-            Open this link to use {offerName}. Keep it private; it works while
+            Open this link to use {offerName}. Copy and save it now. The browser
+            reminder is not a copy of this link. Keep it private; it works while
             your access is active.
           </p>
           <dl className="receipt-facts">

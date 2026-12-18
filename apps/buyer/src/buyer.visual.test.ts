@@ -111,6 +111,20 @@ const stubs: Record<string, unknown> = {
     access_active: false,
     use_link: null,
   },
+  '/v1/public/purchases': {
+    purchases: [
+      {
+        order_id: order.id,
+        offer_name: item.display_metadata.name,
+        created_at: fixtureTime,
+        payment_status: 'paid',
+        fulfillment_status: 'fulfilled',
+        claimed_at: null,
+        access_active: false,
+        use_link: null,
+      },
+    ],
+  },
 };
 
 const mimeTypes: Record<string, string> = {
@@ -384,6 +398,12 @@ describe('buyer visual', () => {
           heading: 'Redeem a claim code',
           content: 'button:has-text("Check code")',
         },
+        {
+          name: 'purchases',
+          path: '/purchases',
+          heading: 'Your purchases',
+          content: 'a[href="/purchase?order_id=order_1"]',
+        },
       ];
       for (const width of [390, 1280]) {
         for (const entry of pages) {
@@ -467,6 +487,43 @@ describe('buyer visual', () => {
         expect(purchase.failures).toEqual([]);
       } finally {
         await purchase.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'lists remembered purchases with a purchase page link and a copy reminder',
+    { timeout: 120_000 },
+    async () => {
+      const purchases = await openPage(browser!, 390, origin, '/purchases');
+      try {
+        await visible(
+          purchases.page.getByRole('heading', {
+            level: 1,
+            name: 'Your purchases',
+          }),
+          'purchases heading',
+        );
+        await visible(
+          purchases.page.locator('a[href="/purchase?order_id=order_1"]'),
+          'purchase page link',
+        );
+        expect(
+          (
+            await purchases.page.locator('[data-purchases-page]').innerText()
+          ).trim(),
+        ).toContain('Demo item');
+        expect(
+          (
+            await purchases.page.locator('[data-purchases-page]').innerText()
+          ).trim(),
+        ).toContain('reminder');
+        expect(
+          await purchases.page.locator('a[href="/recover"]').count(),
+        ).toBeGreaterThanOrEqual(1);
+        expect(purchases.failures).toEqual([]);
+      } finally {
+        await purchases.page.context().close();
       }
     },
   );

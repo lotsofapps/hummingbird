@@ -736,9 +736,30 @@ suite('Off-platform tickets', () => {
 
     const redeemed = await commerce.redeemTicket(token, 'client-a');
     expect(redeemed.access_secret.length).toBeGreaterThanOrEqual(32);
+    expect(redeemed.purchase_handle).toEqual(expect.any(String));
     expect(new Date(redeemed.expires_at).getTime()).toBe(
       clock.now.getTime() + 86_400_000,
     );
+    const handle = await pool.query<{
+      handle_hash: string;
+      key_version: string;
+      expires_at: Date;
+    }>(
+      'SELECT handle_hash, key_version, expires_at FROM purchase_handle WHERE creator_id = $1 AND order_id = $2',
+      [seeded.creatorId, minted.order_id],
+    );
+    expect(handle.rows[0]).toMatchObject({
+      handle_hash: sha256(redeemed.purchase_handle!),
+      key_version: 'v1',
+      expires_at: new Date(clock.now.getTime() + 30 * 24 * 60 * 60 * 1000),
+    });
+    await expect(
+      commerce.purchaseStatus(redeemed.purchase_handle!),
+    ).resolves.toMatchObject({
+      order_id: minted.order_id,
+      payment_status: 'paid',
+      fulfillment_status: 'fulfilled',
+    });
 
     const entitlement = await pool.query<{
       quota: string;
@@ -785,6 +806,86 @@ suite('Off-platform tickets', () => {
     });
   });
 
+  it('keeps an unexpired purchase handle, extends its expiry, and replaces an expired one', async () => {
+    const seeded = await seed();
+    const clock = { now: new Date('2026-01-01T00:00:00Z') };
+    const fake = fakeCreator({});
+    const commerce = useCases(fake.service, clock);
+    const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
+    const signer = createPurchaseHandleSigner('v1', '22'.repeat(32));
+    const first = signer.sign('first-handle-nonce');
+    const second = signer.sign('second-handle-nonce');
+    const third = signer.sign('third-handle-nonce');
+    const expiresAt = (days: number) =>
+      new Date(clock.now.getTime() + days * 24 * 60 * 60 * 1000);
+
+    await expect(
+      store.ensurePurchaseHandle({
+        orderId: '00000000-0000-4000-8000-000000000000',
+        handleHash: first.hash,
+        nonceCiphertext: encryption.encrypt('first-handle-nonce'),
+        keyVersion: 'v1',
+        expiresAt: expiresAt(30),
+        now: clock.now,
+      }),
+    ).resolves.toBeNull();
+
+    const inserted = await store.ensurePurchaseHandle({
+      orderId: minted.order_id,
+      handleHash: first.hash,
+      nonceCiphertext: encryption.encrypt('first-handle-nonce'),
+      keyVersion: 'v1',
+      expiresAt: expiresAt(10),
+      now: clock.now,
+    });
+    expect(inserted).toEqual({
+      handleHash: first.hash,
+      nonceCiphertext: expect.any(String),
+      keyVersion: 'v1',
+    });
+    expect(encryption.decrypt(inserted!.nonceCiphertext)).toBe(
+      'first-handle-nonce',
+    );
+
+    const kept = await store.ensurePurchaseHandle({
+      orderId: minted.order_id,
+      handleHash: second.hash,
+      nonceCiphertext: encryption.encrypt('second-handle-nonce'),
+      keyVersion: 'v2',
+      expiresAt: expiresAt(30),
+      now: new Date('2026-01-05T00:00:00Z'),
+    });
+    expect(kept?.handleHash).toBe(first.hash);
+    expect(kept?.keyVersion).toBe('v1');
+    const extended = await pool.query<{ expires_at: Date }>(
+      'SELECT expires_at FROM purchase_handle WHERE order_id = $1',
+      [minted.order_id],
+    );
+    expect(extended.rows[0]?.expires_at).toEqual(expiresAt(30));
+
+    const replaced = await store.ensurePurchaseHandle({
+      orderId: minted.order_id,
+      handleHash: third.hash,
+      nonceCiphertext: encryption.encrypt('third-handle-nonce'),
+      keyVersion: 'v2',
+      expiresAt: expiresAt(60),
+      now: expiresAt(31),
+    });
+    expect(replaced?.handleHash).toBe(third.hash);
+    expect(replaced?.keyVersion).toBe('v2');
+    expect(encryption.decrypt(replaced!.nonceCiphertext)).toBe(
+      'third-handle-nonce',
+    );
+    const row = await pool.query<{ handle_hash: string; expires_at: Date }>(
+      'SELECT handle_hash, expires_at FROM purchase_handle WHERE order_id = $1',
+      [minted.order_id],
+    );
+    expect(row.rows[0]).toEqual({
+      handle_hash: third.hash,
+      expires_at: expiresAt(60),
+    });
+  });
+
   it('spends a ticket by code generation and creates the entitlement only when the code is redeemed', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
@@ -795,6 +896,7 @@ suite('Off-platform tickets', () => {
 
     const generated = await commerce.claimTicketCode(token, 'client-a');
     expect(generated.claim_code.length).toBeGreaterThanOrEqual(32);
+    expect(generated.purchase_handle).toEqual(expect.any(String));
     const before = await pool.query(
       'SELECT 1 FROM entitlement WHERE creator_id = $1',
       [seeded.creatorId],
@@ -819,7 +921,13 @@ suite('Off-platform tickets', () => {
     expect(redeemed).toMatchObject({
       entitlement_id: expect.any(String),
       access_secret: expect.any(String),
+      purchase_handle: generated.purchase_handle,
     });
+    const handles = await pool.query(
+      'SELECT 1 FROM purchase_handle WHERE creator_id = $1',
+      [seeded.creatorId],
+    );
+    expect(handles.rowCount).toBe(1);
     const entitlement = await pool.query<{ quota: string }>(
       'SELECT quota FROM entitlement WHERE creator_id = $1',
       [seeded.creatorId],
