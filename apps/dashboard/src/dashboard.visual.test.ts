@@ -3705,7 +3705,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'replaces the endpoint without asking for the bearer again',
+    'replaces the endpoint and keeps the stored key unless a new one is typed',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -3730,9 +3730,15 @@ describe('dashboard visual', () => {
           'the endpoint',
         );
         await page.getByRole('button', { name: 'Replace' }).click();
-        const sheet = page.locator('.sheet');
+        let sheet = page.locator('.sheet');
         await visible(sheet, 'endpoint sheet');
         expect(await sheet.getByLabel('Bearer token').count()).toBe(0);
+        const key = sheet.getByLabel('Server key');
+        expect(await key.getAttribute('type')).toBe('password');
+        expect(await key.inputValue()).toBe('');
+        expect(await sheet.innerText()).toContain(
+          'leave blank to keep the stored key',
+        );
         const url = sheet.getByLabel('URL');
         expect(await url.inputValue()).toBe('https://creator.example/metadata');
         await url.fill('https://moved.example/api');
@@ -3748,6 +3754,23 @@ describe('dashboard visual', () => {
           path: '/v1/connections/connection_1',
           method: 'PUT',
         });
+        await expect
+          .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
+          .toBe(0);
+
+        await page.getByRole('button', { name: 'Replace' }).click();
+        sheet = page.locator('.sheet');
+        await visible(sheet, 'endpoint sheet again');
+        await sheet.getByLabel('URL').fill('https://moved.example/api');
+        await sheet.getByLabel('Server key').fill('hb_new_server_key');
+        await sheet.getByRole('button', { name: 'Save endpoint' }).click();
+        await expect
+          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+          .toEqual({
+            project_id: project.id,
+            url: 'https://moved.example/api',
+            bearer_token: 'hb_new_server_key',
+          });
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -3872,19 +3895,27 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'points at Server keys when a new endpoint has no stored bearer',
+    'adds an endpoint after a reload with the typed server key',
     { timeout: 120_000 },
     async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
       const { page, failures } = await openPage(
         browser!,
         1280,
         origin,
         '/setup/your-service',
         {
+          written,
           overrides: {
             '/v1/connections': {
               display_name: 'Acme Studio',
               creator_connections: [],
+            },
+          },
+          replies: {
+            '/v1/connections': {
+              status: 201,
+              body: { connection_id: 'connection_new' },
             },
           },
         },
@@ -3897,19 +3928,35 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Add endpoint' }).click();
         const sheet = page.locator('.sheet');
         await visible(sheet, 'endpoint sheet');
-        expect(await sheet.getByLabel('Bearer token').count()).toBe(0);
-        expect(await sheet.innerText()).toContain(
-          'The bearer is your server key. Issue one under Server keys first.',
-        );
-        expect(
-          await sheet
-            .getByRole('button', { name: 'Save endpoint' })
-            .isDisabled(),
-        ).toBe(true);
+        const save = sheet.getByRole('button', { name: 'Save endpoint' });
+        const url = sheet.getByLabel('URL');
+        const key = sheet.getByLabel('Server key');
+        expect(await key.getAttribute('type')).toBe('password');
+        expect(await save.isDisabled()).toBe(true);
+        await url.fill('https://northline.dev/meta');
+        expect(await save.isDisabled()).toBe(true);
+        await key.fill('hb_existing_server_key');
+        expect(await save.isDisabled()).toBe(false);
         await visible(
           sheet.getByRole('button', { name: 'Go to Server keys' }),
           'the Server keys link',
         );
+        await save.click();
+
+        await expect
+          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+          .toEqual({
+            project_id: project.id,
+            url: 'https://northline.dev/meta',
+            bearer_token: 'hb_existing_server_key',
+          });
+        expect(written.at(-1)).toMatchObject({
+          path: '/v1/connections',
+          method: 'POST',
+        });
+        await expect
+          .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
+          .toBe(0);
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
