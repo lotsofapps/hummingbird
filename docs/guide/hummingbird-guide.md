@@ -142,7 +142,7 @@ ledger.
 | Paid notice | The creator service's authenticated statement that a provider payment completed. The platform checks the stored order key, tenant, pending state, and 30-minute payment window, then records the reported amount and currency as the actual paid amount and currency, commits any coupon use, and issues the claim code at once. |
 | Service URL | The resolved HTTPS page a paid buyer's use link opens: `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query. It is computed from the linked project service path and the project's current Creator endpoint origin; an offer requires a linked service and a resolvable URL to publish. |
 | Service plan | The account-bound platform subscription: Free (USD 0, 0 live services, 1 sandbox project), Starter (USD 5, 1 live service, 2 sandbox projects), Builder (USD 10, 3 live services, 4 sandbox projects) or Studio (USD 20, 10 live services, 6 sandbox projects), plus optional Studio-only extra blocks at USD 5 per month each adding 5 live services and 1 sandbox project. Live services are every service row of a live non-archived project, counted even when no offer uses it. Capacity applies while active or past_due inside the 7-day grace; restricted or canceled falls back to Free capacity. |
-| Creator endpoint | The HTTPS host the platform calls to check offer availability. Direct sale ticket routes still use reservation calls. |
+| Creator endpoint | The HTTPS host the platform calls to check offer availability through `POST /v1/availability`. Direct sale ticket routes make no creator call. |
 | Direct sale | The sales mode where the creator collects payment directly (bank transfer, chat payment, invoice, cash, or any provider). Hummingbird records the sale and issues a claim code; no provider cut, no checkout URL needed, and it joins the same order, claim, and ledger path. Never called "off platform". Provider checkout is the other mode: the buyer pays on the provider page via a checkout URL. |
 
 Two paths meet at entitlement redemption:
@@ -157,7 +157,7 @@ Buyer → Creator API public purchase routes → write pending order (30-minute 
 Buyer → use link (`hb_use`) → Creator service → Usage API → PostgreSQL budget ledger (hold / settle / release)
 
 Direct sale → creator mints ticket or claim code (mode on every creator request)
-           → reservation consumed → claim code / link spend
+           → claim code / link spend
            → buyer gets entitlement + access secret
 ```
 
@@ -312,8 +312,9 @@ the use link. See [Recover a purchase](#6-recover-a-purchase).
    `{project_id, sellable_item_id, idempotency_key, payment_code?, channel?,
    amount_minor?}` returns a one-time ticket link; alternatively
    `POST /v1/items/:id/claim-code` with `{project_id, idempotency_key,
-   payment_code?, ...}` returns `{claim_code}` directly. Both reserve one unit
-   and appear in `GET /v1/orders` with `source: "direct_sale"`. For an
+   payment_code?, ...}` returns `{claim_code}` directly. Neither makes a
+   creator call or reserves a unit, and both appear in `GET /v1/orders` with
+   `source: "direct_sale"`. For an
    outside system that should record sales for one item without a creator API
    key, create an item-scoped integration link first. Next: link or code.
 2. **Deliver access.** For a ticket link the buyer opens `/ticket/<token>` and
@@ -1517,9 +1518,10 @@ invalid body means the offer is not available with the reason `the seller's
 service is not answering`. The platform also uses this route as the
 reachability probe with `product_ref: "probe"`.
 
-Public checkout makes no reservation. Legacy `POST /v1/reservations` and
-`POST /v1/reservations/confirm` calls remain only for Direct sale tickets and
-orders already in `pending_confirmation`.
+Public checkout and Direct sale tickets make no reservation. `POST /v1/availability`
+is the only creator check for the ticket-link path, made on each offer page
+load. Legacy `POST /v1/reservations` and `POST /v1/reservations/confirm` calls
+remain only for orders already in `pending_confirmation`.
 
 ### Endpoint errors and remedies
 
@@ -1781,8 +1783,8 @@ no checkout URL is needed. The platform does not see the money and does not
 verify a provider. Choosing Provider checkout names only the on-site checkout
 path, so Direct sale is always available alongside it. The authenticated
 creator's action is recorded as a Direct sale attestation, marked `source:
-"direct_sale"` in the creator's orders, and uses the same order, reservation,
-claim, entitlement, and ledger path, storing the mode at creation. No provider
+"direct_sale"` in the creator's orders, and uses the same order, claim,
+entitlement, and ledger path, storing the mode at creation. No provider
 price acknowledgement is required. Ticketing and claim-code issue require the
 derived on-sale check to pass.
 
@@ -1825,10 +1827,11 @@ the idempotency key. Response:
 ```
 
 The link is shown once; the platform stores only its hash. It lasts 30 days.
-The ticket reserves one fulfillment unit for its lifetime. Repeating the same
-idempotency key returns the same ticket and link unless it was already spent or
-expired, in which case it answers `409`. An unavailable reservation returns
-`503` and writes no ticket. A token is a bearer secret, so do not log it.
+The ticket makes no creator call and reserves no unit; the offer page's
+`POST /v1/availability` check is the only creator check in the ticket-link path.
+Repeating the same idempotency key returns the same ticket and link unless it
+was already spent or expired, in which case it answers `409`. A token is a
+bearer secret, so do not log it.
 
 The buyer opens `/ticket/<token>`. That page can:
 
@@ -1848,9 +1851,10 @@ send `Referrer-Policy: no-referrer` and no-store cache headers.
 
 ### Claim code
 
-`POST /v1/items/:id/claim-code` is the direct helper: it reserves one
-fulfillment unit, immediately spends it as a claim code, and returns only the
-code. There is no ticket link or token in the response.
+`POST /v1/items/:id/claim-code` is the direct helper: it records the sale,
+immediately spends the ticket as a claim code without calling the creator or
+reserving a unit, and returns only the code. There is no ticket link or token
+in the response.
 
 Request body (strict):
 
@@ -1867,8 +1871,7 @@ Request body (strict):
 - `project_id` is required.
 - `idempotency_key` is required, 8-128 printable ASCII characters. Use a
   fresh value per sale or a retry key for this request. Repeating the same key
-  returns the same claim code and creates no second order, reservation, or
-  spend.
+  returns the same claim code and creates no second order or spend.
 - `payment_code` is optional, trimmed 1-128 printable ASCII characters, for
   example the other platform's transaction id or receipt number. It is stored
   on the order and ticket and returned on the Direct sale order and claim
@@ -1894,11 +1897,8 @@ Errors and remedies:
 | `401 unauthorized` | Missing or revoked server key or session | Check auth. |
 | `404 not_found` | Item missing, foreign, archived, or not on sale; path id not a UUID | Use the published item's UUID in the item's project and make sure the derived on-sale check passes. |
 | `409 conflict` | Same idempotency key was already spent or expired, or item state changed | Use a fresh key for a new sale; for an old sale look up the order or claim. |
-| `503 unavailable` | Creator endpoint could not reserve or confirm a unit; no code was written | Retry with the same idempotency key. A failed confirmation leaves the ticket active; do not issue a new key. |
 
-A 503 response writes no code. The ticket may remain active until a retry
-confirms or it expires. Retrying with the same idempotency key is the correct
-recovery.
+A retry with the same idempotency key returns the stored result.
 
 ### Item integration links
 
@@ -1964,9 +1964,9 @@ when you want to send the buyer a single link where they choose between an
 access secret and a claim code, or when you want the link to be usable once
 without minting the code yourself.
 
-Both methods reserve one unit before issuing anything; both produce the same
-entitlement after redemption; both appear in the creator's orders with the
-Direct sale source and optional channel.
+Neither method calls the creator or reserves a unit before issuing; both
+produce the same entitlement after redemption and appear in the creator's
+orders with the Direct sale source and optional channel.
 
 ### Buyer redemption
 
@@ -2046,7 +2046,7 @@ Field meanings:
 | Field | Values |
 | --- | --- |
 | `payment_status` | `pending`, `paid`, or `failed`. |
-| `fulfillment_status` | `awaiting_payment`, `expired`, `pending_confirmation`, `fulfilled`, or `resolution_required` (`awaiting_reservation` is legacy). A paid notice inside the 30-minute window sets `fulfilled` at once; the sweep sets due unpaid orders `expired`. |
+| `fulfillment_status` | `awaiting_payment`, `expired`, `pending_confirmation`, `fulfilled`, or `resolution_required` (`awaiting_reservation` is legacy). A paid notice inside the 30-minute window sets `fulfilled` at once; the sweep sets due unpaid orders `expired`. A Direct sale ticket order starts `awaiting_reservation` until the ticket is spent, then becomes `fulfilled`. |
 | `price_minor`, `currency` | Order snapshot price and currency at checkout; a paid notice never changes them. |
 | `mode` | `sandbox` or `live`, stored at order creation. The sales list shows only orders in the project's current mode, so past live sales do not show while the project is in sandbox; those orders and their claims stay stored and redeemable. |
 | `paid_amount_minor`, `paid_currency` | Actual paid amount and currency reported when the order became paid (for a card sale, by the paid notice; for a Direct sale, by the attested sale). `null` while pending; may differ from `price_minor` and `currency`. |
@@ -2268,7 +2268,7 @@ Error responses have `code`, `message`, and `request_id`:
 | `422` | `endpoint_unreachable` | Creator endpoint did not answer the probe within the deadline. | Check HTTPS public host, DNS/TLS, route and bearer token; wake a sleeping staging service; then retry save or test. |
 | `429` | `rate_limited` | Public claim preview, ticket or integration-link route exceeded 60 requests per minute per IP, or a locked operation rained in. | Wait and retry with backoff. Do not parallelize guesses. |
 | `500` | `misconfigured` | Server configuration or unexpected internal failure. | Treat as fail closed; retry only after backoff for transient paths, and report the `request_id` to the operator. |
-| `503` | `unavailable` | Dependency unavailable, reservation unavailable, ledger timeout, or feature disabled in this build. | Retry idempotently; for usage and endpoint calls fail closed. For claim codes reuse the same idempotency key. |
+| `503` | `unavailable` | Dependency unavailable, ledger timeout, or feature disabled in this build. | Retry idempotently; for usage and endpoint calls fail closed. |
 
 The platform also rejects unsafe browser requests without a Bearer token when
 the request has a cookie and is not same-origin, answering `403 forbidden
@@ -2464,12 +2464,12 @@ carry the ticket token or claim code.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
-| `POST /v1/tickets` | Strict `{project_id, sellable_item_id, idempotency_key (uuid), payment_code?, channel?, amount_minor?}` | `200 MintedTicket` with one-time link, `state:"active"`, `expires_at`, `payment_code` | `400` body/key; `401`; `404` item/project; `409` spent/expired repeat; `503` reservation unavailable. Retry same key. |
-| `POST /v1/items/:id/claim-code` | Strict `{project_id, idempotency_key (8-128 printable ASCII), payment_code?, channel?, amount_minor?}` | `200 {"claim_code"}` | `400`, `401`, `404`, `409`, `503` as detailed in [Claim code](#claim-code). Retry same key after `503`. |
+| `POST /v1/tickets` | Strict `{project_id, sellable_item_id, idempotency_key (uuid), payment_code?, channel?, amount_minor?}` | `200 MintedTicket` with one-time link, `state:"active"`, `expires_at`, `payment_code` | `400` body/key; `401`; `404` item/project; `409` spent/expired repeat. Retry same key. |
+| `POST /v1/items/:id/claim-code` | Strict `{project_id, idempotency_key (8-128 printable ASCII), payment_code?, channel?, amount_minor?}` | `200 {"claim_code"}` | `400`, `401`, `404`, `409` as detailed in [Claim code](#claim-code). Retry same key. |
 | `POST /v1/items/:id/integration-links` | Strict `{project_id}` | `201 {id, link, created_at}`; link shown once | `400` body/item not ready, `401`, `404` item/project. |
 | `GET /v1/items/:id/integration-links?project_id=` | Query `project_id` | `{integration_links:[{id, created_at, revoked_at}]}`; never a token or link | `400`, `401`, `404`. |
 | `DELETE /v1/integration-links/:id?project_id=` | Query `project_id` | `204` | `400`, `401`, `404` unknown/foreign/already revoked. |
-| `POST /v1/public/integrations/:token/claim-code` | Strict `{idempotency_key (8-128 printable ASCII), payment_code?, channel?, amount_minor?}`; no key | `200 {"claim_code"}` | Generic `404 not_found integration link not found` for unknown/malformed/revoked token; `400`; `429` over 60/min/IP. Retry same key after `503`. |
+| `POST /v1/public/integrations/:token/claim-code` | Strict `{idempotency_key (8-128 printable ASCII), payment_code?, channel?, amount_minor?}`; no key | `200 {"claim_code"}` | Generic `404 not_found integration link not found` for unknown/malformed/revoked token; `400`; `429` over 60/min/IP. Retry same key. |
 | `GET /v1/public/tickets/:token` | Path token | `TicketView`: `{name, description, image_url, price_minor, currency, quota, quota_unit, validity_seconds, seller_name, channel, expires_at}` | Unknown/spent/expired/invalid token: `404 not_found ticket not found` with no-store and no-referrer. `429 rate_limited` over 60/min/IP. |
 | `POST /v1/public/tickets/:token/redeem` | None | `{entitlement_id, access_secret, expires_at}`; no `use_link`; sets/extends the `fm_purchase` cookie list | Same generic `404` after spend/expiry; `429`. One spend wins. |
 | `POST /v1/public/tickets/:token/claim-code` | None | `{claim_code}`; sets/extends the `fm_purchase` cookie list | Same generic `404` after spend/expiry; `429`. One spend wins. |
@@ -2581,8 +2581,8 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
 
 - Browser redirects and buyer claims are never payment proof. Only a valid
   creator-authenticated paid notice inside the 30-minute window marks payment
-  and issues a claim at once. Direct sale tickets still require a consumed
-  reservation.
+  and issues a claim at once. Direct sale tickets require the creator
+  attestation and are single-use; they make no creator reservation call.
 - Overspend is the primary failure to prevent. Usage holds blocks and reserves
   atomically in PostgreSQL, expires holds, and fails closed on timeout,
   unavailable storage, or bad configuration. Never treat a timeout as allowed.
@@ -2689,7 +2689,7 @@ production use different databases and keys.
 | Offer shows unavailable | `POST /v1/availability` answered false, failed, timed out, or returned an invalid body. | Check the creator service logs; an unreachable service shows `the seller's service is not answering`. |
 | `400 invalid_request` | Missing field, wrong type, uppercase/lowercase currency, extra field on strict body. | Match the exact schema; amounts are positive integer minor units; remove unknown fields from strict routes. |
 | `409` on claim code or ticket retry | The idempotency key was already spent or expired, or an earlier request completed. | For the same sale reuse the original key only while resolving a failed response; for a new sale use a new key. Check orders/claims. |
-| `503` from claim code or ticket mint | Creator endpoint unavailable or reservation refused; no code was written. | Retry with the same idempotency key after the endpoint recovers. |
+| `503` on a ticket, claim-code or integration-link call | A platform dependency is unavailable; no code was written. | Retry with the same idempotency key after the dependency recovers. |
 | Usage `decision: "denied"` | Expired/revoked entitlement, insufficient remaining budget, or hold consumed budget. | Read `GET /v1/entitlements/:id/balance`; ask buyer to purchase or wait for the hold to settle/expire. Never ignore `denied`. |
 | Use link denied or shows no quota | Missing `hb_use` query, invalid or revoked code (`403`), exhausted quota, or expired entitlement (`denied`). | Open the link from `/purchase` while access is active; the creator server reads `hb_use` and passes it as `access_secret` to `POST /v1/usage/hold` with `units` and `ttl_seconds`. Check the code is not logged or altered in transit. |
 | Usage `503` or timeout | Ledger/storage slow past 250 ms or unavailable. | Fail closed; do not run metered work; retry the hold with the same key and same body after backoff. |

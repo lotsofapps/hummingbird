@@ -820,7 +820,7 @@ export function OffPlatformDiagram() {
         fontSize="13"
         fill="rgba(233,225,205,.82)"
       >
-        One unit reserved.
+        One unit issued.
       </text>
 
       <path

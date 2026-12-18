@@ -2490,14 +2490,11 @@ suite('Postgres commerce store', () => {
       paymentCode: 'WX-MODE-0001',
       channel: 'wechat',
       attestorId: 'creator-1',
-      reservationId: 'reservation-ticket-mode',
-      reservationExpiresAt: new Date(at.getTime() + 3 * 86_400_000),
-      confirmationKey: 'confirm:ticket-mode',
       now: at,
       expiresAt: new Date(at.getTime() + 86_400_000),
       audit: audit('ticket_minted', 'ticket', 'ticket-mode'),
     });
-    expect(ticket?.mode).toBe('live');
+    expect(ticket).not.toBeNull();
     const ticketRows = await pool.query<{
       order_mode: string;
       ticket_mode: string;
