@@ -2645,9 +2645,9 @@ describe('dashboard visual', () => {
         expect(alarmText).toContain('warning: live sales stop now');
         expect(alarmText).toContain('does not change the console view');
         expect(alarmText).toContain('other projects keep their own modes');
-        expect(await text(dialog)).toContain('offers selling now (1)');
         const offers = dialog.locator('[data-selling-offers]');
         await visible(offers, 'selling offers list');
+        expect(await text(dialog)).toContain('offers selling now (1)');
         const offer = offers.locator('li').first();
         const offerText = await text(offer);
         expect(offerText).toContain('demo item');
