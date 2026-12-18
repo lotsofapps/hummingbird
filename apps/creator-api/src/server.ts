@@ -111,6 +111,7 @@ import { CommerceError, LedgerError } from '@hummingbird/domain/errors';
 import {
   clearCookie,
   cookieNames,
+  legacyCookieName,
   readCookieCompat,
   readCookies,
   serializeCookie,
@@ -2781,7 +2782,7 @@ export function createServer({
           return status;
         }
         if (handles.length === 0) {
-          if (hasCookie(request.headers.cookie, purchaseCookieName))
+          if (hasPurchaseCookie(request.headers.cookie))
             clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
           return notFound(reply, 'purchase');
         }
@@ -2801,10 +2802,7 @@ export function createServer({
               return status;
             }
           }
-          if (
-            !anyResolved &&
-            hasCookie(request.headers.cookie, purchaseCookieName)
-          )
+          if (!anyResolved && hasPurchaseCookie(request.headers.cookie))
             clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
           return notFound(reply, 'purchase');
         }
@@ -2821,7 +2819,7 @@ export function createServer({
             return status;
           }
         }
-        if (hasCookie(request.headers.cookie, purchaseCookieName))
+        if (hasPurchaseCookie(request.headers.cookie))
           clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
         return notFound(reply, 'purchase');
       } catch (error) {
@@ -2853,11 +2851,16 @@ export function createServer({
     } catch (error) {
       return sendError(reply, error);
     }
-    if (
-      purchases.length === 0 &&
-      hasCookie(request.headers.cookie, purchaseCookieName)
-    )
+    if (purchases.length === 0 && hasPurchaseCookie(request.headers.cookie))
       clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
+    else if (purchases.length > 0)
+      migrateLegacyPurchaseCookie(
+        reply,
+        request,
+        handles,
+        dashboardOrigin,
+        buyerOrigin,
+      );
     return reply.send({ purchases });
   });
 
@@ -2961,15 +2964,52 @@ function purchaseCookieAttributes(
   };
 }
 
-function purchaseHandlesFrom(header: string | undefined): string[] {
-  return purchaseHandlesFromValues(readCookies(header, purchaseCookieName));
+function purchaseCookieNames(): readonly string[] {
+  return cookieNames(purchaseCookieName);
 }
 
-function hasLegacyPurchaseCookie(header: string | undefined): boolean {
-  return readCookies(header, purchaseCookieName).some((value) => {
+function purchaseHandlesFrom(header: string | undefined): string[] {
+  return purchaseHandlesFromValues(
+    purchaseCookieNames().flatMap((name) => readCookies(header, name)),
+  );
+}
+
+function hasPurchaseCookie(header: string | undefined): boolean {
+  return purchaseCookieNames().some((name) => hasCookie(header, name));
+}
+
+function hasPreListPurchaseCookie(
+  header: string | undefined,
+  name: string,
+): boolean {
+  return readCookies(header, name).some((value) => {
     const parsed = parsePurchaseCookie(value);
     return !parsed.list && parsed.handles.length > 0;
   });
+}
+
+function hasPurchaseCookieToMigrate(header: string | undefined): boolean {
+  const legacy = legacyCookieName(purchaseCookieName);
+  if (legacy !== null && hasCookie(header, legacy)) return true;
+  return hasPreListPurchaseCookie(header, purchaseCookieName);
+}
+
+function legacyPurchaseCookieClears(
+  header: string | undefined,
+  attributes: ReturnType<typeof purchaseCookieAttributes>,
+): string[] {
+  const clears: string[] = [];
+  const legacy = legacyCookieName(purchaseCookieName);
+  if (legacy !== null && hasCookie(header, legacy))
+    clears.push(
+      clearCookie(legacy, purchaseCookiePath, attributes),
+      clearCookie(legacy, legacyPurchaseCookiePath, attributes),
+    );
+  if (hasPreListPurchaseCookie(header, purchaseCookieName))
+    clears.push(
+      clearCookie(purchaseCookieName, legacyPurchaseCookiePath, attributes),
+    );
+  return clears;
 }
 
 function setPurchaseHandleCookie(
@@ -2986,18 +3026,14 @@ function setPurchaseHandleCookie(
   );
   const cookieHeader = headerValue(request.headers, 'cookie');
   const handles = addPurchaseHandle(purchaseHandlesFrom(cookieHeader), handle);
-  const cookies = [
+  reply.header('set-cookie', [
     serializeCookie(
       purchaseCookieName,
       encodePurchaseHandles(handles),
       attributes,
     ),
-  ];
-  if (hasLegacyPurchaseCookie(cookieHeader))
-    cookies.push(
-      clearCookie(purchaseCookieName, legacyPurchaseCookiePath, attributes),
-    );
-  reply.header('set-cookie', cookies);
+    ...legacyPurchaseCookieClears(cookieHeader, attributes),
+  ]);
 }
 
 function migrateLegacyPurchaseCookie(
@@ -3008,7 +3044,7 @@ function migrateLegacyPurchaseCookie(
   buyerOrigin: string | undefined,
 ): void {
   const cookieHeader = headerValue(request.headers, 'cookie');
-  if (!hasLegacyPurchaseCookie(cookieHeader) || handles.length === 0) return;
+  if (!hasPurchaseCookieToMigrate(cookieHeader) || handles.length === 0) return;
   const attributes = purchaseCookieAttributes(
     request,
     dashboardOrigin,
@@ -3020,7 +3056,7 @@ function migrateLegacyPurchaseCookie(
       encodePurchaseHandles(handles),
       attributes,
     ),
-    clearCookie(purchaseCookieName, legacyPurchaseCookiePath, attributes),
+    ...legacyPurchaseCookieClears(cookieHeader, attributes),
   ]);
 }
 
@@ -3035,10 +3071,13 @@ function clearPurchaseCookies(
     dashboardOrigin,
     buyerOrigin,
   );
-  reply.header('set-cookie', [
-    clearCookie(purchaseCookieName, purchaseCookiePath, attributes),
-    clearCookie(purchaseCookieName, legacyPurchaseCookiePath, attributes),
-  ]);
+  reply.header(
+    'set-cookie',
+    purchaseCookieNames().flatMap((name) => [
+      clearCookie(name, purchaseCookiePath, attributes),
+      clearCookie(name, legacyPurchaseCookiePath, attributes),
+    ]),
+  );
 }
 
 function isHttpsOrigin(origin: string | undefined): boolean {

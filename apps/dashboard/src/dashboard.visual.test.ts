@@ -582,7 +582,7 @@ async function openPage(
           contentType: 'application/json',
           body: JSON.stringify({
             key_id: 'key_new_1',
-            api_key: 'fm_creator_key_shown_once',
+            api_key: 'hb_creator_key_shown_once',
           }),
         });
         return;
@@ -3992,7 +3992,7 @@ describe('dashboard visual', () => {
         await visible(sheet, 'issue sheet');
         await sheet.getByRole('button', { name: 'Issue key' }).click();
         await visible(
-          sheet.getByText('fm_creator_key_shown_once', { exact: true }),
+          sheet.getByText('hb_creator_key_shown_once', { exact: true }),
           'the one-time key',
         );
         expect(await sheet.innerText()).toContain(
@@ -4005,7 +4005,7 @@ describe('dashboard visual', () => {
           })
           .toBe(0);
         expect(await page.locator('.f-main').innerText()).not.toContain(
-          'fm_creator_key_shown_once',
+          'hb_creator_key_shown_once',
         );
 
         await active.getByRole('button', { name: 'Revoke' }).click();

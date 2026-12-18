@@ -347,7 +347,7 @@ export type PurchaseStatus = {
 };
 
 /**
- * A purchase remembered by this browser's `fm_purchase` cookie. Each entry is
+ * A purchase remembered by this browser's `hb_purchase` cookie. Each entry is
  * derived by the server from the stored order; the cookie holds only handles.
  */
 export type PurchaseListEntry = {

@@ -323,7 +323,7 @@ function checkoutSetup() {
   const notices: Notice[] = [];
   const checkout = {
     notificationSecret: 'whsec_test',
-    serverKey: 'fm_creator_key',
+    serverKey: 'hb_creator_key',
     fetch: async (
       input: string | URL | Request,
       init?: RequestInit,
@@ -562,7 +562,7 @@ describe('fake-creator checkout face', () => {
     expect(notice.url).toBe(
       `${platformOrigins.development}/v1/orders/order-1/paid-notice`,
     );
-    expect(notice.authorization).toBe('Bearer fm_creator_key');
+    expect(notice.authorization).toBe('Bearer hb_creator_key');
     expect(JSON.parse(notice.body)).toEqual({
       checkout_key: 'checkout-key-1',
       amount_minor: 500,
@@ -725,7 +725,7 @@ function usageSetup(
   return {
     usage: {
       baseUrl: 'http://127.0.0.1:3001',
-      serverKey: 'fm_creator_key',
+      serverKey: 'hb_creator_key',
       operation: 'answer',
       fetch,
     } satisfies NonNullable<FakeCreatorOptions['usage']>,
@@ -784,7 +784,7 @@ describe('fake-creator use face', () => {
     expect(html).toContain('id="remaining"');
     expect(html).toContain('Remaining quota');
     expect(html).toContain('Operation: answer');
-    expect(html).not.toContain('fm_creator_key');
+    expect(html).not.toContain('hb_creator_key');
   });
 
   it('rejects a missing, empty or oversized hb_use before calling the Usage API', async () => {
@@ -820,7 +820,7 @@ describe('fake-creator use face', () => {
     expect(html).not.toContain('secret-abc');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe('http://127.0.0.1:3001/v1/usage/hold');
-    expect(calls[0]?.authorization).toBe('Bearer fm_creator_key');
+    expect(calls[0]?.authorization).toBe('Bearer hb_creator_key');
     expect(calls[0]?.body).toEqual({
       access_secret: 'secret-abc',
       operation: 'answer',

@@ -62,9 +62,10 @@ async function request<T>(
 }
 
 async function listPurchases(): Promise<PurchaseList> {
-  // A pre-list single-handle fm_purchase cookie is scoped to
-  // /v1/public/purchase, so the browser does not send it to the list route.
-  // Reading status first migrates a valid legacy handle to the list cookie.
+  // A pre-list single-handle purchase cookie (or a legacy fm_purchase
+  // cookie) is scoped to /v1/public/purchase, so the browser does not send
+  // it to the list route. Reading status first migrates a valid handle to
+  // the hb_purchase list cookie.
   try {
     await request<PurchaseStatus>('GET', '/v1/public/purchase');
   } catch (error) {

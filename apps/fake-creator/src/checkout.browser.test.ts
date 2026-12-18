@@ -90,7 +90,7 @@ describe('fake-creator checkout handoff in a real browser', () => {
     const site = await startPlatform();
     const checkout = {
       notificationSecret: 'whsec_test',
-      serverKey: 'fm_creator_key',
+      serverKey: 'hb_creator_key',
       allowedPlatformOrigins: [site.url],
       fetch: async (): Promise<Response> => new Response('{}', { status: 200 }),
     } satisfies NonNullable<FakeCreatorOptions['checkout']>;

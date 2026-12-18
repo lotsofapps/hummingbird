@@ -991,7 +991,7 @@ describe('stack contract', () => {
       ['false', 1],
       ['true', 2],
     ] as const) {
-      const dir = mkdtempSync(`${tmpdir()}/fm-matrix-`);
+      const dir = mkdtempSync(`${tmpdir()}/hb-matrix-`);
       try {
         const output = `${dir}/github_output`;
         const result = spawnSync('bash', ['-c', script], {
@@ -1090,7 +1090,7 @@ describe('a deployment target', () => {
   });
 
   it('refuses to render an env file for a target that keeps one itself', () => {
-    const dir = mkdtempSync(`${tmpdir()}/fm-render-`);
+    const dir = mkdtempSync(`${tmpdir()}/hb-render-`);
     try {
       const out = `${dir}/stg.env`;
       const result = render(['stg', '--out', out], { HB_IMAGE_TAG: 'v9.9.9' });
@@ -1103,7 +1103,7 @@ describe('a deployment target', () => {
   });
 
   it('renders the env file a host runs, from three sources', () => {
-    const dir = mkdtempSync(`${tmpdir()}/fm-render-`);
+    const dir = mkdtempSync(`${tmpdir()}/hb-render-`);
     try {
       const out = `${dir}/prd.env`;
       const result = render(
@@ -1138,7 +1138,7 @@ describe('a deployment target', () => {
   });
 
   it('names every key that came from nowhere', () => {
-    const dir = mkdtempSync(`${tmpdir()}/fm-render-`);
+    const dir = mkdtempSync(`${tmpdir()}/hb-render-`);
     try {
       const out = `${dir}/prd.env`;
       const result = render(
@@ -1162,7 +1162,7 @@ describe('a deployment target', () => {
   });
 
   it('refuses a run with no tag, and a target that has no directory', () => {
-    const dir = mkdtempSync(`${tmpdir()}/fm-render-`);
+    const dir = mkdtempSync(`${tmpdir()}/hb-render-`);
     try {
       const noTag = render([
         'prd',
