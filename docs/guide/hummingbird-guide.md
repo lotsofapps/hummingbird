@@ -234,9 +234,11 @@ step needs; full request and response shapes are in the linked sections.
    `project_demoted` audit row is written. Demotion answers `409 sandbox_limit`
    with a reason and plan fix link when the account has no free sandbox project
    slot. Past live orders and claims stay stored and redeemable, but the sales
-   list filters by the project's current mode, so past live sales do not show in
-   Sales while the project is in sandbox. Next: a live project whose published
-   item can sell.
+   list filters by the project's current mode and shows only orders whose stored
+   mode matches the console view, so past live sales do not show in Sales while
+   the project is in sandbox. Switching the console view changes nothing about a
+   project, config, offer, order or live slot. Next: a live project whose
+   published item can sell.
 
 ### Workflow 2: Buyer purchase, claim, use link, and usage
 
@@ -811,22 +813,50 @@ offer; archiving a live project frees its live services. Capacity applies
 while the plan is `active` or `past_due` inside the 7-day grace; `restricted`
 and `canceled` fall back to Free capacity.
 
+#### Switch the console view between sandbox and live projects and orders
+
+The console header on every console page has an always-visible **View** switch
+with two parts, **Sandbox** and **Live**, and the active side is marked. This is
+a view switch, not a project change: it sends no write and changes no project,
+config, offer, order or live slot, and each project keeps its own mode. The
+default view is **Live** when the account has any live project, otherwise
+**Sandbox**; switching takes one click.
+
+- The Projects sheet and project list show only projects whose mode matches the
+  current view. Archived projects are folded and dimmed within their mode. A new
+  project starts in Sandbox mode and the console switches to Sandbox view.
+- **Sales** shows only orders whose stored mode matches the current view, so
+  past live orders stay hidden in Sandbox view and sandbox orders stay hidden in
+  Live view. Past live orders and claims stay stored and valid for buyers.
+- The selected project is always in the current view. If switching view leaves
+  the selected project out, the console selects a project in the new view or
+  shows an empty state with a button to switch back. Project-scoped tabs never
+  show a project of the other mode.
+- An offer link by item id opens in the item project's mode and switches the
+  view to match.
+- Account-level pages (service plan, account sheet, Settings, Plans,
+  Connections) are not filtered by view mode.
+
 #### Switch a project between sandbox and live
 
-A project can move between `sandbox` and `live` in both directions. The
-dashboard project header shows a stage badge and a strong mode chip ("Published
-· Live" in the current stage) with a switch control beside it:
+A project can move between `sandbox` and `live` in both directions. This is a
+project action, separate from the console **View** switch. The dashboard project
+header shows a stage badge, a **Project mode** label and a strong mode chip
+("Published · Live" in the current stage) with a switch control beside it:
 
 - In sandbox mode, **Go live** promotes the project directly. It is disabled
   with the reason and a **Choose a plan** link when the service plan is not
   active or has too few available live services.
-- In live mode, **Switch to sandbox** opens a confirmation dialog. It lists
-  every offer selling now with its name, price and slug or buy link, and says
-  that those offers stop selling immediately, the project's live service slots
-  are freed, and past live sales will not show in Sales while the project is in
-  sandbox. Check the acknowledgement box, then click **Switch to sandbox**; the
-  final button stays disabled until the box is checked. A `sandbox_limit`
-  refusal shows the reason and a plan fix link.
+- In live mode, **Switch to sandbox** opens a confirmation dialog with the
+  warning alarm **Warning: live sales stop now**. It says the change applies to
+  the project mode only, not the console view, and that other projects keep
+  their own modes. It lists every offer selling now with its name, price and
+  slug or buy link and a count, and says that those offers stop selling
+  immediately, the project's live service slots are freed, and past live sales
+  will not show in Sales while the project is in sandbox. Check the
+  acknowledgement box, then click **Switch to sandbox**; the final button stays
+  disabled until the box is checked. A `sandbox_limit` refusal shows the reason
+  and a plan fix link.
 
 Switch a live project back to sandbox:
 
@@ -845,8 +875,9 @@ sandbox slot check, and demoting an already sandbox project is an idempotent
 no-op with no audit row. One `project_demoted` audit row records a real
 transition. Past live orders keep their stored mode, stay stored and valid for
 buyers, and their claims still redeem; the sales list filters by the project's
-current mode, so past live sales do not show in Sales while the project is in
-sandbox.
+current mode and shows only orders whose stored mode matches the console view,
+so past live sales do not show in Sales while the project is in sandbox.
+Demoting or promoting a project never changes the console view.
 
 Start a new subscription through platform Paddle checkout:
 
@@ -2050,7 +2081,7 @@ Field meanings:
 | `payment_status` | `pending`, `paid`, or `failed`. |
 | `fulfillment_status` | `awaiting_payment`, `expired`, `pending_confirmation`, `fulfilled`, or `resolution_required` (`awaiting_reservation` is legacy). A paid notice inside the 30-minute window sets `fulfilled` at once; the sweep sets due unpaid orders `expired`. A Direct sale ticket order starts `awaiting_reservation` until the ticket is spent, then becomes `fulfilled`. |
 | `price_minor`, `currency` | Order snapshot price and currency at checkout; a paid notice never changes them. |
-| `mode` | `sandbox` or `live`, stored at order creation. The sales list shows only orders in the project's current mode, so past live sales do not show while the project is in sandbox; those orders and their claims stay stored and redeemable. |
+| `mode` | `sandbox` or `live`, stored at order creation. `GET /v1/orders` and the console sales list show only orders whose stored mode equals the project's current mode, and the console further shows only orders matching the current Sandbox or Live view. Past live sales do not show while the project is in sandbox; those orders and their claims stay stored and redeemable. Switching the console view changes no order. |
 | `paid_amount_minor`, `paid_currency` | Actual paid amount and currency reported when the order became paid (for a card sale, by the paid notice; for a Direct sale, by the attested sale). `null` while pending; may differ from `price_minor` and `currency`. |
 | `source` | Present only on a Direct sale, with value `direct_sale`. |
 | `payment_code` | Direct sale external payment reference (transaction or receipt code), or `null`. |
@@ -2635,7 +2666,9 @@ paths to the staging fleet.
 2. **Sign in and create a project.** Use the staging dashboard origin and
    sign-in provider configured for staging. Create or select a project, publish
    it, choose the live payment path in Settings → Project (Provider checkout URL
-   or Direct sale), and promote it to live if buyers should pay.
+   or Direct sale), and promote it to live if buyers should pay. Use the
+   console View switch to show sandbox or live projects and orders; it changes
+   no project or order.
 3. **Issue a server key.** Setup → Server keys → Issue key. Put it in your test
    service as `HUMMINGBIRD_SERVER_KEY`; never commit it or paste it into logs.
 4. **Configure your test service endpoint.** Setup → Your service → Add

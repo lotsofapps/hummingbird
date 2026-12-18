@@ -6,11 +6,23 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import type { ProjectView, ServicePlanView } from '@hummingbird/contracts';
+import type {
+  ProjectMode,
+  ProjectView,
+  ServicePlanView,
+} from '@hummingbird/contracts';
 import { api, errorMessage } from '../api';
 import { Icon, IconSprite } from '../icons';
 import { type Route, type Place } from '../route';
 import { SalesPage } from './SalesPage';
+import { ConsoleViewSwitch } from './ConsoleViewSwitch';
+import {
+  CONSOLE_VIEW_STORAGE_KEY,
+  defaultConsoleView,
+  isConsoleView,
+  pickProjectForView,
+  viewLabel,
+} from './consoleView';
 import { OffersPage } from './OffersPage';
 import { OfferPage } from './OfferPage';
 import { PlansPage } from './PlansPage';
@@ -228,14 +240,53 @@ function NoProject({ onNamed }: { onNamed: () => void }) {
   );
 }
 
+function EmptyView({
+  view,
+  route,
+  onSwitch,
+}: {
+  view: ProjectMode;
+  route: Route;
+  onSwitch: (next: ProjectMode) => void;
+}) {
+  const head = placeHead(route);
+  const other: ProjectMode = view === 'live' ? 'sandbox' : 'live';
+  const otherLabel = viewLabel(other);
+  return (
+    <>
+      <div className={`head ${head.band}`}>
+        <h2>{head.title}</h2>
+      </div>
+      <div className="empty view-empty" role="status" data-view-empty={view}>
+        <h3>{view === 'live' ? 'No live projects' : 'No sandbox projects'}</h3>
+        <p>
+          {view === 'live'
+            ? 'Live view shows only live projects. New projects start in Sandbox mode.'
+            : 'Sandbox view shows only sandbox projects. Switch to Live view to see live projects.'}
+        </p>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => onSwitch(other)}
+          data-switch-view={other}
+        >
+          Switch to {otherLabel} view
+        </button>
+      </div>
+    </>
+  );
+}
+
 export function ProjectSheet({
   projects,
+  view,
   selectedId,
   onSelect,
   onClose,
   onCreated,
 }: {
   projects: ProjectView[];
+  view: ProjectMode;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onClose: () => void;
@@ -249,8 +300,9 @@ export function ProjectSheet({
     null,
   );
   const [archiveError, setArchiveError] = useState<unknown>(null);
-  const live = projects.filter((project) => project.stage !== 'archived');
-  const archived = projects.filter((project) => project.stage === 'archived');
+  const inView = projects.filter((project) => project.mode === view);
+  const live = inView.filter((project) => project.stage !== 'archived');
+  const archived = inView.filter((project) => project.stage === 'archived');
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -295,10 +347,21 @@ export function ProjectSheet({
   }
 
   return (
-    <Sheet label="Projects" name="Switch project" wide onClose={onClose}>
-      <div className="sect first">
+    <Sheet
+      label="Projects"
+      name="Switch project"
+      meta={`${viewLabel(view)} view · showing ${view} projects only`}
+      wide
+      onClose={onClose}
+    >
+      <div className="sect first" data-project-sheet-view={view}>
         <div className="k">Projects</div>
         <div className="v">
+          <p className="mut" data-project-sheet-scope>
+            {`Showing ${viewLabel(view)} projects only. Switch the console view to see ${viewLabel(
+              view === 'live' ? 'sandbox' : 'live',
+            )} projects.`}
+          </p>
           <div className="olist">
             {live.map((project) => (
               <button
@@ -321,8 +384,10 @@ export function ProjectSheet({
                 </span>
               </button>
             ))}
-            {projects.length === 0 ? (
-              <div className="empty">No projects yet.</div>
+            {inView.length === 0 ? (
+              <div className="empty" data-project-sheet-empty>
+                No {view} projects yet.
+              </div>
             ) : null}
           </div>
           {archived.length > 0 ? (
@@ -424,6 +489,10 @@ export function ProjectSheet({
               Create project
             </button>
           </div>
+          <p className="mut" data-new-project-mode-note>
+            New projects start in Sandbox mode. Creating one switches the
+            console to Sandbox view.
+          </p>
           <ErrorNote error={error} />
         </div>
       </form>
@@ -610,24 +679,62 @@ export function Console({
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     localStorage.getItem('hb.project'),
   );
+  const [chosenView, setChosenView] = useState<ProjectMode | null>(() => {
+    const stored = localStorage.getItem(CONSOLE_VIEW_STORAGE_KEY);
+    return isConsoleView(stored) ? stored : null;
+  });
   const [sheet, setSheet] = useState<'projects' | 'account' | null>(null);
 
+  // The view is a local view switch only. It never writes to a project.
+  const view = chosenView ?? defaultConsoleView(projects);
   const selected = useMemo(
-    () => projects.find((entry) => entry.id === selectedId) ?? null,
-    [projects, selectedId],
+    () =>
+      projects.find(
+        (entry) => entry.id === selectedId && entry.mode === view,
+      ) ?? null,
+    [projects, selectedId, view],
   );
-  const project = selected ?? (!loading ? (projects[0] ?? null) : null);
+  const project =
+    selected ??
+    (!loading ? pickProjectForView(projects, view, selectedId) : null);
 
   const selectProject = useCallback((id: string) => {
     setSelectedId(id);
     localStorage.setItem('hb.project', id);
   }, []);
 
+  const adoptView = useCallback((next: ProjectMode) => {
+    setChosenView(next);
+    localStorage.setItem(CONSOLE_VIEW_STORAGE_KEY, next);
+  }, []);
+
+  const changeView = useCallback(
+    (next: ProjectMode) => {
+      if (next === view) return;
+      adoptView(next);
+      if (route.place === 'offers' && route.view.kind === 'offer') {
+        navigate('/offers');
+      }
+      const nextProject = pickProjectForView(projects, next, selectedId);
+      if (nextProject) selectProject(nextProject.id);
+    },
+    [adoptView, navigate, projects, route, selectedId, selectProject, view],
+  );
+
+  const openProject = useCallback(
+    (id: string) => {
+      const target = projects.find((entry) => entry.id === id);
+      if (target && target.mode !== view) adoptView(target.mode);
+      selectProject(id);
+    },
+    [adoptView, projects, selectProject, view],
+  );
+
   useEffect(() => {
-    if (!loading && !selected && projects.length > 0) {
-      selectProject(projects[0]!.id);
-    }
-  }, [loading, projects, selected, selectProject]);
+    if (loading) return;
+    const next = pickProjectForView(projects, view, selectedId);
+    if (next && next.id !== selectedId) selectProject(next.id);
+  }, [loading, projects, view, selectedId, selectProject]);
 
   async function signOut() {
     try {
@@ -655,6 +762,7 @@ export function Console({
                 <span>Creator console · v3.1</span>
               </div>
               <div className="sp" />
+              <ConsoleViewSwitch view={view} onChange={changeView} />
               <a className="f-guide" href="/guide">
                 Guide
               </a>
@@ -692,7 +800,7 @@ export function Console({
       : route.place === 'setup'
         ? `setup:${route.view}`
         : 'sales'
-  }:${project?.id ?? 'no-project'}`;
+  }:${project?.id ?? 'no-project'}:${view}`;
 
   let content: ReactNode = null;
   if (loading) {
@@ -718,11 +826,17 @@ export function Console({
       </>
     );
   } else if (!project) {
-    content = <NoProject onNamed={reload} />;
+    content =
+      view === 'sandbox' && projects.length === 0 ? (
+        <NoProject onNamed={reload} />
+      ) : (
+        <EmptyView view={view} route={route} onSwitch={changeView} />
+      );
   } else if (route.place === 'sales') {
     content = (
       <SalesPage
         project={project}
+        view={view}
         search={search}
         navigate={navigate}
         onProjectReload={reload}
@@ -740,7 +854,7 @@ export function Console({
         project={project}
         offerId={route.view.id}
         navigate={navigate}
-        onSelectProject={selectProject}
+        onSelectProject={openProject}
       />
     );
   } else if (route.place === 'setup') {
@@ -770,6 +884,7 @@ export function Console({
               <span>Creator console · v3.1</span>
             </div>
             <div className="sp" />
+            <ConsoleViewSwitch view={view} onChange={changeView} />
             <a className="f-guide" href="/guide">
               Guide
             </a>
@@ -841,10 +956,12 @@ export function Console({
           {sheet === 'projects' ? (
             <ProjectSheet
               projects={projects}
+              view={view}
               selectedId={project?.id ?? null}
               onSelect={selectProject}
               onClose={() => setSheet(null)}
               onCreated={(changed) => {
+                changeView(changed.mode);
                 remember(changed);
                 reload();
                 reloadServicePlan();

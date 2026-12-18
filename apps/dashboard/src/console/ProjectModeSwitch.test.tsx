@@ -89,6 +89,16 @@ describe('sandbox switch dialog', () => {
     expect(disabledConfirm(markup)).toBe(true);
   });
 
+  it('shows the demote alarm and says it changes the project, not the console view', () => {
+    const markup = render();
+    expect(markup).toContain('data-mode-alarm');
+    expect(markup).toContain('Warning: live sales stop now');
+    expect(markup).toContain('does not change the console view');
+    expect(markup).toContain('other projects keep their own modes');
+    expect(markup).toContain('Offers selling now (1)');
+    expect(markup).toContain('The console view stays as it is.');
+  });
+
   it('shows the project stage in the dialog meta', () => {
     const markup = render({ project: { ...project, stage: 'draft' } });
     expect(markup).toContain('Default · Draft · Live');

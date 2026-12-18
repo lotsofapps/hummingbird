@@ -111,6 +111,7 @@ describe('archived project console', () => {
           project('published'),
           { ...project('archived'), name: 'Old' },
         ]}
+        view="live"
         selectedId="project_1"
         onSelect={noop}
         onClose={noop}
