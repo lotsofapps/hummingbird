@@ -5230,6 +5230,27 @@ describe('purchase handle cookie transport', () => {
     expect(headerMatch.statusCode).toBe(200);
   });
 
+  it('clears the cookie when order_id is requested and every handle is stale', async () => {
+    const fixture = purchaseServer({ purchaseStatus: null });
+    server = fixture.server;
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/public/purchase?order_id=missing',
+      headers: {
+        cookie: `fm_purchase=${encodeURIComponent(
+          JSON.stringify(['stale-handle-1', 'stale-handle-2']),
+        )}`,
+      },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(responseCookies(response)[0]).toContain(
+      'fm_purchase=; Path=/v1/public; Max-Age=0',
+    );
+    expect(responseCookies(response)[1]).toContain(
+      'fm_purchase=; Path=/v1/public/purchase; Max-Age=0',
+    );
+  });
+
   it('does not clear a cookie for an invalid header-only client', async () => {
     const fixture = purchaseServer({ purchaseStatus: null });
     server = fixture.server;
