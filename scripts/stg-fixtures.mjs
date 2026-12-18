@@ -21,26 +21,26 @@
 // fake's HUMMINGBIRD_SERVER_KEY must be set to that key or its endpoint check
 // answers 401. The key is never printed.
 //
-// The project carries the fake checkout page above, so every offer in the
-// project uses it. Point the fake's env at the same creator so it can send the
-// paid notice:
+// The project saves the fake checkout page above in both its sandbox and live
+// mode configs as Provider checkout, so every offer in the project uses it.
+// Point the fake's env at the same creator so it can send the paid notice:
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
 //   HUMMINGBIRD_SERVER_KEY=<the creator's server key>
 //
-// The fake picks the staging platform when it runs with NODE_ENV=production.
-// The fake ignores platform_base_url. The platform never receives a Paddle
-// event.
+// The fake names its platform with HUMMINGBIRD_PLATFORM (unset means
+// development); staging's deploy sets it to production. The fake ignores
+// platform_base_url. The platform never receives a Paddle event.
 //
 // Everything goes through the public HTTP routes; the script never runs SQL.
 // DATABASE_URL is required so a run names the database it prepares, but the
 // script never connects to it.
 //
 // With no supplied key it provisions a creator (or reuses --creator) and a
-// fresh key. Either way it then provisions a project and sets its checkout URL
-// to the fake creator, attaches a creator endpoint, and creates a plan, a
-// second plan version and a sellable item, acknowledges the provider price and
-// publishes the item. A
+// fresh key. Either way it then provisions a project, saves both mode configs
+// with the fake creator's checkout page as Provider checkout, attaches a
+// creator endpoint, and creates a plan, a second plan version and a sellable
+// item, acknowledges the provider price and publishes the item. A
 // second run against the same creator reuses the existing creator endpoint,
 // updating it when its URL moved.
 //
@@ -348,12 +348,19 @@ try {
     undefined,
     creatorAuth,
   );
-  await call(
-    'PUT',
-    `/v1/projects/${project.id}/checkout-url`,
-    { checkout_url: fakeCheckoutUrl },
-    creatorAuth,
-  );
+  for (const mode of ['sandbox', 'live']) {
+    await call(
+      'PUT',
+      `/v1/projects/${project.id}/config/${mode}`,
+      {
+        service_url: creatorEndpoint,
+        payment_path: 'provider_checkout',
+        checkout_url: fakeCheckoutUrl,
+        params: {},
+      },
+      creatorAuth,
+    );
+  }
 
   // A supplied key reaches the same save route the dashboard uses for Add
   // endpoint; the operator route is only for a run with no supplied key.
@@ -489,7 +496,7 @@ try {
   console.log(`project    ${project.id}`);
   console.log(`connection ${creatorConnectionId}`);
   console.log(`item       ${item.slug}`);
-  console.log(`checkout   ${fakeCheckoutUrl}`);
+  console.log(`configs    sandbox, live -> ${fakeCheckoutUrl}`);
   console.log('fake env   PADDLE_NOTIFICATION_SECRET, HUMMINGBIRD_SERVER_KEY');
   if (issued) {
     console.log(

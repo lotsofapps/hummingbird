@@ -272,10 +272,11 @@ services:
       - key: NODE_ENV
         value: production
       # The platform whose checkout links this fake completes: development,
-      # staging or production. Unset, the fake uses development. The server key
+      # staging or production. Unset, the fake uses development. Staging stands
+      # in as production until a production domain exists. The server key
       # below must belong to the same platform the sale is on.
       - key: HUMMINGBIRD_PLATFORM
-        value: staging
+        value: production
       # Extra handoff origins the fake may post the paid notice to, beyond the
       # chosen platform's own origin. Set to the buyer host's origin, the same
       # value as BUYER_URL: the buyer returns there and the purchase cookie

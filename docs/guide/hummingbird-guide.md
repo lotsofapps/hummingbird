@@ -77,7 +77,7 @@ Raw guide files:
 | --- | --- |
 | Auth | `GET /auth/providers`, `GET /auth/login`, `GET /auth/login/<provider>`, `GET /auth/me`, `POST /auth/logout`, provider callback `GET /auth/<provider>/callback` (OIDC also `/auth/callback`) |
 | Server keys | `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/:keyId` (session cookie only) |
-| Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `PUT /v1/projects/:id/checkout-url`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
+| Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `PUT /v1/projects/:id/config/:mode`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
 | Project services | `GET /v1/services?project_id=`, `POST /v1/services`, `PUT /v1/services/:id`, `DELETE /v1/services/:id?project_id=` |
 | Service plan | `GET /v1/service-plan`, `POST /v1/service-plan/checkout`, `POST /v1/projects/:id/promote`, `POST /v1/billing/paddle/webhook` |
 | Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
@@ -2506,6 +2506,13 @@ paths to the staging fleet.
    The staging fake creator provides metadata,
    reservation, and confirmation routes for contract testing. The provider
    checkout face is for test purchases; no real money should be charged.
+   Staging is the production target for the fake creator until a production
+   domain exists, so the staging fixture runs with
+   `HUMMINGBIRD_PLATFORM=production`. A project using it has both `sandbox` and
+   `live` configs set to Provider checkout with
+   `https://hummingbird-fake-creator-sg.onrender.com/checkout`. The
+   `scripts/stg-fixtures.mjs --verify` flow writes both mode configs for a new
+   project and completes one checkout through the fake checkout page.
 6. **Run a card-path test.** Open `/buy/<link_id>`, complete test checkout,
    verify the fake service sends a paid notice, watch the order move to
    `fulfilled`, copy the claim code from `/purchase`, redeem it, and call the
