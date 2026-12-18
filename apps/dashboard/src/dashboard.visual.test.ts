@@ -4746,8 +4746,8 @@ describe('dashboard visual', () => {
             ).toEqual([]);
             expect(
               coverage.railVisibility,
-              `${label}: rail hides while a page sheet is open`,
-            ).toBe('hidden');
+              `${label}: rail stays visible under a page sheet`,
+            ).toBe('visible');
             expect(
               coverage.titleInsideSheet,
               `${label}: sheet content receives hits inside the sheet`,
@@ -4801,6 +4801,91 @@ describe('dashboard visual', () => {
           } finally {
             await page.context().close();
           }
+        }
+      }
+    },
+  );
+
+  it(
+    'keeps the rail visible while the Edit service sheet opens',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/setup/your-service',
+        );
+        try {
+          const row = page
+            .locator('.svc-row')
+            .filter({ hasText: 'Credit lookup' });
+          await visible(row, `${width}px service row`);
+          await row.getByRole('button', { name: 'Edit' }).click();
+          const sheet = page.locator('.sheet');
+          await visible(sheet, `${width}px edit service sheet`);
+          expect(
+            (await sheet.locator('.sname').innerText()).toLowerCase(),
+            `${width}px edit service title`,
+          ).toBe('edit service');
+
+          await page.evaluate(() => window.scrollTo(0, 0));
+          const rail = await page.evaluate(() => {
+            const nav = document.querySelector('.f-rail')!;
+            const navStyle = getComputedStyle(nav);
+            const navBox = nav.getBoundingClientRect();
+            const links = Array.from(nav.querySelectorAll('a')).map((link) => {
+              const style = getComputedStyle(link);
+              const box = link.getBoundingClientRect();
+              return {
+                visibility: style.visibility,
+                width: box.width,
+                height: box.height,
+              };
+            });
+            const first = nav.querySelector('a')!.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              first.left + first.width / 2,
+              first.top + first.height / 2,
+            );
+            return {
+              visibility: navStyle.visibility,
+              width: navBox.width,
+              height: navBox.height,
+              links,
+              hitInRail: Boolean(hit?.closest('.f-rail')),
+              hitInLayer: Boolean(hit?.closest('.sheetlayer')),
+            };
+          });
+          expect(rail.visibility, `${width}px rail is visible`).toBe('visible');
+          expect(rail.width, `${width}px rail keeps its width`).toBeGreaterThan(
+            0,
+          );
+          expect(
+            rail.height,
+            `${width}px rail keeps its height`,
+          ).toBeGreaterThan(0);
+          expect(
+            rail.links.every(
+              (link) =>
+                link.visibility === 'visible' &&
+                link.width > 0 &&
+                link.height > 0,
+            ),
+            `${width}px rail links are visible`,
+          ).toBe(true);
+          expect(
+            rail.hitInRail,
+            `${width}px rail never paints over the sheet layer`,
+          ).toBe(false);
+          expect(
+            rail.hitInLayer,
+            `${width}px the sheet scrim covers the rail`,
+          ).toBe(true);
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
         }
       }
     },
