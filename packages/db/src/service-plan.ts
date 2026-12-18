@@ -17,6 +17,7 @@ import {
   effectivePlanStatus,
   orderedLiveServices,
   restrictedServiceIds,
+  sandboxLimit,
   servicePlanTierLiveLimit,
   type ServicePlanProject,
   type ServicePlanService,
@@ -797,6 +798,48 @@ export class PostgresServicePlanStore implements ServicePlanStore {
       );
       await appendAudit(client, input.creatorId, input.audit);
       return { id: row.id, name: row.name, environment: 'live' };
+    });
+  }
+
+  async demoteProject(input: {
+    creatorId: string;
+    projectId: string;
+    now: Date;
+    audit: ServicePlanAudit;
+  }): Promise<{ id: string; name: string; environment: 'sandbox' }> {
+    return transaction(this.pool, async (client) => {
+      const plan = planRecord(await lockPlan(client, input.creatorId));
+      const project = await client.query<ProjectRow>(
+        `SELECT id, name, environment, stage, made_live_at, created_at
+         FROM project WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+        [input.creatorId, input.projectId],
+      );
+      const row = project.rows[0];
+      if (!row) throw new CommerceError('not_found', 'project not found');
+      if (row.environment === 'sandbox')
+        return { id: row.id, name: row.name, environment: 'sandbox' };
+      if (row.stage !== 'archived') {
+        const sandbox = await client.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM project
+           WHERE creator_id = $1 AND environment = 'sandbox' AND stage <> 'archived'`,
+          [input.creatorId],
+        );
+        const limit = sandboxLimit(stateOf(plan, input.now), input.now);
+        if (sandbox.rows[0]!.count >= limit)
+          throw new CommerceError(
+            'sandbox_limit',
+            `The sandbox project limit (${limit}) is reached. Choose a larger plan for another sandbox project.`,
+            '/setup',
+          );
+      }
+      await client.query(
+        `UPDATE project
+         SET environment = 'sandbox', made_live_at = NULL, updated_at = $3
+         WHERE creator_id = $1 AND id = $2`,
+        [input.creatorId, input.projectId, input.now],
+      );
+      await appendAudit(client, input.creatorId, input.audit);
+      return { id: row.id, name: row.name, environment: 'sandbox' };
     });
   }
 

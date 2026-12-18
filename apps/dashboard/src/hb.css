@@ -1284,6 +1284,53 @@ body:has(.hb) { padding-bottom: 0; }
   border-style: dashed; border-color: rgba(25, 26, 27, .6); color: var(--hb-ink-2);
 }
 .hb .stage-badge[data-stage="archived"] { color: var(--hb-muted); }
+.hb .project-header .stage-badge, .hb .project-header .mode-chip {
+  min-height: 32px;
+}
+.hb .project-header .mode-chip {
+  padding: 5px 10px; border-width: 2px; border-style: solid;
+  font-size: 15px; font-weight: 700; letter-spacing: .06em;
+}
+.hb .project-header .mode-chip[data-mode="sandbox"] {
+  background: var(--hb-orange); border-color: var(--hb-ink); color: var(--hb-ink);
+}
+.hb .mode-switch {
+  display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center;
+  gap: 6px 10px; min-width: 0;
+}
+.hb .mode-switch-btn {
+  display: inline-flex; align-items: center;
+  padding: 5px 10px;
+  border: 1px solid var(--hb-ink); border-radius: 0;
+  background: var(--hb-paper); color: var(--hb-ink);
+  font-family: var(--hb-cond); font-weight: 600; font-size: 14px;
+  letter-spacing: .04em; white-space: nowrap; cursor: pointer;
+}
+.hb .mode-switch-btn:hover:not(:disabled) {
+  background: var(--hb-char-2); color: var(--hb-cream);
+}
+.hb .mode-switch-btn:disabled { opacity: .5; cursor: not-allowed; }
+.hb .mode-switch-hint {
+  min-width: 0; font-family: var(--hb-ui); font-size: 13px;
+  line-height: 1.35; color: var(--hb-ink-2); overflow-wrap: anywhere;
+}
+.hb .mode-switch .error-note { flex-basis: 100%; width: 100%; margin-top: 4px; }
+.hb .mode-offers, .hb .mode-consequences {
+  margin: 6px 0 0; padding-left: 20px;
+  font-family: var(--hb-ui); font-size: 15px; line-height: 1.5;
+  color: var(--hb-ink-2);
+}
+.hb .mode-offers li, .hb .mode-consequences li { margin: 4px 0; overflow-wrap: anywhere; }
+.hb .mode-offers a {
+  color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px;
+  font-family: var(--hb-mono); font-size: 13px;
+}
+.hb .mode-ack {
+  display: flex; align-items: flex-start; gap: 10px;
+  margin: 8px 0 0; font-family: var(--hb-ui); font-size: 15px;
+  line-height: 1.45; color: var(--hb-ink);
+}
+.hb .mode-ack input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--hb-ink); }
 .hb .on-sale-line, .hb .paused-notice {
   margin: 0;
   font-family: var(--hb-ui); font-size: 15px; line-height: 1.45;

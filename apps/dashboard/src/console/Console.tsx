@@ -820,7 +820,15 @@ export function Console({
                 <SignInNotice />
                 <ServicePlanBanner plan={servicePlan} />
                 {project && !loading && !error ? (
-                  <ProjectHeader project={project} navigate={navigate} />
+                  <ProjectHeader
+                    project={project}
+                    navigate={navigate}
+                    plan={servicePlan}
+                    onChanged={() => {
+                      reload();
+                      reloadServicePlan();
+                    }}
+                  />
                 ) : null}
                 <div className="view" key={viewKey}>
                   <PageSheetContext.Provider value>

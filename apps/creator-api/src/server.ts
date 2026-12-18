@@ -1090,6 +1090,35 @@ export function createServer({
     },
   );
 
+  app.post<{ Params: { id: string } }>(
+    '/v1/projects/:id/demote',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'project');
+      if (!servicePlan)
+        return sendError(
+          reply,
+          new CommerceError('unavailable', 'Service plan unavailable'),
+        );
+      try {
+        await servicePlan.demoteProject(creatorId, request.params.id);
+        const project = await offersUseCases.getProject(
+          creatorId,
+          request.params.id,
+        );
+        if (!project) return notFound(reply, 'project');
+        return project;
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
   app.get('/v1/projects', async (request, reply) => {
     const creatorId = await creatorIdFrom(
       request.headers.authorization,
