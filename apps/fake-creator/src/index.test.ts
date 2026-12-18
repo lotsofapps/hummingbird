@@ -63,7 +63,7 @@ describe('fake-creator entrypoint', () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
     });
 
     expect(line).toContain('checkout served at /checkout');
@@ -73,7 +73,7 @@ describe('fake-creator entrypoint', () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
       HUMMINGBIRD_PLATFORM: 'staging',
       FAKE_ALLOWED_PLATFORM_ORIGINS: 'https://dashboard.test',
     });
@@ -87,7 +87,7 @@ describe('fake-creator entrypoint', () => {
       ...baseEnv(),
       NODE_ENV: 'production',
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
     });
 
     expect(line).toContain('posts to the development platform');
@@ -98,7 +98,7 @@ describe('fake-creator entrypoint', () => {
       startupLine({
         ...baseEnv(),
         PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-        HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+        HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
         HUMMINGBIRD_PLATFORM: 'production-eu',
       }),
     ).rejects.toThrow('exited with 1');
@@ -108,7 +108,7 @@ describe('fake-creator entrypoint', () => {
     const line = await startupLine({
       ...baseEnv(),
       USAGE_BASE_URL: 'http://127.0.0.1:3001',
-      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
     });
 
     expect(line).toContain(
@@ -122,7 +122,7 @@ describe('fake-creator entrypoint', () => {
       ...baseEnv(),
       USAGE_BASE_URL: 'http://127.0.0.1:3001',
       FAKE_USAGE_OPERATION: 'generate',
-      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
     });
     expect(named).toContain(
       'use link served at /use using the generate operation',
@@ -131,7 +131,7 @@ describe('fake-creator entrypoint', () => {
     const missing = await startupLine({
       ...baseEnv(),
       FAKE_USAGE_OPERATION: 'generate',
-      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
     });
     expect(missing).toContain('use disabled, /use answers 404');
   });
@@ -150,7 +150,7 @@ describe('fake-creator entrypoint', () => {
 
     const missingSecret = await startupLine({
       ...baseEnv(),
-      HUMMINGBIRD_SERVER_KEY: 'fm_creator_key',
+      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
     });
     expect(missingSecret).toContain('checkout disabled, /checkout answers 404');
 
@@ -158,7 +158,7 @@ describe('fake-creator entrypoint', () => {
       ...baseEnv(),
       NODE_ENV: 'production',
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      CREATOR_API_KEY: 'fm_creator_key',
+      CREATOR_API_KEY: 'hb_creator_key',
     });
     expect(retiredKey).toContain('checkout disabled, /checkout answers 404');
   });

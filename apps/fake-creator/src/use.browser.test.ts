@@ -104,7 +104,7 @@ function fakeUsage() {
   return {
     usage: {
       baseUrl: 'http://127.0.0.1:3001',
-      serverKey: 'fm_creator_key',
+      serverKey: 'hb_creator_key',
       operation: 'answer',
       fetch,
     } satisfies NonNullable<FakeCreatorOptions['usage']>,

@@ -167,7 +167,7 @@ describe('buyer server', () => {
     const creator = await upstream((_received, response) => {
       response.writeHead(200, {
         'content-type': 'application/json',
-        'set-cookie': 'fm_purchase=handle; Path=/v1/public; HttpOnly',
+        'set-cookie': 'hb_purchase=handle; Path=/v1/public; HttpOnly',
       });
       response.end('{"ok":true}');
     });
@@ -187,7 +187,7 @@ describe('buyer server', () => {
         headers: {
           host: 'buyer.example',
           origin: 'https://buyer.example',
-          cookie: 'fm_purchase=old',
+          cookie: 'hb_purchase=old',
           'content-type': 'application/json',
           'x-forwarded-proto': 'https',
         },
@@ -204,7 +204,7 @@ describe('buyer server', () => {
       });
       expect(creator.received[0]?.headers.host).toBe(new URL(creator.url).host);
       expect(creator.received[0]?.headers.origin).toBe('https://buyer.example');
-      expect(creator.received[0]?.headers.cookie).toBe('fm_purchase=old');
+      expect(creator.received[0]?.headers.cookie).toBe('hb_purchase=old');
       expect(creator.received[0]?.headers['x-forwarded-host']).toBe(
         'buyer.example',
       );

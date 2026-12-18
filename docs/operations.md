@@ -141,7 +141,7 @@ nothing else, on a host of the release's own architecture:
 ```bash
 podman pull --platform linux/arm64 ghcr.io/ianluo/hummingbird-jobs:v0.0.2
 HB_IMAGE_REGISTRY=ghcr.io/ianluo/ HB_IMAGE_TAG=v0.0.2 \
-  scripts/stack.sh up --env-file fm-test.env
+  scripts/stack.sh up --env-file hb-test.env
 ```
 
 `v0.0.2` was checked that way on 2026-11-21, and each line is something the run
@@ -752,6 +752,20 @@ the rename keeps working. During that release the dashboard shows the
 fallback and asks every creator to sign in once; deploy that removal only
 after the banner has run for a release, because the banner is the notice that
 makes the one-time sign-out acceptable.
+
+## Purchase cookie rename
+
+The buyer purchase cookie is `hb_purchase`; it was `fm_purchase`. The API
+writes only `hb_purchase` and reads both names, merging their handles newest
+first, so a browser that still holds an `fm_purchase` cookie keeps its purchase
+list. A status or list read that resolves a valid handle writes the list under
+`hb_purchase` and clears `fm_purchase` at `/v1/public` and the legacy
+`/v1/public/purchase` path. When every handle is stale, the status and list
+routes clear both names at both paths. A pre-list single-handle cookie is
+still read as one handle and migrated the same way. Buyers have no account or
+sign-in, so there is no notice or sign-out. Keep the `hb_purchase` entry in
+`legacyCookieNames` (`apps/creator-api/src/cookies.ts`) for at least 30 days
+after deploy, then remove it once existing purchase cookies have expired.
 
 ## Key and entitlement revocation
 

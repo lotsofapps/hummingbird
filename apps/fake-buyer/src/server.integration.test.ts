@@ -200,7 +200,7 @@ async function httpJson(
 
 function purchaseCookie(headers: Headers): string | null {
   for (const entry of headers.getSetCookie()) {
-    const match = /(?:^|;\s*)fm_purchase=([^;]+)/.exec(entry);
+    const match = /(?:^|;\s*)hb_purchase=([^;]+)/.exec(entry);
     if (!match?.[1]) continue;
     const decoded = decodeURIComponent(match[1]);
     try {
@@ -399,7 +399,7 @@ suite('fake-buyer server', () => {
     // The journal and the printed lines carry ids and outcomes, never a
     // secret-shaped field or a value that looks like an email.
     expect(journal).not.toMatch(
-      /claim_code|access_secret|api_key|bearer|authorization|webhook_secret|purchase_handle|fm_purchase|@/i,
+      /claim_code|access_secret|api_key|bearer|authorization|webhook_secret|purchase_handle|hb_purchase|@/i,
     );
 
     // The services saw the same run id on the same steps, and the creator
@@ -750,7 +750,7 @@ suite('fake-buyer server', () => {
       creatorApiUrl,
       'GET',
       '/v1/public/purchase',
-      { headers: { cookie: `fm_purchase=${replacement}` } },
+      { headers: { cookie: `hb_purchase=${replacement}` } },
     );
     expect(recoveredStatus.status).toBe(200);
     expect(recoveredStatus.body.payment_status).toBe('paid');
@@ -845,7 +845,7 @@ suite('fake-buyer server', () => {
       creatorApiUrl,
       'GET',
       '/v1/public/purchase',
-      { headers: { cookie: `fm_purchase=${replacement}` } },
+      { headers: { cookie: `hb_purchase=${replacement}` } },
     );
     expect(afterRevoke.status).toBe(200);
     expect(afterRevoke.body.use_link).toBeNull();

@@ -122,6 +122,8 @@ describe('public Hummingbird guide', () => {
       'POST /v1/public/purchase-recovery',
       '<service_url>?hb_use=<secret>',
       'hb_use',
+      'hb_purchase',
+      'fm_purchase',
     ];
     for (const item of expected) {
       expect(guideMarkdown).toContain(item);

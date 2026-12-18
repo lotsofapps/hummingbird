@@ -6,20 +6,30 @@ export type CookieAttributes = {
 };
 
 /**
- * Temporary one-release compatibility for the `fm_*` to `hb_*` cookie rename.
+ * Temporary compatibility for the `fm_*` to `hb_*` cookie rename.
  *
- * Sign-in sets only the new name. A session or pending sign-in created before
- * the rename still carries the old name, so for one release every read falls
- * back to it and every clear covers both. The dashboard notice tells a signed-in
- * creator that the cutover will ask for a sign-in once. Remove this map and the
- * `SignInNotice` component in the release after the rename deploys; the cutover
- * is recorded in `docs/operations.md`.
+ * Sign-in sets only the new session names. A session or pending sign-in created
+ * before the rename still carries the old name, so for one release every read
+ * falls back to it and every clear covers both. The purchase cookie keeps its
+ * legacy name here too: reads merge both names, a set writes only the new name,
+ * and a valid legacy handle moves to the new name while the old cookie is
+ * cleared. The dashboard notice tells a signed-in creator that the cutover will
+ * ask for a sign-in once. Remove the session entries and the `SignInNotice`
+ * component in the release after the rename deploys; the purchase entry can be
+ * removed after existing 30-day cookies expire. The cutover is recorded in
+ * `docs/operations.md`.
  */
 const legacyCookieNames: Readonly<Record<string, string>> = {
   hb_session: 'fm_session',
   hb_oidc: 'fm_oidc',
   hb_github: 'fm_github',
+  hb_purchase: 'fm_purchase',
 };
+
+/** The legacy name of a cookie, or null when it has none. */
+export function legacyCookieName(name: string): string | null {
+  return legacyCookieNames[name] ?? null;
+}
 
 /** The current name and any temporary legacy name a read or clear must cover. */
 export function cookieNames(name: string): readonly string[] {

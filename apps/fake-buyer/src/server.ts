@@ -199,7 +199,7 @@ function failureDetail(result: HttpResult): string {
 
 function purchaseHandleFrom(headers: Headers): string | null {
   for (const entry of headers.getSetCookie()) {
-    const match = /(?:^|;\s*)fm_purchase=([^;]+)/.exec(entry);
+    const match = /(?:^|;\s*)hb_purchase=([^;]+)/.exec(entry);
     if (!match?.[1]) continue;
     const decoded = decodeURIComponent(match[1]);
     try {

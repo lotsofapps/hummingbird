@@ -160,7 +160,7 @@ describe('run log', () => {
     const forbidden = {
       claim_code: 'ABC-123',
       access_secret: 'secret-value',
-      creator_key: 'fm_live_key',
+      creator_key: 'hb_live_key',
       api_key: 'pdl_live_key',
       client_secret: 'client-secret-value',
       oidc_secret: 'oidc-value',
