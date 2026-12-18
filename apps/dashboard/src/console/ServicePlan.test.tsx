@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ProjectView, ServicePlanView } from '@hummingbird/contracts';
-import { PromoteProjectControl, ServicePlanSummary } from './ServicePlan';
+import {
+  PromoteProjectControl,
+  ServicePlanSummary,
+  goLiveGate,
+} from './ServicePlan';
 
 const time = '2026-12-16T08:00:00.000Z';
 
@@ -209,5 +213,28 @@ describe('project console', () => {
     expect(ready).not.toMatch(
       /<button[^>]*disabled[^>]*>Promote to live<\/button>/,
     );
+  });
+
+  it('explains every reason the header Go live switch is blocked', () => {
+    expect(goLiveGate(null, 0)).toEqual({
+      ready: false,
+      reason: 'The service plan is unavailable.',
+    });
+    expect(
+      goLiveGate(plan({ status: 'restricted', available_live_services: 5 }), 1),
+    ).toEqual({
+      ready: false,
+      reason:
+        'The service plan is restricted. Choose a plan to promote this project.',
+    });
+    expect(goLiveGate(plan({ available_live_services: 1 }), 2)).toEqual({
+      ready: false,
+      reason:
+        'This project has 2 live service(s), but your plan has 1 available. Choose a larger plan or add Studio blocks.',
+    });
+    expect(goLiveGate(plan({ available_live_services: 1 }), 1)).toEqual({
+      ready: true,
+      reason: null,
+    });
   });
 });

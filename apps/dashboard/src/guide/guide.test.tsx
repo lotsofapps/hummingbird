@@ -104,6 +104,7 @@ describe('public Hummingbird guide', () => {
       'GET /v1/alerts?project_id=',
       'GET /v1/provider-fees',
       'POST /v1/projects/:id/unarchive',
+      'POST /v1/projects/:id/demote',
       'POST /v1/usage/hold',
       'POST /v1/usage/settle',
       'POST /v1/usage/release',

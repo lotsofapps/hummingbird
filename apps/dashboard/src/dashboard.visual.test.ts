@@ -2556,6 +2556,11 @@ describe('dashboard visual', () => {
         await visible(chip, 'mode chip');
         expect(await chip.getAttribute('data-mode')).toBe('sandbox');
         expect(await chip.innerText()).toBe('Sandbox');
+        const goLive = header.getByRole('button', { name: 'Go live' });
+        await visible(goLive, 'Go live control');
+        await expect
+          .poll(() => goLive.isEnabled(), { timeout: 15_000 })
+          .toBe(true);
         const onSale = header.locator('[data-on-sale]');
         await visible(onSale, 'on-sale line');
         expect(await onSale.getAttribute('data-on-sale')).toBe('false');
@@ -2568,6 +2573,302 @@ describe('dashboard visual', () => {
         await expect
           .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
           .toBe('/setup/project');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'lists selling offers and requires two confirmations before switching to sandbox',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const sandboxed = {
+        ...project,
+        mode: 'sandbox',
+        on_sale: {
+          on_sale: false,
+          reason_code: 'test_mode',
+          reason:
+            'Sandbox mode is for testing only. Switch this project to live to sell.',
+          fix_url: '/setup/project',
+        },
+      };
+      let currentProject = project;
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          written,
+          bodies: { '/v1/projects': () => [currentProject] },
+          replies: {
+            [`/v1/projects/${project.id}/demote`]: {
+              status: 200,
+              body: sandboxed,
+            },
+          },
+          writeDelays: { [`/v1/projects/${project.id}/demote`]: 1200 },
+          overrides: {
+            '/v1/public/config': { buyer_url: 'https://buyer.example' },
+          },
+        },
+      );
+      try {
+        const header = page.locator('[data-project-header]');
+        await visible(header, 'project header');
+        const chip = header.locator('[data-mode-chip]');
+        expect(await chip.getAttribute('data-mode')).toBe('live');
+        await header.getByRole('button', { name: 'Switch to sandbox' }).click();
+
+        const dialog = page.locator('.sheet[role="dialog"]');
+        await visible(dialog, 'switch to sandbox dialog');
+        const offers = dialog.locator('[data-selling-offers]');
+        await visible(offers, 'selling offers list');
+        const offer = offers.locator('li').first();
+        const offerText = await text(offer);
+        expect(offerText).toContain('demo item');
+        expect(offerText).toContain('$20.00');
+        expect(offerText).toContain('demo-item');
+        const buyLink = offer.locator('[data-offer-buy-link]');
+        await visible(buyLink, 'buy link');
+        expect(await buyLink.getAttribute('href')).toBe(
+          'https://buyer.example/buy/demoLink1234',
+        );
+        const consequences = await text(
+          dialog.locator('[data-switch-consequences]'),
+        );
+        expect(consequences).toContain('stop selling immediately');
+        expect(consequences).toContain('live service slots are freed');
+        expect(consequences).toContain(
+          'past live sales will not show in sales while the project is in sandbox',
+        );
+
+        const confirm = dialog.locator('[data-mode-confirm]');
+        expect(await confirm.isDisabled()).toBe(true);
+        expect(written).toEqual([]);
+        await dialog.locator('[data-mode-ack]').check();
+        await expect
+          .poll(() => confirm.isEnabled(), { timeout: 15_000 })
+          .toBe(true);
+        await confirm.click();
+        await expect
+          .poll(
+            () =>
+              written.find(
+                (entry) => entry.path === `/v1/projects/${project.id}/demote`,
+              ),
+            { timeout: 15_000 },
+          )
+          .toMatchObject({ method: 'POST' });
+        currentProject = sandboxed;
+        await expect
+          .poll(() => chip.getAttribute('data-mode'), { timeout: 15_000 })
+          .toBe('sandbox');
+        await visible(
+          header.getByRole('button', { name: 'Go live' }),
+          'Go live control after demote',
+        );
+        expect(await dialog.count()).toBe(0);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the sandbox limit refusal and plan path in the switch dialog',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          written,
+          replies: {
+            [`/v1/projects/${project.id}/demote`]: {
+              status: 409,
+              body: {
+                code: 'sandbox_limit',
+                reason_code: 'sandbox_limit',
+                message:
+                  'The sandbox project limit (1) is reached. Choose a larger plan for another sandbox project.',
+                fix_url: '/setup',
+              },
+            },
+          },
+        },
+      );
+      try {
+        const header = page.locator('[data-project-header]');
+        await visible(header, 'project header');
+        await header.getByRole('button', { name: 'Switch to sandbox' }).click();
+        const dialog = page.locator('.sheet[role="dialog"]');
+        await visible(dialog, 'switch to sandbox dialog');
+        await visible(dialog.locator('[data-selling-offers]'), 'offers list');
+        await dialog.locator('[data-mode-ack]').check();
+        const confirm = dialog.locator('[data-mode-confirm]');
+        await expect
+          .poll(() => confirm.isEnabled(), { timeout: 15_000 })
+          .toBe(true);
+        await confirm.click();
+        const alert = dialog.locator('[role="alert"]');
+        await visible(alert, 'sandbox limit refusal');
+        expect(await text(alert)).toContain(
+          'sandbox project limit (1) is reached',
+        );
+        const fix = dialog.locator('[data-fix-url="/setup"]');
+        await visible(fix, 'plan fix link');
+        expect(await fix.getAttribute('href')).toBe('/setup');
+        expect(await text(fix)).toBe('choose a plan');
+        expect(
+          await header.locator('[data-mode-chip]').getAttribute('data-mode'),
+        ).toBe('live');
+        expect(written.at(-1)).toMatchObject({
+          path: `/v1/projects/${project.id}/demote`,
+          method: 'POST',
+        });
+        expect(failures.filter((failure) => !failure.includes('409'))).toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows the go-live disabled reason and plan path in the project header',
+    { timeout: 120_000 },
+    async () => {
+      const sandbox = {
+        ...project,
+        mode: 'sandbox',
+        on_sale: {
+          on_sale: false,
+          reason_code: 'test_mode',
+          reason:
+            'Sandbox mode is for testing only. Switch this project to live to sell.',
+          fix_url: '/setup/project',
+        },
+      };
+      const limitedPlan = {
+        ...(stubs['/v1/service-plan'] as Record<string, unknown>),
+        tier: 'free',
+        live_service_limit: 0,
+        live_services: 0,
+        available_live_services: 0,
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/project',
+        {
+          overrides: {
+            '/v1/projects': [sandbox],
+            '/v1/service-plan': limitedPlan,
+            '/v1/services': [service],
+          },
+        },
+      );
+      try {
+        const header = page.locator('[data-project-header]');
+        await visible(header, 'project header');
+        const goLive = header.locator('[data-mode-switch-button]');
+        await visible(goLive, 'Go live control');
+        await expect
+          .poll(() => goLive.isDisabled(), { timeout: 15_000 })
+          .toBe(true);
+        const reason = header.locator('[data-mode-reason]');
+        await visible(reason, 'go-live reason');
+        expect(await text(reason)).toContain(
+          'this project has 1 live service(s), but your plan has 0 available',
+        );
+        const upgrade = header.locator('[data-upgrade-link]');
+        await visible(upgrade, 'plan path');
+        expect(await upgrade.getAttribute('href')).toBe('/setup');
+        expect(await text(upgrade)).toBe('choose a plan');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'switches a sandbox project to live from the header without a warning dialog',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const sandbox = {
+        ...project,
+        mode: 'sandbox',
+        on_sale: {
+          on_sale: false,
+          reason_code: 'test_mode',
+          reason:
+            'Sandbox mode is for testing only. Switch this project to live to sell.',
+          fix_url: '/setup/project',
+        },
+      };
+      const live = { ...project };
+      let currentProject = sandbox;
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          written,
+          bodies: { '/v1/projects': () => [currentProject] },
+          overrides: { '/v1/services': [] },
+          replies: {
+            [`/v1/projects/${project.id}/promote`]: {
+              status: 200,
+              body: live,
+            },
+          },
+          writeDelays: { [`/v1/projects/${project.id}/promote`]: 1200 },
+        },
+      );
+      try {
+        const header = page.locator('[data-project-header]');
+        await visible(header, 'project header');
+        const goLive = header.locator('[data-mode-switch-button]');
+        await visible(goLive, 'Go live control');
+        await expect
+          .poll(() => goLive.isEnabled(), { timeout: 15_000 })
+          .toBe(true);
+        await goLive.click();
+        await expect
+          .poll(
+            () =>
+              written.find(
+                (entry) => entry.path === `/v1/projects/${project.id}/promote`,
+              ),
+            { timeout: 15_000 },
+          )
+          .toMatchObject({ method: 'POST' });
+        currentProject = live;
+        await expect
+          .poll(
+            () => header.locator('[data-mode-chip]').getAttribute('data-mode'),
+            { timeout: 15_000 },
+          )
+          .toBe('live');
+        expect(await page.locator('.sheet[role="dialog"]').count()).toBe(0);
+        await visible(
+          header.getByRole('button', { name: 'Switch to sandbox' }),
+          'Switch to sandbox control after promote',
+        );
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -4492,7 +4793,7 @@ describe('dashboard visual', () => {
             (await text(header.locator('.project-header-top')))
               .replace(/\s+/g, ' ')
               .trim(),
-          ).toBe('published live');
+          ).toBe('published live switch to sandbox');
           const onSaleText = await text(header.locator('[data-on-sale]'));
           expect(onSaleText).toContain('not selling — the plan is unpaid.');
           expect(await text(pausedNotice)).toContain(

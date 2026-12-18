@@ -22,6 +22,7 @@ import {
   effectivePlanStatus,
   projectWithinLiveServices,
   restrictedServiceIds,
+  sandboxLimit,
   type ServicePlanProject,
   type ServicePlanService,
   type ServicePlanState,
@@ -268,6 +269,30 @@ function setup(options: FixtureOptions = {}) {
       project.madeLiveAt = now;
       audits.push(audit);
       return { id: project.id, name: project.name, environment: 'live' };
+    },
+    async demoteProject({ creatorId, projectId, now, audit }) {
+      const project = projects.get(projectId);
+      if (!project || project.creatorId !== creatorId)
+        throw new CommerceError('not_found', 'project not found');
+      if (project.environment === 'sandbox')
+        return { id: project.id, name: project.name, environment: 'sandbox' };
+      if (project.stage !== 'archived') {
+        const sandboxCount = domainProjects(creatorId).filter(
+          (entry) =>
+            entry.environment === 'sandbox' && entry.stage !== 'archived',
+        ).length;
+        const limit = sandboxLimit(stateOf(planFor(creatorId), now), now);
+        if (sandboxCount >= limit)
+          throw new CommerceError(
+            'sandbox_limit',
+            `The sandbox project limit (${limit}) is reached. Choose a larger plan for another sandbox project.`,
+            '/setup',
+          );
+      }
+      project.environment = 'sandbox';
+      project.madeLiveAt = null;
+      audits.push(audit);
+      return { id: project.id, name: project.name, environment: 'sandbox' };
     },
     async getNotificationEmailCiphertext() {
       return null;
@@ -662,6 +687,127 @@ describe('creator API routes', () => {
     });
     expect(promoted.statusCode).toBe(200);
     expect(promoted.json().mode).toBe('live');
+  });
+
+  it('demotes a live project to sandbox, audits it and frees its live services', async () => {
+    const { server, audits } = setup({
+      plans: { 'creator-1': { tier: 'starter' } },
+      projects: [
+        { id: projectA, environment: 'live', madeLiveAt: NOW, createdAt: NOW },
+      ],
+      services: [{ id: serviceA, projectId: projectA }],
+    });
+
+    const before = await server.inject({
+      method: 'GET',
+      url: '/v1/service-plan',
+      headers: auth(),
+    });
+    expect(before.json()).toMatchObject({
+      live_services: 1,
+      available_live_services: 0,
+    });
+
+    const demoted = await server.inject({
+      method: 'POST',
+      url: `/v1/projects/${projectA}/demote`,
+      headers: auth(),
+    });
+    expect(demoted.statusCode).toBe(200);
+    expect(demoted.json()).toMatchObject({
+      id: projectA,
+      mode: 'sandbox',
+      stage: 'published',
+    });
+    expect(audits.at(-1)).toMatchObject({
+      action: 'project_demoted',
+      entityType: 'project',
+      entityId: projectA,
+      before: { environment: 'live' },
+      after: { environment: 'sandbox' },
+      projectId: projectA,
+    });
+
+    const after = await server.inject({
+      method: 'GET',
+      url: '/v1/service-plan',
+      headers: auth(),
+    });
+    expect(after.json()).toMatchObject({
+      live_services: 0,
+      available_live_services: 1,
+    });
+  });
+
+  it('refuses demotion when the sandbox project limit is reached', async () => {
+    const { server, audits } = setup({
+      projects: [
+        { id: projectA, environment: 'live', madeLiveAt: NOW, createdAt: NOW },
+        { id: projectB, environment: 'sandbox', createdAt: NOW },
+      ],
+    });
+
+    const demoted = await server.inject({
+      method: 'POST',
+      url: `/v1/projects/${projectA}/demote`,
+      headers: auth(),
+    });
+    expect(demoted.statusCode).toBe(409);
+    expect(demoted.json()).toMatchObject({
+      code: 'sandbox_limit',
+      reason_code: 'sandbox_limit',
+      fix_url: '/setup',
+    });
+    expect(
+      audits.filter((audit) => audit.action === 'project_demoted'),
+    ).toEqual([]);
+    const projects = await server.inject({
+      method: 'GET',
+      url: '/v1/projects',
+      headers: auth(),
+    });
+    expect(
+      projects
+        .json()
+        .find((project: { id: string }) => project.id === projectA),
+    ).toMatchObject({ mode: 'live' });
+  });
+
+  it('treats demoting a sandbox project as a no-op without an audit row', async () => {
+    const { server, audits } = setup({
+      projects: [{ id: projectA, environment: 'sandbox' }],
+    });
+    const demoted = await server.inject({
+      method: 'POST',
+      url: `/v1/projects/${projectA}/demote`,
+      headers: auth(),
+    });
+    expect(demoted.statusCode).toBe(200);
+    expect(demoted.json().mode).toBe('sandbox');
+    expect(
+      audits.filter((audit) => audit.action === 'project_demoted'),
+    ).toEqual([]);
+  });
+
+  it('scopes demotion to the authenticated creator', async () => {
+    const { server, projects } = setup({
+      projects: [
+        {
+          id: foreignProject,
+          creatorId: 'creator-2',
+          environment: 'live',
+          madeLiveAt: NOW,
+          createdAt: NOW,
+        },
+      ],
+    });
+    const foreignDemote = await server.inject({
+      method: 'POST',
+      url: `/v1/projects/${foreignProject}/demote`,
+      headers: auth('key-1'),
+    });
+    expect(foreignDemote.statusCode).toBe(404);
+    expect(projects.get(foreignProject)!.environment).toBe('live');
   });
 
   it('refuses new checkout, plan change and promotion on a restricted account', async () => {

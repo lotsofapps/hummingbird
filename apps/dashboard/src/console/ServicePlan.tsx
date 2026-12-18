@@ -55,6 +55,23 @@ function planActive(plan: ServicePlanView): boolean {
   return plan.status === 'active' || plan.status === 'past_due';
 }
 
+export function goLiveGate(
+  plan: ServicePlanView | null,
+  serviceCount: number,
+): { ready: boolean; reason: string | null } {
+  const active = plan ? planActive(plan) : false;
+  const available = plan?.available_live_services ?? 0;
+  const ready = active && available >= serviceCount;
+  const reason = !plan
+    ? 'The service plan is unavailable.'
+    : !active
+      ? 'The service plan is restricted. Choose a plan to promote this project.'
+      : !ready
+        ? `This project has ${serviceCount} live service(s), but your plan has ${available} available. Choose a larger plan or add Studio blocks.`
+        : null;
+  return { ready, reason };
+}
+
 function planPriceMinor(tier: PaidServicePlanTier, blocks: number): number {
   const base =
     tierOptions.find((option) => option.tier === tier)?.priceMinor ?? 0;
@@ -306,16 +323,7 @@ export function PromoteProjectControl({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   if (project.mode !== 'sandbox' || project.stage === 'archived') return null;
-  const active = plan ? planActive(plan) : false;
-  const available = plan?.available_live_services ?? 0;
-  const hasCapacity = active && available >= serviceCount;
-  const reason = !plan
-    ? 'The service plan is unavailable.'
-    : !active
-      ? 'The service plan is restricted. Choose a plan to promote this project.'
-      : !hasCapacity
-        ? `This project has ${serviceCount} live service(s), but your plan has ${available} available. Choose a larger plan or add Studio blocks.`
-        : null;
+  const { ready: hasCapacity, reason } = goLiveGate(plan, serviceCount);
 
   async function promote() {
     if (!hasCapacity || busy) return;

@@ -140,6 +140,12 @@ export type ServicePlanStore = {
     now: Date;
     audit: ServicePlanAudit;
   }): Promise<{ id: string; name: string; environment: 'live' }>;
+  demoteProject(input: {
+    creatorId: string;
+    projectId: string;
+    now: Date;
+    audit: ServicePlanAudit;
+  }): Promise<{ id: string; name: string; environment: 'sandbox' }>;
   getNotificationEmailCiphertext(creatorId: string): Promise<string | null>;
 };
 
@@ -642,6 +648,29 @@ export function createServicePlanUseCases({
           action: 'project_promoted',
           before: { environment: 'sandbox' },
           after: { environment: 'live' },
+          occurredAt: at,
+          projectId,
+        },
+      });
+    },
+
+    async demoteProject(
+      creatorId: string,
+      projectId: string,
+    ): Promise<{ id: string; name: string; environment: 'sandbox' }> {
+      const at = now();
+      return store.demoteProject({
+        creatorId,
+        projectId,
+        now: at,
+        audit: {
+          actorType: 'creator_service',
+          actorId: creatorId,
+          entityType: 'project',
+          entityId: projectId,
+          action: 'project_demoted',
+          before: { environment: 'live' },
+          after: { environment: 'sandbox' },
           occurredAt: at,
           projectId,
         },

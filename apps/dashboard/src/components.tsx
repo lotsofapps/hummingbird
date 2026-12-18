@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import type { ProjectView } from '@hummingbird/contracts';
+import type { ProjectView, ServicePlanView } from '@hummingbird/contracts';
+import { ProjectModeSwitch } from './console/ProjectModeSwitch';
 
 /**
  * The caption under a data heading that names the working project (§9.5).
@@ -179,15 +180,20 @@ const modeLabels: Record<ProjectView['mode'], string> = {
 };
 
 /**
- * The project header: stage badge, mode chip and one on-sale line. Plan or
- * slot problems show as a paused notice, never as a stage.
+ * The project header: stage badge, strong mode badge, mode switch control and
+ * one on-sale line. Plan or slot problems show as a paused notice, never as a
+ * stage.
  */
 export function ProjectHeader({
   project,
   navigate,
+  plan,
+  onChanged,
 }: {
   project: ProjectView;
   navigate: (next: string) => void;
+  plan: ServicePlanView | null;
+  onChanged: () => void;
 }) {
   const onSale = project.on_sale;
   const paused =
@@ -207,6 +213,11 @@ export function ProjectHeader({
         <span className="mode-chip" data-mode-chip data-mode={project.mode}>
           {modeLabels[project.mode]}
         </span>
+        <ProjectModeSwitch
+          project={project}
+          plan={plan}
+          onChanged={onChanged}
+        />
       </div>
       <p
         className="on-sale-line"

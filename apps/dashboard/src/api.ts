@@ -145,6 +145,11 @@ export const api = {
       'POST',
       `/v1/projects/${encodeURIComponent(id)}/promote`,
     ),
+  demoteProject: (id: string) =>
+    request<ProjectView>(
+      'POST',
+      `/v1/projects/${encodeURIComponent(id)}/demote`,
+    ),
 
   /** Creator API keys are creator-wide; a key value is shown only at issue. */
   listCreatorKeys: () => request<CreatorKeysView>('GET', '/v1/keys'),

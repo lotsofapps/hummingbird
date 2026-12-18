@@ -9,7 +9,9 @@ import { PostgresOfferStore } from './offers.js';
 import { applyMigrations } from './migrate.js';
 import { PostgresServicePlanStore } from './service-plan.js';
 import {
+  availableLiveServices,
   effectivePlanStatus,
+  orderedLiveServices,
   restrictedServiceIds,
   type ServicePlanState,
 } from '@hummingbird/domain/service-plan';
@@ -70,6 +72,33 @@ function promotionAudit(id: string, at: Date): ServicePlanAudit {
     after: { environment: 'live' },
     occurredAt: at,
     projectId: id,
+  };
+}
+
+function demotionAudit(id: string, at: Date): ServicePlanAudit {
+  return {
+    actorType: 'creator_service',
+    actorId: creatorId,
+    entityType: 'project',
+    entityId: id,
+    action: 'project_demoted',
+    before: { environment: 'live' },
+    after: { environment: 'sandbox' },
+    occurredAt: at,
+    projectId: id,
+  };
+}
+
+function projectAuditFor(id: string, at: Date): OfferAudit {
+  return {
+    actorType: 'creator_service',
+    actorId: creatorId,
+    entityType: 'project',
+    entityId: id,
+    action: 'project_created',
+    before: {},
+    after: {},
+    occurredAt: at,
   };
 }
 
@@ -437,6 +466,181 @@ suite('db service plan integration', () => {
     expect(
       columns.rows.some((row) => /paid|slot|restrict/i.test(row.column_name)),
     ).toBe(false);
+  });
+
+  it('demotes a live project, frees live-service capacity, keeps configs and audits it', async () => {
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-demote',
+        subscriptionId: 'sub-demote',
+        tier: 'starter',
+      }),
+      now,
+    });
+    await addService(projectId, 'Lookup');
+    await planStore.promoteProject({
+      creatorId,
+      projectId,
+      now,
+      audit: promotionAudit(projectId, now),
+    });
+    const liveConfig = {
+      service_url: 'https://creator.example/use',
+      payment_path: 'provider_checkout' as const,
+      checkout_url: 'https://creator.example/checkout',
+      params: { tenant: 'acme' },
+    };
+    const sandboxConfig = {
+      service_url: 'https://creator.example/sandbox',
+      payment_path: 'direct_sale' as const,
+      checkout_url: null,
+      params: { env: 'test' },
+    };
+    await offerStore.saveProjectConfig({
+      creatorId,
+      projectId,
+      mode: 'live',
+      config: liveConfig,
+      now,
+      audit: projectAuditFor(projectId, now),
+    });
+    await offerStore.saveProjectConfig({
+      creatorId,
+      projectId,
+      mode: 'sandbox',
+      config: sandboxConfig,
+      now,
+      audit: projectAuditFor(projectId, now),
+    });
+    const promoted = await planStore.getSnapshot(creatorId, now);
+    expect(
+      availableLiveServices(
+        stateOf(promoted.plan!, now),
+        promoted.projects,
+        promoted.services,
+        now,
+      ),
+    ).toBe(0);
+    expect(
+      orderedLiveServices(promoted.projects, promoted.services),
+    ).toHaveLength(1);
+
+    const demotedAt = new Date(now.getTime() + 1000);
+    await expect(
+      planStore.demoteProject({
+        creatorId,
+        projectId,
+        now: demotedAt,
+        audit: demotionAudit(projectId, demotedAt),
+      }),
+    ).resolves.toMatchObject({ id: projectId, environment: 'sandbox' });
+
+    const demoted = await planStore.getSnapshot(creatorId, demotedAt);
+    expect(demoted.projects[0]).toMatchObject({
+      environment: 'sandbox',
+      stage: 'published',
+      madeLiveAt: null,
+    });
+    expect(
+      availableLiveServices(
+        stateOf(demoted.plan!, demotedAt),
+        demoted.projects,
+        demoted.services,
+        demotedAt,
+      ),
+    ).toBe(1);
+    expect(orderedLiveServices(demoted.projects, demoted.services)).toEqual([]);
+
+    const storedConfig = await pool.query<{ config: unknown }>(
+      'SELECT config FROM project WHERE creator_id = $1 AND id = $2',
+      [creatorId, projectId],
+    );
+    expect(storedConfig.rows[0]!.config).toMatchObject({
+      live: liveConfig,
+      sandbox: sandboxConfig,
+    });
+
+    const audits = await pool.query<{
+      action: string;
+      before_state: unknown;
+      after_state: unknown;
+    }>(
+      `SELECT action, before_state, after_state FROM audit_log
+       WHERE creator_id = $1 AND project_id = $2 AND action = 'project_demoted'`,
+      [creatorId, projectId],
+    );
+    expect(audits.rows).toEqual([
+      {
+        action: 'project_demoted',
+        before_state: { environment: 'live' },
+        after_state: { environment: 'sandbox' },
+      },
+    ]);
+  });
+
+  it('refuses demotion when the sandbox project limit is full', async () => {
+    await planStore.promoteProject({
+      creatorId,
+      projectId,
+      now,
+      audit: promotionAudit(projectId, now),
+    });
+    const sandbox = await createProject('Sandbox', new Date(now.getTime() + 1));
+    await expect(
+      planStore.demoteProject({
+        creatorId,
+        projectId,
+        now,
+        audit: demotionAudit(projectId, now),
+      }),
+    ).rejects.toMatchObject({ code: 'sandbox_limit', fixUrl: '/setup' });
+    const stillLive = await pool.query(
+      `SELECT 1 FROM project
+       WHERE creator_id = $1 AND id = $2 AND environment = 'live'`,
+      [creatorId, projectId],
+    );
+    expect(stillLive.rowCount).toBe(1);
+    const audits = await pool.query(
+      `SELECT 1 FROM audit_log
+       WHERE creator_id = $1 AND action = 'project_demoted'`,
+      [creatorId],
+    );
+    expect(audits.rowCount).toBe(0);
+
+    await offerStore.archiveProject({
+      creatorId,
+      projectId: sandbox.id,
+      now,
+      audit: {
+        ...projectAuditFor(sandbox.id, now),
+        action: 'project_archived',
+      },
+    });
+    await expect(
+      planStore.demoteProject({
+        creatorId,
+        projectId,
+        now,
+        audit: demotionAudit(projectId, now),
+      }),
+    ).resolves.toMatchObject({ id: projectId, environment: 'sandbox' });
+  });
+
+  it('treats demoting a sandbox project as a no-op without an audit row', async () => {
+    await expect(
+      planStore.demoteProject({
+        creatorId,
+        projectId,
+        now,
+        audit: demotionAudit(projectId, now),
+      }),
+    ).resolves.toMatchObject({ id: projectId, environment: 'sandbox' });
+    const audits = await pool.query(
+      `SELECT 1 FROM audit_log
+       WHERE creator_id = $1 AND action = 'project_demoted'`,
+      [creatorId],
+    );
+    expect(audits.rowCount).toBe(0);
   });
 
   it('refuses concurrent promotions beyond live-service capacity', async () => {

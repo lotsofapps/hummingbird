@@ -13,6 +13,10 @@ import {
   createAesGcmEncryption,
   createPurchaseHandleSigner,
 } from '@hummingbird/application/commerce';
+import {
+  createServicePlanUseCases,
+  createUnavailableServicePlanBilling,
+} from '@hummingbird/application/service-plan';
 import type { CreatorReadStore } from '@hummingbird/application/reads';
 import type { CreateOfferView } from '@hummingbird/contracts';
 import {
@@ -21,6 +25,7 @@ import {
   PostgresCommerceStore,
   PostgresConnectionStore,
   PostgresOfferStore,
+  PostgresServicePlanStore,
 } from '@hummingbird/db';
 import { applyMigrations } from '@hummingbird/db/migrate';
 import { createCreatorService } from '@hummingbird/providers';
@@ -165,6 +170,7 @@ async function startHarness(): Promise<void> {
   });
   serviceId = service.id;
 
+  const encryption = createAesGcmEncryption('11'.repeat(32));
   server = createServer({
     store: new PostgresCommerceStore(pool),
     offers,
@@ -172,13 +178,19 @@ async function startHarness(): Promise<void> {
     ledger: { balance: async () => null } as unknown as Ledger,
     fees: { listFeeModels: async () => [] },
     notifications: { set: async () => ({ email: null }) },
+    servicePlan: createServicePlanUseCases({
+      store: new PostgresServicePlanStore(pool),
+      billing: createUnavailableServicePlanBilling(),
+      encryption,
+      now: () => now,
+    }),
     creator: {
       ...createCreatorService(connections, {}),
       checkAvailability: async () => ({ available: true }),
     },
     connections,
     handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
-    encryption: createAesGcmEncryption('11'.repeat(32)),
+    encryption,
     hashKey: hashCreatorKey,
     logger: false,
   });
@@ -652,6 +664,122 @@ suite('creator-api combined offer integration', () => {
       id: createdItem.id,
       published_at: expect.any(String),
     });
+  });
+
+  it('demotes a live project through the API, stopping sales and keeping configs', async () => {
+    const created = await request('POST', '/v1/offers', startOffer());
+    expect(created.status).toBe(201);
+    const offer = created.body as CreateOfferView;
+    const published = await request(
+      'POST',
+      `/v1/items/${offer.item.id}/publish?project_id=${projectId}`,
+    );
+    expect(published.status).toBe(200);
+    const live = {
+      service_url: 'https://creator.example/use',
+      payment_path: 'provider_checkout' as const,
+      checkout_url: 'https://creator.example/checkout',
+      params: { tenant: 'acme' },
+    };
+    const sandbox = {
+      service_url: 'https://creator.example/sandbox',
+      payment_path: 'direct_sale' as const,
+      checkout_url: null,
+      params: { env: 'test' },
+    };
+    expect(
+      (await request('PUT', `/v1/projects/${projectId}/config/live`, live))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await request(
+          'PUT',
+          `/v1/projects/${projectId}/config/sandbox`,
+          sandbox,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await request('POST', `/v1/projects/${projectId}/publish`)).status,
+    ).toBe(200);
+
+    const publicBefore = await request(
+      'GET',
+      `/v1/public/items/${offer.item.link_id}`,
+    );
+    expect(publicBefore.status).toBe(200);
+    expect(publicBefore.body).toMatchObject({
+      on_sale: { on_sale: true },
+    });
+    const planBefore = await request('GET', '/v1/service-plan');
+    expect(planBefore.status).toBe(200);
+    expect(planBefore.body).toMatchObject({ live_services: 1 });
+
+    const demoted = await request('POST', `/v1/projects/${projectId}/demote`);
+    expect(demoted.status).toBe(200);
+    expect(demoted.body).toMatchObject({
+      id: projectId,
+      stage: 'published',
+      mode: 'sandbox',
+      config: { live, sandbox },
+    });
+
+    const publicAfter = await request(
+      'GET',
+      `/v1/public/items/${offer.item.link_id}`,
+    );
+    expect(publicAfter.status).toBe(200);
+    expect(publicAfter.body).toMatchObject({
+      purchasable: false,
+      on_sale: {
+        on_sale: false,
+        reason_code: 'test_mode',
+        fix_url: '/setup/project',
+      },
+    });
+    const checkoutAfter = await request('POST', '/v1/public/checkouts', {
+      sellable_item_link_id: offer.item.link_id,
+      idempotency_key: '55555555-5555-4555-8555-555555555555',
+    });
+    expect(checkoutAfter.status).toBe(409);
+    expect(checkoutAfter.body).toMatchObject({ code: 'test_mode' });
+
+    const items = await request('GET', `/v1/items?project_id=${projectId}`);
+    expect(items.status).toBe(200);
+    expect(items.body).toEqual([
+      expect.objectContaining({
+        id: offer.item.id,
+        on_sale: expect.objectContaining({
+          on_sale: false,
+          reason_code: 'test_mode',
+        }),
+      }),
+    ]);
+
+    const planAfter = await request('GET', '/v1/service-plan');
+    expect(planAfter.status).toBe(200);
+    expect(planAfter.body).toMatchObject({
+      live_services: 0,
+      available_live_services:
+        (planBefore.body as { available_live_services: number })
+          .available_live_services + 1,
+    });
+
+    const repeated = await request('POST', `/v1/projects/${projectId}/demote`);
+    expect(repeated.status).toBe(200);
+    expect(repeated.body).toMatchObject({ mode: 'sandbox' });
+    const audits = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_log
+       WHERE creator_id = $1 AND project_id = $2 AND action = 'project_demoted'`,
+      [creatorId, projectId],
+    );
+    expect(audits.rows).toEqual([{ action: 'project_demoted' }]);
+    const storedConfig = await pool.query<{ config: unknown }>(
+      'SELECT config FROM project WHERE creator_id = $1 AND id = $2',
+      [creatorId, projectId],
+    );
+    expect(storedConfig.rows[0]!.config).toMatchObject({ live, sandbox });
   });
 
   it('leaves no plan behind when the item cannot be persisted', async () => {
