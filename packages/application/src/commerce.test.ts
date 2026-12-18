@@ -52,6 +52,7 @@ const saleBase = {
   projectConfig,
   plan: { paid: true, within_live_slots: true },
   offerStage: 'published' as const,
+  offerServiceUrl: null,
 };
 
 const cachedMetadata = {

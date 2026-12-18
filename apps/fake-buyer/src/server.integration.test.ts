@@ -228,8 +228,8 @@ suite('fake-buyer server', () => {
     await pool.query(`
       CREATE OR REPLACE FUNCTION fake_buyer_paid_plan() RETURNS trigger AS $$
       BEGIN
-        INSERT INTO creator_service_plan (creator_id, status, paid_live_slots)
-        VALUES (NEW.id, 'active', 10)
+        INSERT INTO creator_service_plan (creator_id, status, tier, studio_extra_blocks)
+        VALUES (NEW.id, 'active', 'studio', 0)
         ON CONFLICT (creator_id) DO NOTHING;
         RETURN NEW;
       END;
@@ -456,7 +456,7 @@ suite('fake-buyer server', () => {
     const creatorAuth = { authorization: `Bearer ${key}` };
     const operatorAuth = { authorization: `Bearer ${operatorToken}` };
     const email = 'direct-use@example.com';
-    const serviceUrl = 'https://creator.example/use';
+    const serviceUrl = new URL('/use', fakeUrl).toString();
     const planName = 'direct-use-plan';
     const slug = 'direct-use-item';
 
@@ -521,6 +521,17 @@ suite('fake-buyer server', () => {
     expect(endpoint.status).toBe(201);
     const creatorConnectionId = String(endpoint.body.connection_id);
 
+    const service = await httpJson(creatorApiUrl, 'POST', '/v1/services', {
+      headers: creatorAuth,
+      body: {
+        project_id: projectId,
+        name: 'Direct use service',
+        path: '/use',
+      },
+    });
+    expect(service.status).toBe(201);
+    const serviceId = String(service.body.id);
+
     const plan = await httpJson(creatorApiUrl, 'POST', '/v1/plans', {
       headers: creatorAuth,
       body: {
@@ -564,7 +575,7 @@ suite('fake-buyer server', () => {
         provider: 'paddle',
         product_ref: 'direct-use-product',
         endpoint_url: fakeUrl,
-        service_url: serviceUrl,
+        service_id: serviceId,
         creator_connection_id: creatorConnectionId,
         display_metadata: {
           name: 'Direct use item',

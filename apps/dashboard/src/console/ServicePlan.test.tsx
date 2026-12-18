@@ -36,16 +36,22 @@ function project(overrides: Partial<ProjectView> = {}): ProjectView {
 function plan(overrides: Partial<ServicePlanView> = {}): ServicePlanView {
   return {
     status: 'active',
-    paid_live_slots: 0,
-    live_projects: 0,
-    available_live_slots: 0,
+    tier: 'free',
+    studio_extra_blocks: 0,
+    price_minor: 0,
+    currency: 'USD',
+    live_service_limit: 0,
+    live_services: 0,
+    available_live_services: 0,
     sandbox_limit: 1,
     sandbox_projects: 1,
-    locked_projects: 0,
+    restricted_service_count: 0,
+    restricted_services: [],
+    pending_change: null,
     notices: [
       {
         code: 'launch_grace',
-        message: 'Launch grace ends soon. Buy live slots.',
+        message: 'Launch grace ends soon. Choose a plan.',
       },
     ],
     ...overrides,
@@ -55,30 +61,68 @@ function plan(overrides: Partial<ServicePlanView> = {}): ServicePlanView {
 const noop = () => undefined;
 
 describe('service plan console', () => {
-  it('shows the sandbox limit and disables promotion without a live slot', () => {
+  it('shows tier limits, service counts, restricted services and tier choices', () => {
     const summary = renderToStaticMarkup(
-      <ServicePlanSummary plan={plan()} onChanged={noop} />,
-    );
-    expect(summary).toContain('Sandbox limit: 1');
-    expect(summary).toContain('Paid live slots: 0');
-    expect(summary).toContain('Available live slots: 0');
-    expect(summary).toContain('Launch grace ends soon');
-    expect(summary).toContain('Buy live slots');
-
-    const promote = renderToStaticMarkup(
-      <PromoteProjectControl
-        project={project()}
-        plan={plan()}
-        onPromoted={noop}
+      <ServicePlanSummary
+        plan={plan({
+          tier: 'studio',
+          studio_extra_blocks: 1,
+          price_minor: 2500,
+          live_service_limit: 15,
+          live_services: 12,
+          available_live_services: 3,
+          sandbox_limit: 7,
+          sandbox_projects: 2,
+          restricted_service_count: 1,
+          restricted_services: [
+            {
+              id: 'service-1',
+              name: 'Lookup',
+              project_id: 'project-1',
+              project_name: 'Tools',
+            },
+          ],
+          pending_change: {
+            tier: 'builder',
+            studio_extra_blocks: 0,
+            effective_at: '2027-01-01T00:00:00.000Z',
+          },
+        })}
+        onChanged={noop}
       />,
     );
-    expect(promote).toContain('Promote to live');
-    expect(promote).toMatch(
-      /<button[^>]*disabled[^>]*>Promote to live<\/button>/,
+    expect(summary).toContain('Plan: <b>Studio</b> · $25.00/month');
+    expect(summary).toContain('Live services: 12 of 15');
+    expect(summary).toContain('Available: 3');
+    expect(summary).toContain('Studio extra blocks: 1');
+    expect(summary).toContain('Sandbox projects: 2 of 7');
+    expect(summary).toContain('Restricted live services: 1');
+    expect(summary).toContain('Lookup in Tools');
+    expect(summary).toContain('Plan change to Builder');
+    expect(summary).toContain('2027-01-01T00:00:00.000Z');
+    expect(summary).toContain('Launch grace ends soon');
+    expect(summary).toContain('Starter $5.00/month');
+    expect(summary).toContain('Builder $10.00/month');
+    expect(summary).toContain('Studio $20.00/month');
+    expect(summary).toContain('Start Studio');
+    expect(summary).toContain('Studio extra blocks');
+  });
+
+  it('shows upgrade and downgrade wording for a subscriber', () => {
+    const upgrade = renderToStaticMarkup(
+      <ServicePlanSummary
+        plan={plan({
+          tier: 'starter',
+          price_minor: 500,
+          live_service_limit: 1,
+          paddle_subscription_id: 'sub-1',
+          current_period_end: '2027-01-01T00:00:00.000Z',
+        })}
+        onChanged={noop}
+      />,
     );
-    expect(promote).toContain(
-      'No live slot is available. Buy a live slot first.',
-    );
+    expect(upgrade).toContain('Current plan');
+    expect(upgrade).toContain('Starter');
   });
 
   it('shows a restricted service plan and refuses checkout', () => {
@@ -86,8 +130,9 @@ describe('service plan console', () => {
       <ServicePlanSummary
         plan={plan({
           status: 'restricted',
-          paid_live_slots: 2,
-          available_live_slots: 0,
+          tier: 'builder',
+          price_minor: 1000,
+          live_service_limit: 0,
           notices: [
             {
               code: 'restricted',
@@ -101,17 +146,18 @@ describe('service plan console', () => {
     expect(summary).toContain('restricted');
     expect(summary).toContain('Your account is restricted.');
     expect(summary).toMatch(
-      /<button[^>]*disabled[^>]*>Buy live slots<\/button>/,
+      /<button[^>]*disabled[^>]*>Start Builder<\/button>/,
     );
   });
 });
 
 describe('project console', () => {
-  it('shows promote-to-live only for sandbox projects and explains a missing slot', () => {
+  it('shows promote-to-live only for sandbox projects and explains missing live-service capacity', () => {
     const sandbox = renderToStaticMarkup(
       <PromoteProjectControl
         project={project({ mode: 'sandbox' })}
-        plan={plan({ available_live_slots: 0 })}
+        plan={plan({ available_live_services: 0 })}
+        serviceCount={1}
         onPromoted={noop}
       />,
     );
@@ -120,12 +166,29 @@ describe('project console', () => {
     expect(sandbox).toMatch(
       /<button[^>]*disabled[^>]*>Promote to live<\/button>/,
     );
-    expect(sandbox).toContain('No live slot is available');
+    expect(sandbox).toContain('This project has 1 live service(s)');
+    expect(sandbox).toContain('Choose a plan');
+
+    const noServices = renderToStaticMarkup(
+      <PromoteProjectControl
+        project={project({ mode: 'sandbox' })}
+        plan={plan({ available_live_services: 0 })}
+        serviceCount={0}
+        onPromoted={noop}
+      />,
+    );
+    expect(noServices).not.toMatch(
+      /<button[^>]*disabled[^>]*>Promote to live<\/button>/,
+    );
 
     const live = renderToStaticMarkup(
       <PromoteProjectControl
         project={project({ mode: 'live' })}
-        plan={plan({ paid_live_slots: 1, available_live_slots: 1 })}
+        plan={plan({
+          tier: 'starter',
+          live_service_limit: 1,
+          available_live_services: 1,
+        })}
         onPromoted={noop}
       />,
     );
@@ -134,7 +197,11 @@ describe('project console', () => {
     const ready = renderToStaticMarkup(
       <PromoteProjectControl
         project={project({ mode: 'sandbox' })}
-        plan={plan({ paid_live_slots: 1, available_live_slots: 1 })}
+        plan={plan({
+          tier: 'starter',
+          live_service_limit: 1,
+          available_live_services: 1,
+        })}
         onPromoted={noop}
       />,
     );

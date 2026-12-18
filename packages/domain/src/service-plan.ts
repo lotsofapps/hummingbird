@@ -1,10 +1,81 @@
-export const servicePlanPriceMinor = 500;
 export const servicePlanPriceCurrency = 'USD';
 export const servicePlanGraceMs = 7 * 24 * 60 * 60 * 1000;
 export const servicePlanLaunchGraceMs = 14 * 24 * 60 * 60 * 1000;
+export const paddleProrationMinimumMinor = 70;
 
 export type ServicePlanStatus =
   'active' | 'past_due' | 'restricted' | 'canceled';
+
+export type PaidServicePlanTier = 'starter' | 'builder' | 'studio';
+export type ServicePlanTier = 'free' | PaidServicePlanTier;
+
+export type ServicePlanTierDefinition = {
+  priceMinor: number;
+  liveServiceLimit: number;
+  sandboxLimit: number;
+};
+
+export const servicePlanTierDefinitions: Record<
+  ServicePlanTier,
+  ServicePlanTierDefinition
+> = {
+  free: { priceMinor: 0, liveServiceLimit: 0, sandboxLimit: 1 },
+  starter: { priceMinor: 500, liveServiceLimit: 1, sandboxLimit: 2 },
+  builder: { priceMinor: 1000, liveServiceLimit: 3, sandboxLimit: 4 },
+  studio: { priceMinor: 2000, liveServiceLimit: 10, sandboxLimit: 6 },
+};
+
+export const studioExtraBlockPriceMinor = 500;
+export const studioExtraBlockLiveServices = 5;
+export const studioExtraBlockSandboxProjects = 1;
+
+export function isPaidServicePlanTier(
+  value: string,
+): value is PaidServicePlanTier {
+  return value === 'starter' || value === 'builder' || value === 'studio';
+}
+
+export function normalizeStudioExtraBlocks(
+  tier: ServicePlanTier,
+  blocks: number | null | undefined,
+): number {
+  if (tier !== 'studio') return 0;
+  const value = blocks ?? 0;
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+export function servicePlanTierPriceMinor(
+  tier: ServicePlanTier,
+  studioExtraBlocks = 0,
+): number {
+  const blocks = normalizeStudioExtraBlocks(tier, studioExtraBlocks);
+  return (
+    servicePlanTierDefinitions[tier].priceMinor +
+    blocks * studioExtraBlockPriceMinor
+  );
+}
+
+export function servicePlanTierLiveLimit(
+  tier: ServicePlanTier,
+  studioExtraBlocks = 0,
+): number {
+  const blocks = normalizeStudioExtraBlocks(tier, studioExtraBlocks);
+  return (
+    servicePlanTierDefinitions[tier].liveServiceLimit +
+    blocks * studioExtraBlockLiveServices
+  );
+}
+
+export function servicePlanTierSandboxLimit(
+  tier: ServicePlanTier,
+  studioExtraBlocks = 0,
+): number {
+  const blocks = normalizeStudioExtraBlocks(tier, studioExtraBlocks);
+  return (
+    servicePlanTierDefinitions[tier].sandboxLimit +
+    blocks * studioExtraBlockSandboxProjects
+  );
+}
 
 export type ServicePlanProject = {
   id: string;
@@ -15,9 +86,22 @@ export type ServicePlanProject = {
   createdAt: Date;
 };
 
+export type ServicePlanService = {
+  id: string;
+  projectId: string;
+  name: string;
+  createdAt: Date;
+};
+
+export type ServicePlanLiveService = ServicePlanService & {
+  projectName: string;
+  liveSince: Date;
+};
+
 export type ServicePlanState = {
   status: ServicePlanStatus;
-  paidLiveSlots: number;
+  tier: ServicePlanTier;
+  studioExtraBlocks: number;
   graceEndsAt: Date | null;
   launchGraceEndsAt: Date | null;
 };
@@ -40,10 +124,33 @@ export function effectivePlanStatus(
   return plan.status;
 }
 
-export function sandboxLimit(plan: ServicePlanState, now: Date): number {
-  return activePlanStatus(effectivePlanStatus(plan, now))
-    ? 1 + plan.paidLiveSlots
-    : 1;
+export function planIsActive(
+  plan: Pick<ServicePlanState, 'status' | 'graceEndsAt'>,
+  now: Date,
+): boolean {
+  return activePlanStatus(effectivePlanStatus(plan, now));
+}
+
+export function liveServiceLimit(
+  plan: Pick<
+    ServicePlanState,
+    'status' | 'tier' | 'studioExtraBlocks' | 'graceEndsAt'
+  >,
+  now: Date,
+): number {
+  if (!planIsActive(plan, now)) return 0;
+  return servicePlanTierLiveLimit(plan.tier, plan.studioExtraBlocks);
+}
+
+export function sandboxLimit(
+  plan: Pick<
+    ServicePlanState,
+    'status' | 'tier' | 'studioExtraBlocks' | 'graceEndsAt'
+  >,
+  now: Date,
+): number {
+  if (!planIsActive(plan, now)) return 1;
+  return servicePlanTierSandboxLimit(plan.tier, plan.studioExtraBlocks);
 }
 
 export function liveProjects(
@@ -54,49 +161,157 @@ export function liveProjects(
   );
 }
 
-export function inLaunchGrace(plan: ServicePlanState, now: Date): boolean {
+export function inLaunchGrace(
+  plan: Pick<ServicePlanState, 'launchGraceEndsAt'>,
+  now: Date,
+): boolean {
   return plan.launchGraceEndsAt !== null && plan.launchGraceEndsAt > now;
 }
 
-/** The serving live count before launch grace ends is every live project. */
-export function allowedLiveSlots(
+/**
+ * Every service listed on a live, non-archived project counts toward live
+ * service capacity, even when no offer references it.
+ */
+export function liveServices(
+  projects: readonly ServicePlanProject[],
+  services: readonly ServicePlanService[],
+): ServicePlanLiveService[] {
+  const live = new Map(
+    liveProjects(projects).map((project) => [project.id, project]),
+  );
+  return services
+    .filter((service) => live.has(service.projectId))
+    .map((service) => {
+      const project = live.get(service.projectId)!;
+      const projectLiveAt = project.madeLiveAt ?? project.createdAt;
+      return {
+        ...service,
+        projectName: project.name,
+        liveSince:
+          projectLiveAt.getTime() >= service.createdAt.getTime()
+            ? projectLiveAt
+            : service.createdAt,
+      };
+    });
+}
+
+export function orderedLiveServices(
+  projects: readonly ServicePlanProject[],
+  services: readonly ServicePlanService[],
+): ServicePlanLiveService[] {
+  return [...liveServices(projects, services)].sort((left, right) => {
+    const leftAt = left.liveSince.getTime();
+    const rightAt = right.liveSince.getTime();
+    if (leftAt !== rightAt) return leftAt - rightAt;
+    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+  });
+}
+
+/**
+ * The serving limit before launch grace ends is every live service. After
+ * launch grace, an active plan serves its tier limit (0 when inactive).
+ */
+export function allowedLiveServices(
   plan: ServicePlanState,
   projects: readonly ServicePlanProject[],
+  services: readonly ServicePlanService[],
   now: Date,
 ): number {
-  if (inLaunchGrace(plan, now)) return liveProjects(projects).length;
-  return activePlanStatus(effectivePlanStatus(plan, now))
-    ? plan.paidLiveSlots
+  if (inLaunchGrace(plan, now)) return liveServices(projects, services).length;
+  return planIsActive(plan, now)
+    ? servicePlanTierLiveLimit(plan.tier, plan.studioExtraBlocks)
     : 0;
 }
 
-/** Oldest live projects serve first; newest excess projects are restricted. */
-export function restrictedProjectIds(
+/** Oldest live services serve first; newest excess services are restricted. */
+export function restrictedServiceIds(
   plan: ServicePlanState,
   projects: readonly ServicePlanProject[],
+  services: readonly ServicePlanService[],
   now: Date,
 ): Set<string> {
-  const ordered = [...liveProjects(projects)].sort((left, right) => {
-    const leftAt = (left.madeLiveAt ?? left.createdAt).getTime();
-    const rightAt = (right.madeLiveAt ?? right.createdAt).getTime();
-    if (leftAt !== rightAt) return leftAt - rightAt;
-    return left.id.localeCompare(right.id);
-  });
-  const allowed = allowedLiveSlots(plan, projects, now);
+  const ordered = orderedLiveServices(projects, services);
+  const allowed = allowedLiveServices(plan, projects, services, now);
   return new Set(
-    ordered.slice(Math.max(0, allowed)).map((project) => project.id),
+    ordered.slice(Math.max(0, allowed)).map((service) => service.id),
   );
 }
 
-export function availableLiveSlots(
+export function availableLiveServices(
   plan: ServicePlanState,
   projects: readonly ServicePlanProject[],
+  services: readonly ServicePlanService[],
   now: Date,
 ): number {
-  if (!activePlanStatus(effectivePlanStatus(plan, now))) return 0;
-  return Math.max(0, plan.paidLiveSlots - liveProjects(projects).length);
+  if (!planIsActive(plan, now)) return 0;
+  const limit = servicePlanTierLiveLimit(plan.tier, plan.studioExtraBlocks);
+  return Math.max(0, limit - liveServices(projects, services).length);
+}
+
+export function projectWithinLiveServices(
+  project: ServicePlanProject,
+  restrictedServiceIds: ReadonlySet<string>,
+  services: readonly ServicePlanService[],
+): boolean {
+  if (project.environment !== 'live' || project.stage === 'archived')
+    return true;
+  const projectServices = services.filter(
+    (service) => service.projectId === project.id,
+  );
+  if (projectServices.length === 0) return true;
+  return projectServices.some(
+    (service) => !restrictedServiceIds.has(service.id),
+  );
+}
+
+export function offerWithinLiveServices(
+  serviceId: string | null | undefined,
+  restrictedServiceIds: ReadonlySet<string>,
+): boolean {
+  if (!serviceId) return true;
+  return !restrictedServiceIds.has(serviceId);
 }
 
 export function graceEndAfterFailure(failedAt: Date): Date {
   return new Date(failedAt.getTime() + servicePlanGraceMs);
+}
+
+/**
+ * Estimate the prorated charge for an upgrade over the remaining part of the
+ * current billing period. The result is clamped to [0, priceDiffMinor].
+ */
+export function estimatedProrationMinor(input: {
+  currentTier: ServicePlanTier;
+  currentStudioExtraBlocks: number;
+  newTier: ServicePlanTier;
+  newStudioExtraBlocks: number;
+  periodStart: Date | null;
+  periodEnd: Date | null;
+  now: Date;
+}): number {
+  const priceDiff =
+    servicePlanTierPriceMinor(input.newTier, input.newStudioExtraBlocks) -
+    servicePlanTierPriceMinor(
+      input.currentTier,
+      input.currentStudioExtraBlocks,
+    );
+  if (priceDiff <= 0) return 0;
+  const start = input.periodStart?.getTime();
+  const end = input.periodEnd?.getTime();
+  if (start === undefined || end === undefined || end <= start) return 0;
+  const now = Math.min(end, Math.max(start, input.now.getTime()));
+  const remaining = end - now;
+  const estimate = Math.round((priceDiff * remaining) / (end - start));
+  return Math.min(priceDiff, Math.max(0, estimate));
+}
+
+export type PaddleProrationBillingMode =
+  'prorated_immediately' | 'prorated_next_billing_period';
+
+export function upgradeProrationBillingMode(
+  estimatedMinor: number,
+): PaddleProrationBillingMode {
+  return estimatedMinor < paddleProrationMinimumMinor
+    ? 'prorated_next_billing_period'
+    : 'prorated_immediately';
 }

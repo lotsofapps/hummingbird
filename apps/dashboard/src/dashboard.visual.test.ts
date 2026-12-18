@@ -91,6 +91,8 @@ const item = {
   provider: 'stripe',
   product_ref: 'prod_demo_1',
   endpoint_url: 'https://creator.example/metadata',
+  service_id: null,
+  service_name: null,
   service_url: null,
   creator_connection_id: 'connection_1',
   display_metadata: {
@@ -127,7 +129,10 @@ const service = {
   id: 'service_1',
   project_id: project.id,
   name: 'Credit lookup',
+  path: '/use',
+  normalized_path: '/use',
   service_url: 'https://creator.example/use',
+  linked_offers: 1,
   created_at: fixtureTime,
   updated_at: fixtureTime,
 };
@@ -250,12 +255,18 @@ const stubs: Record<string, unknown> = {
   '/v1/projects': [project],
   '/v1/service-plan': {
     status: 'active',
-    paid_live_slots: 1,
-    live_projects: 1,
-    available_live_slots: 0,
-    sandbox_limit: 2,
+    tier: 'studio',
+    studio_extra_blocks: 1,
+    price_minor: 2500,
+    currency: 'USD',
+    live_service_limit: 15,
+    live_services: 1,
+    available_live_services: 14,
+    sandbox_limit: 7,
     sandbox_projects: 0,
-    locked_projects: 0,
+    restricted_service_count: 0,
+    restricted_services: [],
+    pending_change: null,
     notices: [],
   },
   [`/v1/projects/${project.id}/offer-options`]: {
@@ -1755,7 +1766,7 @@ describe('dashboard visual', () => {
             project_id: project.id,
             plan_version_id: plan.id,
             slug: 'demo-service',
-            service_url: 'https://creator.example/use',
+            service_id: 'service_1',
             creator_connection_id: 'connection_1',
           });
         await expect
@@ -1772,13 +1783,15 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'picks the selected project service as the offer Service URL',
+    'picks the selected project service for the offer',
     { timeout: 120_000 },
     async () => {
       const otherService = {
         ...service,
         id: 'service_2',
         name: 'Image tool',
+        path: '/use',
+        normalized_path: '/use',
         service_url: 'https://tools.example/use',
       };
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -1838,7 +1851,7 @@ describe('dashboard visual', () => {
             },
           )
           .toMatchObject({
-            service_url: 'https://tools.example/use',
+            service_id: 'service_2',
             creator_connection_id: 'connection_1',
           });
         expect(failures).toEqual([]);
@@ -1884,7 +1897,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'prompts for a Service URL on an offer that has none and refuses publish',
+    'prompts for a service on an offer that has none and refuses publish',
     { timeout: 120_000 },
     async () => {
       const { page, failures } = await openPage(
@@ -1896,8 +1909,8 @@ describe('dashboard visual', () => {
       try {
         const notice = page.locator('[data-service-url-required]');
         await visible(notice, 'legacy Service URL prompt');
-        expect(await notice.innerText()).toContain('Service URL required.');
-        expect(await notice.innerText()).toContain('no Service URL yet');
+        expect(await notice.innerText()).toContain('Service required.');
+        expect(await notice.innerText()).toContain('no linked service yet');
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -1929,7 +1942,7 @@ describe('dashboard visual', () => {
         const alert = draft.page.locator('.error-note');
         await visible(alert, 'publish Service URL refusal');
         expect(await alert.innerText()).toContain(
-          'Add a Service URL before publishing.',
+          'Choose a service before publishing.',
         );
         expect(draft.failures).toEqual([]);
       } finally {
@@ -1939,7 +1952,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'requires a service in the offer edit sheet and keeps a legacy Service URL',
+    'requires a service in the offer edit sheet and saves the picked service',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -1953,7 +1966,12 @@ describe('dashboard visual', () => {
           replies: {
             '/v1/items/item_1': {
               status: 200,
-              body: { ...item, service_url: service.service_url },
+              body: {
+                ...item,
+                service_id: service.id,
+                service_name: service.name,
+                service_url: service.service_url,
+              },
             },
           },
         },
@@ -1970,33 +1988,14 @@ describe('dashboard visual', () => {
         await visible(alert, 'edit service refusal');
         expect(await alert.innerText()).toContain('Choose a service.');
         expect(written).toEqual([]);
-        await field.selectOption(service.service_url);
+        await field.selectOption(service.id);
         await sheet.getByRole('button', { name: 'Save' }).click();
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
-          .toMatchObject({ service_url: service.service_url });
+          .toMatchObject({ service_id: service.id });
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
-      }
-
-      const legacy = await openPage(browser!, 1280, origin, '/offers/item_1', {
-        overrides: {
-          '/v1/items': [{ ...item, service_url: 'https://legacy.example/use' }],
-        },
-      });
-      try {
-        await legacy.page.getByRole('link', { name: 'Edit' }).click();
-        const sheet = legacy.page.locator('.sheet.wide');
-        await visible(sheet, 'legacy edit sheet');
-        const field = sheet.getByLabel('Service');
-        expect(await field.inputValue()).toBe('https://legacy.example/use');
-        expect(await field.locator('option:checked').innerText()).toContain(
-          'Current Service URL · https://legacy.example/use',
-        );
-        expect(legacy.failures).toEqual([]);
-      } finally {
-        await legacy.page.context().close();
       }
     },
   );
@@ -2561,11 +2560,15 @@ describe('dashboard visual', () => {
         ...service,
         id: 'service_2',
         name: 'Image tool',
+        path: '/tools/use?plan=pro',
+        normalized_path: '/tools/use?plan=pro',
         service_url: 'https://creator.example/tools/use?plan=pro',
       };
       const edited = {
         ...service,
         name: 'Credit lookup v2',
+        path: '/lookup?plan=pro',
+        normalized_path: '/lookup?plan=pro',
         service_url: 'https://creator.example/lookup?plan=pro',
       };
       const { page, failures } = await openPage(
@@ -2701,7 +2704,7 @@ describe('dashboard visual', () => {
         sheet = page.locator('.sheet');
         await visible(sheet, 'remove service sheet');
         expect(await sheet.innerText()).toContain(
-          'Existing offers keep their saved Service URL.',
+          'Removal is blocked while non-archived offers use this service.',
         );
         await sheet.getByRole('button', { name: 'Remove service' }).click();
         await expect
@@ -4200,8 +4203,10 @@ describe('dashboard visual', () => {
         try {
           await visible(page.locator('.sale').first(), 'a sale');
           await page.getByRole('button', { name: 'Account' }).click();
-          const slots = page.locator('label', { hasText: 'Live slots' });
-          await visible(slots, 'live slots');
+          const slots = page.locator('label', {
+            hasText: 'Studio extra blocks',
+          });
+          await visible(slots, 'studio extra blocks');
           const slotsSize = await slots.evaluate((node) =>
             parseFloat(getComputedStyle(node).fontSize),
           );

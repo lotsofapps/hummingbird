@@ -140,7 +140,7 @@ export function OfferWizard({
         provider,
         product_ref: productRef.trim(),
         endpoint_url: endpoint!.endpoint_url,
-        service_url: service!.service_url,
+        service_id: service!.id,
         creator_connection_id: endpoint!.id,
         display_metadata: {
           name: displayName.trim(),
@@ -350,7 +350,7 @@ export function OfferWizard({
                   >
                     {services.map((entry) => (
                       <option key={entry.id} value={entry.id}>
-                        {entry.name} · {entry.service_url}
+                        {entry.name} · {entry.service_url ?? entry.path}
                       </option>
                     ))}
                   </select>
@@ -447,7 +447,9 @@ export function OfferWizard({
                 {service ? (
                   <>
                     {service.name}
-                    <div className="mut">{service.service_url}</div>
+                    <div className="mut">
+                      {service.service_url ?? service.path}
+                    </div>
                   </>
                 ) : (
                   '—'

@@ -103,13 +103,20 @@ services:
       # Blank leaves buyer email unsent together with SMTP_URL.
       - key: SMTP_FROM
         value: ''
-      # Platform Paddle billing for creator live slots. Enter all three to sell
-      # slots; leaving them blank keeps slot checkout and webhooks closed.
+      # Platform Paddle billing for creator service plans. Enter all six to
+      # sell plans; leaving them blank keeps checkout, plan changes and
+      # webhooks closed.
       - key: PLATFORM_PADDLE_API_KEY
         sync: false
       - key: PLATFORM_PADDLE_WEBHOOK_SECRET
         sync: false
-      - key: PLATFORM_PADDLE_PRICE_ID
+      - key: PLATFORM_PADDLE_PRICE_STARTER
+        sync: false
+      - key: PLATFORM_PADDLE_PRICE_BUILDER
+        sync: false
+      - key: PLATFORM_PADDLE_PRICE_STUDIO
+        sync: false
+      - key: PLATFORM_PADDLE_PRICE_STUDIO_EXTRA_BLOCK
         sync: false
       # Where: issuer only, `https://accounts.google.com` for Google.
       - key: OIDC_ISSUER

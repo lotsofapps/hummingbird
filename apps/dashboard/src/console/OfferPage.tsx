@@ -31,7 +31,6 @@ import {
 import { useRemote } from '../useRemote';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
 import { OfferPreview } from './OfferPreview';
-import { serviceUrlProblem } from './serviceUrl';
 import {
   EmptyNote,
   ErrorNote,
@@ -120,19 +119,14 @@ function OfferEditSheet({
   const [iconUrl, setIconUrl] = useState(item.presentation.icon_url ?? '');
   const [heroUrl, setHeroUrl] = useState(item.presentation.hero_url ?? '');
   const [gallery, setGallery] = useState(item.presentation.gallery_urls);
-  const [serviceUrl, setServiceUrl] = useState(item.service_url ?? '');
+  const [serviceId, setServiceId] = useState(item.service_id ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-
-  const legacyUrl =
-    item.service_url &&
-    !services.some((service) => service.service_url === item.service_url)
-      ? item.service_url
-      : null;
+  const selectedService = services.find((service) => service.id === serviceId);
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!serviceUrl) {
+    if (!serviceId) {
       setError(
         new Error(
           services.length > 0
@@ -140,11 +134,6 @@ function OfferEditSheet({
             : 'Add a service under Your service first.',
         ),
       );
-      return;
-    }
-    const urlProblem = serviceUrlProblem(serviceUrl);
-    if (urlProblem) {
-      setError(new Error(urlProblem));
       return;
     }
     setBusy(true);
@@ -163,7 +152,7 @@ function OfferEditSheet({
           hero_url: heroUrl.trim() || null,
           gallery_urls: gallery.map((url) => url.trim()).filter(Boolean),
         },
-        service_url: serviceUrl.trim(),
+        service_id: serviceId,
       });
       onSaved();
       onClose();
@@ -222,26 +211,19 @@ function OfferEditSheet({
           </Field>
           <Field
             label="Service"
-            hint="required · picks the Service URL the buyer's use link opens"
+            hint="required · picks the service URL the buyer's use link opens"
           >
-            {services.length > 0 || legacyUrl ? (
+            {services.length > 0 ? (
               <select
-                value={serviceUrl}
-                onChange={(event) => setServiceUrl(event.target.value)}
+                value={serviceId}
+                onChange={(event) => setServiceId(event.target.value)}
                 aria-label="Service"
                 aria-required="true"
               >
-                {!serviceUrl ? (
-                  <option value="">Choose a service</option>
-                ) : null}
-                {legacyUrl ? (
-                  <option value={legacyUrl}>
-                    Current Service URL · {legacyUrl}
-                  </option>
-                ) : null}
+                {!serviceId ? <option value="">Choose a service</option> : null}
                 {services.map((service) => (
-                  <option key={service.id} value={service.service_url}>
-                    {service.name} · {service.service_url}
+                  <option key={service.id} value={service.id}>
+                    {service.name} · {service.service_url ?? service.path}
                   </option>
                 ))}
               </select>
@@ -259,6 +241,11 @@ function OfferEditSheet({
                 </a>
               </span>
             )}
+            {selectedService ? (
+              <div className="mut" data-service-url>
+                {selectedService.service_url ?? selectedService.path}
+              </div>
+            ) : null}
           </Field>
           <div className="layout-block">
             <div className="label">Layout</div>
@@ -1023,9 +1010,9 @@ export function ServiceUrlNotice({ item }: { item: ItemView }) {
   if (item.service_url) return null;
   return (
     <div className="note service-url-note" data-service-url-required>
-      <b>Service URL required.</b>{' '}
+      <b>Service required.</b>{' '}
       {item.stage === 'published'
-        ? "This offer has no Service URL yet, so buyers get no direct use link. Edit it and choose a service for your buyer's use link."
+        ? "This offer has no linked service yet, so buyers get no direct use link. Edit it and choose a service for your buyer's use link."
         : 'Edit this offer and choose a service before publishing.'}
     </div>
   );
@@ -1179,8 +1166,14 @@ export function OfferPage({
 
   async function publish() {
     if (!item) return;
+    if (!item.service_id) {
+      setError(new Error('Choose a service before publishing.'));
+      return;
+    }
     if (!item.service_url) {
-      setError(new Error('Add a Service URL before publishing.'));
+      setError(
+        new Error('Set the Creator endpoint URL before publishing this offer.'),
+      );
       return;
     }
     setBusy(true);
@@ -1210,9 +1203,9 @@ export function OfferPage({
 
   async function copyOffer() {
     if (!item) return;
-    if (!item.service_url) {
+    if (!item.service_id) {
       setError(
-        new Error('Edit this offer and add a Service URL before duplicating.'),
+        new Error('Edit this offer and choose a service before duplicating.'),
       );
       return;
     }
@@ -1231,7 +1224,7 @@ export function OfferPage({
         provider: item.provider,
         product_ref: item.product_ref,
         endpoint_url: item.endpoint_url,
-        service_url: item.service_url,
+        service_id: item.service_id,
         creator_connection_id: creatorConnectionId,
         display_metadata: {
           ...item.display_metadata,
@@ -1394,7 +1387,9 @@ export function OfferPage({
         <div className="v">{shortUrl(item.endpoint_url)}</div>
         <div className="k">Service URL</div>
         <div className="v">
-          {item.service_url ? shortUrl(item.service_url) : '—'}
+          {item.service_url
+            ? `${item.service_name ? `${item.service_name} · ` : ''}${shortUrl(item.service_url)}`
+            : (item.service_name ?? '—')}
         </div>
         <div className="k">Display</div>
         <div className="v">

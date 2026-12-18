@@ -17,9 +17,27 @@ import type {
   ProviderPriceLinkView,
 } from '@hummingbird/contracts';
 import { presentationView } from '@hummingbird/contracts';
-import { normalizeProjectConfig } from '@hummingbird/domain';
+import {
+  availableLiveServices,
+  effectivePlanStatus,
+  liveServiceLimit,
+  liveServices,
+  normalizeProjectConfig,
+  planIsActive,
+  resolveServiceUrl,
+  sandboxLimit,
+  type ServicePlanProject,
+  type ServicePlanService,
+  type ServicePlanState,
+} from '@hummingbird/domain';
 import { CommerceError } from '@hummingbird/domain/errors';
 import { parseCreatorEndpoint } from './endpoint-url.js';
+import {
+  offerWithinLiveServicesSql,
+  planActiveSql,
+  planPaidSql,
+  projectWithinLiveServicesSql,
+} from './service-plan-sql.js';
 
 async function transaction<T>(
   pool: Pool,
@@ -104,13 +122,16 @@ function itemSlugError(error: unknown): CommerceError | null {
 
 function serviceNameError(error: unknown): CommerceError | null {
   const pgError = error as { code?: string; constraint?: string };
-  if (
-    pgError.code === '23505' &&
-    pgError.constraint === 'project_service_project_name_key'
-  )
+  if (pgError.code !== '23505') return null;
+  if (pgError.constraint === 'project_service_project_name_key')
     return new CommerceError(
       'conflict',
       'a service with this name already exists in this project',
+    );
+  if (pgError.constraint === 'project_service_project_normalized_path_key')
+    return new CommerceError(
+      'conflict',
+      'a service with this path already exists in this project',
     );
   return null;
 }
@@ -119,17 +140,30 @@ type ProjectServiceRow = {
   id: string;
   project_id: string;
   name: string;
-  service_url: string;
+  path: string;
+  normalized_path: string;
+  linked_offers: number;
   created_at: Date;
   updated_at: Date;
 };
+
+const projectServiceColumns = `service.id, service.project_id, service.name,
+  service.path, service.normalized_path,
+  (SELECT count(*)::int FROM sellable_item AS linked_item
+   WHERE linked_item.creator_id = service.creator_id
+     AND linked_item.project_id = service.project_id
+     AND linked_item.service_id = service.id
+     AND linked_item.stage <> 'archived') AS linked_offers,
+  service.created_at, service.updated_at`;
 
 function projectServiceRecord(row: ProjectServiceRow): ProjectServiceRecord {
   return {
     id: row.id,
     projectId: row.project_id,
     name: row.name,
-    serviceUrl: row.service_url,
+    path: row.path,
+    normalizedPath: row.normalized_path,
+    linkedOffers: Number(row.linked_offers),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -190,7 +224,12 @@ type ProjectRow = {
   created_at: Date;
   updated_at: Date;
 };
-type LockedCreatorPlan = { active: boolean; paidLiveSlots: number };
+type LockedCreatorPlan = {
+  active: boolean;
+  state: ServicePlanState;
+  sandboxLimit: number;
+  liveLimit: number;
+};
 
 async function lockCreatorPlan(
   client: PoolClient,
@@ -203,22 +242,81 @@ async function lockCreatorPlan(
     [creatorId],
   );
   const plan = await client.query<{
-    status: string;
-    paid_live_slots: number;
+    status: ServicePlanState['status'];
+    tier: ServicePlanState['tier'];
+    studio_extra_blocks: number;
     grace_ends_at: Date | null;
+    launch_grace_ends_at: Date | null;
   }>(
-    `SELECT status, paid_live_slots, grace_ends_at FROM creator_service_plan
+    `SELECT status, tier, studio_extra_blocks, grace_ends_at,
+            launch_grace_ends_at
+     FROM creator_service_plan
      WHERE creator_id = $1 FOR UPDATE`,
     [creatorId],
   );
   const row = plan.rows[0]!;
+  const state: ServicePlanState = {
+    status: effectivePlanStatus(
+      { status: row.status, graceEndsAt: row.grace_ends_at },
+      now,
+    ),
+    tier: row.tier,
+    studioExtraBlocks: row.studio_extra_blocks,
+    graceEndsAt: row.grace_ends_at,
+    launchGraceEndsAt: row.launch_grace_ends_at,
+  };
   return {
-    active:
-      row.status === 'active' ||
-      (row.status === 'past_due' &&
-        (row.grace_ends_at === null ||
-          row.grace_ends_at.getTime() > now.getTime())),
-    paidLiveSlots: row.paid_live_slots,
+    active: planIsActive(state, now),
+    state,
+    sandboxLimit: sandboxLimit(state, now),
+    liveLimit: liveServiceLimit(state, now),
+  };
+}
+
+async function loadPlanProjectsAndServices(
+  client: Pick<PoolClient, 'query'>,
+  creatorId: string,
+): Promise<{
+  projects: ServicePlanProject[];
+  services: ServicePlanService[];
+}> {
+  const projects = await client.query<{
+    id: string;
+    name: string;
+    environment: 'sandbox' | 'live';
+    stage: 'draft' | 'published' | 'archived';
+    made_live_at: Date | null;
+    created_at: Date;
+  }>(
+    `SELECT id, name, environment, stage, made_live_at, created_at
+     FROM project WHERE creator_id = $1`,
+    [creatorId],
+  );
+  const services = await client.query<{
+    id: string;
+    project_id: string;
+    name: string;
+    created_at: Date;
+  }>(
+    `SELECT id, project_id, name, created_at
+     FROM project_service WHERE creator_id = $1`,
+    [creatorId],
+  );
+  return {
+    projects: projects.rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      environment: row.environment,
+      stage: row.stage,
+      madeLiveAt: row.made_live_at,
+      createdAt: row.created_at,
+    })),
+    services: services.rows.map((row) => ({
+      id: row.id,
+      projectId: row.project_id,
+      name: row.name,
+      createdAt: row.created_at,
+    })),
   };
 }
 
@@ -238,29 +336,12 @@ function projectRecord(row: ProjectRow): ProjectRecord {
   };
 }
 
-const projectPlanPaidSql = `(
-  COALESCE((SELECT plan.launch_grace_ends_at FROM creator_service_plan AS plan
-    WHERE plan.creator_id = project.creator_id), '-infinity'::timestamptz) > now()
-  OR COALESCE((SELECT plan.status FROM creator_service_plan AS plan
-      WHERE plan.creator_id = project.creator_id), 'active') = 'active'
-  OR (
-    COALESCE((SELECT plan.status FROM creator_service_plan AS plan
-      WHERE plan.creator_id = project.creator_id), 'active') = 'past_due'
-    AND COALESCE((SELECT plan.grace_ends_at FROM creator_service_plan AS plan
-      WHERE plan.creator_id = project.creator_id), 'infinity'::timestamptz) > now()
-  )
-)`;
+const projectPlanPaidSql = planPaidSql('service_plan');
 
-const projectWithinSlotsSql = `(
-  project.environment <> 'live'
-  OR (SELECT count(*) FROM project AS older
-      WHERE older.creator_id = project.creator_id
-        AND older.environment = 'live' AND older.stage <> 'archived'
-        AND (COALESCE(older.made_live_at, older.created_at), older.id)
-          < (COALESCE(project.made_live_at, project.created_at), project.id))
-     < COALESCE((SELECT plan.paid_live_slots FROM creator_service_plan AS plan
-       WHERE plan.creator_id = project.creator_id), 0)
-)`;
+const projectWithinSlotsSql = projectWithinLiveServicesSql(
+  'project',
+  'service_plan',
+);
 
 const projectRestrictedSql = `(
   project.environment = 'live' AND project.stage <> 'archived'
@@ -269,12 +350,16 @@ const projectRestrictedSql = `(
 
 const projectSandboxLockedSql = `(
   project.environment = 'sandbox' AND project.stage <> 'archived'
-  AND NOT ${projectPlanPaidSql}
+  AND NOT ${planActiveSql('service_plan')}
   AND (SELECT count(*) FROM project AS older
     WHERE older.creator_id = project.creator_id
       AND older.environment = 'sandbox' AND older.stage <> 'archived'
       AND (older.created_at, older.id) < (project.created_at, project.id)) >= 1
 )`;
+
+const projectFrom = `FROM project
+  LEFT JOIN creator_service_plan AS service_plan
+    ON service_plan.creator_id = project.creator_id`;
 
 const projectColumns = `project.id, project.name,
   project.environment AS mode, project.stage, project.config,
@@ -301,8 +386,8 @@ async function requireLiveProject(
   }>(
     `SELECT project.stage, ${projectRestrictedSql} AS restricted,
             ${projectSandboxLockedSql} AS sandbox_locked
-     FROM project
-     WHERE project.creator_id = $1 AND project.id = $2 FOR SHARE`,
+     ${projectFrom}
+     WHERE project.creator_id = $1 AND project.id = $2 FOR SHARE OF project`,
     [creatorId, projectId],
   );
   const row = result.rows[0];
@@ -323,7 +408,7 @@ async function countedProject(
   projectId: string,
 ): Promise<ProjectRecord> {
   const result = await client.query<ProjectRow>(
-    `SELECT ${projectColumns} FROM project
+    `SELECT ${projectColumns} ${projectFrom}
      WHERE project.creator_id = $1 AND project.id = $2`,
     [creatorId, projectId],
   );
@@ -341,7 +426,11 @@ type ItemRow = {
   provider: ItemView['provider'];
   product_ref: string;
   endpoint_url: string;
-  service_url: string | null;
+  service_id: string | null;
+  service_name: string | null;
+  service_path: string | null;
+  service_endpoint_url: string | null;
+  within_live_slots: boolean;
   creator_connection_id: string | null;
   display_metadata: ItemView['display_metadata'];
   presentation: unknown;
@@ -360,7 +449,10 @@ function itemRecord(row: ItemRow): ItemRecord {
     provider: row.provider,
     productRef: row.product_ref,
     endpointUrl: row.endpoint_url,
-    serviceUrl: row.service_url,
+    serviceId: row.service_id,
+    serviceName: row.service_name,
+    serviceUrl: resolveServiceUrl(row.service_endpoint_url, row.service_path),
+    withinLiveSlots: row.within_live_slots,
     creatorConnectionId: row.creator_connection_id,
     displayMetadata: row.display_metadata,
     presentation: presentationView(row.presentation),
@@ -421,9 +513,62 @@ function couponError(error: unknown): never {
   throw error;
 }
 
-const itemColumns = `id, project_id, slug, link_id, plan_version_id, provider, product_ref,
-  endpoint_url, service_url, creator_connection_id,
-  display_metadata, presentation, stage, published_at, created_at`;
+const itemColumns = `item.id, item.project_id, item.slug, item.link_id,
+  item.plan_version_id, item.provider, item.product_ref,
+  item.endpoint_url, item.service_id, item_service.name AS service_name,
+  item_service.normalized_path AS service_path,
+  endpoint.endpoint_url AS service_endpoint_url,
+  ${offerWithinLiveServicesSql(
+    'item.service_id',
+    'item_service',
+    'project',
+    'service_plan',
+  )} AS within_live_slots,
+  item.creator_connection_id,
+  item.display_metadata, item.presentation, item.stage, item.published_at,
+  item.created_at`;
+
+const itemFrom = `FROM sellable_item AS item
+  JOIN project
+    ON project.creator_id = item.creator_id
+   AND project.id = item.project_id
+  LEFT JOIN creator_service_plan AS service_plan
+    ON service_plan.creator_id = item.creator_id
+  LEFT JOIN project_service AS item_service
+    ON item_service.creator_id = item.creator_id
+   AND item_service.project_id = item.project_id
+   AND item_service.id = item.service_id
+  LEFT JOIN LATERAL (
+    SELECT connection.endpoint_url
+    FROM creator_connection AS connection
+    WHERE connection.creator_id = item.creator_id
+      AND connection.project_id = item.project_id
+    ORDER BY connection.created_at DESC, connection.id DESC
+    LIMIT 1
+  ) AS endpoint ON true`;
+
+async function findItemRow(
+  client: Pick<PoolClient, 'query'>,
+  creatorId: string,
+  projectId: string | null,
+  itemId: string,
+  forUpdate = false,
+): Promise<ItemRow | null> {
+  const result = projectId
+    ? await client.query<ItemRow>(
+        `SELECT ${itemColumns} ${itemFrom}
+         WHERE item.creator_id = $1 AND item.project_id = $2 AND item.id = $3${
+           forUpdate ? ' FOR UPDATE OF item' : ''
+         }`,
+        [creatorId, projectId, itemId],
+      )
+    : await client.query<ItemRow>(
+        `SELECT ${itemColumns} ${itemFrom}
+         WHERE item.creator_id = $1 AND item.id = $2`,
+        [creatorId, itemId],
+      );
+  return result.rows[0] ?? null;
+}
 
 function itemColumnValue(
   row: ItemRow,
@@ -438,8 +583,8 @@ function itemColumnValue(
       return row.product_ref;
     case 'endpoint_url':
       return row.endpoint_url;
-    case 'service_url':
-      return row.service_url;
+    case 'service_id':
+      return row.service_id;
     case 'creator_connection_id':
       return row.creator_connection_id;
     case 'display_metadata':
@@ -449,6 +594,30 @@ function itemColumnValue(
     default:
       return null;
   }
+}
+
+async function requireProjectService(
+  client: PoolClient,
+  creatorId: string,
+  projectId: string,
+  serviceId: string,
+): Promise<void> {
+  const own = await client.query(
+    `SELECT 1 FROM project_service
+     WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+    [creatorId, projectId, serviceId],
+  );
+  if (own.rowCount) return;
+  const foreign = await client.query(
+    `SELECT 1 FROM project_service WHERE creator_id = $1 AND id = $2`,
+    [creatorId, serviceId],
+  );
+  throw new CommerceError(
+    'invalid_request',
+    foreign.rowCount
+      ? 'service belongs to another project'
+      : "service is not the creator's",
+  );
 }
 
 async function requireConnectionEndpoint(
@@ -553,13 +722,14 @@ async function insertItemRow(
     item.creator_connection_id,
     item.endpoint_url,
   );
-  const inserted = await client.query<ItemRow>(
+  await requireProjectService(client, creatorId, projectId, item.service_id);
+  const inserted = await client.query<{ id: string }>(
     `INSERT INTO sellable_item
       (creator_id, project_id, slug, link_id, plan_version_id, provider,
-       product_ref, endpoint_url, service_url, creator_connection_id,
+       product_ref, endpoint_url, service_id, creator_connection_id,
        display_metadata, created_at, stage)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'draft')
-     RETURNING ${itemColumns}`,
+     RETURNING id`,
     [
       creatorId,
       projectId,
@@ -569,13 +739,20 @@ async function insertItemRow(
       item.provider,
       item.product_ref,
       endpointUrl,
-      item.service_url ?? null,
+      item.service_id,
       item.creator_connection_id,
       item.display_metadata,
       now,
     ],
   );
-  return itemRecord(inserted.rows[0]!);
+  const row = await findItemRow(
+    client,
+    creatorId,
+    projectId,
+    inserted.rows[0]!.id,
+  );
+  if (!row) throw new Error('item row was not created');
+  return itemRecord(row);
 }
 
 export class PostgresOfferStore implements OfferStore {
@@ -611,7 +788,7 @@ export class PostgresOfferStore implements OfferStore {
 
   async listProjects(creatorId: string): Promise<ProjectRecord[]> {
     const result = await this.pool.query<ProjectRow>(
-      `SELECT ${projectColumns} FROM project
+      `SELECT ${projectColumns} ${projectFrom}
        WHERE project.creator_id = $1 ORDER BY project.created_at, project.id`,
       [creatorId],
     );
@@ -623,7 +800,7 @@ export class PostgresOfferStore implements OfferStore {
     projectId: string,
   ): Promise<ProjectRecord | null> {
     const result = await this.pool.query<ProjectRow>(
-      `SELECT ${projectColumns} FROM project
+      `SELECT ${projectColumns} ${projectFrom}
        WHERE project.creator_id = $1 AND project.id = $2`,
       [creatorId, projectId],
     );
@@ -641,11 +818,11 @@ export class PostgresOfferStore implements OfferStore {
            WHERE creator_id = $1 AND environment = 'sandbox' AND stage <> 'archived'`,
           [creatorId],
         );
-        const limit = plan.active ? 1 + plan.paidLiveSlots : 1;
-        if (sandboxCount.rows[0]!.count >= limit)
+        if (sandboxCount.rows[0]!.count >= plan.sandboxLimit)
           throw new CommerceError(
             'sandbox_limit',
-            'The sandbox project limit is reached. Buy a live slot for another sandbox project.',
+            `The sandbox project limit (${plan.sandboxLimit}) is reached. Choose a larger plan for another sandbox project.`,
+            '/setup',
           );
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO project
@@ -811,6 +988,7 @@ export class PostgresOfferStore implements OfferStore {
   async unarchiveProject(input: Parameters<OfferStore['unarchiveProject']>[0]) {
     const { creatorId, projectId, now, audit } = input;
     return transaction(this.pool, async (client) => {
+      const plan = await lockCreatorPlan(client, creatorId, now);
       const current = await client.query<{
         stage: string;
         environment: 'sandbox' | 'live';
@@ -823,28 +1001,43 @@ export class PostgresOfferStore implements OfferStore {
       if (!project) throw new CommerceError('not_found', 'project not found');
       if (project.stage !== 'archived')
         return countedProject(client, creatorId, projectId);
-      const plan = await lockCreatorPlan(client, creatorId, now);
       if (project.environment === 'live') {
-        if (!plan.active)
-          throw new CommerceError('no_live_slot', 'No live slot is available.');
-        const liveCount = await client.query<{ count: number }>(
-          `SELECT count(*)::int AS count FROM project
-           WHERE creator_id = $1 AND environment = 'live' AND stage <> 'archived'`,
-          [creatorId],
+        const { projects, services } = await loadPlanProjectsAndServices(
+          client,
+          creatorId,
         );
-        if (liveCount.rows[0]!.count >= plan.paidLiveSlots)
-          throw new CommerceError('no_live_slot', 'No live slot is available.');
+        const available = availableLiveServices(
+          plan.state,
+          projects,
+          services,
+          now,
+        );
+        const needed = services.filter(
+          (service) => service.projectId === projectId,
+        ).length;
+        if (!plan.active)
+          throw new CommerceError(
+            'over_live_slots',
+            'Your service plan is not active. Choose a plan to restore this live project.',
+            '/setup',
+          );
+        if (available < needed)
+          throw new CommerceError(
+            'over_live_slots',
+            `This project has ${needed} live service(s), but your plan has ${available} live-service capacity available. Choose a larger plan or add Studio blocks.`,
+            '/setup',
+          );
       } else {
         const sandboxCount = await client.query<{ count: number }>(
           `SELECT count(*)::int AS count FROM project
            WHERE creator_id = $1 AND environment = 'sandbox' AND stage <> 'archived'`,
           [creatorId],
         );
-        const limit = plan.active ? 1 + plan.paidLiveSlots : 1;
-        if (sandboxCount.rows[0]!.count >= limit)
+        if (sandboxCount.rows[0]!.count >= plan.sandboxLimit)
           throw new CommerceError(
             'sandbox_limit',
-            'The sandbox project limit is reached. Buy a live slot for another sandbox project.',
+            `The sandbox project limit (${plan.sandboxLimit}) is reached. Choose a larger plan for another sandbox project.`,
+            '/setup',
           );
       }
       const updated = await client.query<{ id: string }>(
@@ -1198,10 +1391,10 @@ export class PostgresOfferStore implements OfferStore {
     projectId: string,
   ): Promise<ProjectServiceRecord[]> {
     const result = await this.pool.query<ProjectServiceRow>(
-      `SELECT id, project_id, name, service_url, created_at, updated_at
-       FROM project_service
-       WHERE creator_id = $1 AND project_id = $2
-       ORDER BY name, id`,
+      `SELECT ${projectServiceColumns}
+       FROM project_service AS service
+       WHERE service.creator_id = $1 AND service.project_id = $2
+       ORDER BY service.name, service.id`,
       [creatorId, projectId],
     );
     return result.rows.map(projectServiceRecord);
@@ -1210,18 +1403,93 @@ export class PostgresOfferStore implements OfferStore {
   async createProjectService(
     input: Parameters<NonNullable<OfferStore['createProjectService']>>[0],
   ): Promise<ProjectServiceRecord> {
-    const { creatorId, projectId, id, name, serviceUrl, now, audit } = input;
+    const { creatorId, projectId, id, name, path, normalizedPath, now, audit } =
+      input;
     try {
       return await transaction(this.pool, async (client) => {
-        await requireLiveProject(client, creatorId, projectId);
-        const inserted = await client.query<ProjectServiceRow>(
-          `INSERT INTO project_service
-            (id, creator_id, project_id, name, service_url, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $6)
-           RETURNING id, project_id, name, service_url, created_at, updated_at`,
-          [id, creatorId, projectId, name, serviceUrl, now],
+        const plan = await lockCreatorPlan(client, creatorId, now);
+        const projectResult = await client.query<{
+          stage: string;
+          environment: 'sandbox' | 'live';
+          created_at: Date;
+          id: string;
+        }>(
+          `SELECT id, stage, environment, created_at FROM project
+           WHERE creator_id = $1 AND id = $2 FOR UPDATE`,
+          [creatorId, projectId],
         );
-        const record = projectServiceRecord(inserted.rows[0]!);
+        const project = projectResult.rows[0];
+        if (!project) throw new CommerceError('not_found', 'project not found');
+        if (project.stage === 'archived')
+          throw new CommerceError(
+            'project_archived',
+            'The project is archived.',
+          );
+        if (project.environment === 'live') {
+          if (!plan.active)
+            throw new CommerceError(
+              'service_plan_restricted',
+              'The service plan is restricted. Choose a plan to add live services.',
+              '/setup',
+            );
+          const { projects, services } = await loadPlanProjectsAndServices(
+            client,
+            creatorId,
+          );
+          const available = availableLiveServices(
+            plan.state,
+            projects,
+            services,
+            now,
+          );
+          if (available < 1) {
+            const used = liveServices(projects, services).length;
+            throw new CommerceError(
+              'over_live_slots',
+              `Live-service capacity is full: your plan covers ${plan.liveLimit} live service(s) and ${used} are in use. Choose a larger plan or add Studio blocks.`,
+              '/setup',
+            );
+          }
+        } else if (!plan.active) {
+          const { projects } = await loadPlanProjectsAndServices(
+            client,
+            creatorId,
+          );
+          const olderSandbox = projects.some(
+            (candidate) =>
+              candidate.environment === 'sandbox' &&
+              candidate.stage !== 'archived' &&
+              candidate.id !== project.id &&
+              (candidate.createdAt.getTime() < project.created_at.getTime() ||
+                (candidate.createdAt.getTime() ===
+                  project.created_at.getTime() &&
+                  candidate.id < project.id)),
+          );
+          if (olderSandbox)
+            throw new CommerceError(
+              'service_plan_restricted',
+              'The extra sandbox project is read-only while the service plan is restricted.',
+            );
+        }
+        const inserted = await client.query<{
+          id: string;
+          project_id: string;
+          name: string;
+          path: string;
+          normalized_path: string;
+          created_at: Date;
+          updated_at: Date;
+        }>(
+          `INSERT INTO project_service
+            (id, creator_id, project_id, name, path, normalized_path,
+             created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+           RETURNING id, project_id, name, path, normalized_path,
+             created_at, updated_at`,
+          [id, creatorId, projectId, name, path, normalizedPath, now],
+        );
+        const row = inserted.rows[0]!;
+        const record = projectServiceRecord({ ...row, linked_offers: 0 });
         await appendAudit(client, creatorId, { ...audit, projectId });
         return record;
       });
@@ -1233,22 +1501,48 @@ export class PostgresOfferStore implements OfferStore {
   async updateProjectService(
     input: Parameters<NonNullable<OfferStore['updateProjectService']>>[0],
   ): Promise<ProjectServiceRecord | null> {
-    const { creatorId, projectId, serviceId, name, serviceUrl, now, audit } =
-      input;
+    const {
+      creatorId,
+      projectId,
+      serviceId,
+      name,
+      path,
+      normalizedPath,
+      now,
+      audit,
+    } = input;
     try {
       return await transaction(this.pool, async (client) => {
         await requireLiveProject(client, creatorId, projectId);
-        const updated = await client.query<ProjectServiceRow>(
+        const updated = await client.query<{
+          id: string;
+          project_id: string;
+          name: string;
+          path: string;
+          normalized_path: string;
+          created_at: Date;
+          updated_at: Date;
+        }>(
           `UPDATE project_service
-           SET name = $4, service_url = $5, updated_at = $6
+           SET name = $4, path = $5, normalized_path = $6, updated_at = $7
            WHERE creator_id = $1 AND project_id = $2 AND id = $3
-           RETURNING id, project_id, name, service_url, created_at, updated_at`,
-          [creatorId, projectId, serviceId, name, serviceUrl, now],
+           RETURNING id, project_id, name, path, normalized_path,
+             created_at, updated_at`,
+          [creatorId, projectId, serviceId, name, path, normalizedPath, now],
         );
         const row = updated.rows[0];
         if (!row) return null;
+        const linked = await client.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM sellable_item
+           WHERE creator_id = $1 AND project_id = $2 AND service_id = $3
+             AND stage <> 'archived'`,
+          [creatorId, projectId, serviceId],
+        );
         await appendAudit(client, creatorId, { ...audit, projectId });
-        return projectServiceRecord(row);
+        return projectServiceRecord({
+          ...row,
+          linked_offers: linked.rows[0]!.count,
+        });
       });
     } catch (error) {
       throw serviceNameError(error) ?? constraintError(error) ?? error;
@@ -1261,16 +1555,28 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, projectId, serviceId, audit } = input;
     return transaction(this.pool, async (client) => {
       await requireLiveProject(client, creatorId, projectId);
-      const removed = await client.query<ProjectServiceRow>(
-        `DELETE FROM project_service
-         WHERE creator_id = $1 AND project_id = $2 AND id = $3
-         RETURNING id, project_id, name, service_url, created_at, updated_at`,
+      const current = await client.query<ProjectServiceRow>(
+        `SELECT ${projectServiceColumns}
+         FROM project_service AS service
+         WHERE service.creator_id = $1 AND service.project_id = $2
+           AND service.id = $3
+         FOR UPDATE OF service`,
         [creatorId, projectId, serviceId],
       );
-      const row = removed.rows[0];
+      const row = current.rows[0];
       if (!row) return null;
+      if (row.linked_offers > 0)
+        throw new CommerceError(
+          'conflict',
+          `${row.linked_offers} offer(s) use this service. Archive those offers first.`,
+        );
+      await client.query(
+        `DELETE FROM project_service
+         WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
+        [creatorId, projectId, serviceId],
+      );
       await appendAudit(client, creatorId, { ...audit, projectId });
-      return projectServiceRecord(row);
+      return projectServiceRecord({ ...row, linked_offers: 0 });
     });
   }
 
@@ -1299,18 +1605,7 @@ export class PostgresOfferStore implements OfferStore {
     projectId: string | null,
     itemId: string,
   ): Promise<ItemRecord | null> {
-    const result = projectId
-      ? await this.pool.query<ItemRow>(
-          `SELECT ${itemColumns} FROM sellable_item
-           WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
-          [creatorId, projectId, itemId],
-        )
-      : await this.pool.query<ItemRow>(
-          `SELECT ${itemColumns} FROM sellable_item
-           WHERE creator_id = $1 AND id = $2`,
-          [creatorId, itemId],
-        );
-    const row = result.rows[0];
+    const row = await findItemRow(this.pool, creatorId, projectId, itemId);
     return row ? itemRecord(row) : null;
   }
 
@@ -1319,12 +1614,13 @@ export class PostgresOfferStore implements OfferStore {
     try {
       return await transaction(this.pool, async (client) => {
         await requireLiveProject(client, creatorId, projectId);
-        const current = await client.query<ItemRow>(
-          `SELECT ${itemColumns} FROM sellable_item
-           WHERE creator_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE`,
-          [creatorId, projectId, itemId],
+        const row = await findItemRow(
+          client,
+          creatorId,
+          projectId,
+          itemId,
+          true,
         );
-        const row = current.rows[0];
         if (!row) throw new CommerceError('not_found', 'item not found');
         if (
           changes.plan_version_id !== undefined &&
@@ -1349,6 +1645,13 @@ export class PostgresOfferStore implements OfferStore {
             );
           }
         }
+        if (changes.service_id !== undefined)
+          await requireProjectService(
+            client,
+            creatorId,
+            projectId,
+            changes.service_id,
+          );
         let normalizedEndpointUrl: string | undefined;
         if (
           changes.endpoint_url !== undefined ||
@@ -1386,7 +1689,7 @@ export class PostgresOfferStore implements OfferStore {
           ['provider', 'provider'],
           ['product_ref', 'product_ref'],
           ['endpoint_url', 'endpoint_url'],
-          ['service_url', 'service_url'],
+          ['service_id', 'service_id'],
           ['creator_connection_id', 'creator_connection_id'],
           ['display_metadata', 'display_metadata'],
           ['presentation', 'presentation'],
@@ -1407,14 +1710,15 @@ export class PostgresOfferStore implements OfferStore {
           if (!isDeepStrictEqual(value, before)) previous[requestKey] = before;
         }
         if (!assignments.length) return itemRecord(row);
-        const updated = await client.query<ItemRow>(
+        await client.query(
           `UPDATE sellable_item SET ${assignments.join(', ')}
-           WHERE creator_id = $1 AND project_id = $2 AND id = $3
-           RETURNING ${itemColumns}`,
+           WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
           values,
         );
         await appendAudit(client, creatorId, { ...audit, before: previous });
-        return itemRecord(updated.rows[0]!);
+        const updated = await findItemRow(client, creatorId, projectId, itemId);
+        if (!updated) throw new CommerceError('not_found', 'item not found');
+        return itemRecord(updated);
       });
     } catch (error) {
       throw itemSlugError(error) ?? constraintError(error) ?? error;
@@ -1425,17 +1729,19 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, projectId, itemId, displayMetadata, now, audit } = input;
     return transaction(this.pool, async (client) => {
       await requireLiveProject(client, creatorId, projectId);
-      const updated = await client.query<ItemRow>(
+      const updated = await client.query<{ id: string }>(
         `UPDATE sellable_item
          SET display_metadata = $4, published_at = COALESCE(published_at, $5),
            stage = 'published'
          WHERE creator_id = $1 AND project_id = $2 AND id = $3
-         RETURNING ${itemColumns}`,
+         RETURNING id`,
         [creatorId, projectId, itemId, displayMetadata, now],
       );
-      const row = updated.rows[0];
-      if (!row) throw new CommerceError('not_found', 'item not found');
+      if (!updated.rows[0])
+        throw new CommerceError('not_found', 'item not found');
       await appendAudit(client, creatorId, audit);
+      const row = await findItemRow(client, creatorId, projectId, itemId);
+      if (!row) throw new CommerceError('not_found', 'item not found');
       return itemRecord(row);
     });
   }
@@ -1444,18 +1750,12 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, projectId, itemId, audit } = input;
     return transaction(this.pool, async (client) => {
       await requireLiveProject(client, creatorId, projectId);
-      const current = await client.query<ItemRow>(
-        `SELECT ${itemColumns} FROM sellable_item
-         WHERE creator_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE`,
-        [creatorId, projectId, itemId],
-      );
-      const row = current.rows[0];
+      const row = await findItemRow(client, creatorId, projectId, itemId, true);
       if (!row) throw new CommerceError('not_found', 'item not found');
       if (row.stage === 'archived') return itemRecord(row);
-      const updated = await client.query<ItemRow>(
+      await client.query(
         `UPDATE sellable_item SET stage = 'archived'
-         WHERE creator_id = $1 AND project_id = $2 AND id = $3
-         RETURNING ${itemColumns}`,
+         WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
         [creatorId, projectId, itemId],
       );
       await appendAudit(client, creatorId, {
@@ -1463,7 +1763,9 @@ export class PostgresOfferStore implements OfferStore {
         before: { stage: row.stage },
         after: { stage: 'archived' },
       });
-      return itemRecord(updated.rows[0]!);
+      const updated = await findItemRow(client, creatorId, projectId, itemId);
+      if (!updated) throw new CommerceError('not_found', 'item not found');
+      return itemRecord(updated);
     });
   }
 
@@ -1471,19 +1773,13 @@ export class PostgresOfferStore implements OfferStore {
     const { creatorId, projectId, itemId, audit } = input;
     return transaction(this.pool, async (client) => {
       await requireLiveProject(client, creatorId, projectId);
-      const current = await client.query<ItemRow>(
-        `SELECT ${itemColumns} FROM sellable_item
-         WHERE creator_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE`,
-        [creatorId, projectId, itemId],
-      );
-      const row = current.rows[0];
+      const row = await findItemRow(client, creatorId, projectId, itemId, true);
       if (!row) throw new CommerceError('not_found', 'item not found');
       if (row.stage !== 'archived') return itemRecord(row);
       const nextStage = row.published_at ? 'published' : 'draft';
-      const updated = await client.query<ItemRow>(
+      await client.query(
         `UPDATE sellable_item SET stage = $4
-         WHERE creator_id = $1 AND project_id = $2 AND id = $3
-         RETURNING ${itemColumns}`,
+         WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
         [creatorId, projectId, itemId, nextStage],
       );
       await appendAudit(client, creatorId, {
@@ -1491,14 +1787,17 @@ export class PostgresOfferStore implements OfferStore {
         before: { stage: 'archived' },
         after: { stage: nextStage },
       });
-      return itemRecord(updated.rows[0]!);
+      const updated = await findItemRow(client, creatorId, projectId, itemId);
+      if (!updated) throw new CommerceError('not_found', 'item not found');
+      return itemRecord(updated);
     });
   }
 
   async listItems(creatorId: string, projectId: string): Promise<ItemRecord[]> {
     const result = await this.pool.query<ItemRow>(
-      `SELECT ${itemColumns} FROM sellable_item
-       WHERE creator_id = $1 AND project_id = $2 ORDER BY created_at, id`,
+      `SELECT ${itemColumns} ${itemFrom}
+       WHERE item.creator_id = $1 AND item.project_id = $2
+       ORDER BY item.created_at, item.id`,
       [creatorId, projectId],
     );
     return result.rows.map(itemRecord);

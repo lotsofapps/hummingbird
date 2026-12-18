@@ -48,6 +48,7 @@ const publishedContext = {
   },
   plan: { paid: true, within_live_slots: true },
   offerStage: 'published' as const,
+  offerServiceUrl: null,
 };
 
 function hash(value: string) {
@@ -278,8 +279,8 @@ suite('Postgres offer store', () => {
     );
     offerCreatorId = creator.rows[0]!.id;
     await ownPool.query(
-      `INSERT INTO creator_service_plan (creator_id, status, paid_live_slots)
-       VALUES ($1, 'active', 10)`,
+      `INSERT INTO creator_service_plan (creator_id, status, tier, studio_extra_blocks)
+       VALUES ($1, 'active', 'studio', 0)`,
       [offerCreatorId],
     );
     const project = await ownPool.query<{ id: string }>(
@@ -445,8 +446,8 @@ suite('Postgres commerce store', () => {
     );
     creatorId = creator.rows[0]!.id;
     await pool.query(
-      `INSERT INTO creator_service_plan (creator_id, status, paid_live_slots)
-       VALUES ($1, 'active', 10)`,
+      `INSERT INTO creator_service_plan (creator_id, status, tier, studio_extra_blocks)
+       VALUES ($1, 'active', 'studio', 0)`,
       [creatorId],
     );
     const project = await pool.query<{ id: string }>(
@@ -1848,14 +1849,16 @@ suite('Postgres commerce store', () => {
   });
 
   it('returns the service URL and encrypted access secret with an active purchase', async () => {
-    await pool.query(
-      `UPDATE sellable_item SET service_url = 'https://creator.example/use'
-       WHERE creator_id = $1 AND id = $2`,
-      [creatorId, snapshot.sellableItemId],
-    );
     const { order, now } = await createClaimedOrder(
       'event-service-url',
       'claim-code',
+    );
+    await pool.query(
+      `UPDATE commerce_order
+       SET snapshot = jsonb_set(snapshot, '{offerServiceUrl}',
+         to_jsonb($2::text))
+       WHERE creator_id = $1 AND id = $3`,
+      [creatorId, 'https://creator.example/use', order.orderId],
     );
     const redeemed = await store.redeemClaim({
       codeHash: hash('claim-code'),

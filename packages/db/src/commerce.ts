@@ -21,6 +21,7 @@ import type {
 } from '@hummingbird/application/commerce';
 import { CommerceError } from '@hummingbird/domain/errors';
 import { presentationView } from '@hummingbird/contracts';
+import { offerWithinLiveServicesSql, planPaidSql } from './service-plan-sql.js';
 import {
   claimClientAttemptLimit,
   claimCreatorAttemptLimit,
@@ -29,6 +30,7 @@ import {
   deriveOnSale,
   normalizeProjectConfig,
   recoveryCodeAttemptLimit,
+  resolveServiceUrl,
   ticketExpired,
   type FulfillmentStatus,
   type PaymentStatus,
@@ -261,6 +263,9 @@ type TicketItemRow = {
   plan_paid: boolean;
   plan_within_live_slots: boolean;
   offer_stage: TicketItemRecord['offerStage'];
+  service_id: string | null;
+  service_path: string | null;
+  service_endpoint_url: string | null;
   id: string;
   slug: string;
   product_ref: string;
@@ -281,24 +286,17 @@ type TicketItemRow = {
 const ticketItemSelect = `SELECT item.creator_id, item.project_id,
   project.stage AS project_stage, project.environment AS project_mode,
   project.config AS project_config,
-  (
-    COALESCE(service_plan.launch_grace_ends_at, '-infinity'::timestamptz) > now()
-    OR COALESCE(service_plan.status, 'active') = 'active'
-    OR (
-      COALESCE(service_plan.status, 'active') = 'past_due'
-      AND COALESCE(service_plan.grace_ends_at, 'infinity'::timestamptz) > now()
-    )
-  ) AS plan_paid,
-  (
-    project.environment <> 'live'
-    OR (SELECT count(*) FROM project AS older
-        WHERE older.creator_id = project.creator_id
-          AND older.environment = 'live' AND older.stage <> 'archived'
-          AND (COALESCE(older.made_live_at, older.created_at), older.id)
-            < (COALESCE(project.made_live_at, project.created_at), project.id))
-       < COALESCE(service_plan.paid_live_slots, 0)
-  ) AS plan_within_live_slots,
+  ${planPaidSql('service_plan')} AS plan_paid,
+  ${offerWithinLiveServicesSql(
+    'item.service_id',
+    'item_service',
+    'project',
+    'service_plan',
+  )} AS plan_within_live_slots,
   item.stage AS offer_stage,
+  item.service_id,
+  item_service.normalized_path AS service_path,
+  endpoint.endpoint_url AS service_endpoint_url,
   item.id, item.slug, item.product_ref,
   item.plan_version_id,
   (pointer.plan_version_id IS NOT NULL) AS plan_current,
@@ -319,7 +317,19 @@ const ticketItemSelect = `SELECT item.creator_id, item.project_id,
   AND pointer.name = plan.name
   AND pointer.plan_version_id = item.plan_version_id
  LEFT JOIN creator_service_plan AS service_plan
-   ON service_plan.creator_id = item.creator_id`;
+   ON service_plan.creator_id = item.creator_id
+ LEFT JOIN project_service AS item_service
+   ON item_service.creator_id = item.creator_id
+  AND item_service.project_id = item.project_id
+  AND item_service.id = item.service_id
+ LEFT JOIN LATERAL (
+   SELECT connection.endpoint_url
+   FROM creator_connection AS connection
+   WHERE connection.creator_id = item.creator_id
+     AND connection.project_id = item.project_id
+   ORDER BY connection.created_at DESC, connection.id DESC
+   LIMIT 1
+ ) AS endpoint ON true`;
 
 function ticketItemRecord(row: TicketItemRow): TicketItemRecord {
   return {
@@ -333,6 +343,10 @@ function ticketItemRecord(row: TicketItemRow): TicketItemRecord {
       within_live_slots: row.plan_within_live_slots,
     },
     offerStage: row.offer_stage,
+    offerServiceUrl: resolveServiceUrl(
+      row.service_endpoint_url,
+      row.service_path,
+    ),
     sellableItemId: row.id,
     slug: row.slug,
     productRef: row.product_ref,
@@ -594,6 +608,8 @@ export class PostgresCommerceStore implements CommerceStore {
       plan_paid: boolean;
       plan_within_live_slots: boolean;
       offer_stage: PublishedItem['offerStage'];
+      service_path: string | null;
+      service_endpoint_url: string | null;
     }>(
       `SELECT item.id AS sellable_item_id, item.creator_id, item.project_id,
               item.slug,
@@ -613,24 +629,16 @@ export class PostgresCommerceStore implements CommerceStore {
               project.stage AS project_stage,
               project.environment AS project_mode,
               project.config AS project_config,
-              (
-                COALESCE(service_plan.launch_grace_ends_at, '-infinity'::timestamptz) > now()
-                OR COALESCE(service_plan.status, 'active') = 'active'
-                OR (
-                  COALESCE(service_plan.status, 'active') = 'past_due'
-                  AND COALESCE(service_plan.grace_ends_at, 'infinity'::timestamptz) > now()
-                )
-              ) AS plan_paid,
-              (
-                project.environment <> 'live'
-                OR (SELECT count(*) FROM project AS older
-                    WHERE older.creator_id = project.creator_id
-                      AND older.environment = 'live' AND older.stage <> 'archived'
-                      AND (COALESCE(older.made_live_at, older.created_at), older.id)
-                        < (COALESCE(project.made_live_at, project.created_at), project.id))
-                   < COALESCE(service_plan.paid_live_slots, 0)
-              ) AS plan_within_live_slots,
+              ${planPaidSql('service_plan')} AS plan_paid,
+              ${offerWithinLiveServicesSql(
+                'item.service_id',
+                'item_service',
+                'project',
+                'service_plan',
+              )} AS plan_within_live_slots,
               item.stage AS offer_stage,
+              item_service.normalized_path AS service_path,
+              endpoint.endpoint_url AS service_endpoint_url,
               price_link.provider_price_id
        FROM sellable_item AS item
        JOIN project
@@ -638,6 +646,18 @@ export class PostgresCommerceStore implements CommerceStore {
         AND project.id = item.project_id
        LEFT JOIN creator_service_plan AS service_plan
          ON service_plan.creator_id = item.creator_id
+       LEFT JOIN project_service AS item_service
+         ON item_service.creator_id = item.creator_id
+        AND item_service.project_id = item.project_id
+        AND item_service.id = item.service_id
+       LEFT JOIN LATERAL (
+         SELECT connection.endpoint_url
+         FROM creator_connection AS connection
+         WHERE connection.creator_id = item.creator_id
+           AND connection.project_id = item.project_id
+         ORDER BY connection.created_at DESC, connection.id DESC
+         LIMIT 1
+       ) AS endpoint ON true
        JOIN creator
          ON creator.id = item.creator_id
        JOIN plan_version AS plan
@@ -702,6 +722,10 @@ export class PostgresCommerceStore implements CommerceStore {
         within_live_slots: row.plan_within_live_slots,
       },
       offerStage: row.offer_stage,
+      offerServiceUrl: resolveServiceUrl(
+        row.service_endpoint_url,
+        row.service_path,
+      ),
     };
     published.providerPriceId = row.provider_price_id;
     return published;
@@ -1869,14 +1893,11 @@ export class PostgresCommerceStore implements CommerceStore {
                 order_row.id AS order_id, order_row.plan_version_id,
                 order_row.snapshot->>'quota' AS quota,
                 order_row.snapshot->>'validitySeconds' AS validity_seconds,
-                item.service_url
+                order_row.snapshot->>'offerServiceUrl' AS service_url
          FROM claim_code AS claim
          JOIN commerce_order AS order_row
            ON order_row.creator_id = claim.creator_id
           AND order_row.id = claim.order_id
-         JOIN sellable_item AS item
-           ON item.creator_id = order_row.creator_id
-          AND item.id = order_row.sellable_item_id
          WHERE claim.code_hash = $1
          FOR UPDATE OF claim`,
         [input.codeHash],
@@ -2120,6 +2141,7 @@ export class PostgresCommerceStore implements CommerceStore {
         handoffParams: active.params,
         handoffResult: null,
         serviceUrl: active.service_url,
+        offerServiceUrl: item.offerServiceUrl,
       };
       const order = await client.query<{ id: string }>(
         `INSERT INTO commerce_order
@@ -3031,7 +3053,8 @@ export class PostgresCommerceStore implements CommerceStore {
       `SELECT order_row.id, order_row.payment_status,
               order_row.fulfillment_status, order_row.snapshot,
               order_row.created_at, claim.code_ciphertext, claim.redeemed_at,
-              item.service_url, ent.expires_at AS entitlement_expires_at,
+              order_row.snapshot->>'offerServiceUrl' AS service_url,
+              ent.expires_at AS entitlement_expires_at,
               ent.revoked_at AS entitlement_revoked_at,
               ent.access_secret_ciphertext
        FROM purchase_handle AS handle
@@ -3043,9 +3066,6 @@ export class PostgresCommerceStore implements CommerceStore {
        LEFT JOIN entitlement AS ent
          ON ent.creator_id = order_row.creator_id
         AND ent.order_id = order_row.id
-       LEFT JOIN sellable_item AS item
-         ON item.creator_id = order_row.creator_id
-        AND item.id = order_row.sellable_item_id
        WHERE handle.handle_hash = $1 AND handle.expires_at > $2`,
       [handleHash, now],
     );

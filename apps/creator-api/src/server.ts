@@ -89,6 +89,7 @@ import {
   updateCouponRequest,
   updateItemRequest,
   updateNotificationRequest,
+  servicePlanChangeRequest,
   servicePlanCheckoutRequest,
   updateProjectServiceRequest,
 } from '@hummingbird/contracts';
@@ -1005,6 +1006,26 @@ export function createServer({
     if (!parsed.success) return invalid(reply);
     try {
       return await servicePlan.startCheckout(creatorId, parsed.data);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.post('/v1/service-plan/change', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    if (!servicePlan)
+      return sendError(
+        reply,
+        new CommerceError('unavailable', 'Service plan unavailable'),
+      );
+    const parsed = servicePlanChangeRequest.safeParse(request.body);
+    if (!parsed.success) return invalid(reply);
+    try {
+      return await servicePlan.changePlan(creatorId, parsed.data);
     } catch (error) {
       return sendError(reply, error);
     }

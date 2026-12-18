@@ -130,7 +130,7 @@ export function GuidePage() {
                 <div className="st">
                   <div className="num">7</div>
                   <h3>Promote</h3>
-                  <p>A live slot moves the project to live.</p>
+                  <p>A live service plan moves the project to live.</p>
                   <span className="mark">Live</span>
                 </div>
               </div>
@@ -160,8 +160,9 @@ export function GuidePage() {
                   <div className="num">2</div>
                   <h3>Project</h3>
                   <p>
-                    Create a project. It starts in sandbox. The first sandbox
-                    project is free. Each paid live slot adds one sandbox slot.
+                    Create a project. It starts in sandbox. The Free plan covers
+                    one sandbox project; Starter, Builder and Studio add live
+                    services and sandbox projects.
                   </p>
                   <div className="next">Next: project id</div>
                 </div>
@@ -181,7 +182,7 @@ export function GuidePage() {
                   <p>
                     A plan version holds price, currency, quota, validity, and
                     the cost of each operation. The item names that version, the
-                    connection, and the service URL.
+                    connection, and a service from the project's service list.
                   </p>
                   <div className="next">Next: item id, link id</div>
                 </div>
@@ -208,9 +209,9 @@ export function GuidePage() {
                   <div className="num">7</div>
                   <h3>Promote</h3>
                   <p>
-                    Buy live slots. After the platform subscription payment is
-                    verified, promote the project to live when a slot is
-                    available.
+                    Choose a plan. After the platform subscription payment is
+                    verified, promote the project to live when it has enough
+                    live-service capacity.
                   </p>
                   <div className="next">Next: a live offer</div>
                 </div>

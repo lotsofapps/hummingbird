@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type {
+  PendingServicePlanChange,
   ServicePlanAudit,
   ServicePlanChange,
   ServicePlanRecord,
+  ServicePlanServiceChange,
   ServicePlanStore,
   ServicePlanSweepEvent,
   ServicePlanWebhookEvent,
@@ -11,10 +13,13 @@ import type {
 import { CommerceError } from '@hummingbird/domain/errors';
 import {
   activePlanStatus,
-  availableLiveSlots,
+  availableLiveServices,
   effectivePlanStatus,
-  restrictedProjectIds,
+  orderedLiveServices,
+  restrictedServiceIds,
+  servicePlanTierLiveLimit,
   type ServicePlanProject,
+  type ServicePlanService,
   type ServicePlanState,
 } from '@hummingbird/domain/service-plan';
 
@@ -55,10 +60,14 @@ async function appendAudit(
 type PlanRow = {
   creator_id: string;
   status: ServicePlanRecord['status'];
-  paid_live_slots: number;
-  pending_live_slots: number | null;
+  tier: ServicePlanRecord['tier'];
+  studio_extra_blocks: number;
+  pending_tier: ServicePlanRecord['pendingTier'];
+  pending_studio_extra_blocks: number | null;
+  pending_effective_at: Date | null;
   paddle_subscription_id: string | null;
   paddle_customer_id: string | null;
+  current_period_start: Date | null;
   current_period_end: Date | null;
   grace_ends_at: Date | null;
   launch_grace_ends_at: Date | null;
@@ -69,8 +78,10 @@ type PlanRow = {
   updated_at: Date;
 };
 
-const planColumns = `creator_id, status, paid_live_slots, pending_live_slots,
-  paddle_subscription_id, paddle_customer_id, current_period_end, grace_ends_at,
+const planColumns = `creator_id, status, tier, studio_extra_blocks,
+  pending_tier, pending_studio_extra_blocks, pending_effective_at,
+  paddle_subscription_id, paddle_customer_id,
+  current_period_start, current_period_end, grace_ends_at,
   launch_grace_ends_at, launch_grace_notified_at, launch_grace_closed_at,
   last_event_at, last_event_id, updated_at`;
 
@@ -78,10 +89,14 @@ function planRecord(row: PlanRow): ServicePlanRecord {
   return {
     creatorId: row.creator_id,
     status: row.status,
-    paidLiveSlots: row.paid_live_slots,
-    pendingLiveSlots: row.pending_live_slots,
+    tier: row.tier,
+    studioExtraBlocks: row.studio_extra_blocks,
+    pendingTier: row.pending_tier,
+    pendingStudioExtraBlocks: row.pending_studio_extra_blocks,
+    pendingEffectiveAt: row.pending_effective_at,
     paddleSubscriptionId: row.paddle_subscription_id,
     paddleCustomerId: row.paddle_customer_id,
+    currentPeriodStart: row.current_period_start,
     currentPeriodEnd: row.current_period_end,
     graceEndsAt: row.grace_ends_at,
     launchGraceEndsAt: row.launch_grace_ends_at,
@@ -113,6 +128,22 @@ function projectRecord(row: ProjectRow): ServicePlanProject {
   };
 }
 
+type ServiceRow = {
+  id: string;
+  project_id: string;
+  name: string;
+  created_at: Date;
+};
+
+function serviceRecord(row: ServiceRow): ServicePlanService {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    name: row.name,
+    createdAt: row.created_at,
+  };
+}
+
 async function loadProjects(
   client: Pick<PoolClient, 'query'>,
   creatorId: string,
@@ -126,10 +157,24 @@ async function loadProjects(
   return result.rows.map(projectRecord);
 }
 
+async function loadServices(
+  client: Pick<PoolClient, 'query'>,
+  creatorId: string,
+): Promise<ServicePlanService[]> {
+  const result = await client.query<ServiceRow>(
+    `SELECT id, project_id, name, created_at
+     FROM project_service WHERE creator_id = $1
+     ORDER BY created_at ASC, id ASC`,
+    [creatorId],
+  );
+  return result.rows.map(serviceRecord);
+}
+
 function stateOf(plan: ServicePlanRecord, now: Date): ServicePlanState {
   return {
     status: effectivePlanStatus(plan, now),
-    paidLiveSlots: plan.paidLiveSlots,
+    tier: plan.tier,
+    studioExtraBlocks: plan.studioExtraBlocks,
     graceEndsAt: plan.graceEndsAt,
     launchGraceEndsAt: plan.launchGraceEndsAt,
   };
@@ -174,34 +219,34 @@ async function transaction<T>(
   }
 }
 
-function changedProjects(
+function changedServices(
   before: Set<string>,
   after: Set<string>,
   projects: readonly ServicePlanProject[],
-): ServicePlanChange['newlyRestricted'] {
-  return projects
-    .filter((project) => after.has(project.id) && !before.has(project.id))
-    .sort((left, right) => {
-      const leftAt = (left.madeLiveAt ?? left.createdAt).getTime();
-      const rightAt = (right.madeLiveAt ?? right.createdAt).getTime();
-      return rightAt - leftAt || right.id.localeCompare(left.id);
-    })
-    .map((project) => ({ id: project.id, name: project.name }));
+  services: readonly ServicePlanService[],
+  kind: 'restricted' | 'restored',
+): ServicePlanServiceChange[] {
+  const ordered = orderedLiveServices(projects, services);
+  const selected =
+    kind === 'restricted'
+      ? ordered
+          .filter((service) => after.has(service.id) && !before.has(service.id))
+          .reverse()
+      : ordered.filter(
+          (service) => before.has(service.id) && !after.has(service.id),
+        );
+  return selected.map((service) => ({
+    id: service.id,
+    name: service.name,
+    projectId: service.projectId,
+    projectName: service.projectName,
+  }));
 }
 
-function restoredProjects(
-  before: Set<string>,
-  after: Set<string>,
-  projects: readonly ServicePlanProject[],
-): ServicePlanChange['newlyRestored'] {
-  return projects
-    .filter((project) => before.has(project.id) && !after.has(project.id))
-    .sort((left, right) => {
-      const leftAt = (left.madeLiveAt ?? left.createdAt).getTime();
-      const rightAt = (right.madeLiveAt ?? right.createdAt).getTime();
-      return leftAt - rightAt || left.id.localeCompare(right.id);
-    })
-    .map((project) => ({ id: project.id, name: project.name }));
+function serviceNames(services: readonly ServicePlanServiceChange[]): string {
+  return services
+    .map((service) => `${service.projectName} / ${service.name}`)
+    .join(', ');
 }
 
 export class PostgresServicePlanStore implements ServicePlanStore {
@@ -213,6 +258,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
   ): Promise<{
     plan: ServicePlanRecord | null;
     projects: ServicePlanProject[];
+    services: ServicePlanService[];
   }> {
     void now;
     const plan = await this.pool.query<PlanRow>(
@@ -225,9 +271,16 @@ export class PostgresServicePlanStore implements ServicePlanStore {
        ORDER BY made_live_at ASC NULLS LAST, created_at ASC, id ASC`,
       [creatorId],
     );
+    const services = await this.pool.query<ServiceRow>(
+      `SELECT id, project_id, name, created_at
+       FROM project_service WHERE creator_id = $1
+       ORDER BY created_at ASC, id ASC`,
+      [creatorId],
+    );
     return {
       plan: plan.rows[0] ? planRecord(plan.rows[0]) : null,
       projects: projects.rows.map(projectRecord),
+      services: services.rows.map(serviceRecord),
     };
   }
 
@@ -242,7 +295,8 @@ export class PostgresServicePlanStore implements ServicePlanStore {
 
   async savePendingCheckout(input: {
     creatorId: string;
-    liveSlots: number;
+    tier: ServicePlanRecord['tier'];
+    studioExtraBlocks: number;
     now: Date;
     audit: ServicePlanAudit;
   }): Promise<ServicePlanRecord> {
@@ -257,10 +311,50 @@ export class PostgresServicePlanStore implements ServicePlanStore {
         );
       const updated = await client.query<PlanRow>(
         `UPDATE creator_service_plan
-         SET pending_live_slots = $2, updated_at = $3
+         SET pending_tier = $2,
+             pending_studio_extra_blocks = $3,
+             pending_effective_at = NULL,
+             updated_at = $4
          WHERE creator_id = $1
          RETURNING ${planColumns}`,
-        [input.creatorId, input.liveSlots, input.now],
+        [input.creatorId, input.tier, input.studioExtraBlocks, input.now],
+      );
+      await appendAudit(client, input.creatorId, input.audit);
+      return planRecord(updated.rows[0]!);
+    });
+  }
+
+  async savePendingChange(input: {
+    creatorId: string;
+    pending: PendingServicePlanChange | null;
+    now: Date;
+    audit: ServicePlanAudit;
+  }): Promise<ServicePlanRecord> {
+    return transaction(this.pool, async (client) => {
+      const current = await lockPlan(client, input.creatorId);
+      if (
+        !activePlanStatus(effectivePlanStatus(planRecord(current), input.now))
+      )
+        throw new CommerceError(
+          'service_plan_restricted',
+          'The service plan is restricted.',
+        );
+      const pending = input.pending;
+      const updated = await client.query<PlanRow>(
+        `UPDATE creator_service_plan
+         SET pending_tier = $2,
+             pending_studio_extra_blocks = $3,
+             pending_effective_at = $4,
+             updated_at = $5
+         WHERE creator_id = $1
+         RETURNING ${planColumns}`,
+        [
+          input.creatorId,
+          pending?.tier ?? null,
+          pending?.studioExtraBlocks ?? null,
+          pending?.effectiveAt ?? null,
+          input.now,
+        ],
       );
       await appendAudit(client, input.creatorId, input.audit);
       return planRecord(updated.rows[0]!);
@@ -333,23 +427,41 @@ export class PostgresServicePlanStore implements ServicePlanStore {
         };
       }
       const projects = await loadProjects(client, creatorId);
-      const beforeRestricted = restrictedProjectIds(
+      const services = await loadServices(client, creatorId);
+      const beforeRestricted = restrictedServiceIds(
         stateOf(beforePlan, now),
         projects,
+        services,
         now,
       );
+      const clearsPending =
+        event.status === 'canceled' ||
+        (event.status === 'active' && beforePlan.pendingEffectiveAt === null) ||
+        (beforePlan.pendingTier === event.tier &&
+          beforePlan.pendingStudioExtraBlocks === event.studioExtraBlocks);
+      const pendingTier = clearsPending ? null : beforePlan.pendingTier;
+      const pendingBlocks = clearsPending
+        ? null
+        : beforePlan.pendingStudioExtraBlocks;
+      const pendingEffectiveAt = clearsPending
+        ? null
+        : beforePlan.pendingEffectiveAt;
       const updated = await client.query<PlanRow>(
         `UPDATE creator_service_plan
          SET paddle_subscription_id = COALESCE($2, paddle_subscription_id),
              paddle_customer_id = COALESCE($3, paddle_customer_id),
              status = $4,
-             paid_live_slots = $5,
-             current_period_end = $6,
-             grace_ends_at = $7,
-             last_event_at = $8,
-             last_event_id = $9,
-             pending_live_slots = CASE WHEN $4 = 'active' THEN NULL ELSE pending_live_slots END,
-             updated_at = $10
+             tier = $5,
+             studio_extra_blocks = $6,
+             current_period_start = COALESCE($7, current_period_start),
+             current_period_end = $8,
+             grace_ends_at = $9,
+             pending_tier = $10,
+             pending_studio_extra_blocks = $11,
+             pending_effective_at = $12,
+             last_event_at = $13,
+             last_event_id = $14,
+             updated_at = $15
          WHERE creator_id = $1
          RETURNING ${planColumns}`,
         [
@@ -357,29 +469,39 @@ export class PostgresServicePlanStore implements ServicePlanStore {
           event.subscriptionId,
           event.customerId,
           event.status,
-          event.paidLiveSlots,
+          event.tier,
+          event.studioExtraBlocks,
+          event.currentPeriodStart,
           event.currentPeriodEnd,
           event.graceEndsAt,
+          pendingTier,
+          pendingBlocks,
+          pendingEffectiveAt,
           event.occurredAt,
           event.eventId,
           now,
         ],
       );
       const afterPlan = planRecord(updated.rows[0]!);
-      const afterRestricted = restrictedProjectIds(
+      const afterRestricted = restrictedServiceIds(
         stateOf(afterPlan, now),
         projects,
+        services,
         now,
       );
-      const newlyRestricted = changedProjects(
+      const newlyRestricted = changedServices(
         beforeRestricted,
         afterRestricted,
         projects,
+        services,
+        'restricted',
       );
-      const newlyRestored = restoredProjects(
+      const newlyRestored = changedServices(
         beforeRestricted,
         afterRestricted,
         projects,
+        services,
+        'restored',
       );
       await appendAudit(client, creatorId, {
         actorType: 'system',
@@ -389,40 +511,51 @@ export class PostgresServicePlanStore implements ServicePlanStore {
         action: 'service_plan_webhook_updated',
         before: {
           status: beforePlan.status,
-          paid_live_slots: beforePlan.paidLiveSlots,
+          tier: beforePlan.tier,
+          studio_extra_blocks: beforePlan.studioExtraBlocks,
           subscription_id: beforePlan.paddleSubscriptionId,
         },
         after: {
           status: afterPlan.status,
-          paid_live_slots: afterPlan.paidLiveSlots,
+          tier: afterPlan.tier,
+          studio_extra_blocks: afterPlan.studioExtraBlocks,
           subscription_id: afterPlan.paddleSubscriptionId,
+          current_period_start:
+            afterPlan.currentPeriodStart?.toISOString() ?? null,
+          current_period_end: afterPlan.currentPeriodEnd?.toISOString() ?? null,
+          pending_tier: afterPlan.pendingTier,
+          pending_studio_extra_blocks: afterPlan.pendingStudioExtraBlocks,
           grace_ends_at: afterPlan.graceEndsAt?.toISOString() ?? null,
         },
         occurredAt: now,
       });
-      for (const project of newlyRestricted)
+      for (const service of newlyRestricted)
         await appendAudit(client, creatorId, {
           actorType: 'system',
           actorId: 'paddle_webhook',
-          entityType: 'project',
-          entityId: project.id,
-          action: 'project_restricted',
+          entityType: 'project_service',
+          entityId: service.id,
+          action: 'project_service_restricted',
           before: { restricted: false },
-          after: { restricted: true, reason: 'paid_live_slots' },
+          after: {
+            restricted: true,
+            reason: 'over_live_slots',
+            project_id: service.projectId,
+          },
           occurredAt: now,
-          projectId: project.id,
+          projectId: service.projectId,
         });
-      for (const project of newlyRestored)
+      for (const service of newlyRestored)
         await appendAudit(client, creatorId, {
           actorType: 'system',
           actorId: 'paddle_webhook',
-          entityType: 'project',
-          entityId: project.id,
-          action: 'project_restored',
+          entityType: 'project_service',
+          entityId: service.id,
+          action: 'project_service_restored',
           before: { restricted: true },
-          after: { restricted: false },
+          after: { restricted: false, project_id: service.projectId },
           occurredAt: now,
-          projectId: project.id,
+          projectId: service.projectId,
         });
       return {
         changed: true,
@@ -448,15 +581,17 @@ export class PostgresServicePlanStore implements ServicePlanStore {
       for (const row of due.rows) {
         const beforePlan = planRecord(row);
         const projects = await loadProjects(client, row.creator_id);
-        // Compare as if the 7-day grace had not elapsed yet, so the projects
+        const services = await loadServices(client, row.creator_id);
+        // Compare as if the 7-day grace had not elapsed yet, so services
         // restricted by this transition get their own audit rows.
-        const beforeRestricted = restrictedProjectIds(
+        const beforeRestricted = restrictedServiceIds(
           {
             ...stateOf(beforePlan, now),
             status: 'past_due',
             graceEndsAt: null,
           },
           projects,
+          services,
           now,
         );
         const updated = await client.query<PlanRow>(
@@ -466,15 +601,18 @@ export class PostgresServicePlanStore implements ServicePlanStore {
           [row.creator_id, now],
         );
         const afterPlan = planRecord(updated.rows[0]!);
-        const afterRestricted = restrictedProjectIds(
+        const afterRestricted = restrictedServiceIds(
           stateOf(afterPlan, now),
           projects,
+          services,
           now,
         );
-        const newly = changedProjects(
+        const newly = changedServices(
           beforeRestricted,
           afterRestricted,
           projects,
+          services,
+          'restricted',
         );
         await appendAudit(client, row.creator_id, {
           actorType: 'system',
@@ -486,40 +624,46 @@ export class PostgresServicePlanStore implements ServicePlanStore {
           after: { status: afterPlan.status },
           occurredAt: now,
         });
-        for (const project of newly)
+        for (const service of newly)
           await appendAudit(client, row.creator_id, {
             actorType: 'system',
             actorId: 'service_plan_sweep',
-            entityType: 'project',
-            entityId: project.id,
-            action: 'project_restricted',
+            entityType: 'project_service',
+            entityId: service.id,
+            action: 'project_service_restricted',
             before: { restricted: false },
-            after: { restricted: true, reason: 'service_plan_restricted' },
+            after: {
+              restricted: true,
+              reason: 'service_plan_restricted',
+              project_id: service.projectId,
+            },
             occurredAt: now,
-            projectId: project.id,
+            projectId: service.projectId,
           });
         events.push({
           creatorId: row.creator_id,
           code: 'restricted',
-          text: `Your service plan is restricted after 7 days past due. ${newly.length} live project(s) are restricted; existing buyers keep access.`,
+          text: `Your service plan is restricted after 7 days past due. ${newly.length} live service(s) are restricted${newly.length > 0 ? `: ${serviceNames(newly)}` : ''}; existing buyers keep access.`,
         });
       }
 
-      // One launch-grace notice per account with live projects.
-      const graceNotices = await client.query<{
-        creator_id: string;
-        launch_grace_ends_at: Date;
-        paid_live_slots: number;
-        live_count: number;
-      }>(
-        `SELECT plan.creator_id, plan.launch_grace_ends_at, plan.paid_live_slots,
-                (SELECT count(*)::int FROM project
-                 WHERE project.creator_id = plan.creator_id
-                   AND project.environment = 'live' AND project.stage <> 'archived') AS live_count
-         FROM creator_service_plan AS plan
-         WHERE plan.launch_grace_ends_at > $1
-           AND plan.launch_grace_notified_at IS NULL
-         FOR UPDATE OF plan SKIP LOCKED`,
+      // One launch-grace notice per account with live services.
+      const graceNotices = await client.query<
+        PlanRow & { live_service_count: number }
+      >(
+        `SELECT ${planColumns},
+                (SELECT count(*)::int
+                 FROM project_service AS notice_service
+                 JOIN project AS notice_project
+                   ON notice_project.creator_id = notice_service.creator_id
+                  AND notice_project.id = notice_service.project_id
+                 WHERE notice_service.creator_id = creator_service_plan.creator_id
+                   AND notice_project.environment = 'live'
+                   AND notice_project.stage <> 'archived') AS live_service_count
+         FROM creator_service_plan
+         WHERE launch_grace_ends_at > $1
+           AND launch_grace_notified_at IS NULL
+         FOR UPDATE OF creator_service_plan SKIP LOCKED`,
         [now],
       );
       for (const row of graceNotices.rows) {
@@ -528,15 +672,20 @@ export class PostgresServicePlanStore implements ServicePlanStore {
              updated_at = $2 WHERE creator_id = $1`,
           [row.creator_id, now],
         );
-        if (row.live_count > 0)
+        if (row.live_service_count > 0) {
+          const limit = servicePlanTierLiveLimit(
+            row.tier,
+            row.studio_extra_blocks,
+          );
           events.push({
             creatorId: row.creator_id,
             code: 'launch_grace',
-            text: `You have ${row.live_count} live project(s) from before launch and ${row.paid_live_slots} paid live slot(s). Buy enough live slots by ${row.launch_grace_ends_at.toISOString()} or the newest excess projects will be restricted.`,
+            text: `You have ${row.live_service_count} live service(s) from before launch and your plan covers ${limit} live service(s). Choose a plan or add Studio blocks by ${row.launch_grace_ends_at!.toISOString()} or the newest excess live services will be restricted.`,
           });
+        }
       }
 
-      // Limit launch grace ends: restrict excess live projects once.
+      // Limit launch grace ends: restrict excess live services once.
       const graceEnds = await client.query<PlanRow>(
         `SELECT ${planColumns} FROM creator_service_plan
          WHERE launch_grace_ends_at IS NOT NULL
@@ -548,9 +697,21 @@ export class PostgresServicePlanStore implements ServicePlanStore {
       for (const row of graceEnds.rows) {
         const plan = planRecord(row);
         const projects = await loadProjects(client, row.creator_id);
+        const services = await loadServices(client, row.creator_id);
         const before = new Set<string>();
-        const after = restrictedProjectIds(stateOf(plan, now), projects, now);
-        const newly = changedProjects(before, after, projects);
+        const after = restrictedServiceIds(
+          stateOf(plan, now),
+          projects,
+          services,
+          now,
+        );
+        const newly = changedServices(
+          before,
+          after,
+          projects,
+          services,
+          'restricted',
+        );
         await client.query(
           `UPDATE creator_service_plan
            SET launch_grace_closed_at = $2,
@@ -559,23 +720,27 @@ export class PostgresServicePlanStore implements ServicePlanStore {
            WHERE creator_id = $1`,
           [row.creator_id, now],
         );
-        for (const project of newly)
+        for (const service of newly)
           await appendAudit(client, row.creator_id, {
             actorType: 'system',
             actorId: 'service_plan_sweep',
-            entityType: 'project',
-            entityId: project.id,
-            action: 'project_restricted',
+            entityType: 'project_service',
+            entityId: service.id,
+            action: 'project_service_restricted',
             before: { restricted: false },
-            after: { restricted: true, reason: 'launch_grace_ended' },
+            after: {
+              restricted: true,
+              reason: 'launch_grace_ended',
+              project_id: service.projectId,
+            },
             occurredAt: now,
-            projectId: project.id,
+            projectId: service.projectId,
           });
         if (newly.length > 0)
           events.push({
             creatorId: row.creator_id,
             code: 'launch_grace_restricted',
-            text: `Launch grace ended. ${newly.length} live project(s) without a paid slot are restricted; existing buyers keep access.`,
+            text: `Launch grace ended. ${newly.length} live service(s) are restricted${newly.length > 0 ? `: ${serviceNames(newly)}` : ''}; existing buyers keep access.`,
           });
       }
       return events;
@@ -599,21 +764,29 @@ export class PostgresServicePlanStore implements ServicePlanStore {
       if (!row) throw new CommerceError('not_found', 'project not found');
       if (row.environment === 'live')
         return { id: row.id, name: row.name, environment: 'live' };
-      if (!activePlanStatus(effectivePlanStatus(plan, input.now)))
+      const state = stateOf(plan, input.now);
+      if (!activePlanStatus(state.status))
         throw new CommerceError(
-          'no_live_slot',
-          'No live slot is available for this account.',
+          'over_live_slots',
+          'Your service plan is not active. Choose a plan to make this project live.',
+          '/setup',
         );
       const projects = await loadProjects(client, input.creatorId);
-      const slots = availableLiveSlots(
-        stateOf(plan, input.now),
+      const services = await loadServices(client, input.creatorId);
+      const available = availableLiveServices(
+        state,
         projects,
+        services,
         input.now,
       );
-      if (slots <= 0)
+      const needed = services.filter(
+        (service) => service.projectId === input.projectId,
+      ).length;
+      if (available < needed)
         throw new CommerceError(
-          'no_live_slot',
-          'No live slot is available for this account.',
+          'over_live_slots',
+          `This project has ${needed} live service(s), but your plan has ${available} live-service capacity available. Choose a larger plan or add Studio blocks.`,
+          '/setup',
         );
       await client.query(
         `UPDATE project

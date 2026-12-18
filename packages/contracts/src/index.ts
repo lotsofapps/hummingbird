@@ -163,12 +163,21 @@ export type {
   ProviderCatalogItem,
   ProviderPriceLinkView,
 } from './offers.js';
-export { servicePlanCheckoutRequest } from './service-plan.js';
+export {
+  paidServicePlanTiers,
+  servicePlanChangeRequest,
+  servicePlanCheckoutRequest,
+} from './service-plan.js';
 export type {
+  PaidServicePlanTier,
+  ServicePlanChangeRequest,
   ServicePlanCheckoutRequest,
   ServicePlanCheckoutView,
   ServicePlanNotice,
+  ServicePlanPendingChange,
+  ServicePlanRestrictedService,
   ServicePlanStatus,
+  ServicePlanTier,
   ServicePlanView,
 } from './service-plan.js';
 export type {

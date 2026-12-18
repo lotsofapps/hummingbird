@@ -41,5 +41,7 @@ export {
   parsePaddleServicePlanWebhook,
   verifyPaddleSignature,
   type PaddleServicePlanBillingOptions,
+  type PaddleServicePlanPriceIds,
+  type PaddleServicePlanTier,
   type PaddleServicePlanWebhookEvent,
 } from './paddle.js';

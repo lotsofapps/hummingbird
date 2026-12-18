@@ -1,21 +1,33 @@
 import type {
+  PaidServicePlanTier,
+  ServicePlanChangeRequest,
   ServicePlanCheckoutRequest,
   ServicePlanCheckoutView,
   ServicePlanNotice,
   ServicePlanStatus,
+  ServicePlanTier,
   ServicePlanView,
 } from '@hummingbird/contracts';
 import { CommerceError } from '@hummingbird/domain/errors';
 import {
   activePlanStatus,
-  availableLiveSlots,
+  availableLiveServices,
   effectivePlanStatus,
+  estimatedProrationMinor,
   graceEndAfterFailure,
   inLaunchGrace,
-  liveProjects,
-  restrictedProjectIds,
+  isPaidServicePlanTier,
+  liveServiceLimit,
+  orderedLiveServices,
+  planIsActive,
+  restrictedServiceIds,
   sandboxLimit,
+  servicePlanPriceCurrency,
+  servicePlanTierLiveLimit,
+  servicePlanTierPriceMinor,
+  upgradeProrationBillingMode,
   type ServicePlanProject,
+  type ServicePlanService,
   type ServicePlanState,
 } from '@hummingbird/domain/service-plan';
 import type { CommerceEncryption } from './commerce.js';
@@ -24,10 +36,14 @@ import type { EmailSender } from './commerce.js';
 export type ServicePlanRecord = {
   creatorId: string;
   status: ServicePlanStatus;
-  paidLiveSlots: number;
-  pendingLiveSlots: number | null;
+  tier: ServicePlanTier;
+  studioExtraBlocks: number;
+  pendingTier: PaidServicePlanTier | null;
+  pendingStudioExtraBlocks: number | null;
+  pendingEffectiveAt: Date | null;
   paddleSubscriptionId: string | null;
   paddleCustomerId: string | null;
+  currentPeriodStart: Date | null;
   currentPeriodEnd: Date | null;
   graceEndsAt: Date | null;
   launchGraceEndsAt: Date | null;
@@ -41,7 +57,7 @@ export type ServicePlanRecord = {
 export type ServicePlanAudit = {
   actorType: 'creator_service' | 'system';
   actorId: string;
-  entityType: 'service_plan' | 'project';
+  entityType: 'service_plan' | 'project' | 'project_service';
   entityId: string;
   action: string;
   before: object;
@@ -56,25 +72,38 @@ export type ServicePlanWebhookEvent = {
   customerId: string | null;
   creatorId: string | null;
   status: ServicePlanStatus;
-  paidLiveSlots: number;
+  tier: PaidServicePlanTier;
+  studioExtraBlocks: number;
   occurredAt: Date;
+  currentPeriodStart: Date | null;
   currentPeriodEnd: Date | null;
   graceEndsAt: Date | null;
 };
 
-export type ServicePlanProjectChange = { id: string; name: string };
+export type ServicePlanServiceChange = {
+  id: string;
+  name: string;
+  projectId: string;
+  projectName: string;
+};
 
 export type ServicePlanChange = {
   changed: boolean;
   creatorId?: string;
-  newlyRestricted: ServicePlanProjectChange[];
-  newlyRestored: ServicePlanProjectChange[];
+  newlyRestricted: ServicePlanServiceChange[];
+  newlyRestored: ServicePlanServiceChange[];
 };
 
 export type ServicePlanSweepEvent = {
   creatorId: string;
   code: 'restricted' | 'launch_grace' | 'launch_grace_restricted';
   text: string;
+};
+
+export type PendingServicePlanChange = {
+  tier: PaidServicePlanTier;
+  studioExtraBlocks: number;
+  effectiveAt: Date;
 };
 
 export type ServicePlanStore = {
@@ -84,11 +113,19 @@ export type ServicePlanStore = {
   ): Promise<{
     plan: ServicePlanRecord | null;
     projects: ServicePlanProject[];
+    services: ServicePlanService[];
   }>;
   recordAudit(creatorId: string, audit: ServicePlanAudit): Promise<void>;
   savePendingCheckout(input: {
     creatorId: string;
-    liveSlots: number;
+    tier: PaidServicePlanTier;
+    studioExtraBlocks: number;
+    now: Date;
+    audit: ServicePlanAudit;
+  }): Promise<ServicePlanRecord>;
+  savePendingChange(input: {
+    creatorId: string;
+    pending: PendingServicePlanChange | null;
     now: Date;
     audit: ServicePlanAudit;
   }): Promise<ServicePlanRecord>;
@@ -109,9 +146,18 @@ export type ServicePlanStore = {
 export type ServicePlanBilling = {
   startCheckout(input: {
     creatorId: string;
-    liveSlots: number;
+    tier: PaidServicePlanTier;
+    studioExtraBlocks: number;
     subscriptionId: string | null;
   }): Promise<{ checkoutUrl: string }>;
+  changeSubscription(input: {
+    subscriptionId: string;
+    tier: PaidServicePlanTier;
+    studioExtraBlocks: number;
+    mode: 'upgrade' | 'downgrade';
+    prorationBillingMode?:
+      'prorated_immediately' | 'prorated_next_billing_period' | undefined;
+  }): Promise<void>;
   verifyWebhookSignature(input: {
     rawBody: string | Uint8Array;
     signature: string | undefined;
@@ -134,10 +180,14 @@ function defaultPlan(creatorId: string, now: Date): ServicePlanRecord {
   return {
     creatorId,
     status: 'active',
-    paidLiveSlots: 0,
-    pendingLiveSlots: null,
+    tier: 'free',
+    studioExtraBlocks: 0,
+    pendingTier: null,
+    pendingStudioExtraBlocks: null,
+    pendingEffectiveAt: null,
     paddleSubscriptionId: null,
     paddleCustomerId: null,
+    currentPeriodStart: null,
     currentPeriodEnd: null,
     graceEndsAt: null,
     launchGraceEndsAt: null,
@@ -152,9 +202,33 @@ function defaultPlan(creatorId: string, now: Date): ServicePlanRecord {
 function planState(plan: ServicePlanRecord, now: Date): ServicePlanState {
   return {
     status: effectivePlanStatus(plan, now),
-    paidLiveSlots: plan.paidLiveSlots,
+    tier: plan.tier,
+    studioExtraBlocks: plan.studioExtraBlocks,
     graceEndsAt: plan.graceEndsAt,
     launchGraceEndsAt: plan.launchGraceEndsAt,
+  };
+}
+
+function planSelection(request: {
+  tier: string;
+  studio_extra_blocks?: number | undefined;
+}): { tier: PaidServicePlanTier; studioExtraBlocks: number } {
+  if (!isPaidServicePlanTier(request.tier))
+    throw new CommerceError('invalid_request', 'tier is invalid');
+  const blocks = request.studio_extra_blocks ?? 0;
+  if (!Number.isSafeInteger(blocks) || blocks < 0)
+    throw new CommerceError(
+      'invalid_request',
+      'studio_extra_blocks must be a non-negative integer',
+    );
+  if (request.tier !== 'studio' && blocks > 0)
+    throw new CommerceError(
+      'invalid_request',
+      'studio_extra_blocks is only allowed with the studio tier',
+    );
+  return {
+    tier: request.tier,
+    studioExtraBlocks: request.tier === 'studio' ? blocks : 0,
   };
 }
 
@@ -185,71 +259,103 @@ export function createServicePlanUseCases({
     }
   }
 
+  function serviceLabel(service: ServicePlanServiceChange): string {
+    return `${service.projectName} / ${service.name}`;
+  }
+
   function changeText(
     kind: 'restricted' | 'restored',
-    projects: readonly ServicePlanProjectChange[],
+    services: readonly ServicePlanServiceChange[],
   ): string {
-    const names = projects.map((project) => project.name).join(', ');
+    const names = services.map(serviceLabel).join(', ');
     return kind === 'restricted'
-      ? `Your paid live slot count dropped. These projects are restricted and hidden from buyers: ${names}. Existing buyers keep access.`
-      : `Your paid live slots were restored. These projects are live again: ${names}.`;
+      ? `Your plan covers fewer live services. These live services are restricted and their offers are paused: ${names}. Existing buyers keep access.`
+      : `Your plan's live-service capacity was restored. These live services are selling again: ${names}.`;
   }
 
   async function viewPlan(
     creatorId: string,
     at: Date,
   ): Promise<ServicePlanView> {
-    const { plan: stored, projects } = await store.getSnapshot(creatorId, at);
+    const {
+      plan: stored,
+      projects,
+      services,
+    } = await store.getSnapshot(creatorId, at);
     const plan = stored ?? defaultPlan(creatorId, at);
     const state = planState(plan, at);
-    const restricted = restrictedProjectIds(state, projects, at);
-    const live = liveProjects(projects);
+    const restrictedIds = restrictedServiceIds(state, projects, services, at);
+    const ordered = orderedLiveServices(projects, services);
+    const restrictedServices = ordered
+      .filter((service) => restrictedIds.has(service.id))
+      .map((service) => ({
+        id: service.id,
+        name: service.name,
+        project_id: service.projectId,
+        project_name: service.projectName,
+      }));
     const sandbox = projects.filter(
       (project) =>
         project.environment === 'sandbox' && project.stage !== 'archived',
     );
+    const limit = liveServiceLimit(state, at);
     const notices: ServicePlanNotice[] = [];
-    if (inLaunchGrace(plan, at) && live.length > 0) {
+    if (inLaunchGrace(plan, at) && ordered.length > 0) {
       notices.push({
         code: 'launch_grace',
-        message: `You have live projects from before launch. Buy enough live slots by ${plan.launchGraceEndsAt!.toISOString()} or the newest excess projects will be restricted.`,
+        message: `You have ${ordered.length} live services from before launch. Your plan covers ${servicePlanTierLiveLimit(plan.tier, plan.studioExtraBlocks)} live services. Choose a plan or add Studio blocks by ${plan.launchGraceEndsAt!.toISOString()} or the newest excess live services will be restricted.`,
       });
     }
     if (state.status === 'past_due') {
       notices.push({
         code: 'past_due',
         message:
-          'Your last payment failed. Live projects keep serving during the 7-day grace period; pay to avoid restriction.',
+          'Your last payment failed. Live services keep serving during the 7-day grace period; pay to avoid restriction.',
       });
     }
     if (state.status === 'restricted') {
       notices.push({
         code: 'restricted',
         message:
-          'Your account is restricted. Live projects cannot sell, extra sandbox projects are read-only, and new checkout and promotion are refused. Existing buyers keep access.',
+          'Your account is restricted. Live services cannot sell, extra sandbox projects are read-only, and new checkout and plan changes are refused. Existing buyers keep access.',
       });
-    } else if (restricted.size > 0) {
+    } else if (restrictedServices.length > 0) {
       notices.push({
         code: 'slot_drop',
-        message: `Your paid live slots are fewer than your live projects. The most recently made-live projects are restricted: ${live
-          .filter((project) => restricted.has(project.id))
-          .map((project) => project.name)
-          .join(', ')}.`,
+        message: `Your plan covers ${limit} live services, but you have ${ordered.length}. The newest live services are restricted: ${restrictedServices.map((service) => `${service.project_name} / ${service.name}`).join(', ')}. Existing buyers keep access.`,
       });
     }
-    const locked = restricted.size;
     const view: ServicePlanView = {
       status: state.status,
-      paid_live_slots: plan.paidLiveSlots,
-      live_projects: live.length,
-      available_live_slots: availableLiveSlots(state, projects, at),
+      tier: plan.tier,
+      studio_extra_blocks: plan.studioExtraBlocks,
+      price_minor: servicePlanTierPriceMinor(plan.tier, plan.studioExtraBlocks),
+      currency: servicePlanPriceCurrency,
+      live_service_limit: limit,
+      live_services: ordered.length,
+      available_live_services: availableLiveServices(
+        state,
+        projects,
+        services,
+        at,
+      ),
       sandbox_limit: sandboxLimit(state, at),
       sandbox_projects: sandbox.length,
-      locked_projects:
-        locked +
-        (state.status === 'restricted' ? Math.max(0, sandbox.length - 1) : 0),
+      restricted_service_count: restrictedServices.length,
+      restricted_services: restrictedServices,
+      pending_change:
+        plan.pendingTier !== null &&
+        plan.pendingStudioExtraBlocks !== null &&
+        plan.pendingEffectiveAt !== null
+          ? {
+              tier: plan.pendingTier,
+              studio_extra_blocks: plan.pendingStudioExtraBlocks,
+              effective_at: plan.pendingEffectiveAt.toISOString(),
+            }
+          : null,
       notices,
       paddle_subscription_id: plan.paddleSubscriptionId,
+      current_period_start: iso(plan.currentPeriodStart),
       current_period_end: iso(plan.currentPeriodEnd),
       grace_ends_at: iso(plan.graceEndsAt),
       launch_grace_ends_at: iso(plan.launchGraceEndsAt),
@@ -263,8 +369,9 @@ export function createServicePlanUseCases({
       before: {},
       after: {
         status: state.status,
-        paid_live_slots: plan.paidLiveSlots,
-        restricted_projects: restricted.size,
+        tier: plan.tier,
+        studio_extra_blocks: plan.studioExtraBlocks,
+        restricted_services: restrictedServices.length,
       },
       occurredAt: at,
     });
@@ -280,11 +387,7 @@ export function createServicePlanUseCases({
       creatorId: string,
       request: ServicePlanCheckoutRequest,
     ): Promise<ServicePlanCheckoutView> {
-      if (!Number.isSafeInteger(request.live_slots) || request.live_slots <= 0)
-        throw new CommerceError(
-          'invalid_request',
-          'live_slots must be a positive integer',
-        );
+      const selection = planSelection(request);
       const at = now();
       const { plan: stored } = await store.getSnapshot(creatorId, at);
       const plan = stored ?? defaultPlan(creatorId, at);
@@ -295,7 +398,8 @@ export function createServicePlanUseCases({
         );
       await store.savePendingCheckout({
         creatorId,
-        liveSlots: request.live_slots,
+        tier: selection.tier,
+        studioExtraBlocks: selection.studioExtraBlocks,
         now: at,
         audit: {
           actorType: 'creator_service',
@@ -304,24 +408,146 @@ export function createServicePlanUseCases({
           entityId: creatorId,
           action: 'service_plan_checkout_started',
           before: {
-            pending_live_slots: plan.pendingLiveSlots,
+            pending_tier: plan.pendingTier,
+            pending_studio_extra_blocks: plan.pendingStudioExtraBlocks,
+            pending_effective_at: iso(plan.pendingEffectiveAt),
             status: plan.status,
           },
           after: {
-            pending_live_slots: request.live_slots,
+            pending_tier: selection.tier,
+            pending_studio_extra_blocks: selection.studioExtraBlocks,
+            pending_effective_at: null,
             status: plan.status,
           },
           occurredAt: at,
         },
       });
-      const started = await billing.startCheckout({
-        creatorId,
-        liveSlots: request.live_slots,
-        subscriptionId: plan.paddleSubscriptionId,
-      });
+      let started: { checkoutUrl: string };
+      try {
+        started = await billing.startCheckout({
+          creatorId,
+          tier: selection.tier,
+          studioExtraBlocks: selection.studioExtraBlocks,
+          subscriptionId: plan.paddleSubscriptionId,
+        });
+      } catch {
+        throw new CommerceError('unavailable', 'checkout could not start');
+      }
       if (!started.checkoutUrl)
         throw new CommerceError('unavailable', 'checkout did not start');
       return { checkout_url: started.checkoutUrl };
+    },
+
+    async changePlan(
+      creatorId: string,
+      request: ServicePlanChangeRequest,
+    ): Promise<ServicePlanView> {
+      const selection = planSelection(request);
+      const at = now();
+      const { plan: stored } = await store.getSnapshot(creatorId, at);
+      const plan = stored ?? defaultPlan(creatorId, at);
+      if (!planIsActive(plan, at))
+        throw new CommerceError(
+          'service_plan_restricted',
+          'The service plan is restricted.',
+        );
+      if (!plan.paddleSubscriptionId)
+        throw new CommerceError(
+          'invalid_request',
+          'Start a subscription before changing plans.',
+        );
+      if (
+        plan.tier === selection.tier &&
+        plan.studioExtraBlocks === selection.studioExtraBlocks
+      )
+        throw new CommerceError(
+          'conflict',
+          'This is already your current plan.',
+        );
+      const currentPrice = servicePlanTierPriceMinor(
+        plan.tier,
+        plan.studioExtraBlocks,
+      );
+      const newPrice = servicePlanTierPriceMinor(
+        selection.tier,
+        selection.studioExtraBlocks,
+      );
+      if (newPrice === currentPrice)
+        throw new CommerceError(
+          'conflict',
+          'This is already your current plan.',
+        );
+      const upgrade = newPrice > currentPrice;
+      let pending: PendingServicePlanChange | null;
+      let prorationBillingMode:
+        'prorated_immediately' | 'prorated_next_billing_period' | undefined;
+      if (upgrade) {
+        const estimate = estimatedProrationMinor({
+          currentTier: plan.tier,
+          currentStudioExtraBlocks: plan.studioExtraBlocks,
+          newTier: selection.tier,
+          newStudioExtraBlocks: selection.studioExtraBlocks,
+          periodStart: plan.currentPeriodStart,
+          periodEnd: plan.currentPeriodEnd,
+          now: at,
+        });
+        prorationBillingMode = upgradeProrationBillingMode(estimate);
+        pending = null;
+      } else {
+        if (!plan.currentPeriodEnd)
+          throw new CommerceError(
+            'invalid_request',
+            'The current billing period is not known yet.',
+          );
+        pending = {
+          tier: selection.tier,
+          studioExtraBlocks: selection.studioExtraBlocks,
+          effectiveAt: plan.currentPeriodEnd,
+        };
+      }
+      try {
+        await billing.changeSubscription({
+          subscriptionId: plan.paddleSubscriptionId,
+          tier: selection.tier,
+          studioExtraBlocks: selection.studioExtraBlocks,
+          mode: upgrade ? 'upgrade' : 'downgrade',
+          ...(prorationBillingMode === undefined
+            ? {}
+            : { prorationBillingMode }),
+        });
+      } catch {
+        throw new CommerceError('unavailable', 'plan change could not start');
+      }
+      await store.savePendingChange({
+        creatorId,
+        pending,
+        now: at,
+        audit: {
+          actorType: 'creator_service',
+          actorId: creatorId,
+          entityType: 'service_plan',
+          entityId: creatorId,
+          action: upgrade
+            ? 'service_plan_upgrade_accepted'
+            : 'service_plan_downgrade_scheduled',
+          before: {
+            tier: plan.tier,
+            studio_extra_blocks: plan.studioExtraBlocks,
+            pending_tier: plan.pendingTier,
+            pending_studio_extra_blocks: plan.pendingStudioExtraBlocks,
+            pending_effective_at: iso(plan.pendingEffectiveAt),
+          },
+          after: {
+            tier: plan.tier,
+            studio_extra_blocks: plan.studioExtraBlocks,
+            pending_tier: pending?.tier ?? null,
+            pending_studio_extra_blocks: pending?.studioExtraBlocks ?? null,
+            pending_effective_at: iso(pending?.effectiveAt ?? null),
+          },
+          occurredAt: at,
+        },
+      });
+      return viewPlan(creatorId, at);
     },
 
     async handleWebhook(input: {
@@ -370,13 +596,13 @@ export function createServicePlanUseCases({
       if (change.newlyRestricted.length > 0)
         await notify(
           change.creatorId ?? event.creatorId ?? '',
-          'Live projects restricted after slot change',
+          'Live services restricted after plan change',
           changeText('restricted', change.newlyRestricted),
         );
       if (change.newlyRestored.length > 0)
         await notify(
           change.creatorId ?? event.creatorId ?? '',
-          'Live projects restored',
+          'Live services restored',
           changeText('restored', change.newlyRestored),
         );
       return { received: true, changed: change.changed };
@@ -389,9 +615,9 @@ export function createServicePlanUseCases({
         await notify(
           event.creatorId,
           event.code === 'launch_grace'
-            ? 'Buy live project slots before launch grace ends'
+            ? 'Choose a plan before launch grace ends'
             : event.code === 'launch_grace_restricted'
-              ? 'Live projects restricted after launch grace'
+              ? 'Live services restricted after launch grace'
               : 'Service plan restricted',
           event.text,
         );
@@ -424,15 +650,17 @@ export function createServicePlanUseCases({
   };
 }
 
-/** Local and test boots can read plans, but checkout and webhooks fail closed. */
+/** Local and test boots can read plans, but billing fails closed. */
 export function createUnavailableServicePlanBilling(): ServicePlanBilling {
+  const unavailable = async (): Promise<never> => {
+    throw new CommerceError(
+      'misconfigured',
+      'Platform Paddle billing is not configured.',
+    );
+  };
   return {
-    async startCheckout() {
-      throw new CommerceError(
-        'misconfigured',
-        'Platform Paddle billing is not configured.',
-      );
-    },
+    startCheckout: unavailable,
+    changeSubscription: unavailable,
     verifyWebhookSignature() {
       throw new CommerceError(
         'misconfigured',

@@ -18,10 +18,12 @@ import {
 } from '@hummingbird/application/service-plan';
 import {
   activePlanStatus,
-  availableLiveSlots,
+  availableLiveServices,
   effectivePlanStatus,
-  restrictedProjectIds,
+  projectWithinLiveServices,
+  restrictedServiceIds,
   type ServicePlanProject,
+  type ServicePlanService,
   type ServicePlanState,
 } from '@hummingbird/domain/service-plan';
 import { CommerceError } from '@hummingbird/domain/errors';
@@ -37,6 +39,9 @@ const projectB = '22222222-2222-4222-8222-222222222222';
 const projectC = '33333333-3333-4333-8333-333333333333';
 const foreignProject = '44444444-4444-4444-8444-444444444444';
 const itemId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const serviceA = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const serviceB = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const serviceC = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
 type FixtureProject = {
   id: string;
@@ -45,6 +50,14 @@ type FixtureProject = {
   environment: 'sandbox' | 'live';
   stage: 'published' | 'archived';
   madeLiveAt: Date | null;
+  createdAt: Date;
+};
+
+type FixtureService = {
+  id: string;
+  creatorId: string;
+  projectId: string;
+  name: string;
   createdAt: Date;
 };
 
@@ -59,16 +72,26 @@ type FixtureOptions = {
     madeLiveAt?: Date | null;
     createdAt?: Date;
   }>;
+  services?: Array<{
+    id: string;
+    projectId: string;
+    name?: string;
+    createdAt?: Date;
+  }>;
 };
 
 function defaultPlan(creatorId: string): ServicePlanRecord {
   return {
     creatorId,
     status: 'active',
-    paidLiveSlots: 0,
-    pendingLiveSlots: null,
+    tier: 'free',
+    studioExtraBlocks: 0,
+    pendingTier: null,
+    pendingStudioExtraBlocks: null,
+    pendingEffectiveAt: null,
     paddleSubscriptionId: null,
     paddleCustomerId: null,
+    currentPeriodStart: null,
     currentPeriodEnd: null,
     graceEndsAt: null,
     launchGraceEndsAt: null,
@@ -83,7 +106,8 @@ function defaultPlan(creatorId: string): ServicePlanRecord {
 function stateOf(plan: ServicePlanRecord, now: Date): ServicePlanState {
   return {
     status: effectivePlanStatus(plan, now),
-    paidLiveSlots: plan.paidLiveSlots,
+    tier: plan.tier,
+    studioExtraBlocks: plan.studioExtraBlocks,
     graceEndsAt: plan.graceEndsAt,
     launchGraceEndsAt: plan.launchGraceEndsAt,
   };
@@ -113,6 +137,18 @@ function setup(options: FixtureOptions = {}) {
       createdAt,
     });
   }
+  const services = new Map<string, FixtureService>();
+  for (const service of options.services ?? []) {
+    const project = projects.get(service.projectId);
+    if (!project) throw new Error(`missing project for service ${service.id}`);
+    services.set(service.id, {
+      id: service.id,
+      creatorId: project.creatorId,
+      projectId: service.projectId,
+      name: service.name ?? 'Service',
+      createdAt: service.createdAt ?? project.createdAt,
+    });
+  }
   const audits: ServicePlanAudit[] = [];
   const applySubscriptionEvent = vi.fn<
     (input: {
@@ -138,6 +174,17 @@ function setup(options: FixtureOptions = {}) {
       }));
   }
 
+  function domainServices(creatorId: string): ServicePlanService[] {
+    return [...services.values()]
+      .filter((service) => service.creatorId === creatorId)
+      .map((service) => ({
+        id: service.id,
+        projectId: service.projectId,
+        name: service.name,
+        createdAt: service.createdAt,
+      }));
+  }
+
   function planFor(creatorId: string): ServicePlanRecord {
     return plans.get(creatorId) ?? defaultPlan(creatorId);
   }
@@ -148,15 +195,36 @@ function setup(options: FixtureOptions = {}) {
       return {
         plan: plan ? { ...plan, updatedAt: now } : null,
         projects: domainProjects(creatorId),
+        services: domainServices(creatorId),
       };
     },
     async recordAudit(_creatorId, audit) {
       audits.push(audit);
     },
-    async savePendingCheckout({ creatorId, liveSlots, now, audit }) {
+    async savePendingCheckout({
+      creatorId,
+      tier,
+      studioExtraBlocks,
+      now,
+      audit,
+    }) {
       const next = {
         ...planFor(creatorId),
-        pendingLiveSlots: liveSlots,
+        pendingTier: tier,
+        pendingStudioExtraBlocks: studioExtraBlocks,
+        pendingEffectiveAt: null,
+        updatedAt: now,
+      };
+      plans.set(creatorId, next);
+      audits.push(audit);
+      return next;
+    },
+    async savePendingChange({ creatorId, pending, now, audit }) {
+      const next = {
+        ...planFor(creatorId),
+        pendingTier: pending?.tier ?? null,
+        pendingStudioExtraBlocks: pending?.studioExtraBlocks ?? null,
+        pendingEffectiveAt: pending?.effectiveAt ?? null,
         updatedAt: now,
       };
       plans.set(creatorId, next);
@@ -174,17 +242,27 @@ function setup(options: FixtureOptions = {}) {
       const plan = planFor(creatorId);
       if (!activePlanStatus(effectivePlanStatus(plan, now)))
         throw new CommerceError(
-          'service_plan_restricted',
-          'The service plan is restricted.',
+          'over_live_slots',
+          'Your service plan is not active. Choose a plan to make this project live.',
+          '/setup',
         );
+      const projectServices = domainServices(creatorId).filter(
+        (service) => service.projectId === projectId,
+      );
       if (
-        availableLiveSlots(
+        projectServices.length > 0 &&
+        availableLiveServices(
           stateOf(plan, now),
           domainProjects(creatorId),
+          domainServices(creatorId),
           now,
-        ) <= 0
+        ) < projectServices.length
       )
-        throw new CommerceError('no_live_slot', 'no live slot is available');
+        throw new CommerceError(
+          'over_live_slots',
+          'The project has more live services than the plan allows.',
+          '/setup',
+        );
       project.environment = 'live';
       project.stage = 'published';
       project.madeLiveAt = now;
@@ -201,7 +279,14 @@ function setup(options: FixtureOptions = {}) {
       input: string | URL | Request,
       init?: RequestInit,
     ): Promise<Response> => {
-      void input;
+      const url = String(input);
+      if (url.includes('/subscriptions/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ data: {} }),
+        } as Response;
+      }
       void init;
       return {
         ok: true,
@@ -213,7 +298,12 @@ function setup(options: FixtureOptions = {}) {
   const billing = createPaddleServicePlanBilling({
     apiKey: 'pdl_test_key',
     webhookSecret: 'whsec_test_secret',
-    priceId: 'pri_test_live_slot',
+    priceIds: {
+      starter: 'pri_test_starter',
+      builder: 'pri_test_builder',
+      studio: 'pri_test_studio',
+      studioExtraBlock: 'pri_test_studio_block',
+    },
     apiBase: 'https://paddle.test',
     fetchImpl,
   });
@@ -221,20 +311,37 @@ function setup(options: FixtureOptions = {}) {
     '11'.repeat(32),
   );
 
-  function restrictedFor(creatorId: string, project: FixtureProject): boolean {
-    return restrictedProjectIds(
+  function restrictedIds(creatorId: string): Set<string> {
+    return restrictedServiceIds(
       stateOf(planFor(creatorId), NOW),
       domainProjects(creatorId),
+      domainServices(creatorId),
       NOW,
-    ).has(project.id);
+    );
+  }
+
+  function projectWithin(creatorId: string, project: FixtureProject): boolean {
+    return projectWithinLiveServices(
+      {
+        id: project.id,
+        name: project.name,
+        environment: project.environment,
+        stage: project.stage,
+        madeLiveAt: project.madeLiveAt,
+        createdAt: project.createdAt,
+      },
+      restrictedIds(creatorId),
+      domainServices(creatorId),
+    );
   }
 
   function projectRecord(project: FixtureProject) {
+    const paid = activePlanStatus(
+      effectivePlanStatus(planFor(project.creatorId), NOW),
+    );
     return {
       id: project.id,
       name: project.name,
-      environment: project.environment,
-      restricted: restrictedFor(project.creatorId, project),
       stage: project.stage,
       mode: project.environment,
       config: {
@@ -250,6 +357,10 @@ function setup(options: FixtureOptions = {}) {
           checkout_url: null,
           params: {},
         },
+      },
+      plan: {
+        paid,
+        withinLiveSlots: projectWithin(project.creatorId, project),
       },
       endpointCount: 0,
       planCount: 0,
@@ -292,8 +403,10 @@ function setup(options: FixtureOptions = {}) {
         projectStage: project.stage,
         projectMode: project.environment,
         plan: {
-          paid: true,
-          within_live_slots: !restrictedFor(project.creatorId, project),
+          paid: activePlanStatus(
+            effectivePlanStatus(planFor(project.creatorId), NOW),
+          ),
+          within_live_slots: projectWithin(project.creatorId, project),
         },
         offerStage: 'published' as const,
         projectConfig: {
@@ -310,7 +423,7 @@ function setup(options: FixtureOptions = {}) {
             params: {},
           },
         },
-        projectRestricted: restrictedFor(project.creatorId, project),
+        offerServiceUrl: 'https://creator.example/use',
         sellableItemId: itemId,
         slug: 'item-one',
         productRef: 'product-1',
@@ -379,7 +492,6 @@ function auth(key = 'key-1') {
 describe('creator API routes', () => {
   it('refuses to sell a sandbox project and keeps its setup reads working', async () => {
     const { server } = setup({
-      plans: { 'creator-1': { paidLiveSlots: 0 } },
       projects: [{ id: projectA, environment: 'sandbox' }],
     });
 
@@ -400,7 +512,11 @@ describe('creator API routes', () => {
       headers: auth(),
     });
     expect(planResponse.statusCode).toBe(200);
-    expect(planResponse.json()).toMatchObject({ sandbox_limit: 1 });
+    expect(planResponse.json()).toMatchObject({
+      tier: 'free',
+      sandbox_limit: 1,
+      live_service_limit: 0,
+    });
 
     const publicItem = await server.inject({
       method: 'GET',
@@ -433,8 +549,7 @@ describe('creator API routes', () => {
   });
 
   it('refuses an unsigned or wrongly signed Paddle webhook and changes nothing', async () => {
-    const { server, plans, applySubscriptionEvent } = setup({
-      plans: { 'creator-1': { paidLiveSlots: 0 } },
+    const { server, applySubscriptionEvent } = setup({
       projects: [{ id: projectA, environment: 'sandbox' }],
     });
     const payload = JSON.stringify({
@@ -445,8 +560,8 @@ describe('creator API routes', () => {
         id: 'sub_1',
         status: 'active',
         customer_id: 'ctm_1',
-        quantity: 2,
         custom_data: { creator_id: 'creator-1' },
+        items: [{ price_id: 'pri_test_starter', quantity: 1 }],
       },
     });
 
@@ -473,46 +588,44 @@ describe('creator API routes', () => {
     expect(wronglySigned.json().code).toBe('invalid_request');
 
     expect(applySubscriptionEvent).not.toHaveBeenCalled();
-    expect(plans.get('creator-1')?.paidLiveSlots).toBe(0);
   });
 
-  it('never grants a slot from a browser return alone', async () => {
+  it('never grants capacity from a browser return alone', async () => {
     const { server, plans, applySubscriptionEvent } = setup({
-      plans: { 'creator-1': { paidLiveSlots: 0 } },
       projects: [{ id: projectA, environment: 'sandbox' }],
     });
 
     const returned = await server.inject({
       method: 'GET',
-      url: '/v1/service-plan?checkout=success&subscription_id=sub_1&live_slots=3',
+      url: '/v1/service-plan?checkout=success&subscription_id=sub_1&tier=studio',
       headers: auth(),
     });
     expect(returned.statusCode).toBe(200);
-    expect(returned.json().paid_live_slots).toBe(0);
+    expect(returned.json().tier).toBe('free');
 
     const checkout = await server.inject({
       method: 'POST',
       url: '/v1/service-plan/checkout',
       headers: auth(),
-      payload: { live_slots: 2 },
+      payload: { tier: 'studio', studio_extra_blocks: 2 },
     });
     expect(checkout.statusCode).toBe(200);
     expect(checkout.json().checkout_url).toBe(CHECKOUT_URL);
 
     const afterCheckout = await server.inject({
       method: 'GET',
-      url: '/v1/service-plan?paid_live_slots=2',
+      url: '/v1/service-plan?tier=studio',
       headers: auth(),
     });
-    expect(afterCheckout.json().paid_live_slots).toBe(0);
-    expect(plans.get('creator-1')?.paidLiveSlots).toBe(0);
+    expect(afterCheckout.json().tier).toBe('free');
+    expect(plans.get('creator-1')?.tier ?? 'free').toBe('free');
     expect(applySubscriptionEvent).not.toHaveBeenCalled();
   });
 
-  it('refuses promotion without an available live slot and leaves the project sandbox', async () => {
+  it('refuses promotion when the project has more services than the plan covers', async () => {
     const { server } = setup({
-      plans: { 'creator-1': { paidLiveSlots: 0 } },
       projects: [{ id: projectA, environment: 'sandbox' }],
+      services: [{ id: serviceA, projectId: projectA }],
     });
 
     const promoted = await server.inject({
@@ -521,7 +634,11 @@ describe('creator API routes', () => {
       headers: auth(),
     });
     expect(promoted.statusCode).toBe(409);
-    expect(promoted.json().code).toBe('no_live_slot');
+    expect(promoted.json()).toMatchObject({
+      code: 'over_live_slots',
+      reason_code: 'over_live_slots',
+      fix_url: '/setup',
+    });
 
     const projects = await server.inject({
       method: 'GET',
@@ -534,9 +651,22 @@ describe('creator API routes', () => {
     });
   });
 
-  it('refuses new checkout and promotion on a restricted account and keeps reads working', async () => {
+  it('promotes a sandbox project with no services without a paid plan', async () => {
     const { server } = setup({
-      plans: { 'creator-1': { status: 'restricted', paidLiveSlots: 0 } },
+      projects: [{ id: projectA, environment: 'sandbox' }],
+    });
+    const promoted = await server.inject({
+      method: 'POST',
+      url: `/v1/projects/${projectA}/promote`,
+      headers: auth(),
+    });
+    expect(promoted.statusCode).toBe(200);
+    expect(promoted.json().mode).toBe('live');
+  });
+
+  it('refuses new checkout, plan change and promotion on a restricted account', async () => {
+    const { server } = setup({
+      plans: { 'creator-1': { status: 'restricted', tier: 'starter' } },
       projects: [{ id: projectA, environment: 'sandbox' }],
     });
 
@@ -547,22 +677,25 @@ describe('creator API routes', () => {
     });
     expect(plan.statusCode).toBe(200);
     expect(plan.json().status).toBe('restricted');
-
-    const projects = await server.inject({
-      method: 'GET',
-      url: '/v1/projects',
-      headers: auth(),
-    });
-    expect(projects.statusCode).toBe(200);
+    expect(plan.json().live_service_limit).toBe(0);
 
     const checkout = await server.inject({
       method: 'POST',
       url: '/v1/service-plan/checkout',
       headers: auth(),
-      payload: { live_slots: 1 },
+      payload: { tier: 'starter' },
     });
     expect(checkout.statusCode).toBe(409);
     expect(checkout.json().code).toBe('service_plan_restricted');
+
+    const change = await server.inject({
+      method: 'POST',
+      url: '/v1/service-plan/change',
+      headers: auth(),
+      payload: { tier: 'builder' },
+    });
+    expect(change.statusCode).toBe(409);
+    expect(change.json().code).toBe('service_plan_restricted');
 
     const promote = await server.inject({
       method: 'POST',
@@ -570,14 +703,25 @@ describe('creator API routes', () => {
       headers: auth(),
     });
     expect(promote.statusCode).toBe(409);
-    expect(promote.json().code).toBe('service_plan_restricted');
+    expect(promote.json()).toMatchObject({
+      code: 'over_live_slots',
+      reason_code: 'over_live_slots',
+      fix_url: '/setup',
+    });
   });
 
-  it('scopes service-plan reads, checkout and project promotion to the authenticated creator', async () => {
+  it('scopes service-plan reads, checkout and plan change to the authenticated creator', async () => {
+    const periodStart = new Date(NOW.getTime() - 10 * 86_400_000);
+    const periodEnd = new Date(NOW.getTime() + 20 * 86_400_000);
     const { server, fetchImpl } = setup({
       plans: {
-        'creator-1': { paidLiveSlots: 1 },
-        'creator-2': { paidLiveSlots: 4 },
+        'creator-1': { tier: 'starter' },
+        'creator-2': {
+          tier: 'builder',
+          paddleSubscriptionId: 'sub_2',
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+        },
       },
       projects: [
         { id: projectA, creatorId: 'creator-1', environment: 'sandbox' },
@@ -590,14 +734,20 @@ describe('creator API routes', () => {
       url: '/v1/service-plan',
       headers: auth('key-1'),
     });
-    expect(firstPlan.json().paid_live_slots).toBe(1);
+    expect(firstPlan.json()).toMatchObject({
+      tier: 'starter',
+      live_service_limit: 1,
+    });
 
     const secondPlan = await server.inject({
       method: 'GET',
       url: '/v1/service-plan',
       headers: auth('key-2'),
     });
-    expect(secondPlan.json().paid_live_slots).toBe(4);
+    expect(secondPlan.json()).toMatchObject({
+      tier: 'builder',
+      live_service_limit: 3,
+    });
 
     const foreignPromote = await server.inject({
       method: 'POST',
@@ -606,38 +756,54 @@ describe('creator API routes', () => {
     });
     expect(foreignPromote.statusCode).toBe(404);
 
-    const ownPromote = await server.inject({
-      method: 'POST',
-      url: `/v1/projects/${projectA}/promote`,
-      headers: auth('key-1'),
-    });
-    expect(ownPromote.statusCode).toBe(200);
-    expect(ownPromote.json().mode).toBe('live');
-
     const foreignCheckout = await server.inject({
       method: 'POST',
       url: '/v1/service-plan/checkout',
       headers: auth('key-2'),
-      payload: { live_slots: 2, creator_id: 'creator-1' },
+      payload: {
+        tier: 'studio',
+        studio_extra_blocks: 2,
+        creator_id: 'creator-1',
+      },
     });
     expect(foreignCheckout.statusCode).toBe(200);
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(String(url)).toBe('https://paddle.test/transactions');
     const body = JSON.parse(String(init?.body));
     expect(body.items).toEqual([
-      { price_id: 'pri_test_live_slot', quantity: 2 },
+      { price_id: 'pri_test_studio', quantity: 1 },
+      { price_id: 'pri_test_studio_block', quantity: 2 },
     ]);
-    expect(body.custom_data).toEqual({ creator_id: 'creator-2' });
+    expect(body.custom_data).toEqual({
+      creator_id: 'creator-2',
+      subscription_id: 'sub_2',
+    });
+
+    const change = await server.inject({
+      method: 'POST',
+      url: '/v1/service-plan/change',
+      headers: auth('key-2'),
+      payload: { tier: 'studio', studio_extra_blocks: 1 },
+    });
+    expect(change.statusCode).toBe(200);
+    expect(change.json()).toMatchObject({ tier: 'builder' });
+    const [patchUrl, patchInit] = fetchImpl.mock.calls.at(-1)!;
+    expect(String(patchUrl)).toBe('https://paddle.test/subscriptions/sub_2');
+    expect(patchInit?.method).toBe('PATCH');
+    const patchBody = JSON.parse(String(patchInit?.body));
+    expect(patchBody.items).toEqual([
+      { price_id: 'pri_test_studio', quantity: 1 },
+      { price_id: 'pri_test_studio_block', quantity: 1 },
+    ]);
+    expect(patchBody.proration_billing_mode).toBe('prorated_immediately');
+    expect(patchBody.effective_from).toBeUndefined();
   });
 
-  it('exposes the launch grace notice and buys slots through Paddle checkout', async () => {
+  it('exposes the launch grace notice and buys a tier through Paddle checkout', async () => {
     const launchGraceEndsAt = new Date(NOW.getTime() + 14 * 86_400_000);
-    const { server, fetchImpl } = setup({
+    const { server, fetchImpl, plans, audits } = setup({
       plans: {
-        'creator-1': {
-          paidLiveSlots: 0,
-          launchGraceEndsAt,
-        },
+        'creator-1': { launchGraceEndsAt },
       },
       projects: [
         {
@@ -646,6 +812,7 @@ describe('creator API routes', () => {
           createdAt: new Date(NOW.getTime() - 86_400_000),
         },
       ],
+      services: [{ id: serviceA, projectId: projectA }],
     });
 
     const plan = await server.inject({
@@ -656,8 +823,9 @@ describe('creator API routes', () => {
     expect(plan.statusCode).toBe(200);
     expect(plan.json()).toMatchObject({
       launch_grace_ends_at: launchGraceEndsAt.toISOString(),
-      paid_live_slots: 0,
-      live_projects: 1,
+      tier: 'free',
+      live_services: 1,
+      live_service_limit: 0,
     });
     expect(plan.json().notices).toEqual(
       expect.arrayContaining([
@@ -669,10 +837,26 @@ describe('creator API routes', () => {
       method: 'POST',
       url: '/v1/service-plan/checkout',
       headers: auth(),
-      payload: { live_slots: 2 },
+      payload: { tier: 'starter' },
     });
     expect(checkout.statusCode).toBe(200);
     expect(checkout.json()).toEqual({ checkout_url: CHECKOUT_URL });
+    expect(plans.get('creator-1')).toMatchObject({
+      pendingTier: 'starter',
+      pendingStudioExtraBlocks: 0,
+      pendingEffectiveAt: null,
+    });
+    expect(audits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'service_plan_checkout_started',
+          actorType: 'creator_service',
+          actorId: 'creator-1',
+          entityType: 'service_plan',
+          entityId: 'creator-1',
+        }),
+      ]),
+    );
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0]!;
@@ -681,15 +865,25 @@ describe('creator API routes', () => {
       'Bearer pdl_test_key',
     );
     const body = JSON.parse(String(init?.body));
-    expect(body.items).toEqual([
-      { price_id: 'pri_test_live_slot', quantity: 2 },
-    ]);
+    expect(body.items).toEqual([{ price_id: 'pri_test_starter', quantity: 1 }]);
     expect(body.custom_data).toEqual({ creator_id: 'creator-1' });
   });
 
-  it('exposes slot-drop notices and refuses sales for restricted projects', async () => {
+  it('refuses extra Studio blocks on other tiers', async () => {
+    const { server, fetchImpl } = setup();
+    const checkout = await server.inject({
+      method: 'POST',
+      url: '/v1/service-plan/checkout',
+      headers: auth(),
+      payload: { tier: 'starter', studio_extra_blocks: 1 },
+    });
+    expect(checkout.statusCode).toBe(400);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('exposes service-level restriction notices and refuses sales for restricted services', async () => {
     const { server } = setup({
-      plans: { 'creator-1': { paidLiveSlots: 1 } },
+      plans: { 'creator-1': { tier: 'starter' } },
       projects: [
         {
           id: projectA,
@@ -710,6 +904,11 @@ describe('creator API routes', () => {
           createdAt: new Date('2026-03-01T00:00:00Z'),
         },
       ],
+      services: [
+        { id: serviceA, projectId: projectA, name: 'Lookup' },
+        { id: serviceB, projectId: projectB, name: 'Middle tool' },
+        { id: serviceC, projectId: projectC, name: 'Newest tool' },
+      ],
     });
 
     const plan = await server.inject({
@@ -719,31 +918,18 @@ describe('creator API routes', () => {
     });
     expect(plan.statusCode).toBe(200);
     expect(plan.json()).toMatchObject({
-      paid_live_slots: 1,
-      live_projects: 3,
-      locked_projects: 2,
+      tier: 'starter',
+      live_service_limit: 1,
+      live_services: 3,
+      restricted_service_count: 2,
     });
+    expect(plan.json().restricted_services).toEqual([
+      expect.objectContaining({ id: serviceB, project_name: 'Middle' }),
+      expect.objectContaining({ id: serviceC, project_name: 'Newest' }),
+    ]);
     expect(plan.json().notices).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: 'slot_drop' })]),
     );
-
-    for (const linkId of ['link-middle', 'link-newest']) {
-      const item = await server.inject({
-        method: 'GET',
-        url: `/v1/public/items/${linkId}`,
-      });
-      expect(item.statusCode).toBe(404);
-
-      const checkout = await server.inject({
-        method: 'POST',
-        url: '/v1/public/checkouts',
-        payload: {
-          sellable_item_link_id: linkId,
-          idempotency_key: '77777777-7777-4777-8777-777777777777',
-        },
-      });
-      expect(checkout.statusCode).toBe(404);
-    }
 
     const ticket = await server.inject({
       method: 'POST',
@@ -757,5 +943,6 @@ describe('creator API routes', () => {
     });
     expect(ticket.statusCode).toBe(409);
     expect(ticket.json().code).toBe('over_live_slots');
+    expect(ticket.json().reason).toContain('live services');
   });
 });

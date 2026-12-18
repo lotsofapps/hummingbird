@@ -10,7 +10,7 @@ import type {
   EntitlementView,
   OrderView,
 } from '@hummingbird/contracts';
-import { errorMessage } from '../api';
+import { errorFixUrl, errorMessage } from '../api';
 
 export type Stage =
   | 'awaiting_payment'
@@ -131,7 +131,17 @@ export function ErrorNote({
   label?: string;
 }) {
   if (!error) return null;
-  return <ErrorAlert label={label} message={errorMessage(error)} />;
+  const fixUrl = errorFixUrl(error);
+  return (
+    <>
+      <ErrorAlert label={label} message={errorMessage(error)} />
+      {fixUrl ? (
+        <a className="lnk" href={fixUrl} data-fix-url={fixUrl}>
+          Choose a plan
+        </a>
+      ) : null}
+    </>
+  );
 }
 
 export function LoadingNote({
