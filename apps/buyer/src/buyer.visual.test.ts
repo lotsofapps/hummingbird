@@ -17,7 +17,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Route,
+} from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { build } from 'vite';
 
@@ -209,11 +215,21 @@ function chromiumExecutable(): string {
   );
 }
 
+type ApiHandler = (
+  route: Route,
+  pathname: string,
+  method: string,
+) => Promise<boolean>;
+
 type PageOptions = {
   /** Replaces a global stub for one path; looked up on every request. */
   overrides?: Record<string, unknown>;
   /** A non-GET answer, keyed by path. */
   replies?: Record<string, { status: number; body: unknown }>;
+  /** Cookies set on the browser context before the page loads. */
+  cookies?: Parameters<BrowserContext['addCookies']>[0];
+  /** Handles a public API request before the default stubs; true if handled. */
+  api?: ApiHandler;
 };
 
 async function openPage(
@@ -228,6 +244,7 @@ async function openPage(
     reducedMotion: 'no-preference',
   });
   const apiRequests: string[] = [];
+  if (options.cookies) await context.addCookies(options.cookies);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
@@ -269,6 +286,7 @@ async function openPage(
     }
     apiRequests.push(pathname);
     const method = route.request().method();
+    if (options.api && (await options.api(route, pathname, method))) return;
     if (method !== 'GET') {
       const reply = options.replies?.[pathname];
       if (reply) {
@@ -547,6 +565,75 @@ describe('buyer visual', () => {
         expect(
           await purchases.page.locator('a[href="/recover"]').count(),
         ).toBeGreaterThanOrEqual(1);
+        expect(purchases.failures).toEqual([]);
+      } finally {
+        await purchases.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'migrates a legacy single-handle purchase cookie when listing purchases',
+    { timeout: 120_000 },
+    async () => {
+      const legacyHandle = 'legacy-handle';
+      const migratedValue = encodeURIComponent(JSON.stringify([legacyHandle]));
+      const purchases = await openPage(browser!, 390, origin, '/purchases', {
+        cookies: [
+          {
+            name: 'fm_purchase',
+            value: legacyHandle,
+            domain: new URL(origin).hostname,
+            path: '/v1/public/purchase',
+          },
+        ],
+        api: async (route, pathname) => {
+          const cookie = (await route.request().allHeaders())['cookie'] ?? '';
+          if (pathname === '/v1/public/purchases') {
+            // Only the /v1/public list cookie reaches this route.
+            const migrated = cookie.includes(`fm_purchase=${migratedValue}`);
+            await route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify(
+                migrated ? stubs['/v1/public/purchases'] : { purchases: [] },
+              ),
+            });
+            return true;
+          }
+          if (pathname === '/v1/public/purchase') {
+            const legacy = cookie.includes(
+              `fm_purchase=${encodeURIComponent(legacyHandle)}`,
+            );
+            if (!legacy) {
+              await route.fulfill({
+                status: 404,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                  code: 'not_found',
+                  message: 'purchase not found',
+                }),
+              });
+              return true;
+            }
+            await route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              headers: {
+                'set-cookie': `fm_purchase=${migratedValue}; Path=/v1/public; HttpOnly; SameSite=Lax`,
+              },
+              body: JSON.stringify(stubs['/v1/public/purchase']),
+            });
+            return true;
+          }
+          return false;
+        },
+      });
+      try {
+        await visible(
+          purchases.page.locator('a[href="/purchase?order_id=order_1"]'),
+          'migrated purchase link',
+        );
         expect(purchases.failures).toEqual([]);
       } finally {
         await purchases.page.context().close();
