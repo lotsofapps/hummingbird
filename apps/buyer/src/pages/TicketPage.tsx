@@ -97,8 +97,9 @@ export function TicketPage({ token }: { token: string }) {
           <CopyValue value={result.access_secret} />
         </div>
         <p className="receipt-note">
-          This key cannot be shown again. It works with the seller’s service
-          until {formatDate(result.expires_at)}.
+          Copy and save this key now. This key cannot be shown again. The
+          browser reminder is not a copy of the key. It works with the seller’s
+          service until {formatDate(result.expires_at)}.
         </p>
       </section>
     );
@@ -115,6 +116,7 @@ export function TicketPage({ token }: { token: string }) {
             a new link.
           </p>
           <footer className="buyer-foot">
+            <a href="/purchases">Your purchases</a>
             <a href="/recover">Recover a purchase</a>
           </footer>
         </article>
@@ -217,6 +219,7 @@ export function TicketPage({ token }: { token: string }) {
 
           <footer className="buyer-foot">
             <span>Sold by {data.seller_name}</span>
+            <a href="/purchases">Your purchases</a>
             <a href="/recover">Recover purchase</a>
           </footer>
         </article>

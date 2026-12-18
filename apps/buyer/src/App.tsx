@@ -1,6 +1,7 @@
 import { BuyerShell } from '@hummingbird/buyer-ui';
 import { BuyPage } from './pages/BuyPage';
 import { PurchasePage } from './pages/PurchasePage';
+import { PurchasesPage } from './pages/PurchasesPage';
 import { RecoverPage } from './pages/RecoverPage';
 import { RedeemPage } from './pages/RedeemPage';
 import { TicketPage } from './pages/TicketPage';
@@ -25,6 +26,7 @@ export function App() {
     return <BuyPage linkId={linkId} />;
   }
   if (path === '/purchase') return <PurchasePage />;
+  if (path === '/purchases') return <PurchasesPage />;
   if (path === '/recover') return <RecoverPage />;
   if (path === '/redeem') return <RedeemPage />;
   return (

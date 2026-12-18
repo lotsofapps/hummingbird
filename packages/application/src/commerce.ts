@@ -62,6 +62,20 @@ import { noRunLog } from '@hummingbird/observability';
 
 type CheckoutResult = CheckoutResponse & { purchase_handle: string };
 type IssuedPurchaseHandle = { purchase_handle: string };
+type PurchaseHandleRecord = {
+  handleHash: string;
+  nonceCiphertext: string;
+  keyVersion: string;
+};
+type ClaimRedemptionWithHandle = ClaimRedemptionResponse & {
+  purchase_handle?: string;
+};
+type TicketRedeemWithHandle = TicketRedeemResponse & {
+  purchase_handle?: string;
+};
+type TicketClaimCodeWithHandle = TicketClaimCodeResponse & {
+  purchase_handle?: string;
+};
 
 export type CommerceAudit = {
   actorType: 'buyer' | 'provider' | 'system' | 'operator' | 'creator_service';
@@ -550,6 +564,19 @@ export type CommerceStore = {
     now: Date;
     audit: CommerceAudit;
   }): Promise<'ok' | 'not_found' | 'claim_not_redeemable'>;
+  /**
+   * Ensure an order has a usable handle for the browser reminder. An unexpired
+   * handle is kept and extended; a missing or expired one is created or
+   * replaced. Returns the handle that is now stored.
+   */
+  ensurePurchaseHandle?(input: {
+    orderId: string;
+    handleHash: string;
+    nonceCiphertext: string;
+    keyVersion: string;
+    expiresAt: Date;
+    now: Date;
+  }): Promise<PurchaseHandleRecord | null>;
   issueSupportHandle(input: {
     orderId: string;
     actorId: string;
@@ -1635,12 +1662,61 @@ export function createCommerceUseCases({
     }
   }
 
+  async function ensurePurchaseHandleForOrder(
+    orderId: string | undefined,
+  ): Promise<string | null> {
+    if (!orderId || !store.ensurePurchaseHandle) return null;
+    try {
+      const at = now();
+      const nonce = random();
+      const candidate = handles.sign(nonce);
+      const effective = await store.ensurePurchaseHandle({
+        orderId,
+        handleHash: candidate.hash,
+        nonceCiphertext: encryption.encrypt(nonce),
+        keyVersion: handles.keyVersion,
+        expiresAt: new Date(at.getTime() + purchaseHandleTtlMs),
+        now: at,
+      });
+      if (!effective) return null;
+      const effectiveNonce = encryption.decrypt(effective.nonceCiphertext);
+      const signed = handles.sign(effectiveNonce, effective.keyVersion);
+      if (signed.hash !== effective.handleHash) {
+        log.warn(
+          {
+            event: 'purchase_handle.ensure.mismatch',
+            order_id: orderId,
+            msg: 'stored purchase handle did not match its digest',
+          },
+          'purchase handle was not added for this order',
+        );
+        return null;
+      }
+      return signed.raw;
+    } catch (error) {
+      log.warn(
+        {
+          event: 'purchase_handle.ensure.failed',
+          order_id: orderId,
+          cause: error instanceof Error ? error.message : 'unknown error',
+        },
+        'purchase handle was not added for this order',
+      );
+      return null;
+    }
+  }
+
   async function spendTicketLink(
     token: string,
     kind: 'redeem' | 'claim_code',
     clientId: string,
     run: RunLog,
-  ): Promise<TicketRedeemResponse | TicketClaimCodeResponse> {
+    withPurchaseHandle = false,
+  ): Promise<
+    (TicketRedeemResponse | TicketClaimCodeResponse) & {
+      purchase_handle?: string;
+    }
+  > {
     const tickets = ticketStore();
     const tokenHash = sha256(token);
     const found = await tickets.findTicketByTokenHash(tokenHash);
@@ -1707,6 +1783,9 @@ export function createCommerceUseCases({
         entitlement_id: spent.entitlementId,
         access_secret: accessSecret!,
         expires_at: spent.expiresAt.toISOString(),
+        ...(withPurchaseHandle
+          ? await ticketPurchaseHandle(found.orderId)
+          : {}),
       };
     }
     if (!claimCode)
@@ -1714,7 +1793,15 @@ export function createCommerceUseCases({
         'misconfigured',
         'ticket claim code was not generated',
       );
-    return { claim_code: claimCode };
+    return {
+      claim_code: claimCode,
+      ...(withPurchaseHandle ? await ticketPurchaseHandle(found.orderId) : {}),
+    };
+  }
+
+  async function ticketPurchaseHandle(orderId: string) {
+    const purchaseHandle = await ensurePurchaseHandleForOrder(orderId);
+    return purchaseHandle ? { purchase_handle: purchaseHandle } : {};
   }
 
   /**
@@ -2566,26 +2653,28 @@ export function createCommerceUseCases({
       token: string,
       client: string,
       run: RunLog = noRunLog,
-    ): Promise<TicketRedeemResponse> {
+    ): Promise<TicketRedeemWithHandle> {
       return spendTicketLink(
         token,
         'redeem',
         client,
         run,
-      ) as Promise<TicketRedeemResponse>;
+        true,
+      ) as Promise<TicketRedeemWithHandle>;
     },
 
     claimTicketCode(
       token: string,
       client: string,
       run: RunLog = noRunLog,
-    ): Promise<TicketClaimCodeResponse> {
+    ): Promise<TicketClaimCodeWithHandle> {
       return spendTicketLink(
         token,
         'claim_code',
         client,
         run,
-      ) as Promise<TicketClaimCodeResponse>;
+        true,
+      ) as Promise<TicketClaimCodeWithHandle>;
     },
 
     async previewClaim(claimCode: string): Promise<ClaimPreview> {
@@ -2617,7 +2706,7 @@ export function createCommerceUseCases({
       request: ClaimRedemptionRequest,
       client: string,
       run: RunLog = noRunLog,
-    ): Promise<ClaimRedemptionResponse> {
+    ): Promise<ClaimRedemptionWithHandle> {
       const at = now();
       const codeHash = sha256(request.claim_code);
       const clientHash = sha256(client);
@@ -2644,6 +2733,9 @@ export function createCommerceUseCases({
           entitlement_id: result.entitlementId,
           claim_id: result.claimId ?? null,
         });
+        const purchaseHandle = await ensurePurchaseHandleForOrder(
+          result.orderId,
+        );
         return {
           entitlement_id: result.entitlementId,
           access_secret: secret,
@@ -2651,6 +2743,7 @@ export function createCommerceUseCases({
           use_link: result.serviceUrl
             ? useLink(result.serviceUrl, secret)
             : null,
+          ...(purchaseHandle ? { purchase_handle: purchaseHandle } : {}),
         };
       }
       const refused: Record<string, CommerceError> = {

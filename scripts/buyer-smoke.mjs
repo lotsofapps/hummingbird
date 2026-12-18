@@ -198,9 +198,21 @@ function purchaseHandleFrom(headers) {
   const cookie = headers.getSetCookie?.() ?? [headers.get('set-cookie') ?? ''];
   for (const entry of cookie) {
     const match = /(?:^|;\s*)fm_purchase=([^;]+)/.exec(entry);
-    if (match) return match[1];
+    if (match) return handleFromCookieValue(match[1]);
   }
   return null;
+}
+
+function handleFromCookieValue(value) {
+  const decoded = decodeURIComponent(value);
+  try {
+    const parsed = JSON.parse(decoded);
+    if (Array.isArray(parsed))
+      return typeof parsed[0] === 'string' ? parsed[0] : null;
+  } catch {
+    // A single handle is the pre-list cookie format.
+  }
+  return decoded || null;
 }
 
 let fakeChild = null;

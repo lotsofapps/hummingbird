@@ -49,8 +49,14 @@ function ClaimForm({
   );
 }
 
+function requestedOrderId(): string | undefined {
+  const value = new URLSearchParams(window.location.search).get('order_id');
+  return value && value.trim() !== '' ? value.trim() : undefined;
+}
+
 export function PurchasePage() {
-  const load = useCallback(() => api.purchaseStatus(), []);
+  const orderId = requestedOrderId();
+  const load = useCallback(() => api.purchaseStatus(orderId), [orderId]);
   const remote = useRemote(load);
   const [secret, setSecret] = useState<ClaimRedemptionResponse | null>(null);
 
@@ -73,9 +79,10 @@ export function PurchasePage() {
         <section className="receipt-empty">
           <h1>No purchase on this browser.</h1>
           <p>Open the purchase link from your receipt, or use the seller’s.</p>
-          <a className="buyer-buy buyer-buy-link" href="/recover">
-            Recover purchase
+          <a className="buyer-buy buyer-buy-link" href="/purchases">
+            Your purchases
           </a>
+          <a href="/recover">Recover purchase</a>
         </section>
       ) : null}
 
@@ -145,6 +152,7 @@ export function PurchasePage() {
               >
                 Refresh
               </button>
+              <a href="/purchases">Your purchases</a>
               <a href="/recover">Recover purchase</a>
             </>
           }

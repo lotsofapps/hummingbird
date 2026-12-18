@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import Fastify, { LogController } from 'fastify';
-import type { FastifyServerOptions } from 'fastify';
+import type { FastifyReply, FastifyServerOptions } from 'fastify';
 import cors from '@fastify/cors';
 import type {
   CommerceAlert,
@@ -93,7 +93,10 @@ import {
   servicePlanCheckoutRequest,
   updateProjectServiceRequest,
 } from '@hummingbird/contracts';
-import type { OperatorRequestView } from '@hummingbird/contracts';
+import type {
+  OperatorRequestView,
+  PurchaseListEntry,
+} from '@hummingbird/contracts';
 import type { ServicePlanUseCases } from '@hummingbird/application/service-plan';
 import type { ConnectionStore } from '@hummingbird/db';
 import { ConnectionExistsError, ConnectionInputError } from '@hummingbird/db';
@@ -109,10 +112,20 @@ import { CommerceError, LedgerError } from '@hummingbird/domain/errors';
 import {
   clearCookie,
   cookieNames,
-  readCookie,
   readCookieCompat,
+  readCookies,
   serializeCookie,
 } from './cookies.js';
+import {
+  addPurchaseHandle,
+  encodePurchaseHandles,
+  legacyPurchaseCookiePath,
+  parsePurchaseCookie,
+  purchaseCookieMaxAgeSeconds,
+  purchaseCookieName,
+  purchaseCookiePath,
+  purchaseHandlesFromValues,
+} from './purchase-cookie.js';
 import { forwardedForIgnoredMetric, type TrustProxy } from './deployment.js';
 import type { DashboardAuth } from './sign-in.js';
 
@@ -2480,19 +2493,17 @@ export function createServer({
     if (!parsed.success) return invalid(reply);
     try {
       const checkout = await commerce.checkout(parsed.data, runLogFor(request));
-      return reply
-        .header(
-          'set-cookie',
-          serializeCookie(
-            'fm_purchase',
-            checkout.purchase_handle,
-            purchaseCookieAttributes(request, dashboardOrigin, buyerOrigin),
-          ),
-        )
-        .send({
-          order_id: checkout.order_id,
-          checkout_url: checkout.checkout_url,
-        });
+      setPurchaseHandleCookie(
+        reply,
+        request,
+        checkout.purchase_handle,
+        dashboardOrigin,
+        buyerOrigin,
+      );
+      return reply.send({
+        order_id: checkout.order_id,
+        checkout_url: checkout.checkout_url,
+      });
     } catch (error) {
       return sendError(reply, error);
     }
@@ -2579,11 +2590,24 @@ export function createServer({
       if (!ticketTokenPattern.test(request.params.token))
         return ticketRefused(reply);
       try {
-        return await commerce.redeemTicket(
+        const result = await commerce.redeemTicket(
           request.params.token,
           request.ip,
           runLogFor(request),
         );
+        if (result.purchase_handle)
+          setPurchaseHandleCookie(
+            reply,
+            request,
+            result.purchase_handle,
+            dashboardOrigin,
+            buyerOrigin,
+          );
+        return reply.send({
+          entitlement_id: result.entitlement_id,
+          access_secret: result.access_secret,
+          expires_at: result.expires_at,
+        });
       } catch {
         return ticketRefused(reply);
       }
@@ -2601,11 +2625,20 @@ export function createServer({
       if (!ticketTokenPattern.test(request.params.token))
         return ticketRefused(reply);
       try {
-        return await commerce.claimTicketCode(
+        const result = await commerce.claimTicketCode(
           request.params.token,
           request.ip,
           runLogFor(request),
         );
+        if (result.purchase_handle)
+          setPurchaseHandleCookie(
+            reply,
+            request,
+            result.purchase_handle,
+            dashboardOrigin,
+            buyerOrigin,
+          );
+        return reply.send({ claim_code: result.claim_code });
       } catch {
         return ticketRefused(reply);
       }
@@ -2633,11 +2666,25 @@ export function createServer({
     const parsed = claimRedemption.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
     try {
-      return await commerce.redeemClaim(
+      const result = await commerce.redeemClaim(
         parsed.data,
         request.ip,
         runLogFor(request),
       );
+      if (result.purchase_handle)
+        setPurchaseHandleCookie(
+          reply,
+          request,
+          result.purchase_handle,
+          dashboardOrigin,
+          buyerOrigin,
+        );
+      return reply.send({
+        entitlement_id: result.entitlement_id,
+        access_secret: result.access_secret,
+        expires_at: result.expires_at,
+        use_link: result.use_link,
+      });
     } catch (error) {
       return sendError(reply, error);
     }
@@ -2684,59 +2731,122 @@ export function createServer({
         session,
         parsed.data.order_id,
       );
-      return reply
-        .header(
-          'set-cookie',
-          serializeCookie(
-            'fm_purchase',
-            issued.purchase_handle,
-            purchaseCookieAttributes(request, dashboardOrigin, buyerOrigin),
-          ),
-        )
-        .send({ received: true });
+      setPurchaseHandleCookie(
+        reply,
+        request,
+        issued.purchase_handle,
+        dashboardOrigin,
+        buyerOrigin,
+      );
+      return reply.send({ received: true });
     } catch (error) {
       return sendError(reply, error);
     }
   });
 
-  app.get('/v1/public/purchase', async (request, reply) => {
-    const cookieHandle = readCookie(request.headers.cookie, 'fm_purchase');
-    const authorization = request.headers.authorization;
-    const headerHandle = bearer(authorization);
-    if (authorization && !headerHandle) return notFound(reply, 'purchase');
-    if (cookieHandle && headerHandle && cookieHandle !== headerHandle)
-      return notFound(reply, 'purchase');
-    const handle = cookieHandle ?? headerHandle;
-    if (!handle) {
-      if (hasCookie(request.headers.cookie, 'fm_purchase'))
-        reply.header(
-          'set-cookie',
-          clearCookie(
-            'fm_purchase',
-            '/v1/public/purchase',
-            purchaseCookieAttributes(request, dashboardOrigin, buyerOrigin),
-          ),
-        );
-      return notFound(reply, 'purchase');
-    }
-    try {
-      const status = await commerce.purchaseStatus(handle);
-      if (!status) {
-        if (hasCookie(request.headers.cookie, 'fm_purchase'))
-          reply.header(
-            'set-cookie',
-            clearCookie(
-              'fm_purchase',
-              '/v1/public/purchase',
-              purchaseCookieAttributes(request, dashboardOrigin, buyerOrigin),
-            ),
-          );
+  app.get<{ Querystring: { order_id?: string } }>(
+    '/v1/public/purchase',
+    async (request, reply) => {
+      const handles = purchaseHandlesFrom(request.headers.cookie);
+      const requestedOrderId =
+        typeof request.query.order_id === 'string' &&
+        request.query.order_id.trim() !== ''
+          ? request.query.order_id.trim()
+          : null;
+      const authorization = request.headers.authorization;
+      const headerHandle = bearer(authorization);
+      if (authorization && !headerHandle) return notFound(reply, 'purchase');
+      if (headerHandle && handles.length > 0 && !handles.includes(headerHandle))
         return notFound(reply, 'purchase');
+      try {
+        if (headerHandle) {
+          const status = await commerce.purchaseStatus(headerHandle);
+          if (
+            !status ||
+            (requestedOrderId !== null && status.order_id !== requestedOrderId)
+          )
+            return notFound(reply, 'purchase');
+          migrateLegacyPurchaseCookie(
+            reply,
+            request,
+            handles,
+            dashboardOrigin,
+            buyerOrigin,
+          );
+          return status;
+        }
+        if (handles.length === 0) {
+          if (hasCookie(request.headers.cookie, purchaseCookieName))
+            clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
+          return notFound(reply, 'purchase');
+        }
+        if (requestedOrderId !== null) {
+          for (const handle of handles) {
+            const status = await commerce.purchaseStatus(handle);
+            if (status?.order_id === requestedOrderId) {
+              migrateLegacyPurchaseCookie(
+                reply,
+                request,
+                handles,
+                dashboardOrigin,
+                buyerOrigin,
+              );
+              return status;
+            }
+          }
+          return notFound(reply, 'purchase');
+        }
+        for (const handle of handles) {
+          const status = await commerce.purchaseStatus(handle);
+          if (status) {
+            migrateLegacyPurchaseCookie(
+              reply,
+              request,
+              handles,
+              dashboardOrigin,
+              buyerOrigin,
+            );
+            return status;
+          }
+        }
+        if (hasCookie(request.headers.cookie, purchaseCookieName))
+          clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
+        return notFound(reply, 'purchase');
+      } catch (error) {
+        return sendError(reply, error);
       }
-      return status;
+    },
+  );
+
+  app.get('/v1/public/purchases', async (request, reply) => {
+    const handles = purchaseHandlesFrom(request.headers.cookie);
+    const purchases: PurchaseListEntry[] = [];
+    const seen = new Set<string>();
+    try {
+      for (const handle of handles) {
+        const status = await commerce.purchaseStatus(handle);
+        if (!status || seen.has(status.order_id)) continue;
+        seen.add(status.order_id);
+        purchases.push({
+          order_id: status.order_id,
+          offer_name: status.offer_name,
+          created_at: status.created_at,
+          payment_status: status.payment_status,
+          fulfillment_status: status.fulfillment_status,
+          claimed_at: status.claimed_at,
+          access_active: status.access_active,
+          use_link: status.use_link,
+        });
+      }
     } catch (error) {
       return sendError(reply, error);
     }
+    if (
+      purchases.length === 0 &&
+      hasCookie(request.headers.cookie, purchaseCookieName)
+    )
+      clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
+    return reply.send({ purchases });
   });
 
   app.addHook('onSend', async (request, reply, payload) => {
@@ -2812,11 +2922,13 @@ function sessionCookieSite(
   }
 }
 
+type CookieRequest = {
+  protocol: string;
+  headers: Record<string, string | string[] | undefined>;
+};
+
 function purchaseCookieAttributes(
-  request: {
-    protocol: string;
-    headers: Record<string, string | string[] | undefined>;
-  },
+  request: CookieRequest,
   dashboardOrigin: string | undefined,
   buyerOrigin: string | undefined,
 ) {
@@ -2829,12 +2941,92 @@ function purchaseCookieAttributes(
       buyerOrigin === origin &&
       headerValue(request.headers, 'sec-fetch-site') === 'cross-site');
   return {
-    path: '/v1/public/purchase',
-    maxAgeSeconds: 30 * 24 * 60 * 60,
+    path: purchaseCookiePath,
+    maxAgeSeconds: purchaseCookieMaxAgeSeconds,
     sameSite: crossSite ? ('None' as const) : ('Lax' as const),
     secure:
       request.protocol === 'https' || crossSite || isHttpsOrigin(buyerOrigin),
   };
+}
+
+function purchaseHandlesFrom(header: string | undefined): string[] {
+  return purchaseHandlesFromValues(readCookies(header, purchaseCookieName));
+}
+
+function hasLegacyPurchaseCookie(header: string | undefined): boolean {
+  return readCookies(header, purchaseCookieName).some((value) => {
+    const parsed = parsePurchaseCookie(value);
+    return !parsed.list && parsed.handles.length > 0;
+  });
+}
+
+function setPurchaseHandleCookie(
+  reply: FastifyReply,
+  request: CookieRequest,
+  handle: string,
+  dashboardOrigin: string | undefined,
+  buyerOrigin: string | undefined,
+): void {
+  const attributes = purchaseCookieAttributes(
+    request,
+    dashboardOrigin,
+    buyerOrigin,
+  );
+  const cookieHeader = headerValue(request.headers, 'cookie');
+  const handles = addPurchaseHandle(purchaseHandlesFrom(cookieHeader), handle);
+  const cookies = [
+    serializeCookie(
+      purchaseCookieName,
+      encodePurchaseHandles(handles),
+      attributes,
+    ),
+  ];
+  if (hasLegacyPurchaseCookie(cookieHeader))
+    cookies.push(
+      clearCookie(purchaseCookieName, legacyPurchaseCookiePath, attributes),
+    );
+  reply.header('set-cookie', cookies);
+}
+
+function migrateLegacyPurchaseCookie(
+  reply: FastifyReply,
+  request: CookieRequest,
+  handles: string[],
+  dashboardOrigin: string | undefined,
+  buyerOrigin: string | undefined,
+): void {
+  const cookieHeader = headerValue(request.headers, 'cookie');
+  if (!hasLegacyPurchaseCookie(cookieHeader) || handles.length === 0) return;
+  const attributes = purchaseCookieAttributes(
+    request,
+    dashboardOrigin,
+    buyerOrigin,
+  );
+  reply.header('set-cookie', [
+    serializeCookie(
+      purchaseCookieName,
+      encodePurchaseHandles(handles),
+      attributes,
+    ),
+    clearCookie(purchaseCookieName, legacyPurchaseCookiePath, attributes),
+  ]);
+}
+
+function clearPurchaseCookies(
+  reply: FastifyReply,
+  request: CookieRequest,
+  dashboardOrigin: string | undefined,
+  buyerOrigin: string | undefined,
+): void {
+  const attributes = purchaseCookieAttributes(
+    request,
+    dashboardOrigin,
+    buyerOrigin,
+  );
+  reply.header('set-cookie', [
+    clearCookie(purchaseCookieName, purchaseCookiePath, attributes),
+    clearCookie(purchaseCookieName, legacyPurchaseCookiePath, attributes),
+  ]);
 }
 
 function isHttpsOrigin(origin: string | undefined): boolean {
