@@ -359,7 +359,7 @@ function SalePane({
       <div className={claim ? 'facts six' : 'facts'}>
         {fact(
           'Payment',
-          `${order.provider} · ${order.payment_status}`,
+          order.payment_status,
           paidNotes(
             order,
             order.source === 'direct_sale'

@@ -1,18 +1,10 @@
 import type { ReactNode } from 'react';
-import { providerName } from './format';
 
 /**
  * The buyer frame. It is not the console shell: no rail, no project, no
- * status pill. The header names the shop, the remembered purchases and the
- * payment provider only.
+ * status pill. The header names the shop and the remembered purchases only.
  */
-export function BuyerShell({
-  provider,
-  children,
-}: {
-  provider?: string | undefined;
-  children: ReactNode;
-}) {
+export function BuyerShell({ children }: { children: ReactNode }) {
   return (
     <div className="buyer-frame">
       <header className="buyer-band">
@@ -24,11 +16,7 @@ export function BuyerShell({
             Your purchases
           </a>
           <span className="buyer-secure">
-            <span className="buyer-secure-desktop">
-              {provider
-                ? `Secure checkout · ${providerName(provider)}`
-                : 'SECURE'}
-            </span>
+            <span className="buyer-secure-desktop">SECURE</span>
             <span className="buyer-secure-phone">SECURE</span>
           </span>
         </div>

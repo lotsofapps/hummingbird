@@ -3,7 +3,7 @@ import type { PublicItem } from '@hummingbird/contracts';
 import { presentationView } from '@hummingbird/contracts';
 import { api, errorMessage } from './api';
 import { ErrorBanner } from './components';
-import { formatDuration, formatMoney, providerName } from './format';
+import { formatDuration, formatMoney } from './format';
 
 export function EmailRecoveryDisclosure() {
   return (
@@ -244,8 +244,7 @@ export function BuyerOffer({
         {paused ? 'Buy now · paused' : 'Buy now'}
       </button>
       <p className="buyer-fine">
-        Payment by {providerName(item.provider)}. No account needed. By buying,
-        you agree to the seller’s terms.
+        No account needed. By buying, you agree to the seller’s terms.
       </p>
     </form>
   );

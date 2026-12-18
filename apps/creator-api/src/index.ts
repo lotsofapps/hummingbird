@@ -20,7 +20,6 @@ import {
   PostgresConnectionStore,
   PostgresCreatorReadStore,
   PostgresCreatorSettingsStore,
-  PostgresFeeModelStore,
   PostgresLedger,
   PostgresOfferStore,
   PostgresOperatorStore,
@@ -87,7 +86,6 @@ const notifications = createNotificationUseCases({
   encryption,
 });
 const ledger = new PostgresLedger(pool);
-const fees = new PostgresFeeModelStore(pool);
 const creatorEndpoints = parseCreatorEndpointAllowlist(
   process.env.CREATOR_ENDPOINT_ALLOWLIST,
   { production: process.env.NODE_ENV === 'production' },
@@ -163,7 +161,6 @@ const app = createServer({
   offers,
   reads,
   ledger,
-  fees,
   notifications,
   servicePlan,
   creator,

@@ -82,7 +82,6 @@ describe('public Hummingbird guide', () => {
       '### Entitlements',
       '### Claims',
       '### Audit, alerts, and notifications',
-      '### Provider fees',
       '## API reference',
       '## Limits and timeouts',
       '## Security and logging',
@@ -102,7 +101,6 @@ describe('public Hummingbird guide', () => {
       'PUT /v1/notifications',
       'GET /v1/audit?project_id=',
       'GET /v1/alerts?project_id=',
-      'GET /v1/provider-fees',
       'POST /v1/projects/:id/unarchive',
       'POST /v1/projects/:id/demote',
       'POST /v1/usage/hold',
@@ -129,6 +127,9 @@ describe('public Hummingbird guide', () => {
       expect(guideMarkdown).toContain(item);
     }
     expect(guideMarkdown).not.toMatch(/provider[ _-]?connection/i);
+    expect(guideMarkdown).not.toMatch(
+      /provider_discount_ref|provider_price_id|provider-fees|provider\/catalog|provider-price|payment provider/i,
+    );
   });
 
   it('builds the agent index from the same Markdown with structured facts', () => {
@@ -204,7 +205,7 @@ describe('public Hummingbird guide', () => {
 
   it('links purchases from the public buyer frame and the guide from sign-in', () => {
     const buyerFrame = renderToStaticMarkup(
-      <BuyerShell provider="paddle">
+      <BuyerShell>
         <p>Offer</p>
       </BuyerShell>,
     );

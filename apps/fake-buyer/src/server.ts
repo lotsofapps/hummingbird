@@ -410,7 +410,7 @@ export async function runFakeBuyer(
       return null;
     });
 
-    const creatorConnectionId = await step(
+    await step(
       'creator.endpoint.attached',
       async () => {
         const result = accepted(
@@ -509,11 +509,8 @@ export async function runFakeBuyer(
               project_id: creator.projectId,
               slug,
               plan_version_id: planVersion,
-              provider: 'paddle',
               product_ref: 'fake-buyer-product',
-              endpoint_url: options.creatorEndpoint,
               service_id: serviceId,
-              creator_connection_id: creatorConnectionId,
               display_metadata: {
                 name: 'Fake buyer item',
                 description: 'Sold by the fake buyer smoke run.',
@@ -531,22 +528,6 @@ export async function runFakeBuyer(
           linkId: stringField(result.payload, 'link_id'),
         };
         itemLinkId = created.linkId;
-        accepted(
-          await request(
-            options.creatorApiUrl,
-            'PUT',
-            `/v1/items/${created.itemId}/provider-price`,
-            {
-              body: {
-                plan_version_id: planVersion,
-                provider_price_id: 'pri_fake_buyer',
-              },
-              headers: creatorAuth,
-            },
-          ),
-          'PUT',
-          `/v1/items/${created.itemId}/provider-price`,
-        );
         return created;
       },
       (value) => ({ item_id: value.itemId }),

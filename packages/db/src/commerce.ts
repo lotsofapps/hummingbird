@@ -250,7 +250,6 @@ type TicketItemRow = {
   product_ref: string;
   plan_version_id: string;
   plan_current: boolean;
-  provider: TicketItemRecord['provider'];
   creator_connection_id: string | null;
   endpoint_url: string;
   price_minor: string;
@@ -278,7 +277,7 @@ const ticketItemSelect = `SELECT item.creator_id, item.project_id,
   item.id, item.slug, item.product_ref,
   item.plan_version_id,
   (pointer.plan_version_id IS NOT NULL) AS plan_current,
-  item.provider, item.creator_connection_id,
+  item.creator_connection_id,
   item.endpoint_url, plan.price_minor, plan.currency, plan.quota,
   plan.quota_unit, plan.validity_seconds, item.display_metadata,
   item.published_at
@@ -329,7 +328,6 @@ function ticketItemRecord(row: TicketItemRow): TicketItemRecord {
     productRef: row.product_ref,
     planVersionId: row.plan_version_id,
     planCurrent: row.plan_current,
-    provider: row.provider,
     creatorConnectionId: row.creator_connection_id,
     endpointUrl: row.endpoint_url,
     priceMinor: Number(row.price_minor),
@@ -409,7 +407,6 @@ type CouponRow = {
   percent: number | null;
   amount_minor: string | null;
   currency: string | null;
-  provider_discount_ref: string;
 };
 
 type CouponApplication = {
@@ -417,7 +414,6 @@ type CouponApplication = {
   code: string;
   discountMinor: number;
   finalPriceMinor: number;
-  providerDiscountRef: string;
 };
 
 function couponDiscount(
@@ -461,11 +457,9 @@ async function reserveCoupon(
        AND active
        AND (starts_at IS NULL OR starts_at <= $4)
        AND (ends_at IS NULL OR ends_at > $4)
-       AND length(provider_discount_ref) > 0
        AND (max_redemptions IS NULL
             OR reserved_count + redeemed_count < max_redemptions)
-     RETURNING id, code, discount_type, percent, amount_minor, currency,
-       provider_discount_ref`,
+     RETURNING id, code, discount_type, percent, amount_minor, currency`,
     [input.creatorId, input.sellableItemId, normalized, input.now],
   );
   const row = result.rows[0];
@@ -478,7 +472,6 @@ async function reserveCoupon(
     code: row.code,
     discountMinor: discount.discountMinor,
     finalPriceMinor: discount.finalPriceMinor,
-    providerDiscountRef: row.provider_discount_ref,
   };
 }
 
@@ -562,7 +555,6 @@ export class PostgresCommerceStore implements CommerceStore {
       slug: string;
       product_ref: string;
       plan_version_id: string;
-      provider: PurchaseSnapshot['provider'];
       creator_connection_id: string;
       endpoint_url: string;
       price_minor: string;
@@ -572,7 +564,6 @@ export class PostgresCommerceStore implements CommerceStore {
       validity_seconds: string;
       display_metadata: object;
       presentation: unknown;
-      provider_price_id: string | null;
       seller_name: string | null;
       project_name: string;
       operations: Record<string, number>;
@@ -586,7 +577,7 @@ export class PostgresCommerceStore implements CommerceStore {
     }>(
       `SELECT item.id AS sellable_item_id, item.creator_id, item.project_id,
               item.slug,
-              item.product_ref, item.plan_version_id, item.provider,
+              item.product_ref, item.plan_version_id,
               item.creator_connection_id,
               connection.endpoint_url, item.display_metadata,
               item.presentation,
@@ -606,8 +597,7 @@ export class PostgresCommerceStore implements CommerceStore {
               )} AS plan_within_live_slots,
               item.stage AS offer_stage,
               item_service.normalized_path AS service_path,
-              endpoint.endpoint_url AS service_endpoint_url,
-              price_link.provider_price_id
+              endpoint.endpoint_url AS service_endpoint_url
        FROM sellable_item AS item
        JOIN project
          ON project.creator_id = item.creator_id
@@ -632,11 +622,6 @@ export class PostgresCommerceStore implements CommerceStore {
          ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
        JOIN creator_connection AS connection
          ON connection.creator_id = item.creator_id AND connection.id = item.creator_connection_id
-       LEFT JOIN provider_price_link AS price_link
-         ON price_link.creator_id = item.creator_id
-        AND price_link.sellable_item_id = item.id
-        AND price_link.plan_version_id = item.plan_version_id
-        AND price_link.provider = item.provider
        WHERE item.link_id = $1`,
       [linkId],
     );
@@ -655,7 +640,6 @@ export class PostgresCommerceStore implements CommerceStore {
         slug: row.slug,
         productRef: row.product_ref,
         planVersionId: row.plan_version_id,
-        provider: row.provider,
         creatorConnectionId: row.creator_connection_id,
         endpointUrl: row.endpoint_url,
         priceMinor: Number(row.price_minor),
@@ -686,7 +670,6 @@ export class PostgresCommerceStore implements CommerceStore {
         row.service_path,
       ),
     };
-    published.providerPriceId = row.provider_price_id;
     return published;
   }
 
@@ -723,12 +706,9 @@ export class PostgresCommerceStore implements CommerceStore {
       );
       if (prior) return prior;
 
-      // Share-lock the item so a provider change waits for this order insert.
-      const item = await client.query<{
-        provider: PurchaseSnapshot['provider'];
-        plan_version_id: string;
-      }>(
-        `SELECT item.provider, item.plan_version_id
+      // Share-lock the item so a plan change waits for this order insert.
+      const item = await client.query<{ plan_version_id: string }>(
+        `SELECT item.plan_version_id
          FROM sellable_item AS item
          WHERE item.creator_id = $1 AND item.id = $2
          FOR SHARE OF item`,
@@ -736,27 +716,8 @@ export class PostgresCommerceStore implements CommerceStore {
       );
       const current = item.rows[0];
       if (!current) throw new CommerceError('not_found', 'item not found');
-      if (
-        current.provider !== input.snapshot.provider ||
-        current.plan_version_id !== input.snapshot.planVersionId
-      )
+      if (current.plan_version_id !== input.snapshot.planVersionId)
         throw new CommerceError('conflict', 'item changed during checkout');
-      const link = await client.query<{ provider_price_id: string }>(
-        `SELECT provider_price_id FROM provider_price_link
-         WHERE creator_id = $1 AND sellable_item_id = $2
-           AND plan_version_id = $3 AND provider = $4`,
-        [
-          input.snapshot.creatorId,
-          input.snapshot.sellableItemId,
-          input.snapshot.planVersionId,
-          input.snapshot.provider,
-        ],
-      );
-      if (!link.rows[0]?.provider_price_id)
-        throw new CommerceError(
-          'invalid_request',
-          'provider price link is missing',
-        );
 
       const coupon = input.couponCode
         ? await reserveCoupon(client, {
@@ -774,7 +735,6 @@ export class PostgresCommerceStore implements CommerceStore {
           input.snapshot.originalPriceMinor ?? input.snapshot.priceMinor,
         discountMinor: coupon?.discountMinor ?? 0,
         priceMinor: coupon?.finalPriceMinor ?? input.snapshot.priceMinor,
-        providerDiscountRef: coupon?.providerDiscountRef ?? null,
         couponId: coupon?.couponId ?? null,
         couponCode: coupon?.code ?? null,
         ...(input.checkoutNonceHash
@@ -971,7 +931,6 @@ export class PostgresCommerceStore implements CommerceStore {
       orderId,
       creatorId: row.creator_id,
       projectId: row.project_id,
-      provider: row.snapshot.provider,
       paymentStatus: row.payment_status,
       fulfillmentStatus: row.fulfillment_status,
       amountMinor: row.snapshot.priceMinor,
@@ -1171,7 +1130,6 @@ export class PostgresCommerceStore implements CommerceStore {
          AND active
          AND (starts_at IS NULL OR starts_at <= $4)
          AND (ends_at IS NULL OR ends_at > $4)
-         AND length(provider_discount_ref) > 0
          AND (max_redemptions IS NULL
               OR reserved_count + redeemed_count < max_redemptions)`,
       [
@@ -1778,7 +1736,6 @@ export class PostgresCommerceStore implements CommerceStore {
         slug: item.slug,
         productRef: item.productRef,
         planVersionId: item.planVersionId,
-        provider: item.provider,
         creatorConnectionId: item.creatorConnectionId,
         endpointUrl: item.endpointUrl,
         priceMinor: input.amountMinor,
@@ -1789,7 +1746,6 @@ export class PostgresCommerceStore implements CommerceStore {
         metadata: item.displayMetadata,
         originalPriceMinor: item.priceMinor,
         discountMinor: 0,
-        providerPriceId: null,
         checkoutUrl: null,
         couponId: null,
         couponCode: null,

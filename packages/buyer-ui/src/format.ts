@@ -52,13 +52,3 @@ export function formatDuration(seconds: number): string {
   }
   return `${seconds} ${pluralize(seconds, 'second')}`;
 }
-
-const providerNames: Record<string, string> = {
-  stripe: 'Stripe',
-  paddle: 'Paddle',
-  paypal: 'PayPal',
-};
-
-export function providerName(provider: string): string {
-  return providerNames[provider] ?? provider;
-}

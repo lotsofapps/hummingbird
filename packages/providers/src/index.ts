@@ -1,4 +1,3 @@
-export type { ProviderName } from '@hummingbird/contracts/commerce';
 export {
   type CreatorConnectionReader,
   createCreatorService,

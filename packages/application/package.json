@@ -16,10 +16,6 @@
       "types": "./dist/commerce.d.ts",
       "import": "./dist/commerce.js"
     },
-    "./fees": {
-      "types": "./dist/fees.d.ts",
-      "import": "./dist/fees.js"
-    },
     "./offers": {
       "types": "./dist/offers.d.ts",
       "import": "./dist/offers.js"

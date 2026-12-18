@@ -118,11 +118,8 @@ function item(
     project_id: projectId,
     slug,
     plan_version_id: planVersionId,
-    provider: 'stripe' as const,
     product_ref: 'product-1',
-    endpoint_url: 'https://creator.example/api',
     service_id: serviceId,
-    creator_connection_id: creatorConnectionId,
     display_metadata: {
       name: 'Starter',
       description: 'A starter item',
@@ -702,7 +699,7 @@ suite('Postgres offer store', () => {
     );
     const secondCreatorId = secondCreator.rows[0]!.id;
     const secondProjectId = await createDefaultProject(secondCreatorId);
-    const secondConnection = await pool.query<{ id: string }>(
+    await pool.query<{ id: string }>(
       `INSERT INTO creator_connection
          (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
        VALUES ($1, $2, 'https://creator.example/api', 'ciphertext')
@@ -731,7 +728,6 @@ suite('Postgres offer store', () => {
       item: {
         ...item(secondVersion.rows[0]!.id, 'item-one', secondServiceId),
         project_id: secondProjectId,
-        creator_connection_id: secondConnection.rows[0]!.id,
       },
       now,
       audit: {
@@ -762,7 +758,7 @@ suite('Postgres offer store', () => {
       now,
       audit: audit('project_created', 'project', creatorId),
     });
-    const secondConnection = await pool.query<{ id: string }>(
+    await pool.query<{ id: string }>(
       `INSERT INTO creator_connection
          (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
        VALUES ($1, $2, 'https://creator.example/api', 'ciphertext')
@@ -789,7 +785,6 @@ suite('Postgres offer store', () => {
       item: {
         ...item(secondPlan.id, 'item-one', secondServiceId),
         project_id: secondProject.id,
-        creator_connection_id: secondConnection.rows[0]!.id,
       },
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
@@ -858,21 +853,82 @@ suite('Postgres offer store', () => {
     });
   });
 
-  it('requires the item endpoint to match its creator connection', async () => {
+  it('derives the item endpoint, connection and product reference from the project', async () => {
     const planVersion = await createPlan();
+    const created = await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: {
+        ...item(planVersion.id, 'slug-default'),
+        product_ref: '   ',
+      },
+      now,
+      audit: audit('item_created', 'sellable_item', 'slug-default'),
+    });
+    expect(created.endpointUrl).toBe('https://creator.example/api');
+    expect(created.creatorConnectionId).toBe(creatorConnectionId);
+    expect(created.productRef).toBe('slug-default');
+
+    const explicit = await store.createItem({
+      creatorId,
+      projectId,
+      linkId: linkId(),
+      item: {
+        ...item(planVersion.id, 'slug-explicit'),
+        product_ref: ' product-x ',
+      },
+      now,
+      audit: audit('item_created', 'sellable_item', 'slug-explicit'),
+    });
+    expect(explicit.productRef).toBe('product-x');
+
+    const reset = await store.updateItem({
+      creatorId,
+      projectId,
+      itemId: explicit.id,
+      changes: { product_ref: '   ' },
+      now,
+      audit: audit('item_updated', 'sellable_item', explicit.id),
+    });
+    expect(reset.productRef).toBe('slug-explicit');
+  });
+
+  it('normalizes the derived endpoint and refuses an item without a project endpoint', async () => {
+    const planVersion = await createPlan();
+    const second = await store.createProject({
+      creatorId,
+      name: 'No endpoint',
+      now,
+      audit: audit('project_created', 'project', 'No endpoint'),
+    });
+    const barePlan = await store.createPlan({
+      creatorId,
+      projectId: second.id,
+      name: 'bare',
+      plan: plan(),
+      now,
+      audit: audit('plan_created', 'plan_version', 'bare'),
+    });
+    const bareService = await createServiceForProject(
+      second.id,
+      creatorId,
+      '/bare',
+    );
     await expect(
       store.createItem({
         creatorId,
-        projectId,
+        projectId: second.id,
         linkId: linkId(),
-        item: {
-          ...item(planVersion.id),
-          endpoint_url: 'https://other.example/api',
-        },
+        item: item(barePlan.id, 'bare-item', bareService),
         now,
-        audit: audit('item_created', 'sellable_item', 'item-one'),
+        audit: audit('item_created', 'sellable_item', 'bare-item'),
       }),
-    ).rejects.toMatchObject({ code: 'invalid_request' });
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Set the Creator endpoint URL first.',
+    });
+
     const created = await store.createItem({
       creatorId,
       projectId,
@@ -881,117 +937,51 @@ suite('Postgres offer store', () => {
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
     });
+    await pool.query(
+      `UPDATE sellable_item SET creator_connection_id = NULL
+       WHERE creator_id = $1 AND id = $2`,
+      [creatorId, created.id],
+    );
+    await pool.query(
+      'DELETE FROM creator_connection WHERE creator_id = $1 AND project_id = $2',
+      [creatorId, projectId],
+    );
     await expect(
       store.updateItem({
         creatorId,
         projectId,
         itemId: created.id,
-        changes: { endpoint_url: 'https://other.example/api' },
+        changes: { service_id: defaultServiceId },
         now,
         audit: audit('item_updated', 'sellable_item', created.id),
       }),
-    ).rejects.toMatchObject({ code: 'invalid_request' });
-    const unchanged = await store.updateItem({
-      creatorId,
-      projectId,
-      itemId: created.id,
-      changes: { endpoint_url: 'https://creator.example/api' },
-      now,
-      audit: audit('item_updated', 'sellable_item', created.id),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Set the Creator endpoint URL first.',
     });
-    expect(unchanged.endpointUrl).toBe('https://creator.example/api');
-  });
 
-  it('accepts canonical forms of the creator connection endpoint', async () => {
-    const connections = new PostgresConnectionStore(
+    await new PostgresConnectionStore(
       pool,
       createAesGcmEncryption('11'.repeat(32)),
-    );
-    const originConnectionId = await connections.provisionCreator({
+    ).provisionCreator({
       creatorId,
       projectId,
-      endpointUrl: 'https://host.example',
+      endpointUrl: 'https://host.example/',
       bearerToken: 'creator-secret-fixture',
       actorId: 'operator-test',
     });
-    const slashedConnectionId = await connections.provisionCreator({
-      creatorId,
-      projectId,
-      endpointUrl: 'https://slashed.example/',
-      bearerToken: 'creator-secret-fixture',
-      actorId: 'operator-test',
-    });
-    const planVersion = await createPlan();
-    const withSlash = await store.createItem({
+    const canonical = await store.createItem({
       creatorId,
       projectId,
       linkId: linkId(),
-      item: {
-        ...item(planVersion.id, 'origin-slash'),
-        endpoint_url: 'https://host.example/',
-        creator_connection_id: originConnectionId,
-      },
+      item: item(planVersion.id, 'canonical'),
       now,
-      audit: audit('item_created', 'sellable_item', 'origin-slash'),
+      audit: audit('item_created', 'sellable_item', 'canonical'),
     });
-    expect(withSlash.endpointUrl).toBe('https://host.example');
-    const withoutSlash = await store.createItem({
-      creatorId,
-      projectId,
-      linkId: linkId(),
-      item: {
-        ...item(planVersion.id, 'origin-plain'),
-        endpoint_url: 'https://host.example',
-        creator_connection_id: originConnectionId,
-      },
-      now,
-      audit: audit('item_created', 'sellable_item', 'origin-plain'),
-    });
-    expect(withoutSlash.endpointUrl).toBe('https://host.example');
-    const reverse = await store.createItem({
-      creatorId,
-      projectId,
-      linkId: linkId(),
-      item: {
-        ...item(planVersion.id, 'origin-slashed'),
-        endpoint_url: 'https://slashed.example',
-        creator_connection_id: slashedConnectionId,
-      },
-      now,
-      audit: audit('item_created', 'sellable_item', 'origin-slashed'),
-    });
-    expect(reverse.endpointUrl).toBe('https://slashed.example');
-    await expect(
-      store.createItem({
-        creatorId,
-        projectId,
-        linkId: linkId(),
-        item: {
-          ...item(planVersion.id, 'origin-other'),
-          endpoint_url: 'https://other.example',
-          creator_connection_id: originConnectionId,
-        },
-        now,
-        audit: audit('item_created', 'sellable_item', 'origin-other'),
-      }),
-    ).rejects.toMatchObject({ code: 'invalid_request' });
-    await expect(
-      store.createItem({
-        creatorId,
-        projectId,
-        linkId: linkId(),
-        item: {
-          ...item(planVersion.id, 'origin-broken'),
-          endpoint_url: 'not a url',
-          creator_connection_id: originConnectionId,
-        },
-        now,
-        audit: audit('item_created', 'sellable_item', 'origin-broken'),
-      }),
-    ).rejects.toMatchObject({ code: 'invalid_request' });
+    expect(canonical.endpointUrl).toBe('https://host.example');
   });
 
-  it('freezes the provider after the first order', async () => {
+  it('updates product_ref after the first order', async () => {
     const planVersion = await createPlan();
     const created = await store.createItem({
       creatorId,
@@ -1008,17 +998,6 @@ suite('Postgres offer store', () => {
        VALUES ($1, $2, $3, $4, '{}', 'pending', 'awaiting_reservation')`,
       [creatorId, projectId, created.id, planVersion.id],
     );
-    await expect(
-      store.updateItem({
-        creatorId,
-        projectId,
-        itemId: created.id,
-        changes: { provider: 'paddle' },
-        now,
-        audit: audit('item_updated', 'sellable_item', created.id),
-      }),
-    ).rejects.toMatchObject({ code: 'conflict' });
-
     const renamed = await store.updateItem({
       creatorId,
       projectId,
@@ -1077,7 +1056,6 @@ suite('Postgres offer store', () => {
     const changes = {
       plan_version_id: second.id,
       product_ref: 'product-2',
-      provider: 'stripe' as const,
     };
     await store.updateItem({
       creatorId,
@@ -1107,7 +1085,6 @@ suite('Postgres offer store', () => {
     expect(rows.rows[0]!.after_state).toEqual({
       plan_version_id: second.id,
       product_ref: 'product-2',
-      provider: 'stripe',
     });
   });
 
@@ -1851,7 +1828,7 @@ suite('db offers integration', () => {
     expect(audits.rowCount).toBe(0);
   });
 
-  it('refuses to delete a plan referenced by orders, entitlements or price links', async () => {
+  it('refuses to delete a plan referenced by orders or entitlements', async () => {
     const useCases = offersUseCases();
     const target = await useCases.createPlan(creatorId, projectId, {
       name: 'starter',
@@ -1862,7 +1839,7 @@ suite('db offers integration', () => {
       ...planBody(),
     });
     // The item belongs to another plan so the offer check does not fire; the
-    // stored order, entitlement and price link still reference the target.
+    // stored order and entitlement still reference the target.
     const otherItem = await useCases.createItem(
       creatorId,
       projectId,
@@ -1883,20 +1860,12 @@ suite('db offers integration', () => {
        VALUES ($1, $2, $3, $4, 100, now() + interval '1 day', repeat('a', 64))`,
       [creatorId, projectId, order.rows[0]!.id, target.id],
     );
-    await pool.query(
-      `INSERT INTO provider_price_link
-        (creator_id, sellable_item_id, plan_version_id, provider,
-         provider_price_id, acknowledged_at, acknowledged_by)
-       VALUES ($1, $2, $3, 'stripe', 'price_1', $4, 'operator-test')`,
-      [creatorId, otherItem.id, target.id, now],
-    );
-
     await expect(
       useCases.deletePlan(creatorId, projectId, 'starter'),
     ).rejects.toMatchObject({
       code: 'conflict',
       message:
-        'This plan cannot be deleted because stored records still reference its versions: 1 order, 1 entitlement, 1 provider price link.',
+        'This plan cannot be deleted because stored records still reference its versions: 1 order, 1 entitlement.',
     });
 
     expect(
@@ -2534,16 +2503,17 @@ suite('db offers integration', () => {
     expect(added.service_url).toBe('https://moved.example/other');
   });
 
-  it('refuses an item whose endpoint or plan version belongs to another project', async () => {
+  it('refuses an item whose plan version or service belongs to another project', async () => {
     const useCases = offersUseCases();
     const first = await useCases.createPlan(creatorId, projectId, {
       name: 'project-a-plan',
       ...planBody(),
     });
-    const createdItem = await useCases.createItem(creatorId, projectId, {
-      ...item(first.id, 'item-a'),
-      endpoint_url: 'https://creator.example/api',
-    });
+    const createdItem = await useCases.createItem(
+      creatorId,
+      projectId,
+      item(first.id, 'item-a'),
+    );
 
     const second = await store.createProject({
       creatorId,
@@ -2551,12 +2521,10 @@ suite('db offers integration', () => {
       now,
       audit: audit('project_created', 'project', 'Second'),
     });
-    const secondConnection = await pool.query<{ id: string }>(
-      `INSERT INTO creator_connection
-         (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
-       VALUES ($1, $2, 'https://second.example/api', 'ciphertext')
-       RETURNING id`,
-      [creatorId, second.id],
+    const secondService = await createServiceForProject(
+      second.id,
+      creatorId,
+      '/second',
     );
     const secondPlan = await store.createPlan({
       creatorId,
@@ -2567,7 +2535,7 @@ suite('db offers integration', () => {
       audit: audit('plan_created', 'plan_version', 'project-b-plan'),
     });
 
-    // The item is not allowed to name a B plan version or a B endpoint.
+    // The item is not allowed to name a B plan version or a B service.
     await expect(
       store.updateItem({
         creatorId,
@@ -2586,16 +2554,13 @@ suite('db offers integration', () => {
         creatorId,
         projectId,
         itemId: createdItem.id,
-        changes: {
-          creator_connection_id: secondConnection.rows[0]!.id,
-          endpoint_url: 'https://second.example/api',
-        },
+        changes: { service_id: secondService },
         now,
         audit: audit('item_updated', 'sellable_item', createdItem.id),
       }),
     ).rejects.toMatchObject({
       code: 'invalid_request',
-      message: 'creator connection does not belong to the project',
+      message: 'service belongs to another project',
     });
 
     // The refused writes changed nothing.
@@ -2606,6 +2571,7 @@ suite('db offers integration', () => {
     );
     expect(unchanged).toMatchObject({
       planVersionId: first.id,
+      serviceId: defaultServiceId,
       creatorConnectionId,
       endpointUrl: 'https://creator.example/api',
     });

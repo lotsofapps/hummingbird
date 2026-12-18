@@ -14,7 +14,6 @@ const order: OrderView = {
   sellable_item_id: 'item_1',
   slug: 'STG-FIXTURE-MXLUPG9M',
   plan_version_id: 'plan_version_1',
-  provider: 'paddle',
   payment_status: 'paid',
   fulfillment_status: 'fulfilled',
   price_minor: 500,

@@ -18,7 +18,6 @@ import {
 import { PostgresCommerceStore } from './commerce.js';
 import { PostgresConnectionStore } from './connections.js';
 import { applyMigrations } from './migrate.js';
-import { PostgresOfferStore } from './offers.js';
 import { PostgresCreatorReadStore } from './reads.js';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -491,7 +490,6 @@ suite('Postgres commerce store', () => {
       slug: 'item-one',
       productRef: 'product-1',
       planVersionId: plan.rows[0]!.id,
-      provider: 'stripe',
       creatorConnectionId,
       endpointUrl: 'https://creator.example/api',
       priceMinor: 500,
@@ -507,13 +505,6 @@ suite('Postgres commerce store', () => {
       handoffParams: {},
       serviceUrl: null,
     };
-    await pool.query(
-      `INSERT INTO provider_price_link
-        (creator_id, sellable_item_id, plan_version_id, provider,
-         provider_price_id, acknowledged_at, acknowledged_by)
-       VALUES ($1, $2, $3, 'stripe', 'price_test', now(), 'creator-test')`,
-      [creatorId, snapshot.sellableItemId, snapshot.planVersionId],
-    );
   });
 
   afterAll(async () => {
@@ -524,7 +515,6 @@ suite('Postgres commerce store', () => {
     const item = await store.findPublishedItem('commerce0001');
     expect(item).toEqual({
       snapshot,
-      providerPriceId: 'price_test',
       sellerName: 'Default',
       operations: { call: 3 },
       ...publishedContext,
@@ -620,7 +610,6 @@ suite('Postgres commerce store', () => {
           image_url: 'https://img.example/fresh.png',
         },
       },
-      providerPriceId: 'price_test',
       sellerName: 'Default',
       operations: { call: 3 },
       ...publishedContext,
@@ -659,7 +648,6 @@ suite('Postgres commerce store', () => {
       originalPriceMinor: snapshot.priceMinor,
       discountMinor: 0,
       priceMinor: snapshot.priceMinor,
-      providerDiscountRef: null,
       couponId: null,
       couponCode: null,
       checkoutNonceHash: hash('checkout-key'),
@@ -1933,8 +1921,8 @@ suite('Postgres commerce store', () => {
     await pool.query(
       `INSERT INTO coupon
         (creator_id, sellable_item_id, code, normalized_code, discount_type,
-         percent, provider_discount_ref)
-       VALUES ($1, $2, 'SAVE20', 'SAVE20', 'percent', 20, 'provider-coupon-1')`,
+         percent)
+       VALUES ($1, $2, 'SAVE20', 'SAVE20', 'percent', 20)`,
       [creatorId, snapshot.sellableItemId],
     );
 
@@ -1947,7 +1935,6 @@ suite('Postgres commerce store', () => {
       originalPriceMinor: 500,
       discountMinor: 100,
       priceMinor: 400,
-      providerDiscountRef: 'provider-coupon-1',
       couponCode: 'SAVE20',
     });
     const uses = await pool.query<{
@@ -1980,8 +1967,8 @@ suite('Postgres commerce store', () => {
     await pool.query(
       `INSERT INTO coupon
         (creator_id, sellable_item_id, code, normalized_code, discount_type,
-         percent, max_redemptions, provider_discount_ref)
-       VALUES ($1, $2, 'LAST', 'LAST', 'percent', 10, 1, 'provider-coupon-last')`,
+         percent, max_redemptions)
+       VALUES ($1, $2, 'LAST', 'LAST', 'percent', 10, 1)`,
       [creatorId, snapshot.sellableItemId],
     );
 
@@ -2014,9 +2001,9 @@ suite('Postgres commerce store', () => {
     await pool.query(
       `INSERT INTO coupon
         (creator_id, sellable_item_id, code, normalized_code, discount_type,
-         percent, ends_at, provider_discount_ref)
-       VALUES ($1, $2, 'OLD', 'OLD', 'percent', 10, now() - interval '1 hour',
-         'provider-coupon-old')`,
+         percent, ends_at)
+       VALUES ($1, $2, 'OLD', 'OLD', 'percent', 10,
+         now() - interval '1 hour')`,
       [creatorId, snapshot.sellableItemId],
     );
 
@@ -2081,14 +2068,13 @@ suite('Postgres commerce store', () => {
     await pool.query(
       `INSERT INTO coupon
         (creator_id, sellable_item_id, code, normalized_code, discount_type,
-         percent, provider_discount_ref)
-       VALUES ($1, $2, 'EDIT', 'EDIT', 'percent', 20, 'provider-coupon-edit')`,
+         percent)
+       VALUES ($1, $2, 'EDIT', 'EDIT', 'percent', 20)`,
       [creatorId, snapshot.sellableItemId],
     );
     const order = await createCheckoutRecord('coupon-edit', null, 'EDIT');
     await pool.query(
-      `UPDATE coupon SET percent = 50, provider_discount_ref = 'provider-coupon-2'
-       WHERE normalized_code = 'EDIT'`,
+      `UPDATE coupon SET percent = 50 WHERE normalized_code = 'EDIT'`,
     );
 
     const saved = await pool.query<{ snapshot: PurchaseSnapshot }>(
@@ -2098,35 +2084,13 @@ suite('Postgres commerce store', () => {
     expect(saved.rows[0]?.snapshot).toMatchObject({
       discountMinor: 100,
       priceMinor: 400,
-      providerDiscountRef: 'provider-coupon-edit',
       couponCode: 'EDIT',
     });
   });
 
-  it('requires a price link for the item current plan version', async () => {
-    await pool.query(
-      `UPDATE sellable_item SET provider = 'paddle'
-       WHERE creator_id = $1 AND id = $2`,
-      [creatorId, snapshot.sellableItemId],
-    );
-    snapshot.provider = 'paddle';
-
-    await expect(createCheckoutRecord('seller-no-price')).rejects.toMatchObject(
-      {
-        code: 'invalid_request',
-        message: 'provider price link is missing',
-      },
-    );
-
-    await pool.query(
-      `INSERT INTO provider_price_link
-        (creator_id, sellable_item_id, plan_version_id, provider,
-         provider_price_id, acknowledged_at, acknowledged_by)
-       VALUES ($1, $2, $3, 'paddle', 'pri_123', now(), 'creator-test')`,
-      [creatorId, snapshot.sellableItemId, snapshot.planVersionId],
-    );
+  it('starts checkout and refuses a stale plan version', async () => {
     await expect(
-      createCheckoutRecord('seller-with-price'),
+      createCheckoutRecord('seller-no-price'),
     ).resolves.toMatchObject({ orderId: expect.any(String) });
 
     const nextPlan = await pool.query<{ id: string }>(
@@ -2143,111 +2107,12 @@ suite('Postgres commerce store', () => {
        WHERE creator_id = $1 AND id = $2`,
       [creatorId, snapshot.sellableItemId, nextPlan.rows[0]!.id],
     );
-    snapshot.planVersionId = nextPlan.rows[0]!.id;
-    snapshot.priceMinor = 700;
-
     await expect(
-      createCheckoutRecord('seller-stale-price'),
+      createCheckoutRecord('seller-stale-plan'),
     ).rejects.toMatchObject({
-      code: 'invalid_request',
-      message: 'provider price link is missing',
+      code: 'conflict',
+      message: 'item changed during checkout',
     });
-  });
-
-  it('acknowledges a Stripe price and refuses a stale plan version', async () => {
-    const offerStore = new PostgresOfferStore(pool);
-    await pool.query(
-      `DELETE FROM provider_price_link
-       WHERE creator_id = $1 AND sellable_item_id = $2`,
-      [creatorId, snapshot.sellableItemId],
-    );
-
-    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
-      providerPriceId: null,
-    });
-    await expect(createCheckoutRecord('stripe-no-price')).rejects.toMatchObject(
-      {
-        code: 'invalid_request',
-        message: 'provider price link is missing',
-      },
-    );
-
-    const acknowledged = await offerStore.acknowledgeProviderPrice({
-      creatorId,
-      itemId: snapshot.sellableItemId,
-      planVersionId: snapshot.planVersionId,
-      providerPriceId: 'price_stripe_1',
-      actorId: 'creator-service',
-      now: new Date(),
-      audit: {
-        actorType: 'creator_service',
-        actorId: 'creator-service',
-        entityType: 'provider_price_link',
-        entityId: snapshot.sellableItemId,
-        action: 'provider_price_acknowledged',
-        before: {},
-        after: {},
-        occurredAt: new Date(),
-      },
-    });
-    expect(acknowledged).toMatchObject({
-      sellable_item_id: snapshot.sellableItemId,
-      plan_version_id: snapshot.planVersionId,
-      provider: 'stripe',
-      provider_price_id: 'price_stripe_1',
-    });
-    expect(await store.findPublishedItem('commerce0001')).toMatchObject({
-      providerPriceId: 'price_stripe_1',
-    });
-    await expect(
-      createCheckoutRecord('stripe-with-price'),
-    ).resolves.toMatchObject({ orderId: expect.any(String) });
-
-    const nextPlan = await pool.query<{ id: string }>(
-      `INSERT INTO plan_version
-        (creator_id, project_id, version, name, price_minor, currency, quota,
-         quota_unit, validity_seconds, operation_costs)
-       VALUES ($1, $2, 2, 'starter', 700, 'USD', 100, 'credits', 86400,
-         '{"call":3}')
-       RETURNING id`,
-      [creatorId, projectId],
-    );
-    await pool.query(
-      `UPDATE sellable_item SET plan_version_id = $3
-       WHERE creator_id = $1 AND id = $2`,
-      [creatorId, snapshot.sellableItemId, nextPlan.rows[0]!.id],
-    );
-    snapshot.planVersionId = nextPlan.rows[0]!.id;
-    snapshot.priceMinor = 700;
-
-    await expect(
-      createCheckoutRecord('stripe-stale-price'),
-    ).rejects.toMatchObject({
-      code: 'invalid_request',
-      message: 'provider price link is missing',
-    });
-
-    await offerStore.acknowledgeProviderPrice({
-      creatorId,
-      itemId: snapshot.sellableItemId,
-      planVersionId: snapshot.planVersionId,
-      providerPriceId: 'price_stripe_2',
-      actorId: 'creator-service',
-      now: new Date(),
-      audit: {
-        actorType: 'creator_service',
-        actorId: 'creator-service',
-        entityType: 'provider_price_link',
-        entityId: snapshot.sellableItemId,
-        action: 'provider_price_acknowledged',
-        before: {},
-        after: {},
-        occurredAt: new Date(),
-      },
-    });
-    await expect(
-      createCheckoutRecord('stripe-next-price'),
-    ).resolves.toMatchObject({ orderId: expect.any(String) });
   });
 
   it('refuses a forged, other-tenant or expired paid notice and keeps one claim', async () => {

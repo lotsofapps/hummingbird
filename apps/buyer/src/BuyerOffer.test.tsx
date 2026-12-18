@@ -20,7 +20,6 @@ function publicItem(presentation?: ItemPresentation): PublicItem {
     quota: 100,
     quota_unit: 'credits',
     validity_seconds: 86_400,
-    provider: 'stripe',
     endpoint_url: 'https://creator.example/api',
     seller_name: 'Willow Labs',
     operations: { call: 1 },

@@ -115,7 +115,6 @@ export type PurchaseSnapshot = {
   slug: string;
   productRef: string;
   planVersionId: string;
-  provider: 'stripe' | 'paddle' | 'paypal';
   creatorConnectionId: string;
   endpointUrl: string;
   priceMinor: number;
@@ -124,9 +123,8 @@ export type PurchaseSnapshot = {
   quotaUnit: string;
   validitySeconds: number;
   metadata: object;
-  providerPriceId?: string | null;
   checkoutNonceHash?: string;
-  /** The creator's own checkout page; the handoff for every provider. */
+  /** The creator's own checkout page. */
   checkoutUrl?: string | null;
   /** Project mode copied at creation. */
   mode?: ProjectMode;
@@ -142,7 +140,6 @@ export type PurchaseSnapshot = {
   offerServiceUrl?: string | null;
   originalPriceMinor?: number;
   discountMinor?: number;
-  providerDiscountRef?: string | null;
   couponId?: string | null;
   couponCode?: string | null;
 };
@@ -183,7 +180,6 @@ export type ConfirmationWork = {
 
 export type PublishedItem = {
   snapshot: PurchaseSnapshot;
-  providerPriceId?: string | null;
   checkoutUrl?: string | null;
   /** Display name for the buyer page; the project name is the fallback. */
   sellerName?: string;
@@ -239,7 +235,6 @@ export type PaymentOrder = {
   orderId: string;
   creatorId: string;
   projectId: string;
-  provider: PurchaseSnapshot['provider'];
   paymentStatus: PaymentStatus;
   fulfillmentStatus: FulfillmentStatus;
   amountMinor: number;
@@ -269,7 +264,6 @@ export type TicketItemRecord = {
   productRef: string;
   planVersionId: string;
   planCurrent: boolean;
-  provider: PurchaseSnapshot['provider'];
   creatorConnectionId: string | null;
   endpointUrl: string;
   priceMinor: number;
@@ -1179,7 +1173,6 @@ export function createCommerceUseCases({
       quota: snapshot.quota,
       quota_unit: snapshot.quotaUnit,
       validity_seconds: snapshot.validitySeconds,
-      provider: snapshot.provider,
       endpoint_url: snapshot.endpointUrl,
       seller_name: published.sellerName ?? 'the seller',
       operations: published.operations ?? {},
@@ -1190,8 +1183,7 @@ export function createCommerceUseCases({
         onSale.on_sale &&
         published.projectConfig.live.payment_paths.includes(
           'provider_checkout',
-        ) &&
-        published.providerPriceId !== null,
+        ),
       on_sale: onSale,
     };
   }
@@ -1672,11 +1664,6 @@ export function createCommerceUseCases({
             'invalid_request',
             'Direct sale does not start an on-site checkout.',
           );
-        if (!published.providerPriceId)
-          throw new CommerceError(
-            'invalid_request',
-            'provider price link is missing',
-          );
         const snapshot = published.snapshot;
         validatePurchaseSnapshot(snapshot);
         const purchaseNonce = random();
@@ -1684,7 +1671,6 @@ export function createCommerceUseCases({
         created = await store.beginCheckout({
           snapshot: {
             ...snapshot,
-            providerPriceId: published.providerPriceId ?? null,
             mode: 'live',
             paymentPath: liveConfig.payment_paths[0] ?? null,
             checkoutUrl: liveConfig.checkout_url,
@@ -1752,9 +1738,9 @@ export function createCommerceUseCases({
 
       let checkoutUrl: string;
       if (created.snapshot.checkoutUrl) {
-        // Every provider uses the creator's own checkout page. The page reads
-        // the amount, price and order, and carries the checkout key back in the
-        // paid notice; the platform never calls the provider to start a sale.
+        // The creator's own checkout page reads the amount, price and order,
+        // and carries the checkout key back in the paid notice; the platform
+        // never calls an outside service to start a sale.
         let handoff: URL;
         try {
           handoff = new URL(created.snapshot.checkoutUrl);
@@ -1771,17 +1757,6 @@ export function createCommerceUseCases({
           String(created.snapshot.priceMinor),
         );
         handoff.searchParams.set('currency', created.snapshot.currency);
-        handoff.searchParams.set('provider', created.snapshot.provider);
-        if (created.snapshot.providerPriceId)
-          handoff.searchParams.set(
-            'price_id',
-            created.snapshot.providerPriceId,
-          );
-        if (created.snapshot.providerDiscountRef)
-          handoff.searchParams.set(
-            'discount_id',
-            created.snapshot.providerDiscountRef,
-          );
         // Paddle-compatible names are kept so a creator page built for the
         // Paddle handoff does not need a second shape.
         handoff.searchParams.set('custom_data[order_id]', created.orderId);
@@ -1870,7 +1845,7 @@ export function createCommerceUseCases({
     /**
      * A creator-authenticated notice that checkout finished. The order must be
      * theirs and pending, the notice must arrive before `payment_due_at`, and
-     * it records the actual amount and currency the provider reported, even
+     * it records the actual amount and currency the checkout reported, even
      * when they differ from the order snapshot. An accepted notice issues the
      * claim code in the same transaction and emails it afterwards, best effort.
      * A refused notice changes no order state.
@@ -2554,7 +2529,6 @@ export function createCommerceUseCases({
             : null,
         order_id: status.orderId,
         offer_name: metadata.name ?? status.snapshot.slug,
-        provider: status.snapshot.provider,
         endpoint_url: status.snapshot.endpointUrl,
         price_minor: status.snapshot.priceMinor,
         currency: status.snapshot.currency,

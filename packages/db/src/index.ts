@@ -7,7 +7,6 @@ export {
 } from './connections.js';
 export { PostgresCreatorKeyReader, hashCreatorKey } from './auth.js';
 export { PostgresEntitlements } from './entitlements.js';
-export { PostgresFeeModelStore } from './fees.js';
 export { PostgresLedger } from './ledger.js';
 export { readOperationalCounts } from './metrics.js';
 export { PostgresOfferStore } from './offers.js';

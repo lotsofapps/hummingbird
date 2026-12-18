@@ -299,11 +299,6 @@ async function startFixtureMock(options: FixtureMockOptions = {}) {
       items = items.map((entry) => ({ ...entry, ...body }));
       return { body: items[0] };
     }
-    if (
-      request.method === 'PUT' &&
-      path === `/v1/items/${itemId}/provider-price`
-    )
-      return { body: { provider_price_id: body.provider_price_id } };
     if (request.method === 'POST' && path === `/v1/items/${itemId}/publish`) {
       items = items.map((entry) => ({
         ...entry,
@@ -445,7 +440,6 @@ describe('stg-fixtures', () => {
         `GET /v1/items?project_id=${projectId}`,
         `POST /v1/items/${itemId}/unarchive?project_id=${projectId}`,
         `PATCH /v1/items/${itemId}`,
-        `PUT /v1/items/${itemId}/provider-price`,
         `POST /v1/items/${itemId}/publish?project_id=${projectId}`,
         `POST /v1/projects/${projectId}/promote`,
       ]);
@@ -471,14 +465,8 @@ describe('stg-fixtures', () => {
       expect(mock.requests[11]!.body).toMatchObject({
         project_id: projectId,
         plan_version_id: newVersionId,
-        provider: 'paddle',
         product_ref: 'stg-fixture',
         service_id: serviceId,
-        creator_connection_id: connectionId,
-      });
-      expect(mock.requests[12]!.body).toEqual({
-        plan_version_id: newVersionId,
-        provider_price_id: 'pri_stg-fixture',
       });
       expect(
         mock.requests.some(

@@ -8,7 +8,6 @@ import {
   majorToMinor,
   minorToMajor,
   pluralize,
-  providerName,
   providerStateLabel,
   shortId,
 } from './format';
@@ -57,7 +56,6 @@ describe('dashboard formatting', () => {
   });
 
   it('shows provider states as words, never raw keys', () => {
-    expect(providerName('stripe')).toBe('Stripe');
     expect(providerStateLabel('verified')).toBe('Verified');
     expect(providerStateLabel('pending')).toBe('Waiting on Hummingbird');
     expect(providerStateLabel('invalid')).toBe('Needs attention');

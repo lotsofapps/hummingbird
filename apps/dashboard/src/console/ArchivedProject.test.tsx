@@ -68,7 +68,6 @@ const publishedItem: ItemView = {
   slug: 'demo-item',
   link_id: 'demoLink1234',
   plan_version_id: plan.id,
-  provider: 'stripe',
   product_ref: 'prod_demo_1',
   endpoint_url: 'https://creator.example/metadata',
   service_id: null,

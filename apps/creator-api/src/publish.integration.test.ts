@@ -331,11 +331,8 @@ async function startHarness(): Promise<void> {
       project_id: projectId,
       slug: 'item-one',
       plan_version_id: plan.id,
-      provider: 'paddle',
       product_ref: 'product-1',
-      endpoint_url: url,
       service_id: service.id,
-      creator_connection_id: creatorConnectionId,
       display_metadata: {
         name: 'Placeholder',
         description: 'Replaced on publish.',
@@ -348,14 +345,6 @@ async function startHarness(): Promise<void> {
   itemId = item.id;
   linkId = item.linkId;
 
-  await pool.query(
-    `INSERT INTO provider_price_link
-      (creator_id, sellable_item_id, plan_version_id, provider,
-       provider_price_id, acknowledged_at, acknowledged_by)
-     VALUES ($1, $2, $3, 'paddle', 'pri_publish', now(), 'creator-test')`,
-    [creatorId, item.id, plan.id],
-  );
-
   const creator = createCreatorService(connections, {
     allowlist,
     log: (line) => lines.push(JSON.stringify(line)),
@@ -366,7 +355,6 @@ async function startHarness(): Promise<void> {
     offers,
     reads: {} as CreatorReadStore,
     ledger: { balance: async () => null } as unknown as Ledger,
-    fees: { listFeeModels: async () => [] },
     notifications: { set: async () => ({ email: null }) },
     creator,
     connections,
@@ -438,7 +426,6 @@ suite('publish against the fake creator', () => {
       quota: 100,
       quota_unit: 'credits',
       validity_seconds: 86_400,
-      provider: 'paddle',
       endpoint_url: fakeUrl,
       seller_name: 'Default',
       operations: { call: 3 },

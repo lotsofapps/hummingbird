@@ -36,6 +36,7 @@ import {
   EmptyNote,
   ErrorNote,
   Field,
+  HelpToggle,
   LoadingNote,
   RefreshStatus,
   Sheet,
@@ -122,6 +123,7 @@ function OfferEditSheet({
   const [iconUrl, setIconUrl] = useState(item.presentation.icon_url ?? '');
   const [heroUrl, setHeroUrl] = useState(item.presentation.hero_url ?? '');
   const [gallery, setGallery] = useState(item.presentation.gallery_urls);
+  const [productRef, setProductRef] = useState(item.product_ref);
   const [serviceId, setServiceId] = useState(item.service_id ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -156,6 +158,7 @@ function OfferEditSheet({
           hero_url: heroUrl.trim() || null,
           gallery_urls: gallery.map((url) => url.trim()).filter(Boolean),
         },
+        product_ref: productRef.trim(),
         service_id: serviceId,
       });
       onSaved();
@@ -185,19 +188,28 @@ function OfferEditSheet({
         <form className="sect first" onSubmit={save}>
           <div className="k">Display</div>
           <div className="v">
-            <Field label="Name">
+            <Field
+              label="Name"
+              help="The buyer sees this name on the offer page."
+            >
               <input
                 value={displayName}
                 onChange={(event) => setDisplayName(event.target.value)}
               />
             </Field>
-            <Field label="Description">
+            <Field
+              label="Description"
+              help="Shown under the offer name on the buyer page."
+            >
               <textarea
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
             </Field>
-            <Field label="Image">
+            <Field
+              label="Image"
+              help="Shown as the offer image on the buyer page."
+            >
               <select
                 value={imageUrl}
                 onChange={(event) => setImageUrl(event.target.value)}
@@ -216,7 +228,7 @@ function OfferEditSheet({
             </Field>
             <Field
               label="Service"
-              hint="required · picks the service URL the buyer's use link opens"
+              help="Required. Picks the Service URL the buyer's use link opens."
             >
               {services.length > 0 ? (
                 <select
@@ -254,8 +266,25 @@ function OfferEditSheet({
                 </div>
               ) : null}
             </Field>
+            <Field
+              label="Product reference"
+              help="Sent to your service in the availability check to identify this product. Leave blank to use the offer slug."
+            >
+              <input
+                value={productRef}
+                onChange={(event) => setProductRef(event.target.value)}
+                placeholder={`Defaults to ${item.slug}`}
+              />
+            </Field>
             <div className="layout-block">
-              <div className="label">Layout</div>
+              <div className="label">
+                Layout
+                <HelpToggle label="Layout">
+                  {layoutChoices
+                    .map((choice) => `${choice.label}: ${choice.hint}`)
+                    .join(' ')}
+                </HelpToggle>
+              </div>
               <div
                 className="layout-choices"
                 role="radiogroup"
@@ -278,11 +307,13 @@ function OfferEditSheet({
                       onChange={() => setLayout(choice.value)}
                     />
                     <b>{choice.label}</b>
-                    <span>{choice.hint}</span>
                   </label>
                 ))}
               </div>
-              <Field label="Icon URL" hint="square, shown beside the name">
+              <Field
+                label="Icon URL"
+                help="A square image shown beside the name."
+              >
                 <input
                   value={iconUrl}
                   onChange={(event) => setIconUrl(event.target.value)}
@@ -290,7 +321,10 @@ function OfferEditSheet({
                   placeholder="https://…"
                 />
               </Field>
-              <Field label="Hero URL" hint="wide; the item image when blank">
+              <Field
+                label="Hero URL"
+                help="A wide image at the top of the page; the item image is used when blank."
+              >
                 <input
                   value={heroUrl}
                   onChange={(event) => setHeroUrl(event.target.value)}
@@ -298,7 +332,10 @@ function OfferEditSheet({
                   placeholder="https://…"
                 />
               </Field>
-              <Field label="Gallery" hint="up to 5 images">
+              <Field
+                label="Gallery"
+                help="Up to 5 more images for the offer page."
+              >
                 <div className="gallery-rows">
                   {gallery.map((url, index) => (
                     <div className="gallery-row" key={index}>
@@ -461,9 +498,6 @@ function CouponSheet({
   const [max, setMax] = useState(
     coupon?.max_redemptions ? String(coupon.max_redemptions) : '',
   );
-  const [discountRef, setDiscountRef] = useState(
-    coupon?.provider_discount_ref ?? '',
-  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
@@ -482,7 +516,6 @@ function CouponSheet({
               amount_minor: majorToMinor(Number(amount), currency),
             }),
         ...(max.trim() ? { max_redemptions: Number(max) } : {}),
-        provider_discount_ref: discountRef.trim(),
       };
       if (coupon) {
         await api.updateCoupon(coupon.id, base);
@@ -527,7 +560,10 @@ function CouponSheet({
       <form className="sect first" onSubmit={save}>
         <div className="k">Discount</div>
         <div className="v">
-          <Field label="Code">
+          <Field
+            label="Code"
+            help="The code a buyer types at checkout. It is not case sensitive."
+          >
             <input
               value={code}
               onChange={(event) => setCode(event.target.value.toUpperCase())}
@@ -535,7 +571,10 @@ function CouponSheet({
               disabled={Boolean(coupon)}
             />
           </Field>
-          <Field label="Type">
+          <Field
+            label="Type"
+            help="Percent takes a share off the price. Amount takes a fixed amount off in the offer currency."
+          >
             <select
               value={type}
               onChange={(event) =>
@@ -547,7 +586,10 @@ function CouponSheet({
             </select>
           </Field>
           {type === 'percent' ? (
-            <Field label="Percent">
+            <Field
+              label="Percent"
+              help="The discount percentage, from 1 to 99."
+            >
               <input
                 inputMode="numeric"
                 value={percent}
@@ -555,7 +597,10 @@ function CouponSheet({
               />
             </Field>
           ) : (
-            <Field label="Amount">
+            <Field
+              label="Amount"
+              help="The fixed amount off the price, in the offer currency."
+            >
               <input
                 inputMode="decimal"
                 value={amount}
@@ -565,16 +610,9 @@ function CouponSheet({
             </Field>
           )}
           <Field
-            label="Provider discount reference"
-            hint="the coupon id in your provider account"
+            label="Max redemptions"
+            help="The most times buyers can use this code. Leave blank for no limit."
           >
-            <input
-              value={discountRef}
-              onChange={(event) => setDiscountRef(event.target.value)}
-              placeholder="discount_…"
-            />
-          </Field>
-          <Field label="Max redemptions" hint="leave blank for no limit">
             <input
               inputMode="numeric"
               value={max}
@@ -585,9 +623,7 @@ function CouponSheet({
             <button
               type="submit"
               className="btn"
-              disabled={
-                busy || !code.trim() || (!coupon && !discountRef.trim())
-              }
+              disabled={busy || !code.trim()}
               aria-busy={busy || undefined}
             >
               {coupon ? 'Save coupon' : 'Create coupon'}
@@ -1232,11 +1268,6 @@ export function OfferPage({
       );
       return;
     }
-    const creatorConnectionId = item.creator_connection_id;
-    if (!creatorConnectionId) {
-      setError(new Error('This offer has no endpoint to copy.'));
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
@@ -1244,11 +1275,8 @@ export function OfferPage({
         project_id: project.id,
         slug: `${item.slug}-copy`.slice(0, 128),
         plan_version_id: item.plan_version_id,
-        provider: item.provider,
         product_ref: item.product_ref,
-        endpoint_url: item.endpoint_url,
         service_id: item.service_id,
-        creator_connection_id: creatorConnectionId,
         display_metadata: {
           ...item.display_metadata,
           name: `${item.display_metadata.name} copy`.slice(0, 200),
@@ -1406,8 +1434,6 @@ export function OfferPage({
         </div>
         <div className="k">Product</div>
         <div className="v">{item.product_ref}</div>
-        <div className="k">Endpoint</div>
-        <div className="v">{shortUrl(item.endpoint_url)}</div>
         <div className="k">Service URL</div>
         <div className="v">
           {item.service_url

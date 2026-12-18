@@ -22,8 +22,6 @@ import type {
   ProjectServiceView,
   ProjectStatus,
   ProjectView,
-  ProviderCatalogItem,
-  ProviderPriceLinkView,
   PublicItem,
   RenamePlanRequest,
   SaveOfferOptionsRequest,
@@ -49,7 +47,6 @@ export type OfferAudit = {
     | 'plan_version'
     | 'sellable_item'
     | 'coupon'
-    | 'provider_price_link'
     | 'offer_option'
     | 'project_service'
     | 'project';
@@ -112,7 +109,6 @@ export type ItemRecord = {
   slug: string;
   linkId: string;
   planVersionId: string;
-  provider: ItemView['provider'];
   productRef: string;
   endpointUrl: string;
   serviceId: string | null;
@@ -404,22 +400,6 @@ export type OfferStore = {
     audit: OfferAudit;
   }): Promise<ItemRecord>;
   listItems(creatorId: string, projectId: string): Promise<ItemRecord[]>;
-  findProviderPriceLink?(input: {
-    creatorId: string;
-    itemId: string;
-    planVersionId: string;
-    provider: ItemView['provider'];
-  }): Promise<string | null>;
-  providerCatalog?(creatorId: string): Promise<ProviderCatalogItem[]>;
-  acknowledgeProviderPrice?(input: {
-    creatorId: string;
-    itemId: string;
-    planVersionId: string;
-    providerPriceId: string;
-    actorId: string;
-    now: Date;
-    audit: OfferAudit;
-  }): Promise<ProviderPriceLinkView>;
   listCoupons?(creatorId: string): Promise<CouponView[]>;
   findCoupon?(creatorId: string, couponId: string): Promise<CouponView | null>;
   createCoupon?(input: {
@@ -548,7 +528,6 @@ function itemView(
     slug: item.slug,
     link_id: item.linkId,
     plan_version_id: item.planVersionId,
-    provider: item.provider,
     product_ref: item.productRef,
     endpoint_url: item.endpointUrl,
     service_id: item.serviceId,
@@ -1332,7 +1311,10 @@ export function createOfferUseCases({
       const created = await store.createItem({
         creatorId,
         projectId,
-        item: request,
+        item: {
+          ...request,
+          product_ref: request.product_ref?.trim() || request.slug,
+        },
         linkId: newLinkId(),
         now: at,
         audit: {
@@ -1366,7 +1348,10 @@ export function createOfferUseCases({
         projectId,
         name: request.plan.name,
         plan: planInput(request.plan),
-        item: request.item,
+        item: {
+          ...request.item,
+          product_ref: request.item.product_ref?.trim() || request.item.slug,
+        },
         linkId: newLinkId(),
         now: at,
         planAudit: {
@@ -1422,7 +1407,15 @@ export function createOfferUseCases({
           throw new CommerceError('conflict', 'The offer is archived.');
       }
       const at = now();
-      const changes = rawChanges;
+      const changes: ItemChanges = {
+        ...rawChanges,
+        ...(rawChanges.product_ref !== undefined
+          ? {
+              product_ref:
+                rawChanges.product_ref.trim() || (existing?.slug ?? ''),
+            }
+          : {}),
+      };
       const updated = await store.updateItem({
         creatorId,
         projectId,
@@ -1585,17 +1578,9 @@ export function createOfferUseCases({
       );
       if (!version)
         throw new CommerceError('not_found', 'plan version not found');
-      const providerPriceId =
-        (await store.findProviderPriceLink?.({
-          creatorId,
-          itemId: item.id,
-          planVersionId: item.planVersionId,
-          provider: item.provider,
-        })) ?? null;
       return {
         item: itemView(item, await itemOnSale(creatorId, item)),
         plan_version: planView(version),
-        provider_price_id: providerPriceId,
       };
     },
 
@@ -1630,7 +1615,6 @@ export function createOfferUseCases({
         quota: version.quota,
         quota_unit: version.quotaUnit,
         validity_seconds: version.validitySeconds,
-        provider: item.provider,
         endpoint_url: item.endpointUrl,
         seller_name: project?.name ?? 'the seller',
         operations: version.operations,
@@ -1643,40 +1627,6 @@ export function createOfferUseCases({
         on_sale: onSale,
       };
     },
-    async providerCatalog(creatorId: string): Promise<ProviderCatalogItem[]> {
-      return (await store.providerCatalog?.(creatorId)) ?? [];
-    },
-
-    async acknowledgeProviderPrice(
-      creatorId: string,
-      itemId: string,
-      actorId: string,
-      request: { plan_version_id: string; provider_price_id: string },
-    ): Promise<ProviderPriceLinkView> {
-      const at = now();
-      return store.acknowledgeProviderPrice!({
-        creatorId,
-        itemId,
-        planVersionId: request.plan_version_id,
-        providerPriceId: request.provider_price_id,
-        actorId,
-        now: at,
-        audit: audit(
-          'creator_service',
-          creatorId,
-          'provider_price_link',
-          itemId,
-          'provider_price_acknowledged',
-          {},
-          {
-            planVersionId: request.plan_version_id,
-            providerPriceId: request.provider_price_id,
-          },
-          at,
-        ),
-      });
-    },
-
     async listCoupons(creatorId: string): Promise<CouponView[]> {
       return (await store.listCoupons?.(creatorId)) ?? [];
     },

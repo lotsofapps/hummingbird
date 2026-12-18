@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import type {
-  FulfillmentStatus,
-  PaymentStatus,
-  ProviderName,
-} from './commerce.js';
+import type { FulfillmentStatus, PaymentStatus } from './commerce.js';
 import type { ProjectMode } from './offers.js';
 
 export const listQuery = z.object({
@@ -50,52 +46,19 @@ export type AlertsView = {
   alerts: AlertView[];
 };
 
-export const providerFeeQuery = z.object({
-  price_minor: z.coerce.number().int().positive().safe(),
-  currency: z.string().regex(/^[A-Z]{3}$/),
-  country: z
-    .string()
-    .regex(/^[A-Z]{2}$/)
-    .optional(),
-  buyer_region: z
-    .string()
-    .regex(/^[A-Z]{2}$/)
-    .optional(),
-});
-
-export type ProviderFeeQuoteView = {
-  provider: ProviderName;
-  variant: string;
-  fee_minor: number;
-  net_minor: number;
-  effective_bps: number;
-  suggested: boolean;
-  requires_approval: boolean;
-  minimum_for_under_10_percent_minor: number | null;
-  source_url: string;
-  confirmed_at: string;
-};
-
-export type ProviderFeesView = {
-  price_minor: number;
-  currency: string;
-  quotes: ProviderFeeQuoteView[];
-};
-
 export type OrderView = {
   id: string;
   project_id: string;
   sellable_item_id: string;
   slug: string;
   plan_version_id: string;
-  provider: ProviderName;
   payment_status: PaymentStatus;
   fulfillment_status: FulfillmentStatus;
   price_minor: number;
   currency: string;
-  /** Actual amount the provider reported when the order became paid; null while pending. */
+  /** Actual amount reported when the order became paid; null while pending. */
   paid_amount_minor: number | null;
-  /** Actual currency the provider reported when the order became paid; null while pending. */
+  /** Actual currency reported when the order became paid; null while pending. */
   paid_currency: string | null;
   quota: number;
   quota_unit: string;

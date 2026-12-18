@@ -1,9 +1,12 @@
 import {
+  cloneElement,
   createContext,
+  isValidElement,
   useContext,
   useEffect,
   useId,
   useRef,
+  useState,
   type ReactNode,
 } from 'react';
 import type {
@@ -443,21 +446,83 @@ export function Sheet({
   );
 }
 
+/**
+ * A question-mark toggle beside a field label. The usage text stays hidden
+ * until clicked, and the button carries aria-expanded and aria-controls for
+ * keyboard and screen-reader users.
+ */
+export function HelpToggle({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <button
+        type="button"
+        className="help-mark"
+        aria-label={`About ${label}`}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen((value) => !value);
+        }}
+      >
+        ?
+      </button>
+      {open ? (
+        <span id={id} className="help-text mut">
+          {children}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 export function Field({
   label,
   hint,
+  help,
   children,
 }: {
   label: string;
   hint?: ReactNode;
+  help?: ReactNode;
   children: ReactNode;
 }) {
+  const fallbackId = useId();
+  if (!help) {
+    return (
+      <label className="field">
+        <span>{label}</span>
+        {children}
+        {hint ? <span className="mut">{hint}</span> : null}
+      </label>
+    );
+  }
+  const childId = isValidElement<{ id?: string }>(children)
+    ? children.props.id
+    : undefined;
+  const controlId = childId ?? `${fallbackId}-control`;
+  const control =
+    isValidElement<{ id?: string }>(children) && !childId
+      ? cloneElement(children, { id: controlId })
+      : children;
   return (
-    <label className="field">
-      <span>{label}</span>
-      {children}
+    <div className="field">
+      <span>
+        <label htmlFor={controlId}>{label}</label>
+        <HelpToggle label={label}>{help}</HelpToggle>
+      </span>
+      {control}
       {hint ? <span className="mut">{hint}</span> : null}
-    </label>
+    </div>
   );
 }
 

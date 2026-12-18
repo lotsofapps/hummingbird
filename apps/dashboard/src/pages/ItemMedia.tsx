@@ -1,4 +1,4 @@
-import { formatMoney, providerName } from '../format';
+import { formatMoney } from '../format';
 
 /** The bundled images a creator can pick without hosting one. */
 export const defaultImages = [
@@ -71,14 +71,12 @@ export function BuyerCardPreview({
   imageUrl,
   priceMinor,
   currency,
-  provider,
 }: {
   name: string;
   description: string;
   imageUrl: string;
   priceMinor?: number | undefined;
   currency?: string | undefined;
-  provider: string;
 }) {
   const trimmed = imageUrl.trim();
   const showImage = trimmed !== '' && previewable(trimmed);
@@ -104,9 +102,6 @@ export function BuyerCardPreview({
               {priceMinor !== undefined && currency
                 ? formatMoney(priceMinor, currency)
                 : '—'}
-            </span>
-            <span className="buyer-provider">
-              {providerName(provider)} · secure
             </span>
           </div>
         </div>

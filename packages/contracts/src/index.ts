@@ -35,7 +35,6 @@ export type ErrorResponse = {
 };
 
 export {
-  acknowledgeProviderPriceRequest,
   checkoutRequest,
   claimRedemption,
   availabilityResponse,
@@ -46,7 +45,6 @@ export {
   issueClaimCodeRequest,
   mintTicketRequest,
   paidNoticeRequest,
-  paymentEvent,
   recoveryHandleRequest,
   recoveryRequest,
   recoveryVerify,
@@ -55,7 +53,6 @@ export {
   updateCouponRequest,
 } from './commerce.js';
 export type {
-  AcknowledgeProviderPriceRequest,
   AvailabilityResponse,
   CheckoutRequest,
   CheckoutResponse,
@@ -75,7 +72,6 @@ export type {
   MintedTicket,
   MintTicketRequest,
   PaidNoticeRequest,
-  PaymentEvent,
   OperatorRequestKind,
   OperatorRequestView,
   OperatorRequestsView,
@@ -83,7 +79,6 @@ export type {
   PurchaseStatus,
   PurchaseList,
   PurchaseListEntry,
-  ProviderName,
   RecoveryHandleRequest,
   RecoveryHandleResponse,
   RecoveryOrder,
@@ -164,9 +159,6 @@ export type {
   UpdateProjectServiceRequest,
   CouponView,
   CouponsView,
-  ProviderCatalog,
-  ProviderCatalogItem,
-  ProviderPriceLinkView,
 } from './offers.js';
 export {
   paidServicePlanTiers,
@@ -200,14 +192,11 @@ export type {
   EntitlementView,
   NotificationView,
   OrderView,
-  ProviderFeeQuoteView,
-  ProviderFeesView,
   UpdateNotificationRequest,
 } from './reads.js';
 export {
   listQuery,
   projectListQuery,
   projectQuery,
-  providerFeeQuery,
   updateNotificationRequest,
 } from './reads.js';

@@ -67,16 +67,6 @@ export function buyLink(linkId: string, origin: string): string {
   return `${origin.replace(/\/+$/, '')}/buy/${encodeURIComponent(linkId)}`;
 }
 
-const providerNames: Record<string, string> = {
-  stripe: 'Stripe',
-  paddle: 'Paddle',
-  paypal: 'PayPal',
-};
-
-export function providerName(provider: string): string {
-  return providerNames[provider] ?? provider;
-}
-
 /** The `acct_••••7F3Q` shape the console shows for a provider account. */
 export function maskAccount(id: string | null): string {
   if (!id) return 'not set';

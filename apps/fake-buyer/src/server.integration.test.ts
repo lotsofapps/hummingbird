@@ -26,7 +26,6 @@ import {
   PostgresConnectionStore,
   PostgresCreatorKeyReader,
   PostgresCreatorReadStore,
-  PostgresFeeModelStore,
   PostgresLedger,
   PostgresOfferStore,
   PostgresOperationPolicies,
@@ -309,7 +308,6 @@ suite('fake-buyer server', () => {
       offers: new PostgresOfferStore(pool),
       reads: new PostgresCreatorReadStore(pool),
       ledger: new PostgresLedger(pool),
-      fees: new PostgresFeeModelStore(pool),
       notifications: { set: async () => ({ email: null }) },
       servicePlan,
       creator,
@@ -517,7 +515,6 @@ suite('fake-buyer server', () => {
       },
     );
     expect(endpoint.status).toBe(201);
-    const creatorConnectionId = String(endpoint.body.connection_id);
 
     const service = await httpJson(creatorApiUrl, 'POST', '/v1/services', {
       headers: creatorAuth,
@@ -570,11 +567,8 @@ suite('fake-buyer server', () => {
         project_id: projectId,
         slug,
         plan_version_id: planVersionId,
-        provider: 'paddle',
         product_ref: 'direct-use-product',
-        endpoint_url: fakeUrl,
         service_id: serviceId,
-        creator_connection_id: creatorConnectionId,
         display_metadata: {
           name: 'Direct use item',
           description: 'Item with a creator service URL.',
@@ -587,22 +581,6 @@ suite('fake-buyer server', () => {
     const itemId = String(item.body.id);
     const linkId = String(item.body.link_id);
 
-    expect(
-      (
-        await httpJson(
-          creatorApiUrl,
-          'PUT',
-          `/v1/items/${itemId}/provider-price`,
-          {
-            headers: creatorAuth,
-            body: {
-              plan_version_id: planVersionId,
-              provider_price_id: 'pri_direct_use',
-            },
-          },
-        )
-      ).status,
-    ).toBe(200);
     const publish = await httpJson(
       creatorApiUrl,
       'POST',

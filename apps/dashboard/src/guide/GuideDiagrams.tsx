@@ -6,7 +6,7 @@ export function ArchitectureDiagram() {
       viewBox="0 0 900 460"
       xmlns="http://www.w3.org/2000/svg"
       role="img"
-      aria-label="How the buyer, Hummingbird, the creator service and the payment provider connect"
+      aria-label="How the buyer, Hummingbird, the creator service and the checkout page connect"
     >
       <defs>
         <marker
@@ -155,7 +155,7 @@ export function ArchitectureDiagram() {
           fontSize="22"
           fill="#191a1b"
         >
-          PAYMENT PROVIDER
+          CHECKOUT PAGE
         </text>
         <text
           x="40"
@@ -264,7 +264,7 @@ export function PurchaseSequenceDiagram() {
           stroke="#191a1b"
         />
         <text x="830" y="47" textAnchor="middle" fontSize="18">
-          PROVIDER
+          CHECKOUT
         </text>
       </g>
       <g stroke="#191a1b" strokeWidth="1" opacity=".45">
@@ -332,7 +332,7 @@ export function PurchaseSequenceDiagram() {
         </text>
 
         <text x="250" y="360">
-          5 Pays the provider
+          5 Pays on checkout
         </text>
         <text x="648" y="416">
           6 Signed webhook
@@ -570,7 +570,7 @@ export function ClaimPathsDiagram() {
         fontSize="13"
         fill="#3d3a33"
       >
-        Pays the provider. Claim code
+        Pays on checkout. Claim code
       </text>
       <text
         x="32"

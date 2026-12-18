@@ -43,10 +43,10 @@
 // more projects. A missing project is created only on the first run. The
 // project can be sandbox or live; the plan and item names stay stg-fixture.
 // The order is project, configs, endpoint, service, plan version, item,
-// provider price, item publish, then project Go live.
+// item publish, then project Go live.
 //
 // The project saves the fake checkout page above in both its sandbox and live
-// mode configs as Provider checkout, so every offer in the project uses it.
+// mode configs, so every offer in the project uses it.
 // Point the fake's env at the same creator so it can send the paid notice:
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
@@ -702,11 +702,8 @@ try {
     const itemFields = {
       project_id: project.id,
       plan_version_id: version.id,
-      provider: 'paddle',
       product_ref: productRef,
-      endpoint_url: creatorEndpoint,
       service_id: service.id,
-      creator_connection_id: creatorConnectionId,
       display_metadata: displayMetadata,
     };
     if (!item) {
@@ -733,13 +730,6 @@ try {
         await call('PATCH', `/v1/items/${item.id}`, itemFields, creatorAuth)
       ).payload;
     }
-    // Checkout refuses an item with no provider price link.
-    await call(
-      'PUT',
-      `/v1/items/${item.id}/provider-price`,
-      { plan_version_id: version.id, provider_price_id: `pri_${productRef}` },
-      creatorAuth,
-    );
     const published = (
       await call(
         'POST',

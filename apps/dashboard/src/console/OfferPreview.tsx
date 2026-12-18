@@ -18,7 +18,6 @@ export function draftPublicItem(
     quota: plan?.quota ?? 0,
     quota_unit: plan?.quota_unit ?? 'credits',
     validity_seconds: plan?.validity_seconds ?? 0,
-    provider: item.provider,
     endpoint_url: item.endpoint_url,
     seller_name: sellerName,
     operations: plan?.operations ?? {},

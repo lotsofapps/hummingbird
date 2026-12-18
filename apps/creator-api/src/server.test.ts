@@ -3,10 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { Ledger } from '@hummingbird/application';
 import type {
-  FeeModelRecord,
-  FeeModelStore,
-} from '@hummingbird/application/fees';
-import type {
   CheckoutRecord,
   CommerceEncryption,
   CommerceStore,
@@ -137,7 +133,6 @@ function offers(): OfferStore {
         slug: 'item-one',
         linkId: 'itemLink0001',
         planVersionId: plan.id,
-        provider: 'stripe',
         productRef: 'product-1',
         endpointUrl: 'https://creator.example/api',
         creatorConnectionId: 'creator-connection-1',
@@ -354,7 +349,6 @@ function creatorServer(
     offers: options.offers ?? offers(),
     reads: options.reads ?? emptyReads(),
     ledger: { balance: vi.fn() } as unknown as Ledger,
-    fees: { listFeeModels: vi.fn(async () => []) },
     notifications: { set: vi.fn(async () => ({ email: null })) },
     creator: {
       reserve: vi.fn(),
@@ -378,7 +372,6 @@ function app(
   reads: CreatorReadStore = emptyReads(),
   auth?: DashboardAuth,
   ledger: Ledger = { balance: vi.fn() } as unknown as Ledger,
-  fees: FeeModelStore = { listFeeModels: vi.fn(async () => []) },
   dashboardOrigin?: string,
   operational: Pick<CreatorApiDependencies, 'readiness' | 'gauges'> = {},
   deployment: Pick<CreatorApiDependencies, 'trustProxy' | 'logger'> = {},
@@ -389,7 +382,6 @@ function app(
     offers: store,
     reads,
     ledger,
-    fees,
     notifications: {
       set: vi.fn(async () => ({ email: null })),
     },
@@ -629,11 +621,8 @@ describe('creator API routes', () => {
           plan: { name: 'starter', ...planRequest },
           item: {
             slug: 'item-one',
-            provider: 'stripe',
             product_ref: 'product-1',
-            endpoint_url: 'https://creator.example/api',
             service_id: '33333333-3333-4333-8333-333333333333',
-            creator_connection_id: '66666666-6666-4666-8666-666666666666',
             display_metadata: {
               name: 'Starter',
               description: 'A starter item',
@@ -649,11 +638,8 @@ describe('creator API routes', () => {
           project_id: projectId,
           slug: 'item-one',
           plan_version_id: '55555555-5555-4555-8555-555555555555',
-          provider: 'stripe',
           product_ref: 'product-1',
-          endpoint_url: 'https://creator.example/api',
           service_id: '33333333-3333-4333-8333-333333333333',
-          creator_connection_id: '66666666-6666-4666-8666-666666666666',
           display_metadata: {
             name: 'Starter',
             description: 'A starter item',
@@ -871,11 +857,8 @@ describe('creator API routes', () => {
         },
         item: {
           slug: 'item-one',
-          provider: 'stripe',
           product_ref: 'product-1',
-          endpoint_url: 'https://creator.example/api',
           service_id: '33333333-3333-4333-8333-333333333333',
-          creator_connection_id: '22222222-2222-4222-8222-222222222222',
           display_metadata: {
             name: 'Starter',
             description: 'A starter item',
@@ -919,11 +902,8 @@ describe('creator API routes', () => {
         },
         item: {
           slug: 'item-one',
-          provider: 'stripe',
           product_ref: 'product-1',
-          endpoint_url: 'https://creator.example/api',
           service_id: '33333333-3333-4333-8333-333333333333',
-          creator_connection_id: '22222222-2222-4222-8222-222222222222',
           display_metadata: {
             name: 'Starter',
             description: 'A starter item',
@@ -954,7 +934,6 @@ describe('creator API routes', () => {
     server = app(
       offers(),
       'operator-secret',
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1161,7 +1140,6 @@ describe('creator-api server', () => {
     sellableItemId: 'item-1',
     slug: 'item-one',
     planVersionId: 'plan-1',
-    provider: 'stripe',
     paymentStatus: 'paid',
     fulfillmentStatus: 'fulfilled',
     priceMinor: 500,
@@ -1279,7 +1257,6 @@ describe('creator-api server', () => {
       '/v1/connections',
       '/v1/audit',
       '/v1/alerts',
-      '/v1/provider-fees?price_minor=500&currency=USD',
     ]) {
       const response = await server.inject({ method: 'GET', url });
       expect(response.statusCode).toBe(401);
@@ -1832,7 +1809,6 @@ describe('creator-api server', () => {
       offers: offers(),
       reads: emptyReads(),
       ledger: { balance: vi.fn() } as unknown as Ledger,
-      fees: { listFeeModels: vi.fn(async () => []) },
       notifications: { set: vi.fn(async () => ({ email: null })) },
       creator: {
         reserve: vi.fn(),
@@ -2380,67 +2356,11 @@ describe('creator-api server', () => {
     ).resolves.not.toBeNull();
   });
 
-  it('quotes fees for every eligible provider', async () => {
-    const feeModel: FeeModelRecord = {
-      provider: 'stripe',
-      variant: 'standard',
-      rateBps: 290,
-      fixedMinor: 30,
-      currency: 'USD',
-      minPriceMinor: null,
-      maxPriceMinor: null,
-      creatorCountries: [],
-      buyerRegions: [],
-      requiresApproval: false,
-      sourceUrl: 'https://stripe.com/pricing',
-      confirmedAt: new Date('2026-11-04T00:00:00Z'),
-    };
-    const fees: FeeModelStore = {
-      listFeeModels: vi.fn(async () => [
-        feeModel,
-        {
-          ...feeModel,
-          provider: 'paddle' as const,
-          rateBps: 500,
-          fixedMinor: 50,
-        },
-      ]),
-    };
-    server = app(offers(), undefined, undefined, undefined, undefined, fees);
-    const response = await server.inject({
-      method: 'GET',
-      url: '/v1/provider-fees?price_minor=500&currency=USD&country=US',
-      headers: { authorization: 'Bearer creator-key' },
-    });
-    expect(response.statusCode).toBe(200);
-    const body = response.json();
-    expect(body.price_minor).toBe(500);
-    expect(body.quotes).toHaveLength(2);
-    expect(body.quotes[0]).toMatchObject({
-      provider: 'stripe',
-      suggested: true,
-      fee_minor: 45,
-    });
-    expect(body.quotes[1]).toMatchObject({
-      provider: 'paddle',
-      suggested: false,
-      fee_minor: 75,
-    });
-
-    const invalid = await server.inject({
-      method: 'GET',
-      url: '/v1/provider-fees?price_minor=0&currency=usd',
-      headers: { authorization: 'Bearer creator-key' },
-    });
-    expect(invalid.statusCode).toBe(400);
-  });
-
   it('allows the configured dashboard origin with credentials', async () => {
     server = app(
       offers(),
       undefined,
       reads({}),
-      undefined,
       undefined,
       undefined,
       'https://dash.example',
@@ -2802,7 +2722,6 @@ describe('dashboard sign-in routes', () => {
       readStore(),
       auth,
       undefined,
-      undefined,
       'https://api.example',
     );
     const response = await server.inject({
@@ -2829,7 +2748,6 @@ describe('dashboard sign-in routes', () => {
       undefined,
       readStore(),
       auth,
-      undefined,
       undefined,
       'https://dash.example',
     );
@@ -2866,7 +2784,6 @@ describe('dashboard sign-in routes', () => {
       undefined,
       readStore(),
       auth,
-      undefined,
       undefined,
       undefined,
       {},
@@ -3364,7 +3281,6 @@ describe('creator-api server', () => {
       auth,
       undefined,
       undefined,
-      undefined,
       {},
       {
         logger: {
@@ -3423,7 +3339,6 @@ describe('creator-api server', () => {
       undefined,
       readStore([]),
       auth,
-      undefined,
       undefined,
       undefined,
       {},
@@ -3678,7 +3593,6 @@ describe('creator-api server', () => {
       offers: offers(),
       reads: emptyReads(),
       ledger: { balance: vi.fn() } as unknown as Ledger,
-      fees: { listFeeModels: vi.fn(async () => []) },
       notifications: {
         set: vi.fn(async () => ({ email: null })),
       },
@@ -4075,7 +3989,6 @@ describe('creator-api server', () => {
       sellableItemId: 'item-1',
       slug: 'item-one',
       planVersionId: 'plan-1',
-      provider: 'stripe',
       paymentStatus: 'paid',
       fulfillmentStatus: 'fulfilled',
       priceMinor: 500,
@@ -4170,7 +4083,6 @@ describe('creator-api server', () => {
               slug: 'item-one',
               linkId: 'itemLink0001',
               planVersionId: plan.id,
-              provider: 'stripe',
               productRef: 'product-1',
               endpointUrl: 'https://creator.example/api',
               creatorConnectionId: null,
@@ -4220,7 +4132,6 @@ describe('creator-api server', () => {
       quota: 100,
       quota_unit: 'credits',
       validity_seconds: 86_400,
-      provider: 'stripe',
       endpoint_url: 'https://creator.example/api',
       seller_name: 'Default',
       operations: {},
@@ -4258,7 +4169,6 @@ describe('creator-api server', () => {
       slug: 'item-one',
       linkId: 'itemLink0001',
       planVersionId: planId,
-      provider: 'stripe',
       productRef: 'product-1',
       endpointUrl: 'https://creator.example/api',
       creatorConnectionId: null,
@@ -4282,7 +4192,6 @@ describe('creator-api server', () => {
       createdAt: new Date('2026-01-01T00:00:00Z'),
     });
     vi.mocked(store.listPlans).mockResolvedValue([{ ...plan, id: planId }]);
-    store.findProviderPriceLink = vi.fn(async () => 'price_1');
     server = app(store);
 
     const itemResponse = await server.inject({
@@ -4294,7 +4203,6 @@ describe('creator-api server', () => {
     expect(itemResponse.json()).toMatchObject({
       item: { id: itemId, slug: 'item-one', plan_version_id: planId },
       plan_version: { id: planId, version: 1 },
-      provider_price_id: 'price_1',
     });
 
     const planResponse = await server.inject({
@@ -4332,7 +4240,6 @@ describe('creator-api server', () => {
       slug: 'item-one',
       linkId: 'itemLink0001',
       planVersionId: plan.id,
-      provider: 'stripe',
       productRef: 'product-1',
       endpointUrl: 'https://creator.example/api',
       creatorConnectionId: null,
@@ -4358,7 +4265,6 @@ describe('creator-api server', () => {
     vi.mocked(store.listPlans).mockResolvedValue([
       { ...plan, projectId: otherProjectId },
     ]);
-    store.findProviderPriceLink = vi.fn(async () => 'price_1');
     server = app(store);
 
     const response = await server.inject({
@@ -4370,7 +4276,6 @@ describe('creator-api server', () => {
     expect(response.json()).toMatchObject({
       item: { id: itemId, project_id: otherProjectId },
       plan_version: { id: plan.id, version: 1 },
-      provider_price_id: 'price_1',
     });
     expect(store.findItem).toHaveBeenCalledWith('creator-1', null, itemId);
     expect(store.listPlans).toHaveBeenCalledWith('creator-1', otherProjectId);
@@ -4441,7 +4346,6 @@ describe('creator-api server', () => {
       slug: 'item-one',
       linkId: 'link-one',
       planVersionId: plan.id,
-      provider: 'stripe',
       productRef: 'product-1',
       endpointUrl: 'https://creator.example/api',
       serviceId: input.changes.service_id ?? serviceId,
@@ -4502,10 +4406,7 @@ describe('creator-api server', () => {
     const headers = { authorization: 'Bearer creator-key' };
     const item = {
       slug: 'item-one',
-      provider: 'stripe',
       product_ref: 'product-1',
-      endpoint_url: 'https://creator.example/api',
-      creator_connection_id: '22222222-2222-4222-8222-222222222222',
       display_metadata: {
         name: 'Starter',
         description: 'A starter item',
@@ -4564,7 +4465,6 @@ describe('creator-api server', () => {
       slug: 'item-one',
       linkId: 'link-one',
       planVersionId: plan.id,
-      provider: 'stripe',
       productRef: 'product-1',
       endpointUrl: 'https://creator.example/api',
       creatorConnectionId: '22222222-2222-4222-8222-222222222222',
@@ -4615,7 +4515,6 @@ describe('creator-api server', () => {
         slug: 'item-one',
         linkId: 'link-one',
         planVersionId: plan.id,
-        provider: 'stripe',
         productRef: 'product-1',
         endpointUrl: 'https://creator.example/api',
         creatorConnectionId: null,
@@ -4666,7 +4565,6 @@ describe('creator-api server', () => {
       orderId,
       creatorId: 'creator-1',
       projectId,
-      provider: 'paddle' as const,
       paymentStatus: 'pending' as const,
       fulfillmentStatus: 'awaiting_payment' as const,
       amountMinor: 500,
@@ -4773,7 +4671,6 @@ describe('creator API operational routes', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       {
         readiness,
       },
@@ -4792,7 +4689,6 @@ describe('creator API operational routes', () => {
       offers(),
       undefined,
       emptyReads(),
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -4815,7 +4711,6 @@ describe('creator API operational routes', () => {
       offers(),
       undefined,
       emptyReads(),
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -4843,7 +4738,6 @@ describe('creator API operational routes', () => {
       offers(),
       undefined,
       emptyReads(),
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -4928,7 +4822,6 @@ function purchaseServer(
     slug: 'starter-pack',
     productRef: 'starter-product',
     planVersionId: 'plan-v1',
-    provider: 'stripe' as const,
     creatorConnectionId: 'creator-connection',
     endpointUrl: 'https://creator.example/fulfillment',
     priceMinor: 500,
@@ -4971,7 +4864,6 @@ function purchaseServer(
     findPublishedItem: vi.fn(async () => ({
       snapshot,
       metadataExpiresAt: new Date(Date.now() + 60_000),
-      providerPriceId: 'price_1',
       checkoutUrl: 'https://creator.example/checkout',
       projectStatus: 'live' as const,
       projectConfig: {
@@ -5037,7 +4929,6 @@ function purchaseServer(
     offers: offers(),
     reads: emptyReads(),
     ledger: { balance: vi.fn() } as unknown as Ledger,
-    fees: { listFeeModels: vi.fn(async () => []) },
     notifications: {
       set: vi.fn(async () => ({ email: null })),
     },
@@ -5859,7 +5750,6 @@ describe('operator support recovery', () => {
       offers: offers(),
       reads: emptyReads(),
       ledger: { balance: vi.fn() } as unknown as Ledger,
-      fees: { listFeeModels: vi.fn(async () => []) },
       notifications: {
         set: vi.fn(async () => ({ email: null })),
       },
@@ -6007,7 +5897,6 @@ describe('creator alert and notification routes', () => {
         listAlerts: vi.fn<CreatorReadStore['listAlerts']>(async () => alerts),
       },
       ledger: { balance: vi.fn() } as unknown as Ledger,
-      fees: { listFeeModels: vi.fn(async () => []) },
       notifications,
       creator: {
         reserve: vi.fn(),
@@ -6121,7 +6010,6 @@ describe('deployment contract', () => {
     const lines: string[] = [];
     server = app(
       offers(),
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -6944,7 +6832,6 @@ describe('off-platform ticket routes', () => {
         productRef: 'product-1',
         planVersionId: '11111111-1111-4111-8111-111111111111',
         planCurrent: true,
-        provider: 'stripe' as const,
         creatorConnectionId: 'connection-1',
         endpointUrl: 'https://creator.example/metadata',
         priceMinor: 500,
@@ -7045,7 +6932,6 @@ describe('off-platform ticket routes', () => {
         productRef: 'product-1',
         planVersionId: '11111111-1111-4111-8111-111111111111',
         planCurrent: true,
-        provider: 'stripe' as const,
         creatorConnectionId: 'connection-1',
         endpointUrl: 'https://creator.example/metadata',
         priceMinor: 500,
@@ -7177,7 +7063,6 @@ describe('off-platform ticket routes', () => {
         productRef: 'product-1',
         planVersionId: '11111111-1111-4111-8111-111111111111',
         planCurrent: true,
-        provider: 'stripe' as const,
         creatorConnectionId: 'connection-1',
         endpointUrl: 'https://creator.example/metadata',
         priceMinor: 500,
@@ -7327,7 +7212,6 @@ describe('off-platform ticket routes', () => {
         productRef: 'product-1',
         planVersionId: '11111111-1111-4111-8111-111111111111',
         planCurrent: true,
-        provider: 'stripe' as const,
         creatorConnectionId: 'connection-1',
         endpointUrl: 'https://creator.example/metadata',
         priceMinor: 500,

@@ -972,14 +972,13 @@ suite('Off-platform tickets', () => {
     });
     expect(ticket.rows[0]!.spent_at).toBeTruthy();
 
-    // No provider price link or coupon took part in the sale.
-    for (const table of ['provider_price_link', 'coupon_redemption']) {
-      expect(
-        await pool.query(`SELECT 1 FROM ${table} WHERE creator_id = $1`, [
-          seeded.creatorId,
-        ]),
-      ).toMatchObject({ rowCount: 0 });
-    }
+    // No coupon took part in the sale.
+    expect(
+      await pool.query(
+        'SELECT 1 FROM coupon_redemption WHERE creator_id = $1',
+        [seeded.creatorId],
+      ),
+    ).toMatchObject({ rowCount: 0 });
 
     const claim = await pool.query<{
       code_hash: string;

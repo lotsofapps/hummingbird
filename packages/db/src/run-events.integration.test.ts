@@ -67,7 +67,7 @@ suite('db run events integration', () => {
        RETURNING id`,
       [creatorId, projectId],
     );
-    const item = await pool.query<{ id: string }>(
+    await pool.query<{ id: string }>(
       `INSERT INTO sellable_item
         (creator_id, project_id, slug, link_id, plan_version_id, provider,
          product_ref, endpoint_url, creator_connection_id,
@@ -77,13 +77,6 @@ suite('db run events integration', () => {
          'published')
        RETURNING id`,
       [creatorId, projectId, plan.rows[0]!.id, creatorConnectionId],
-    );
-    await pool.query(
-      `INSERT INTO provider_price_link
-        (creator_id, sellable_item_id, plan_version_id, provider,
-         provider_price_id, acknowledged_at, acknowledged_by)
-       VALUES ($1, $2, $3, 'stripe', 'price_test', now(), 'creator-test')`,
-      [creatorId, item.rows[0]!.id, plan.rows[0]!.id],
     );
   });
 

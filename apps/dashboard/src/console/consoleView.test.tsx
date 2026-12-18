@@ -61,7 +61,6 @@ function order(id: string, mode: ProjectMode): OrderView {
     sellable_item_id: 'item_1',
     slug: 'demo-item',
     plan_version_id: 'plan_1',
-    provider: 'stripe',
     payment_status: 'paid',
     fulfillment_status: 'fulfilled',
     price_minor: 2000,

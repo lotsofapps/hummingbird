@@ -20,7 +20,6 @@ const snapshot: PurchaseSnapshot = {
   slug: 'starter',
   productRef: 'product-1',
   planVersionId: 'plan-1',
-  provider: 'stripe',
   creatorConnectionId: 'creator-connection-1',
   endpointUrl: 'https://creator.example/api',
   priceMinor: 500,
@@ -77,7 +76,6 @@ function fixture(
       ...saleBase,
       projectConfig: fixtureConfig,
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      providerPriceId: 'price-1',
     })),
     findCheckout: vi.fn(async () => record),
     beginCheckout: vi.fn(async (input) => {
@@ -123,7 +121,6 @@ function fixture(
       orderId: 'order-1',
       creatorId: 'creator-1',
       projectId: 'project-1',
-      provider: 'stripe' as const,
       paymentStatus: 'pending' as const,
       fulfillmentStatus: 'awaiting_payment' as const,
       amountMinor: 500,
@@ -298,7 +295,6 @@ describe('commerce use cases', () => {
       ...saleBase,
       projectStatus: 'sandbox',
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      providerPriceId: 'price-1',
     });
     await expect(
       f.useCases.checkout({
@@ -335,7 +331,6 @@ describe('commerce use cases', () => {
         live: { ...projectConfig.live, payment_paths: [], checkout_url: null },
       },
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      providerPriceId: 'price-1',
     });
     await expect(
       g.useCases.checkout({
@@ -360,7 +355,6 @@ describe('commerce use cases', () => {
         },
       },
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      providerPriceId: 'price-1',
     });
     await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
       purchasable: true,
@@ -390,7 +384,6 @@ describe('commerce use cases', () => {
         },
       },
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      providerPriceId: 'price-1',
     });
     await expect(g.useCases.getPublicItem('starter')).resolves.toMatchObject({
       purchasable: false,
@@ -419,7 +412,6 @@ describe('commerce use cases', () => {
       ...saleBase,
       projectConfig: { ...projectConfig, live },
       snapshot: { ...snapshot, metadata: cachedMetadata },
-      providerPriceId: 'price-1',
     });
     const result = await f.useCases.checkout({
       sellable_item_link_id: 'starter',
@@ -431,7 +423,7 @@ describe('commerce use cases', () => {
     expect(handoff.searchParams.get('offer_slug')).toBe('starter');
     expect(handoff.searchParams.get('offer_name')).toBe('Starter');
     expect(handoff.searchParams.get('plan_version_id')).toBe('plan-1');
-    expect(handoff.searchParams.get('price_id')).toBe('price-1');
+    expect(handoff.searchParams.has('price_id')).toBe(false);
     expect(handoff.searchParams.get('order_id')).toBe('order-1');
     expect(handoff.searchParams.get('checkout_key')).toBeTruthy();
     expect(handoff.searchParams.get('params')).toBe(
@@ -520,7 +512,6 @@ describe('commerce use cases', () => {
         priceMinor: 900,
         metadata: cachedMetadata,
       },
-      providerPriceId: 'price-1',
     });
     const retry = await f.useCases.checkout(request);
     expect(retry.order_id).toBe(first.order_id);
@@ -1102,7 +1093,6 @@ describe('commerce use cases', () => {
       quota: 100,
       quota_unit: 'credits',
       validity_seconds: 86400,
-      provider: 'stripe',
       endpoint_url: 'https://creator.example/api',
       seller_name: 'the seller',
       operations: {},
@@ -1122,31 +1112,6 @@ describe('commerce use cases', () => {
       serviceUrl: null,
     });
     expect(f.reserve).not.toHaveBeenCalled();
-  });
-
-  it('refuses a published item until its provider price is acknowledged', async () => {
-    const f = fixture();
-    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
-      ...saleBase,
-      snapshot: { ...snapshot, metadata: cachedMetadata },
-      providerPriceId: null,
-    });
-
-    await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
-      available: true,
-      unavailable_reason: null,
-      purchasable: false,
-    });
-    await expect(
-      f.useCases.checkout({
-        sellable_item_link_id: 'starter',
-        idempotency_key: 'key',
-      }),
-    ).rejects.toMatchObject({
-      code: 'invalid_request',
-      message: 'provider price link is missing',
-    });
-    expect(f.store.beginCheckout).not.toHaveBeenCalled();
   });
 
   it('shows the reason the creator returned when availability is false', async () => {

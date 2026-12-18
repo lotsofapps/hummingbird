@@ -77,7 +77,7 @@ export function GuidePage() {
               <h2 className="sec">How it fits together</h2>
               <p className="note">
                 Four parties. The buyer never gets a Hummingbird account. The
-                payment provider talks to the creator’s service, not to
+                checkout page talks to the creator’s service, not to
                 Hummingbird.
               </p>
               <div className="figure">
@@ -119,16 +119,11 @@ export function GuidePage() {
                 </div>
                 <div className="st">
                   <div className="num">5</div>
-                  <h3>Provider price</h3>
-                  <p>Record the price from the provider.</p>
-                </div>
-                <div className="st">
-                  <div className="num">6</div>
                   <h3>Publish</h3>
                   <p>The item gets its buy link.</p>
                 </div>
                 <div className="st">
-                  <div className="num">7</div>
+                  <div className="num">6</div>
                   <h3>Go live</h3>
                   <p>
                     An active plan with live-service capacity moves the project
@@ -184,22 +179,15 @@ export function GuidePage() {
                   <h3>Plan and offer</h3>
                   <p>
                     A plan version holds price, currency, quota, validity, and
-                    the cost of each operation. The item names that version, the
-                    connection, and a service from the project's service list.
+                    the cost of each operation. The item names that version and
+                    a service from the project's service list. The platform
+                    derives its endpoint from the project's latest Creator
+                    endpoint, and its product reference defaults to the slug.
                   </p>
                   <div className="next">Next: item id, link id</div>
                 </div>
                 <div className="srow">
                   <div className="num">5</div>
-                  <h3>Provider price</h3>
-                  <p>
-                    Record the price id from the provider account on the current
-                    plan version. A Direct sale does not need this.
-                  </p>
-                  <div className="next">Next: acknowledged price</div>
-                </div>
-                <div className="srow">
-                  <div className="num">6</div>
                   <h3>Publish</h3>
                   <p>
                     Publishing uses the display metadata saved on the offer. The
@@ -209,7 +197,7 @@ export function GuidePage() {
                   <div className="next">Next: buy link</div>
                 </div>
                 <div className="srow">
-                  <div className="num">7</div>
+                  <div className="num">6</div>
                   <h3>Go live</h3>
                   <p>
                     Choose a plan. After the platform subscription payment is
@@ -316,14 +304,12 @@ export function GuidePage() {
             </section>
 
             <section className="chapter" id="off">
-              <p className="kicker">
-                Path 4 · paid outside the provider checkout
-              </p>
+              <p className="kicker">Path 4 · paid outside the checkout page</p>
               <h2 className="sec">Direct sale</h2>
               <p className="note">
                 Use this when the buyer paid by bank transfer, chat, invoice, or
                 cash. Hummingbird does not see that money and does not verify a
-                provider. The creator records the sale. It makes no creator
+                payment. The creator records the sale. It makes no creator
                 reservation call, and it joins the same claim and ledger.
               </p>
               <div className="figure">
@@ -434,7 +420,7 @@ export function GuidePage() {
                     <td>Operator routes only.</td>
                   </tr>
                   <tr>
-                    <td className="k">Payment provider</td>
+                    <td className="k">Checkout page</td>
                     <td>Signed webhook, to the creator service</td>
                     <td>
                       The creator verifies it, then sends the paid notice.
@@ -466,7 +452,7 @@ export function GuidePage() {
                 <li>Integration links and tokens</li>
                 <li>Recovery sessions and codes</li>
                 <li>Checkout keys</li>
-                <li>Provider webhook secrets and payloads</li>
+                <li>Payment webhook secrets and payloads</li>
                 <li>Buyer or recovery email</li>
                 <li>Authorization and cookie headers</li>
               </ul>
@@ -533,10 +519,7 @@ export function GuidePage() {
                   <tr>
                     <td className="k">Setup</td>
                     <td>Creator</td>
-                    <td>
-                      Keys, projects, endpoints, plans, offers, provider price,
-                      coupons.
-                    </td>
+                    <td>Keys, projects, endpoints, plans, offers, coupons.</td>
                   </tr>
                   <tr>
                     <td className="k">Public buyer</td>
@@ -559,10 +542,7 @@ export function GuidePage() {
                   <tr id="paid-notice">
                     <td className="k">Paid notice</td>
                     <td>Creator service</td>
-                    <td>
-                      Authenticated statement that the provider payment
-                      completed.
-                    </td>
+                    <td>Authenticated statement that the payment completed.</td>
                   </tr>
                   <tr>
                     <td className="k">Usage</td>
@@ -572,10 +552,7 @@ export function GuidePage() {
                   <tr>
                     <td className="k">Records</td>
                     <td>Creator</td>
-                    <td>
-                      Orders, entitlements, claims, audit, alerts, provider
-                      fees.
-                    </td>
+                    <td>Orders, entitlements, claims, audit, alerts.</td>
                   </tr>
                 </tbody>
               </table>
