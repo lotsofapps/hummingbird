@@ -2570,7 +2570,7 @@ paths to the staging fleet.
    domain exists, so the staging fixture runs with
    `HUMMINGBIRD_PLATFORM=production`. A project using it has both `sandbox` and
    `live` configs set to Provider checkout with
-   `https://hummingbird-fake-creator-sg.onrender.com/checkout`. The
+   `https://flea-market-fake-creator-sg.onrender.com/checkout`. The
    `scripts/stg-fixtures.mjs --verify` flow writes both mode configs for a new
    project and completes one checkout through the fake checkout page.
 6. **Run a card-path test.** Open `/buy/<link_id>`, complete test checkout,
