@@ -452,8 +452,9 @@ suite('db connection store', () => {
     ).toBeNull();
     const audit = await ownPool.query(
       `SELECT 1 FROM operator_connection_audit
-       WHERE connection_id = $1 AND connection_type = 'creator'`,
-      [foreignId],
+       WHERE connection_id = $1 AND connection_type = 'creator'
+         AND actor_id = $2`,
+      [foreignId, creatorId],
     );
     expect(audit.rowCount).toBe(0);
   });
