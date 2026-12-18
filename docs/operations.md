@@ -1643,22 +1643,82 @@ HUMMINGBIRD_SERVER_KEY=<the creator's server key> \
 BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --verify
 ```
 
-The script uses only the public HTTP routes and no SQL. It provisions a
-project, saves the fake page as Provider checkout in both its `sandbox` and
-`live` mode configs, attaches a creator endpoint, and creates a plan, a second
-plan version and a sellable item. The creator
-endpoint's bearer is the creator's existing server key, passed as
+The script uses only the public HTTP routes and no SQL. It reuses one project
+named `stg-fixture` for this creator and creates it only when absent. On a
+rerun it updates the project's `sandbox` and `live` mode configs, creator
+endpoint, service `stg-fixture` at path `/use`, plan `stg-fixture` and its
+version (a new version only when price, quota or operations differ), and item
+slug `stg-fixture` in place. It then acknowledges the provider price, publishes
+the item and promotes the project. It does not create a new numbered
+`stg-fixture-<runId>` project on each run. A new project starts in `sandbox`;
+the last step promotes it to `live` and needs active plan capacity for its one
+live service.
+
+The creator endpoint's bearer is the creator's existing server key, passed as
 `HUMMINGBIRD_SERVER_KEY`. The key names the creator, so the run needs no
 creator id and no operator token, calls no `/v1/operator` route, and registers
 the endpoint through `POST /v1/connections` with the creator key. Without that
 variable the run needs `OPERATOR_TOKEN`, provisions or reuses a creator, issues
 a fresh key, and prints a note that the fake's `HUMMINGBIRD_SERVER_KEY` must be
 set to that key or the endpoint check answers 401. The key is never printed.
-It acknowledges the provider price and publishes the item. An existing project
-created before the migration keeps the Provider checkout URL backfilled into its
-live config from its newest non-null legacy plan URL; a project with no checkout
-URL keeps the platform purchase page until its creator sets one in Settings →
-Project or with `PUT /v1/projects/:id/config/live`.
+An existing project created before the migration keeps the Provider checkout
+URL backfilled into its live config from its newest non-null legacy plan URL; a
+project with no checkout URL keeps the platform purchase page until its creator
+sets one in Settings → Project or with
+`PUT /v1/projects/:id/config/live`.
+
+### Seeding the plan before the first run
+
+A creator needs active live-service capacity before the fixture can promote a
+project. On an account with no capacity, set its `creator_service_plan` row
+first with the developer fixture command:
+
+```bash
+DATABASE_URL=<Neon URL> \
+nix develop -c node scripts/stg-fixture-seed.mjs --creator-id <creator uuid>
+```
+
+`scripts/stg-fixture-seed.mjs` connects to `DATABASE_URL`, which is required
+and must be a PostgreSQL URL, and updates only that creator's
+`creator_service_plan` row. It sets status `active`, tier `starter` (default:
+one live service), `updated_at` now, and clears any pending tier change. It
+sets no Paddle identifiers. `--tier starter|builder|studio` raises the tier,
+and `--studio-extra-blocks N` adds Studio blocks and is refused unless the tier
+is `studio`. `--project-id <uuid>` resolves the creator from one of its
+projects instead of `--creator-id <uuid>`. It requires exactly one of those two
+targets, refuses an unknown id, never creates a creator, and never updates any
+other creator. It is safe on a creator with no plan row, is idempotent, and
+prints only the creator id and the before and after status, tier and extra
+blocks. This is a developer fixture command, never a server; the fixture HTTP
+script never runs SQL.
+
+### Resetting old fixture projects
+
+`--reset` archives older fixture projects created by previous runs. It uses
+the creator API with the existing creator key and needs `DATABASE_URL` and
+`HUMMINGBIRD_SERVER_KEY` (plus `BASE_URL` on staging); it calls no operator
+route and does not connect to the database:
+
+```bash
+DATABASE_URL=<Neon URL> \
+HUMMINGBIRD_SERVER_KEY=<the creator's server key> \
+BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --reset
+```
+
+It lists this creator's projects and archives only projects whose name starts
+with `stg-fixture-` (the older per-run names), printing one line for each
+archived project. It never selects or touches `Default`, `test`, the reused
+`stg-fixture` project, or any other name; it refuses to archive a project
+outside that prefix. Archiving sets the project stage to `archived`, which
+removes the project and its services from the live-service and sandbox capacity
+counts, so the reset frees used services for the next fixture run. `--reset`
+cannot be combined with `--verify` or `--creator`.
+
+Both fixture commands affect only records the fixture owns: the seed updates
+only the named creator's plan row, `--reset` archives only `stg-fixture-*`
+projects, and the HTTP run updates only `stg-fixture` records for this creator.
+They never touch manually created records such as the `Default` and `test`
+projects, and neither is a server feature.
 
 The fake creator verifies the signed Paddle notice and sends the paid notice
 itself, so its env needs the signing secret and the same creator's server key:
@@ -1678,21 +1738,24 @@ platform, and the script signs nothing.
 
 It prints the creator id on the operator path, the project id, the endpoint
 connection id and the item slug, plus the order id, the claim id and the
-entitlement id under `--verify`. It never prints a secret or a creator key. It
-refuses to start without `DATABASE_URL`, `CREATOR_ENDPOINT` and
+entitlement id under `--verify`. It never prints a secret or a creator key. A
+normal run refuses to start without `DATABASE_URL`, `CREATOR_ENDPOINT` and
 `FAKE_CHECKOUT_URL`, plus `OPERATOR_TOKEN` when `HUMMINGBIRD_SERVER_KEY` is
-unset; it names every missing variable in one line.
+unset; `--reset` needs `DATABASE_URL` and `HUMMINGBIRD_SERVER_KEY` instead. It
+names every missing variable in one line.
 
 `PRODUCT_REF` defaults to `stg-fixture`. `CREATOR_ENDPOINT` names the creator
 service the item calls for availability.
 
-To prove a rerun resumes, run again with the same `HUMMINGBIRD_SERVER_KEY`:
+To prove a rerun resumes and reuses the fixture project, run again with the
+same `HUMMINGBIRD_SERVER_KEY`:
 
 ```bash
 BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs
 ```
 
-A second run reuses the creator's existing endpoint. It issues a key only when
+The second run updates the `stg-fixture` project and item in place and reuses
+or refreshes the creator's existing endpoint. It issues a key only when
 `HUMMINGBIRD_SERVER_KEY` is unset, and it never prints the key.
 
 This fixture is for staging only. `scripts/smoke-local.sh` already covers the

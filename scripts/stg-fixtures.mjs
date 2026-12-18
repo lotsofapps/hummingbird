@@ -11,6 +11,16 @@
 //   [BASE_URL=https://<tunnel>] [PRODUCT_REF=...] \
 //   node scripts/stg-fixtures.mjs [--verify]
 //
+// Before a first run on a creator without live-service capacity, seed the
+// creator's plan with scripts/stg-fixture-seed.mjs. Older fixture projects
+// named stg-fixture-* can be removed from the capacity count with:
+//
+//   DATABASE_URL=<url> HUMMINGBIRD_SERVER_KEY=<key> BASE_URL=https://<tunnel> \
+//   node scripts/stg-fixtures.mjs --reset
+//
+// --reset archives only projects of this creator whose name starts with
+// stg-fixture-. It never touches Default, test or any other project.
+//
 // The supplied key is the only creator input the rehearsal needs. It is the
 // connection bearer, created in the dashboard and never printed, and the run
 // calls no /v1/operator route. It registers the endpoint through
@@ -20,6 +30,13 @@
 // or reuses a creator, issuing a fresh key. It then prints a note that the
 // fake's HUMMINGBIRD_SERVER_KEY must be set to that key or its endpoint check
 // answers 401. The key is never printed.
+//
+// The project named stg-fixture is reused when it exists, so reruns update
+// its configs, endpoint, service, plan and item in place instead of creating
+// more projects. A missing project is created only on the first run. The
+// project can be sandbox or live; the plan and item names stay stg-fixture.
+// The order is project, configs, endpoint, service, plan version, item,
+// provider price, item publish, then project promote.
 //
 // The project saves the fake checkout page above in both its sandbox and live
 // mode configs as Provider checkout, so every offer in the project uses it.
@@ -35,15 +52,6 @@
 // Everything goes through the public HTTP routes; the script never runs SQL.
 // DATABASE_URL is required so a run names the database it prepares, but the
 // script never connects to it.
-//
-// With no supplied key it provisions a creator (or reuses --creator) and a
-// fresh key. Either way it then provisions a project, saves both mode configs
-// with the fake creator's checkout page as Provider checkout, attaches a
-// creator endpoint, creates a project service, and creates a plan, a second
-// plan version and a sellable item, acknowledges the provider price and
-// publishes the item. A
-// second run against the same creator reuses the existing creator endpoint,
-// updating it when its URL moved.
 //
 // --verify drives one buyer: it starts a checkout and clicks Pay on the fake
 // creator's page. It waits for the order to become paid and fulfilled, redeems
@@ -62,18 +70,6 @@ const fakeCheckoutUrl = process.env.FAKE_CHECKOUT_URL?.trim() || null;
 // The creator's existing server key, created in the dashboard. When set, the
 // key names the creator, so no creator id or operator token is needed.
 const providedServerKey = process.env.HUMMINGBIRD_SERVER_KEY?.trim() || null;
-const required = [
-  'DATABASE_URL',
-  'CREATOR_ENDPOINT',
-  'FAKE_CHECKOUT_URL',
-  ...(providedServerKey ? [] : ['OPERATOR_TOKEN']),
-];
-const missing = required.filter((name) => !process.env[name]);
-if (missing.length > 0) {
-  console.error(`stg-fixtures: missing ${missing.join(', ')}`);
-  process.exit(1);
-}
-
 const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
   /\/$/,
   '',
@@ -86,26 +82,35 @@ const currency = 'USD';
 const quota = 100;
 const operations = { answer: 1, maximum: quota, over_budget: quota + 1 };
 const runId = Date.now().toString(36);
+const fixtureName = 'stg-fixture';
+const legacyFixturePrefix = 'stg-fixture-';
+const fixturePath = '/use';
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const usage = `usage: node scripts/stg-fixtures.mjs [--verify] [--creator <id>]
+       node scripts/stg-fixtures.mjs --reset
 
   --verify         drive one buyer through checkout and the paid notice
   --creator <id>   operator path only: reuse a creator instead of creating one
+  --reset          archive this creator's stg-fixture-* projects and exit
 
-Environment: DATABASE_URL, CREATOR_ENDPOINT, FAKE_CHECKOUT_URL, BASE_URL
-(default http://127.0.0.1:3000), PRODUCT_REF, and either
-HUMMINGBIRD_SERVER_KEY (the creator's server key, created in the dashboard;
-the only creator input the rehearsal needs; never printed) or OPERATOR_TOKEN.`;
+Environment: DATABASE_URL, BASE_URL (default http://127.0.0.1:3000).
+A normal run also needs CREATOR_ENDPOINT, FAKE_CHECKOUT_URL, PRODUCT_REF, and
+either HUMMINGBIRD_SERVER_KEY (the creator's server key, created in the
+dashboard; the only creator input the rehearsal needs; never printed) or
+OPERATOR_TOKEN. --reset needs DATABASE_URL and HUMMINGBIRD_SERVER_KEY.`;
 
 let verify = false;
+let reset = false;
 let reuseCreator = null;
 const args = process.argv.slice(2);
 for (let index = 0; index < args.length; index += 1) {
   const arg = args[index];
   if (arg === '--verify') {
     verify = true;
+  } else if (arg === '--reset') {
+    reset = true;
   } else if (arg === '--creator') {
     reuseCreator = args[index + 1];
     index += 1;
@@ -118,6 +123,31 @@ for (let index = 0; index < args.length; index += 1) {
     console.error(usage);
     process.exit(1);
   }
+}
+
+if (reset && verify) {
+  console.error('stg-fixtures: --reset cannot be combined with --verify');
+  process.exit(1);
+}
+if (reset && reuseCreator) {
+  console.error(
+    'stg-fixtures: --reset uses HUMMINGBIRD_SERVER_KEY, not --creator',
+  );
+  process.exit(1);
+}
+
+const required = reset
+  ? ['DATABASE_URL', 'HUMMINGBIRD_SERVER_KEY']
+  : [
+      'DATABASE_URL',
+      'CREATOR_ENDPOINT',
+      'FAKE_CHECKOUT_URL',
+      ...(providedServerKey ? [] : ['OPERATOR_TOKEN']),
+    ];
+const missing = required.filter((name) => !process.env[name]);
+if (missing.length > 0) {
+  console.error(`stg-fixtures: missing ${missing.join(', ')}`);
+  process.exit(1);
 }
 
 const operatorAuth = { authorization: `Bearer ${operatorToken}` };
@@ -342,204 +372,382 @@ async function driveBuyer({ creatorAuth, linkId, projectId }) {
   };
 }
 
+function operationsMatch(left, right) {
+  if (typeof left !== 'object' || left === null) return false;
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every(
+      (key) => Object.hasOwn(right, key) && left[key] === right[key],
+    )
+  );
+}
+
+function planMatches(plan, desired) {
+  return (
+    plan.price_minor === desired.price_minor &&
+    plan.currency === desired.currency &&
+    plan.quota === desired.quota &&
+    plan.quota_unit === desired.quota_unit &&
+    plan.validity_seconds === desired.validity_seconds &&
+    operationsMatch(plan.operations, desired.operations)
+  );
+}
+
+function normalizedEndpoint(value) {
+  try {
+    const url = new URL(value);
+    const path = url.pathname.endsWith('/')
+      ? url.pathname.slice(0, -1)
+      : url.pathname;
+    return `${url.origin}${path}${url.search}${url.hash}`;
+  } catch {
+    return value;
+  }
+}
+
+function assertLegacyFixtureProject(project) {
+  if (
+    typeof project?.name !== 'string' ||
+    !project.name.startsWith(legacyFixturePrefix)
+  )
+    throw new Error(
+      `refusing to archive project outside ${legacyFixturePrefix}*`,
+    );
+  if (typeof project.id !== 'string' || !uuidPattern.test(project.id))
+    throw new Error('refusing to archive a project without a valid id');
+}
+
 let exitCode = 0;
 try {
-  const { creatorId, creatorKey, issued } = await creatorIdentity();
-  const creatorAuth = { authorization: `Bearer ${creatorKey}` };
+  if (reset) {
+    const resetAuth = { authorization: `Bearer ${providedServerKey}` };
+    const listed = await call('GET', '/v1/projects', undefined, resetAuth);
+    if (!Array.isArray(listed.payload))
+      throw new Error('the project list was not a list');
+    let archivedCount = 0;
+    for (const project of listed.payload) {
+      if (
+        typeof project?.name !== 'string' ||
+        !project.name.startsWith(legacyFixturePrefix)
+      )
+        continue;
+      assertLegacyFixtureProject(project);
+      const archived = (
+        await call(
+          'POST',
+          `/v1/projects/${project.id}/archive`,
+          undefined,
+          resetAuth,
+        )
+      ).payload;
+      if (archived?.stage !== 'archived')
+        throw new Error(`archive did not archive project ${project.id}`);
+      // Archived projects drop out of the live-service and sandbox capacity
+      // counts, so archiving frees their services. Service removal after
+      // archive is refused because an archived project is read-only.
+      console.log(`archived   ${project.id} ${project.name}`);
+      archivedCount += 1;
+    }
+    if (archivedCount === 0)
+      console.log('reset      no stg-fixture-* projects');
+  } else {
+    const { creatorId, creatorKey, issued } = await creatorIdentity();
+    const creatorAuth = { authorization: `Bearer ${creatorKey}` };
 
-  const project = (
-    await call(
-      'POST',
-      '/v1/projects',
-      { name: `stg-fixture-${runId}` },
-      creatorAuth,
-    )
-  ).payload;
-  await call(
-    'POST',
-    `/v1/projects/${project.id}/promote`,
-    undefined,
-    creatorAuth,
-  );
-  for (const mode of ['sandbox', 'live']) {
-    await call(
-      'PUT',
-      `/v1/projects/${project.id}/config/${mode}`,
-      {
-        service_url: creatorEndpoint,
-        payment_path: 'provider_checkout',
-        checkout_url: fakeCheckoutUrl,
-        params: {},
-      },
-      creatorAuth,
+    const listedProjects = (
+      await call('GET', '/v1/projects', undefined, creatorAuth)
+    ).payload;
+    if (!Array.isArray(listedProjects))
+      throw new Error('the project list was not a list');
+    const fixtureProjects = listedProjects.filter(
+      (entry) => entry?.name === fixtureName,
     );
-  }
+    let project =
+      fixtureProjects.find((entry) => entry.stage !== 'archived') ??
+      fixtureProjects[0] ??
+      null;
+    if (!project) {
+      project = (
+        await call('POST', '/v1/projects', { name: fixtureName }, creatorAuth)
+      ).payload;
+    } else if (project.stage === 'archived') {
+      project = (
+        await call(
+          'POST',
+          `/v1/projects/${project.id}/unarchive`,
+          undefined,
+          creatorAuth,
+        )
+      ).payload;
+    }
 
-  // A supplied key reaches the same save route the dashboard uses for Add
-  // endpoint; the operator route is only for a run with no supplied key.
-  const endpointPath = providedServerKey
-    ? '/v1/connections'
-    : `/v1/operator/creators/${creatorId}/endpoint`;
-  const endpointHeaders = providedServerKey ? creatorAuth : operatorAuth;
-  const endpointBody = {
-    project_id: project.id,
-    url: creatorEndpoint,
-    bearer_token: creatorKey,
-  };
-  const savedEndpoint = await send('POST', endpointPath, {
-    body: endpointBody,
-    headers: endpointHeaders,
-  });
-  let creatorConnectionId;
-  if (savedEndpoint.status === 201) {
-    creatorConnectionId = savedEndpoint.payload.connection_id;
-  } else if (
-    savedEndpoint.status === 409 &&
-    typeof savedEndpoint.payload?.connection_id === 'string'
-  ) {
-    // A rerun reuses the existing endpoint, updating it when its URL moved.
-    creatorConnectionId = savedEndpoint.payload.connection_id;
-    if (providedServerKey) {
-      const listed = await call(
-        'GET',
-        `/v1/connections?project_id=${project.id}`,
-        undefined,
+    for (const mode of ['sandbox', 'live']) {
+      await call(
+        'PUT',
+        `/v1/projects/${project.id}/config/${mode}`,
+        {
+          service_url: creatorEndpoint,
+          payment_path: 'provider_checkout',
+          checkout_url: fakeCheckoutUrl,
+          params: {},
+        },
         creatorAuth,
       );
-      const found = listed.payload.creator_connections.find(
-        (entry) => entry.id === creatorConnectionId,
-      );
-      if (!found)
-        throw new Error(
-          `the platform named creator endpoint ${creatorConnectionId} as existing but did not list it`,
-        );
-      if (found.endpoint_url !== creatorEndpoint) {
-        const updated = await call(
-          'PUT',
-          `/v1/connections/${creatorConnectionId}`,
-          endpointBody,
+    }
+
+    const endpointBody = {
+      project_id: project.id,
+      url: creatorEndpoint,
+      bearer_token: creatorKey,
+    };
+    let creatorConnectionId;
+    if (providedServerKey) {
+      // The supplied key reaches the same save route the dashboard uses for
+      // Add endpoint. Reuse the project's endpoint in place when one exists,
+      // whether or not its URL moved; create it only when absent.
+      const connectionList = (
+        await call(
+          'GET',
+          `/v1/connections?project_id=${project.id}`,
+          undefined,
           creatorAuth,
+        )
+      ).payload;
+      const connections = connectionList?.creator_connections;
+      if (!Array.isArray(connections))
+        throw new Error('the connection list was not a list');
+      const existing =
+        connections.find(
+          (entry) =>
+            normalizedEndpoint(entry.endpoint_url) ===
+            normalizedEndpoint(creatorEndpoint),
+        ) ??
+        connections[0] ??
+        null;
+      const saved = existing
+        ? await call(
+            'PUT',
+            `/v1/connections/${existing.id}`,
+            endpointBody,
+            creatorAuth,
+          )
+        : await call('POST', '/v1/connections', endpointBody, creatorAuth);
+      if (typeof saved.payload?.connection_id !== 'string')
+        throw new Error('the creator endpoint route returned no connection id');
+      creatorConnectionId = saved.payload.connection_id;
+    } else {
+      // The operator path issues a fresh key each run. Keep its old reuse
+      // behavior: a same-URL connection comes back as a 409 with its id, and
+      // no request probes the endpoint with the new key.
+      const savedEndpoint = await send(
+        'POST',
+        `/v1/operator/creators/${creatorId}/endpoint`,
+        { body: endpointBody, headers: operatorAuth },
+      );
+      if (savedEndpoint.status === 201) {
+        creatorConnectionId = savedEndpoint.payload.connection_id;
+      } else if (
+        savedEndpoint.status === 409 &&
+        typeof savedEndpoint.payload?.connection_id === 'string'
+      ) {
+        creatorConnectionId = savedEndpoint.payload.connection_id;
+      } else {
+        throw new Error(
+          `the creator endpoint route returned ${savedEndpoint.status}: ${
+            savedEndpoint.payload?.message ?? ''
+          }`,
         );
-        creatorConnectionId = updated.payload.connection_id;
       }
     }
-  } else {
-    throw new Error(
-      `the creator endpoint route returned ${savedEndpoint.status}: ${
-        savedEndpoint.payload?.message ?? ''
-      }`,
+
+    const services = (
+      await call(
+        'GET',
+        `/v1/services?project_id=${project.id}`,
+        undefined,
+        creatorAuth,
+      )
+    ).payload;
+    if (!Array.isArray(services))
+      throw new Error('the service list was not a list');
+    let service =
+      services.find((entry) => entry.name === fixtureName) ??
+      services.find(
+        (entry) =>
+          entry.normalized_path === fixturePath || entry.path === fixturePath,
+      ) ??
+      null;
+    if (!service) {
+      service = (
+        await call(
+          'POST',
+          '/v1/services',
+          { project_id: project.id, name: fixtureName, path: fixturePath },
+          creatorAuth,
+        )
+      ).payload;
+    } else if (service.name !== fixtureName || service.path !== fixturePath) {
+      service = (
+        await call(
+          'PUT',
+          `/v1/services/${service.id}`,
+          { project_id: project.id, name: fixtureName, path: fixturePath },
+          creatorAuth,
+        )
+      ).payload;
+    }
+
+    const desiredPlan = {
+      price_minor: priceMinor,
+      currency,
+      quota,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations,
+    };
+    const plans = (
+      await call(
+        'GET',
+        `/v1/plans?project_id=${project.id}`,
+        undefined,
+        creatorAuth,
+      )
+    ).payload;
+    if (!Array.isArray(plans)) throw new Error('the plan list was not a list');
+    const fixturePlans = plans.filter((entry) => entry.name === fixtureName);
+    const currentPlan =
+      fixturePlans.find((entry) => entry.current) ?? fixturePlans[0] ?? null;
+    let version;
+    if (!currentPlan) {
+      version = (
+        await call(
+          'POST',
+          '/v1/plans',
+          { project_id: project.id, name: fixtureName, ...desiredPlan },
+          creatorAuth,
+        )
+      ).payload;
+    } else if (!planMatches(currentPlan, desiredPlan)) {
+      version = (
+        await call(
+          'POST',
+          `/v1/plans/${encodeURIComponent(fixtureName)}/versions`,
+          { project_id: project.id, ...desiredPlan },
+          creatorAuth,
+        )
+      ).payload;
+    } else {
+      version = currentPlan;
+    }
+
+    const displayMetadata = {
+      name: 'Staging fixture item',
+      description: 'Sold by the staging fixture run.',
+      image_url: 'https://img.example/stg-fixture.png',
+    };
+    const items = (
+      await call(
+        'GET',
+        `/v1/items?project_id=${project.id}`,
+        undefined,
+        creatorAuth,
+      )
+    ).payload;
+    if (!Array.isArray(items)) throw new Error('the item list was not a list');
+    let item = items.find((entry) => entry.slug === fixtureName) ?? null;
+    const itemFields = {
+      project_id: project.id,
+      plan_version_id: version.id,
+      provider: 'paddle',
+      product_ref: productRef,
+      endpoint_url: creatorEndpoint,
+      service_id: service.id,
+      creator_connection_id: creatorConnectionId,
+      display_metadata: displayMetadata,
+    };
+    if (!item) {
+      item = (
+        await call(
+          'POST',
+          '/v1/items',
+          { ...itemFields, slug: fixtureName },
+          creatorAuth,
+        )
+      ).payload;
+    } else {
+      if (item.stage === 'archived') {
+        item = (
+          await call(
+            'POST',
+            `/v1/items/${item.id}/unarchive?project_id=${project.id}`,
+            undefined,
+            creatorAuth,
+          )
+        ).payload;
+      }
+      item = (
+        await call('PATCH', `/v1/items/${item.id}`, itemFields, creatorAuth)
+      ).payload;
+    }
+    // Checkout refuses an item with no provider price link.
+    await call(
+      'PUT',
+      `/v1/items/${item.id}/provider-price`,
+      { plan_version_id: version.id, provider_price_id: `pri_${productRef}` },
+      creatorAuth,
     );
-  }
+    const published = (
+      await call(
+        'POST',
+        `/v1/items/${item.id}/publish?project_id=${project.id}`,
+        undefined,
+        creatorAuth,
+      )
+    ).payload;
+    if (!published.published_at)
+      throw new Error('publish returned no published_at');
+    const promoted = (
+      await call(
+        'POST',
+        `/v1/projects/${project.id}/promote`,
+        undefined,
+        creatorAuth,
+      )
+    ).payload;
+    if (promoted?.id !== project.id)
+      throw new Error('promote returned a different project');
 
-  const service = (
-    await call(
-      'POST',
-      '/v1/services',
-      { project_id: project.id, name: 'Use', path: '/use' },
-      creatorAuth,
-    )
-  ).payload;
-
-  const plan = (
-    await call(
-      'POST',
-      '/v1/plans',
-      {
-        project_id: project.id,
-        name: `stg-fixture-${runId}`,
-        price_minor: priceMinor,
-        currency,
-        quota,
-        quota_unit: 'credits',
-        validity_seconds: 86_400,
-        operations,
-      },
-      creatorAuth,
-    )
-  ).payload;
-  const version = (
-    await call(
-      'POST',
-      `/v1/plans/${encodeURIComponent(plan.name)}/versions`,
-      {
-        project_id: project.id,
-        price_minor: priceMinor,
-        currency,
-        quota,
-        quota_unit: 'credits',
-        validity_seconds: 86_400,
-        operations,
-      },
-      creatorAuth,
-    )
-  ).payload;
-
-  const item = (
-    await call(
-      'POST',
-      '/v1/items',
-      {
-        project_id: project.id,
-        slug: `stg-fixture-${runId}`,
-        plan_version_id: version.id,
-        provider: 'paddle',
-        product_ref: productRef,
-        endpoint_url: creatorEndpoint,
-        service_id: service.id,
-        creator_connection_id: creatorConnectionId,
-        display_metadata: {
-          name: 'Staging fixture item',
-          description: 'Sold by the staging fixture run.',
-          image_url: 'https://img.example/stg-fixture.png',
-        },
-      },
-      creatorAuth,
-    )
-  ).payload;
-  // Checkout refuses an item with no provider price link.
-  await call(
-    'PUT',
-    `/v1/items/${item.id}/provider-price`,
-    { plan_version_id: version.id, provider_price_id: `pri_${productRef}` },
-    creatorAuth,
-  );
-  const published = (
-    await call(
-      'POST',
-      `/v1/items/${item.id}/publish?project_id=${project.id}`,
-      undefined,
-      creatorAuth,
-    )
-  ).payload;
-  if (!published.published_at)
-    throw new Error('publish returned no published_at');
-
-  console.log(`creator    ${creatorId ?? '(from the supplied server key)'}`);
-  console.log(`project    ${project.id}`);
-  console.log(`connection ${creatorConnectionId}`);
-  console.log(`item       ${item.slug}`);
-  console.log(`configs    sandbox, live -> ${fakeCheckoutUrl}`);
-  console.log('fake env   PADDLE_NOTIFICATION_SECRET, HUMMINGBIRD_SERVER_KEY');
-  if (issued) {
+    console.log(`creator    ${creatorId ?? '(from the supplied server key)'}`);
+    console.log(`project    ${project.id}`);
+    console.log(`connection ${creatorConnectionId}`);
+    console.log(`item       ${published.slug}`);
+    console.log(`configs    sandbox, live -> ${fakeCheckoutUrl}`);
     console.log(
-      "note       set the fake's HUMMINGBIRD_SERVER_KEY to the key this run issued;",
+      'fake env   PADDLE_NOTIFICATION_SECRET, HUMMINGBIRD_SERVER_KEY',
     );
-    console.log(
-      '           the endpoint check answers 401 without it (the key is not printed)',
-    );
-  }
+    if (issued) {
+      console.log(
+        "note       set the fake's HUMMINGBIRD_SERVER_KEY to the key this run issued;",
+      );
+      console.log(
+        '           the endpoint check answers 401 without it (the key is not printed)',
+      );
+    }
 
-  if (verify) {
-    const driven = await driveBuyer({
-      creatorAuth,
-      linkId: item.link_id,
-      projectId: project.id,
-    });
-    console.log(`order      ${driven.orderId}`);
-    console.log(`claim      ${driven.claimId} redeemed`);
-    console.log(
-      `verified   payment paid, one entitlement ${driven.entitlementId}`,
-    );
+    if (verify) {
+      const driven = await driveBuyer({
+        creatorAuth,
+        linkId: published.link_id,
+        projectId: project.id,
+      });
+      console.log(`order      ${driven.orderId}`);
+      console.log(`claim      ${driven.claimId} redeemed`);
+      console.log(
+        `verified   payment paid, one entitlement ${driven.entitlementId}`,
+      );
+    }
   }
 } catch (error) {
   console.error(
