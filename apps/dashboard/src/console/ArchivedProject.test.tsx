@@ -14,9 +14,9 @@ function project(
   stage: ProjectView['stage'],
   mode: ProjectView['mode'] = 'live',
 ): ProjectView {
-  const config = {
+  const config: ProjectView['config']['live'] = {
     service_url: null,
-    payment_path: 'provider_checkout' as const,
+    payment_paths: ['provider_checkout'],
     checkout_url: 'https://creator.example/checkout',
     params: {},
   };

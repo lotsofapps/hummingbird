@@ -494,7 +494,7 @@ suite('fake-buyer server', () => {
         headers: creatorAuth,
         body: {
           service_url: null,
-          payment_path: 'provider_checkout',
+          payment_paths: ['provider_checkout'],
           checkout_url: 'https://checkout.example/checkout',
           params: {},
         },

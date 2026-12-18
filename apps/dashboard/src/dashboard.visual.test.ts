@@ -47,13 +47,13 @@ const project = {
   config: {
     sandbox: {
       service_url: 'https://creator.example/sandbox',
-      payment_path: 'direct_sale',
+      payment_paths: ['direct_sale'],
       checkout_url: null,
       params: { env: 'sandbox' },
     },
     live: {
       service_url: 'https://creator.example/use',
-      payment_path: 'provider_checkout',
+      payment_paths: ['provider_checkout'],
       checkout_url: 'https://creator.example/checkout',
       params: { tenant: 'acme' },
     },
@@ -2467,22 +2467,36 @@ describe('dashboard visual', () => {
         },
       );
       try {
+        const pageNote = page.locator('[data-mode-delivery-note]').first();
+        await visible(pageNote, 'automatic mode note');
+        const noteText = await text(pageNote);
+        expect(noteText).toContain('x-hummingbird-mode');
+        expect(noteText).toContain('x-hummingbird-params');
+
         const sandboxSection = page.locator('[data-mode-config="sandbox"]');
         await visible(sandboxSection, 'sandbox config row');
-        expect(await text(sandboxSection)).toContain('direct sale');
-        expect(await text(sandboxSection)).toContain('env=sandbox');
+        const sandboxText = await text(sandboxSection);
+        expect(sandboxText).toContain('direct sale');
+        expect(sandboxText).not.toContain('service url');
+        expect(sandboxText).not.toContain('params:');
         await sandboxSection
           .getByRole('button', { name: 'Edit sandbox config' })
           .click();
         const sandboxSheet = page.locator('.sheet');
         await visible(sandboxSheet, 'sandbox config sheet');
+        expect(await sandboxSheet.getByLabel('Service URL').count()).toBe(0);
+        expect(await sandboxSheet.getByLabel('Params').count()).toBe(0);
+        expect(await text(sandboxSheet)).toContain('x-hummingbird-mode');
+        expect(
+          await sandboxSheet.getByLabel('Provider checkout').isChecked(),
+        ).toBe(false);
+        expect(await sandboxSheet.getByLabel('Direct sale').isChecked()).toBe(
+          true,
+        );
+        await sandboxSheet.getByLabel('Provider checkout').check();
         await sandboxSheet
-          .getByLabel('Payment path')
-          .selectOption('direct_sale');
-        await sandboxSheet
-          .getByLabel('Service URL')
-          .fill('https://creator.example/sandbox');
-        await sandboxSheet.getByLabel('Params').fill('env=test');
+          .getByLabel('Checkout URL')
+          .fill('https://pay.example.com/sandbox');
         await sandboxSheet
           .getByRole('button', { name: 'Save sandbox config' })
           .click();
@@ -2493,27 +2507,28 @@ describe('dashboard visual', () => {
             method: 'PUT',
             body: {
               service_url: 'https://creator.example/sandbox',
-              payment_path: 'direct_sale',
-              checkout_url: null,
-              params: { env: 'test' },
+              payment_paths: ['provider_checkout', 'direct_sale'],
+              checkout_url: 'https://pay.example.com/sandbox',
+              params: { env: 'sandbox' },
             },
           });
 
         const liveSection = page.locator('[data-mode-config="live"]');
         await visible(liveSection, 'live config row');
-        expect(await text(liveSection)).toContain('provider checkout');
-        expect(await text(liveSection)).toContain(
-          'https://creator.example/checkout',
-        );
+        const liveText = await text(liveSection);
+        expect(liveText).toContain('provider checkout');
+        expect(liveText).toContain('https://creator.example/checkout');
         await liveSection
           .getByRole('button', { name: 'Edit live config' })
           .click();
         const liveSheet = page.locator('.sheet');
         await visible(liveSheet, 'live config sheet');
-        await liveSheet
-          .getByLabel('Checkout URL')
-          .fill('https://pay.example.com/acme');
-        await liveSheet.getByLabel('Params').fill('tenant=acme\ntier=gold');
+        expect(await liveSheet.getByLabel('Checkout URL').inputValue()).toBe(
+          'https://creator.example/checkout',
+        );
+        await liveSheet.getByLabel('Provider checkout').uncheck();
+        expect(await liveSheet.getByLabel('Checkout URL').count()).toBe(0);
+        await liveSheet.getByLabel('Direct sale').check();
         await liveSheet
           .getByRole('button', { name: 'Save live config' })
           .click();
@@ -2524,9 +2539,9 @@ describe('dashboard visual', () => {
             method: 'PUT',
             body: {
               service_url: 'https://creator.example/use',
-              payment_path: 'provider_checkout',
-              checkout_url: 'https://pay.example.com/acme',
-              params: { tenant: 'acme', tier: 'gold' },
+              payment_paths: ['direct_sale'],
+              checkout_url: null,
+              params: { tenant: 'acme' },
             },
           });
         expect(failures).toEqual([]);

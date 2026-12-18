@@ -489,7 +489,7 @@ try {
         `/v1/projects/${project.id}/config/${mode}`,
         {
           service_url: creatorEndpoint,
-          payment_path: 'provider_checkout',
+          payment_paths: ['provider_checkout'],
           checkout_url: fakeCheckoutUrl,
           params: {},
         },

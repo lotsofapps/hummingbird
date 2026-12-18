@@ -484,7 +484,7 @@ suite('Postgres offer store', () => {
       mode: 'live',
       config: {
         service_url: 'https://creator.example/service',
-        payment_path: 'provider_checkout',
+        payment_paths: ['provider_checkout'],
         checkout_url: 'https://creator.example/checkout',
         params: { tier: 'live' },
       },
@@ -493,13 +493,13 @@ suite('Postgres offer store', () => {
     });
     expect(saved.config.live).toEqual({
       service_url: 'https://creator.example/service',
-      payment_path: 'provider_checkout',
+      payment_paths: ['provider_checkout'],
       checkout_url: 'https://creator.example/checkout',
       params: { tier: 'live' },
     });
     expect(saved.config.sandbox).toEqual({
       service_url: null,
-      payment_path: null,
+      payment_paths: [],
       checkout_url: null,
       params: {},
     });
@@ -510,7 +510,7 @@ suite('Postgres offer store', () => {
       mode: 'sandbox',
       config: {
         service_url: null,
-        payment_path: 'direct_sale',
+        payment_paths: ['direct_sale'],
         checkout_url: null,
         params: { tier: 'test' },
       },
@@ -519,7 +519,7 @@ suite('Postgres offer store', () => {
     });
     expect(sandbox.config.sandbox).toEqual({
       service_url: null,
-      payment_path: 'direct_sale',
+      payment_paths: ['direct_sale'],
       checkout_url: null,
       params: { tier: 'test' },
     });
@@ -540,7 +540,7 @@ suite('Postgres offer store', () => {
           mode: 'live',
           config: {
             service_url: null,
-            payment_path: 'provider_checkout',
+            payment_paths: ['provider_checkout'],
             checkout_url: checkoutUrl,
             params: {},
           },
@@ -561,7 +561,7 @@ suite('Postgres offer store', () => {
       mode: 'live',
       config: {
         service_url: null,
-        payment_path: 'provider_checkout',
+        payment_paths: ['provider_checkout'],
         checkout_url: 'https://creator.example/checkout',
         params: {},
       },
@@ -581,7 +581,7 @@ suite('Postgres offer store', () => {
       mode: 'live',
       config: {
         service_url: null,
-        payment_path: null,
+        payment_paths: [],
         checkout_url: null,
         params: {},
       },
@@ -601,7 +601,7 @@ suite('Postgres offer store', () => {
           mode: 'live',
           config: {
             service_url: null,
-            payment_path: 'provider_checkout',
+            payment_paths: ['provider_checkout'],
             checkout_url: checkoutUrl,
             params: {},
           },

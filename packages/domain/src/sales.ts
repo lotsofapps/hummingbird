@@ -9,7 +9,7 @@ export type PaymentPath = 'provider_checkout' | 'direct_sale';
 
 export type ModeConfig = {
   service_url: string | null;
-  payment_path: PaymentPath | null;
+  payment_paths: PaymentPath[];
   checkout_url: string | null;
   params: Record<string, string>;
 };
@@ -41,7 +41,7 @@ export type OnSaleResult =
 export function emptyModeConfig(): ModeConfig {
   return {
     service_url: null,
-    payment_path: null,
+    payment_paths: [],
     checkout_url: null,
     params: {},
   };
@@ -56,9 +56,7 @@ function normalizeMode(value: unknown): ModeConfig {
     typeof value === 'object' && value !== null
       ? (value as Record<string, unknown>)
       : {};
-  const path = raw.payment_path;
-  const paymentPath: PaymentPath | null =
-    path === 'provider_checkout' || path === 'direct_sale' ? path : null;
+  const paths = paymentPathList(raw);
   const params: Record<string, string> = {};
   if (typeof raw.params === 'object' && raw.params !== null) {
     for (const [key, entry] of Object.entries(
@@ -69,11 +67,26 @@ function normalizeMode(value: unknown): ModeConfig {
   }
   return {
     service_url: typeof raw.service_url === 'string' ? raw.service_url : null,
-    payment_path: paymentPath,
+    payment_paths: paths,
     checkout_url:
-      typeof raw.checkout_url === 'string' ? raw.checkout_url : null,
+      paths.includes('provider_checkout') &&
+      typeof raw.checkout_url === 'string'
+        ? raw.checkout_url
+        : null,
     params,
   };
+}
+
+function paymentPathList(raw: Record<string, unknown>): PaymentPath[] {
+  const candidates = Array.isArray(raw.payment_paths)
+    ? raw.payment_paths
+    : typeof raw.payment_path === 'string'
+      ? [raw.payment_path]
+      : [];
+  const paths: PaymentPath[] = [];
+  if (candidates.includes('provider_checkout')) paths.push('provider_checkout');
+  if (candidates.includes('direct_sale')) paths.push('direct_sale');
+  return paths;
 }
 
 export function normalizeProjectConfig(value: unknown): ProjectConfig {
@@ -133,8 +146,8 @@ export function deriveOnSale(input: {
     };
   const live = project.config.live;
   if (
-    live.payment_path === null ||
-    (live.payment_path === 'provider_checkout' && !live.checkout_url)
+    live.payment_paths.length === 0 ||
+    (live.payment_paths.includes('provider_checkout') && !live.checkout_url)
   )
     return {
       on_sale: false,

@@ -49,13 +49,13 @@ import { createSignInAuth } from './sign-in.js';
 const projectId = '11111111-1111-4111-8111-111111111111';
 const emptyModeConfig = {
   service_url: null,
-  payment_path: null,
+  payment_paths: [],
   checkout_url: null,
   params: {},
 };
 const liveModeConfig = {
   service_url: 'https://creator.example/api',
-  payment_path: 'provider_checkout' as const,
+  payment_paths: ['provider_checkout' as const],
   checkout_url: 'https://creator.example/checkout',
   params: {},
 };
@@ -541,7 +541,7 @@ describe('creator API routes', () => {
         url: `/v1/projects/${projectId}/config/live`,
         payload: {
           service_url: 'https://creator.example/api',
-          payment_path: 'provider_checkout',
+          payment_paths: ['provider_checkout'],
           checkout_url: 'https://creator.example/checkout',
           params: {},
         },
@@ -708,9 +708,13 @@ describe('creator API routes', () => {
     const headers = { authorization: 'Bearer creator-key' };
     const live = {
       service_url: 'https://creator.example/api',
-      payment_path: 'provider_checkout' as const,
+      payment_paths: ['direct_sale', 'provider_checkout'],
       checkout_url: 'https://creator.example/checkout',
       params: { tenant: 'acme' },
+    };
+    const savedLive = {
+      ...live,
+      payment_paths: ['provider_checkout', 'direct_sale'],
     };
     const accepted = await server.inject({
       method: 'PUT',
@@ -721,14 +725,14 @@ describe('creator API routes', () => {
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json()).toMatchObject({
       id: projectId,
-      config: { live },
+      config: { live: savedLive },
     });
     expect(store.saveProjectConfig).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
         projectId,
         mode: 'live',
-        config: live,
+        config: savedLive,
         audit: expect.objectContaining({ action: 'project_config_saved' }),
       }),
     );
@@ -739,7 +743,7 @@ describe('creator API routes', () => {
       headers,
       payload: {
         service_url: null,
-        payment_path: 'direct_sale',
+        payment_paths: ['direct_sale'],
         checkout_url: null,
         params: {},
       },
@@ -750,7 +754,7 @@ describe('creator API routes', () => {
         mode: 'sandbox',
         config: {
           service_url: null,
-          payment_path: 'direct_sale',
+          payment_paths: ['direct_sale'],
           checkout_url: null,
           params: {},
         },
@@ -763,7 +767,7 @@ describe('creator API routes', () => {
       headers,
       payload: {
         service_url: null,
-        payment_path: 'provider_checkout',
+        payment_paths: ['provider_checkout'],
         checkout_url: 'http://creator.example/checkout',
         params: {},
       },
@@ -771,13 +775,27 @@ describe('creator API routes', () => {
     expect(refused.statusCode).toBe(400);
     expect(refused.json()).toMatchObject({ code: 'invalid_request' });
 
+    const missingUrl = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/config/live`,
+      headers,
+      payload: {
+        service_url: null,
+        payment_paths: ['provider_checkout'],
+        checkout_url: null,
+        params: {},
+      },
+    });
+    expect(missingUrl.statusCode).toBe(400);
+    expect(missingUrl.json()).toMatchObject({ code: 'invalid_request' });
+
     const wrongPath = await server.inject({
       method: 'PUT',
       url: `/v1/projects/${projectId}/config/live`,
       headers,
       payload: {
         service_url: null,
-        payment_path: 'direct_sale',
+        payment_paths: ['direct_sale'],
         checkout_url: 'https://creator.example/checkout',
         params: {},
       },
@@ -4615,13 +4633,13 @@ function purchaseServer(
       projectConfig: {
         sandbox: {
           service_url: null,
-          payment_path: null,
+          payment_paths: [],
           checkout_url: null,
           params: {},
         },
         live: {
           service_url: null,
-          payment_path: 'provider_checkout' as const,
+          payment_paths: ['provider_checkout'],
           checkout_url: 'https://creator.example/checkout',
           params: {},
         },
@@ -6565,13 +6583,13 @@ describe('off-platform ticket routes', () => {
         projectConfig: {
           sandbox: {
             service_url: null,
-            payment_path: null,
+            payment_paths: [],
             checkout_url: null,
             params: {},
           },
           live: {
             service_url: null,
-            payment_path: 'direct_sale' as const,
+            payment_paths: ['direct_sale'],
             checkout_url: null,
             params: {},
           },
@@ -6667,13 +6685,13 @@ describe('off-platform ticket routes', () => {
         projectConfig: {
           sandbox: {
             service_url: null,
-            payment_path: null,
+            payment_paths: [],
             checkout_url: null,
             params: {},
           },
           live: {
             service_url: null,
-            payment_path: 'direct_sale' as const,
+            payment_paths: ['direct_sale'],
             checkout_url: null,
             params: {},
           },
@@ -6800,13 +6818,13 @@ describe('off-platform ticket routes', () => {
         projectConfig: {
           sandbox: {
             service_url: null,
-            payment_path: null,
+            payment_paths: [],
             checkout_url: null,
             params: {},
           },
           live: {
             service_url: null,
-            payment_path: 'direct_sale' as const,
+            payment_paths: ['direct_sale'],
             checkout_url: null,
             params: {},
           },
@@ -6951,13 +6969,13 @@ describe('off-platform ticket routes', () => {
         projectConfig: {
           sandbox: {
             service_url: null,
-            payment_path: null,
+            payment_paths: [],
             checkout_url: null,
             params: {},
           },
           live: {
             service_url: null,
-            payment_path: 'direct_sale' as const,
+            payment_paths: ['direct_sale'],
             checkout_url: null,
             params: {},
           },
