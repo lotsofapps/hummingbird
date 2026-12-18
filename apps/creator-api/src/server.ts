@@ -2757,8 +2757,10 @@ export function createServer({
           return notFound(reply, 'purchase');
         }
         if (requestedOrderId !== null) {
+          let anyResolved = false;
           for (const handle of handles) {
             const status = await commerce.purchaseStatus(handle);
+            if (status) anyResolved = true;
             if (status?.order_id === requestedOrderId) {
               migrateLegacyPurchaseCookie(
                 reply,
@@ -2770,6 +2772,11 @@ export function createServer({
               return status;
             }
           }
+          if (
+            !anyResolved &&
+            hasCookie(request.headers.cookie, purchaseCookieName)
+          )
+            clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
           return notFound(reply, 'purchase');
         }
         for (const handle of handles) {
