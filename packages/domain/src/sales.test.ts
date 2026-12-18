@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deriveOnSale,
   emptyProjectConfig,
+  normalizeProjectConfig,
   type ProjectConfig,
   type ProjectMode,
   type ProjectStage,
@@ -11,13 +12,13 @@ function config(live: Partial<ProjectConfig['live']> = {}): ProjectConfig {
   return {
     sandbox: {
       service_url: null,
-      payment_path: null,
+      payment_paths: [],
       checkout_url: null,
       params: {},
     },
     live: {
       service_url: 'https://creator.example/api',
-      payment_path: 'provider_checkout',
+      payment_paths: ['provider_checkout'],
       checkout_url: 'https://creator.example/pay',
       params: {},
       ...live,
@@ -53,7 +54,7 @@ describe('domain sales', () => {
 
     expect(
       deriveOnSale({
-        project: project('published', 'live', config({ payment_path: null })),
+        project: project('published', 'live', config({ payment_paths: [] })),
       }),
     ).toMatchObject({ on_sale: false, reason_code: 'payment_path_missing' });
 
@@ -62,7 +63,7 @@ describe('domain sales', () => {
         project: project(
           'published',
           'live',
-          config({ payment_path: 'provider_checkout', checkout_url: null }),
+          config({ payment_paths: ['provider_checkout'], checkout_url: null }),
         ),
       }),
     ).toMatchObject({ on_sale: false, reason_code: 'payment_path_missing' });
@@ -72,7 +73,7 @@ describe('domain sales', () => {
         project: project(
           'published',
           'live',
-          config({ payment_path: 'direct_sale', checkout_url: null }),
+          config({ payment_paths: ['direct_sale'], checkout_url: null }),
         ),
       }),
     ).toEqual({ on_sale: true });
@@ -103,7 +104,7 @@ describe('domain sales', () => {
       { project: project('draft') },
       { project: project('archived') },
       { project: project('published', 'sandbox') },
-      { project: project('published', 'live', config({ payment_path: null })) },
+      { project: project('published', 'live', config({ payment_paths: [] })) },
       { project: project(), plan: { paid: false, within_live_slots: true } },
       { project: project(), plan: { paid: true, within_live_slots: false } },
       { project: project(), offer: { stage: 'draft' } },
@@ -116,6 +117,54 @@ describe('domain sales', () => {
         expect(result.fix_url.length).toBeGreaterThan(0);
       }
     }
-    expect(emptyProjectConfig().live.payment_path).toBeNull();
+    expect(emptyProjectConfig().live.payment_paths).toEqual([]);
+  });
+
+  it('allows both payment paths in one mode and still reads the legacy single path', () => {
+    expect(
+      deriveOnSale({
+        project: project(
+          'published',
+          'live',
+          config({ payment_paths: ['provider_checkout', 'direct_sale'] }),
+        ),
+      }),
+    ).toEqual({ on_sale: true });
+
+    expect(
+      deriveOnSale({
+        project: project(
+          'published',
+          'live',
+          config({
+            payment_paths: ['provider_checkout', 'direct_sale'],
+            checkout_url: null,
+          }),
+        ),
+      }),
+    ).toMatchObject({ on_sale: false, reason_code: 'payment_path_missing' });
+
+    const normalized = normalizeProjectConfig({
+      sandbox: {
+        service_url: null,
+        payment_path: 'direct_sale',
+        checkout_url: 'https://stray.example/checkout',
+        params: {},
+      },
+      live: {
+        service_url: null,
+        payment_paths: ['direct_sale', 'provider_checkout'],
+        checkout_url: 'https://creator.example/checkout',
+        params: {},
+      },
+    });
+    expect(normalized.sandbox).toMatchObject({
+      payment_paths: ['direct_sale'],
+      checkout_url: null,
+    });
+    expect(normalized.live.payment_paths).toEqual([
+      'provider_checkout',
+      'direct_sale',
+    ]);
   });
 });

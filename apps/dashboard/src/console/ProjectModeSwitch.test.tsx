@@ -14,13 +14,13 @@ const project: ProjectView = {
   config: {
     sandbox: {
       service_url: null,
-      payment_path: null,
+      payment_paths: [],
       checkout_url: null,
       params: {},
     },
     live: {
       service_url: null,
-      payment_path: null,
+      payment_paths: [],
       checkout_url: null,
       params: {},
     },

@@ -129,9 +129,9 @@ ledger.
 | Term | Meaning |
 | --- | --- |
 | Creator account | A tenant provisioned by the platform operator. One creator can link several sign-in identities that share a verified email. |
-| Project | A creator-owned grouping of plans, offers, a stage (`draft` | `published` | `archived`), a mode (`sandbox` | `live`), one config per mode (`service_url`, payment path, checkout URL, params), and a service list. Buyers do not see the project name except as seller context. |
+| Project | A creator-owned grouping of plans, offers, a stage (`draft` | `published` | `archived`), a mode (`sandbox` | `live`), one config per mode (`service_url`, enabled payment paths, checkout URL, params), and a service list. Buyers do not see the project name except as seller context. |
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. Plan versions are immutable. |
-| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, provider, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project mode and payment path. Each item has a public `link_id`. |
+| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, provider, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project mode and enabled payment paths. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that checks availability each time the offer page loads, creates an order with a 30-minute payment window, and sends the buyer to the provider checkout URL. The platform makes no reservation for public checkout. |
 | Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
 | Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or a Direct sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
@@ -177,8 +177,8 @@ step needs; full request and response shapes are in the linked sections.
    `project_id`; `GET /v1/projects` lists projects. A new project starts in
    `sandbox` mode and `draft` stage: set it up and test it, but it cannot sell
    until it is published, promoted to `live` (or switched back with
-   `POST /v1/projects/:id/demote`), and its live mode config chooses a
-   payment path. The sandbox project limit follows the plan tier: Free 1,
+   `POST /v1/projects/:id/demote`), and its live mode config enables at least
+   one payment path (with a checkout URL when Provider checkout is enabled). The sandbox project limit follows the plan tier: Free 1,
    Starter 2, Builder 4, Studio 6 plus one per Studio extra block; restricted
    or canceled accounts keep 1. Optionally set pick lists with
    `PUT /v1/projects/:id/offer-options`, each mode config with
@@ -207,11 +207,12 @@ step needs; full request and response shapes are in the linked sections.
    read by `GET /v1/public/items/:linkId`, which asks the creator endpoint for
    availability on each load. A sandbox item stays unavailable to buyers.
    Next: a published item with a buy link.
-7. **Publish the project and choose a live payment path.** `POST
+7. **Publish the project and enable live payment paths.** `POST
    /v1/projects/:id/publish` sets the project stage to `published`. Set the live
-   mode config with `PUT /v1/projects/:id/config/live`: either Provider
-   checkout with an HTTPS `checkout_url`, or Direct sale (no URL). Sandbox
-   values never carry over to live. A payment path with no choice leaves the
+   mode config with `PUT /v1/projects/:id/config/live`: enable Provider
+   checkout (needs an HTTPS `checkout_url`), Direct sale (no URL), or both in
+   one mode. Sandbox values never carry over to live. A mode with no payment
+   path enabled, or Provider checkout without its checkout URL, leaves the
    project not on sale with `payment_path_missing`.
 8. **Choose a plan tier and promote the project.** `GET /v1/service-plan` shows
    the account plan, tier, live services used and limit, sandbox limit and
@@ -226,7 +227,8 @@ step needs; full request and response shapes are in the linked sections.
    fix link. A project with no services promotes using 0 capacity. No project
    stores a paid flag, and config is never copied between modes. The project is
    on sale when its stage is `published`, mode is `live`, the live config
-   chooses a payment path, the account plan is active and the offer's live
+   enables at least one payment path (with a checkout URL when Provider checkout
+   is enabled), the account plan is active and the offer's live
    service is unrestricted, and the offer stage is `published`. To switch a
    live project back to sandbox, call `POST /v1/projects/:id/demote`: its mode
    becomes `sandbox`, its offers stop selling with `test_mode`, its live
@@ -515,9 +517,11 @@ including `order_id`, `checkout_nonce` (the checkout key), and `creator_id` as
 query parameters or provider metadata. The handoff uses the live mode config's
 Provider checkout URL and carries the mode, offer and plan detail, provider
 price id, discount reference, order id, checkout key and live mode params. If
-the live mode has no payment path chosen, checkout refuses with
-`payment_path_missing`; if the live path is Direct sale, on-site checkout
-refuses with no order. There is no fallback to `/purchase`.
+the live mode has no payment path enabled, checkout refuses with
+`payment_path_missing`; if only Direct sale is enabled, on-site checkout
+refuses with no order. When both paths are enabled, on-site checkout uses
+Provider checkout and Direct sale stays available. There is no fallback to
+`/purchase`.
 
 The `hb_purchase` cookie is an HttpOnly list of purchase handles, not access
 keys or secrets. A new purchase adds its handle at the front instead of
@@ -784,8 +788,8 @@ The response is a project view:
   "stage": "draft",
   "mode": "sandbox",
   "config": {
-    "sandbox": { "service_url": null, "payment_path": null, "checkout_url": null, "params": {} },
-    "live": { "service_url": null, "payment_path": null, "checkout_url": null, "params": {} }
+    "sandbox": { "service_url": null, "payment_paths": [], "checkout_url": null, "params": {} },
+    "live": { "service_url": null, "payment_paths": [], "checkout_url": null, "params": {} }
   },
   "on_sale": { "on_sale": false, "reason_code": "project_draft", "reason": "Publish this project to start selling.", "fix_url": "/setup/project" },
   "restricted": false,
@@ -797,7 +801,7 @@ The response is a project view:
 }
 ```
 
-A project stores `stage` (`draft` | `published` | `archived`), `mode` (`sandbox` | `live`) and one config per mode side by side. Each mode config holds `service_url`, a payment path (`provider_checkout` or `direct_sale`), `checkout_url`, and `params`. Edit one mode at a time in Settings → Project or with `PUT /v1/projects/:id/config/{sandbox|live}`; saving one mode never copies or changes the other. Provider checkout needs an HTTPS `checkout_url` without credentials ("Buyers pay on your provider's page — Stripe, Paddle, PayPal, WeChat, Alipay, any link. Clicking Buy sends them there."). Direct sale needs no URL and is always available ("You collect payment your own way; every cent stays with you. We record the sale and hand your buyer a claim code."). A mode with no payment path chosen cannot be public or sell. Publish a project with `POST /v1/projects/:id/publish`; archived projects refuse config and publish writes.
+A project stores `stage` (`draft` | `published` | `archived`), `mode` (`sandbox` | `live`) and one config per mode side by side. Each mode config holds `service_url`, `payment_paths` (none, `provider_checkout`, `direct_sale`, or both), `checkout_url`, and `params`. A legacy stored single `payment_path` is read as a one-item list. Edit one mode at a time in Settings → Project or with `PUT /v1/projects/:id/config/{sandbox|live}`; saving one mode never copies or changes the other. Provider checkout needs an HTTPS `checkout_url` without credentials ("Buyers pay on your provider's page — Stripe, Paddle, PayPal, WeChat, Alipay, any link. Clicking Buy sends them there."). Direct sale needs no URL and is always available ("You collect payment your own way; every cent stays with you. We record the sale and hand your buyer a claim code."). Settings → Project has checkboxes for the payment paths and a separate Checkout URL field. It does not ask for a Service URL or params; the page notes that the platform sends the active mode in `X-Hummingbird-Mode` and the mode's params in `X-Hummingbird-Params`. A mode with no payment path enabled, or Provider checkout enabled without a checkout URL, cannot be public or sell. Publish a project with `POST /v1/projects/:id/publish`; archived projects refuse config and publish writes.
 
 A new project starts in `sandbox` mode and `draft` stage. A sandbox project can
 be set up and tested, but it never sells: its public item view answers
@@ -2335,7 +2339,7 @@ creator. Unknown, foreign, or malformed project ids answer `404`.
 | `GET /v1/projects` | None | `[ProjectView]` | `401` auth. |
 | `POST /v1/projects` | `{"name":"1-200 chars trimmed"}` | `201 ProjectView` starting in `stage: "draft", mode: "sandbox"` | `400` bad name; `401` auth; `409 sandbox_limit` when the sandbox quota is full. |
 | `PATCH /v1/projects/:id` | `{"name":"..."}` | `200 ProjectView` | `404` project; `400` bad name. |
-| `PUT /v1/projects/:id/config/:mode` | `{service_url?, payment_path: "provider_checkout"\|"direct_sale"\|null, checkout_url?, params?}` for `mode` `sandbox` or `live` | `200 ProjectView` with the saved mode config | `400` not HTTPS, credentials, bad URL, or Provider checkout without URL; `404` project; `409 project_archived` while archived. |
+| `PUT /v1/projects/:id/config/:mode` | `{service_url?, payment_paths?: ("provider_checkout"\|"direct_sale")[], checkout_url?, params?}` for `mode` `sandbox` or `live` | `200 ProjectView` with the saved mode config (paths returned in canonical order) | `400` not HTTPS, credentials, bad URL, Provider checkout without URL, or a checkout URL without Provider checkout; `404` project; `409 project_archived` while archived. |
 | `POST /v1/projects/:id/publish` | None | `200 ProjectView` with `stage: "published"` | `404` project; `409 project_archived`; draft project publishes once. |
 | `POST /v1/projects/:id/promote` | None | `200 ProjectView` with `mode: "live"` (no config copied) | `404` project; `409 over_live_slots` when the plan is not active or lacks enough available live services for the project's services, with a reason and plan fix link; `409 service_plan_restricted` when the plan is restricted. |
 | `POST /v1/projects/:id/demote` | None | `200 ProjectView` with `mode: "sandbox"` (stage and configs unchanged; offers stop selling with `test_mode`; live services freed; no config copied) | `404` project; `409 sandbox_limit` when no sandbox project slot is free, with a reason and plan fix link. An archived project skips the sandbox slot check; an already sandbox project is a no-op. |
@@ -2402,7 +2406,7 @@ Creator auth. Plan fields:
 `validity_seconds` is a positive integer; the window starts at redemption.
 Operation names are 1-64 characters. A plan version has no checkout URL; the
 project's live mode config `checkout_url` applies to every offer in the project
-when the live payment path is Provider checkout.
+when Provider checkout is enabled in the live payment paths.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
@@ -2665,8 +2669,9 @@ paths to the staging fleet.
    creator fixture's `/health`) first, wait for `200`, then run your test.
 2. **Sign in and create a project.** Use the staging dashboard origin and
    sign-in provider configured for staging. Create or select a project, publish
-   it, choose the live payment path in Settings → Project (Provider checkout URL
-   or Direct sale), and promote it to live if buyers should pay. Use the
+   it, enable the live payment paths in Settings → Project (Provider checkout with
+   its Checkout URL, Direct sale, or both), and promote it to live if buyers
+   should pay. Use the
    console View switch to show sandbox or live projects and orders; it changes
    no project or order.
 3. **Issue a server key.** Setup → Server keys → Issue key. Put it in your test

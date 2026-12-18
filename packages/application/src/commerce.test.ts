@@ -34,13 +34,13 @@ const snapshot: PurchaseSnapshot = {
 const projectConfig = {
   sandbox: {
     service_url: null,
-    payment_path: null,
+    payment_paths: [],
     checkout_url: null,
     params: {},
   },
   live: {
     service_url: null,
-    payment_path: 'provider_checkout' as const,
+    payment_paths: ['provider_checkout' as const],
     checkout_url: 'https://creator.example/checkout',
     params: {},
   },
@@ -332,7 +332,7 @@ describe('commerce use cases', () => {
       ...saleBase,
       projectConfig: {
         ...projectConfig,
-        live: { ...projectConfig.live, payment_path: null, checkout_url: null },
+        live: { ...projectConfig.live, payment_paths: [], checkout_url: null },
       },
       snapshot: { ...snapshot, metadata: cachedMetadata },
       providerPriceId: 'price-1',
@@ -346,6 +346,66 @@ describe('commerce use cases', () => {
       code: 'payment_path_missing',
       fixUrl: '/setup/project',
     });
+  });
+
+  it('allows both payment paths in one mode and refuses on-site checkout for direct sale alone', async () => {
+    const f = fixture({ checkoutUrl: 'https://creator.example/checkout' });
+    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      ...saleBase,
+      projectConfig: {
+        ...projectConfig,
+        live: {
+          ...projectConfig.live,
+          payment_paths: ['provider_checkout', 'direct_sale'],
+        },
+      },
+      snapshot: { ...snapshot, metadata: cachedMetadata },
+      providerPriceId: 'price-1',
+    });
+    await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
+      purchasable: true,
+      on_sale: { on_sale: true },
+    });
+    await expect(
+      f.useCases.checkout({
+        sellable_item_link_id: 'starter',
+        idempotency_key: 'both-paths-key',
+      }),
+    ).resolves.toMatchObject({ order_id: 'order-1' });
+    expect(f.store.beginCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        snapshot: expect.objectContaining({ paymentPath: 'provider_checkout' }),
+      }),
+    );
+
+    const g = fixture();
+    vi.mocked(g.store.findPublishedItem).mockResolvedValue({
+      ...saleBase,
+      projectConfig: {
+        ...projectConfig,
+        live: {
+          ...projectConfig.live,
+          payment_paths: ['direct_sale'],
+          checkout_url: null,
+        },
+      },
+      snapshot: { ...snapshot, metadata: cachedMetadata },
+      providerPriceId: 'price-1',
+    });
+    await expect(g.useCases.getPublicItem('starter')).resolves.toMatchObject({
+      purchasable: false,
+      on_sale: { on_sale: true },
+    });
+    await expect(
+      g.useCases.checkout({
+        sellable_item_link_id: 'starter',
+        idempotency_key: 'direct-only-key',
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Direct sale does not start an on-site checkout.',
+    });
+    expect(g.store.beginCheckout).not.toHaveBeenCalled();
   });
 
   it('passes mode and offer detail in the handoff and refuses a mismatched paid notice mode', async () => {

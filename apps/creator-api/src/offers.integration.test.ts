@@ -380,7 +380,7 @@ suite('creator-api combined offer integration', () => {
   it('stores per-mode config on the project and returns it on project reads', async () => {
     const live = {
       service_url: 'https://creator.example/use',
-      payment_path: 'provider_checkout' as const,
+      payment_paths: ['provider_checkout'],
       checkout_url: 'https://creator.example/checkout',
       params: { tenant: 'acme' },
     };
@@ -397,7 +397,7 @@ suite('creator-api combined offer integration', () => {
         sandbox: {
           checkout_url: null,
           params: {},
-          payment_path: null,
+          payment_paths: [],
           service_url: null,
         },
       },
@@ -405,7 +405,7 @@ suite('creator-api combined offer integration', () => {
 
     const sandbox = {
       service_url: 'https://creator.example/sandbox',
-      payment_path: 'direct_sale' as const,
+      payment_paths: ['direct_sale'],
       checkout_url: null,
       params: { env: 'test' },
     };
@@ -518,7 +518,7 @@ suite('creator-api combined offer integration', () => {
         path: `/v1/projects/${projectId}/config/live`,
         body: {
           service_url: 'https://creator.example/use',
-          payment_path: 'provider_checkout',
+          payment_paths: ['provider_checkout'],
           checkout_url: 'https://creator.example/checkout',
           params: {},
         },
@@ -677,13 +677,13 @@ suite('creator-api combined offer integration', () => {
     expect(published.status).toBe(200);
     const live = {
       service_url: 'https://creator.example/use',
-      payment_path: 'provider_checkout' as const,
+      payment_paths: ['provider_checkout'],
       checkout_url: 'https://creator.example/checkout',
       params: { tenant: 'acme' },
     };
     const sandbox = {
       service_url: 'https://creator.example/sandbox',
-      payment_path: 'direct_sale' as const,
+      payment_paths: ['direct_sale'],
       checkout_url: null,
       params: { env: 'test' },
     };

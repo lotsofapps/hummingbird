@@ -12,7 +12,7 @@ const time = '2026-12-16T08:00:00.000Z';
 function project(overrides: Partial<ProjectView> = {}): ProjectView {
   const config = {
     service_url: null,
-    payment_path: null,
+    payment_paths: [],
     checkout_url: null,
     params: {},
   };

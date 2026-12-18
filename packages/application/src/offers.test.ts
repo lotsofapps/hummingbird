@@ -10,13 +10,13 @@ function liveConfig(
   return {
     sandbox: {
       service_url: null,
-      payment_path: null,
+      payment_paths: [],
       checkout_url: null,
       params: {},
     },
     live: {
       service_url: 'https://creator.example/api',
-      payment_path: 'provider_checkout',
+      payment_paths: ['provider_checkout'],
       checkout_url: 'https://creator.example/pay',
       params: {},
       ...live,
@@ -323,14 +323,14 @@ describe('offer use cases', () => {
       'sandbox',
       {
         service_url: 'https://sandbox.example/use',
-        payment_path: 'direct_sale',
+        payment_paths: ['direct_sale'],
         checkout_url: null,
         params: { stage: 'test' },
       },
     );
     expect(sandbox.config.sandbox).toEqual({
       service_url: 'https://sandbox.example/use',
-      payment_path: 'direct_sale',
+      payment_paths: ['direct_sale'],
       checkout_url: null,
       params: { stage: 'test' },
     });
@@ -340,7 +340,7 @@ describe('offer use cases', () => {
       mode: 'sandbox',
       config: {
         service_url: 'https://sandbox.example/use',
-        payment_path: 'direct_sale',
+        payment_paths: ['direct_sale'],
         checkout_url: null,
         params: { stage: 'test' },
       },
@@ -349,7 +349,7 @@ describe('offer use cases', () => {
         action: 'project_config_saved',
         after: {
           mode: 'sandbox',
-          config: expect.objectContaining({ payment_path: 'direct_sale' }),
+          config: expect.objectContaining({ payment_paths: ['direct_sale'] }),
         },
       }),
     });
@@ -360,23 +360,23 @@ describe('offer use cases', () => {
       'live',
       {
         service_url: null,
-        payment_path: 'provider_checkout',
+        payment_paths: ['direct_sale', 'provider_checkout'],
         checkout_url: 'https://creator.example/checkout',
         params: {},
       },
     );
     expect(live.config.live).toEqual({
       service_url: null,
-      payment_path: 'provider_checkout',
+      payment_paths: ['provider_checkout', 'direct_sale'],
       checkout_url: 'https://creator.example/checkout',
       params: {},
     });
-    expect(live.config.sandbox.payment_path).toBe('direct_sale');
+    expect(live.config.sandbox.payment_paths).toEqual(['direct_sale']);
     expect(store.saveProjectConfig).toHaveBeenLastCalledWith(
       expect.objectContaining({
         mode: 'live',
         config: expect.objectContaining({
-          payment_path: 'provider_checkout',
+          payment_paths: ['provider_checkout', 'direct_sale'],
           checkout_url: 'https://creator.example/checkout',
         }),
       }),
@@ -385,7 +385,16 @@ describe('offer use cases', () => {
     await expect(
       useCases.saveProjectConfig('creator-1', 'project-1', 'live', {
         service_url: null,
-        payment_path: 'provider_checkout',
+        payment_paths: ['provider_checkout'],
+        checkout_url: null,
+        params: {},
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+
+    await expect(
+      useCases.saveProjectConfig('creator-1', 'project-1', 'live', {
+        service_url: null,
+        payment_paths: ['provider_checkout'],
         checkout_url: 'http://creator.example/pay',
         params: {},
       }),
@@ -393,7 +402,7 @@ describe('offer use cases', () => {
     await expect(
       useCases.saveProjectConfig('creator-1', 'project-1', 'live', {
         service_url: null,
-        payment_path: 'direct_sale',
+        payment_paths: ['direct_sale'],
         checkout_url: 'https://creator.example/checkout',
         params: {},
       }),
@@ -846,7 +855,7 @@ describe('offer use cases', () => {
     await expect(
       useCases.saveProjectConfig('creator-1', 'project-1', 'live', {
         service_url: null,
-        payment_path: 'provider_checkout',
+        payment_paths: ['provider_checkout'],
         checkout_url: 'https://creator.example/checkout',
         params: {},
       }),

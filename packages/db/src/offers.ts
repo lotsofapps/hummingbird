@@ -891,7 +891,7 @@ export class PostgresOfferStore implements OfferStore {
   ) {
     const { creatorId, projectId, mode, config, now, audit } = input;
     if (
-      config.payment_path === 'provider_checkout' &&
+      config.payment_paths.includes('provider_checkout') &&
       (config.checkout_url === null ||
         !/^https:\/\//.test(config.checkout_url) ||
         /^https:\/\/[^/?#]*@/.test(config.checkout_url))
@@ -901,7 +901,7 @@ export class PostgresOfferStore implements OfferStore {
         'checkout page must be HTTPS without credentials',
       );
     if (
-      config.payment_path !== 'provider_checkout' &&
+      !config.payment_paths.includes('provider_checkout') &&
       config.checkout_url !== null
     )
       throw new CommerceError(

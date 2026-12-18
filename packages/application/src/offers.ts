@@ -13,7 +13,6 @@ import type {
   ModeConfigView,
   OfferOptionsView,
   OnSaleView,
-  PaymentPath,
   PlanDetailView,
   PlanView,
   ProjectConfigView,
@@ -588,24 +587,26 @@ function serviceUrlValue(value: string | null): string | null {
 }
 
 /**
- * Validate one mode config. The payment path is chosen on purpose per mode:
- * Provider checkout needs an HTTPS checkout URL; Direct sale needs none.
+ * Validate one mode config. Each mode chooses its own payment paths:
+ * Provider checkout needs an HTTPS checkout URL; Direct sale needs none;
+ * both may be enabled together. Paths are kept in canonical order.
  */
 function modeConfigValue(request: SaveProjectConfigRequest): ModeConfigView {
-  if (
-    request.payment_path !== null &&
-    request.payment_path !== 'provider_checkout' &&
-    request.payment_path !== 'direct_sale'
-  )
-    throw new CommerceError('invalid_request', 'payment path is invalid');
-  const paymentPath: PaymentPath | null = request.payment_path;
+  const requested = request.payment_paths ?? [];
+  for (const path of requested)
+    if (path !== 'provider_checkout' && path !== 'direct_sale')
+      throw new CommerceError('invalid_request', 'payment path is invalid');
+  const paymentPaths = (['provider_checkout', 'direct_sale'] as const).filter(
+    (path) => requested.includes(path),
+  );
+  const providerCheckout = paymentPaths.includes('provider_checkout');
   const checkoutUrl = checkoutUrlValue(request.checkout_url);
-  if (paymentPath === 'provider_checkout' && checkoutUrl === null)
+  if (providerCheckout && checkoutUrl === null)
     throw new CommerceError(
       'invalid_request',
       'Provider checkout needs an HTTPS checkout URL.',
     );
-  if (paymentPath !== 'provider_checkout' && checkoutUrl !== null)
+  if (!providerCheckout && checkoutUrl !== null)
     throw new CommerceError(
       'invalid_request',
       'Only Provider checkout takes a checkout URL.',
@@ -618,8 +619,8 @@ function modeConfigValue(request: SaveProjectConfigRequest): ModeConfigView {
   }
   return {
     service_url: serviceUrlValue(request.service_url),
-    payment_path: paymentPath,
-    checkout_url: paymentPath === 'provider_checkout' ? checkoutUrl : null,
+    payment_paths: paymentPaths,
+    checkout_url: providerCheckout ? checkoutUrl : null,
     params,
   };
 }
@@ -1561,7 +1562,8 @@ export function createOfferUseCases({
         unavailable_reason: null,
         purchasable:
           onSale.on_sale &&
-          project?.config?.live.payment_path === 'provider_checkout',
+          (project?.config?.live.payment_paths.includes('provider_checkout') ??
+            false),
         on_sale: onSale,
       };
     },

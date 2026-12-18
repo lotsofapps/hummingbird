@@ -203,7 +203,7 @@ example:
 curl -fsS -X PUT http://127.0.0.1:3000/v1/projects/<project id>/config/live \
   -H "authorization: Bearer <creator key>" \
   -H 'content-type: application/json' \
-  -d '{"service_url":null,"payment_path":"provider_checkout","checkout_url":"https://<fake>/checkout","params":{}}'
+  -d '{"service_url":null,"payment_paths":["provider_checkout"],"checkout_url":"https://<fake>/checkout","params":{}}'
 ```
 
 The platform sends the buyer there and stores no provider credential. It never

@@ -299,7 +299,7 @@ async function startHarness(): Promise<void> {
     mode: 'live',
     config: {
       service_url: null,
-      payment_path: 'provider_checkout',
+      payment_paths: ['provider_checkout'],
       checkout_url: 'https://creator.example/checkout',
       params: {},
     },

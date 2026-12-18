@@ -526,34 +526,35 @@ function ProjectSection({
             Needs: nothing.
           </p>
           <span className="mut">
-            Each mode chooses its own payment path. Saving one mode never copies
-            it to the other.
+            Each mode chooses its own payment paths. You can turn on one or both
+            for a mode. Saving one mode never copies it to the other.
           </span>
+          <ModeDeliveryNote />
         </div>
       </div>
       {(['sandbox', 'live'] as const).map((mode) => {
         const config = project.config[mode];
+        const hasProviderCheckout =
+          config.payment_paths.includes('provider_checkout');
         return (
           <div className="sect" key={mode} data-mode-config={mode}>
             <div className="k">{mode === 'sandbox' ? 'Sandbox' : 'Live'}</div>
             <div className="v">
-              <div>Service URL: {config.service_url ?? 'Not set'}</div>
               <div>
-                Payment path:{' '}
-                {config.payment_path === 'provider_checkout'
-                  ? `Provider checkout — ${config.checkout_url ?? 'no URL'}`
-                  : config.payment_path === 'direct_sale'
-                    ? 'Direct sale'
-                    : 'Not chosen'}
+                Payment paths:{' '}
+                {config.payment_paths.length === 0
+                  ? 'Not chosen'
+                  : config.payment_paths
+                      .map((path) =>
+                        path === 'provider_checkout'
+                          ? 'Provider checkout'
+                          : 'Direct sale',
+                      )
+                      .join(' · ')}
               </div>
-              <div>
-                Params:{' '}
-                {Object.keys(config.params).length > 0
-                  ? Object.entries(config.params)
-                      .map(([key, value]) => `${key}=${value}`)
-                      .join(' · ')
-                  : 'none'}
-              </div>
+              {hasProviderCheckout ? (
+                <div>Checkout URL: {config.checkout_url ?? 'Not set'}</div>
+              ) : null}
               <div className="acts">
                 <button
                   type="button"
@@ -749,6 +750,16 @@ function ProjectSection({
   );
 }
 
+function ModeDeliveryNote() {
+  return (
+    <p className="note" data-mode-delivery-note>
+      The platform sends the active mode automatically in the X-Hummingbird-Mode
+      header and mode field, and that mode&apos;s params in the
+      X-Hummingbird-Params header and params field.
+    </p>
+  );
+}
+
 function ModeConfigSheet({
   mode,
   config,
@@ -760,21 +771,18 @@ function ModeConfigSheet({
   onClose: () => void;
   onSave: (input: {
     service_url: string | null;
-    payment_path: PaymentPath | null;
+    payment_paths: PaymentPath[];
     checkout_url: string | null;
     params: Record<string, string>;
   }) => Promise<void>;
 }) {
-  const [serviceUrl, setServiceUrl] = useState(config.service_url ?? '');
-  const [paymentPath, setPaymentPath] = useState<PaymentPath | ''>(
-    config.payment_path ?? '',
+  const [providerCheckout, setProviderCheckout] = useState(
+    config.payment_paths.includes('provider_checkout'),
+  );
+  const [directSale, setDirectSale] = useState(
+    config.payment_paths.includes('direct_sale'),
   );
   const [checkoutUrl, setCheckoutUrl] = useState(config.checkout_url ?? '');
-  const [paramsText, setParamsText] = useState(
-    Object.entries(config.params)
-      .map(([key, value]) => `${key}=${value}`)
-      .join('\n'),
-  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -782,27 +790,15 @@ function ModeConfigSheet({
     event.preventDefault();
     setBusy(true);
     setError(null);
-    const params: Record<string, string> = {};
-    for (const line of paramsText.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const index = trimmed.indexOf('=');
-      if (index <= 0) {
-        setError(new Error('Each param line needs key=value.'));
-        setBusy(false);
-        return;
-      }
-      params[trimmed.slice(0, index).trim()] = trimmed.slice(index + 1).trim();
-    }
+    const paymentPaths: PaymentPath[] = [];
+    if (providerCheckout) paymentPaths.push('provider_checkout');
+    if (directSale) paymentPaths.push('direct_sale');
     try {
       await onSave({
-        service_url: serviceUrl.trim() || null,
-        payment_path: paymentPath || null,
-        checkout_url:
-          paymentPath === 'provider_checkout'
-            ? checkoutUrl.trim() || null
-            : null,
-        params,
+        service_url: config.service_url,
+        payment_paths: paymentPaths,
+        checkout_url: providerCheckout ? checkoutUrl.trim() || null : null,
+        params: config.params,
       });
       onClose();
     } catch (failure) {
@@ -822,43 +818,48 @@ function ModeConfigSheet({
       <form className="sect first" onSubmit={save}>
         <div className="k">{mode === 'sandbox' ? 'Sandbox' : 'Live'}</div>
         <div className="v">
-          <Field label="Service URL" hint="HTTPS URL the platform calls">
-            <input
-              type="url"
-              value={serviceUrl}
-              onChange={(event) => setServiceUrl(event.target.value)}
-              placeholder="https://service.example/use"
-            />
-          </Field>
-          <Field label="Payment path" hint="chosen for this mode only">
-            <select
-              value={paymentPath}
-              onChange={(event) =>
-                setPaymentPath(event.target.value as PaymentPath | '')
-              }
-            >
-              <option value="">Not chosen</option>
-              <option value="provider_checkout">Provider checkout</option>
-              <option value="direct_sale">Direct sale</option>
-            </select>
-          </Field>
-          {paymentPath === 'provider_checkout' ? (
-            <Field label="Checkout URL" hint="HTTPS URL, no credentials">
+          <div data-payment-paths>
+            <label className="mode-ack">
               <input
-                type="url"
-                value={checkoutUrl}
-                onChange={(event) => setCheckoutUrl(event.target.value)}
-                placeholder="https://pay.example/checkout"
+                type="checkbox"
+                checked={providerCheckout}
+                aria-label="Provider checkout"
+                data-payment-path="provider_checkout"
+                onChange={(event) => setProviderCheckout(event.target.checked)}
               />
-            </Field>
-          ) : null}
-          <Field label="Params" hint="one key=value per line">
-            <textarea
-              value={paramsText}
-              onChange={(event) => setParamsText(event.target.value)}
-              rows={3}
-            />
-          </Field>
+              <span>
+                <b>Provider checkout.</b> Buyers pay on your provider&apos;s
+                page. Needs a checkout URL.
+              </span>
+            </label>
+            {providerCheckout ? (
+              <Field
+                label="Checkout URL"
+                hint="HTTPS URL, no credentials. Buy sends buyers to this page."
+              >
+                <input
+                  type="url"
+                  value={checkoutUrl}
+                  onChange={(event) => setCheckoutUrl(event.target.value)}
+                  placeholder="https://pay.example/checkout"
+                />
+              </Field>
+            ) : null}
+            <label className="mode-ack">
+              <input
+                type="checkbox"
+                checked={directSale}
+                aria-label="Direct sale"
+                data-payment-path="direct_sale"
+                onChange={(event) => setDirectSale(event.target.checked)}
+              />
+              <span>
+                <b>Direct sale.</b> Buyers pay you directly and get a claim
+                code. Needs nothing.
+              </span>
+            </label>
+          </div>
+          <ModeDeliveryNote />
           <div className="acts">
             <button
               type="submit"

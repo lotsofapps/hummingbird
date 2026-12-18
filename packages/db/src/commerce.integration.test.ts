@@ -35,13 +35,13 @@ const publishedContext = {
   projectConfig: {
     sandbox: {
       service_url: null,
-      payment_path: null,
+      payment_paths: [],
       checkout_url: null,
       params: {},
     },
     live: {
       service_url: null,
-      payment_path: null,
+      payment_paths: [],
       checkout_url: null,
       params: {},
     },
@@ -551,8 +551,9 @@ suite('Postgres commerce store', () => {
   it('uses the project checkout page for every offer and falls back to none', async () => {
     await pool.query(
       `UPDATE project
-       SET config = jsonb_set(config, '{live,checkout_url}',
-         to_jsonb($3::text))
+       SET config = jsonb_set(
+         jsonb_set(config, '{live,payment_paths}', '["provider_checkout"]'::jsonb),
+         '{live,checkout_url}', to_jsonb($3::text))
        WHERE creator_id = $1 AND id = $2`,
       [creatorId, projectId, 'https://project.example/pay'],
     );

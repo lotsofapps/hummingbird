@@ -40,10 +40,10 @@ export const paymentPaths = ['provider_checkout', 'direct_sale'] as const;
 
 export type PaymentPath = (typeof paymentPaths)[number];
 
-/** One mode's config: service URL, payment path, checkout URL and params. */
+/** One mode's config: service URL, payment paths, checkout URL and params. */
 export const saveProjectConfigRequest = z.object({
   service_url: httpsServiceUrl.nullable(),
-  payment_path: z.enum(paymentPaths).nullable(),
+  payment_paths: z.array(z.enum(paymentPaths)).default([]),
   checkout_url: httpsCheckoutUrl.nullable(),
   params: z
     .record(z.string().trim().min(1).max(64), z.string().max(500))
@@ -284,7 +284,7 @@ export type ProjectMode = 'sandbox' | 'live';
 
 export type ModeConfigView = {
   service_url: string | null;
-  payment_path: PaymentPath | null;
+  payment_paths: PaymentPath[];
   checkout_url: string | null;
   params: Record<string, string>;
 };

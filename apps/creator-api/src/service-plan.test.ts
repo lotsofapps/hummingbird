@@ -372,13 +372,13 @@ function setup(options: FixtureOptions = {}) {
       config: {
         sandbox: {
           service_url: null,
-          payment_path: null,
+          payment_paths: [],
           checkout_url: null,
           params: {},
         },
         live: {
           service_url: null,
-          payment_path: null,
+          payment_paths: [],
           checkout_url: null,
           params: {},
         },
@@ -437,13 +437,13 @@ function setup(options: FixtureOptions = {}) {
         projectConfig: {
           sandbox: {
             service_url: null,
-            payment_path: null,
+            payment_paths: [],
             checkout_url: null,
             params: {},
           },
           live: {
             service_url: 'https://creator.example/api',
-            payment_path: 'provider_checkout' as const,
+            payment_paths: ['provider_checkout'],
             checkout_url: 'https://creator.example/checkout',
             params: {},
           },

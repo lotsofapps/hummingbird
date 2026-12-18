@@ -1191,7 +1191,9 @@ export function createCommerceUseCases({
       purchasable:
         availability.available &&
         onSale.on_sale &&
-        published.projectConfig.live.payment_path === 'provider_checkout' &&
+        published.projectConfig.live.payment_paths.includes(
+          'provider_checkout',
+        ) &&
         published.providerPriceId !== null,
       on_sale: onSale,
     };
@@ -1668,7 +1670,7 @@ export function createCommerceUseCases({
       if (!created) {
         refuseOnSale(onSale);
         const liveConfig = published.projectConfig.live;
-        if (liveConfig.payment_path === 'direct_sale')
+        if (!liveConfig.payment_paths.includes('provider_checkout'))
           throw new CommerceError(
             'invalid_request',
             'Direct sale does not start an on-site checkout.',
@@ -1687,7 +1689,7 @@ export function createCommerceUseCases({
             ...snapshot,
             providerPriceId: published.providerPriceId ?? null,
             mode: published.projectMode,
-            paymentPath: liveConfig.payment_path,
+            paymentPath: liveConfig.payment_paths[0] ?? null,
             checkoutUrl: liveConfig.checkout_url,
             handoffUrl: liveConfig.checkout_url,
             handoffParams: liveConfig.params,

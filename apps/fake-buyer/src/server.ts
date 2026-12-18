@@ -397,7 +397,7 @@ export async function runFakeBuyer(
           {
             body: {
               service_url: null,
-              payment_path: 'provider_checkout',
+              payment_paths: ['provider_checkout'],
               checkout_url: fakeCheckoutUrl.toString(),
               params: {},
             },
