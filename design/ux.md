@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-18 -->
+<!-- design:locked:73d1011 2026-12-18 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -312,7 +312,7 @@ A new creator sees:
   (`<!-- design:locked:f9bbb46 2026-12-17 -->`).
 - Re-locked again on 2026-12-18 to restore the header bird-and-word lockup from the 2026-12-13
   design pass at the readability pass's fixed px scale
-  (`<!-- design:locked:lockup 2026-12-18 -->`).
+  (`<!-- design:locked:73d1011 2026-12-18 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.

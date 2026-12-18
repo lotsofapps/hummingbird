@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-18 -->
+<!-- design:locked:73d1011 2026-12-18 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -79,7 +79,7 @@ Open `index.html` in a browser to see the pack.
 - Re-locked on 2026-12-18 to restore the header bird-and-word lockup from the 2026-12-13
   design pass at the fixed px scale: the mark's empty canvas is cancelled in `.f-brand`, the
   gap is about half the bird's optical width, the tagline sits under the word only and the H
-  carries a 45-degree cut. Checked at 1280 and 390 (`<!-- design:locked:lockup 2026-12-18 -->`).
+  carries a 45-degree cut. Checked at 1280 and 390 (`<!-- design:locked:73d1011 2026-12-18 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

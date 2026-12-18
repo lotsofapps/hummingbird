@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-18 -->
+<!-- design:locked:73d1011 2026-12-18 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -258,5 +258,5 @@ used for type.
   actions (`<!-- design:locked:f9bbb46 2026-12-17 -->`).
 - Re-locked again on 2026-12-18 to restore the header bird-and-word lockup from the 2026-12-13
   design pass at the readability pass's fixed px scale
-  (`<!-- design:locked:lockup 2026-12-18 -->`).
+  (`<!-- design:locked:73d1011 2026-12-18 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
