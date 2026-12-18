@@ -210,7 +210,15 @@ export function ProjectHeader({
         >
           {stageLabels[project.stage]}
         </span>
-        <span className="mode-chip" data-mode-chip data-mode={project.mode}>
+        <span className="mode-field-label" data-mode-label>
+          Project mode
+        </span>
+        <span
+          className="mode-chip"
+          data-mode-chip
+          data-mode={project.mode}
+          aria-label={`Project mode: ${modeLabels[project.mode]}`}
+        >
           {modeLabels[project.mode]}
         </span>
         <ProjectModeSwitch

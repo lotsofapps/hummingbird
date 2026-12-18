@@ -75,8 +75,20 @@ export function SandboxSwitchDialog({
       meta={`${project.name} · ${stageLabels[project.stage]} · Live`}
       onClose={onClose}
     >
+      <div className="mode-alarm" role="note" data-mode-alarm>
+        <div className="mode-alarm-title">Warning: live sales stop now</div>
+        <p>
+          Switching this project to Sandbox stops every live offer selling
+          immediately. This changes the project mode only. It does not change
+          the console view, and other projects keep their own modes.
+        </p>
+      </div>
       <div className="sect first" data-sandbox-warning>
-        <div className="k">Offers selling now</div>
+        <div className="k">
+          {`Offers selling now${
+            !loading && !loadError ? ` (${offers.length})` : ''
+          }`}
+        </div>
         <div className="v">
           <p>
             <b>
@@ -135,6 +147,9 @@ export function SandboxSwitchDialog({
               Past live sales will not show in Sales while the project is in
               sandbox. Orders and claims are kept, and buyers can still redeem
               claims.
+            </li>
+            <li>
+              The console view stays as it is. Only this project changes mode.
             </li>
           </ul>
         </div>

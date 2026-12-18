@@ -172,6 +172,7 @@ const order = {
   validity_seconds: 2_592_000,
   product_ref: 'prod_demo_1',
   display_metadata: item.display_metadata,
+  mode: 'live',
   created_at: fixtureTime,
 };
 
@@ -790,6 +791,18 @@ describe('dashboard visual', () => {
               page.locator(testCase.content).first(),
               `${label}: content "${testCase.content}"`,
             );
+            const viewSwitch = page.locator('[data-console-view-switch]');
+            await visible(viewSwitch, `${label}: console view switch`);
+            expect(
+              await viewSwitch.getAttribute('data-console-view'),
+              `${label}: default live view`,
+            ).toBe('live');
+            expect(
+              await viewSwitch
+                .locator('[data-view-option="live"]')
+                .getAttribute('aria-pressed'),
+              `${label}: live view is pressed`,
+            ).toBe('true');
             if (testCase.trail) {
               const trail = page.locator('.trail');
               await visible(trail, `${label}: trail`);
@@ -2626,6 +2639,13 @@ describe('dashboard visual', () => {
 
         const dialog = page.locator('.sheet[role="dialog"]');
         await visible(dialog, 'switch to sandbox dialog');
+        const alarm = dialog.locator('[data-mode-alarm]');
+        await visible(alarm, 'demote alarm');
+        const alarmText = await text(alarm);
+        expect(alarmText).toContain('warning: live sales stop now');
+        expect(alarmText).toContain('does not change the console view');
+        expect(alarmText).toContain('other projects keep their own modes');
+        expect(await text(dialog)).toContain('offers selling now (1)');
         const offers = dialog.locator('[data-selling-offers]');
         await visible(offers, 'selling offers list');
         const offer = offers.locator('li').first();
@@ -2646,6 +2666,7 @@ describe('dashboard visual', () => {
         expect(consequences).toContain(
           'past live sales will not show in sales while the project is in sandbox',
         );
+        expect(consequences).toContain('the console view stays as it is');
 
         const confirm = dialog.locator('[data-mode-confirm]');
         expect(await confirm.isDisabled()).toBe(true);
@@ -2869,6 +2890,404 @@ describe('dashboard visual', () => {
           header.getByRole('button', { name: 'Switch to sandbox' }),
           'Switch to sandbox control after promote',
         );
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'switches the console view between sandbox and live projects and orders without writes',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const sandboxProject = {
+        ...project,
+        id: 'project_2',
+        name: 'Lab',
+        mode: 'sandbox',
+        on_sale: {
+          on_sale: false,
+          reason_code: 'test_mode',
+          reason:
+            'Sandbox mode is for testing only. Switch this project to live to sell.',
+          fix_url: '/setup/project',
+        },
+      };
+      const staleSandboxOrder = {
+        ...order,
+        id: 'order_stale_sandbox',
+        slug: 'stale-sandbox',
+        mode: 'sandbox',
+      };
+      const sandboxOrder = {
+        ...order,
+        id: 'order_sandbox_1',
+        project_id: 'project_2',
+        slug: 'sandbox-order',
+        mode: 'sandbox',
+      };
+      const staleLiveOrder = {
+        ...order,
+        id: 'order_stale_live',
+        project_id: 'project_2',
+        slug: 'stale-live',
+        mode: 'live',
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          written,
+          overrides: {
+            '/v1/projects': [project, sandboxProject],
+            '/v1/orders?project_id=project_1&limit=100': [
+              order,
+              staleSandboxOrder,
+            ],
+            '/v1/orders?project_id=project_2&limit=100': [
+              sandboxOrder,
+              staleLiveOrder,
+            ],
+            '/v1/claims?project_id=project_2&limit=100': [],
+            '/v1/entitlements?project_id=project_2&limit=100': [],
+            '/v1/items?project_id=project_2': [],
+            '/v1/connections?project_id=project_2': {
+              display_name: 'Lab',
+              creator_connections: [],
+            },
+            '/v1/services?project_id=project_2': [],
+          },
+        },
+      );
+      try {
+        const switcher = page.locator('[data-console-view-switch]');
+        await visible(page.locator('.sale'), 'live sale');
+        await visible(switcher, 'console view switch');
+        expect(await switcher.getAttribute('data-console-view')).toBe('live');
+        const liveOption = switcher.locator('[data-view-option="live"]');
+        const sandboxOption = switcher.locator('[data-view-option="sandbox"]');
+        expect(await liveOption.getAttribute('aria-pressed')).toBe('true');
+        expect(await liveOption.getAttribute('data-active')).toBe('true');
+        expect(await sandboxOption.getAttribute('aria-pressed')).toBe('false');
+        expect(await sandboxOption.getAttribute('data-active')).toBe('false');
+
+        expect(await text(page.locator('.sale').first())).toContain(
+          'demo-item',
+        );
+        expect(
+          await page.locator('.sale', { hasText: 'stale-sandbox' }).count(),
+        ).toBe(0);
+        expect(await text(page.locator('.f-chip'))).toContain('default');
+        expect(
+          await page
+            .locator('[data-project-header] [data-mode-chip]')
+            .getAttribute('data-mode'),
+        ).toBe('live');
+
+        await page.locator('.f-chip').click();
+        let sheet = page.locator('.sheet');
+        await visible(sheet, 'live project sheet');
+        expect(await text(sheet)).toContain('showing live projects only');
+        expect(await sheet.getByText('Default', { exact: true }).count()).toBe(
+          1,
+        );
+        expect(await sheet.getByText('Lab', { exact: true }).count()).toBe(0);
+        await page.keyboard.press('Escape');
+        await expect
+          .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
+          .toBe(0);
+
+        await sandboxOption.click();
+        await expect
+          .poll(() => switcher.getAttribute('data-console-view'), {
+            timeout: 15_000,
+          })
+          .toBe('sandbox');
+        expect(await sandboxOption.getAttribute('aria-pressed')).toBe('true');
+        expect(await sandboxOption.getAttribute('data-active')).toBe('true');
+        expect(await liveOption.getAttribute('aria-pressed')).toBe('false');
+        await expect
+          .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
+          .toContain('lab');
+        const sandboxChip = page.locator(
+          '[data-project-header] [data-mode-chip]',
+        );
+        await visible(sandboxChip, 'sandbox project mode chip');
+        expect(await sandboxChip.getAttribute('data-mode')).toBe('sandbox');
+        await expect
+          .poll(
+            () => page.locator('.sale', { hasText: 'sandbox-order' }).count(),
+            { timeout: 15_000 },
+          )
+          .toBe(1);
+        expect(
+          await page.locator('.sale', { hasText: 'stale-live' }).count(),
+        ).toBe(0);
+        expect(
+          await page.locator('.sale', { hasText: 'demo-item' }).count(),
+        ).toBe(0);
+
+        await page.locator('.f-chip').click();
+        sheet = page.locator('.sheet');
+        await visible(sheet, 'sandbox project sheet');
+        expect(await text(sheet)).toContain('showing sandbox projects only');
+        expect(await sheet.getByText('Lab', { exact: true }).count()).toBe(1);
+        expect(await sheet.getByText('Default', { exact: true }).count()).toBe(
+          0,
+        );
+        await page.keyboard.press('Escape');
+        await expect
+          .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
+          .toBe(0);
+
+        await liveOption.click();
+        await expect
+          .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
+          .toContain('default');
+        await expect
+          .poll(() => page.locator('.sale', { hasText: 'demo-item' }).count(), {
+            timeout: 15_000,
+          })
+          .toBe(1);
+        expect(
+          await page.locator('.sale', { hasText: 'sandbox-order' }).count(),
+        ).toBe(0);
+        expect(
+          await page.locator('.sale', { hasText: 'stale-sandbox' }).count(),
+        ).toBe(0);
+        expect(written).toEqual([]);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'reconciles the selected project on view switch and shows the empty view',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const sandboxProject = {
+        ...project,
+        mode: 'sandbox',
+        on_sale: {
+          on_sale: false,
+          reason_code: 'test_mode',
+          reason:
+            'Sandbox mode is for testing only. Switch this project to live to sell.',
+          fix_url: '/setup/project',
+        },
+      };
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers',
+          {
+            written,
+            overrides: {
+              '/v1/projects': [sandboxProject],
+              '/v1/services': [],
+            },
+          },
+        );
+        try {
+          const switcher = page.locator('[data-console-view-switch]');
+          await visible(switcher, `${width}px console view switch`);
+          expect(await switcher.getAttribute('data-console-view')).toBe(
+            'sandbox',
+          );
+          expect(
+            await switcher
+              .locator('[data-view-option="sandbox"]')
+              .getAttribute('aria-pressed'),
+          ).toBe('true');
+          await visible(page.locator('.orow').first(), `${width}px offers`);
+          expect(await text(page.locator('.f-chip'))).toContain('default');
+          expect(
+            await page
+              .locator('[data-project-header] [data-mode-chip]')
+              .getAttribute('data-mode'),
+          ).toBe('sandbox');
+
+          await switcher.locator('[data-view-option="live"]').click();
+          const emptyLive = page.locator('[data-view-empty="live"]');
+          await visible(emptyLive, `${width}px live empty view`);
+          expect(await text(emptyLive)).toContain('no live projects');
+          expect(
+            await switcher
+              .locator('[data-view-option="live"]')
+              .getAttribute('aria-pressed'),
+          ).toBe('true');
+          expect(await page.locator('[data-project-header]').count()).toBe(0);
+          expect(await page.locator('.f-main .orow').count()).toBe(0);
+          expect(await text(page.locator('.f-chip'))).toContain('no project');
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          );
+          expect(
+            overflow,
+            `${width}px empty view does not overflow horizontally`,
+          ).toBeLessThanOrEqual(1);
+
+          await emptyLive.locator('[data-switch-view="sandbox"]').click();
+          await expect
+            .poll(() => switcher.getAttribute('data-console-view'), {
+              timeout: 15_000,
+            })
+            .toBe('sandbox');
+          await expect
+            .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
+            .toContain('default');
+          await visible(
+            page.locator('.f-main .orow').first(),
+            `${width}px offers after returning`,
+          );
+          expect(
+            await page
+              .locator('[data-project-header] [data-mode-chip]')
+              .getAttribute('data-mode'),
+          ).toBe('sandbox');
+          expect(written).toEqual([]);
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/sales',
+        {
+          written,
+          overrides: { '/v1/projects': [project] },
+        },
+      );
+      try {
+        const switcher = page.locator('[data-console-view-switch]');
+        await visible(page.locator('.sale').first(), 'live sale');
+        await visible(switcher, 'live console view switch');
+        expect(await switcher.getAttribute('data-console-view')).toBe('live');
+        await switcher.locator('[data-view-option="sandbox"]').click();
+        const emptySandbox = page.locator('[data-view-empty="sandbox"]');
+        await visible(emptySandbox, 'sandbox empty view');
+        expect(await text(emptySandbox)).toContain('no sandbox projects');
+        expect(await page.locator('[data-project-header]').count()).toBe(0);
+        expect(await page.locator('.sale').count()).toBe(0);
+        expect(await text(page.locator('.f-chip'))).toContain('no project');
+        await emptySandbox.locator('[data-switch-view="live"]').click();
+        await expect
+          .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
+          .toContain('default');
+        await visible(page.locator('.sale').first(), 'live sale after return');
+        expect(written).toEqual([]);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'switches the console view when an item-id offer belongs to a sandbox project',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const secondProject = {
+        ...project,
+        id: 'project_2',
+        name: 'Second',
+        mode: 'sandbox',
+        on_sale: {
+          on_sale: false,
+          reason_code: 'test_mode',
+          reason:
+            'Sandbox mode is for testing only. Switch this project to live to sell.',
+          fix_url: '/setup/project',
+        },
+      };
+      const secondPlan = {
+        ...plan,
+        id: 'plan_version_2',
+        project_id: secondProject.id,
+      };
+      const offerId = 'b26f3b1a-f981-41da-b5b3-2c1a4b24e048';
+      const secondItem = {
+        ...item,
+        id: offerId,
+        project_id: secondProject.id,
+        slug: 'second-item',
+        link_id: 'secondLink12',
+        plan_version_id: secondPlan.id,
+        display_metadata: {
+          ...item.display_metadata,
+          name: 'Second item',
+        },
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        `/offers/${offerId}`,
+        {
+          written,
+          overrides: {
+            '/v1/projects': [project, secondProject],
+            '/v1/items?project_id=project_1': [],
+            '/v1/items?project_id=project_2': [secondItem],
+            [`/v1/items/${offerId}`]: {
+              item: secondItem,
+              plan_version: secondPlan,
+              provider_price_id: null,
+            },
+            '/v1/plans?project_id=project_2': [secondPlan],
+            '/v1/orders?project_id=project_2&limit=100': [],
+            '/v1/claims?project_id=project_2&limit=100': [],
+            '/v1/entitlements?project_id=project_2&limit=100': [],
+            '/v1/connections?project_id=project_2': {
+              display_name: 'Second',
+              creator_connections: [],
+            },
+            '/v1/services?project_id=project_2': [],
+          },
+        },
+      );
+      try {
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'second-item' }),
+          'offer heading',
+        );
+        const switcher = page.locator('[data-console-view-switch]');
+        expect(await switcher.getAttribute('data-console-view')).toBe(
+          'sandbox',
+        );
+        expect(
+          await switcher
+            .locator('[data-view-option="sandbox"]')
+            .getAttribute('aria-pressed'),
+        ).toBe('true');
+        expect(await text(page.locator('.f-chip'))).toContain('second');
+        expect(
+          await page
+            .locator('[data-project-header] [data-mode-chip]')
+            .getAttribute('data-mode'),
+        ).toBe('sandbox');
+        expect(await page.evaluate(() => localStorage.getItem('hb.view'))).toBe(
+          'sandbox',
+        );
+        expect(
+          await page.evaluate(() => localStorage.getItem('hb.project')),
+        ).toBe('project_2');
+        expect(new URL(page.url()).pathname).toBe(`/offers/${offerId}`);
+        expect(written).toEqual([]);
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -4793,7 +5212,7 @@ describe('dashboard visual', () => {
             (await text(header.locator('.project-header-top')))
               .replace(/\s+/g, ' ')
               .trim(),
-          ).toBe('published live switch to sandbox');
+          ).toBe('published project mode live switch to sandbox');
           const onSaleText = await text(header.locator('[data-on-sale]'));
           expect(onSaleText).toContain('not selling — the plan is unpaid.');
           expect(await text(pausedNotice)).toContain(

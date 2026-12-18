@@ -13,8 +13,10 @@ import type {
   EntitlementView,
   ItemView,
   OrderView,
+  ProjectMode,
   ProjectView,
 } from '@hummingbird/contracts';
+import { ordersInView } from './consoleView';
 import { api } from '../api';
 import { buyLink, formatMoney, majorToMinor, shortId } from '../format';
 import { useRemote } from '../useRemote';
@@ -501,11 +503,13 @@ function SalePane({
 
 export function SalesPage({
   project,
+  view,
   search,
   navigate,
   onProjectReload,
 }: {
   project: ProjectView;
+  view: ProjectMode;
   search: string;
   navigate: (next: string) => void;
   onProjectReload: () => void;
@@ -572,7 +576,11 @@ export function SalesPage({
     [data],
   );
 
-  const orders = data?.orders ?? [];
+  const allOrders = data?.orders ?? [];
+  const orders = useMemo(
+    () => ordersInView(allOrders, view),
+    [allOrders, view],
+  );
   const itemByOrder = useMemo(
     () =>
       new Map(
@@ -619,7 +627,7 @@ export function SalesPage({
   });
 
   const firstRun = (() => {
-    if (orders.length > 0) return null;
+    if (allOrders.length > 0) return null;
     if (!data) return null;
     if (data.connections.length === 0)
       return {
@@ -806,9 +814,11 @@ export function SalesPage({
 
       {visible.length === 0 ? (
         <div className="empty">
-          {orders.length === 0
+          {allOrders.length === 0
             ? 'No sales yet. Your first sale will appear here.'
-            : 'No sales match this view.'}
+            : orders.length === 0
+              ? `No ${view} orders in this project.`
+              : 'No sales match this view.'}
         </div>
       ) : null}
 
