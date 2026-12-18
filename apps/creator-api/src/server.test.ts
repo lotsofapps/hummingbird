@@ -5834,14 +5834,9 @@ describe('off-platform ticket routes', () => {
       currency: 'USD',
       paymentCode: null,
       channel: 'wechat',
-      reservationId: 'reservation-1',
-      reservationExpiresAt: new Date('2030-02-01T00:00:00Z'),
       createdAt: new Date('2026-01-01T00:00:00Z'),
       expiresAt: new Date('2030-01-31T00:00:00Z'),
       spentAt: null,
-      creatorConnectionId: 'connection-1',
-      productRef: 'product-1',
-      confirmationKey: 'confirmation-1',
       quota: 100,
       quotaUnit: 'credits',
       validitySeconds: 86_400,
@@ -5849,11 +5844,29 @@ describe('off-platform ticket routes', () => {
       itemDescription: 'A starter item',
       itemImageUrl: 'https://creator.example/image.png',
       sellerName: 'Seller',
-      params: {},
-      serviceUrl: null,
       ...overrides,
-      mode: overrides.mode ?? 'live',
     };
+  }
+
+  /** A creator adapter the ticket path must never call. */
+  function forbiddenCreator() {
+    const fail = () =>
+      vi.fn(async () => {
+        throw new Error('creator is not part of the ticket path');
+      });
+    return {
+      reserve: fail(),
+      confirm: fail(),
+      checkAvailability: fail(),
+      probeEndpoint: fail(),
+    };
+  }
+
+  function expectNoCreatorCalls(creator: ReturnType<typeof forbiddenCreator>) {
+    expect(creator.reserve).not.toHaveBeenCalled();
+    expect(creator.confirm).not.toHaveBeenCalled();
+    expect(creator.checkAvailability).not.toHaveBeenCalled();
+    expect(creator.probeEndpoint).not.toHaveBeenCalled();
   }
 
   function ticketStore(overrides: Record<string, unknown> = {}) {
@@ -5880,17 +5893,8 @@ describe('off-platform ticket routes', () => {
 
   it('refuses a mint without a creator key and writes nothing', async () => {
     const store = ticketStore();
-    server = creatorServer(
-      inMemoryConnections(),
-      {
-        reserve: vi.fn(async () => ({
-          status: 'reserved' as const,
-          reservationId: 'reservation-1',
-          expiresAt: new Date('2030-02-01T00:00:00Z'),
-        })),
-      },
-      { store },
-    );
+    const creator = forbiddenCreator();
+    server = creatorServer(inMemoryConnections(), creator, { store });
     const response = await server.inject({
       method: 'POST',
       url: '/v1/tickets',
@@ -5903,6 +5907,7 @@ describe('off-platform ticket routes', () => {
     expect(response.statusCode).toBe(401);
     expect(store.findTicketItem).not.toHaveBeenCalled();
     expect(store.createTicket).not.toHaveBeenCalled();
+    expectNoCreatorCalls(creator);
   });
 
   it("refuses a mint naming another tenant's item and writes nothing", async () => {
@@ -6290,18 +6295,8 @@ describe('off-platform ticket routes', () => {
         expiresAt: new Date('2026-01-02T00:00:00Z'),
       })),
     });
-    server = creatorServer(
-      inMemoryConnections(),
-      {
-        reserve: vi.fn(async () => ({
-          status: 'reserved' as const,
-          reservationId: 'reservation-1',
-          expiresAt: new Date('2030-02-01T00:00:00Z'),
-        })),
-        confirm: vi.fn(async () => 'consumed' as const),
-      },
-      { store },
-    );
+    const creator = forbiddenCreator();
+    server = creatorServer(inMemoryConnections(), creator, { store });
     const response = await server.inject({
       method: 'POST',
       url: `/v1/public/tickets/${token}/redeem`,
@@ -6314,6 +6309,7 @@ describe('off-platform ticket routes', () => {
     });
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).not.toContain(token);
+    expectNoCreatorCalls(creator);
   });
 
   it('generates a claim code once and never an access secret', async () => {
@@ -6324,18 +6320,8 @@ describe('off-platform ticket routes', () => {
         claimId: 'claim-1',
       })),
     });
-    server = creatorServer(
-      inMemoryConnections(),
-      {
-        reserve: vi.fn(async () => ({
-          status: 'reserved' as const,
-          reservationId: 'reservation-1',
-          expiresAt: new Date('2030-02-01T00:00:00Z'),
-        })),
-        confirm: vi.fn(async () => 'consumed' as const),
-      },
-      { store },
-    );
+    const creator = forbiddenCreator();
+    server = creatorServer(inMemoryConnections(), creator, { store });
     const response = await server.inject({
       method: 'POST',
       url: `/v1/public/tickets/${token}/claim-code`,
@@ -6345,6 +6331,7 @@ describe('off-platform ticket routes', () => {
     expect(response.json()).not.toHaveProperty('access_secret');
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).not.toContain(token);
+    expectNoCreatorCalls(creator);
   });
 
   it('adds the redeemed ticket handle to the list and omits it from JSON', async () => {
@@ -6363,18 +6350,11 @@ describe('off-platform ticket routes', () => {
         keyVersion: 'v1',
       })),
     });
-    server = creatorServer(
-      inMemoryConnections(),
-      {
-        reserve: vi.fn(async () => ({
-          status: 'reserved' as const,
-          reservationId: 'reservation-1',
-          expiresAt: new Date('2030-02-01T00:00:00Z'),
-        })),
-        confirm: vi.fn(async () => 'consumed' as const),
-      },
-      { store, handles: ticketHandles },
-    );
+    const creator = forbiddenCreator();
+    server = creatorServer(inMemoryConnections(), creator, {
+      store,
+      handles: ticketHandles,
+    });
     const response = await server.inject({
       method: 'POST',
       url: `/v1/public/tickets/${token}/redeem`,
@@ -6398,6 +6378,7 @@ describe('off-platform ticket routes', () => {
       signed.raw,
       'older-handle',
     ]);
+    expectNoCreatorCalls(creator);
   });
 
   it('adds the ticket claim-code handle to the list and returns only the claim code', async () => {
@@ -6415,18 +6396,11 @@ describe('off-platform ticket routes', () => {
         keyVersion: 'v1',
       })),
     });
-    server = creatorServer(
-      inMemoryConnections(),
-      {
-        reserve: vi.fn(async () => ({
-          status: 'reserved' as const,
-          reservationId: 'reservation-1',
-          expiresAt: new Date('2030-02-01T00:00:00Z'),
-        })),
-        confirm: vi.fn(async () => 'consumed' as const),
-      },
-      { store, handles: ticketHandles },
-    );
+    const creator = forbiddenCreator();
+    server = creatorServer(inMemoryConnections(), creator, {
+      store,
+      handles: ticketHandles,
+    });
     const response = await server.inject({
       method: 'POST',
       url: `/v1/public/tickets/${token}/claim-code`,
@@ -6440,6 +6414,7 @@ describe('off-platform ticket routes', () => {
     expect(cookie).toContain('Path=/v1/public;');
     const value = cookie?.split(';')[0]?.slice('fm_purchase='.length) ?? '';
     expect(JSON.parse(decodeURIComponent(value))).toEqual([signed.raw]);
+    expectNoCreatorCalls(creator);
   });
 
   it('records an external payment code on the sale and returns only the claim code', async () => {
@@ -6498,18 +6473,8 @@ describe('off-platform ticket routes', () => {
         ciphertext: claimEncryption.encrypt('HB-9F2C-4471'),
       })),
     });
-    server = creatorServer(
-      inMemoryConnections(),
-      {
-        reserve: vi.fn(async () => ({
-          status: 'reserved' as const,
-          reservationId: 'reservation-1',
-          expiresAt: new Date('2030-02-01T00:00:00Z'),
-        })),
-        confirm: vi.fn(async () => 'consumed' as const),
-      },
-      { store },
-    );
+    const creator = forbiddenCreator();
+    server = creatorServer(inMemoryConnections(), creator, { store });
     const response = await server.inject({
       method: 'POST',
       url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
@@ -6526,6 +6491,7 @@ describe('off-platform ticket routes', () => {
       expect.objectContaining({ paymentCode: 'WX-2026-000123' }),
     );
     expect(response.body).not.toContain('WX-2026-000123');
+    expectNoCreatorCalls(creator);
   });
 
   it('refuses a payment code that is empty, too long or not printable ASCII', async () => {
@@ -6600,17 +6566,8 @@ describe('off-platform ticket routes', () => {
         ticket({ state: 'active', paymentCode: 'WX-2026-000123' }),
       ),
     });
-    server = creatorServer(
-      inMemoryConnections(),
-      {
-        reserve: vi.fn(async () => ({
-          status: 'reserved' as const,
-          reservationId: 'reservation-1',
-          expiresAt: new Date('2030-02-01T00:00:00Z'),
-        })),
-      },
-      { store },
-    );
+    const creator = forbiddenCreator();
+    server = creatorServer(inMemoryConnections(), creator, { store });
     const response = await server.inject({
       method: 'POST',
       url: '/v1/tickets',
@@ -6630,6 +6587,7 @@ describe('off-platform ticket routes', () => {
     expect(store.createTicket).toHaveBeenCalledWith(
       expect.objectContaining({ paymentCode: 'WX-2026-000123' }),
     );
+    expectNoCreatorCalls(creator);
   });
 
   const integrationItemId = '22222222-2222-4222-8222-222222222222';
@@ -6901,18 +6859,8 @@ describe('off-platform ticket routes', () => {
         ciphertext: claimEncryption.encrypt('HB-9F2C-4471'),
       })),
     });
-    server = creatorServer(
-      inMemoryConnections(),
-      {
-        reserve: vi.fn(async () => ({
-          status: 'reserved' as const,
-          reservationId: 'reservation-1',
-          expiresAt: new Date('2030-02-01T00:00:00Z'),
-        })),
-        confirm: vi.fn(async () => 'consumed' as const),
-      },
-      { store },
-    );
+    const creator = forbiddenCreator();
+    server = creatorServer(inMemoryConnections(), creator, { store });
     const response = await server.inject({
       method: 'POST',
       url: `/v1/public/integrations/${token}/claim-code`,
@@ -6937,6 +6885,7 @@ describe('off-platform ticket routes', () => {
           .digest('hex'),
       }),
     );
+    expectNoCreatorCalls(creator);
   });
 
   it('refuses unknown, malformed and revoked integration links with one generic response', async () => {

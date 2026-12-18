@@ -8,7 +8,7 @@ import {
 } from '@hummingbird/application/commerce';
 import { createReadUseCases } from '@hummingbird/application/reads';
 import { ticketLifetimeMs } from '@hummingbird/domain';
-import type { ConfirmInput, CreatorService } from '@hummingbird/providers';
+import type { CreatorService } from '@hummingbird/providers';
 import { PostgresCommerceStore } from './commerce.js';
 import { applyMigrations } from './migrate.js';
 import { PostgresCreatorReadStore } from './reads.js';
@@ -130,88 +130,37 @@ async function seed(options: SeedOptions = {}): Promise<Seed> {
   };
 }
 
-type Reservation = { expiresAt: Date; consumed: boolean };
-
 /**
- * A creator service with one unit of capacity by default. A reservation holds
- * capacity while it is unexpired and unconsumed; capacity comes back when it
- * expires, exactly as the reservation contract says.
+ * A creator service that the ticket path must never call. Every method records
+ * the call and fails, so any reservation, confirmation, availability check or
+ * probe from mint, redeem, or claim-code fails the test.
  */
-function fakeCreator(input: {
-  capacity?: number;
-  lifetimeMs?: number;
-  unavailable?: boolean;
-  clock?: { now: Date };
-  /** Hold every reserve until this many have arrived, to force them to overlap. */
-  reserveBarrier?: number;
-}) {
-  const capacity = input.capacity ?? 1;
-  const lifetimeMs = input.lifetimeMs ?? ticketLifetimeMs;
-  const reservations = new Map<string, Reservation>();
-  const clock = input.clock ?? { now: new Date('2026-01-01T00:00:00Z') };
+function fakeCreator() {
   const state = {
-    unavailable: input.unavailable ?? false,
-    lifetimeMs,
     reserveCalls: 0,
     confirmCalls: 0,
+    availabilityCalls: 0,
+    probeCalls: 0,
   };
-  const barrierAt = input.reserveBarrier ?? 0;
-  let barrierArrived = 0;
-  let openBarrier: (() => void) | null = null;
-  const barrier = new Promise<void>((resolve) => {
-    openBarrier = resolve;
-  });
-
-  function used(): number {
-    let count = 0;
-    for (const reservation of reservations.values()) {
-      if (
-        reservation.consumed ||
-        reservation.expiresAt.getTime() > clock.now.getTime()
-      )
-        count += 1;
-    }
-    return count;
-  }
-
   const service: CreatorService = {
     async reserve() {
       state.reserveCalls += 1;
-      if (barrierAt > 0) {
-        barrierArrived += 1;
-        if (barrierArrived >= barrierAt) openBarrier?.();
-        else await barrier;
-      }
-      if (state.unavailable) return { status: 'unavailable' };
-      if (used() >= capacity) return { status: 'unavailable' };
-      const reservationId = `reservation-${randomBytes(8).toString('hex')}`;
-      reservations.set(reservationId, {
-        expiresAt: new Date(clock.now.getTime() + state.lifetimeMs),
-        consumed: false,
-      });
-      return {
-        status: 'reserved' as const,
-        reservationId,
-        expiresAt: new Date(clock.now.getTime() + state.lifetimeMs),
-      };
+      throw new Error('creator reserve is not part of the ticket path');
     },
-    async confirm(input: ConfirmInput) {
+    async confirm() {
       state.confirmCalls += 1;
-      const reservation = reservations.get(input.reservationId);
-      if (!reservation) return 'unknown';
-      if (reservation.expiresAt.getTime() <= clock.now.getTime())
-        return 'expired';
-      reservation.consumed = true;
-      return 'consumed';
+      throw new Error('creator confirm is not part of the ticket path');
     },
     async checkAvailability() {
-      throw new Error('availability is not part of the ticket path');
+      state.availabilityCalls += 1;
+      throw new Error('creator availability is not part of the ticket path');
     },
     async probeEndpoint() {
-      throw new Error('probe is not part of the ticket path');
+      state.probeCalls += 1;
+      throw new Error('creator probe is not part of the ticket path');
     },
   };
-  return { service, state, reservations, capacity, clock };
+  return { service, state };
 }
 
 function useCases(
@@ -275,10 +224,10 @@ suite('Off-platform tickets', () => {
     await pool.end();
   });
 
-  it('mints one direct sale, one reservation and one link; a repeated key returns the same ticket', async () => {
+  it('mints one direct sale and one link with no creator call; a repeated key returns the same ticket', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
 
     const minted = await commerce.mintTicket(
@@ -311,8 +260,6 @@ suite('Off-platform tickets', () => {
       payment_status: string;
       payment_code: string | null;
       fulfillment_status: string;
-      reservation_id: string;
-      reservation_expires_at: Date;
       project_id: string;
       plan_version_id: string;
       snapshot: {
@@ -341,9 +288,6 @@ suite('Off-platform tickets', () => {
       quota: 100,
       validitySeconds: 86_400,
     });
-    expect(
-      order.rows[0]!.reservation_expires_at.getTime(),
-    ).toBeGreaterThanOrEqual(new Date(minted.expires_at).getTime());
 
     const ticket = await pool.query<{
       token_hash: string;
@@ -353,7 +297,6 @@ suite('Off-platform tickets', () => {
       amount_minor: string;
       payment_code: string | null;
       channel: string;
-      reservation_id: string;
       expires_at: Date;
       created_at: Date;
     }>('SELECT * FROM ticket WHERE creator_id = $1', [seeded.creatorId]);
@@ -370,7 +313,6 @@ suite('Off-platform tickets', () => {
       amount_minor: '450',
       payment_code: 'WX-2026-000123',
       channel: 'wechat',
-      reservation_id: order.rows[0]!.reservation_id,
     });
     expect(ticket.rows[0]!.expires_at.getTime()).toBe(
       ticket.rows[0]!.created_at.getTime() + ticketLifetimeMs,
@@ -388,7 +330,12 @@ suite('Off-platform tickets', () => {
       tickets: 1,
       reservations: 0,
     });
-    expect(fake.state.reserveCalls).toBe(1);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
 
     // The sale appears in the creator's reads with its source and ticket state,
     // and no read returns the link or its token.
@@ -411,11 +358,10 @@ suite('Off-platform tickets', () => {
     expect(JSON.stringify(audit.rows)).not.toContain(token);
   });
 
-  it('serializes a concurrent repeat mint to one reservation and one ticket', async () => {
+  it('serializes a concurrent repeat mint to one ticket', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    // One unit of capacity: a second reserve would be refused, not just counted.
-    const fake = fakeCreator({ capacity: 1 });
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const key = 'abababab-abab-4bab-8bab-abababababab';
 
@@ -427,7 +373,12 @@ suite('Off-platform tickets', () => {
     expect(second.ticket_id).toBe(first.ticket_id);
     expect(second.order_id).toBe(first.order_id);
     expect(second.link).toBe(first.link);
-    expect(fake.state.reserveCalls).toBe(1);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
     expect(await counts(seeded)).toEqual({
       orders: 1,
       tickets: 1,
@@ -438,10 +389,7 @@ suite('Off-platform tickets', () => {
   it('completes ten concurrent mints on distinct keys without starving the pool', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    // Every reserve waits for the other nine, so ten mints are in flight at
-    // once: a mint that held a pool connection across the creator call would
-    // deadlock the pool of ten here.
-    const fake = fakeCreator({ capacity: 10, reserveBarrier: 10 });
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
 
     const minted = await Promise.all(
@@ -454,7 +402,12 @@ suite('Off-platform tickets', () => {
     );
 
     expect(new Set(minted.map((ticket) => ticket.ticket_id)).size).toBe(10);
-    expect(fake.state.reserveCalls).toBe(10);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
     expect(await counts(seeded)).toEqual({
       orders: 10,
       tickets: 10,
@@ -465,7 +418,7 @@ suite('Off-platform tickets', () => {
   it('refuses a mint before any write when the ticket link base is missing', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock, '');
 
     await expect(
@@ -479,14 +432,19 @@ suite('Off-platform tickets', () => {
       tickets: 0,
       reservations: 0,
     });
-    expect(fake.state.reserveCalls).toBe(0);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
   });
 
   it("refuses another tenant's or project's item and an archived project, and writes nothing", async () => {
     const owner = await seed();
     const other = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
 
     await expect(
@@ -544,13 +502,18 @@ suite('Off-platform tickets', () => {
       tickets: 0,
       reservations: 0,
     });
-    expect(fake.state.reserveCalls).toBe(0);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
   });
 
   it('keeps a minted ticket spendable after its project is archived', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
 
@@ -575,7 +538,7 @@ suite('Off-platform tickets', () => {
     const stalePlan = await seed({ currentPlan: false });
     const noEndpoint = await seed({ connection: false });
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
 
     await expect(
@@ -606,61 +569,53 @@ suite('Off-platform tickets', () => {
         tickets: 0,
         reservations: 0,
       });
-    expect(fake.state.reserveCalls).toBe(0);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
   });
 
-  it('refuses an unavailable, invalid or short reservation, and a retry with the same key creates nothing', async () => {
+  it('mints and redeems while the creator is unreachable without any creator call', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-
-    const unavailable = fakeCreator({ unavailable: true });
-    const unavailableCommerce = useCases(unavailable.service, clock);
+    const fake = fakeCreator();
+    const commerce = useCases(fake.service, clock);
     const key = '66666666-6666-4666-8666-666666666666';
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      await expect(
-        unavailableCommerce.mintTicket(
-          { ...request(seeded, key) },
-          seeded.creatorId,
-        ),
-      ).rejects.toMatchObject({
-        code: 'unavailable',
-        message: 'creator reservation is unavailable',
-      });
-    }
 
-    const throwing = fakeCreator({});
-    throwing.service.reserve = async () => {
-      throw new Error('timeout');
-    };
-    await expect(
-      useCases(throwing.service, clock).mintTicket(
-        request(seeded, '77777777-7777-4777-8777-777777777777'),
-        seeded.creatorId,
-      ),
-    ).rejects.toMatchObject({ code: 'unavailable' });
+    const minted = await commerce.mintTicket(
+      request(seeded, key),
+      seeded.creatorId,
+    );
+    const repeated = await commerce.mintTicket(
+      request(seeded, key),
+      seeded.creatorId,
+    );
+    expect(repeated.ticket_id).toBe(minted.ticket_id);
 
-    const short = fakeCreator({ lifetimeMs: ticketLifetimeMs - 1 });
-    await expect(
-      useCases(short.service, clock).mintTicket(
-        request(seeded, '88888888-8888-4888-8888-888888888888'),
-        seeded.creatorId,
-      ),
-    ).rejects.toMatchObject({
-      code: 'unavailable',
-      message: 'creator reservation is shorter than the ticket lifetime',
-    });
-
+    const redeemed = await commerce.redeemTicket(
+      tokenOf(minted.link),
+      'client-a',
+    );
+    expect(redeemed.entitlement_id).toBeTruthy();
     expect(await counts(seeded)).toEqual({
-      orders: 0,
-      tickets: 0,
+      orders: 1,
+      tickets: 1,
       reservations: 0,
+    });
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
     });
   });
 
   it('races direct redeem and code generation to one winner and never creates both', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({ capacity: 5 });
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
 
     const tickets = [];
@@ -729,7 +684,7 @@ suite('Off-platform tickets', () => {
   it('spends a ticket by direct redeem, returns the secret once, and leaves no code', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
     const token = tokenOf(minted.link);
@@ -809,7 +764,7 @@ suite('Off-platform tickets', () => {
   it('keeps an unexpired purchase handle, extends its expiry, and replaces an expired one', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
     const signer = createPurchaseHandleSigner('v1', '22'.repeat(32));
@@ -889,7 +844,7 @@ suite('Off-platform tickets', () => {
   it('spends a ticket by code generation and creates the entitlement only when the code is redeemed', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
     const token = tokenOf(minted.link);
@@ -939,7 +894,7 @@ suite('Off-platform tickets', () => {
   it('issues a claim code, returns the same code for a repeated key, and redeems it once', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const key = 'efefefef-efef-4fef-8fef-efefefefefef';
 
@@ -962,7 +917,6 @@ suite('Off-platform tickets', () => {
       channel: string;
       payment_status: string;
       fulfillment_status: string;
-      reservation_id: string;
       claim_id: string;
       plan_version_id: string;
       snapshot: {
@@ -991,12 +945,13 @@ suite('Off-platform tickets', () => {
       validitySeconds: 86_400,
     });
 
-    // The reservation was consumed at issue, and the token never survives.
-    expect(fake.state.reserveCalls).toBe(1);
-    expect(fake.state.confirmCalls).toBe(1);
-    expect([...fake.reservations.values()]).toEqual([
-      expect.objectContaining({ consumed: true }),
-    ]);
+    // The issue made no creator call, and the token never survives.
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
     const ticket = await pool.query<{
       state: string;
       spend_kind: string;
@@ -1045,8 +1000,12 @@ suite('Off-platform tickets', () => {
       seeded.creatorId,
     );
     expect(repeated).toEqual(issued);
-    expect(fake.state.reserveCalls).toBe(1);
-    expect(fake.state.confirmCalls).toBe(1);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
     expect(await counts(seeded)).toEqual({
       orders: 1,
       tickets: 1,
@@ -1093,11 +1052,10 @@ suite('Off-platform tickets', () => {
     });
   });
 
-  it('serializes a concurrent claim-code repeat to one code, one reservation and one spend', async () => {
+  it('serializes a concurrent claim-code repeat to one code and one spend', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    // One unit of capacity: a second reserve would be refused, not just counted.
-    const fake = fakeCreator({ capacity: 1 });
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const key = 'abababab-abab-4bab-8bab-ababababab01';
 
@@ -1107,9 +1065,12 @@ suite('Off-platform tickets', () => {
     ]);
 
     expect(second).toEqual(first);
-    expect(fake.state.reserveCalls).toBe(1);
-    // Both callers may confirm the one reservation; confirmation is idempotent.
-    expect(fake.state.confirmCalls).toBeGreaterThanOrEqual(1);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
     expect(await counts(seeded)).toEqual({
       orders: 1,
       tickets: 1,
@@ -1125,7 +1086,7 @@ suite('Off-platform tickets', () => {
   it('accepts a non-UUID transaction number as the idempotency key', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({ capacity: 1 });
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const key = 'SHOP-2026-000123';
 
@@ -1139,7 +1100,12 @@ suite('Off-platform tickets', () => {
     );
 
     expect(second).toEqual(first);
-    expect(fake.state.reserveCalls).toBe(1);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
     expect(await counts(seeded)).toEqual({
       orders: 1,
       tickets: 1,
@@ -1159,13 +1125,18 @@ suite('Off-platform tickets', () => {
       [seeded.itemId],
     );
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
 
     await expect(
       commerce.issueClaimCode(request(seeded), seeded.creatorId),
     ).rejects.toMatchObject({ code: 'offer_archived' });
-    expect(fake.state.reserveCalls).toBe(0);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
     expect(await counts(seeded)).toEqual({
       orders: 0,
       tickets: 0,
@@ -1178,58 +1149,54 @@ suite('Off-platform tickets', () => {
     ).toMatchObject({ rowCount: 0 });
   });
 
-  it('refuses an unavailable reservation, writes nothing, and allows a retry with the same key', async () => {
+  it('issues a claim code without any creator call, even when the creator throws', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({ unavailable: true });
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const key = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd01';
 
-    await expect(
-      commerce.issueClaimCode(request(seeded, key), seeded.creatorId),
-    ).rejects.toMatchObject({
-      code: 'unavailable',
-      message: 'creator reservation is unavailable',
-    });
-    expect(await counts(seeded)).toEqual({
-      orders: 0,
-      tickets: 0,
-      reservations: 0,
-    });
-
-    // The failed mint released its key, so the same key can try again.
-    fake.state.unavailable = false;
     const issued = await commerce.issueClaimCode(
       request(seeded, key),
       seeded.creatorId,
     );
     expect(issued.claim_code.length).toBeGreaterThanOrEqual(32);
+    const repeated = await commerce.issueClaimCode(
+      request(seeded, key),
+      seeded.creatorId,
+    );
+    expect(repeated).toEqual(issued);
     expect(await counts(seeded)).toEqual({
       orders: 1,
       tickets: 1,
       reservations: 0,
     });
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
   });
 
-  it('refuses a spend when the reservation is gone, keeps the ticket unspent, and allows a later retry', async () => {
+  it('redeems a ticket with no creator call and keeps an unspent ticket active after a bad link', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const minted = await commerce.mintTicket(request(seeded), seeded.creatorId);
     const token = tokenOf(minted.link);
 
-    // The creator lost the reservation and cannot grant a replacement.
-    fake.reservations.clear();
-    fake.state.unavailable = true;
     await expect(
-      commerce.redeemTicket(token, 'client-a'),
+      commerce.redeemTicket('not-the-right-token', 'client-a'),
     ).rejects.toMatchObject({ code: 'not_found' });
 
     const ticket = await pool.query<{
       state: string;
       token_hash: string | null;
-    }>('SELECT * FROM ticket WHERE creator_id = $1', [seeded.creatorId]);
+    }>('SELECT state, token_hash FROM ticket WHERE creator_id = $1', [
+      seeded.creatorId,
+    ]);
     expect(ticket.rows[0]!.state).toBe('active');
     expect(ticket.rows[0]!.token_hash).toBe(sha256(token));
     expect(
@@ -1237,23 +1204,22 @@ suite('Off-platform tickets', () => {
         seeded.creatorId,
       ]),
     ).toMatchObject({ rowCount: 0 });
-    expect(
-      await pool.query('SELECT 1 FROM claim_code WHERE creator_id = $1', [
-        seeded.creatorId,
-      ]),
-    ).toMatchObject({ rowCount: 0 });
 
-    // Capacity is back, so the buyer can retry and spend the same link.
-    fake.state.unavailable = false;
     const redeemed = await commerce.redeemTicket(token, 'client-a');
     expect(redeemed.entitlement_id).toBeTruthy();
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
   });
 
-  it('refuses the link at exactly 30 days, creates nothing, and returns the reservation capacity', async () => {
+  it('refuses the link at exactly 30 days, creates nothing, and allows a fresh mint', async () => {
     const seeded = await seed();
     const mintedAt = new Date('2026-01-01T00:00:00Z');
     const clock = { now: mintedAt };
-    const fake = fakeCreator({ capacity: 2, clock });
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
 
     const early = await commerce.mintTicket(
@@ -1306,7 +1272,7 @@ suite('Off-platform tickets', () => {
       ]),
     ).toMatchObject({ rowCount: 0 });
 
-    // The reservation expired with the link, so capacity is available again.
+    // A fresh mint after the expired link succeeds without any creator call.
     const fresh = await commerce.mintTicket(request(seeded), seeded.creatorId);
     expect(fresh.ticket_id).not.toBe(expiring.ticket_id);
   });
@@ -1315,7 +1281,7 @@ suite('Off-platform tickets', () => {
     const seeded = await seed();
     const mintedAt = new Date('2026-01-01T00:00:00Z');
     const clock = { now: mintedAt };
-    const fake = fakeCreator({ capacity: 1, clock });
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const key = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
     const minted = await commerce.mintTicket(
@@ -1361,7 +1327,7 @@ suite('Off-platform tickets', () => {
       message: 'ticket link is no longer available',
     });
 
-    // Capacity returned under the reservation rule, so a fresh mint succeeds.
+    // A fresh mint succeeds without any creator call.
     const fresh = await commerce.mintTicket(request(seeded), seeded.creatorId);
     expect(fresh.ticket_id).not.toBe(minted.ticket_id);
   });
@@ -1369,7 +1335,7 @@ suite('Off-platform tickets', () => {
   it('maps a direct sale order to a view with its source', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({ capacity: 2, clock });
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
     const minted = await commerce.mintTicket(
       { ...request(seeded), channel: 'alipay' },
@@ -1393,7 +1359,7 @@ suite('Off-platform tickets', () => {
   it('creates a revocable integration link for one item, stores only its hash, and issues one bound claim code', async () => {
     const seeded = await seed();
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({ capacity: 3, clock });
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
 
     const created = await commerce.createIntegrationLink(
@@ -1456,8 +1422,12 @@ suite('Off-platform tickets', () => {
     );
     expect(issued.claim_code.length).toBeGreaterThanOrEqual(32);
     expect(Object.keys(issued)).toEqual(['claim_code']);
-    expect(fake.state.reserveCalls).toBe(1);
-    expect(fake.state.confirmCalls).toBe(1);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
 
     const order = await pool.query<{ id: string; payment_code: string }>(
       'SELECT id, payment_code FROM commerce_order WHERE creator_id = $1',
@@ -1485,7 +1455,12 @@ suite('Off-platform tickets', () => {
       requestBody,
     );
     expect(repeated).toEqual(issued);
-    expect(fake.state.reserveCalls).toBe(1);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
     expect(await counts(seeded)).toEqual({
       orders: 1,
       tickets: 1,
@@ -1570,7 +1545,7 @@ suite('Off-platform tickets', () => {
     const archived = await seed({ state: 'archived' });
     const unpublished = await seed({ published: false });
     const clock = { now: new Date('2026-01-01T00:00:00Z') };
-    const fake = fakeCreator({});
+    const fake = fakeCreator();
     const commerce = useCases(fake.service, clock);
 
     await expect(
@@ -1621,7 +1596,12 @@ suite('Off-platform tickets', () => {
       tickets: 0,
       reservations: 0,
     });
-    expect(fake.state.reserveCalls).toBe(0);
+    expect(fake.state).toEqual({
+      reserveCalls: 0,
+      confirmCalls: 0,
+      availabilityCalls: 0,
+      probeCalls: 0,
+    });
     for (const seeded of [archived, unpublished]) {
       expect(
         await pool.query(
