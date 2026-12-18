@@ -904,8 +904,8 @@
 /* Console-level sheets cover the viewport, so they centre in it even when
    the page behind them is taller than the screen. */
 .hb .frame > .sheetlayer { position: fixed; }
-/* A page-level sheet covers the frame; its own Back control replaces the rail. */
-.hb .f-body:has(.sheetlayer) .f-rail { visibility: hidden; }
+/* Page-level sheets use the same viewport layer; the rail stays visible
+   under the scrim like every other sheet, never hidden. */
 /* margin:auto centres a sheet that fits, and falls back to 0 when the sheet
    is taller than the layer, so its top stays reachable by scrolling. */
 .hb .sheet {
