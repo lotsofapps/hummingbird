@@ -573,7 +573,7 @@ describe('buyer visual', () => {
   );
 
   it(
-    'migrates a legacy single-handle purchase cookie when listing purchases',
+    'migrates a legacy fm_purchase cookie when listing purchases',
     { timeout: 120_000 },
     async () => {
       const legacyHandle = 'legacy-handle';
@@ -591,7 +591,7 @@ describe('buyer visual', () => {
           const cookie = (await route.request().allHeaders())['cookie'] ?? '';
           if (pathname === '/v1/public/purchases') {
             // Only the /v1/public list cookie reaches this route.
-            const migrated = cookie.includes(`fm_purchase=${migratedValue}`);
+            const migrated = cookie.includes(`hb_purchase=${migratedValue}`);
             await route.fulfill({
               status: 200,
               contentType: 'application/json',
@@ -620,7 +620,7 @@ describe('buyer visual', () => {
               status: 200,
               contentType: 'application/json',
               headers: {
-                'set-cookie': `fm_purchase=${migratedValue}; Path=/v1/public; HttpOnly; SameSite=Lax`,
+                'set-cookie': `hb_purchase=${migratedValue}; Path=/v1/public; HttpOnly; SameSite=Lax`,
               },
               body: JSON.stringify(stubs['/v1/public/purchase']),
             });
@@ -768,7 +768,7 @@ describe('buyer visual', () => {
             status: 200,
             body: {
               entitlement_id: 'entitlement_1',
-              access_secret: 'fm_paid_secret_shown_once',
+              access_secret: 'hb_paid_secret_shown_once',
               expires_at: fixtureTime,
               use_link: null,
             },
@@ -798,7 +798,7 @@ describe('buyer visual', () => {
         ).toBe('ACCESS KEY');
         expect(
           await purchase.page.locator('[data-receipt-access]').innerText(),
-        ).toContain('fm_paid_••••••once');
+        ).toContain('hb_paid_••••••once');
         expect(
           await purchase.page.locator('[data-receipt-use-link]').count(),
         ).toBe(0);
@@ -859,7 +859,7 @@ describe('buyer visual', () => {
     'previews a claim code, claims it, and shows the live use link receipt',
     { timeout: 120_000 },
     async () => {
-      const useLink = 'https://creator.example/use?hb_use=fm_redeem_secret';
+      const useLink = 'https://creator.example/use?hb_use=hb_redeem_secret';
       const redeem = await openPage(browser!, 390, origin, '/redeem', {
         replies: {
           '/v1/public/claims/preview': {
@@ -882,7 +882,7 @@ describe('buyer visual', () => {
             status: 200,
             body: {
               entitlement_id: 'entitlement_1',
-              access_secret: 'fm_redeem_secret',
+              access_secret: 'hb_redeem_secret',
               expires_at: fixtureTime,
               use_link: useLink,
             },
@@ -977,7 +977,7 @@ describe('buyer visual', () => {
             status: 200,
             body: {
               entitlement_id: 'entitlement_1',
-              access_secret: 'fm_redeem_secret',
+              access_secret: 'hb_redeem_secret',
               expires_at: fixtureTime,
               use_link: null,
             },
@@ -1011,7 +1011,7 @@ describe('buyer visual', () => {
           (
             await redeem.page.locator('[data-receipt-access]').innerText()
           ).trim(),
-        ).toContain('fm_redee••••••cret');
+        ).toContain('hb_redee••••••cret');
         expect(
           await redeem.page.locator('[data-receipt-use-link]').count(),
         ).toBe(0);

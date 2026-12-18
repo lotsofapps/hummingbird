@@ -197,7 +197,7 @@ function provision(args, env) {
 function purchaseHandleFrom(headers) {
   const cookie = headers.getSetCookie?.() ?? [headers.get('set-cookie') ?? ''];
   for (const entry of cookie) {
-    const match = /(?:^|;\s*)fm_purchase=([^;]+)/.exec(entry);
+    const match = /(?:^|;\s*)hb_purchase=([^;]+)/.exec(entry);
     if (match) return handleFromCookieValue(match[1]);
   }
   return null;
@@ -362,7 +362,7 @@ try {
   const checkout = checkoutResponse.payload;
   const purchaseHandle = purchaseHandleFrom(checkoutResponse.headers);
   if (!purchaseHandle)
-    throw new Error('checkout returned no fm_purchase handle');
+    throw new Error('checkout returned no hb_purchase handle');
   const checkoutUrl = new URL(checkout.checkout_url);
   if (checkoutUrl.protocol !== 'https:')
     throw new Error(`checkout URL is not HTTPS: ${checkout.checkout_url}`);

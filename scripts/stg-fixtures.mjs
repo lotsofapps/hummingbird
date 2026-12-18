@@ -209,7 +209,7 @@ async function waitFor(name, read, accept, timeoutMs = 60_000) {
 function purchaseHandleFrom(headers) {
   const cookie = headers.getSetCookie?.() ?? [headers.get('set-cookie') ?? ''];
   for (const entry of cookie) {
-    const match = /(?:^|;\s*)fm_purchase=([^;]+)/.exec(entry);
+    const match = /(?:^|;\s*)hb_purchase=([^;]+)/.exec(entry);
     if (match) return handleFromCookieValue(match[1]);
   }
   return null;

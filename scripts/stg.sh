@@ -101,7 +101,7 @@ started=0
 
 cmd_check() {
   local env_file edge_port status cache_control
-  work=$(mktemp -d "${TMPDIR:-/tmp}/fm-stg-check.XXXXXX")
+  work=$(mktemp -d "${TMPDIR:-/tmp}/hb-stg-check.XXXXXX")
   env_file=$work/check.env
   edge_port=${HB_EDGE_PORT:-8080}
 

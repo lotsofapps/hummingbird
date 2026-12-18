@@ -1,9 +1,9 @@
 /**
- * The `fm_purchase` cookie holds a short list of purchase handles, newest
+ * The `hb_purchase` cookie holds a short list of purchase handles, newest
  * first. It never holds an access secret or key: the server looks every
  * purchase up from the handle.
  */
-export const purchaseCookieName = 'fm_purchase';
+export const purchaseCookieName = 'hb_purchase';
 export const purchaseCookiePath = '/v1/public';
 export const legacyPurchaseCookiePath = '/v1/public/purchase';
 export const purchaseCookieMaxAgeSeconds = 30 * 24 * 60 * 60;
@@ -32,7 +32,7 @@ export function parsePurchaseCookie(value: string): ParsedPurchaseCookie {
   }
 }
 
-/** Merge every `fm_purchase` cookie value into one newest-first list. */
+/** Merge every `hb_purchase` cookie value into one newest-first list. */
 export function purchaseHandlesFromValues(values: readonly string[]): string[] {
   const lists: string[] = [];
   const legacy: string[] = [];
