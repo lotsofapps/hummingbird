@@ -1,8 +1,9 @@
-<!-- design:locked:f9bbb46 2026-12-17 -->
+<!-- design:locked:73d1011 2026-12-18 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
 frame, a 13 px type floor, the notice above the orange band, and the dark control deck.
+Re-locked 2026-12-18 to restore the header bird-and-word lockup at that px scale.
 The structure (three places, one trail level, one pane per page, one term per icon) is unchanged
 and stays in [`ux.md`](ux.md). Git history holds the old visual language.
 
@@ -135,8 +136,12 @@ used for type.
 
 ## Components
 
-- **Top bar** (`.f-top`): app mark (32 px icon), Anton wordmark, mono subline, bordered tenant
-  chip, ink square with the operator initials.
+- **Top bar** (`.f-top`): the bird-and-word lockup, Anton wordmark, mono subline under the word
+  only, bordered tenant chip, ink square with the operator initials. The mark is sized to the
+  word's cap height; its empty 512 canvas is cancelled with negative inline margins so layout
+  sees the bird, with a gap about half the bird's optical width (50 px mark box, 26 px wordmark
+  and 9 px gap; 40 px mark box, 20 px wordmark and 6 px gap at 760 and below). The H carries a
+  45-degree cut echoing the wing.
 - **Rail** (`.f-rail`): three places with icons. The current place is an orange block with ink
   text; idle links are cream at 68%. On mobile, an orange top rule marks the current place.
 - **Notice** (`.notice`): charcoal strip above the band. Orange `NOTICE` tag, 14 px cream sentence.
@@ -251,4 +256,7 @@ used for type.
 - Re-locked again on 2026-12-17 to the 1200 px frame, the 13 px type floor, the notice above
   the band, the dark control deck, flush paper, and high-contrast stamps and destructive
   actions (`<!-- design:locked:f9bbb46 2026-12-17 -->`).
+- Re-locked again on 2026-12-18 to restore the header bird-and-word lockup from the 2026-12-13
+  design pass at the readability pass's fixed px scale
+  (`<!-- design:locked:73d1011 2026-12-18 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

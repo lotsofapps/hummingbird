@@ -1209,6 +1209,146 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'draws the header bird-and-word lockup at its optical size and gap at 390 and 1280 px',
+    { timeout: 180_000 },
+    async () => {
+      const expected = {
+        1280: { font: 26, box: 50, optical: 18, gap: 9 },
+        390: { font: 20, box: 40, optical: 14, gap: 6 },
+      } as const;
+      const readMetrics = (page: Page) =>
+        page.evaluate(() => {
+          const top = document.querySelector('.f-top')!;
+          const brand = top.querySelector('.f-brand')!;
+          const word = brand.querySelector('b')!;
+          const tagline = brand.querySelector('span')!;
+          const topBefore = getComputedStyle(top, '::before');
+          const before = getComputedStyle(brand, '::before');
+          const wordStyle = getComputedStyle(word);
+          const boxWidth = parseFloat(before.width);
+          const boxHeight = parseFloat(before.height);
+          const marginLeft = parseFloat(before.marginLeft);
+          const marginRight = parseFloat(before.marginRight);
+          const marginTop = parseFloat(before.marginTop);
+          const opticalWidth = boxWidth + marginLeft + marginRight;
+          const brandBox = brand.getBoundingClientRect();
+          const wordBox = word.getBoundingClientRect();
+          const tagBox = tagline.getBoundingClientRect();
+          return {
+            topBeforeContent: topBefore.content,
+            brandBeforeContent: before.content,
+            background: before.backgroundImage,
+            fontSize: parseFloat(wordStyle.fontSize),
+            fontFamily: wordStyle.fontFamily,
+            maskImage: wordStyle.maskImage,
+            boxWidth,
+            boxHeight,
+            opticalWidth,
+            gap: wordBox.left - (brandBox.left + opticalWidth),
+            marginTop,
+            tagDeltaLeft: tagBox.left - wordBox.left,
+            tagDeltaTop: tagBox.top - wordBox.bottom,
+            columnGap: parseFloat(getComputedStyle(brand).columnGap),
+          };
+        });
+      const check = async (
+        page: Page,
+        label: string,
+        width: 390 | 1280,
+      ): Promise<void> => {
+        const want = expected[width];
+        const mark = await readMetrics(page);
+        expect(
+          mark.topBeforeContent,
+          `${label}: mark is not a flex sibling`,
+        ).toBe('none');
+        expect(
+          mark.brandBeforeContent,
+          `${label}: mark lives in .f-brand`,
+        ).toBe('""');
+        expect(mark.background, `${label}: mark uses app-icon.svg`).toContain(
+          'app-icon',
+        );
+        expect(mark.fontSize, `${label}: wordmark size`).toBe(want.font);
+        expect(mark.fontFamily, `${label}: wordmark face`).toContain('Anton');
+        expect(mark.maskImage, `${label}: H notch`).toContain(
+          'linear-gradient',
+        );
+        expect(mark.boxWidth, `${label}: mark box width`).toBe(want.box);
+        expect(mark.boxHeight, `${label}: mark box height`).toBe(want.box);
+        expect(mark.marginTop, `${label}: mark vertical trim`).toBeLessThan(0);
+        expect(
+          mark.opticalWidth,
+          `${label}: bird optical width, canvas cancelled`,
+        ).toBeCloseTo(want.optical, 0);
+        expect(mark.gap, `${label}: gap to the wordmark`).toBeCloseTo(
+          want.gap,
+          0,
+        );
+        expect(mark.columnGap, `${label}: lockup column gap`).toBeCloseTo(
+          want.gap,
+          0,
+        );
+        expect(
+          Math.abs(mark.tagDeltaLeft),
+          `${label}: tagline starts under the word`,
+        ).toBeLessThan(0.5);
+        expect(
+          mark.tagDeltaTop,
+          `${label}: tagline sits below the word`,
+        ).toBeGreaterThan(0);
+      };
+
+      for (const width of widths as (390 | 1280)[]) {
+        const consolePage = await openPage(browser!, width, origin, '/sales');
+        try {
+          await visible(
+            consolePage.page.locator('.sale').first(),
+            `${width}px console sale row`,
+          );
+          await check(consolePage.page, `${width}px console header`, width);
+          expect(consolePage.failures).toEqual([]);
+        } finally {
+          await consolePage.page.context().close();
+        }
+
+        const loadingPage = await openPage(browser!, width, origin, '/sales', {
+          delays: { '/auth/me': 5000 },
+        });
+        try {
+          await visible(
+            loadingPage.page.getByText('Reading the console…'),
+            `${width}px session loading note`,
+          );
+          await check(
+            loadingPage.page,
+            `${width}px session loading header`,
+            width,
+          );
+          expect(loadingPage.failures).toEqual([]);
+        } finally {
+          await loadingPage.page.context().close();
+        }
+
+        const signInPage = await openPage(browser!, width, origin, '/', {
+          ...signedOut,
+          overrides: { '/auth/providers': { providers: signInProviders } },
+        });
+        try {
+          await visible(
+            signInPage.page.getByRole('heading', { level: 2, name: 'Sign in' }),
+            `${width}px sign-in heading`,
+          );
+          await check(signInPage.page, `${width}px sign-in header`, width);
+          expect(withoutSignedOut401(signInPage.failures)).toEqual([]);
+        } finally {
+          await signInPage.page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
     'tells a signed-in creator that the next update asks for a sign-in',
     { timeout: 120_000 },
     async () => {
