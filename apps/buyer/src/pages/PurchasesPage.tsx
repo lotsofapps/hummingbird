@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { api } from '@hummingbird/buyer-ui';
 import { BuyerShell, Empty, ErrorBanner, Loading } from '@hummingbird/buyer-ui';
 import { formatDate } from '@hummingbird/buyer-ui';
@@ -15,7 +16,8 @@ function state(entry: {
 }
 
 export function PurchasesPage() {
-  const remote = useRemote(() => api.purchases());
+  const load = useCallback(() => api.purchases(), []);
+  const remote = useRemote(load);
   const purchases = remote.data?.purchases ?? [];
 
   return (
