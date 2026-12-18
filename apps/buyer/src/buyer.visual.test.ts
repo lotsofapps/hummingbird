@@ -492,6 +492,26 @@ describe('buyer visual', () => {
   );
 
   it(
+    'puts Your purchases first in the buyer header and drops the Guide link',
+    { timeout: 120_000 },
+    async () => {
+      const page = await openPage(browser!, 390, origin, '/purchases');
+      try {
+        const right = page.page.locator('.buyer-band-right');
+        const links = right.locator('a');
+        expect(await links.count()).toBe(1);
+        expect(await links.first().textContent()).toBe('Your purchases');
+        expect(await links.first().getAttribute('href')).toBe('/purchases');
+        expect(await right.locator('a', { hasText: 'Guide' }).count()).toBe(0);
+        expect(await right.locator('a').first().isVisible()).toBe(true);
+        expect(page.failures).toEqual([]);
+      } finally {
+        await page.page.context().close();
+      }
+    },
+  );
+
+  it(
     'lists remembered purchases with a purchase page link and a copy reminder',
     { timeout: 120_000 },
     async () => {

@@ -201,14 +201,16 @@ describe('public Hummingbird guide', () => {
     );
   });
 
-  it('links the guide from the public buyer frame and sign-in landing', () => {
-    expect(
-      renderToStaticMarkup(
-        <BuyerShell provider="paddle">
-          <p>Offer</p>
-        </BuyerShell>,
-      ),
-    ).toContain('href="/guide"');
+  it('links purchases from the public buyer frame and the guide from sign-in', () => {
+    const buyerFrame = renderToStaticMarkup(
+      <BuyerShell provider="paddle">
+        <p>Offer</p>
+      </BuyerShell>,
+    );
+    expect(buyerFrame).toContain(
+      '<a class="buyer-nav-link" href="/purchases">Your purchases</a>',
+    );
+    expect(buyerFrame).not.toContain('href="/guide"');
     expect(
       renderToStaticMarkup(
         <SignInOptions
