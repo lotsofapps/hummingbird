@@ -318,8 +318,8 @@ export function GuidePage() {
               <p className="note">
                 Use this when the buyer paid by bank transfer, chat, invoice, or
                 cash. Hummingbird does not see that money and does not verify a
-                provider. The creator records the sale. It still reserves one
-                unit, and it joins the same claim and ledger.
+                provider. The creator records the sale. It makes no creator
+                reservation call, and it joins the same claim and ledger.
               </p>
               <div className="figure">
                 <OffPlatformDiagram />

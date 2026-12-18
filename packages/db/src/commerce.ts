@@ -172,14 +172,9 @@ type TicketRow = {
   currency: string;
   payment_code: string | null;
   channel: string | null;
-  reservation_id: string;
-  reservation_expires_at: Date;
   created_at: Date;
   expires_at: Date;
   spent_at: Date | null;
-  confirmation_key: string | null;
-  creator_connection_id: string | null;
-  product_ref: string;
   quota: string;
   quota_unit: string;
   validity_seconds: string;
@@ -187,22 +182,13 @@ type TicketRow = {
   item_description: string | null;
   item_image_url: string | null;
   seller_name: string | null;
-  mode: TicketRecord['mode'];
-  handoff_params: Record<string, string> | null;
-  service_url: string | null;
 };
 
 const ticketColumns = `ticket.id, ticket.creator_id, ticket.project_id,
   ticket.sellable_item_id, ticket.order_id, ticket.token_hash,
   ticket.token_nonce, ticket.state, ticket.spend_kind, ticket.attestor_id,
   ticket.amount_minor, ticket.currency, ticket.payment_code, ticket.channel,
-  ticket.reservation_id,
-  ticket.reservation_expires_at, ticket.created_at, ticket.expires_at,
-  ticket.spent_at, order_row.confirmation_key, ticket.mode,
-  order_row.snapshot->'handoffParams' AS handoff_params,
-  order_row.snapshot->>'serviceUrl' AS service_url,
-  order_row.snapshot->>'creatorConnectionId' AS creator_connection_id,
-  order_row.snapshot->>'productRef' AS product_ref,
+  ticket.created_at, ticket.expires_at, ticket.spent_at,
   (order_row.snapshot->>'quota')::bigint AS quota,
   order_row.snapshot->>'quotaUnit' AS quota_unit,
   (order_row.snapshot->>'validitySeconds')::bigint AS validity_seconds,
@@ -235,14 +221,9 @@ function ticketRecord(row: TicketRow): TicketRecord {
     currency: row.currency,
     paymentCode: row.payment_code,
     channel: row.channel,
-    reservationId: row.reservation_id,
-    reservationExpiresAt: row.reservation_expires_at,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     spentAt: row.spent_at,
-    creatorConnectionId: row.creator_connection_id ?? '',
-    productRef: row.product_ref,
-    confirmationKey: row.confirmation_key,
     quota: Number(row.quota),
     quotaUnit: row.quota_unit,
     validitySeconds: Number(row.validity_seconds),
@@ -250,9 +231,6 @@ function ticketRecord(row: TicketRow): TicketRecord {
     itemDescription: row.item_description ?? '',
     itemImageUrl: row.item_image_url ?? '',
     sellerName: row.seller_name ?? '',
-    mode: row.mode,
-    params: row.handoff_params ?? {},
-    serviceUrl: row.service_url,
   };
 }
 
@@ -1753,8 +1731,8 @@ export class PostgresCommerceStore implements CommerceStore {
     input: Parameters<NonNullable<CommerceStore['createTicket']>>[0],
   ): Promise<TicketRecord> {
     return transaction(this.pool, async (client) => {
-      // The mint holds a session advisory lock keyed by this same value before
-      // it reserves, so a concurrent repeat never reaches this insert.
+      // A concurrent repeat never reaches this insert while the mint claim is
+      // held; the read stays as a guard for a ticket already written.
       const prior = await getTicketByMintKey(
         client,
         input.item.creatorId,
@@ -1828,12 +1806,11 @@ export class PostgresCommerceStore implements CommerceStore {
         `INSERT INTO commerce_order
           (creator_id, project_id, sellable_item_id, plan_version_id,
            creator_connection_id, snapshot, mode,
-           payment_status, fulfillment_status, reservation_id,
-           reservation_expires_at, confirmation_key, source, attestor_id,
+           payment_status, fulfillment_status, source, attestor_id,
            attested_at, payment_code, channel, paid_amount_minor,
            paid_currency, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'paid', 'awaiting_reservation',
-           $8, $9, $10, 'direct_sale', $11, $12, $13, $14, $15, $16, $12, $12)
+           'direct_sale', $8, $9, $10, $11, $12, $13, $9, $9)
          RETURNING id`,
         [
           item.creatorId,
@@ -1843,9 +1820,6 @@ export class PostgresCommerceStore implements CommerceStore {
           item.creatorConnectionId,
           snapshot,
           item.projectMode,
-          input.reservationId,
-          input.reservationExpiresAt,
-          input.confirmationKey,
           input.attestorId,
           input.now,
           input.paymentCode,
@@ -1860,10 +1834,10 @@ export class PostgresCommerceStore implements CommerceStore {
         `INSERT INTO ticket
           (creator_id, project_id, sellable_item_id, order_id, token_hash,
            token_nonce, mint_idempotency_key_hash, state, attestor_id,
-           amount_minor, currency, payment_code, channel, reservation_id,
-           reservation_expires_at, created_at, expires_at, mode)
+           amount_minor, currency, payment_code, channel, created_at,
+           expires_at, mode)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8, $9, $10, $11, $12,
-           $13, $14, $15, $16, $17)
+           $13, $14, $15)
          RETURNING id`,
         [
           item.creatorId,
@@ -1878,8 +1852,6 @@ export class PostgresCommerceStore implements CommerceStore {
           item.currency,
           input.paymentCode,
           input.channel,
-          input.reservationId,
-          input.reservationExpiresAt,
           input.now,
           input.expiresAt,
           item.projectMode,
@@ -2004,9 +1976,9 @@ export class PostgresCommerceStore implements CommerceStore {
   }
 
   /**
-   * Claim a mint's idempotency key in one short transaction, so the mint can
-   * release its connection before the creator call. A repeat sees `busy` and
-   * waits for the ticket; a claim whose lease passed may be taken over.
+   * Claim a mint's idempotency key in one short transaction. A repeat sees
+   * `busy` and waits for the ticket; a claim whose lease passed may be taken
+   * over.
    */
   async claimTicketMint(input: {
     creatorId: string;
@@ -2132,18 +2104,9 @@ export class PostgresCommerceStore implements CommerceStore {
 
       await client.query(
         `UPDATE commerce_order
-         SET reservation_id = $2, reservation_expires_at = $3,
-             confirmation_key = $4, fulfillment_status = 'fulfilled',
-             updated_at = $5
-         WHERE creator_id = $1 AND id = $6`,
-        [
-          row.creator_id,
-          input.reservationId,
-          input.reservationExpiresAt,
-          input.confirmationKey,
-          input.now,
-          row.order_id,
-        ],
+         SET fulfillment_status = 'fulfilled', updated_at = $2
+         WHERE creator_id = $1 AND id = $3`,
+        [row.creator_id, input.now, row.order_id],
       );
       await client.query(
         `UPDATE ticket
