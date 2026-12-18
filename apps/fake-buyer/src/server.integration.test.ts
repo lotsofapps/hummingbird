@@ -201,7 +201,16 @@ async function httpJson(
 function purchaseCookie(headers: Headers): string | null {
   for (const entry of headers.getSetCookie()) {
     const match = /(?:^|;\s*)fm_purchase=([^;]+)/.exec(entry);
-    if (match?.[1]) return match[1];
+    if (!match?.[1]) continue;
+    const decoded = decodeURIComponent(match[1]);
+    try {
+      const parsed: unknown = JSON.parse(decoded);
+      if (Array.isArray(parsed))
+        return typeof parsed[0] === 'string' ? parsed[0] : null;
+    } catch {
+      // A single handle is the pre-list cookie format.
+    }
+    return decoded || null;
   }
   return null;
 }

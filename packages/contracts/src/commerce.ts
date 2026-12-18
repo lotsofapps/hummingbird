@@ -347,6 +347,27 @@ export type PurchaseStatus = {
 };
 
 /**
+ * A purchase remembered by this browser's `fm_purchase` cookie. Each entry is
+ * derived by the server from the stored order; the cookie holds only handles.
+ */
+export type PurchaseListEntry = {
+  order_id: string;
+  offer_name: string;
+  created_at: string;
+  payment_status: PaymentStatus;
+  fulfillment_status: FulfillmentStatus;
+  claimed_at: string | null;
+  /** True while the entitlement exists, is unrevoked and is unexpired. */
+  access_active: boolean;
+  /** Present only while the entitlement is active and the item has a URL. */
+  use_link: string | null;
+};
+
+export type PurchaseList = {
+  purchases: PurchaseListEntry[];
+};
+
+/**
  * Operator request types. The operator side is a separate surface: it reads
  * across creators and never stores a buyer email or a provider secret.
  */

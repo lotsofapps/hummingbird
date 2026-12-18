@@ -99,6 +99,7 @@ function isBuyerPath(pathname: string): boolean {
     pathname === '/' ||
     pathname === '/purchase' ||
     pathname === '/recover' ||
+    pathname === '/purchases' ||
     pathname === '/redeem' ||
     pathname === '/buy' ||
     pathname.startsWith('/buy/') ||

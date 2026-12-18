@@ -50,8 +50,8 @@ if (!Number.isInteger(fakePort) || fakePort < 1 || fakePort > 65535)
 
 const fakeUrl = `http://127.0.0.1:${fakePort}`;
 const creatorEndpoint = fakeUrl;
-const fakeUseUrl = new URL('/use', creatorEndpoint);
-fakeUseUrl.protocol = 'https:';
+const fakeServicePath = '/use?channel=smoke';
+const fakeUseUrl = new URL(fakeServicePath, creatorEndpoint);
 const runId = Date.now().toString(36);
 const failures = [];
 
@@ -198,9 +198,21 @@ function purchaseHandleFrom(headers) {
   const cookie = headers.getSetCookie?.() ?? [headers.get('set-cookie') ?? ''];
   for (const entry of cookie) {
     const match = /(?:^|;\s*)fm_purchase=([^;]+)/.exec(entry);
-    if (match) return match[1];
+    if (match) return handleFromCookieValue(match[1]);
   }
   return null;
+}
+
+function handleFromCookieValue(value) {
+  const decoded = decodeURIComponent(value);
+  try {
+    const parsed = JSON.parse(decoded);
+    if (Array.isArray(parsed))
+      return typeof parsed[0] === 'string' ? parsed[0] : null;
+  } catch {
+    // A single handle is the pre-list cookie format.
+  }
+  return decoded || null;
 }
 
 let fakeChild = null;
@@ -233,8 +245,8 @@ try {
     creatorAuth,
   );
   // The local fake endpoint is plain HTTP and the mode config route accepts
-  // only HTTPS service URLs, so the configs leave service_url unset; the item
-  // still names the fake's HTTPS use URL.
+  // only HTTPS service URLs, so the configs leave service_url unset; the
+  // project service path resolves against the connection's HTTP origin.
   for (const mode of ['sandbox', 'live']) {
     await call(
       'PUT',
@@ -255,6 +267,20 @@ try {
     { CREATOR_BEARER_TOKEN: fakeToken },
   );
   pass('creator connection', creatorConnectionId);
+
+  const service = (
+    await call(
+      'POST',
+      '/v1/services',
+      {
+        project_id: project.id,
+        name: 'Use',
+        path: fakeServicePath,
+      },
+      creatorAuth,
+    )
+  ).payload;
+  pass('service', `${service.id} at ${service.service_url}`);
 
   const plan = (
     await call(
@@ -289,7 +315,7 @@ try {
         provider: 'paddle',
         product_ref: 'product-1',
         endpoint_url: creatorEndpoint,
-        service_url: `${fakeUseUrl.toString()}?channel=smoke`,
+        service_id: service.id,
         creator_connection_id: creatorConnectionId,
         display_metadata: {
           name: 'Placeholder item',
@@ -301,6 +327,14 @@ try {
     )
   ).payload;
   pass('item', item.slug);
+
+  // Checkout refuses an item with no provider price link.
+  await call(
+    'PUT',
+    `/v1/items/${item.id}/provider-price`,
+    { plan_version_id: plan.id, provider_price_id: 'price-smoke' },
+    creatorAuth,
+  );
 
   const published = (
     await call(
@@ -398,12 +432,22 @@ try {
   );
 
   const orderView = (
-    await call('GET', `/v1/orders/${checkout.order_id}`, undefined, creatorAuth)
+    await call(
+      'GET',
+      `/v1/orders/${checkout.order_id}?project_id=${project.id}`,
+      undefined,
+      creatorAuth,
+    )
   ).payload;
   if (orderView.payment_status !== 'paid')
     throw new Error('the creator order view does not show the payment');
   const entitlementsBefore = (
-    await call('GET', '/v1/entitlements?limit=100', undefined, creatorAuth)
+    await call(
+      'GET',
+      `/v1/entitlements?project_id=${project.id}&limit=100`,
+      undefined,
+      creatorAuth,
+    )
   ).payload;
   if (entitlementsBefore.some((entry) => entry.order_id === checkout.order_id))
     throw new Error('an entitlement exists before the claim was redeemed');
@@ -449,7 +493,7 @@ try {
     throw new Error('the redemption returned no entitlement or access secret');
   if (Number.isNaN(Date.parse(redemption.expires_at)))
     throw new Error('the redemption returned no expiry');
-  const expectedUseLink = `${fakeUseUrl.toString()}?channel=smoke&hb_use=${redemption.access_secret}`;
+  const expectedUseLink = `${fakeUseUrl.toString()}&hb_use=${redemption.access_secret}`;
   if (redemption.use_link !== expectedUseLink)
     throw new Error('the redemption use link is not the hb_use query link');
   const activePurchase = await readPurchase();
@@ -461,7 +505,12 @@ try {
   pass('use link', 'hb_use query appended to the service URL');
 
   const entitlements = (
-    await call('GET', '/v1/entitlements?limit=100', undefined, creatorAuth)
+    await call(
+      'GET',
+      `/v1/entitlements?project_id=${project.id}&limit=100`,
+      undefined,
+      creatorAuth,
+    )
   ).payload;
   const issued = entitlements.filter(
     (entry) => entry.order_id === checkout.order_id,

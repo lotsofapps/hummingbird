@@ -2576,6 +2576,91 @@ export class PostgresCommerceStore implements CommerceStore {
     );
   }
 
+  async ensurePurchaseHandle(input: {
+    orderId: string;
+    handleHash: string;
+    nonceCiphertext: string;
+    keyVersion: string;
+    expiresAt: Date;
+    now: Date;
+  }): Promise<{
+    handleHash: string;
+    nonceCiphertext: string;
+    keyVersion: string;
+  } | null> {
+    return transaction(this.pool, async (client) => {
+      const order = await client.query<{ creator_id: string }>(
+        `SELECT creator_id FROM commerce_order WHERE id = $1 FOR UPDATE`,
+        [input.orderId],
+      );
+      const row = order.rows[0];
+      if (!row) return null;
+      const current = await client.query<{
+        handle_hash: string;
+        nonce_ciphertext: string;
+        key_version: string;
+        expires_at: Date;
+      }>(
+        `SELECT handle_hash, nonce_ciphertext, key_version, expires_at
+         FROM purchase_handle
+         WHERE creator_id = $1 AND order_id = $2
+         FOR UPDATE`,
+        [row.creator_id, input.orderId],
+      );
+      const existing = current.rows[0];
+      if (existing && existing.expires_at > input.now) {
+        if (existing.expires_at < input.expiresAt) {
+          await client.query(
+            `UPDATE purchase_handle SET expires_at = $1
+             WHERE creator_id = $2 AND order_id = $3`,
+            [input.expiresAt, row.creator_id, input.orderId],
+          );
+        }
+        return {
+          handleHash: existing.handle_hash,
+          nonceCiphertext: existing.nonce_ciphertext,
+          keyVersion: existing.key_version,
+        };
+      }
+      if (existing) {
+        await client.query(
+          `UPDATE purchase_handle
+           SET handle_hash = $1, nonce_ciphertext = $2, key_version = $3,
+               expires_at = $4
+           WHERE creator_id = $5 AND order_id = $6`,
+          [
+            input.handleHash,
+            input.nonceCiphertext,
+            input.keyVersion,
+            input.expiresAt,
+            row.creator_id,
+            input.orderId,
+          ],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO purchase_handle
+            (creator_id, order_id, handle_hash, nonce_ciphertext, key_version,
+             expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            row.creator_id,
+            input.orderId,
+            input.handleHash,
+            input.nonceCiphertext,
+            input.keyVersion,
+            input.expiresAt,
+          ],
+        );
+      }
+      return {
+        handleHash: input.handleHash,
+        nonceCiphertext: input.nonceCiphertext,
+        keyVersion: input.keyVersion,
+      };
+    });
+  }
+
   async issueSupportHandle(input: {
     orderId: string;
     actorId: string;

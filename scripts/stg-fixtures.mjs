@@ -39,8 +39,9 @@
 // With no supplied key it provisions a creator (or reuses --creator) and a
 // fresh key. Either way it then provisions a project, saves both mode configs
 // with the fake creator's checkout page as Provider checkout, attaches a
-// creator endpoint, and creates a plan, a second plan version and a sellable
-// item, acknowledges the provider price and publishes the item. A
+// creator endpoint, creates a project service, and creates a plan, a second
+// plan version and a sellable item, acknowledges the provider price and
+// publishes the item. A
 // second run against the same creator reuses the existing creator endpoint,
 // updating it when its URL moved.
 //
@@ -179,9 +180,21 @@ function purchaseHandleFrom(headers) {
   const cookie = headers.getSetCookie?.() ?? [headers.get('set-cookie') ?? ''];
   for (const entry of cookie) {
     const match = /(?:^|;\s*)fm_purchase=([^;]+)/.exec(entry);
-    if (match) return match[1];
+    if (match) return handleFromCookieValue(match[1]);
   }
   return null;
+}
+
+function handleFromCookieValue(value) {
+  const decoded = decodeURIComponent(value);
+  try {
+    const parsed = JSON.parse(decoded);
+    if (Array.isArray(parsed))
+      return typeof parsed[0] === 'string' ? parsed[0] : null;
+  } catch {
+    // A single handle is the pre-list cookie format.
+  }
+  return decoded || null;
 }
 
 // The creator key is held in memory for the run and never printed. A supplied
@@ -418,6 +431,15 @@ try {
     );
   }
 
+  const service = (
+    await call(
+      'POST',
+      '/v1/services',
+      { project_id: project.id, name: 'Use', path: '/use' },
+      creatorAuth,
+    )
+  ).payload;
+
   const plan = (
     await call(
       'POST',
@@ -463,7 +485,7 @@ try {
         provider: 'paddle',
         product_ref: productRef,
         endpoint_url: creatorEndpoint,
-        service_url: new URL('/use', creatorEndpoint).toString(),
+        service_id: service.id,
         creator_connection_id: creatorConnectionId,
         display_metadata: {
           name: 'Staging fixture item',

@@ -79,6 +79,8 @@ export type {
   OperatorRequestsView,
   PublicItem,
   PurchaseStatus,
+  PurchaseList,
+  PurchaseListEntry,
   ProviderName,
   RecoveryHandleRequest,
   RecoveryHandleResponse,

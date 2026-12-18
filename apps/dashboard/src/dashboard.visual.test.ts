@@ -1154,6 +1154,7 @@ describe('dashboard visual', () => {
       );
       try {
         const rail = page.locator('.f-rail');
+        await visible(page.locator('.sale').first(), 'sale row');
         await visible(rail, 'rail');
         expect(await rail.locator('a').allInnerTexts()).toEqual([
           'SALES',
@@ -1190,6 +1191,7 @@ describe('dashboard visual', () => {
       const mobile = await openPage(browser!, 390, origin, '/sales');
       try {
         const rail = mobile.page.locator('.f-rail');
+        await visible(mobile.page.locator('.sale').first(), 'sale row');
         await visible(rail, 'mobile rail');
         expect(
           await rail.evaluate((element) => getComputedStyle(element).position),

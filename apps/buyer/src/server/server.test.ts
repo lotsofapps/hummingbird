@@ -110,6 +110,7 @@ describe('buyer server', () => {
         '/',
         '/buy/item',
         '/purchase',
+        '/purchases',
         '/recover',
         '/redeem',
         '/ticket/token',
@@ -166,7 +167,7 @@ describe('buyer server', () => {
     const creator = await upstream((_received, response) => {
       response.writeHead(200, {
         'content-type': 'application/json',
-        'set-cookie': 'fm_purchase=handle; Path=/v1/public/purchase; HttpOnly',
+        'set-cookie': 'fm_purchase=handle; Path=/v1/public; HttpOnly',
       });
       response.end('{"ok":true}');
     });
@@ -194,7 +195,7 @@ describe('buyer server', () => {
       });
       expect(checkout.status).toBe(200);
       expect(String(checkout.headers['set-cookie'])).toContain(
-        'Path=/v1/public/purchase',
+        'Path=/v1/public',
       );
       expect(creator.received[0]).toMatchObject({
         method: 'POST',
