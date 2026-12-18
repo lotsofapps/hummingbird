@@ -222,11 +222,12 @@ async function openPage(
   origin: string,
   path: string,
   options: PageOptions = {},
-): Promise<{ page: Page; failures: string[] }> {
+): Promise<{ page: Page; failures: string[]; apiRequests: string[] }> {
   const context = await browser.newContext({
     viewport: { width, height: width === 390 ? 844 : 900 },
     reducedMotion: 'no-preference',
   });
+  const apiRequests: string[] = [];
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
@@ -266,6 +267,7 @@ async function openPage(
       await route.continue();
       return;
     }
+    apiRequests.push(pathname);
     const method = route.request().method();
     if (method !== 'GET') {
       const reply = options.replies?.[pathname];
@@ -316,7 +318,7 @@ async function openPage(
     }
   });
   await page.goto(`${origin}${path}`, { waitUntil: 'load' });
-  return { page, failures };
+  return { page, failures, apiRequests };
 }
 
 async function visible(
@@ -546,6 +548,33 @@ describe('buyer visual', () => {
           await purchases.page.locator('a[href="/recover"]').count(),
         ).toBeGreaterThanOrEqual(1);
         expect(purchases.failures).toEqual([]);
+      } finally {
+        await purchases.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'stops fetching remembered purchases after it loads them',
+    { timeout: 120_000 },
+    async () => {
+      const purchases = await openPage(browser!, 390, origin, '/purchases');
+      try {
+        await visible(
+          purchases.page.getByRole('heading', {
+            level: 1,
+            name: 'Your purchases',
+          }),
+          'purchases heading',
+        );
+        const loads = () =>
+          purchases.apiRequests.filter(
+            (path) => path === '/v1/public/purchases',
+          ).length;
+        await purchases.page.waitForTimeout(250);
+        const settled = loads();
+        await purchases.page.waitForTimeout(500);
+        expect(loads()).toBe(settled);
       } finally {
         await purchases.page.context().close();
       }
