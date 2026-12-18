@@ -235,7 +235,7 @@ export function OffersPage({
           connections={data.connections}
           services={data.services}
           options={data.options}
-          navigate={navigate}
+          onRefresh={remote.reload}
           onClose={() => setWizard(false)}
           onCreated={(itemId) => {
             setWizard(false);
