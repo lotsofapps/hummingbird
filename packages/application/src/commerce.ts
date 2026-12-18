@@ -316,14 +316,9 @@ export type TicketRecord = {
   currency: string;
   paymentCode: string | null;
   channel: string | null;
-  reservationId: string;
-  reservationExpiresAt: Date;
   createdAt: Date;
   expiresAt: Date;
   spentAt: Date | null;
-  creatorConnectionId: string;
-  productRef: string;
-  confirmationKey: string | null;
   quota: number;
   quotaUnit: string;
   validitySeconds: number;
@@ -331,9 +326,6 @@ export type TicketRecord = {
   itemDescription: string;
   itemImageUrl: string;
   sellerName: string;
-  mode: ProjectMode;
-  params: Record<string, string>;
-  serviceUrl: string | null;
 };
 
 export type IntegrationLinkRecord = {
@@ -589,9 +581,6 @@ export type CommerceStore = {
     paymentCode: string | null;
     channel: string | null;
     attestorId: string;
-    reservationId: string;
-    reservationExpiresAt: Date;
-    confirmationKey: string;
     now: Date;
     expiresAt: Date;
     audit: CommerceAudit;
@@ -631,9 +620,6 @@ export type CommerceStore = {
     ticketId: string;
     kind: 'redeem' | 'claim_code';
     now: Date;
-    reservationId: string;
-    reservationExpiresAt: Date;
-    confirmationKey: string;
     accessSecretHash?: string;
     accessSecretCiphertext?: string;
     codeHash?: string;
@@ -903,22 +889,6 @@ export function createCommerceUseCases({
         result.reason,
         result.fix_url,
       );
-  }
-
-  function modeContext(
-    config: ProjectConfig,
-    mode: ProjectMode,
-  ): {
-    mode: ProjectMode;
-    params: Record<string, string>;
-    serviceUrl: string | null;
-  } {
-    const active = config[mode];
-    return {
-      mode,
-      params: active.params,
-      serviceUrl: active.service_url,
-    };
   }
 
   function snapshotContext(snapshot: PurchaseSnapshot): {
@@ -1360,72 +1330,6 @@ export function createCommerceUseCases({
     return new CommerceError('not_found', 'ticket not found');
   }
 
-  async function confirmTicketReservation(
-    ticket: TicketRecord,
-    run: RunLog,
-  ): Promise<{
-    reservationId: string;
-    reservationExpiresAt: Date;
-    confirmationKey: string;
-  } | null> {
-    const confirmationKey =
-      ticket.confirmationKey ?? `confirm:${ticket.orderId}`;
-    let consumed = false;
-    try {
-      const answer = await creator.confirm({
-        connectionId: ticket.creatorConnectionId,
-        reservationId: ticket.reservationId,
-        confirmationKey,
-        mode: ticket.mode,
-        params: ticket.params,
-        serviceUrl: ticket.serviceUrl,
-        ...runField(run),
-      });
-      consumed = answer === 'consumed';
-    } catch {
-      consumed = false;
-    }
-    if (consumed)
-      return {
-        reservationId: ticket.reservationId,
-        reservationExpiresAt: ticket.reservationExpiresAt,
-        confirmationKey,
-      };
-
-    // The original reservation is gone. One replacement is allowed, and the
-    // ticket stays unspent if it fails.
-    try {
-      const replacement = await creator.reserve({
-        connectionId: ticket.creatorConnectionId,
-        productRef: ticket.productRef,
-        attemptKey: random(),
-        mode: ticket.mode,
-        params: ticket.params,
-        serviceUrl: ticket.serviceUrl,
-        ...runField(run),
-      });
-      if (replacement.status !== 'reserved') return null;
-      const replacementKey = `confirm:${ticket.orderId}:replacement:${random()}`;
-      const answer = await creator.confirm({
-        connectionId: ticket.creatorConnectionId,
-        reservationId: replacement.reservationId,
-        confirmationKey: replacementKey,
-        mode: ticket.mode,
-        params: ticket.params,
-        serviceUrl: ticket.serviceUrl,
-        ...runField(run),
-      });
-      if (answer !== 'consumed') return null;
-      return {
-        reservationId: replacement.reservationId,
-        reservationExpiresAt: replacement.expiresAt,
-        confirmationKey: replacementKey,
-      };
-    } catch {
-      return null;
-    }
-  }
-
   async function ensurePurchaseHandleForOrder(
     orderId: string | undefined,
   ): Promise<string | null> {
@@ -1495,9 +1399,6 @@ export function createCommerceUseCases({
       throw ticketRefused();
     }
 
-    const reservation = await confirmTicketReservation(found, run);
-    if (!reservation) throw ticketRefused();
-
     const accessSecret = kind === 'redeem' ? random() : null;
     const claimCode = kind === 'claim_code' ? random() : null;
     const at = now();
@@ -1505,9 +1406,6 @@ export function createCommerceUseCases({
       ticketId: found.id,
       kind,
       now: at,
-      reservationId: reservation.reservationId,
-      reservationExpiresAt: reservation.reservationExpiresAt,
-      confirmationKey: reservation.confirmationKey,
       ...(accessSecret
         ? {
             accessSecretHash: sha256(accessSecret),
@@ -1589,8 +1487,6 @@ export function createCommerceUseCases({
    * Mint, then spend with the claim-code kind in the same call. A repeat finds
    * the spent ticket and returns its code; a repeat that arrives while the
    * first spend is in flight waits on the ticket row lock and reads the winner.
-   * A spend that cannot confirm its reservation leaves the ticket active for a
-   * retry under the same idempotency key.
    */
   async function claimCodeForTicket(
     ticket: TicketRecord,
@@ -1631,7 +1527,7 @@ export function createCommerceUseCases({
 
   /**
    * The mint shared by the link route and the creator-issued code route. It
-   * reserves before any write and holds no connection across the creator call.
+   * makes no creator call: offer availability was checked on the offer page.
    * The caller decides whether a link is required and what a prior ticket means.
    */
   async function mintTicketRecord(
@@ -1662,7 +1558,6 @@ export function createCommerceUseCases({
       throw new CommerceError('invalid_request', 'plan version is not current');
     if (!item.creatorConnectionId)
       throw new CommerceError('invalid_request', 'creator endpoint is missing');
-    const connectionId = item.creatorConnectionId;
 
     const at = now();
     const expiresAt = new Date(at.getTime() + ticketLifetimeMs);
@@ -1671,29 +1566,9 @@ export function createCommerceUseCases({
       throw new CommerceError('invalid_request', 'invalid ticket amount');
     const sellableItem = item;
 
-    // Reserve, then write the order and ticket. Only the owner of the claim
-    // runs this; the claim is deleted in the same transaction as the ticket.
+    // Write the order and ticket. Only the owner of the claim runs this; the
+    // claim is deleted in the same transaction as the ticket.
     async function mintOwned(): Promise<TicketRecord> {
-      const reservation = await creator
-        .reserve({
-          connectionId,
-          productRef: sellableItem.productRef,
-          attemptKey: random(),
-          ...modeContext(sellableItem.projectConfig, 'live'),
-          ...runField(run),
-        })
-        .catch(() => null);
-      if (!reservation || reservation.status !== 'reserved')
-        throw new CommerceError(
-          'unavailable',
-          'creator reservation is unavailable',
-        );
-      if (reservation.expiresAt.getTime() < expiresAt.getTime())
-        throw new CommerceError(
-          'unavailable',
-          'creator reservation is shorter than the ticket lifetime',
-        );
-
       const tokenNonce = random();
       return tickets.createTicket({
         item: sellableItem,
@@ -1704,9 +1579,6 @@ export function createCommerceUseCases({
         paymentCode: request.payment_code ?? null,
         channel: request.channel ?? null,
         attestorId: creatorId,
-        reservationId: reservation.reservationId,
-        reservationExpiresAt: reservation.expiresAt,
-        confirmationKey: `confirm:${random()}`,
         now: at,
         expiresAt,
         audit: withRun(
@@ -1723,7 +1595,6 @@ export function createCommerceUseCases({
               amountMinor,
               paymentCode: request.payment_code ?? null,
               channel: request.channel ?? null,
-              reservationId: reservation.reservationId,
               expiresAt,
             },
             sha256(idempotencyKeyHash),
@@ -2118,19 +1989,16 @@ export function createCommerceUseCases({
     getPublicItem,
 
     /**
-     * Mint one off-platform ticket. The reservation is asked for before any
-     * row is written, so a refusal leaves no order, ticket or reservation. The
-     * mint claims its idempotency key in a short transaction and holds no
-     * database connection across the creator call; a concurrent repeat waits
-     * for the first mint and returns its ticket without a second reserve.
+     * Mint one off-platform ticket. It makes no creator call; the offer page
+     * checks availability. The mint claims its idempotency key in a short
+     * transaction; a concurrent repeat waits for the first mint and returns its
+     * ticket without a second order.
      */
     async mintTicket(
       request: MintTicketRequest,
       creatorId: string,
       run: RunLog = noRunLog,
     ): Promise<MintedTicket> {
-      // The link base is required before any write or creator call: a mint
-      // that cannot return a link must refuse, not strand a paid reservation.
       ticketBase();
       return mintedTicket(await mintTicketRecord(request, creatorId, run));
     },
@@ -2139,7 +2007,7 @@ export function createCommerceUseCases({
      * Record an off-platform sale and return one claim code, with no link and
      * no token in the response. The call is a mint plus an immediate spend
      * with kind `claim_code`; a repeat under the same key returns the stored
-     * code without a second order, reservation or spend.
+     * code without a second order or spend.
      */
     async issueClaimCode(
       request: IssueClaimCodeRequest,

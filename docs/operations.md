@@ -435,7 +435,7 @@ read, and what it costs to get it wrong. Deployed processes
 | `PURCHASE_HANDLE_KEY_VERSION`   | `1`                                                       | `1`                                                                                  | Unset: startup throws. A different label stops existing purchase handles from verifying during rotation.                                                                                                                                     |
 | `PURCHASE_HANDLE_KEY`           | 32-byte hex generated for staging                         | A different 32-byte hex                                                              | Unset: startup throws. Wrong: every purchase handle is unverifiable, so buyers cannot recover a purchase.                                                                                                                                    |
 | `PURCHASE_HANDLE_PREVIOUS_KEYS` | unset                                                     | unset                                                                                | Invalid JSON or a non-string value throws at startup. A missing previous key makes handles signed by that version unverifiable during rotation.                                                                                              |
-| `CREATOR_BEARER_TOKEN`          | Per-creator token in the environment or on standard input | Per-creator token in the environment or on standard input                            | Empty: the provisioning CLI throws `creator bearer token is required`. Wrong: the creator endpoint rejects metadata and reservation calls.                                                                                                   |
+| `CREATOR_BEARER_TOKEN`          | Per-creator token in the environment or on standard input | Per-creator token in the environment or on standard input                            | Empty: the provisioning CLI throws `creator bearer token is required`. Wrong: the creator endpoint rejects availability and legacy confirmation calls.                                                                                       |
 | `TRUST_PROXY`                   | `10.231.7.10,10.231.7.12`, the edge's and buyer server's pinned addresses | `10.231.7.10,10.231.7.12`, same                                      | Unset in production: refuses to start. `true`: refused everywhere. `none`: every client is seen as the edge, so one rate-limit bucket is shared and the purchase cookie loses `Secure`.                                                      |
 | `NODE_ENV`                      | `production` under `up`; `development` under `check`      | `production`                                                                         | Anything other than exactly `development` or `test`, including unset, keeps the production rule for the allowlist. The proxy requirement still keys off exactly `production`.                                                                |
 | `CREATOR_ENDPOINT_ALLOWLIST`    | unset                                                     | unset                                                                                | Set unless `NODE_ENV` is exactly `development` or `test`: refuses to start. A non-empty value permits plain HTTP and loopback or private creator endpoints.                                                                                  |
@@ -514,9 +514,8 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `HOST`                       | Fake creator bind address; unset means `127.0.0.1`, and `deploy/creator-test/compose.yaml` sets `0.0.0.0` | not used                                | The loopback default answers only inside the container, so a published port reaches nothing.            |
 | `HUMMINGBIRD_SERVER_KEY`     | Fake creator, checkout and use faces and contract-check bearer; unset outside production means `dev-server-key` | not used                         | The fake creator rejects the request with 401; unset in production refuses every request.               |
 | `FAKE_USAGE_OPERATION`       | Fake creator use face: the plan operation its `/use` page charges; unset means `answer`                   | not used                                | The Usage API denies the operation, or the fake charges a different plan operation than expected.        |
-| `CAPACITY`                   | Contract-check assumed capacity; the fake creator is fixed at `1000`                                      | not used                                | The check reserves against a capacity the endpoint does not have.                                       |
 | `CREATOR_ENDPOINT`           | Contract-check creator origin                                                                             | not used                                | The contract check calls the wrong endpoint.                                                            |
-| `PRODUCT_REF`                | Contract-check product reference                                                                          | not used                                | The contract check reserves an unknown product.                                                         |
+| `PRODUCT_REF`                | Contract-check product reference                                                                          | not used                                | The contract check asks availability for an unknown product.                                           |
 | `CREATOR_KEY`                | Load-check creator API key                                                                                | not used                                | The load check receives 401.                                                                            |
 | `ENTITLEMENT_ID`             | Load-check entitlement ID                                                                                 | not used                                | The load check spends against nothing.                                                                  |
 | `ACCESS_SECRET`              | Load-check access secret                                                                                  | not used                                | Every hold call is denied.                                                                              |
@@ -874,10 +873,12 @@ reason `the seller's service is not answering`. The optional `reason` is shown
 to the buyer and is at most 200 characters. The reachability probe uses the
 same route with `product_ref: "probe"`.
 
-Legacy reservation calls (`POST v1/reservations` and
-`POST v1/reservations/confirm`) remain only for Direct sale tickets and for
-already-recorded `pending_confirmation` orders. Public checkout makes no
-reservation.
+Public checkout and Direct sale tickets make no reservation. `POST
+v1/availability` is the only creator check for the ticket-link path, made on
+each offer page load; ticket mint, redeem, claim code and integration links
+make no creator call. Legacy reservation calls (`POST v1/reservations` and
+`POST v1/reservations/confirm`) remain only for already-recorded
+`pending_confirmation` orders.
 
 Before an item is published on a new creator connection, run the contract
 check against a test product on that endpoint:
@@ -892,9 +893,10 @@ The check calls availability for the product and for the `probe` sentinel and
 exits non-zero on any contract breach.
 The check itself is covered by
 `packages/providers/src/creator-contract-check.test.ts`, which runs in
-`pnpm check`: a reference endpoint that reserves atomically must pass, and one
-that over-allocates under concurrency must fail. `apps/fake-creator` passes the
-same check; the local smoke check below uses it for the whole buyer path.
+`pnpm check`: a reference endpoint that answers availability must pass, and one
+that returns a malformed availability answer must fail. `apps/fake-creator`
+passes the same check; the local smoke check below uses it for the whole buyer
+path.
 
 ## Run the stack (local, staging, cloud)
 
