@@ -20,7 +20,9 @@ import {
   DoneNote,
   ErrorNote,
   Field,
+  ConsoleBackContext,
   LoadingNote,
+  PageSheetContext,
   Sheet,
   type LoadingLayout,
 } from './ui';
@@ -293,7 +295,7 @@ export function ProjectSheet({
   }
 
   return (
-    <Sheet label="Projects" name="Switch project" onClose={onClose}>
+    <Sheet label="Projects" name="Switch project" wide onClose={onClose}>
       <div className="sect first">
         <div className="k">Projects</div>
         <div className="v">
@@ -548,7 +550,7 @@ function ConsoleRail({
   navigate: (next: string) => void;
 }) {
   return (
-    <nav className="f-rail" data-sheet-keep>
+    <nav className="f-rail">
       <button
         type="button"
         className="f-back"
@@ -801,29 +803,33 @@ export function Console({
               {initials(creatorId)}
             </div>
           </div>
-          <div className="f-body">
-            <ConsoleRail
-              place={place}
-              canGoBack={canGoBack}
-              navigate={navigate}
-            />
-            <main
-              className={`f-main${
-                route.place === 'offers' && route.view.kind === 'offer'
-                  ? ' offer'
-                  : ''
-              }`}
-            >
-              <SignInNotice />
-              <ServicePlanBanner plan={servicePlan} />
-              {project && !loading && !error ? (
-                <ProjectHeader project={project} navigate={navigate} />
-              ) : null}
-              <div className="view" key={viewKey}>
-                {content}
-              </div>
-            </main>
-          </div>
+          <ConsoleBackContext.Provider value={canGoBack}>
+            <div className="f-body">
+              <ConsoleRail
+                place={place}
+                canGoBack={canGoBack}
+                navigate={navigate}
+              />
+              <main
+                className={`f-main${
+                  route.place === 'offers' && route.view.kind === 'offer'
+                    ? ' offer'
+                    : ''
+                }`}
+              >
+                <SignInNotice />
+                <ServicePlanBanner plan={servicePlan} />
+                {project && !loading && !error ? (
+                  <ProjectHeader project={project} navigate={navigate} />
+                ) : null}
+                <div className="view" key={viewKey}>
+                  <PageSheetContext.Provider value>
+                    {content}
+                  </PageSheetContext.Provider>
+                </div>
+              </main>
+            </div>
+          </ConsoleBackContext.Provider>
           {sheet === 'projects' ? (
             <ProjectSheet
               projects={projects}

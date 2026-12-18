@@ -22,7 +22,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import {
+  chromium,
+  type Browser,
+  type Locator,
+  type Page,
+} from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { build } from 'vite';
 
@@ -3406,9 +3411,15 @@ describe('dashboard visual', () => {
           const plansHeading = page.locator('.head h2');
           await visible(plansHeading, `${width}px plans page`);
           expect((await plansHeading.innerText()).toLowerCase()).toBe('plans');
-          expect(await back.isEnabled()).toBe(true);
+          const planSheet = page.locator('.sheet');
+          await visible(planSheet, `${width}px plan sheet`);
+          const sheetBack = planSheet.getByRole('button', { name: 'Back' });
+          expect(
+            await sheetBack.isEnabled(),
+            `${width}px sheet Back is enabled after navigation`,
+          ).toBe(true);
 
-          await back.click();
+          await sheetBack.click();
           await visible(
             page.getByRole('heading', { level: 2, name: 'demo-item' }),
             `${width}px offer returned`,
@@ -4299,6 +4310,705 @@ describe('dashboard visual', () => {
           expect(offer.failures).toEqual([]);
         } finally {
           await offer.page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'lays out the project header with edge padding, spaced badges and a paused notice',
+    { timeout: 120_000 },
+    async () => {
+      const paused = {
+        ...project,
+        on_sale: {
+          on_sale: false,
+          reason_code: 'plan_unpaid',
+          reason: 'The plan is unpaid.',
+          fix_url: '/setup/project',
+        },
+      };
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers',
+          { overrides: { '/v1/projects': [paused] } },
+        );
+        try {
+          const header = page.locator('[data-project-header]');
+          await visible(header, `${width}px project header`);
+          const pausedNotice = header.locator('[data-paused-notice]');
+          await visible(pausedNotice, `${width}px paused notice`);
+          expect(
+            (await text(header.locator('.project-header-top')))
+              .replace(/\s+/g, ' ')
+              .trim(),
+          ).toBe('published live');
+          const onSaleText = await text(header.locator('[data-on-sale]'));
+          expect(onSaleText).toContain('not selling — the plan is unpaid.');
+          expect(await text(pausedNotice)).toContain(
+            'selling is paused — the plan is unpaid.',
+          );
+          const layout = await header.evaluate((node) => {
+            const box = (selector: string) => {
+              const element = node.querySelector(selector);
+              if (!element) return null;
+              const rect = element.getBoundingClientRect();
+              return {
+                left: rect.left,
+                right: rect.right,
+                top: rect.top,
+                bottom: rect.bottom,
+              };
+            };
+            const rect = node.getBoundingClientRect();
+            const parent = node.parentElement!.getBoundingClientRect();
+            return {
+              paddingLeft: parseFloat(getComputedStyle(node).paddingLeft),
+              left: rect.left,
+              right: rect.right,
+              mainLeft: parent.left,
+              badge: box('[data-stage-badge]')!,
+              chip: box('[data-mode-chip]')!,
+              onSale: box('[data-on-sale]')!,
+              paused: box('[data-paused-notice]')!,
+            };
+          });
+          const pad = width === 1280 ? 32 : 16;
+          expect(layout.paddingLeft, `${width}px header padding`).toBe(pad);
+          expect(layout.left, `${width}px header fills main`).toBeCloseTo(
+            layout.mainLeft,
+            1,
+          );
+          expect(layout.badge.left, `${width}px badge inset`).toBeCloseTo(
+            layout.mainLeft + pad,
+            1,
+          );
+          expect(layout.onSale.left, `${width}px on-sale inset`).toBeCloseTo(
+            layout.mainLeft + pad,
+            1,
+          );
+          expect(layout.paused.left, `${width}px paused inset`).toBeCloseTo(
+            layout.mainLeft + pad,
+            1,
+          );
+          expect(
+            layout.chip.left - layout.badge.right,
+            `${width}px badges have a gap`,
+          ).toBeGreaterThanOrEqual(8);
+          expect(
+            Math.abs(layout.chip.top - layout.badge.top),
+            `${width}px badges share a row`,
+          ).toBeLessThanOrEqual(2);
+          expect(
+            layout.onSale.top,
+            `${width}px on-sale line sits below the badges`,
+          ).toBeGreaterThan(layout.badge.bottom);
+          expect(
+            layout.paused.top,
+            `${width}px paused notice sits below the on-sale line`,
+          ).toBeGreaterThan(layout.onSale.bottom);
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            ),
+          ).toBeLessThanOrEqual(1);
+          await captureLocator(header, `project-header-${width}.png`);
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'keeps the gallery Remove button on one line in the offer editor',
+    { timeout: 120_000 },
+    async () => {
+      const galleryItem = {
+        ...item,
+        presentation: {
+          ...item.presentation,
+          gallery_urls: [
+            'https://img.example/tide.svg',
+            'https://img.example/grove.svg',
+          ],
+        },
+      };
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers/item_1',
+          { overrides: { '/v1/items': [galleryItem] } },
+        );
+        try {
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'demo-item' }),
+            `${width}px offer heading`,
+          );
+          await page.getByRole('link', { name: 'Edit', exact: true }).click();
+          const sheet = page.locator('.sheet.wide');
+          await visible(sheet, `${width}px edit sheet`);
+          const rows = sheet.locator('.gallery-row');
+          expect(await rows.count(), `${width}px gallery rows`).toBe(2);
+          for (let index = 0; index < 2; index += 1) {
+            const row = rows.nth(index);
+            await visible(row, `${width}px gallery row ${index + 1}`);
+            const metrics = await row.evaluate((node) => {
+              const input = node.querySelector('input')!;
+              const button = node.querySelector('button')!;
+              const inputRect = input.getBoundingClientRect();
+              const buttonRect = button.getBoundingClientRect();
+              const rowRect = node.getBoundingClientRect();
+              const range = document.createRange();
+              range.selectNodeContents(button);
+              const lines = Array.from(range.getClientRects()).filter(
+                (rect) => rect.width > 0 && rect.height > 0,
+              );
+              const style = getComputedStyle(button);
+              return {
+                inputRight: inputRect.right,
+                inputMid: inputRect.top + inputRect.height / 2,
+                buttonLeft: buttonRect.left,
+                buttonRight: buttonRect.right,
+                buttonMid: buttonRect.top + buttonRect.height / 2,
+                buttonHeight: buttonRect.height,
+                rowRight: rowRect.right,
+                lines: lines.length,
+                lineHeight: Math.max(...lines.map((rect) => rect.height)),
+                whiteSpace: style.whiteSpace,
+                overflowWrap: style.overflowWrap,
+              };
+            });
+            expect(metrics.whiteSpace, `${width}px Remove is nowrap`).toBe(
+              'nowrap',
+            );
+            expect(
+              metrics.overflowWrap,
+              `${width}px Remove can break nowhere`,
+            ).toBe('normal');
+            expect(metrics.lines, `${width}px Remove stays on one line`).toBe(
+              1,
+            );
+            expect(
+              metrics.lineHeight,
+              `${width}px Remove text is one line tall`,
+            ).toBeLessThan(30);
+            expect(
+              metrics.buttonHeight,
+              `${width}px Remove button contains its line`,
+            ).toBeGreaterThanOrEqual(metrics.lineHeight);
+            expect(
+              metrics.buttonLeft,
+              `${width}px Remove follows the input`,
+            ).toBeGreaterThanOrEqual(metrics.inputRight);
+            expect(
+              Math.abs(metrics.inputMid - metrics.buttonMid),
+              `${width}px Remove aligns with the input`,
+            ).toBeLessThanOrEqual(2);
+            expect(
+              metrics.buttonRight,
+              `${width}px Remove stays inside the row`,
+            ).toBeLessThanOrEqual(metrics.rowRight + 1);
+          }
+          await captureLocator(sheet, `edit-gallery-${width}.png`);
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'centres open page-level sheets in the viewport on a long page',
+    { timeout: 120_000 },
+    async () => {
+      const manyCoupons = Array.from({ length: 30 }, (_, index) => ({
+        ...coupon,
+        id: `coupon_${index}`,
+        code: `SAVE${index}`,
+      }));
+      const longOrders = Array.from({ length: 40 }, (_, index) => ({
+        ...order,
+        id: `order_${index + 10}`,
+        created_at: new Date(
+          Date.parse(fixtureTime) - index * 3_600_000,
+        ).toISOString(),
+      }));
+      for (const width of [1280, 390]) {
+        const height = width === 390 ? 844 : 900;
+        const cases: {
+          name: string;
+          path: string;
+          overrides: Record<string, unknown>;
+          ready: (page: Page) => Promise<void>;
+          arrange?: (page: Page) => Promise<void>;
+          scrolled?: boolean;
+          open: (page: Page) => Promise<void>;
+          sheet: (page: Page) => Locator;
+        }[] = [
+          {
+            name: 'offer edit',
+            path: '/offers/item_1',
+            overrides: { '/v1/coupons': { coupons: manyCoupons } },
+            ready: (page) =>
+              visible(
+                page.getByRole('heading', { level: 2, name: 'demo-item' }),
+                `${width}px offer heading`,
+              ),
+            open: (page) =>
+              page.getByRole('link', { name: 'Edit', exact: true }).click(),
+            sheet: (page) => page.locator('.sheet.wide'),
+          },
+          {
+            name: 'direct sale',
+            path: '/offers/item_1',
+            overrides: { '/v1/orders': longOrders },
+            ready: async (page) => {
+              await visible(
+                page.getByRole('heading', { level: 2, name: 'demo-item' }),
+                `${width}px offer heading`,
+              );
+              await page.locator('.f-rail a', { hasText: 'Sales' }).click();
+              await visible(page.locator('.sale').first(), `${width}px sales`);
+            },
+            arrange: async (page) => {
+              await page.evaluate(() =>
+                window.scrollTo(0, document.documentElement.scrollHeight),
+              );
+            },
+            scrolled: true,
+            open: (page) =>
+              page
+                .getByText('Record a Direct sale')
+                .evaluate((node) => (node as HTMLElement).click()),
+            sheet: (page) => page.locator('.sheet'),
+          },
+        ];
+        for (const entry of cases) {
+          const label = `${width}px ${entry.name}`;
+          const { page, failures } = await openPage(
+            browser!,
+            width,
+            origin,
+            entry.path,
+            { overrides: entry.overrides },
+          );
+          try {
+            await entry.ready(page);
+            await entry.arrange?.(page);
+            expect(
+              await page.evaluate(() => document.documentElement.scrollHeight),
+              `${label}: page is longer than the viewport`,
+            ).toBeGreaterThan(height);
+            await entry.open(page);
+            const sheet = entry.sheet(page);
+            await visible(sheet, `${label} sheet`);
+            if (entry.scrolled) {
+              expect(
+                await page.evaluate(() => window.scrollY),
+                `${label}: sheet opens over a scrolled page`,
+              ).toBeGreaterThan(0);
+            }
+            const geometry = await page.evaluate(() => {
+              const layerNode = document.querySelector('.sheetlayer')!;
+              const layer = layerNode.getBoundingClientRect();
+              const dialog = document
+                .querySelector('.sheet')!
+                .getBoundingClientRect();
+              return {
+                layer: {
+                  left: layer.left,
+                  right: layer.right,
+                  top: layer.top,
+                  bottom: layer.bottom,
+                  scrollHeight: layerNode.scrollHeight,
+                  clientHeight: layerNode.clientHeight,
+                },
+                sheet: {
+                  left: dialog.left,
+                  right: dialog.right,
+                  top: dialog.top,
+                  bottom: dialog.bottom,
+                  height: dialog.height,
+                },
+                height: innerHeight,
+                width: innerWidth,
+              };
+            });
+            expect(geometry.layer.left, `${label}: layer covers left`).toBe(0);
+            expect(geometry.layer.top, `${label}: layer covers top`).toBe(0);
+            expect(geometry.layer.right, `${label}: layer covers right`).toBe(
+              geometry.width,
+            );
+            expect(geometry.layer.bottom, `${label}: layer covers bottom`).toBe(
+              geometry.height,
+            );
+            expect(
+              geometry.sheet.left,
+              `${label}: sheet stays inside the left edge`,
+            ).toBeGreaterThanOrEqual(0);
+            expect(
+              geometry.sheet.right,
+              `${label}: sheet stays inside the right edge`,
+            ).toBeLessThanOrEqual(geometry.width + 1);
+            expect(
+              geometry.sheet.top,
+              `${label}: sheet top is in the viewport`,
+            ).toBeGreaterThanOrEqual(0);
+            expect(
+              geometry.sheet.top,
+              `${label}: sheet starts near the viewport top when tall`,
+            ).toBeLessThan(geometry.height / 2);
+            const centerX = (geometry.sheet.left + geometry.sheet.right) / 2;
+            expect(
+              Math.abs(centerX - geometry.width / 2),
+              `${label}: sheet is centred across the viewport`,
+            ).toBeLessThanOrEqual(2);
+            if (geometry.sheet.height <= geometry.height) {
+              expect(
+                geometry.sheet.bottom,
+                `${label}: sheet bottom is in the viewport`,
+              ).toBeLessThanOrEqual(geometry.height + 1);
+              const centerY = (geometry.sheet.top + geometry.sheet.bottom) / 2;
+              expect(
+                Math.abs(centerY - geometry.height / 2),
+                `${label}: sheet is centred down the viewport`,
+              ).toBeLessThanOrEqual(2);
+            } else {
+              expect(
+                geometry.layer.clientHeight,
+                `${label}: layer matches the viewport height`,
+              ).toBe(geometry.height);
+              expect(
+                geometry.layer.scrollHeight,
+                `${label}: tall sheet stays scrollable inside the layer`,
+              ).toBeGreaterThanOrEqual(
+                geometry.sheet.bottom - geometry.layer.top,
+              );
+            }
+            const coverage = await page.evaluate(() => {
+              const sheetNode = document.querySelector('.sheet')!;
+              const sheetRect = sheetNode.getBoundingClientRect();
+              const rail = document.querySelector('.f-rail')!;
+              const railHits: string[] = [];
+              for (const item of Array.from(
+                rail.querySelectorAll('button, a'),
+              )) {
+                const rect = item.getBoundingClientRect();
+                const left = Math.max(rect.left, sheetRect.left);
+                const right = Math.min(rect.right, sheetRect.right);
+                const top = Math.max(rect.top, sheetRect.top);
+                const bottom = Math.min(rect.bottom, sheetRect.bottom);
+                if (right <= left || bottom <= top) continue;
+                const probes = [
+                  [(left + right) / 2, (top + bottom) / 2],
+                  [left + 1, top + 1],
+                  [right - 1, bottom - 1],
+                ];
+                for (const [x, y] of probes) {
+                  const hit = document.elementFromPoint(x!, y!);
+                  if (hit?.closest('.f-rail')) {
+                    railHits.push(
+                      `${item.textContent?.trim() ?? ''} at ${x},${y}`,
+                    );
+                  }
+                }
+              }
+              const title = sheetNode.querySelector('.sname')!;
+              const titleRect = title.getBoundingClientRect();
+              const titleHit = document.elementFromPoint(
+                titleRect.left + 2,
+                titleRect.top + Math.min(titleRect.height / 2, 10),
+              );
+              return {
+                railVisibility: getComputedStyle(rail).visibility,
+                railHits,
+                titleInsideSheet: titleHit?.closest('.sheet') === sheetNode,
+              };
+            });
+            expect(
+              coverage.railHits,
+              `${label}: rail never paints over the sheet`,
+            ).toEqual([]);
+            expect(
+              coverage.railVisibility,
+              `${label}: rail hides while a page sheet is open`,
+            ).toBe('hidden');
+            expect(
+              coverage.titleInsideSheet,
+              `${label}: sheet content receives hits inside the sheet`,
+            ).toBe(true);
+            const back = sheet.getByRole('button', { name: 'Back' });
+            await visible(back, `${label} Back control`);
+            const backBox = await back.boundingBox();
+            expect(backBox, `${label}: Back has a box`).not.toBeNull();
+            expect(
+              backBox!.y,
+              `${label}: Back stays inside the viewport top`,
+            ).toBeGreaterThanOrEqual(0);
+            expect(
+              backBox!.y + backBox!.height,
+              `${label}: Back stays inside the viewport bottom`,
+            ).toBeLessThanOrEqual(height + 1);
+            expect(
+              backBox!.x,
+              `${label}: Back stays inside the viewport left`,
+            ).toBeGreaterThanOrEqual(0);
+            expect(
+              backBox!.x + backBox!.width,
+              `${label}: Back stays inside the viewport right`,
+            ).toBeLessThanOrEqual(width + 1);
+            const backHit = await back.evaluate((node) => {
+              const rect = node.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2,
+              );
+              return hit === node || Boolean(hit && node.contains(hit));
+            });
+            expect(backHit, `${label}: Back receives clicks in view`).toBe(
+              true,
+            );
+            if (entry.name === 'direct sale') {
+              expect(
+                await back.isEnabled(),
+                `${label}: Back is enabled after navigating to Sales`,
+              ).toBe(true);
+              await back.click();
+              await expect
+                .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+                .toBe('/offers/item_1');
+              await visible(
+                page.getByRole('heading', { level: 2, name: 'demo-item' }),
+                `${label}: Back returns to the offer`,
+              );
+            }
+            expect(failures).toEqual([]);
+          } finally {
+            await page.context().close();
+          }
+        }
+      }
+    },
+  );
+
+  it(
+    'centres the Switch project sheet in the viewport with room for long names',
+    { timeout: 120_000 },
+    async () => {
+      const longName = 'STG-FIXTURE-MXLUQBHK';
+      const longProject = {
+        ...project,
+        id: 'project_2',
+        name: longName,
+      };
+      for (const width of [1440, 390]) {
+        const height = width === 390 ? 844 : 900;
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/sales',
+          { overrides: { '/v1/projects': [project, longProject] } },
+        );
+        try {
+          await visible(page.locator('.sale').first(), `${width}px sales`);
+          await page.locator('.f-chip').click();
+          const sheet = page.locator('.sheet');
+          await visible(sheet, `${width}px project sheet`);
+          expect(
+            await sheet.evaluate((node) => node.classList.contains('wide')),
+            `${width}px project sheet is wide`,
+          ).toBe(true);
+          const geometry = await page.evaluate(() => {
+            const layer = document
+              .querySelector('.sheetlayer')!
+              .getBoundingClientRect();
+            const dialog = document
+              .querySelector('.sheet')!
+              .getBoundingClientRect();
+            return {
+              layer: {
+                left: layer.left,
+                right: layer.right,
+                top: layer.top,
+                bottom: layer.bottom,
+              },
+              sheet: {
+                left: dialog.left,
+                right: dialog.right,
+                top: dialog.top,
+                bottom: dialog.bottom,
+                width: dialog.width,
+              },
+              viewport: { width: innerWidth, height: innerHeight },
+            };
+          });
+          const sheetCenterX = (geometry.sheet.left + geometry.sheet.right) / 2;
+          const sheetCenterY = (geometry.sheet.top + geometry.sheet.bottom) / 2;
+          expect(
+            Math.abs(
+              sheetCenterX - (geometry.layer.left + geometry.layer.right) / 2,
+            ),
+            `${width}px sheet is centred across the viewport`,
+          ).toBeLessThanOrEqual(2);
+          expect(
+            Math.abs(
+              sheetCenterY - (geometry.layer.top + geometry.layer.bottom) / 2,
+            ),
+            `${width}px sheet is centred down the viewport`,
+          ).toBeLessThanOrEqual(2);
+          expect(
+            geometry.layer.left,
+            `${width}px layer covers the viewport from the left`,
+          ).toBe(0);
+          expect(
+            geometry.layer.top,
+            `${width}px layer covers the viewport from the top`,
+          ).toBe(0);
+          expect(geometry.layer.right).toBe(geometry.viewport.width);
+          expect(geometry.layer.bottom).toBe(geometry.viewport.height);
+          expect(
+            geometry.sheet.width,
+            `${width}px sheet is wide enough`,
+          ).toBeGreaterThan(width === 1440 ? 700 : 300);
+          expect(geometry.sheet.width).toBeLessThanOrEqual(width);
+          expect(geometry.sheet.left).toBeGreaterThanOrEqual(0);
+          expect(geometry.sheet.right).toBeLessThanOrEqual(width + 1);
+          expect(geometry.sheet.top).toBeGreaterThanOrEqual(0);
+          expect(geometry.sheet.bottom).toBeLessThanOrEqual(height + 1);
+
+          const name = sheet
+            .locator('.orow', { hasText: longName })
+            .first()
+            .locator('.n')
+            .first();
+          await visible(name, `${width}px long project name`);
+          expect(await text(name)).toBe(longName.toLowerCase());
+          const nameLines = await name.evaluate((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return Array.from(range.getClientRects()).filter(
+              (rect) => rect.width > 0 && rect.height > 0,
+            ).length;
+          });
+          expect(
+            nameLines,
+            `${width}px long project name stays on one line`,
+          ).toBe(1);
+          await captureLocator(sheet, `switch-project-${width}.png`);
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'returns from an offer to the list through the trail breadcrumb and the Offers rail',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of [1280, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers/item_1',
+        );
+        try {
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'demo-item' }),
+            `${width}px offer heading`,
+          );
+          const trail = page.locator('.trail a').first();
+          await visible(trail, `${width}px trail Offers link`);
+          const trailLook = await trail.evaluate((node) => {
+            const rect = node.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            const hits = (y: number) =>
+              document.elementFromPoint(rect.left + rect.width / 2, y) === node;
+            return {
+              decoration: style.textDecorationLine,
+              cursor: style.cursor,
+              center: hits(rect.top + rect.height / 2),
+              lower: hits(rect.bottom - 1),
+              height: rect.height,
+            };
+          });
+          expect(
+            trailLook.decoration,
+            `${width}px trail link is underlined`,
+          ).toContain('underline');
+          expect(trailLook.cursor, `${width}px trail link cursor`).toBe(
+            'pointer',
+          );
+          expect(
+            trailLook.center,
+            `${width}px trail link receives the click`,
+          ).toBe(true);
+          expect(
+            trailLook.lower,
+            `${width}px trail link bottom receives the click`,
+          ).toBe(true);
+          await captureLocator(
+            page.locator('.head'),
+            `offer-trail-${width}.png`,
+          );
+          await trail.click();
+          await expect
+            .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+            .toBe('/offers');
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'Offers' }),
+            `${width}px offers list`,
+          );
+
+          await page.locator('.orow').first().click();
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'demo-item' }),
+            `${width}px offer from list`,
+          );
+          const railOffers = page.locator('.f-rail a', { hasText: 'Offers' });
+          await visible(railOffers, `${width}px Offers rail link`);
+          expect(await railOffers.getAttribute('class')).toContain('on');
+          expect(await railOffers.getAttribute('href')).toBe('/offers');
+          await captureLocator(
+            page.locator('.f-rail'),
+            `offer-rail-${width}.png`,
+          );
+          expect(
+            await railOffers.evaluate((node) => getComputedStyle(node).cursor),
+          ).toBe('pointer');
+          const rest = await railOffers.evaluate(
+            (node) => getComputedStyle(node).backgroundColor,
+          );
+          await railOffers.hover();
+          await expect
+            .poll(() =>
+              railOffers.evaluate(
+                (node) => getComputedStyle(node).backgroundColor,
+              ),
+            )
+            .not.toBe(rest);
+          await railOffers.click();
+          await expect
+            .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+            .toBe('/offers');
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'Offers' }),
+            `${width}px offers list from rail`,
+          );
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
         }
       }
     },

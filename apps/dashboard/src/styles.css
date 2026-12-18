@@ -5821,6 +5821,12 @@ hr.dash {
   min-width: 0;
 }
 
+.gallery-row .lnk {
+  flex: none;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
 @media (max-width: 680px) {
   .buyer-layout.is-split {
     grid-template-columns: minmax(0, 1fr);
