@@ -94,6 +94,39 @@ async function appendAudit(
   );
 }
 
+/**
+ * Move every offer on one plan, across every version of its name, to the
+ * plan's new current version in the same transaction. Returns the offers that
+ * changed and the plan's total offer count.
+ */
+async function movePlanOffersToVersion(
+  client: PoolClient,
+  creatorId: string,
+  projectId: string,
+  name: string,
+  targetVersionId: string,
+): Promise<{ movedOfferIds: string[]; offerCount: number }> {
+  const moved = await client.query<{ id: string }>(
+    `UPDATE sellable_item
+     SET plan_version_id = $4
+     WHERE creator_id = $1 AND project_id = $2
+       AND plan_version_id IN (
+         SELECT id FROM plan_version
+         WHERE creator_id = $1 AND project_id = $2 AND name = $3
+       )
+       AND plan_version_id <> $4
+     RETURNING id`,
+    [creatorId, projectId, name, targetVersionId],
+  );
+  const movedOfferIds = moved.rows.map((row) => row.id).sort();
+  const total = await client.query<{ count: string }>(
+    `SELECT COUNT(*) AS count FROM sellable_item
+     WHERE creator_id = $1 AND project_id = $2 AND plan_version_id = $3`,
+    [creatorId, projectId, targetVersionId],
+  );
+  return { movedOfferIds, offerCount: Number(total.rows[0]!.count) };
+}
+
 function constraintError(error: unknown): CommerceError | null {
   const code = (error as { code?: string }).code;
   if (code === '23505') return new CommerceError('conflict', 'already exists');
@@ -1108,7 +1141,6 @@ export class PostgresOfferStore implements OfferStore {
             now,
           ],
         );
-        const record = planRecord(inserted.rows[0]!, true, 0);
         const replaced = previous.rows[0];
         await client.query(
           `INSERT INTO plan_current
@@ -1117,8 +1149,16 @@ export class PostgresOfferStore implements OfferStore {
            ON CONFLICT (creator_id, project_id, name) DO UPDATE
              SET plan_version_id = EXCLUDED.plan_version_id,
                  updated_at = EXCLUDED.updated_at`,
-          [creatorId, projectId, name, record.id, now],
+          [creatorId, projectId, name, inserted.rows[0]!.id, now],
         );
+        const { movedOfferIds, offerCount } = await movePlanOffersToVersion(
+          client,
+          creatorId,
+          projectId,
+          name,
+          inserted.rows[0]!.id,
+        );
+        const record = planRecord(inserted.rows[0]!, true, offerCount);
         await appendAudit(client, creatorId, {
           ...audit,
           entityId: record.id,
@@ -1132,6 +1172,8 @@ export class PostgresOfferStore implements OfferStore {
             version: record.version,
             superseded_version: replaced?.version,
             superseded_plan_version_id: replaced?.plan_version_id,
+            moved_offer_ids: movedOfferIds,
+            moved_offer_count: movedOfferIds.length,
           },
         });
         return record;
@@ -1179,12 +1221,14 @@ export class PostgresOfferStore implements OfferStore {
          WHERE creator_id = $1 AND project_id = $2 AND name = $3`,
         [creatorId, projectId, name, row.id, now],
       );
-      const held = await client.query<{ items: string }>(
-        `SELECT COUNT(*) AS items FROM sellable_item
-         WHERE creator_id = $1 AND project_id = $2 AND plan_version_id = $3`,
-        [creatorId, projectId, row.id],
+      const { movedOfferIds, offerCount } = await movePlanOffersToVersion(
+        client,
+        creatorId,
+        projectId,
+        name,
+        row.id,
       );
-      const record = planRecord(row, true, Number(held.rows[0]!.items));
+      const record = planRecord(row, true, offerCount);
       await appendAudit(client, creatorId, {
         ...audit,
         entityId: record.id,
@@ -1199,6 +1243,8 @@ export class PostgresOfferStore implements OfferStore {
           plan_version_id: record.id,
           replaced_version: replaced.version,
           replaced_plan_version_id: replaced.plan_version_id,
+          moved_offer_ids: movedOfferIds,
+          moved_offer_count: movedOfferIds.length,
         },
       });
       return record;

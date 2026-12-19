@@ -1388,10 +1388,138 @@ suite('db offers integration', () => {
     });
   });
 
-  it('rolls a plan back to an older version without editing versions or items', async () => {
+  it('moves every offer on a plan to a new version and records the moved offers', async () => {
     const useCases = offersUseCases();
-    await useCases.createPlan(creatorId, projectId, {
+    const first = await useCases.createPlan(creatorId, projectId, {
       name: 'starter',
+      ...planBody(),
+    });
+    const growth = await useCases.createPlan(creatorId, projectId, {
+      name: 'growth',
+      ...planBody(),
+    });
+    const starterOffer = await useCases.createItem(
+      creatorId,
+      projectId,
+      item(first.id, 'starter-one'),
+    );
+    const growthOffer = await useCases.createItem(
+      creatorId,
+      projectId,
+      item(growth.id, 'growth-one'),
+    );
+
+    const otherProject = await store.createProject({
+      creatorId,
+      name: 'Second',
+      now,
+      audit: audit('project_created', 'project', 'Second'),
+    });
+    await provisionEndpoint(otherProject.id, 'https://creator.example/second');
+    const otherService = await createServiceForProject(
+      otherProject.id,
+      creatorId,
+      '/second',
+    );
+    const otherPlan = await useCases.createPlan(creatorId, otherProject.id, {
+      name: 'starter',
+      ...planBody(),
+    });
+    const otherOffer = await useCases.createItem(creatorId, otherProject.id, {
+      ...item(otherPlan.id, 'other-one', otherService),
+      project_id: otherProject.id,
+    });
+
+    const second = await useCases.addPlanVersion(
+      creatorId,
+      projectId,
+      'starter',
+      {
+        project_id: projectId,
+        price_minor: 900,
+        currency: 'USD',
+        quota: 250,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: { call: 3 },
+      },
+    );
+    expect(second).toMatchObject({ version: 2, current: true, items: 1 });
+    expect(
+      (await store.findItem(creatorId, projectId, starterOffer.id))
+        ?.planVersionId,
+    ).toBe(second.id);
+    expect(
+      (await store.findItem(creatorId, projectId, growthOffer.id))
+        ?.planVersionId,
+    ).toBe(growth.id);
+    expect(
+      (await store.findItem(creatorId, otherProject.id, otherOffer.id))
+        ?.planVersionId,
+    ).toBe(otherPlan.id);
+
+    const olderOffer = await useCases.createItem(
+      creatorId,
+      projectId,
+      item(first.id, 'starter-two'),
+    );
+    const third = await useCases.addPlanVersion(
+      creatorId,
+      projectId,
+      'starter',
+      {
+        project_id: projectId,
+        price_minor: 1200,
+        currency: 'USD',
+        quota: 300,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: { call: 3 },
+      },
+    );
+    expect(third).toMatchObject({ version: 3, current: true, items: 2 });
+    for (const offer of [starterOffer, olderOffer]) {
+      expect(
+        (await store.findItem(creatorId, projectId, offer.id))?.planVersionId,
+      ).toBe(third.id);
+    }
+    expect(
+      (await store.findItem(creatorId, projectId, growthOffer.id))
+        ?.planVersionId,
+    ).toBe(growth.id);
+    expect(
+      (await store.findItem(creatorId, otherProject.id, otherOffer.id))
+        ?.planVersionId,
+    ).toBe(otherPlan.id);
+
+    const audits = await pool.query<{
+      before_state: Record<string, unknown>;
+      after_state: Record<string, unknown>;
+    }>(
+      `SELECT before_state, after_state FROM audit_log
+       WHERE creator_id = $1 AND action = 'plan_version_created'
+         AND entity_id = $2`,
+      [creatorId, third.id],
+    );
+    expect(audits.rows).toHaveLength(1);
+    expect(audits.rows[0]!.after_state).toMatchObject({
+      name: 'starter',
+      version: 3,
+      superseded_version: 2,
+      superseded_plan_version_id: second.id,
+      moved_offer_ids: [starterOffer.id, olderOffer.id].sort(),
+      moved_offer_count: 2,
+    });
+  });
+
+  it('rolls a plan back to an older version and moves the plan offers', async () => {
+    const useCases = offersUseCases();
+    const first = await useCases.createPlan(creatorId, projectId, {
+      name: 'starter',
+      ...planBody(),
+    });
+    const growth = await useCases.createPlan(creatorId, projectId, {
+      name: 'growth',
       ...planBody(),
     });
     const second = await useCases.addPlanVersion(
@@ -1408,16 +1536,54 @@ suite('db offers integration', () => {
         operations: { call: 3 },
       },
     );
-    const created = await store.createItem({
+    const created = await useCases.createItem(
       creatorId,
       projectId,
-      linkId: linkId(),
-      item: item(second.id),
-      now,
-      audit: audit('item_created', 'sellable_item', 'item-one'),
-    });
+      item(second.id, 'item-one'),
+    );
+    const growthOffer = await useCases.createItem(
+      creatorId,
+      projectId,
+      item(growth.id, 'growth-one'),
+    );
     const versionsBefore = await pool.query(
       `SELECT * FROM plan_version WHERE creator_id = $1 ORDER BY version`,
+      [creatorId],
+    );
+    const order = await pool.query<{ id: string }>(
+      `INSERT INTO commerce_order
+        (creator_id, project_id, sellable_item_id, plan_version_id, snapshot,
+         payment_status, fulfillment_status)
+       VALUES ($1, $2, $3, $4, $5, 'paid', 'fulfilled')
+       RETURNING id`,
+      [
+        creatorId,
+        projectId,
+        created.id,
+        second.id,
+        JSON.stringify({
+          plan_version_id: second.id,
+          price_minor: 900,
+          quota: 250,
+        }),
+      ],
+    );
+    await pool.query(
+      `INSERT INTO entitlement
+        (creator_id, project_id, order_id, plan_version_id, quota, expires_at,
+         access_secret_hash)
+       VALUES ($1, $2, $3, $4, 250, now() + interval '1 day', repeat('a', 64))`,
+      [creatorId, projectId, order.rows[0]!.id, second.id],
+    );
+    const ordersBefore = await pool.query(
+      `SELECT id, sellable_item_id, plan_version_id, snapshot, payment_status,
+              fulfillment_status
+       FROM commerce_order WHERE creator_id = $1 ORDER BY id`,
+      [creatorId],
+    );
+    const entitlementsBefore = await pool.query(
+      `SELECT id, order_id, plan_version_id, quota FROM entitlement
+       WHERE creator_id = $1 ORDER BY id`,
       [creatorId],
     );
 
@@ -1427,7 +1593,12 @@ suite('db offers integration', () => {
       'starter',
       1,
     );
-    expect(rolled).toMatchObject({ version: 1, current: true, items: 0 });
+    expect(rolled).toMatchObject({
+      id: first.id,
+      version: 1,
+      current: true,
+      items: 1,
+    });
 
     const pointer = await pool.query<{ plan_version_id: string }>(
       `SELECT plan_version_id FROM plan_current
@@ -1442,8 +1613,27 @@ suite('db offers integration', () => {
     );
     expect(versionsAfter.rows).toEqual(versionsBefore.rows);
 
-    const heldItem = await store.findItem(creatorId, projectId, created.id);
-    expect(heldItem?.planVersionId).toBe(second.id);
+    const movedItem = await store.findItem(creatorId, projectId, created.id);
+    expect(movedItem?.planVersionId).toBe(first.id);
+    const untouchedItem = await store.findItem(
+      creatorId,
+      projectId,
+      growthOffer.id,
+    );
+    expect(untouchedItem?.planVersionId).toBe(growth.id);
+    const ordersAfter = await pool.query(
+      `SELECT id, sellable_item_id, plan_version_id, snapshot, payment_status,
+              fulfillment_status
+       FROM commerce_order WHERE creator_id = $1 ORDER BY id`,
+      [creatorId],
+    );
+    expect(ordersAfter.rows).toEqual(ordersBefore.rows);
+    const entitlementsAfter = await pool.query(
+      `SELECT id, order_id, plan_version_id, quota FROM entitlement
+       WHERE creator_id = $1 ORDER BY id`,
+      [creatorId],
+    );
+    expect(entitlementsAfter.rows).toEqual(entitlementsBefore.rows);
 
     const audits = await pool.query<{
       before_state: Record<string, unknown>;
@@ -1463,6 +1653,8 @@ suite('db offers integration', () => {
       version: 1,
       replaced_version: 2,
       replaced_plan_version_id: second.id,
+      moved_offer_ids: [created.id],
+      moved_offer_count: 1,
     });
   });
 
@@ -1485,6 +1677,11 @@ suite('db offers integration', () => {
         validity_seconds: 86_400,
         operations: { call: 3 },
       },
+    );
+    const offer = await useCases.createItem(
+      creatorId,
+      projectId,
+      item(second.id, 'item-one'),
     );
 
     await expect(
@@ -1543,6 +1740,9 @@ suite('db offers integration', () => {
     );
     expect(pointer.rows[0]!.plan_version_id).toBe(second.id);
     expect(pointer.rows[0]!.plan_version_id).not.toBe(first.id);
+    expect(
+      (await store.findItem(creatorId, projectId, offer.id))?.planVersionId,
+    ).toBe(second.id);
     const audits = await pool.query(
       `SELECT 1 FROM audit_log
        WHERE creator_id = $1 AND action = 'plan_rolled_back'`,

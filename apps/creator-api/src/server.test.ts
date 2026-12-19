@@ -4336,6 +4336,67 @@ describe('creator-api server', () => {
     expect(store.updateItem).not.toHaveBeenCalled();
   });
 
+  it('accepts a plan version id on an item update and refuses a malformed one', async () => {
+    const store = offers();
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    const planVersionId = '33333333-3333-4333-8333-333333333333';
+    vi.mocked(store.updateItem).mockImplementation(async (input) => ({
+      id: itemId,
+      projectId,
+      slug: 'item-one',
+      linkId: 'link-one',
+      planVersionId: input.changes.plan_version_id ?? plan.id,
+      productRef: 'product-1',
+      endpointUrl: 'https://creator.example/api',
+      serviceId: null,
+      serviceName: null,
+      serviceUrl: null,
+      withinLiveSlots: true,
+      creatorConnectionId: null,
+      displayMetadata: {
+        name: 'Starter',
+        description: 'A starter item',
+        image_url: 'https://creator.example/image.png',
+      },
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
+      stage: 'published',
+      publishedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    }));
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+
+    const accepted = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: { project_id: projectId, plan_version_id: planVersionId },
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json()).toMatchObject({
+      plan_version_id: planVersionId,
+    });
+    expect(store.updateItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: { plan_version_id: planVersionId },
+      }),
+    );
+
+    const refused = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: { project_id: projectId, plan_version_id: 'not-a-uuid' },
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(store.updateItem).toHaveBeenCalledTimes(1);
+  });
+
   it('accepts a service id on an item and refuses a missing one', async () => {
     const store = offers();
     const itemId = '22222222-2222-4222-8222-222222222222';

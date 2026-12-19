@@ -22,6 +22,7 @@ import type {
 import { api } from '../api';
 import {
   buyLink,
+  currencyDigits,
   formatDuration,
   formatMoney,
   majorToMinor,
@@ -95,9 +96,44 @@ const layoutChoices: {
   },
 ];
 
+function priceText(minor: number, currency: string): string {
+  return `${minorToMajor(minor, currency).toFixed(
+    currencyDigits(currency),
+  )} ${currency}`;
+}
+
+function planGroups(
+  plans: PlanView[],
+): { name: string; versions: PlanView[] }[] {
+  const byName = new Map<string, PlanView[]>();
+  for (const plan of plans) {
+    const list = byName.get(plan.name) ?? [];
+    list.push(plan);
+    byName.set(plan.name, list);
+  }
+  return [...byName.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, versions]) => ({
+      name,
+      versions: [...versions].sort((left, right) => {
+        if (left.current !== right.current) return left.current ? -1 : 1;
+        return right.version - left.version;
+      }),
+    }));
+}
+
+function quotaText(plan: PlanView, other: PlanView): string {
+  const left =
+    plan.quota_unit === other.quota_unit
+      ? `${plan.quota}`
+      : `${plan.quota} ${plan.quota_unit}`;
+  return `${left} -> ${other.quota} ${other.quota_unit}`;
+}
+
 function OfferEditSheet({
   project,
   item,
+  plans,
   services,
   connections,
   onRefresh,
@@ -106,6 +142,7 @@ function OfferEditSheet({
 }: {
   project: ProjectView;
   item: ItemView;
+  plans: PlanView[];
   services: ProjectServiceView[];
   connections: CreatorConnectionView[];
   onRefresh: () => void;
@@ -125,23 +162,20 @@ function OfferEditSheet({
   const [gallery, setGallery] = useState(item.presentation.gallery_urls);
   const [productRef, setProductRef] = useState(item.product_ref);
   const [serviceId, setServiceId] = useState(item.service_id ?? '');
+  const [planVersionId, setPlanVersionId] = useState(item.plan_version_id);
+  const [confirmPlan, setConfirmPlan] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [setupOpen, setSetupOpen] = useState(false);
   const selectedService = services.find((service) => service.id === serviceId);
+  const groups = planGroups(plans);
+  const currentPlan = plans.find((plan) => plan.id === item.plan_version_id);
+  const selectedPlan = plans.find((plan) => plan.id === planVersionId);
+  const planChanged =
+    planVersionId !== item.plan_version_id && selectedPlan !== undefined;
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (!serviceId) {
-      setError(
-        new Error(
-          services.length > 0
-            ? 'Choose a service.'
-            : 'Add a service under Your service first.',
-        ),
-      );
-      return;
-    }
+  async function send() {
+    setConfirmPlan(false);
     setBusy(true);
     setError(null);
     try {
@@ -160,6 +194,7 @@ function OfferEditSheet({
         },
         product_ref: productRef.trim(),
         service_id: serviceId,
+        ...(planChanged ? { plan_version_id: planVersionId } : {}),
       });
       onSaved();
       onClose();
@@ -168,6 +203,25 @@ function OfferEditSheet({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!serviceId) {
+      setError(
+        new Error(
+          services.length > 0
+            ? 'Choose a service.'
+            : 'Add a service under Your service first.',
+        ),
+      );
+      return;
+    }
+    if (planChanged) {
+      setConfirmPlan(true);
+      return;
+    }
+    await send();
   }
 
   return (
@@ -276,6 +330,32 @@ function OfferEditSheet({
                 placeholder={`Defaults to ${item.slug}`}
               />
             </Field>
+            <Field
+              label="Plan"
+              help="Changing the plan changes the price and quota for new buyers. Open checkouts and existing orders keep what they bought."
+            >
+              <select
+                value={planVersionId}
+                onChange={(event) => {
+                  setPlanVersionId(event.target.value);
+                  setConfirmPlan(false);
+                  setError(null);
+                }}
+              >
+                {groups.map((group) => (
+                  <optgroup key={group.name} label={group.name}>
+                    {group.versions.map((version) => (
+                      <option key={version.id} value={version.id}>
+                        v{version.version} ·{' '}
+                        {priceText(version.price_minor, version.currency)} ·{' '}
+                        {version.quota} {version.quota_unit}
+                        {version.current ? ' · current' : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
             <div className="layout-block">
               <div className="label">
                 Layout
@@ -376,19 +456,56 @@ function OfferEditSheet({
                 </div>
               </Field>
             </div>
-            <div className="acts">
-              <button
-                type="submit"
-                className="btn"
-                disabled={busy}
-                aria-busy={busy || undefined}
-              >
-                Save
-              </button>
-              <button type="button" className="lnk" onClick={onClose}>
-                Cancel
-              </button>
-            </div>
+            {confirmPlan && currentPlan && selectedPlan ? (
+              <div className="confirm">
+                <div className="clab">Confirm plan change</div>
+                <p className="cline">
+                  {`Change to ${selectedPlan.name} v${selectedPlan.version}: price ${priceText(
+                    currentPlan.price_minor,
+                    currentPlan.currency,
+                  )} -> ${priceText(
+                    selectedPlan.price_minor,
+                    selectedPlan.currency,
+                  )}, quota ${quotaText(currentPlan, selectedPlan)}.`}
+                </p>
+                <p className="csub">
+                  Open checkouts keep their price. Existing orders keep what
+                  they bought.
+                </p>
+                <div className="acts">
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => void send()}
+                    disabled={busy}
+                    aria-busy={busy || undefined}
+                  >
+                    Confirm plan change
+                  </button>
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => setConfirmPlan(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="acts">
+                <button
+                  type="submit"
+                  className="btn"
+                  disabled={busy}
+                  aria-busy={busy || undefined}
+                >
+                  Save
+                </button>
+                <button type="button" className="lnk" onClick={onClose}>
+                  Cancel
+                </button>
+              </div>
+            )}
             <ErrorNote error={error} />
           </div>
         </form>
@@ -1564,6 +1681,7 @@ export function OfferPage({
         <OfferEditSheet
           project={project}
           item={item}
+          plans={data?.plans ?? []}
           services={data?.services ?? []}
           connections={data?.connections ?? []}
           onRefresh={remote.reload}
