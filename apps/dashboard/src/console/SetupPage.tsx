@@ -27,6 +27,7 @@ import {
   ErrorNote,
   Field,
   LoadingNote,
+  QuietHelp,
   RefreshStatus,
   Sheet,
 } from './ui';
@@ -439,6 +440,15 @@ function ProjectSection({
   const options = remote.data!.options;
   const displayName = remote.data!.connections.display_name;
   const archived = project.status === 'archived';
+  const chosenPaths = (['provider_checkout', 'direct_sale'] as const)
+    .filter((path) =>
+      (['sandbox', 'live'] as const).some((mode) =>
+        project.config[mode].payment_paths.includes(path),
+      ),
+    )
+    .map((path) =>
+      path === 'provider_checkout' ? 'Provider checkout' : 'Direct sale',
+    );
 
   return (
     <>
@@ -456,9 +466,14 @@ function ProjectSection({
         }}
       />
       <div className="sect">
-        <div className="k">Name</div>
+        <div className="k">
+          Name
+          <QuietHelp label="Name" title="Name">
+            only you see this
+          </QuietHelp>
+        </div>
         <div className="v">
-          {project.name} <span className="mut">only you see this</span>
+          {project.name}
           <div className="acts">
             <button
               type="button"
@@ -472,23 +487,36 @@ function ProjectSection({
       </div>
       <div className="grouplab">Payment config</div>
       <div className="sect">
-        <div className="k">Payment paths</div>
+        <div className="k">
+          Payment paths
+          <QuietHelp label="Payment paths" title="Payment paths">
+            <p>
+              <b>Provider checkout.</b> Buyers pay on your checkout page — any
+              payment service or link. Clicking Buy sends them there. Needs: the
+              URL.
+            </p>
+            <p>
+              <b>Direct sale.</b> You collect payment your own way; every cent
+              stays with you. We record the sale and hand your buyer a claim
+              code. Needs: nothing.
+            </p>
+            <p>
+              Each mode chooses its own payment paths. You can turn on one or
+              both for a mode. Saving one mode never copies it to the other.
+            </p>
+            <p>
+              The platform sends the active mode automatically in the
+              X-Hummingbird-Mode header and mode field, and that mode&apos;s
+              params in the X-Hummingbird-Params header and params field.
+            </p>
+          </QuietHelp>
+        </div>
         <div className="v">
-          <p data-path-explanation="provider_checkout">
-            <b>Provider checkout.</b> Buyers pay on your checkout page — any
-            payment service or link. Clicking Buy sends them there. Needs: the
-            URL.
-          </p>
-          <p data-path-explanation="direct_sale">
-            <b>Direct sale.</b> You collect payment your own way; every cent
-            stays with you. We record the sale and hand your buyer a claim code.
-            Needs: nothing.
-          </p>
-          <span className="mut">
-            Each mode chooses its own payment paths. You can turn on one or both
-            for a mode. Saving one mode never copies it to the other.
-          </span>
-          <ModeDeliveryNote />
+          {chosenPaths.length === 0 ? (
+            'Not chosen'
+          ) : (
+            <strong>{chosenPaths.join(' · ')}</strong>
+          )}
         </div>
       </div>
       {(['sandbox', 'live'] as const).map((mode) => {
@@ -533,10 +561,14 @@ function ProjectSection({
         );
       })}
       <div className="sect">
-        <div className="k">Buyer-facing name</div>
+        <div className="k">
+          Buyer-facing name
+          <QuietHelp label="Buyer-facing name" title="Buyer-facing name">
+            shown on the buy page
+          </QuietHelp>
+        </div>
         <div className="v">
-          {displayName ?? 'Not set'}{' '}
-          <span className="mut">shown on the buy page</span>
+          {displayName ?? 'Not set'}
           <div className="acts">
             <button
               type="button"
@@ -548,7 +580,23 @@ function ProjectSection({
           </div>
         </div>
       </div>
-      <div className="grouplab">Offer options</div>
+      <div className="grouplab">
+        <span>
+          Offer options
+          <QuietHelp label="Offer options" title="Offer options">
+            <p>
+              Each currency needs three uppercase letters. Offers may use any
+              listed here.
+            </p>
+            <p>The unit buyers see. Each row is one unit.</p>
+            <p>Offers pick one of these access lengths.</p>
+            <p>
+              Each cost comes from the plan. Each row is one operation name.
+            </p>
+            <p>All four lists are one set that plans and offers draw from.</p>
+          </QuietHelp>
+        </span>
+      </div>
       <div className="sect">
         <div className="k">Currencies</div>
         <div className="v">
@@ -564,10 +612,6 @@ function ProjectSection({
           ) : (
             <span className="mut">none</span>
           )}
-          <p className="note">
-            Each currency needs three uppercase letters. Offers may use any
-            listed here.
-          </p>
         </div>
       </div>
       <div className="sect">
@@ -585,7 +629,6 @@ function ProjectSection({
           ) : (
             <span className="mut">none</span>
           )}
-          <p className="note">The unit buyers see. Each row is one unit.</p>
         </div>
       </div>
       <div className="sect">
@@ -603,7 +646,6 @@ function ProjectSection({
           ) : (
             <span className="mut">none</span>
           )}
-          <p className="note">Offers pick one of these access lengths.</p>
         </div>
       </div>
       <div className="sect">
@@ -621,17 +663,11 @@ function ProjectSection({
           ) : (
             <span className="mut">none</span>
           )}
-          <p className="note">
-            Each cost comes from the plan. Each row is one operation name.
-          </p>
         </div>
       </div>
       <div className="sect">
         <div className="k">Edit</div>
         <div className="v">
-          <span className="mut">
-            All four lists are one set that plans and offers draw from.
-          </span>
           <div className="acts">
             <button
               type="button"
@@ -709,15 +745,8 @@ function ProjectSection({
   );
 }
 
-function ModeDeliveryNote() {
-  return (
-    <p className="note" data-mode-delivery-note>
-      The platform sends the active mode automatically in the X-Hummingbird-Mode
-      header and mode field, and that mode&apos;s params in the
-      X-Hummingbird-Params header and params field.
-    </p>
-  );
-}
+const MODE_DELIVERY_NOTE =
+  "The platform sends the active mode automatically in the X-Hummingbird-Mode header and mode field, and that mode's params in the X-Hummingbird-Params header and params field.";
 
 function ModeConfigSheet({
   mode,
@@ -775,7 +804,15 @@ function ModeConfigSheet({
       onClose={onClose}
     >
       <form className="sect first" onSubmit={save}>
-        <div className="k">{mode === 'sandbox' ? 'Sandbox' : 'Live'}</div>
+        <div className="k">
+          {mode === 'sandbox' ? 'Sandbox' : 'Live'}
+          <QuietHelp
+            label={mode === 'sandbox' ? 'Sandbox' : 'Live'}
+            title={mode === 'sandbox' ? 'Sandbox' : 'Live'}
+          >
+            {MODE_DELIVERY_NOTE}
+          </QuietHelp>
+        </div>
         <div className="v">
           <div data-payment-paths>
             <label className="mode-ack">
@@ -787,8 +824,10 @@ function ModeConfigSheet({
                 onChange={(event) => setProviderCheckout(event.target.checked)}
               />
               <span>
-                <b>Provider checkout.</b> Buyers pay on your checkout page.
-                Needs a checkout URL.
+                <b>Provider checkout.</b>
+                <QuietHelp label="Provider checkout" title="Provider checkout">
+                  Buyers pay on your checkout page. Needs a checkout URL.
+                </QuietHelp>
               </span>
             </label>
             {providerCheckout ? (
@@ -813,12 +852,13 @@ function ModeConfigSheet({
                 onChange={(event) => setDirectSale(event.target.checked)}
               />
               <span>
-                <b>Direct sale.</b> Buyers pay you directly and get a claim
-                code. Needs nothing.
+                <b>Direct sale.</b>
+                <QuietHelp label="Direct sale" title="Direct sale">
+                  Buyers pay you directly and get a claim code. Needs nothing.
+                </QuietHelp>
               </span>
             </label>
           </div>
-          <ModeDeliveryNote />
           <div className="acts">
             <button
               type="submit"
@@ -878,11 +918,11 @@ function SimpleNameSheet({
   }
 
   return (
-    <Sheet label={label} name={title} meta={hint} onClose={onClose}>
+    <Sheet label={label} name={title} onClose={onClose}>
       <form className="sect first" onSubmit={save}>
         <div className="k">{field}</div>
         <div className="v">
-          <Field label={field}>
+          <Field label={field} hint={hint}>
             <input
               value={value}
               onChange={(event) => setValue(event.target.value)}
@@ -1082,18 +1122,25 @@ function OfferOptionsSheet({
       onClose={onClose}
     >
       <form className="sect first" onSubmit={save}>
-        <div className="k">Lists</div>
-        <div className="v">
-          <p className="note">
+        <div className="k">
+          Lists
+          <QuietHelp label="Lists" title="Lists">
             Each list is a set of choices. Add one row per option; remove a row
             to take it off future plans and offers.
-          </p>
+          </QuietHelp>
+        </div>
+        <div className="v">
           {optionLists.map((list) => {
             const listRows = rows[list.key];
             const listError = listErrors[list.key];
             return (
               <div className="field opt-field" key={list.key}>
-                <span>{list.label}</span>
+                <span>
+                  {list.label}
+                  <QuietHelp label={list.label} title={list.label}>
+                    {list.hint}
+                  </QuietHelp>
+                </span>
                 <div className="opt-list">
                   {listRows.map((row, index) => {
                     const parsed =
@@ -1164,7 +1211,6 @@ function OfferOptionsSheet({
                     {list.addLabel}
                   </button>
                 </div>
-                <span className="mut">{list.hint}</span>
               </div>
             );
           })}
@@ -1332,17 +1378,18 @@ function YourServiceSection({
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
       <div className="sect first">
-        <div className="k">Creator endpoint URL</div>
+        <div className="k">
+          Creator endpoint URL
+          <QuietHelp label="Creator endpoint URL" title="Creator endpoint URL">
+            {connection
+              ? "This is the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it. Each offer also picks one service below for the buyer's use link."
+              : 'Add the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it.'}
+          </QuietHelp>
+        </div>
         <div className="v">
           {connection ? (
             <>
               {connection.endpoint_url}
-              <p className="note">
-                This is the creator service endpoint URL the platform calls to
-                check offer availability. Every offer in this project uses it.
-                Each offer also picks one service below for the buyer's use
-                link.
-              </p>
               <div className="acts">
                 <button
                   type="button"
@@ -1363,13 +1410,7 @@ function YourServiceSection({
               ) : null}
             </>
           ) : (
-            <>
-              No endpoint yet
-              <p className="note">
-                Add the creator service endpoint URL the platform calls to check
-                offer availability. Every offer in this project uses it.
-              </p>
-            </>
+            <>No endpoint yet</>
           )}
         </div>
       </div>
@@ -1422,7 +1463,7 @@ function YourServiceSection({
               </button>
             ) : null}
           </div>
-          <p className="note">
+          <p className="note" data-keep-visible>
             Saving asks your service for availability first and writes nothing
             when it does not answer. Test asks the same question again. Remove
             is refused while an offer still names this endpoint, and the page
@@ -1432,7 +1473,14 @@ function YourServiceSection({
       </div>
       <div className="grouplab">Project services</div>
       <div className="sect">
-        <div className="k">Services</div>
+        <div className="k">
+          Services
+          <QuietHelp label="Services" title="Services">
+            When you create or edit an offer, you pick one of these services and
+            the offer uses its current Service URL. Linked offers follow edits
+            to the service path.
+          </QuietHelp>
+        </div>
         <div className="v">
           {services.length > 0 ? (
             <div className="svc-list">
@@ -1476,10 +1524,8 @@ function YourServiceSection({
               No services yet. Add the services offers can pick from.
             </div>
           )}
-          <p className="note">
-            When you create or edit an offer, you pick one of these services and
-            the offer uses its current Service URL. Linked offers follow edits
-            to the service path. Removal is blocked while offers use a service.
+          <p className="note" data-keep-visible>
+            Removal is blocked while offers use a service.
           </p>
           <div className="acts">
             <button
@@ -1504,12 +1550,14 @@ function YourServiceSection({
       </div>
       <div className="grouplab">Integration guide</div>
       <div className="sect">
-        <div className="k">Public guide</div>
-        <div className="v">
-          <p className="note">
+        <div className="k">
+          Public guide
+          <QuietHelp label="Public guide" title="Public guide">
             The Creator API base URL, server key auth, endpoint contract, curl
             and paid-notice examples are in the public guide.
-          </p>
+          </QuietHelp>
+        </div>
+        <div className="v">
           <div className="acts">
             <a className="lnk" href="/guide#creator-api-base-url-and-auth">
               Base URL and auth
@@ -1733,14 +1781,16 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
         {keys.length === 0 ? <div className="empty">No keys yet.</div> : null}
       </div>
       <div className="sect">
-        <div className="k">Where it goes</div>
+        <div className="k">
+          Where it goes
+          <QuietHelp label="Where it goes" title="Where it goes">
+            set it in your service; your service sends it to the platform. It is
+            not the endpoint secret.
+          </QuietHelp>
+        </div>
         <div className="v">
           <div className="guide-row">
             <code>HUMMINGBIRD_SERVER_KEY</code>
-            <span className="mut">
-              set it in your service; your service sends it to the platform. It
-              is not the endpoint secret.
-            </span>
           </div>
           <div className="acts">
             <button
@@ -1758,7 +1808,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
       <div className="sect">
         <div className="k" />
         <div className="v">
-          <div className="note">
+          <div className="note" data-keep-visible>
             A key is shown once, when it is issued. Revoking it stops your
             service at the next call; there is no grace period.
           </div>
@@ -1899,11 +1949,13 @@ function IssueKeySheet({
       ) : (
         <>
           <div className="sect first">
-            <div className="k">Scope</div>
-            <div className="v">
-              read entitlements{' '}
-              <span className="mut">your service · no offer edits</span>
+            <div className="k">
+              Scope
+              <QuietHelp label="Scope" title="Scope">
+                your service · no offer edits
+              </QuietHelp>
             </div>
+            <div className="v">read entitlements</div>
           </div>
           <div className="sect">
             <div className="k">Secret</div>

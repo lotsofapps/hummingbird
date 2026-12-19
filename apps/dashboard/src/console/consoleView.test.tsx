@@ -224,7 +224,8 @@ describe('project sheet view filter', () => {
     expect(sandbox).toContain('Sandbox view · showing sandbox projects only');
     expect(sandbox).toContain('Beta Lab');
     expect(sandbox).not.toContain('Alpha Live');
-    expect(sandbox).toContain('New projects start in Sandbox.');
+    expect(sandbox).not.toContain('New projects start in Sandbox.');
+    expect(sandbox).toContain('aria-label="About Name"');
 
     const empty = renderToStaticMarkup(
       <ProjectSheet

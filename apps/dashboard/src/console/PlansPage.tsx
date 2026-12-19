@@ -19,6 +19,7 @@ import {
   ErrorNote,
   Field,
   LoadingNote,
+  QuietHelp,
   RefreshStatus,
   Sheet,
 } from './ui';
@@ -581,14 +582,18 @@ function PlanSheet({
       ) : mode === 'rename' || mode === 'delete' ? null : (
         <>
           <div className="sect first">
-            <div className="k">Operation costs</div>
+            <div className="k">
+              Operation costs
+              <QuietHelp label="Operation costs" title="Operation costs">
+                credits per call
+              </QuietHelp>
+            </div>
             <div className="v">
               {Object.entries(current.operations).length > 0
                 ? Object.entries(current.operations)
                     .map(([name, cost]) => `${name} ${cost}`)
                     .join(' · ')
-                : 'none'}{' '}
-              <span className="mut">credits per call</span>
+                : 'none'}
             </div>
           </div>
           <div className="sect">
@@ -835,8 +840,10 @@ export function PlansPage({
         ) : null}
       </div>
       <p className="planhint">
-        Each plan has one active version. Adding a version or rolling back moves
-        every offer using the plan. No offer pins its own version.
+        <QuietHelp label="Plans" title="Plans">
+          Each plan has one active version. Adding a version or rolling back
+          moves every offer using the plan. No offer pins its own version.
+        </QuietHelp>
       </p>
 
       {selected && data ? (

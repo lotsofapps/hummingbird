@@ -1,7 +1,8 @@
 # Quiet console explanations
 
-Status: approved by Ian Luo on 2026-12-19. This is a design record only. It does
-not change the dashboard, the product spec, or any other locked design decision.
+Status: approved by Ian Luo on 2026-12-19 and implemented in the dashboard on
+2026-12-19. The implementation changes presentation only; it does not change the
+product spec or any other locked design decision.
 
 The creator console currently shows many always-visible explanation sentences.
 Those sentences stay in the product. They become quiet: hidden until a person
@@ -294,8 +295,6 @@ recorded above.
 
 ## Out of scope
 
-- No dashboard implementation.
-- No change to application code.
 - No change to `docs/spec.md` behavior.
 - Kit HTML pages are not redrawn in this record. The images above are the
   approved quiet mocks.

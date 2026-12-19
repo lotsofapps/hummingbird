@@ -1135,7 +1135,7 @@ describe('dashboard visual', () => {
         await row.click();
         await page
           .locator('.f-main .pane')
-          .getByRole('button', { name: 'Reveal code' })
+          .getByRole('button', { name: 'Reveal code', exact: true })
           .click();
         const updating = page.locator('.updating');
         await visible(updating, 'the updating status');
@@ -1669,7 +1669,9 @@ describe('dashboard visual', () => {
         expect(facts).toContain('issued');
         expect(facts).toContain('active · 60 left');
 
-        await pane.getByRole('button', { name: 'Reveal code' }).click();
+        await pane
+          .getByRole('button', { name: 'Reveal code', exact: true })
+          .click();
         await visible(
           page.getByText('CLAIM-REVEALED', { exact: true }),
           'the code',
@@ -2133,8 +2135,8 @@ describe('dashboard visual', () => {
           'add service sheet',
         );
         const setup = page.locator('.sheet').last();
-        await setup.getByLabel('Name').fill('New lookup');
-        await setup.getByLabel('Path').fill('/new');
+        await setup.getByLabel('Name', { exact: true }).fill('New lookup');
+        await setup.getByLabel('Path', { exact: true }).fill('/new');
         await setup.getByRole('button', { name: 'Add service' }).click();
 
         const serviceSelect = page
@@ -2292,8 +2294,8 @@ describe('dashboard visual', () => {
           'add service sheet',
         );
         const setup = page.locator('.sheet').last();
-        await setup.getByLabel('Name').fill('New lookup');
-        await setup.getByLabel('Path').fill('/new');
+        await setup.getByLabel('Name', { exact: true }).fill('New lookup');
+        await setup.getByLabel('Path', { exact: true }).fill('/new');
         await setup.getByRole('button', { name: 'Add service' }).click();
 
         const serviceSelect = editSheet.getByRole('combobox', {
@@ -2451,7 +2453,7 @@ describe('dashboard visual', () => {
           'add endpoint sheet',
         );
         let setup = page.locator('.sheet').last();
-        await setup.getByLabel('URL').fill(endpointUrl);
+        await setup.getByLabel('URL', { exact: true }).fill(endpointUrl);
         await setup.getByRole('button', { name: 'Generate' }).click();
         await visible(
           setup.getByText('hb_endpoint_secret_new', { exact: true }),
@@ -2464,8 +2466,10 @@ describe('dashboard visual', () => {
           'add service sheet after endpoint',
         );
         setup = page.locator('.sheet').last();
-        await setup.getByLabel('Name').fill('Endpoint service');
-        await setup.getByLabel('Path').fill('/use');
+        await setup
+          .getByLabel('Name', { exact: true })
+          .fill('Endpoint service');
+        await setup.getByLabel('Path', { exact: true }).fill('/use');
         await setup.getByRole('button', { name: 'Add service' }).click();
 
         const serviceSelect = page
@@ -3357,7 +3361,7 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Rename' }).click();
         const form = page.locator('.sheet form.sect');
         await visible(form, 'rename form');
-        await form.getByLabel('Name').fill('  Growth  ');
+        await form.getByLabel('Name', { exact: true }).fill('  Growth  ');
         await form.getByRole('button', { name: 'Save' }).click();
 
         await expect
@@ -3426,7 +3430,7 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Rename' }).click();
         const form = page.locator('.sheet form.sect');
         await visible(form, 'rename form');
-        await form.getByLabel('Name').fill('Growth');
+        await form.getByLabel('Name', { exact: true }).fill('Growth');
         await form.getByRole('button', { name: 'Save' }).click();
 
         const alert = page.locator('.sheet .error-note');
@@ -3608,11 +3612,24 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        const pageNote = page.locator('[data-mode-delivery-note]').first();
-        await visible(pageNote, 'automatic mode note');
-        const noteText = await text(pageNote);
+        expect(
+          await page.getByText('x-hummingbird-mode', { exact: false }).count(),
+        ).toBe(0);
+        const paymentHelp = page.getByRole('button', {
+          name: 'About Payment paths',
+          exact: true,
+        });
+        await visible(paymentHelp, 'payment paths help mark');
+        await paymentHelp.click();
+        const paymentPop = page.getByRole('dialog', { name: 'Payment paths' });
+        await visible(paymentPop, 'payment paths popover');
+        const noteText = await text(paymentPop);
         expect(noteText).toContain('x-hummingbird-mode');
         expect(noteText).toContain('x-hummingbird-params');
+        await page.keyboard.press('Escape');
+        await expect
+          .poll(() => page.locator('.qhelp-pop').count(), { timeout: 15_000 })
+          .toBe(0);
 
         const sandboxSection = page.locator('[data-mode-config="sandbox"]');
         await visible(sandboxSection, 'sandbox config row');
@@ -3627,16 +3644,32 @@ describe('dashboard visual', () => {
         await visible(sandboxSheet, 'sandbox config sheet');
         expect(await sandboxSheet.getByLabel('Service URL').count()).toBe(0);
         expect(await sandboxSheet.getByLabel('Params').count()).toBe(0);
-        expect(await text(sandboxSheet)).toContain('x-hummingbird-mode');
-        expect(
-          await sandboxSheet.getByLabel('Provider checkout').isChecked(),
-        ).toBe(false);
-        expect(await sandboxSheet.getByLabel('Direct sale').isChecked()).toBe(
-          true,
-        );
-        await sandboxSheet.getByLabel('Provider checkout').check();
+        expect(await text(sandboxSheet)).not.toContain('x-hummingbird-mode');
         await sandboxSheet
-          .getByLabel('Checkout URL')
+          .getByRole('button', { name: 'About Sandbox', exact: true })
+          .click();
+        const modePop = page.getByRole('dialog', {
+          name: 'Sandbox',
+          exact: true,
+        });
+        await visible(modePop, 'sandbox mode delivery popover');
+        expect(await text(modePop)).toContain('x-hummingbird-mode');
+        await page.keyboard.press('Escape');
+        expect(
+          await sandboxSheet
+            .getByLabel('Provider checkout', { exact: true })
+            .isChecked(),
+        ).toBe(false);
+        expect(
+          await sandboxSheet
+            .getByLabel('Direct sale', { exact: true })
+            .isChecked(),
+        ).toBe(true);
+        await sandboxSheet
+          .getByLabel('Provider checkout', { exact: true })
+          .check();
+        await sandboxSheet
+          .getByLabel('Checkout URL', { exact: true })
           .fill('https://pay.example.com/sandbox');
         await sandboxSheet
           .getByRole('button', { name: 'Save sandbox config' })
@@ -3664,12 +3697,18 @@ describe('dashboard visual', () => {
           .click();
         const liveSheet = page.locator('.sheet');
         await visible(liveSheet, 'live config sheet');
-        expect(await liveSheet.getByLabel('Checkout URL').inputValue()).toBe(
-          'https://creator.example/checkout',
-        );
-        await liveSheet.getByLabel('Provider checkout').uncheck();
-        expect(await liveSheet.getByLabel('Checkout URL').count()).toBe(0);
-        await liveSheet.getByLabel('Direct sale').check();
+        expect(
+          await liveSheet
+            .getByLabel('Checkout URL', { exact: true })
+            .inputValue(),
+        ).toBe('https://creator.example/checkout');
+        await liveSheet
+          .getByLabel('Provider checkout', { exact: true })
+          .uncheck();
+        expect(
+          await liveSheet.getByLabel('Checkout URL', { exact: true }).count(),
+        ).toBe(0);
+        await liveSheet.getByLabel('Direct sale', { exact: true }).check();
         await liveSheet
           .getByRole('button', { name: 'Save live config' })
           .click();
@@ -4776,24 +4815,36 @@ describe('dashboard visual', () => {
           'service row',
         );
         await visible(
-          page.getByText('Creator endpoint URL', { exact: true }),
+          page.locator('.sect').first().locator('.k'),
           'creator endpoint label',
         );
-        await visible(
-          page
+        expect(
+          await page
             .getByText(
               'This is the creator service endpoint URL the platform calls to check offer availability.',
               { exact: false },
             )
-            .first(),
-          'endpoint explanation',
+            .count(),
+        ).toBe(0);
+        const endpointHelp = page.getByRole('button', {
+          name: 'About Creator endpoint URL',
+          exact: true,
+        });
+        await visible(endpointHelp, 'endpoint help mark');
+        await endpointHelp.click();
+        const endpointPop = page.getByRole('dialog', {
+          name: 'Creator endpoint URL',
+        });
+        await visible(endpointPop, 'endpoint explanation popover');
+        const endpointText = await text(endpointPop);
+        expect(endpointText).toContain(
+          'this is the creator service endpoint url the platform calls to check offer availability.',
         );
-        await visible(
-          page.getByText('Every offer in this project uses it.', {
-            exact: false,
-          }),
-          'offers relation',
+        expect(endpointText).toContain('every offer in this project uses it.');
+        expect(endpointText).toContain(
+          "each offer also picks one service below for the buyer's use link.",
         );
+        await page.keyboard.press('Escape');
         expect(
           await page
             .getByRole('link', { name: 'Base URL and auth' })
@@ -4821,20 +4872,26 @@ describe('dashboard visual', () => {
         expect(await sheet.locator('.path-preview').innerText()).toContain(
           'https://creator.example/…',
         );
-        await sheet.getByLabel('Name').fill('Image tool');
-        await sheet.getByLabel('Path').fill('https://tools.example/use');
+        await sheet.getByLabel('Name', { exact: true }).fill('Image tool');
+        await sheet
+          .getByLabel('Path', { exact: true })
+          .fill('https://tools.example/use');
         await sheet.getByRole('button', { name: 'Add service' }).click();
         await visible(
           sheet.getByText('Path must start with /.'),
           'path start error',
         );
-        await sheet.getByLabel('Path').fill('//tools.example/use');
+        await sheet
+          .getByLabel('Path', { exact: true })
+          .fill('//tools.example/use');
         await sheet.getByRole('button', { name: 'Add service' }).click();
         await visible(
           sheet.getByText('Path must not include a host.'),
           'path host error',
         );
-        await sheet.getByLabel('Path').fill('/tools/use?plan=pro');
+        await sheet
+          .getByLabel('Path', { exact: true })
+          .fill('/tools/use?plan=pro');
         await visible(
           sheet.getByText('https://creator.example/tools/use?plan=pro'),
           'composed service URL preview',
@@ -4859,12 +4916,18 @@ describe('dashboard visual', () => {
           .click();
         sheet = page.locator('.sheet');
         await visible(sheet, 'edit service sheet');
-        expect(await sheet.getByLabel('Name').inputValue()).toBe(
-          'Credit lookup',
-        );
-        expect(await sheet.getByLabel('Path').inputValue()).toBe('/use');
-        await sheet.getByLabel('Name').fill('Credit lookup v2');
-        await sheet.getByLabel('Path').fill('/lookup?plan=pro');
+        expect(
+          await sheet.getByLabel('Name', { exact: true }).inputValue(),
+        ).toBe('Credit lookup');
+        expect(
+          await sheet.getByLabel('Path', { exact: true }).inputValue(),
+        ).toBe('/use');
+        await sheet
+          .getByLabel('Name', { exact: true })
+          .fill('Credit lookup v2');
+        await sheet
+          .getByLabel('Path', { exact: true })
+          .fill('/lookup?plan=pro');
         await visible(
           sheet.getByText('https://creator.example/lookup?plan=pro'),
           'edited composed service URL preview',
@@ -4999,7 +5062,7 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Rename' }).click();
         const sheet = page.locator('.sheet');
         await visible(sheet, 'rename sheet');
-        await sheet.getByLabel('Name').fill('Northline');
+        await sheet.getByLabel('Name', { exact: true }).fill('Northline');
         await sheet.getByRole('button', { name: 'Save' }).click();
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
@@ -5065,14 +5128,33 @@ describe('dashboard visual', () => {
         let sheet = page.locator('.sheet');
         await visible(sheet, 'endpoint sheet');
         expect(await sheet.getByLabel('Server key').count()).toBe(0);
-        expect(await sheet.getByLabel('Endpoint secret').count()).toBe(0);
+        expect(
+          await sheet.getByLabel('Endpoint secret', { exact: true }).count(),
+        ).toBe(0);
         expect(
           await sheet.getByText('Endpoint secret', { exact: true }).count(),
         ).toBe(1);
         expect(await sheet.innerText()).toContain('Secret stored — write-only');
-        expect(await sheet.innerText()).toContain(
-          'Hummingbird sends this secret as Authorization: Bearer when it calls your service.',
+        expect(await sheet.innerText()).not.toContain(
+          'Hummingbird sends this secret as',
         );
+        const secretHelp = sheet.getByRole('button', {
+          name: 'About Endpoint secret',
+          exact: true,
+        });
+        await visible(secretHelp, 'endpoint secret help mark');
+        await secretHelp.click();
+        const secretPop = page.getByRole('dialog', {
+          name: 'Endpoint secret',
+        });
+        await visible(secretPop, 'endpoint secret popover');
+        const secretNote = await text(secretPop);
+        expect(secretNote).toContain(
+          'hummingbird sends this secret as authorization: bearer when it calls your service.',
+        );
+        expect(secretNote).toContain('your service checks it.');
+        expect(secretNote).toContain('it is not your server key.');
+        await page.keyboard.press('Escape');
         expect(await sheet.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
         expect(
           await sheet
@@ -5080,7 +5162,7 @@ describe('dashboard visual', () => {
             .count(),
         ).toBe(0);
         expect(await sheet.innerText()).not.toContain('Go to Server keys');
-        const url = sheet.getByLabel('URL');
+        const url = sheet.getByLabel('URL', { exact: true });
         expect(await url.inputValue()).toBe('https://creator.example/metadata');
         await url.fill('https://moved.example/api');
         await sheet.getByRole('button', { name: 'Save endpoint' }).click();
@@ -5295,15 +5377,31 @@ describe('dashboard visual', () => {
         const sheet = page.locator('.sheet');
         await visible(sheet, 'endpoint sheet');
         const generate = sheet.getByRole('button', { name: 'Generate' });
-        const url = sheet.getByLabel('URL');
+        const url = sheet.getByLabel('URL', { exact: true });
         expect(await sheet.getByLabel('Server key').count()).toBe(0);
         expect(
           await sheet.getByText('Endpoint secret', { exact: true }).count(),
         ).toBe(1);
-        expect(await sheet.innerText()).toContain(
-          'Hummingbird sends this secret as Authorization: Bearer when it calls your service.',
+        expect(await sheet.innerText()).not.toContain(
+          'Hummingbird sends this secret as',
         );
-        expect(await sheet.innerText()).toContain('It is not your server key.');
+        await sheet
+          .getByRole('button', {
+            name: 'About Endpoint secret',
+            exact: true,
+          })
+          .click();
+        const secretPop = page.getByRole('dialog', {
+          name: 'Endpoint secret',
+        });
+        await visible(secretPop, 'endpoint secret popover');
+        const secretNote = await text(secretPop);
+        expect(secretNote).toContain(
+          'hummingbird sends this secret as authorization: bearer when it calls your service.',
+        );
+        expect(secretNote).toContain('your service checks it.');
+        expect(secretNote).toContain('it is not your server key.');
+        await page.keyboard.press('Escape');
         expect(await sheet.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
         expect(
           await sheet
@@ -5852,10 +5950,10 @@ describe('dashboard visual', () => {
         expect(first).toContain('where did you sell it?');
         expect(first).toContain('amount paid (usd)');
         expect(
-          await sheet.getByLabel(/Amount paid \(USD\)/i).inputValue(),
+          await sheet.getByLabel(/^Amount paid \(USD\)$/i).inputValue(),
         ).toBe('20');
-        await sheet.getByLabel(/Payment code/i).fill('WX-2026-000123');
-        await sheet.getByLabel(/Where did you sell it\?/i).fill('WeChat');
+        await sheet.getByLabel(/^Payment code$/i).fill('WX-2026-000123');
+        await sheet.getByLabel(/^Where did you sell it\?$/i).fill('WeChat');
         await sheet.getByRole('button', { name: 'Generate code' }).click();
 
         await visible(
@@ -5911,9 +6009,9 @@ describe('dashboard visual', () => {
         await visible(again, 'reopened claim code sheet');
         expect(await again.innerText()).not.toContain('HB-9F2C-4471');
         expect(await again.innerText()).not.toContain('WX-2026-000123');
-        expect(await again.getByLabel(/Payment code/i).inputValue()).toBe('');
+        expect(await again.getByLabel(/^Payment code$/i).inputValue()).toBe('');
         expect(
-          await again.getByLabel(/Where did you sell it\?/i).inputValue(),
+          await again.getByLabel(/^Where did you sell it\?$/i).inputValue(),
         ).toBe('');
         expect(failures).toEqual([]);
       } finally {
@@ -6345,7 +6443,7 @@ describe('dashboard visual', () => {
         await page.locator('.f-chip').click();
         const sheet = page.locator('.sheet');
         await visible(sheet, 'project sheet');
-        await sheet.getByLabel('Name').fill('Second');
+        await sheet.getByLabel('Name', { exact: true }).fill('Second');
         await sheet.getByRole('button', { name: 'Create project' }).click();
         await expect
           .poll(() => written.at(-1), { timeout: 15_000 })
@@ -7681,6 +7779,668 @@ describe('dashboard visual', () => {
         } finally {
           await page.context().close();
         }
+      }
+    },
+  );
+
+  it(
+    'quiet explanations stay closed until asked, move below warnings, and open one at a time',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service',
+      );
+      try {
+        await page.setViewportSize({ width: 1280, height: 1100 });
+        const servicesHelp = page.getByRole('button', {
+          name: 'About Services',
+          exact: true,
+        });
+        await visible(servicesHelp, 'Services quiet help mark');
+        expect(
+          await page
+            .getByText('When you create or edit an offer', { exact: false })
+            .count(),
+        ).toBe(0);
+        expect(
+          await page
+            .getByText('The Creator API base URL', { exact: false })
+            .count(),
+        ).toBe(0);
+        await visible(
+          page.getByText('Saving asks your service for availability first', {
+            exact: false,
+          }),
+          'visible actions note',
+        );
+        const warning = page.locator(
+          'p[data-keep-visible]:has-text("Removal is blocked while offers use a service.")',
+        );
+        await visible(warning, 'visible removal warning');
+
+        const closed = await servicesHelp.evaluate((node) => {
+          const button = node.getBoundingClientRect();
+          const markNode = node.querySelector('.quiet-help-mark')!;
+          const markRect = markNode.getBoundingClientRect();
+          const style = getComputedStyle(markNode);
+          const after = getComputedStyle(node, '::after');
+          return {
+            color: style.color,
+            background: style.backgroundColor,
+            border: style.borderTopWidth,
+            raised: markRect.top < button.top,
+            hitWidth: after.width,
+            hitTop: after.top,
+          };
+        });
+        expect(closed.color).toBe('rgb(242, 107, 33)');
+        expect(closed.background).toBe('rgba(0, 0, 0, 0)');
+        expect(closed.border).toBe('0px');
+        expect(closed.raised).toBe(true);
+        expect(closed.hitWidth).toBe('44px');
+        expect(closed.hitTop).toBe('0px');
+
+        const buttonBox = await servicesHelp.boundingBox();
+        expect(buttonBox).not.toBeNull();
+        await page.mouse.click(
+          buttonBox!.x + buttonBox!.width + 18,
+          buttonBox!.y + buttonBox!.height / 2,
+        );
+        const pop = page.getByRole('dialog', { name: 'Services', exact: true });
+        await visible(pop, 'Services popover');
+        expect(await servicesHelp.getAttribute('aria-expanded')).toBe('true');
+        expect(await page.locator('.qhelp-pop').count()).toBe(1);
+        expect(await text(pop)).toContain(
+          'when you create or edit an offer, you pick one of these services',
+        );
+        const popMetrics = await pop.evaluate((node) => {
+          const rect = node.getBoundingClientRect();
+          const style = getComputedStyle(node);
+          const titleNode = node.querySelector('.qhelp-title')!;
+          const titleStyle = getComputedStyle(titleNode);
+          const markNode = document.querySelector(
+            '[aria-label="About Services"] .quiet-help-mark',
+          )!;
+          const arrowNode = node.querySelector('.qhelp-arrow')!;
+          const markRect = markNode.getBoundingClientRect();
+          const arrowRect = arrowNode.getBoundingClientRect();
+          return {
+            top: rect.top,
+            left: rect.left,
+            right: rect.right,
+            bottom: rect.bottom,
+            background: style.backgroundColor,
+            border: style.borderTopWidth + ' ' + style.borderTopColor,
+            radius: style.borderTopLeftRadius,
+            shadow: style.boxShadow,
+            fontSize: parseFloat(style.fontSize),
+            titleSize: parseFloat(titleStyle.fontSize),
+            titleTransform: titleStyle.textTransform,
+            markBackground: getComputedStyle(markNode).backgroundColor,
+            markColor: getComputedStyle(markNode).color,
+            arrowCenter: arrowRect.left + arrowRect.width / 2,
+            markCenter: markRect.left + markRect.width / 2,
+            viewportWidth: document.documentElement.clientWidth,
+            viewportHeight: document.documentElement.clientHeight,
+          };
+        });
+        const warningBox = await warning.boundingBox();
+        expect(popMetrics.top).toBeGreaterThanOrEqual(
+          warningBox!.y + warningBox!.height,
+        );
+        expect(popMetrics.background).toBe('rgb(241, 234, 216)');
+        expect(popMetrics.border).toBe('1px rgb(25, 26, 27)');
+        expect(popMetrics.radius).toBe('0px');
+        expect(popMetrics.shadow).toContain('rgb(25, 26, 27) 4px 4px 0px 0px');
+        expect(popMetrics.fontSize).toBeGreaterThanOrEqual(13);
+        expect(popMetrics.titleSize).toBeGreaterThanOrEqual(13);
+        expect(popMetrics.titleTransform).toBe('uppercase');
+        expect(popMetrics.markBackground).toBe('rgb(242, 107, 33)');
+        expect(popMetrics.markColor).toBe('rgb(25, 26, 27)');
+        expect(
+          Math.abs(popMetrics.arrowCenter - popMetrics.markCenter),
+        ).toBeLessThanOrEqual(1.5);
+        expect(popMetrics.left).toBeGreaterThanOrEqual(12);
+        expect(popMetrics.right).toBeLessThanOrEqual(
+          popMetrics.viewportWidth - 12,
+        );
+        expect(popMetrics.bottom).toBeLessThanOrEqual(
+          popMetrics.viewportHeight - 12,
+        );
+
+        await servicesHelp.click();
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
+        expect(await servicesHelp.getAttribute('aria-expanded')).toBe('false');
+
+        await servicesHelp.click();
+        await visible(
+          page.getByRole('dialog', { name: 'Services', exact: true }),
+          'Services popover reopened',
+        );
+        await page.locator('.f-main').click({ position: { x: 4, y: 4 } });
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
+
+        await servicesHelp.click();
+        await visible(
+          page.getByRole('dialog', { name: 'Services', exact: true }),
+          'Services popover for second help',
+        );
+        const guideHelp = page.getByRole('button', {
+          name: 'About Public guide',
+          exact: true,
+        });
+        await guideHelp.focus();
+        await page.keyboard.press('Enter');
+        const guidePop = page.getByRole('dialog', {
+          name: 'Public guide',
+          exact: true,
+        });
+        await visible(guidePop, 'Public guide popover');
+        expect(await page.locator('.qhelp-pop').count()).toBe(1);
+        expect(
+          await page
+            .getByRole('dialog', { name: 'Services', exact: true })
+            .count(),
+        ).toBe(0);
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
+        expect(
+          await page.evaluate(() =>
+            document.activeElement?.getAttribute('aria-label'),
+          ),
+        ).toBe('About Public guide');
+
+        await page.locator('body').click({ position: { x: 2, y: 2 } });
+        let focused = false;
+        for (let step = 0; step < 80; step += 1) {
+          await page.keyboard.press('Tab');
+          focused = await page.evaluate(
+            () =>
+              document.activeElement?.getAttribute('aria-label') ===
+              'About Services',
+          );
+          if (focused) break;
+        }
+        expect(focused).toBe(true);
+        const ring = await page
+          .locator('[aria-label="About Services"] .quiet-help-mark')
+          .evaluate((node) => {
+            const style = getComputedStyle(node);
+            return {
+              width: style.outlineWidth,
+              style: style.outlineStyle,
+              color: style.outlineColor,
+              offset: style.outlineOffset,
+            };
+          });
+        expect(ring.width).toBe('2px');
+        expect(ring.style).toBe('solid');
+        expect(ring.color).toBe('rgb(25, 26, 27)');
+        expect(ring.offset).toBe('2px');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps the quiet tap area inside the label row and clear of inputs at 390',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        390,
+        origin,
+        '/setup/your-service',
+      );
+      try {
+        await page.getByRole('button', { name: 'Add service' }).click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'Add service sheet');
+        const nameHelp = sheet.getByRole('button', {
+          name: 'About Name',
+          exact: true,
+        });
+        const pathHelp = sheet.getByRole('button', {
+          name: 'About Path',
+          exact: true,
+        });
+        await visible(nameHelp, 'Name quiet help');
+        await visible(pathHelp, 'Path quiet help');
+        const sheetText = (await sheet.innerText()).toLowerCase();
+        expect(sheetText).not.toContain('shown in the offer service picker');
+        expect(sheetText).not.toContain('required · starts with /');
+
+        const geometry = await nameHelp.evaluate((node) => {
+          const mark = node.querySelector('.quiet-help-mark')!;
+          const field = node.closest('.field')!;
+          const span = node.parentElement!;
+          const input = field.querySelector('input')!;
+          const button = node.getBoundingClientRect();
+          const markRect = mark.getBoundingClientRect();
+          const spanRect = span.getBoundingClientRect();
+          const inputRect = input.getBoundingClientRect();
+          const after = getComputedStyle(node, '::after');
+          return {
+            button,
+            markTop: markRect.top,
+            buttonTop: button.top,
+            buttonHeight: button.height,
+            hitWidth: after.width,
+            hitHeight: after.height,
+            hitTop: after.top,
+            gap: inputRect.top - spanRect.bottom,
+          };
+        });
+        expect(geometry.markTop).toBeLessThan(geometry.buttonTop);
+        expect(parseFloat(geometry.hitWidth)).toBe(44);
+        expect(parseFloat(geometry.hitHeight)).toBeLessThanOrEqual(
+          geometry.buttonHeight + 0.5,
+        );
+        expect(geometry.hitTop).toBe('0px');
+        expect(geometry.gap).toBeGreaterThanOrEqual(0);
+        expect(geometry.gap).toBeLessThanOrEqual(7);
+
+        const tapX = geometry.button.x + geometry.button.width + 10;
+        const tapY = geometry.button.y + geometry.button.height / 2;
+        const hit = await page.evaluate(
+          ([x, y]) =>
+            document
+              .elementFromPoint(x, y)
+              ?.closest('button')
+              ?.getAttribute('aria-label') ?? null,
+          [tapX, tapY],
+        );
+        expect(hit).toBe('About Name');
+        await page.mouse.click(tapX, tapY);
+        const namePop = page.getByRole('dialog', { name: 'Name', exact: true });
+        await visible(namePop, 'Name popover');
+        expect(await text(namePop)).toContain(
+          'shown in the offer service picker',
+        );
+        const insideSheet = await namePop.evaluate(
+          (node) =>
+            node.parentElement?.closest('[role="dialog"]')?.className ?? '',
+        );
+        expect(insideSheet).toContain('sheet');
+        const popBox = await namePop.evaluate((node) => {
+          const rect = node.getBoundingClientRect();
+          const center = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
+          );
+          return {
+            top: rect.top,
+            bottom: rect.bottom,
+            left: rect.left,
+            right: rect.right,
+            hit: node.contains(center),
+            viewportWidth: document.documentElement.clientWidth,
+            viewportHeight: document.documentElement.clientHeight,
+          };
+        });
+        expect(popBox.hit).toBe(true);
+        expect(popBox.left).toBeGreaterThanOrEqual(0);
+        expect(popBox.right).toBeLessThanOrEqual(popBox.viewportWidth);
+        expect(popBox.top).toBeGreaterThanOrEqual(0);
+        expect(popBox.bottom).toBeLessThanOrEqual(popBox.viewportHeight);
+
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
+        await visible(sheet, 'sheet stays open after Escape');
+
+        const labelBox = await sheet
+          .locator('.field label', { hasText: 'Name' })
+          .boundingBox();
+        expect(labelBox).not.toBeNull();
+        await page.mouse.click(
+          labelBox!.x + 8,
+          labelBox!.y + labelBox!.height / 2,
+        );
+        expect(
+          await page.getByRole('dialog', { name: 'Name', exact: true }).count(),
+        ).toBe(0);
+
+        const inputTop = await sheet
+          .getByLabel('Name', { exact: true })
+          .evaluate((node) => {
+            const rect = node.getBoundingClientRect();
+            const above = document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + 2,
+            );
+            return {
+              control: above?.closest('.quiet-help') !== null,
+              name: above?.tagName ?? '',
+            };
+          });
+        expect(inputTop.control).toBe(false);
+        expect(inputTop.name).toBe('INPUT');
+
+        const pathGeom = await pathHelp.evaluate((node) => {
+          const mark = node.querySelector('.quiet-help-mark')!;
+          const button = node.getBoundingClientRect();
+          return {
+            raised: mark.getBoundingClientRect().top < button.top,
+            hitWidth: getComputedStyle(node, '::after').width,
+            hitHeight: parseFloat(getComputedStyle(node, '::after').height),
+            buttonHeight: button.height,
+          };
+        });
+        expect(pathGeom.raised).toBe(true);
+        expect(parseFloat(pathGeom.hitWidth)).toBe(44);
+        expect(pathGeom.hitHeight).toBeLessThanOrEqual(
+          pathGeom.buttonHeight + 0.5,
+        );
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps status notes and consequence text visible while quiet help hides only explanations',
+    { timeout: 180_000 },
+    async () => {
+      const projectPage = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/project',
+      );
+      try {
+        await visible(
+          projectPage.page.getByRole('button', {
+            name: 'About Payment paths',
+            exact: true,
+          }),
+          'project page',
+        );
+        const projectText = await projectPage.page
+          .locator('.f-main')
+          .innerText();
+        expect(projectText).toContain('Live buyers can open its offers');
+        expect(projectText).toContain('Provider checkout · Direct sale');
+        expect(
+          await projectPage.page
+            .getByText('only you see this', { exact: false })
+            .count(),
+        ).toBe(0);
+        expect(
+          await projectPage.page
+            .getByText('shown on the buy page', { exact: false })
+            .count(),
+        ).toBe(0);
+        await visible(
+          projectPage.page.getByRole('button', {
+            name: 'About Name',
+            exact: true,
+          }),
+          'project name quiet help',
+        );
+        expect(projectPage.failures).toEqual([]);
+      } finally {
+        await projectPage.page.context().close();
+      }
+
+      const offerPage = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+      );
+      try {
+        await visible(
+          offerPage.page.getByText('Publish appears on a draft.', {
+            exact: true,
+          }),
+          'visible publish note',
+        );
+        expect(
+          await offerPage.page
+            .getByText('Valid from the day the buyer redeems the code.', {
+              exact: false,
+            })
+            .count(),
+        ).toBe(0);
+        expect(
+          await offerPage.page
+            .getByText('same link for every buyer', { exact: false })
+            .count(),
+        ).toBe(0);
+        expect(
+          await offerPage.page
+            .getByText('Each call records one Direct sale', { exact: false })
+            .count(),
+        ).toBe(0);
+        const validity = offerPage.page.getByRole('button', {
+          name: 'About Validity',
+          exact: true,
+        });
+        await visible(validity, 'validity quiet help');
+        await validity.click();
+        const validityPop = offerPage.page.getByRole('dialog', {
+          name: 'Validity',
+          exact: true,
+        });
+        await visible(validityPop, 'validity popover');
+        expect(await text(validityPop)).toContain(
+          'valid from the day the buyer redeems the code.',
+        );
+        await offerPage.page.keyboard.press('Escape');
+        const buyHelp = offerPage.page.getByRole('button', {
+          name: 'About Buy link',
+          exact: true,
+        });
+        await buyHelp.click();
+        const buyPop = offerPage.page.getByRole('dialog', {
+          name: 'Buy link',
+          exact: true,
+        });
+        await visible(buyPop, 'buy link popover');
+        expect(await text(buyPop)).toContain('same link for every buyer');
+        await offerPage.page.keyboard.press('Escape');
+        const apiHelp = offerPage.page.getByRole('button', {
+          name: 'About API',
+          exact: true,
+        });
+        await apiHelp.click();
+        const apiPop = offerPage.page.getByRole('dialog', {
+          name: 'API',
+          exact: true,
+        });
+        await visible(apiPop, 'API popover');
+        expect(await text(apiPop)).toContain(
+          'each call records one direct sale and returns one claim code.',
+        );
+        expect(offerPage.failures).toEqual([]);
+      } finally {
+        await offerPage.page.context().close();
+      }
+
+      const keysPage = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/server-keys',
+      );
+      try {
+        const keyNote = keysPage.page.getByText(
+          'A key is shown once, when it is issued.',
+          { exact: false },
+        );
+        await visible(keyNote, 'visible server key consequence note');
+        expect(
+          await keysPage.page
+            .getByText('set it in your service', { exact: false })
+            .count(),
+        ).toBe(0);
+        const whereHelp = keysPage.page.getByRole('button', {
+          name: 'About Where it goes',
+          exact: true,
+        });
+        await whereHelp.click();
+        const wherePop = keysPage.page.getByRole('dialog', {
+          name: 'Where it goes',
+          exact: true,
+        });
+        await visible(wherePop, 'where it goes popover');
+        expect(await text(wherePop)).toContain(
+          'set it in your service; your service sends it to the platform. it is not the endpoint secret.',
+        );
+        await visible(keyNote, 'server key note after opening help');
+        expect(keysPage.failures).toEqual([]);
+      } finally {
+        await keysPage.page.context().close();
+      }
+
+      const salesPage = await openPage(browser!, 1280, origin, '/sales');
+      try {
+        const sale = salesPage.page.locator('.sale').first();
+        await visible(sale, 'sale row');
+        await sale.click();
+        const revealHelp = salesPage.page.getByRole('button', {
+          name: 'About Reveal code',
+          exact: true,
+        });
+        await visible(revealHelp, 'Reveal code quiet help');
+        expect(
+          await salesPage.page
+            .getByText(
+              'Resend paid notice shows only on a sale awaiting your notice',
+              {
+                exact: false,
+              },
+            )
+            .count(),
+        ).toBe(0);
+        await revealHelp.scrollIntoViewIfNeeded();
+        const dark = await revealHelp.evaluate((node) => {
+          const mark = node.querySelector('.quiet-help-mark')!;
+          const style = getComputedStyle(mark);
+          const button = node.getBoundingClientRect();
+          const after = getComputedStyle(node, '::after');
+          const history = Array.from(
+            document.querySelectorAll('.pane .pacts button'),
+          ).find((item) => item.textContent?.trim() === 'History')!;
+          const historyRect = history.getBoundingClientRect();
+          const point = document.elementFromPoint(
+            historyRect.left + historyRect.width / 2,
+            historyRect.top + historyRect.height / 2,
+          );
+          return {
+            color: style.color,
+            background: style.backgroundColor,
+            hitWidth: parseFloat(after.width),
+            hitEnd: button.left + parseFloat(after.width),
+            historyLeft: historyRect.left,
+            historyHit: point?.closest('button') === history,
+          };
+        });
+        expect(dark.color).toBe('rgb(255, 125, 46)');
+        expect(dark.background).toBe('rgba(0, 0, 0, 0)');
+        expect(dark.hitEnd).toBeLessThanOrEqual(dark.historyLeft);
+        expect(dark.historyHit).toBe(true);
+        const revealBox = await revealHelp.boundingBox();
+        await salesPage.page.mouse.click(
+          revealBox!.x + revealBox!.width + 8,
+          revealBox!.y + revealBox!.height / 2,
+        );
+        const revealPop = salesPage.page.getByRole('dialog', {
+          name: 'Reveal code',
+          exact: true,
+        });
+        await visible(revealPop, 'Reveal code popover');
+        expect(await text(revealPop)).toContain(
+          'resend paid notice shows only on a sale awaiting your notice',
+        );
+        const active = await revealHelp.evaluate((node) => {
+          const mark = node.querySelector('.quiet-help-mark')!;
+          const style = getComputedStyle(mark);
+          return {
+            background: style.backgroundColor,
+            color: style.color,
+          };
+        });
+        expect(active.background).toBe('rgb(255, 125, 46)');
+        expect(active.color).toBe('rgb(25, 26, 27)');
+        expect(salesPage.failures).toEqual([]);
+      } finally {
+        await salesPage.page.context().close();
+      }
+
+      const noClaim = await openPage(browser!, 1280, origin, '/sales', {
+        overrides: { '/v1/claims': [] },
+      });
+      try {
+        const sale = noClaim.page.locator('.sale').first();
+        await visible(sale, 'sale row without a claim');
+        await sale.click();
+        await visible(
+          noClaim.page.getByText(
+            'No reissue, no revoke; the claim rules are final',
+            { exact: false },
+          ),
+          'visible final consequence note',
+        );
+        expect(
+          await noClaim.page
+            .getByRole('button', { name: 'About Reveal code', exact: true })
+            .count(),
+        ).toBe(0);
+        expect(noClaim.failures).toEqual([]);
+      } finally {
+        await noClaim.page.context().close();
+      }
+
+      const plansPage = await openPage(browser!, 1280, origin, '/offers/plans');
+      try {
+        await visible(
+          plansPage.page.getByRole('button', {
+            name: 'About Plans',
+            exact: true,
+          }),
+          'plans quiet help',
+        );
+        expect(
+          await plansPage.page
+            .getByText('Each plan has one active version.', { exact: false })
+            .count(),
+        ).toBe(0);
+        const placement = await plansPage.page.evaluate(() => {
+          const button = document.querySelector('button.quiet-help');
+          return {
+            inHint: Boolean(button?.closest('.planhint')),
+            inHead: Boolean(button?.closest('.planshead')),
+            inRow: Boolean(button?.closest('.orow')),
+          };
+        });
+        expect(placement).toEqual({
+          inHint: true,
+          inHead: false,
+          inRow: false,
+        });
+        const plansHelp = plansPage.page.getByRole('button', {
+          name: 'About Plans',
+          exact: true,
+        });
+        await plansHelp.click();
+        const plansPop = plansPage.page.getByRole('dialog', {
+          name: 'Plans',
+          exact: true,
+        });
+        await visible(plansPop, 'plans popover');
+        expect(await text(plansPop)).toContain(
+          'each plan has one active version. adding a version or rolling back moves every offer using the plan. no offer pins its own version.',
+        );
+        expect(plansPage.failures).toEqual([]);
+      } finally {
+        await plansPage.page.context().close();
       }
     },
   );

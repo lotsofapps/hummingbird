@@ -25,6 +25,7 @@ import {
   ErrorNote,
   Field,
   LoadingNote,
+  QuietHelp,
   RefreshStatus,
   Sheet,
   clock,
@@ -200,13 +201,15 @@ function MintSheet({
       onClose={onClose}
     >
       <form className="sect first" onSubmit={mint}>
-        <div className="k">Payment</div>
-        <div className="v">
-          <p className="note">
+        <div className="k">
+          Payment
+          <QuietHelp label="Payment" title="Payment">
             Mint a one-time link for a buyer who paid you outside checkout. The
             link issues a code when the buyer opens it; it is not a reissue of
             an existing code.
-          </p>
+          </QuietHelp>
+        </div>
+        <div className="v">
           <Field label="Offer">
             <select
               value={itemId}
@@ -429,25 +432,36 @@ function SalePane({
       {actionError ? <ErrorNote error={actionError} /> : null}
       <div className="pacts">
         {canReveal ? (
-          <button
-            type="button"
-            className="lnk"
-            onClick={onReveal}
-            disabled={resending}
-            aria-busy={resending || undefined}
-          >
-            Reveal code
-          </button>
+          <>
+            <button
+              type="button"
+              className="lnk"
+              onClick={onReveal}
+              disabled={resending}
+              aria-busy={resending || undefined}
+            >
+              Reveal code
+            </button>
+            <QuietHelp label="Reveal code" title="Reveal code">
+              Resend paid notice shows only on a sale awaiting your notice
+            </QuietHelp>
+          </>
         ) : canResend ? (
-          <button
-            type="button"
-            className="lnk"
-            onClick={onResend}
-            disabled={resending}
-            aria-busy={resending || undefined}
-          >
-            Resend paid notice
-          </button>
+          <>
+            <button
+              type="button"
+              className="lnk"
+              onClick={onResend}
+              disabled={resending}
+              aria-busy={resending || undefined}
+            >
+              Resend paid notice
+            </button>
+            <QuietHelp label="Resend paid notice" title="Resend paid notice">
+              One confirmed action; no claim is issued until the payment is
+              verified
+            </QuietHelp>
+          </>
         ) : (
           <button type="button" className="lnk" onClick={onHistory}>
             History
@@ -489,13 +503,11 @@ function SalePane({
           </a>
         ) : null}
         {support ? <a href={support}>Contact support</a> : null}
-        <span className="q">
-          {canResend
-            ? 'One confirmed action; no claim is issued until the payment is verified'
-            : canReveal
-              ? 'Resend paid notice shows only on a sale awaiting your notice'
-              : 'No reissue, no revoke; the claim rules are final'}
-        </span>
+        {canReveal || canResend ? null : (
+          <span className="q">
+            No reissue, no revoke; the claim rules are final
+          </span>
+        )}
       </div>
     </div>
   );
