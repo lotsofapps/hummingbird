@@ -2731,11 +2731,11 @@ describe('dashboard visual', () => {
         '/offers/item_1',
         {
           written,
-          overrides: { '/v1/plans': [starterCurrent, starterOlder] },
-          replies: {
+          overrides: {
+            '/v1/plans': [starterCurrent, starterOlder],
             '/v1/items/item_1': {
-              status: 200,
-              body: { ...item, plan_version_id: starterCurrent.id },
+              ...item,
+              plan_version_id: starterCurrent.id,
             },
           },
         },
@@ -2861,11 +2861,9 @@ describe('dashboard visual', () => {
           written,
           overrides: {
             '/v1/plans': [starterV1, growthV1, starterV3, growthV2, starterV2],
-          },
-          replies: {
             '/v1/items/item_1': {
-              status: 200,
-              body: { ...item, plan_version_id: growthV1.id },
+              ...item,
+              plan_version_id: growthV1.id,
             },
           },
         },

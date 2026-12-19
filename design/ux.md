@@ -1,4 +1,4 @@
-<!-- design:locked:73d1011 2026-12-18 -->
+<!-- design:locked:lockup 2026-12-19 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -145,13 +145,14 @@ A new creator sees:
   issued code is shown once with `Copy` and states the payment code it is bound to.
 - **Plans** is its own page under Offers, one row per plan with its live version, live price
   and the count of offers that use it.
-  - A plan has one active version. An offer reads that live version; there is no per-offer
-    version pin.
+  - A plan has one active version. Every offer points to one plan version, and the offer editor
+    can move it to any version of any plan in the project.
   - A project may name one HTTPS checkout page in Setup → Project. Every offer in the
     project uses it; when it is not set, the platform purchase page is used.
   - Adding a version or rolling back moves every offer using the plan.
-  - Before it applies, a loud confirm names every affected offer and the new price. A plan
-    opens as a sheet over Plans, so the trail stays `Offers / Plans`.
+  - Before it applies, a loud confirm names how many offers move, up to five of their names
+    (then `+N more`) and the new price. A plan opens as a sheet over Plans, so the trail stays
+    `Offers / Plans`.
 
 ## Setup
 
@@ -278,7 +279,6 @@ A new creator sees:
 - Tenant provisioning and identity linking: N/A, the operator does it.
 - Sign-up and account settings beyond the notification email: N/A, the operator provisions the
   creator and links identities to it.
-- Per-offer plan version pins: N/A, a plan's live version moves every offer that uses it.
 
 ## Open
 
@@ -313,6 +313,9 @@ A new creator sees:
 - Re-locked again on 2026-12-18 to restore the header bird-and-word lockup from the 2026-12-13
   design pass at the readability pass's fixed px scale
   (`<!-- design:locked:73d1011 2026-12-18 -->`).
+- Re-locked again on 2026-12-19 to let the offer editor pick any plan version in the
+  project and cap the confirm's named offers at five plus `+N more`
+  (`<!-- design:locked:lockup 2026-12-19 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
