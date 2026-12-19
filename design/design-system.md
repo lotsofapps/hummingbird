@@ -1,4 +1,4 @@
-<!-- design:locked:relock 2026-12-19 -->
+<!-- design:locked:cbc0420 2026-12-19 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -278,5 +278,5 @@ used for type.
   plain mono controls and no version suffix (`<!-- design:locked:2c71377 2026-12-19 -->`).
 - Re-locked again on 2026-12-19 to restore the header bird-and-word lockup from `app-icon.svg`
   beside the `Creator console` subline and Sandbox / Live env picker, with plain mono project
-  name and `Guide` controls (`<!-- design:locked:relock 2026-12-19 -->`).
+  name and `Guide` controls (`<!-- design:locked:cbc0420 2026-12-19 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
