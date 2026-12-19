@@ -40,7 +40,6 @@ type OrderRow = {
   sellable_item_id: string;
   slug: string;
   plan_version_id: string;
-  provider: OrderView['provider'];
   payment_status: OrderView['payment_status'];
   fulfillment_status: OrderView['fulfillment_status'];
   price_minor: string;
@@ -67,7 +66,6 @@ function orderRecord(row: OrderRow): OrderRecord {
     sellableItemId: row.sellable_item_id,
     slug: row.slug,
     planVersionId: row.plan_version_id,
-    provider: row.provider,
     paymentStatus: row.payment_status,
     fulfillmentStatus: row.fulfillment_status,
     priceMinor: Number(row.price_minor),
@@ -91,7 +89,6 @@ function orderRecord(row: OrderRow): OrderRecord {
 
 const orderColumns = `commerce_order.id, commerce_order.project_id,
   commerce_order.sellable_item_id, commerce_order.plan_version_id,
-  commerce_order.snapshot->>'provider' AS provider,
   commerce_order.payment_status, commerce_order.fulfillment_status,
   commerce_order.snapshot->>'slug' AS slug,
   (commerce_order.snapshot->>'priceMinor')::bigint AS price_minor,

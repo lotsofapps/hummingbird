@@ -14,7 +14,7 @@ export function BuyPage({ linkId }: { linkId: string }) {
   const data = item.data;
 
   return (
-    <BuyerShell provider={data?.provider}>
+    <BuyerShell>
       {item.loading ? <Loading /> : null}
       {item.error ? <ErrorBanner message={item.error} /> : null}
       {data ? <BuyerOffer item={data} linkId={linkId} /> : null}

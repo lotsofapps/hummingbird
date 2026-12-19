@@ -17,7 +17,6 @@ export type OrderRecord = {
   sellableItemId: string;
   slug: string;
   planVersionId: string;
-  provider: OrderView['provider'];
   paymentStatus: OrderView['payment_status'];
   fulfillmentStatus: OrderView['fulfillment_status'];
   priceMinor: number;
@@ -171,7 +170,6 @@ function orderView(order: OrderRecord): OrderView {
     sellable_item_id: order.sellableItemId,
     slug: order.slug,
     plan_version_id: order.planVersionId,
-    provider: order.provider,
     payment_status: order.paymentStatus,
     fulfillment_status: order.fulfillmentStatus,
     price_minor: order.priceMinor,

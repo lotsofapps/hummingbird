@@ -9,7 +9,6 @@ const draft: ItemView = {
   slug: 'item-one',
   link_id: 'link-one',
   plan_version_id: 'plan-1',
-  provider: 'stripe',
   product_ref: 'product-1',
   endpoint_url: 'https://creator.example/api',
   service_id: null,

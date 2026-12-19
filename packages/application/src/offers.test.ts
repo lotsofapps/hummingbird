@@ -46,7 +46,6 @@ const item: ItemRecord = {
   slug: 'item-one',
   linkId: 'linkid123456',
   planVersionId: 'plan-1',
-  provider: 'stripe',
   productRef: 'product-1',
   endpointUrl: 'https://creator.example/api',
   serviceId: 'service-1',
@@ -84,7 +83,6 @@ const coupon: CouponView = {
   reserved_count: 0,
   redeemed_count: 0,
   active: true,
-  provider_discount_ref: 'provider-coupon-1',
 };
 
 function fixture(options: { coupon?: CouponView } = {}) {
@@ -253,11 +251,8 @@ function itemRequest() {
     project_id: 'project-1',
     slug: 'item-one',
     plan_version_id: 'plan-1',
-    provider: 'stripe' as const,
     product_ref: 'product-1',
-    endpoint_url: 'https://creator.example/api',
     service_id: 'service-1',
-    creator_connection_id: 'creator-connection-1',
     display_metadata: item.displayMetadata,
   };
 }
@@ -619,11 +614,8 @@ describe('offer use cases', () => {
       },
       item: {
         slug: 'item-one',
-        provider: 'stripe',
         product_ref: 'product-1',
-        endpoint_url: 'https://creator.example/api',
         service_id: 'service-1',
-        creator_connection_id: 'creator-connection-1',
         display_metadata: item.displayMetadata,
       },
     });
@@ -664,11 +656,8 @@ describe('offer use cases', () => {
         },
         item: {
           slug: 'item-one',
-          provider: 'stripe',
           product_ref: 'product-1',
-          endpoint_url: 'https://creator.example/api',
           service_id: 'service-1',
-          creator_connection_id: 'creator-connection-1',
           display_metadata: item.displayMetadata,
         },
       }),
@@ -868,22 +857,24 @@ describe('offer use cases', () => {
     );
   });
 
-  it("stores a coupon with the creator's provider reference", async () => {
+  it('creates a coupon without a provider reference', async () => {
     const { useCases, store } = fixture();
     await useCases.createCoupon('creator-1', {
       sellable_item_id: 'item-1',
       code: 'SAVE10',
       discount_type: 'percent',
       percent: 10,
-      provider_discount_ref: 'discount-1',
     });
     expect(store.createCoupon).toHaveBeenCalledWith(
       expect.objectContaining({
         request: expect.objectContaining({
-          provider_discount_ref: 'discount-1',
+          code: 'SAVE10',
+          percent: 10,
         }),
       }),
     );
+    const request = vi.mocked(store.createCoupon!).mock.calls[0]![0].request;
+    expect(request).not.toHaveProperty('provider_discount_ref');
   });
 
   it('updates a coupon without a provider call', async () => {
@@ -1021,11 +1012,8 @@ describe('offer use cases', () => {
         },
         item: {
           slug: 'item-one',
-          provider: 'stripe',
           product_ref: 'product-1',
-          endpoint_url: 'https://creator.example/api',
           service_id: 'service-1',
-          creator_connection_id: 'creator-connection-1',
           display_metadata: item.displayMetadata,
         },
       }),
@@ -1446,7 +1434,6 @@ describe('offer use cases', () => {
         slug: 'item-one',
         linkId: 'itemLink0001',
         planVersionId: 'plan-1',
-        provider: 'stripe',
         productRef: 'product-1',
         endpointUrl: 'https://old.example/api',
         creatorConnectionId: 'connection-1',

@@ -8,12 +8,7 @@ import type {
   ProjectView,
 } from '@hummingbird/contracts';
 import { api } from '../api';
-import {
-  formatDuration,
-  formatMoney,
-  majorToMinor,
-  providerName,
-} from '../format';
+import { formatDuration, formatMoney, majorToMinor } from '../format';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
 import { SetupPrerequisiteSheet } from './SetupSheets';
 import { ErrorNote, Field, Sheet } from './ui';
@@ -89,17 +84,13 @@ export function OfferWizard({
   );
   const [productRef, setProductRef] = useState('');
   const [serviceId, setServiceId] = useState(services[0]?.id ?? '');
-  const [endpointId, setEndpointId] = useState(connections[0]?.id ?? '');
-  const [provider, setProvider] = useState<'stripe' | 'paddle' | 'paypal'>(
-    'stripe',
-  );
   const [error, setError] = useState<unknown>(null);
   const [inline, setInline] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
 
-  const endpoint = connections.find((entry) => entry.id === endpointId);
   const service = services.find((entry) => entry.id === serviceId);
+  const offerSlug = uniqueSlug(slugify(displayName), items);
   const selectedPlan = livePlans.find((plan) => plan.name === planName);
 
   function next(event: FormEvent) {
@@ -121,10 +112,7 @@ export function OfferWizard({
     }
     if (step === 2) {
       if (!displayName.trim()) return setInline('Name the offer.');
-      if (!productRef.trim())
-        return setInline('Add the provider product reference.');
       if (!service) return setInline('Choose a service.');
-      if (!endpoint) return setInline('Choose the service endpoint.');
       setStep(3);
       return;
     }
@@ -136,14 +124,11 @@ export function OfferWizard({
     setBusy(true);
     setError(null);
     try {
-      const slug = uniqueSlug(slugify(displayName), items);
+      const slug = offerSlug;
       const shared = {
         slug,
-        provider,
-        product_ref: productRef.trim(),
-        endpoint_url: endpoint!.endpoint_url,
         service_id: service!.id,
-        creator_connection_id: endpoint!.id,
+        ...(productRef.trim() ? { product_ref: productRef.trim() } : {}),
         display_metadata: {
           name: displayName.trim(),
           description: description.trim(),
@@ -213,7 +198,10 @@ export function OfferWizard({
               <div className="k">Price</div>
               <div className="v">
                 {livePlans.length > 0 ? (
-                  <Field label="Plan">
+                  <Field
+                    label="Plan"
+                    help="Choose a plan the buyer pays for, or pick New plan to set the price and quota."
+                  >
                     <select
                       value={mode === 'existing' ? planName : '__new'}
                       onChange={(event) => {
@@ -238,14 +226,20 @@ export function OfferWizard({
                 ) : null}
                 {mode === 'new' ? (
                   <>
-                    <Field label="Plan name">
+                    <Field
+                      label="Plan name"
+                      help="The name shown in the console. Buyers see the offer name instead."
+                    >
                       <input
                         value={name}
                         onChange={(event) => setName(event.target.value)}
                         placeholder="Starter"
                       />
                     </Field>
-                    <Field label="Price">
+                    <Field
+                      label="Price"
+                      help="What the buyer pays for one purchase."
+                    >
                       <input
                         inputMode="decimal"
                         value={price}
@@ -253,7 +247,10 @@ export function OfferWizard({
                         placeholder="12.00"
                       />
                     </Field>
-                    <Field label="Currency">
+                    <Field
+                      label="Currency"
+                      help="The currency the buyer is charged in."
+                    >
                       <select
                         value={currency}
                         onChange={(event) => setCurrency(event.target.value)}
@@ -265,7 +262,10 @@ export function OfferWizard({
                         ))}
                       </select>
                     </Field>
-                    <Field label="Quota">
+                    <Field
+                      label="Quota"
+                      help="How many units the buyer can spend after redeeming the claim code."
+                    >
                       <input
                         inputMode="numeric"
                         value={quota}
@@ -273,7 +273,10 @@ export function OfferWizard({
                         placeholder="500"
                       />
                     </Field>
-                    <Field label="Unit">
+                    <Field
+                      label="Unit"
+                      help="What the quota counts, such as credits or requests."
+                    >
                       <select
                         value={unit}
                         onChange={(event) => setUnit(event.target.value)}
@@ -285,7 +288,10 @@ export function OfferWizard({
                         ))}
                       </select>
                     </Field>
-                    <Field label="Validity">
+                    <Field
+                      label="Validity"
+                      help="How long the buyer has to use the quota after redeeming the claim code."
+                    >
                       <select
                         value={validity}
                         onChange={(event) => setValidity(event.target.value)}
@@ -307,21 +313,30 @@ export function OfferWizard({
             <div className="sect first">
               <div className="k">Service</div>
               <div className="v">
-                <Field label="Display name" hint="the buyer sees this name">
+                <Field
+                  label="Display name"
+                  help="The buyer sees this name on the offer page."
+                >
                   <input
                     value={displayName}
                     onChange={(event) => setDisplayName(event.target.value)}
                     placeholder="Credit lookup"
                   />
                 </Field>
-                <Field label="Description">
+                <Field
+                  label="Description"
+                  help="Shown under the offer name on the buyer page."
+                >
                   <textarea
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}
                     placeholder="What the buyer gets"
                   />
                 </Field>
-                <Field label="Image">
+                <Field
+                  label="Image"
+                  help="Shown as the offer image on the buyer page."
+                >
                   <select
                     value={imageUrl}
                     onChange={(event) => setImageUrl(event.target.value)}
@@ -336,16 +351,23 @@ export function OfferWizard({
                     ))}
                   </select>
                 </Field>
-                <Field label="Provider product reference">
+                <Field
+                  label="Product reference"
+                  help="Sent to your service in the availability check to identify this product. Leave blank to use the offer slug."
+                >
                   <input
                     value={productRef}
                     onChange={(event) => setProductRef(event.target.value)}
-                    placeholder="pri_…"
+                    placeholder={
+                      displayName.trim()
+                        ? `Defaults to ${offerSlug}`
+                        : 'Defaults to the offer slug'
+                    }
                   />
                 </Field>
                 <Field
                   label="Service"
-                  hint="required · picks the Service URL the buyer's use link opens"
+                  help="Required. Picks the Service URL the buyer's use link opens."
                 >
                   {services.length > 0 ? (
                     <select
@@ -374,49 +396,6 @@ export function OfferWizard({
                       </a>
                     </span>
                   )}
-                </Field>
-                <Field label="Service endpoint">
-                  {connections.length > 0 ? (
-                    <select
-                      value={endpointId}
-                      onChange={(event) => setEndpointId(event.target.value)}
-                    >
-                      {connections.map((entry) => (
-                        <option key={entry.id} value={entry.id}>
-                          {entry.endpoint_url}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="mut">
-                      No endpoint yet.{' '}
-                      <a
-                        href="/setup/your-service"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          setSetupOpen(true);
-                        }}
-                      >
-                        Open Your service
-                      </a>
-                    </span>
-                  )}
-                </Field>
-                <Field label="Payment provider">
-                  <select
-                    value={provider}
-                    onChange={(event) =>
-                      setProvider(
-                        event.target.value as 'stripe' | 'paddle' | 'paypal',
-                      )
-                    }
-                  >
-                    {(['stripe', 'paddle', 'paypal'] as const).map((name) => (
-                      <option key={name} value={name}>
-                        {providerName(name)}
-                      </option>
-                    ))}
-                  </select>
                 </Field>
               </div>
             </div>
@@ -458,10 +437,6 @@ export function OfferWizard({
                   ) : (
                     '—'
                   )}
-                  <div className="mut">{endpoint?.endpoint_url}</div>
-                  <div className="mut">
-                    {providerName(provider)} · {productRef || '—'}
-                  </div>
                 </div>
               </div>
               <div className="sect">
@@ -494,7 +469,7 @@ export function OfferWizard({
             <button
               type="submit"
               className="btn"
-              disabled={busy || (step === 2 && (!service || !endpoint))}
+              disabled={busy || (step === 2 && !service)}
               aria-busy={busy || undefined}
             >
               {step === 3 ? 'Create & publish' : 'Next'}
@@ -508,13 +483,10 @@ export function OfferWizard({
       {setupOpen ? (
         <SetupPrerequisiteSheet
           projectId={project.id}
-          endpointUrl={
-            endpoint?.endpoint_url ?? connections[0]?.endpoint_url ?? null
-          }
+          endpointUrl={connections[0]?.endpoint_url ?? null}
           needsService={services.length === 0}
           onClose={() => setSetupOpen(false)}
-          onEndpointSaved={(connectionId) => {
-            setEndpointId(connectionId);
+          onEndpointSaved={() => {
             onRefresh();
           }}
           onServiceSaved={(saved) => {

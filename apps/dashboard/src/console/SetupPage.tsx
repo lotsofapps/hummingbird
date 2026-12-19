@@ -475,9 +475,9 @@ function ProjectSection({
         <div className="k">Payment paths</div>
         <div className="v">
           <p data-path-explanation="provider_checkout">
-            <b>Provider checkout.</b> Buyers pay on your provider's page —
-            Stripe, Paddle, PayPal, WeChat, Alipay, any link. Clicking Buy sends
-            them there. Needs: the URL.
+            <b>Provider checkout.</b> Buyers pay on your checkout page — any
+            payment service or link. Clicking Buy sends them there. Needs: the
+            URL.
           </p>
           <p data-path-explanation="direct_sale">
             <b>Direct sale.</b> You collect payment your own way; every cent
@@ -787,8 +787,8 @@ function ModeConfigSheet({
                 onChange={(event) => setProviderCheckout(event.target.checked)}
               />
               <span>
-                <b>Provider checkout.</b> Buyers pay on your provider&apos;s
-                page. Needs a checkout URL.
+                <b>Provider checkout.</b> Buyers pay on your checkout page.
+                Needs a checkout URL.
               </span>
             </label>
             {providerCheckout ? (

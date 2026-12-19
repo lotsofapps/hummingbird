@@ -2,12 +2,7 @@ import { useCallback, useState } from 'react';
 import type { ClaimRedemptionResponse } from '@hummingbird/contracts';
 import { api, errorMessage } from '@hummingbird/buyer-ui';
 import { ErrorBanner, Loading } from '@hummingbird/buyer-ui';
-import {
-  formatDuration,
-  formatMoney,
-  providerName,
-  shortId,
-} from '@hummingbird/buyer-ui';
+import { formatDuration, formatMoney, shortId } from '@hummingbird/buyer-ui';
 import { useRemote } from '@hummingbird/buyer-ui';
 import { BuyerShell } from '@hummingbird/buyer-ui';
 import { endpointHost, ReceiptAccess, ReceiptShell } from './Receipt';
@@ -72,7 +67,7 @@ export function PurchasePage() {
   const live = accessActive && (useLink !== null || !hasServiceUrl);
 
   return (
-    <BuyerShell provider={status?.provider}>
+    <BuyerShell>
       {remote.loading ? <Loading /> : null}
       {remote.error ? <ErrorBanner message={remote.error} /> : null}
 
@@ -130,7 +125,6 @@ export function PurchasePage() {
               value: formatMoney(status.price_minor, status.currency),
               mono: true,
             },
-            { label: 'Provider', value: providerName(status.provider) },
             {
               label: 'Endpoint',
               value: endpointHost(status.endpoint_url),
@@ -181,8 +175,8 @@ export function PurchasePage() {
 
           {!paid && !expired ? (
             <p className="receipt-wait">
-              The payment provider has not confirmed this order yet. This page
-              refreshes itself when payment arrives.
+              Payment has not been confirmed yet. This page refreshes itself
+              when payment arrives.
             </p>
           ) : null}
 

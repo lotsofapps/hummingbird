@@ -317,11 +317,8 @@ try {
         project_id: project.id,
         slug: `smoke-${runId}`,
         plan_version_id: plan.id,
-        provider: 'paddle',
         product_ref: 'product-1',
-        endpoint_url: creatorEndpoint,
         service_id: service.id,
-        creator_connection_id: creatorConnectionId,
         display_metadata: {
           name: 'Placeholder item',
           description: 'Sold by the buyer smoke run.',
@@ -332,14 +329,6 @@ try {
     )
   ).payload;
   pass('item', item.slug);
-
-  // Checkout refuses an item with no provider price link.
-  await call(
-    'PUT',
-    `/v1/items/${item.id}/provider-price`,
-    { plan_version_id: plan.id, provider_price_id: 'price-smoke' },
-    creatorAuth,
-  );
 
   const published = (
     await call(

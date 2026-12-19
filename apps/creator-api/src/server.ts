@@ -16,17 +16,12 @@ import {
   createBalanceUseCase,
   createEntitlementRevocationUseCase,
 } from '@hummingbird/application';
-import type {
-  FeeModelStore,
-  FeeQuoteInput,
-} from '@hummingbird/application/fees';
 import {
   CreatorEndpointInUseError,
   CreatorEndpointNotFoundError,
   CreatorEndpointUnreachableError,
   createCreatorEndpointUseCases,
 } from '@hummingbird/application/creator-endpoints';
-import { createFeeQuoteUseCases } from '@hummingbird/application/fees';
 import type { OfferStore } from '@hummingbird/application/offers';
 import {
   createOfferUseCases,
@@ -56,7 +51,6 @@ import {
   sessionTtlMs,
 } from '@hummingbird/application/session';
 import {
-  acknowledgeProviderPriceRequest,
   attachCreatorEndpointRequest,
   saveCreatorEndpointRequest,
   saveOfferOptionsRequest,
@@ -79,7 +73,6 @@ import {
   paidNoticeRequest,
   projectListQuery,
   projectQuery,
-  providerFeeQuery,
   provisionCreatorRequest,
   recoveryHandleRequest,
   recoveryRequest,
@@ -147,7 +140,6 @@ export type CreatorApiDependencies = {
   offers: OfferStore;
   reads: CreatorReadStore;
   ledger: Ledger;
-  fees: FeeModelStore;
   notifications: NotificationUseCases;
   servicePlan?: ServicePlanUseCases | undefined;
   creator: CreatorService;
@@ -227,7 +219,6 @@ export function createServer({
   offers,
   reads,
   ledger,
-  fees,
   notifications,
   servicePlan,
   creator,
@@ -498,7 +489,6 @@ export function createServer({
   const readUseCases = createReadUseCases(reads, encryption);
   const balanceUseCase = createBalanceUseCase(ledger);
   const revocations = createEntitlementRevocationUseCase(ledger);
-  const feeQuotes = createFeeQuoteUseCases(fees);
   const signInProviders = auth?.providers ?? [];
   const sessions =
     auth && signInProviders[0]
@@ -1792,45 +1782,6 @@ export function createServer({
     },
   );
 
-  app.get('/v1/provider/catalog', async (request, reply) => {
-    const creatorId = await creatorIdFrom(
-      request.headers.authorization,
-      request.headers.cookie,
-    );
-    if (!creatorId) return unauthorized(reply, 'creator key');
-    try {
-      return {
-        items: await offersUseCases.providerCatalog(creatorId),
-      };
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
-  app.put<{ Params: { id: string } }>(
-    '/v1/items/:id/provider-price',
-    async (request, reply) => {
-      const creatorId = await creatorIdFrom(
-        request.headers.authorization,
-        request.headers.cookie,
-      );
-      if (!creatorId) return unauthorized(reply, 'creator key');
-      if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
-      const parsed = acknowledgeProviderPriceRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
-      try {
-        return await offersUseCases.acknowledgeProviderPrice(
-          creatorId,
-          request.params.id,
-          creatorId,
-          parsed.data,
-        );
-      } catch (error) {
-        return sendError(reply, error);
-      }
-    },
-  );
-
   app.get('/v1/coupons', async (request, reply) => {
     const creatorId = await creatorIdFrom(
       request.headers.authorization,
@@ -2345,34 +2296,6 @@ export function createServer({
     if (!parsed.success) return invalid(reply);
     try {
       return await notifications.set(creatorId, parsed.data.email);
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
-  app.get<{
-    Querystring: {
-      price_minor?: string;
-      currency?: string;
-      country?: string;
-      buyer_region?: string;
-    };
-  }>('/v1/provider-fees', async (request, reply) => {
-    const creatorId = await creatorIdFrom(
-      request.headers.authorization,
-      request.headers.cookie,
-    );
-    if (!creatorId) return unauthorized(reply, 'creator key');
-    const parsed = providerFeeQuery.safeParse(request.query);
-    if (!parsed.success) return invalid(reply);
-    try {
-      const quote: FeeQuoteInput = {
-        priceMinor: parsed.data.price_minor,
-        currency: parsed.data.currency,
-        creatorCountry: parsed.data.country,
-        buyerRegion: parsed.data.buyer_region,
-      };
-      return await feeQuotes.quote(quote);
     } catch (error) {
       return sendError(reply, error);
     }

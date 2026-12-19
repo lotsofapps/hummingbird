@@ -66,11 +66,8 @@ function startOffer(slug = 'item-one', planName = 'starter') {
     },
     item: {
       slug,
-      provider: 'stripe',
       product_ref: 'product-1',
-      endpoint_url: endpointUrl,
       service_id: serviceId,
-      creator_connection_id: creatorConnectionId,
       display_metadata: {
         name: 'Starter',
         description: 'A starter item',
@@ -176,7 +173,6 @@ async function startHarness(): Promise<void> {
     offers,
     reads: {} as CreatorReadStore,
     ledger: { balance: async () => null } as unknown as Ledger,
-    fees: { listFeeModels: async () => [] },
     notifications: { set: async () => ({ email: null }) },
     servicePlan: createServicePlanUseCases({
       store: new PostgresServicePlanStore(pool),
@@ -235,7 +231,6 @@ suite('creator-api combined offer integration', () => {
       project_id: projectId,
       slug: 'item-one',
       plan_version_id: offer.plan.id,
-      provider: 'stripe',
       product_ref: 'product-1',
       endpoint_url: endpointUrl,
       service_id: serviceId,
@@ -295,7 +290,7 @@ suite('creator-api combined offer integration', () => {
       project_id: string;
       slug: string;
       plan_version_id: string;
-      provider: string;
+      provider: string | null;
       product_ref: string;
       endpoint_url: string;
       creator_connection_id: string;
@@ -314,7 +309,7 @@ suite('creator-api combined offer integration', () => {
         project_id: projectId,
         slug: 'item-one',
         plan_version_id: offer.plan.id,
-        provider: 'stripe',
+        provider: null,
         product_ref: 'product-1',
         endpoint_url: endpointUrl,
         creator_connection_id: creatorConnectionId,
@@ -372,7 +367,6 @@ suite('creator-api combined offer integration', () => {
         id: offer.item.id,
         slug: 'item-one',
         plan_version_id: offer.plan.id,
-        provider: 'stripe',
       }),
     ]);
   });

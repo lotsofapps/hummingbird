@@ -141,11 +141,8 @@ export const createItemRequest = z.object({
   project_id: projectId,
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,127}$/),
   plan_version_id: z.string().uuid(),
-  provider: z.enum(['stripe', 'paddle', 'paypal']),
-  product_ref: z.string().min(1).max(255),
-  endpoint_url: z.string().url().max(2000),
+  product_ref: z.string().trim().max(255).optional(),
   service_id: z.string().uuid(),
-  creator_connection_id: z.string().uuid(),
   display_metadata: displayMetadata,
 });
 
@@ -169,11 +166,8 @@ export const createOfferRequest = z.object({
 export const updateItemRequest = z.object({
   project_id: projectId,
   plan_version_id: z.string().uuid().optional(),
-  provider: z.enum(['stripe', 'paddle', 'paypal']).optional(),
-  product_ref: z.string().min(1).max(255).optional(),
-  endpoint_url: z.string().url().max(2000).optional(),
+  product_ref: z.string().trim().max(255).optional(),
   service_id: z.string().uuid().optional(),
-  creator_connection_id: z.string().uuid().optional(),
   display_metadata: displayMetadata.optional(),
   presentation: itemPresentation.optional(),
 });
@@ -353,7 +347,6 @@ export type ItemView = {
   slug: string;
   link_id: string;
   plan_version_id: string;
-  provider: 'stripe' | 'paddle' | 'paypal';
   product_ref: string;
   endpoint_url: string;
   service_id: string | null;
@@ -384,40 +377,16 @@ export type PlanDeletedView = {
   versions: number;
 };
 
-/** One item with the Plan version it names and its provider price link. */
+/** One item with the Plan version it names. */
 export type ItemDetailView = {
   item: ItemView;
   plan_version: PlanView;
-  provider_price_id: string | null;
 };
 
 /** The result of the one-step offer wizard: both objects, fully formed. */
 export type CreateOfferView = {
   plan: PlanView;
   item: ItemView;
-};
-
-export type ProviderCatalogItem = {
-  sellable_item_id: string;
-  slug: string;
-  plan_version_id: string;
-  price_minor: number;
-  currency: string;
-  quota: number;
-  provider: 'stripe' | 'paddle' | 'paypal';
-  provider_price_id: string | null;
-};
-
-export type ProviderCatalog = {
-  items: ProviderCatalogItem[];
-};
-
-export type ProviderPriceLinkView = {
-  sellable_item_id: string;
-  plan_version_id: string;
-  provider: 'stripe' | 'paddle' | 'paypal';
-  provider_price_id: string;
-  acknowledged_at: string;
 };
 
 export type CouponView = {
@@ -434,7 +403,6 @@ export type CouponView = {
   reserved_count: number;
   redeemed_count: number;
   active: boolean;
-  provider_discount_ref: string;
 };
 
 export type CouponsView = {

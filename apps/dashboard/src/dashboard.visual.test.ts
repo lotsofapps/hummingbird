@@ -87,7 +87,6 @@ const item = {
   slug: 'demo-item',
   link_id: 'demoLink1234',
   plan_version_id: plan.id,
-  provider: 'stripe',
   product_ref: 'prod_demo_1',
   endpoint_url: 'https://creator.example/metadata',
   service_id: null,
@@ -150,7 +149,6 @@ const coupon = {
   reserved_count: 2,
   redeemed_count: 3,
   active: true,
-  provider_discount_ref: 'discount_demo_1',
 };
 
 const order = {
@@ -159,7 +157,6 @@ const order = {
   sellable_item_id: item.id,
   slug: item.slug,
   plan_version_id: plan.id,
-  provider: 'stripe',
   payment_status: 'paid',
   fulfillment_status: 'fulfilled',
   price_minor: 2000,
@@ -1884,10 +1881,38 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        await page.getByLabel('Display name').fill('Demo service');
         await page
-          .getByLabel('Provider product reference')
-          .fill('prod_demo_new');
+          .getByLabel('Display name', { exact: true })
+          .fill('Demo service');
+        const productRefField = page.getByLabel('Product reference', {
+          exact: true,
+        });
+        expect(await productRefField.getAttribute('placeholder')).toBe(
+          'Defaults to demo-service',
+        );
+        const wizardSheet = page.locator('.sheet');
+        expect(
+          await wizardSheet
+            .getByText('Service endpoint', { exact: true })
+            .count(),
+        ).toBe(0);
+        expect(
+          await wizardSheet
+            .getByText('Payment provider', { exact: true })
+            .count(),
+        ).toBe(0);
+        const productHelp = wizardSheet.getByRole('button', {
+          name: 'About Product reference',
+        });
+        expect(await productHelp.getAttribute('aria-expanded')).toBe('false');
+        const productHelpId = await productHelp.getAttribute('aria-controls');
+        expect(productHelpId).toBeTruthy();
+        expect(await page.locator(`[id="${productHelpId}"]`).count()).toBe(0);
+        await productHelp.click();
+        expect(await productHelp.getAttribute('aria-expanded')).toBe('true');
+        expect(
+          await page.locator(`[id="${productHelpId}"]`).innerText(),
+        ).toContain('Leave blank to use the offer slug.');
         const serviceSelect = page
           .locator('.sheet')
           .getByRole('combobox', { name: 'Service', exact: true });
@@ -1905,6 +1930,7 @@ describe('dashboard visual', () => {
         expect(reviewText).toContain('Starter · v1');
         expect(reviewText).toContain('Credit lookup');
         expect(reviewText).toContain('https://creator.example/use');
+        expect(reviewText).not.toContain('Stripe');
         await page.getByRole('button', { name: 'Create & publish' }).click();
 
         await expect
@@ -1921,7 +1947,6 @@ describe('dashboard visual', () => {
             plan_version_id: plan.id,
             slug: 'demo-service',
             service_id: 'service_1',
-            creator_connection_id: 'connection_1',
           });
         await expect
           .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
@@ -1980,9 +2005,11 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        await page.getByLabel('Display name').fill('Demo service');
         await page
-          .getByLabel('Provider product reference')
+          .getByLabel('Display name', { exact: true })
+          .fill('Demo service');
+        await page
+          .getByLabel('Product reference', { exact: true })
           .fill('prod_demo_new');
         await page
           .locator('.sheet')
@@ -2006,7 +2033,6 @@ describe('dashboard visual', () => {
           )
           .toMatchObject({
             service_id: 'service_2',
-            creator_connection_id: 'connection_1',
           });
         expect(failures).toEqual([]);
       } finally {
@@ -2067,21 +2093,29 @@ describe('dashboard visual', () => {
           .poll(() => planSelect.locator('option').count(), { timeout: 15_000 })
           .toBe(2);
         await planSelect.selectOption('__new');
-        await page.getByLabel('Plan name').fill('Growth');
+        await page.getByLabel('Plan name', { exact: true }).fill('Growth');
         await page.getByPlaceholder('12.00').fill('12.50');
-        await page.getByLabel('Currency').selectOption('EUR');
-        await page.getByLabel('Quota').fill('500');
-        await page.getByLabel('Unit').selectOption('requests');
-        await page.getByLabel('Validity').selectOption('7776000');
+        await page.getByLabel('Currency', { exact: true }).selectOption('EUR');
+        await page.getByLabel('Quota', { exact: true }).fill('500');
+        await page.getByLabel('Unit', { exact: true }).selectOption('requests');
+        await page
+          .getByLabel('Validity', { exact: true })
+          .selectOption('7776000');
         await page.getByRole('button', { name: 'Next' }).click();
 
         await visible(
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        await page.getByLabel('Display name').fill('Kept offer');
-        await page.getByLabel('Description').fill('Kept description');
-        await page.getByLabel('Provider product reference').fill('prod_kept');
+        await page
+          .getByLabel('Display name', { exact: true })
+          .fill('Kept offer');
+        await page
+          .getByLabel('Description', { exact: true })
+          .fill('Kept description');
+        await page
+          .getByLabel('Product reference', { exact: true })
+          .fill('prod_kept');
 
         await page
           .getByRole('link', { name: 'Open Your service' })
@@ -2108,14 +2142,16 @@ describe('dashboard visual', () => {
           .poll(() => serviceSelect.inputValue(), { timeout: 15_000 })
           .toBe('service_new');
         expect(new URL(page.url()).pathname).toBe('/offers');
-        expect(await page.getByLabel('Display name').inputValue()).toBe(
-          'Kept offer',
-        );
-        expect(await page.getByLabel('Description').inputValue()).toBe(
-          'Kept description',
-        );
         expect(
-          await page.getByLabel('Provider product reference').inputValue(),
+          await page.getByLabel('Display name', { exact: true }).inputValue(),
+        ).toBe('Kept offer');
+        expect(
+          await page.getByLabel('Description', { exact: true }).inputValue(),
+        ).toBe('Kept description');
+        expect(
+          await page
+            .getByLabel('Product reference', { exact: true })
+            .inputValue(),
         ).toBe('prod_kept');
 
         await page
@@ -2126,9 +2162,13 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Price' }),
           'price step after add',
         );
-        expect(await page.getByLabel('Plan name').inputValue()).toBe('Growth');
+        expect(
+          await page.getByLabel('Plan name', { exact: true }).inputValue(),
+        ).toBe('Growth');
         expect(await page.getByPlaceholder('12.00').inputValue()).toBe('12.50');
-        expect(await page.getByLabel('Quota').inputValue()).toBe('500');
+        expect(
+          await page.getByLabel('Quota', { exact: true }).inputValue(),
+        ).toBe('500');
         await page.getByRole('button', { name: 'Next' }).click();
         await visible(
           page.getByRole('heading', { level: 3, name: 'Service' }),
@@ -2167,11 +2207,8 @@ describe('dashboard visual', () => {
             },
             item: {
               slug: 'kept-offer',
-              provider: 'stripe',
               product_ref: 'prod_kept',
-              endpoint_url: 'https://creator.example/metadata',
               service_id: 'service_new',
-              creator_connection_id: 'connection_1',
               display_metadata: {
                 name: 'Kept offer',
                 description: 'Kept description',
@@ -2237,7 +2274,9 @@ describe('dashboard visual', () => {
         await editSheet
           .getByRole('textbox', { name: 'Name', exact: true })
           .fill('Kept name');
-        await editSheet.getByLabel('Description').fill('Kept description');
+        await editSheet
+          .getByLabel('Description', { exact: true })
+          .fill('Kept description');
         await editSheet
           .getByRole('link', { name: 'Open Your service' })
           .click();
@@ -2268,9 +2307,11 @@ describe('dashboard visual', () => {
             .getByRole('textbox', { name: 'Name', exact: true })
             .inputValue(),
         ).toBe('Kept name');
-        expect(await editSheet.getByLabel('Description').inputValue()).toBe(
-          'Kept description',
-        );
+        expect(
+          await editSheet
+            .getByLabel('Description', { exact: true })
+            .inputValue(),
+        ).toBe('Kept description');
         await editSheet.getByRole('button', { name: 'Save' }).click();
 
         await expect
@@ -2384,10 +2425,14 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        await page.getByLabel('Display name').fill('Endpoint offer');
-        await page.getByLabel('Description').fill('Kept description');
         await page
-          .getByLabel('Provider product reference')
+          .getByLabel('Display name', { exact: true })
+          .fill('Endpoint offer');
+        await page
+          .getByLabel('Description', { exact: true })
+          .fill('Kept description');
+        await page
+          .getByLabel('Product reference', { exact: true })
           .fill('prod_endpoint');
 
         await page
@@ -2419,30 +2464,23 @@ describe('dashboard visual', () => {
         const serviceSelect = page
           .locator('.sheet')
           .getByRole('combobox', { name: 'Service', exact: true });
-        const endpointSelect = page
-          .locator('.sheet .field', { hasText: 'Service endpoint' })
-          .locator('select');
         await expect
           .poll(() => serviceSelect.inputValue(), { timeout: 15_000 })
           .toBe('service_new');
-        await expect
-          .poll(() => endpointSelect.inputValue(), { timeout: 15_000 })
-          .toBe('connection_new');
         expect(await serviceSelect.locator('option').allTextContents()).toEqual(
           ['Endpoint service · https://new.example/use'],
         );
-        expect(
-          await endpointSelect.locator('option').allTextContents(),
-        ).toEqual([endpointUrl]);
         expect(new URL(page.url()).pathname).toBe('/offers');
-        expect(await page.getByLabel('Display name').inputValue()).toBe(
-          'Endpoint offer',
-        );
-        expect(await page.getByLabel('Description').inputValue()).toBe(
-          'Kept description',
-        );
         expect(
-          await page.getByLabel('Provider product reference').inputValue(),
+          await page.getByLabel('Display name', { exact: true }).inputValue(),
+        ).toBe('Endpoint offer');
+        expect(
+          await page.getByLabel('Description', { exact: true }).inputValue(),
+        ).toBe('Kept description');
+        expect(
+          await page
+            .getByLabel('Product reference', { exact: true })
+            .inputValue(),
         ).toBe('prod_endpoint');
 
         expect(written).toContainEqual({
@@ -2471,7 +2509,6 @@ describe('dashboard visual', () => {
         const reviewText = await page.locator('.sheet').innerText();
         expect(reviewText).toContain('Endpoint service');
         expect(reviewText).toContain('https://new.example/use');
-        expect(reviewText).toContain(endpointUrl);
         await page.getByRole('button', { name: 'Create & publish' }).click();
 
         await expect
@@ -2487,11 +2524,8 @@ describe('dashboard visual', () => {
             project_id: project.id,
             plan_version_id: plan.id,
             slug: 'endpoint-offer',
-            provider: 'stripe',
             product_ref: 'prod_endpoint',
-            endpoint_url: endpointUrl,
             service_id: 'service_new',
-            creator_connection_id: 'connection_new',
             display_metadata: {
               name: 'Endpoint offer',
               description: 'Kept description',
@@ -2623,7 +2657,32 @@ describe('dashboard visual', () => {
         await page.getByRole('link', { name: 'Edit' }).click();
         const sheet = page.locator('.sheet.wide');
         await visible(sheet, 'edit sheet');
-        const field = sheet.getByLabel('Service');
+        expect(
+          await sheet.getByText('Service endpoint', { exact: true }).count(),
+        ).toBe(0);
+        expect(
+          await sheet.getByText('Payment provider', { exact: true }).count(),
+        ).toBe(0);
+        const editProductRef = sheet.getByLabel('Product reference', {
+          exact: true,
+        });
+        expect(await editProductRef.getAttribute('placeholder')).toBe(
+          'Defaults to demo-item',
+        );
+        expect(await editProductRef.inputValue()).toBe('prod_demo_1');
+        const layoutHelp = sheet.getByRole('button', { name: 'About Layout' });
+        expect(await layoutHelp.getAttribute('aria-expanded')).toBe('false');
+        await layoutHelp.click();
+        expect(await layoutHelp.getAttribute('aria-expanded')).toBe('true');
+        const serviceHelp = sheet.getByRole('button', {
+          name: 'About Service',
+        });
+        expect(await serviceHelp.getAttribute('aria-expanded')).toBe('false');
+        expect(await sheet.locator('.help-text').count()).toBe(1);
+        await serviceHelp.click();
+        expect(await serviceHelp.getAttribute('aria-expanded')).toBe('true');
+        expect(await sheet.locator('.help-text').count()).toBe(2);
+        const field = sheet.getByLabel('Service', { exact: true });
         expect(await field.getAttribute('aria-required')).toBe('true');
         expect(await field.inputValue()).toBe('');
         await sheet.getByRole('button', { name: 'Save' }).click();
@@ -2676,9 +2735,11 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        await page.getByLabel('Display name').fill('Demo item');
         await page
-          .getByLabel('Provider product reference')
+          .getByLabel('Display name', { exact: true })
+          .fill('Demo item');
+        await page
+          .getByLabel('Product reference', { exact: true })
           .fill('prod_demo_new');
         await page.getByRole('button', { name: 'Next' }).click();
         await visible(
@@ -2836,7 +2897,6 @@ describe('dashboard visual', () => {
             [`/v1/items/${offerId}`]: {
               item: secondItem,
               plan_version: secondPlan,
-              provider_price_id: null,
             },
             '/v1/plans?project_id=project_2': [secondPlan],
             '/v1/orders?project_id=project_2&limit=100': [],
@@ -4015,7 +4075,6 @@ describe('dashboard visual', () => {
             [`/v1/items/${offerId}`]: {
               item: secondItem,
               plan_version: secondPlan,
-              provider_price_id: null,
             },
             '/v1/plans?project_id=project_2': [secondPlan],
             '/v1/orders?project_id=project_2&limit=100': [],
@@ -4444,7 +4503,7 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Rename' }).click();
         const sheet = page.locator('.sheet');
         await visible(sheet, 'rename sheet');
-        await sheet.getByLabel('Name', { exact: true }).fill('Northline');
+        await sheet.getByLabel('Name').fill('Northline');
         await sheet.getByRole('button', { name: 'Save' }).click();
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
@@ -4851,6 +4910,75 @@ describe('dashboard visual', () => {
           .poll(() => written.at(-1)?.path, { timeout: 15_000 })
           .toBe('/v1/coupons/coupon_1/deactivate');
         expect(written.at(-1)).toMatchObject({ method: 'POST' });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'creates a coupon without a provider discount reference and reveals help on click',
+    { timeout: 120_000 },
+    async () => {
+      const created = {
+        ...coupon,
+        id: 'coupon_new',
+        code: 'NEW25',
+        percent: 25,
+        max_redemptions: null,
+        reserved_count: 0,
+        redeemed_count: 0,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        {
+          written,
+          replies: { '/v1/coupons': { status: 201, body: created } },
+        },
+      );
+      try {
+        await page.getByRole('link', { name: 'New coupon' }).click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'new coupon sheet');
+        expect(
+          await sheet
+            .getByText('Provider discount reference', { exact: true })
+            .count(),
+        ).toBe(0);
+        expect(await sheet.locator('.help-text').count()).toBe(0);
+        const codeHelp = sheet.getByRole('button', { name: 'About Code' });
+        expect(await codeHelp.getAttribute('aria-expanded')).toBe('false');
+        const codeHelpId = await codeHelp.getAttribute('aria-controls');
+        expect(codeHelpId).toBeTruthy();
+        expect(await page.locator(`[id="${codeHelpId}"]`).count()).toBe(0);
+        await codeHelp.click();
+        expect(await codeHelp.getAttribute('aria-expanded')).toBe('true');
+        const helpText = page.locator(`[id="${codeHelpId}"]`);
+        await visible(helpText, 'coupon code help');
+        expect(await helpText.innerText()).toContain('not case sensitive');
+        await sheet.getByLabel('Code', { exact: true }).fill('new25');
+        await sheet.getByLabel('Percent', { exact: true }).fill('25');
+        await sheet.getByRole('button', { name: 'Create coupon' }).click();
+        await expect
+          .poll(() => written.at(-1), { timeout: 15_000 })
+          .toMatchObject({
+            path: '/v1/coupons',
+            method: 'POST',
+            body: {
+              sellable_item_id: item.id,
+              code: 'NEW25',
+              discount_type: 'percent',
+              percent: 25,
+            },
+          });
+        expect(written.at(-1)?.body).not.toHaveProperty(
+          'provider_discount_ref',
+        );
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -5445,7 +5573,6 @@ describe('dashboard visual', () => {
         channel: 'WeChat',
         payment_code: 'WX-2026-000123',
         ticket_state: 'spent',
-        provider: 'stripe',
       };
       const { page, failures } = await openPage(
         browser!,
@@ -6081,11 +6208,14 @@ describe('dashboard visual', () => {
             parseFloat(getComputedStyle(node).fontSize),
           );
           expect(layoutSize).toBeGreaterThanOrEqual(13);
-          const hints = offer.page.locator('.layout-choice span');
-          expect(await hints.count()).toBeGreaterThan(0);
-          const hintSize = await hints
-            .first()
-            .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+          await offer.page
+            .getByRole('button', { name: 'About Layout', exact: true })
+            .click();
+          const hint = offer.page.locator('.layout-block .help-text');
+          await visible(hint, 'layout help');
+          const hintSize = await hint.evaluate((node) =>
+            parseFloat(getComputedStyle(node).fontSize),
+          );
           expect(hintSize).toBeGreaterThanOrEqual(13);
           expect(offer.failures).toEqual([]);
         } finally {

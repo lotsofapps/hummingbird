@@ -15,8 +15,6 @@ import type {
   CouponView,
   ItemView,
   PlanDeletedView,
-  ProviderCatalogItem,
-  ProviderPriceLinkView,
 } from '@hummingbird/contracts';
 import { presentationView } from '@hummingbird/contracts';
 import {
@@ -436,7 +434,6 @@ type ItemRow = {
   slug: string;
   link_id: string;
   plan_version_id: string;
-  provider: ItemView['provider'];
   product_ref: string;
   endpoint_url: string;
   service_id: string | null;
@@ -459,7 +456,6 @@ function itemRecord(row: ItemRow): ItemRecord {
     slug: row.slug,
     linkId: row.link_id,
     planVersionId: row.plan_version_id,
-    provider: row.provider,
     productRef: row.product_ref,
     endpointUrl: row.endpoint_url,
     serviceId: row.service_id,
@@ -490,13 +486,11 @@ type CouponRow = {
   reserved_count: number;
   redeemed_count: number;
   active: boolean;
-  provider_discount_ref: string;
 };
 
 const couponColumns = `id, sellable_item_id, code, normalized_code,
   discount_type, percent, amount_minor, currency, starts_at, ends_at,
-  max_redemptions, reserved_count, redeemed_count, active,
-  provider_discount_ref`;
+  max_redemptions, reserved_count, redeemed_count, active`;
 
 function couponView(row: CouponRow): CouponView {
   return {
@@ -513,7 +507,6 @@ function couponView(row: CouponRow): CouponView {
     reserved_count: row.reserved_count,
     redeemed_count: row.redeemed_count,
     active: row.active,
-    provider_discount_ref: row.provider_discount_ref,
   };
 }
 
@@ -527,7 +520,7 @@ function couponError(error: unknown): never {
 }
 
 const itemColumns = `item.id, item.project_id, item.slug, item.link_id,
-  item.plan_version_id, item.provider, item.product_ref,
+  item.plan_version_id, item.product_ref,
   item.endpoint_url, item.service_id, item_service.name AS service_name,
   item_service.normalized_path AS service_path,
   endpoint.endpoint_url AS service_endpoint_url,
@@ -590,8 +583,6 @@ function itemColumnValue(
   switch (requestKey) {
     case 'plan_version_id':
       return row.plan_version_id;
-    case 'provider':
-      return row.provider;
     case 'product_ref':
       return row.product_ref;
     case 'endpoint_url':
@@ -633,32 +624,24 @@ async function requireProjectService(
   );
 }
 
-async function requireConnectionEndpoint(
-  client: PoolClient,
+async function projectCreatorEndpoint(
+  client: Pick<PoolClient, 'query'>,
   creatorId: string,
   projectId: string,
-  connectionId: string,
-  endpointUrl: string,
-): Promise<string> {
-  const connection = await client.query<{ endpoint_url: string }>(
-    `SELECT endpoint_url FROM creator_connection
-     WHERE creator_id = $1 AND project_id = $2 AND id = $3`,
-    [creatorId, projectId, connectionId],
+): Promise<{ id: string; endpointUrl: string } | null> {
+  const result = await client.query<{ id: string; endpoint_url: string }>(
+    `SELECT id, endpoint_url FROM creator_connection
+     WHERE creator_id = $1 AND project_id = $2
+     ORDER BY created_at DESC, id DESC
+     LIMIT 1`,
+    [creatorId, projectId],
   );
-  const endpoint = connection.rows[0]?.endpoint_url;
-  if (endpoint === undefined)
-    throw new CommerceError(
-      'invalid_request',
-      'creator connection does not belong to the project',
-    );
-  const stored = parseCreatorEndpoint(endpoint);
-  const requested = parseCreatorEndpoint(endpointUrl);
-  if (stored === null || requested === null || stored !== requested)
-    throw new CommerceError(
-      'invalid_request',
-      'item endpoint must match the creator connection endpoint',
-    );
-  return requested;
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    endpointUrl: parseCreatorEndpoint(row.endpoint_url) ?? row.endpoint_url,
+  };
 }
 
 async function insertFirstPlanVersion(
@@ -728,20 +711,19 @@ async function insertItemRow(
       'invalid_request',
       'plan version does not belong to the project',
     );
-  const endpointUrl = await requireConnectionEndpoint(
-    client,
-    creatorId,
-    projectId,
-    item.creator_connection_id,
-    item.endpoint_url,
-  );
   await requireProjectService(client, creatorId, projectId, item.service_id);
+  const endpoint = await projectCreatorEndpoint(client, creatorId, projectId);
+  if (!endpoint)
+    throw new CommerceError(
+      'invalid_request',
+      'Set the Creator endpoint URL first.',
+    );
   const inserted = await client.query<{ id: string }>(
     `INSERT INTO sellable_item
-      (creator_id, project_id, slug, link_id, plan_version_id, provider,
+      (creator_id, project_id, slug, link_id, plan_version_id,
        product_ref, endpoint_url, service_id, creator_connection_id,
        display_metadata, created_at, stage)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'draft')
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'draft')
      RETURNING id`,
     [
       creatorId,
@@ -749,11 +731,10 @@ async function insertItemRow(
       item.slug,
       linkId,
       item.plan_version_id,
-      item.provider,
-      item.product_ref,
-      endpointUrl,
+      item.product_ref?.trim() || item.slug,
+      endpoint.endpointUrl,
       item.service_id,
-      item.creator_connection_id,
+      endpoint.id,
       item.display_metadata,
       now,
     ],
@@ -1334,10 +1315,7 @@ export class PostgresOfferStore implements OfferStore {
                 AND plan_version_id = ANY($2::uuid[])) AS orders,
              (SELECT count(*)::int FROM entitlement
               WHERE creator_id = $1
-                AND plan_version_id = ANY($2::uuid[])) AS entitlements,
-             (SELECT count(*)::int FROM provider_price_link
-              WHERE creator_id = $1
-                AND plan_version_id = ANY($2::uuid[])) AS price_links`,
+                AND plan_version_id = ANY($2::uuid[])) AS entitlements`,
           [creatorId, ids],
         );
         const counts = refs.rows[0]!;
@@ -1350,12 +1328,6 @@ export class PostgresOfferStore implements OfferStore {
           reasons.push(
             `${counts.entitlements} ${
               counts.entitlements === 1 ? 'entitlement' : 'entitlements'
-            }`,
-          );
-        if (counts.price_links > 0)
-          reasons.push(
-            `${counts.price_links} provider price ${
-              counts.price_links === 1 ? 'link' : 'links'
             }`,
           );
         if (reasons.length)
@@ -1772,48 +1744,41 @@ export class PostgresOfferStore implements OfferStore {
             );
           }
         }
-        if (changes.service_id !== undefined)
+        let derived: {
+          endpoint_url: string;
+          creator_connection_id: string;
+        } | null = null;
+        if (changes.service_id !== undefined) {
           await requireProjectService(
             client,
             creatorId,
             projectId,
             changes.service_id,
           );
-        let normalizedEndpointUrl: string | undefined;
-        if (
-          changes.endpoint_url !== undefined ||
-          changes.creator_connection_id !== undefined
-        ) {
-          const connectionId =
-            changes.creator_connection_id ?? row.creator_connection_id;
-          if (!connectionId)
-            throw new CommerceError(
-              'invalid_request',
-              'creator connection not found',
-            );
-          normalizedEndpointUrl = await requireConnectionEndpoint(
+          const endpoint = await projectCreatorEndpoint(
             client,
             creatorId,
             projectId,
-            connectionId,
-            changes.endpoint_url ?? row.endpoint_url,
           );
-        }
-        if (changes.provider && changes.provider !== row.provider) {
-          const ordered = await client.query(
-            `SELECT 1 FROM commerce_order
-             WHERE creator_id = $1 AND sellable_item_id = $2 LIMIT 1`,
-            [creatorId, itemId],
-          );
-          if (ordered.rowCount)
+          if (!endpoint)
             throw new CommerceError(
-              'conflict',
-              'provider is frozen after the first order',
+              'invalid_request',
+              'Set the Creator endpoint URL first.',
             );
+          derived = {
+            endpoint_url: endpoint.endpointUrl,
+            creator_connection_id: endpoint.id,
+          };
         }
+        const effective: Record<string, unknown> = {
+          ...changes,
+          ...(changes.product_ref !== undefined
+            ? { product_ref: changes.product_ref.trim() || row.slug }
+            : {}),
+          ...(derived ?? {}),
+        };
         const columns: [string, string][] = [
           ['plan_version_id', 'plan_version_id'],
-          ['provider', 'provider'],
           ['product_ref', 'product_ref'],
           ['endpoint_url', 'endpoint_url'],
           ['service_id', 'service_id'],
@@ -1825,13 +1790,9 @@ export class PostgresOfferStore implements OfferStore {
         const assignments: string[] = [];
         const previous: Record<string, unknown> = {};
         for (const [requestKey, column] of columns) {
-          const value = changes[requestKey as keyof typeof changes];
+          const value = effective[requestKey];
           if (value === undefined) continue;
-          values.push(
-            requestKey === 'endpoint_url' && normalizedEndpointUrl !== undefined
-              ? normalizedEndpointUrl
-              : value,
-          );
+          values.push(value);
           assignments.push(`${column} = $${values.length}`);
           const before = itemColumnValue(row, requestKey);
           if (!isDeepStrictEqual(value, before)) previous[requestKey] = before;
@@ -1929,104 +1890,6 @@ export class PostgresOfferStore implements OfferStore {
     );
     return result.rows.map(itemRecord);
   }
-  async providerCatalog(creatorId: string): Promise<ProviderCatalogItem[]> {
-    const result = await this.pool.query<{
-      id: string;
-      slug: string;
-      plan_version_id: string;
-      price_minor: string;
-      currency: string;
-      quota: string;
-      provider: ProviderCatalogItem['provider'];
-      provider_price_id: string | null;
-    }>(
-      `SELECT item.id, item.slug, item.plan_version_id, plan.price_minor,
-              plan.currency, plan.quota, item.provider,
-              link.provider_price_id
-       FROM sellable_item AS item
-       JOIN plan_version AS plan
-         ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
-       LEFT JOIN provider_price_link AS link
-         ON link.creator_id = item.creator_id
-        AND link.sellable_item_id = item.id
-        AND link.plan_version_id = item.plan_version_id
-        AND link.provider = item.provider
-       WHERE item.creator_id = $1
-       ORDER BY item.created_at, item.id`,
-      [creatorId],
-    );
-    return result.rows.map((row) => ({
-      sellable_item_id: row.id,
-      slug: row.slug,
-      plan_version_id: row.plan_version_id,
-      price_minor: Number(row.price_minor),
-      currency: row.currency,
-      quota: Number(row.quota),
-      provider: row.provider,
-      provider_price_id: row.provider_price_id,
-    }));
-  }
-
-  async findProviderPriceLink(
-    input: Parameters<NonNullable<OfferStore['findProviderPriceLink']>>[0],
-  ): Promise<string | null> {
-    const result = await this.pool.query<{ provider_price_id: string }>(
-      `SELECT provider_price_id FROM provider_price_link
-       WHERE creator_id = $1 AND sellable_item_id = $2
-         AND plan_version_id = $3 AND provider = $4`,
-      [input.creatorId, input.itemId, input.planVersionId, input.provider],
-    );
-    return result.rows[0]?.provider_price_id ?? null;
-  }
-
-  async acknowledgeProviderPrice(
-    input: Parameters<NonNullable<OfferStore['acknowledgeProviderPrice']>>[0],
-  ): Promise<ProviderPriceLinkView> {
-    return transaction(this.pool, async (client) => {
-      const result = await client.query<{
-        plan_version_id: string;
-        provider: ProviderPriceLinkView['provider'];
-      }>(
-        `SELECT item.plan_version_id, item.provider
-         FROM sellable_item AS item
-         WHERE item.creator_id = $1 AND item.id = $2
-         FOR UPDATE OF item`,
-        [input.creatorId, input.itemId],
-      );
-      const item = result.rows[0];
-      if (!item) throw new CommerceError('not_found', 'item not found');
-      if (item.plan_version_id !== input.planVersionId)
-        throw new CommerceError('conflict', 'plan version is not current');
-      await client.query(
-        `INSERT INTO provider_price_link
-          (creator_id, sellable_item_id, plan_version_id, provider,
-           provider_price_id, acknowledged_at, acknowledged_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (sellable_item_id, plan_version_id, provider)
-         DO UPDATE SET provider_price_id = EXCLUDED.provider_price_id,
-           acknowledged_at = EXCLUDED.acknowledged_at,
-           acknowledged_by = EXCLUDED.acknowledged_by`,
-        [
-          input.creatorId,
-          input.itemId,
-          input.planVersionId,
-          item.provider,
-          input.providerPriceId,
-          input.now,
-          input.actorId,
-        ],
-      );
-      await appendAudit(client, input.creatorId, input.audit);
-      return {
-        sellable_item_id: input.itemId,
-        plan_version_id: input.planVersionId,
-        provider: item.provider,
-        provider_price_id: input.providerPriceId,
-        acknowledged_at: input.now.toISOString(),
-      };
-    });
-  }
-
   async findCoupon(
     creatorId: string,
     couponId: string,
@@ -2072,10 +1935,8 @@ export class PostgresOfferStore implements OfferStore {
           `INSERT INTO coupon
             (creator_id, sellable_item_id, code, normalized_code,
              discount_type, percent, amount_minor, currency, starts_at,
-             ends_at, max_redemptions, provider_discount_ref, created_at,
-             updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-             $13, $13)
+             ends_at, max_redemptions, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
            RETURNING ${couponColumns}`,
           [
             input.creatorId,
@@ -2089,7 +1950,6 @@ export class PostgresOfferStore implements OfferStore {
             input.request.starts_at ?? null,
             input.request.ends_at ?? null,
             input.request.max_redemptions ?? null,
-            input.request.provider_discount_ref,
             input.now,
           ],
         );
@@ -2138,8 +1998,7 @@ export class PostgresOfferStore implements OfferStore {
           `UPDATE coupon SET code = $3, normalized_code = $4,
              discount_type = $5, percent = $6, amount_minor = $7,
              currency = $8, starts_at = $9, ends_at = $10,
-             max_redemptions = $11, provider_discount_ref = $12,
-             updated_at = $13
+             max_redemptions = $11, updated_at = $12
            WHERE creator_id = $1 AND id = $2
            RETURNING ${couponColumns}`,
           [
@@ -2154,7 +2013,6 @@ export class PostgresOfferStore implements OfferStore {
             input.request.starts_at ?? coupon.starts_at,
             input.request.ends_at ?? coupon.ends_at,
             input.request.max_redemptions ?? coupon.max_redemptions,
-            input.request.provider_discount_ref ?? coupon.provider_discount_ref,
             input.now,
           ],
         );

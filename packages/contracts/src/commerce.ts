@@ -3,8 +3,6 @@ import type { ItemPresentation, OnSaleView } from './offers.js';
 
 const identifier = z.string().min(1).max(255);
 
-export type ProviderName = 'stripe' | 'paddle' | 'paypal';
-
 const couponCode = z.string().trim().min(1).max(64);
 
 export const checkoutRequest = z.object({
@@ -28,17 +26,11 @@ export const createCouponRequest = z.object({
   starts_at: z.coerce.date().optional(),
   ends_at: z.coerce.date().optional(),
   max_redemptions: z.number().int().positive().safe().optional(),
-  provider_discount_ref: z.string().min(1).max(255),
 });
 
 export const updateCouponRequest = createCouponRequest
   .omit({ sellable_item_id: true })
   .partial();
-
-export const acknowledgeProviderPriceRequest = z.object({
-  plan_version_id: z.string().uuid(),
-  provider_price_id: z.string().min(1).max(255),
-});
 
 /**
  * The creator's own word that checkout finished. The checkout key is the
@@ -56,7 +48,7 @@ export const paidNoticeRequest = z
 
 /**
  * A creator attests an off-platform payment. The platform never sees the
- * money and no provider price, connection or coupon takes part.
+ * money and no stored checkout, connection or coupon takes part.
  */
 const paymentCode = z
   .string()
@@ -122,15 +114,6 @@ export const supportHandleRequest = z.object({
   reason: z.string().min(1).max(500),
 });
 
-export const paymentEvent = z.object({
-  provider: z.enum(['stripe', 'paddle', 'paypal']),
-  event_id: identifier,
-  order_id: z.string().uuid(),
-  amount_minor: z.number().int().positive().safe(),
-  currency: z.string().regex(/^[A-Z]{3}$/),
-  payload_hash: z.string().regex(/^[0-9a-f]{64}$/),
-});
-
 export const reservationResult = z.discriminatedUnion('status', [
   z.object({ status: z.literal('unavailable') }),
   z.object({
@@ -151,7 +134,6 @@ export const availabilityResponse = z.object({
 
 export type CheckoutRequest = z.infer<typeof checkoutRequest>;
 export type ClaimRedemptionRequest = z.infer<typeof claimRedemption>;
-export type PaymentEvent = z.infer<typeof paymentEvent>;
 export type PaidNoticeRequest = z.infer<typeof paidNoticeRequest>;
 export type MintTicketRequest = z.infer<typeof mintTicketRequest>;
 export type IssueClaimCodeRequest = z.infer<typeof issueClaimCodeRequest> & {
@@ -169,9 +151,6 @@ export type CouponQuoteResponse =
   | { valid: false };
 export type CreateCouponRequest = z.infer<typeof createCouponRequest>;
 export type UpdateCouponRequest = z.infer<typeof updateCouponRequest>;
-export type AcknowledgeProviderPriceRequest = z.infer<
-  typeof acknowledgeProviderPriceRequest
->;
 
 export type ClaimRedemptionResponse = {
   entitlement_id: string;
@@ -296,7 +275,6 @@ export type PublicItem = {
   quota: number;
   quota_unit: string;
   validity_seconds: number;
-  provider: ProviderName;
   /** The creator's own host, never a platform domain. */
   endpoint_url: string;
   seller_name: string;
@@ -336,7 +314,6 @@ export type PurchaseStatus = {
   /** The receipt's own facts, read from the order snapshot. */
   order_id: string;
   offer_name: string;
-  provider: ProviderName;
   endpoint_url: string;
   price_minor: number;
   currency: string;
@@ -380,7 +357,7 @@ export type PurchaseList = {
 
 /**
  * Operator request types. The operator side is a separate surface: it reads
- * across creators and never stores a buyer email or a provider secret.
+ * across creators and never stores a buyer email or a payment secret.
  */
 export type OperatorRequestKind = 'support';
 
