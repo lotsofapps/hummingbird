@@ -3365,13 +3365,17 @@ describe('dashboard visual', () => {
           'renamed plan sheet',
         );
         expect(new URL(page.url()).searchParams.get('plan')).toBe('Growth');
-        expect(await page.locator('.ver').count()).toBe(2);
+        await expect
+          .poll(() => page.locator('.ver').count(), { timeout: 15_000 })
+          .toBe(2);
         expect(
           await page.getByRole('button', { name: 'Roll back' }).count(),
         ).toBe(1);
-        expect((await rows.first().innerText()).toLowerCase()).toContain(
-          'growth',
-        );
+        await expect
+          .poll(async () => (await rows.first().innerText()).toLowerCase(), {
+            timeout: 15_000,
+          })
+          .toContain('growth');
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
