@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -34,6 +35,7 @@ import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
 import { OfferPreview } from './OfferPreview';
 import { SetupPrerequisiteSheet } from './SetupSheets';
 import {
+  ConsoleBackContext,
   EmptyNote,
   ErrorNote,
   Field,
@@ -1274,6 +1276,7 @@ export function OfferPage({
     return loadOffer(resolved.item.project_id, offerId);
   }, [project.id, offerId, onSelectProject]);
   const remote = useRemote(load);
+  const canGoBack = useContext(ConsoleBackContext);
 
   const [edit, setEdit] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -1408,7 +1411,21 @@ export function OfferPage({
   }
 
   const trail = (label: string) => (
-    <div className="trail">
+    <div className="trail offer-trail">
+      <button
+        type="button"
+        className="trail-back"
+        onClick={() => window.history.back()}
+        disabled={!canGoBack}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15 4l-8 8 8 8" />
+        </svg>
+        Back
+      </button>
+      <span className="dot" aria-hidden="true">
+        ·
+      </span>
       <a
         href="/offers"
         onClick={(event) => {
@@ -1418,7 +1435,9 @@ export function OfferPage({
       >
         Offers
       </a>
-      <span className="sep">/</span>
+      <span className="sep" aria-hidden="true">
+        /
+      </span>
       <span className="now">{label}</span>
     </div>
   );

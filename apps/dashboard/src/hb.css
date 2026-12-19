@@ -188,17 +188,6 @@
   min-height: 100%;
   min-width: 0;
 }
-.hb .f-back {
-  display: flex; align-items: center; justify-content: flex-start; gap: 8px;
-  padding: 6px 18px 16px;
-  font-family: var(--hb-cond); font-weight: 600;
-  font-size: 14px; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--hb-on-char-2);
-}
-.hb button.f-back {
-  min-height: 0; background: transparent; border: 0;
-  cursor: pointer; text-align: left;
-}
 .hb .f-rail a {
   display: flex; align-items: center; gap: 10px;
   transition: color var(--hb-motion), background-color var(--hb-motion);
@@ -259,6 +248,45 @@
 .hb .trail .sep { opacity: .55; }
 .hb .trail .now { color: var(--hb-ink); }
 .hb .head .trail { margin-bottom: 6px; opacity: .85; }
+/* The offer trail leads with Back, a dot, then Offers / slug. Tone marks
+   clickability; hover and focus carry the affordance, not a static underline. */
+.hb .trail.offer-trail { gap: 8px; letter-spacing: .1em; line-height: 1; }
+.hb .head .trail.offer-trail { opacity: 1; }
+.hb .offer-trail .trail-back,
+.hb .trail.offer-trail a {
+  position: relative; z-index: 1;
+  display: inline-flex; align-items: center;
+  font-family: var(--hb-mono); font-weight: 600;
+  font-size: 13px; line-height: 1; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--hb-ink); text-decoration: none;
+}
+.hb .trail.offer-trail a { cursor: pointer; }
+.hb .offer-trail .trail-back {
+  gap: 5px; min-height: 0; margin: 0; padding: 0;
+  border: 0; border-radius: 0; box-shadow: none;
+  background: transparent; cursor: pointer;
+}
+.hb .offer-trail .trail-back svg {
+  width: 13px; height: 13px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 2.6;
+  stroke-linecap: square; stroke-linejoin: miter;
+}
+.hb .trail.offer-trail .trail-back:hover:not(:disabled),
+.hb .trail.offer-trail a:hover {
+  background: transparent; border-color: transparent; color: var(--hb-ink);
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px;
+}
+.hb .trail.offer-trail .trail-back:disabled {
+  color: rgba(25, 26, 27, .55); background: transparent;
+  opacity: 1; cursor: not-allowed;
+}
+.hb .trail.offer-trail .dot,
+.hb .trail.offer-trail .sep {
+  color: rgba(25, 26, 27, .42); opacity: 1;
+}
+.hb .trail.offer-trail .now {
+  color: rgba(25, 26, 27, .55); font-weight: 500;
+}
 /* ---------- orange band ---------- */
 .hb .head {
   position: relative; overflow: hidden;
@@ -1118,7 +1146,6 @@
     position: static; overflow-x: auto;
     border-bottom: 1px solid var(--hb-char-rule);
   }
-.hb .f-back { align-self: center; margin: 0; padding: 12px 14px; white-space: nowrap; }
 .hb .f-rail a {
     flex: none; flex-direction: row; justify-content: flex-start; gap: 8px;
     padding: 12px 14px; font-size: 16px; letter-spacing: .06em;

@@ -1,4 +1,4 @@
-<!-- design:locked:01767c0 2026-12-19 -->
+<!-- design:locked:5c46dc2 2026-12-19 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -126,7 +126,8 @@ A new creator sees:
   state word (`live`, `draft`). `New offer` and `Plans` sit under the list.
 - An offer page holds its whole offer: name and state, the price, quota and validity, the
   plan it reads, the endpoint and display facts. It opens with the
-  trail `Offers / xA568`.
+  trail `← Back · Offers / xA568`; `Back` steps through history and is disabled on a first
+  page.
 - The buy link (`hmb.sh/xA568`) with `Copy` is the one live pane on the page: one link for
   every buyer. `Preview` opens the buyer preview as a sheet, marked `Keep it safe. This is
   the only time it is shown.` The preview is never a second standing pane.
@@ -208,7 +209,9 @@ A new creator sees:
   and Project have no deck.
 - Inside a place, a trail inside the orange band answers "where am I" and is the way back:
   `Setup / Your service`. The place is a link; the current page is ink; the slash is faint.
-  One level only: place, then page.
+  One level only: place, then page. On the offer page the trail leads with `← Back`, a
+  centered dot, then `Offers / <slug>`; the rail carries no Back control. Clickable trail
+  words use dark ink and the current slug a lighter tint, with no permanent underline.
 - The trail is not a second navigation. It never lists siblings, and a page that would need a
   second level is doing two jobs.
 - A sale opens in place. A `?order=` URL may open the same pane for a support link. A plan
@@ -316,6 +319,9 @@ A new creator sees:
 - Re-locked again on 2026-12-19 to let the offer editor pick any plan version in the
   project and cap the confirm's named offers at five plus `+N more`
   (`<!-- design:locked:01767c0 2026-12-19 -->`).
+- Re-locked again on 2026-12-19 to move the console's Back control from the rail into the
+  offer page's title-band trail, ahead of `Offers / <slug>`
+  (`<!-- design:locked:5c46dc2 2026-12-19 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
