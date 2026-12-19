@@ -69,11 +69,13 @@ Tap the `?` to open its popover. Tap the `?` again, or tap outside the popover,
 to close it. Escape closes it. Keyboard focus shows a visible focus ring. Only
 one popover is open at a time.
 
-The popover opens below the `?`, and flips above or shifts sideways when it
-would leave the screen or cover a warning that must stay visible, such as
-`Removal is blocked while offers use a service.` Ian kept this rule on
-2026-12-19. The open mocks follow it: the Services popover shifts so that
-warning stays fully visible.
+The popover opens below the `?`. When opening below the `?` would cover a
+warning that must stay visible, such as `Removal is blocked while offers use a
+service.`, it moves below the warning and keeps its arrow under the `?`. It
+flips above or shifts sideways only when there is no room below or it would
+leave the screen. Ian kept this rule on 2026-12-19. The open mocks follow it:
+the desktop Services popover sits below the warning with its arrow under the
+`?`.
 
 The orange tint on
 [`mobile-touch-example.png`](../docs/evidence/console-quiet-explanations/mobile-touch-example.png)
