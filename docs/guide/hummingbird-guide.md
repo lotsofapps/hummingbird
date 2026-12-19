@@ -821,12 +821,14 @@ and `canceled` fall back to Free capacity.
 
 #### Switch the console view between sandbox and live projects and orders
 
-The console header on every console page has an always-visible **View** switch
-with two parts, **Sandbox** and **Live**, and the active side is marked. This is
-a view switch, not a project change: it sends no write and changes no project,
-config, offer, order or live slot, and each project keeps its own status. The
-default view is **Live** when the account has any live project, otherwise
-**Sandbox**; switching takes one click.
+The console header on every console page has an always-visible Sandbox / Live
+env picker directly beside the brand. Its button shows the current view with a
+matching colour swatch; opening it shows both rows with a short description and
+marks the current one `Current`. Choosing the other row switches the view; the
+current row only closes the menu. This is a view switch, not a project change: it
+sends no write and changes no project, config, offer, order or live slot, and
+each project keeps its own status. The default view is **Live** when the account
+has any live project, otherwise **Sandbox**.
 
 - The Projects sheet and project list show only active projects whose status
   matches the current view. Archived projects are folded and dimmed. A new
@@ -848,7 +850,7 @@ default view is **Live** when the account has any live project, otherwise
 #### Switch a project between sandbox and live
 
 A project can move between `sandbox` and `live` status in both directions. This
-is a project action, separate from the console **View** switch. The dashboard project
+is a project action, separate from the console view picker beside the brand. The dashboard project
 header shows one status badge (Sandbox, Live or Archived) beside a status switch:
 
 - In sandbox status, **Go live** switches the project directly. It is disabled
@@ -2624,8 +2626,8 @@ paths to the staging fleet.
    sign-in provider configured for staging. Create or select a project, enable
    the live payment paths in Settings → Project (Provider checkout with its
    Checkout URL, Direct sale, or both), and Go live if buyers should pay. Use
-   the console View switch to show sandbox or live projects and orders; it
-   changes no project or order.
+   the Sandbox / Live env picker beside the console brand to show sandbox or
+   live projects and orders; it changes no project or order.
 3. **Issue a server key.** Setup → Server keys → Issue key. Put it in your test
    service as `HUMMINGBIRD_SERVER_KEY`; never commit it or paste it into logs.
    This key is only for your service's calls into Hummingbird.

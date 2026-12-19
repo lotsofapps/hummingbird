@@ -365,7 +365,7 @@ export function SignInOptions({
           <div className="f-top">
             <div className="f-brand">
               <b>Hummingbird</b>
-              <span>Creator console · v3.1</span>
+              <span>Creator console</span>
             </div>
             <div className="sp" />
             <a className="f-guide" href="/guide">

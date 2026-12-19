@@ -788,7 +788,7 @@ describe('dashboard visual', () => {
               `${label}: content "${testCase.content}"`,
             );
             const viewSwitch = page.locator('[data-console-view-switch]');
-            await visible(viewSwitch, `${label}: console view switch`);
+            await visible(viewSwitch, `${label}: console view picker`);
             expect(
               await viewSwitch.getAttribute('data-console-view'),
               `${label}: default live view`,
@@ -796,8 +796,8 @@ describe('dashboard visual', () => {
             expect(
               await viewSwitch
                 .locator('[data-view-option="live"]')
-                .getAttribute('aria-pressed'),
-              `${label}: live view is pressed`,
+                .getAttribute('aria-checked'),
+              `${label}: live view is checked`,
             ).toBe('true');
             if (testCase.trail) {
               const trail = page.locator('.trail');
@@ -1223,12 +1223,12 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'draws the header bird-and-word lockup at its optical size and gap at 390 and 1280 px',
+    'draws the static orange square brand and Creator console subline at 390 and 1280 px',
     { timeout: 180_000 },
     async () => {
       const expected = {
-        1280: { font: 26, box: 50, optical: 18, gap: 9 },
-        390: { font: 20, box: 40, optical: 14, gap: 6 },
+        1280: { font: 24, box: 30, gap: 9, trim: -3 },
+        390: { font: 20, box: 26, gap: 6, trim: -2 },
       } as const;
       const readMetrics = (page: Page) =>
         page.evaluate(() => {
@@ -1241,25 +1241,24 @@ describe('dashboard visual', () => {
           const wordStyle = getComputedStyle(word);
           const boxWidth = parseFloat(before.width);
           const boxHeight = parseFloat(before.height);
-          const marginLeft = parseFloat(before.marginLeft);
-          const marginRight = parseFloat(before.marginRight);
-          const marginTop = parseFloat(before.marginTop);
-          const opticalWidth = boxWidth + marginLeft + marginRight;
           const brandBox = brand.getBoundingClientRect();
           const wordBox = word.getBoundingClientRect();
           const tagBox = tagline.getBoundingClientRect();
           return {
             topBeforeContent: topBefore.content,
             brandBeforeContent: before.content,
-            background: before.backgroundImage,
+            backgroundImage: before.backgroundImage,
+            background: before.backgroundColor,
+            borderColor: before.borderTopColor,
+            borderWidth: before.borderTopWidth,
+            borderRadius: before.borderRadius,
             fontSize: parseFloat(wordStyle.fontSize),
             fontFamily: wordStyle.fontFamily,
-            maskImage: wordStyle.maskImage,
             boxWidth,
             boxHeight,
-            opticalWidth,
-            gap: wordBox.left - (brandBox.left + opticalWidth),
-            marginTop,
+            gap: wordBox.left - (brandBox.left + boxWidth),
+            trim: parseFloat(before.marginTop),
+            tagline: tagline.textContent ?? '',
             tagDeltaLeft: tagBox.left - wordBox.left,
             tagDeltaTop: tagBox.top - wordBox.bottom,
             columnGap: parseFloat(getComputedStyle(brand).columnGap),
@@ -1280,21 +1279,25 @@ describe('dashboard visual', () => {
           mark.brandBeforeContent,
           `${label}: mark lives in .f-brand`,
         ).toBe('""');
-        expect(mark.background, `${label}: mark uses app-icon.svg`).toContain(
-          'app-icon',
+        expect(
+          mark.backgroundImage,
+          `${label}: mark is a solid square, not the bird image`,
+        ).toBe('none');
+        expect(mark.background, `${label}: mark is orange`).toBe(
+          'rgb(242, 107, 33)',
+        );
+        expect(mark.borderColor, `${label}: mark border is ink`).toBe(
+          'rgb(25, 26, 27)',
+        );
+        expect(mark.borderWidth, `${label}: mark border width`).toBe('2px');
+        expect(mark.borderRadius, `${label}: mark corner shape`).toBe(
+          '4px 4px 10px',
         );
         expect(mark.fontSize, `${label}: wordmark size`).toBe(want.font);
         expect(mark.fontFamily, `${label}: wordmark face`).toContain('Anton');
-        expect(mark.maskImage, `${label}: H notch`).toContain(
-          'linear-gradient',
-        );
         expect(mark.boxWidth, `${label}: mark box width`).toBe(want.box);
         expect(mark.boxHeight, `${label}: mark box height`).toBe(want.box);
-        expect(mark.marginTop, `${label}: mark vertical trim`).toBeLessThan(0);
-        expect(
-          mark.opticalWidth,
-          `${label}: bird optical width, canvas cancelled`,
-        ).toBeCloseTo(want.optical, 0);
+        expect(mark.trim, `${label}: mark vertical trim`).toBe(want.trim);
         expect(mark.gap, `${label}: gap to the wordmark`).toBeCloseTo(
           want.gap,
           0,
@@ -1303,13 +1306,14 @@ describe('dashboard visual', () => {
           want.gap,
           0,
         );
+        expect(mark.tagline, `${label}: subline`).toBe('Creator console');
         expect(
           Math.abs(mark.tagDeltaLeft),
-          `${label}: tagline starts under the word`,
+          `${label}: subline starts under the word`,
         ).toBeLessThan(0.5);
         expect(
           mark.tagDeltaTop,
-          `${label}: tagline sits below the word`,
+          `${label}: subline sits below the word`,
         ).toBeGreaterThan(0);
       };
 
@@ -4122,14 +4126,92 @@ describe('dashboard visual', () => {
       try {
         const switcher = page.locator('[data-console-view-switch]');
         await visible(page.locator('.sale'), 'live sale');
-        await visible(switcher, 'console view switch');
+        const button = switcher.locator('.env-button');
+        const menu = switcher.locator('.env-menu');
+        await visible(button, 'console env picker button');
         expect(await switcher.getAttribute('data-console-view')).toBe('live');
         const liveOption = switcher.locator('[data-view-option="live"]');
         const sandboxOption = switcher.locator('[data-view-option="sandbox"]');
-        expect(await liveOption.getAttribute('aria-pressed')).toBe('true');
+        expect(await liveOption.getAttribute('aria-checked')).toBe('true');
         expect(await liveOption.getAttribute('data-active')).toBe('true');
-        expect(await sandboxOption.getAttribute('aria-pressed')).toBe('false');
+        expect(await sandboxOption.getAttribute('aria-checked')).toBe('false');
         expect(await sandboxOption.getAttribute('data-active')).toBe('false');
+        expect(await button.getAttribute('aria-haspopup')).toBe('menu');
+        expect(await button.getAttribute('aria-expanded')).toBe('false');
+        expect(await menu.isVisible()).toBe(false);
+        expect(await button.innerText()).toContain('LIVE');
+        expect(await button.locator('.env-swatch').getAttribute('class')).toBe(
+          'env-swatch live',
+        );
+        expect(
+          await button
+            .locator('.env-swatch')
+            .evaluate((element) => getComputedStyle(element).backgroundColor),
+        ).toBe('rgb(25, 26, 27)');
+        const logoStyle = () =>
+          page.locator('.f-top .f-brand').evaluate((brand) => {
+            const style = getComputedStyle(brand, '::before');
+            return {
+              background: style.backgroundColor,
+              width: style.width,
+              height: style.height,
+            };
+          });
+        const logoBefore = await logoStyle();
+
+        await button.focus();
+        await page.keyboard.press('Enter');
+        await visible(menu, 'env menu from keyboard');
+        expect(await button.getAttribute('aria-expanded')).toBe('true');
+        expect(
+          await page.evaluate(() =>
+            document.activeElement?.getAttribute('data-view-option'),
+          ),
+        ).toBe('live');
+        await page.keyboard.press('Escape');
+        expect(await menu.isVisible()).toBe(false);
+        expect(await button.getAttribute('aria-expanded')).toBe('false');
+        expect(
+          await page.evaluate(() =>
+            document.activeElement?.classList.contains('env-button'),
+          ),
+        ).toBe(true);
+
+        await button.click();
+        await visible(menu, 'env menu');
+        expect(await text(menu)).toContain('sandbox');
+        expect(await text(menu)).toContain(
+          'draft and test projects. new projects start here.',
+        );
+        expect(await text(menu)).toContain('live');
+        expect(await text(menu)).toContain(
+          'projects and orders that are on sale.',
+        );
+        expect(await menu.locator('.env-option-desc').allInnerTexts()).toEqual([
+          'Draft and test projects. New projects start here.',
+          'Projects and orders that are on sale.',
+        ]);
+        expect(await menu.locator('.env-current').count()).toBe(1);
+        expect(await liveOption.locator('.env-current').innerText()).toBe(
+          'CURRENT',
+        );
+        expect(
+          await menu
+            .locator('.env-option .env-swatch')
+            .evaluateAll((elements) =>
+              elements.map(
+                (element) => getComputedStyle(element).backgroundColor,
+              ),
+            ),
+        ).toEqual(['rgb(242, 107, 33)', 'rgb(25, 26, 27)']);
+        await liveOption.click();
+        expect(await menu.isVisible()).toBe(false);
+        expect(await button.getAttribute('aria-expanded')).toBe('false');
+        expect(await switcher.getAttribute('data-console-view')).toBe('live');
+        await button.click();
+        await visible(menu, 'env menu before outside click');
+        await page.locator('.f-top .f-brand').click();
+        expect(await menu.isVisible()).toBe(false);
 
         expect(await text(page.locator('.sale').first())).toContain(
           'demo-item',
@@ -4157,15 +4239,29 @@ describe('dashboard visual', () => {
           .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
           .toBe(0);
 
+        await button.click();
+        await visible(menu, 'env menu before sandbox');
         await sandboxOption.click();
         await expect
           .poll(() => switcher.getAttribute('data-console-view'), {
             timeout: 15_000,
           })
           .toBe('sandbox');
-        expect(await sandboxOption.getAttribute('aria-pressed')).toBe('true');
+        expect(await menu.isVisible()).toBe(false);
+        expect(await button.getAttribute('aria-expanded')).toBe('false');
+        expect(await button.innerText()).toContain('SANDBOX');
+        expect(await button.locator('.env-swatch').getAttribute('class')).toBe(
+          'env-swatch sandbox',
+        );
+        expect(
+          await button
+            .locator('.env-swatch')
+            .evaluate((element) => getComputedStyle(element).backgroundColor),
+        ).toBe('rgb(242, 107, 33)');
+        expect(await logoStyle()).toEqual(logoBefore);
+        expect(await sandboxOption.getAttribute('aria-checked')).toBe('true');
         expect(await sandboxOption.getAttribute('data-active')).toBe('true');
-        expect(await liveOption.getAttribute('aria-pressed')).toBe('false');
+        expect(await liveOption.getAttribute('aria-checked')).toBe('false');
         await expect
           .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
           .toContain('lab');
@@ -4200,6 +4296,11 @@ describe('dashboard visual', () => {
           .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
           .toBe(0);
 
+        await button.click();
+        await visible(menu, 'env menu before live');
+        expect(await sandboxOption.locator('.env-current').innerText()).toBe(
+          'CURRENT',
+        );
         await liveOption.click();
         await expect
           .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
@@ -4255,15 +4356,17 @@ describe('dashboard visual', () => {
         );
         try {
           const switcher = page.locator('[data-console-view-switch]');
-          await visible(switcher, `${width}px console view switch`);
+          const button = switcher.locator('.env-button');
+          await visible(switcher, `${width}px console env picker`);
           expect(await switcher.getAttribute('data-console-view')).toBe(
             'sandbox',
           );
           expect(
             await switcher
               .locator('[data-view-option="sandbox"]')
-              .getAttribute('aria-pressed'),
+              .getAttribute('aria-checked'),
           ).toBe('true');
+          expect(await button.innerText()).toContain('SANDBOX');
           await visible(page.locator('.orow').first(), `${width}px offers`);
           expect(await text(page.locator('.f-chip'))).toContain('default');
           expect(
@@ -4272,6 +4375,7 @@ describe('dashboard visual', () => {
               .getAttribute('data-status'),
           ).toBe('sandbox');
 
+          await button.click();
           await switcher.locator('[data-view-option="live"]').click();
           const emptyLive = page.locator('[data-view-empty="live"]');
           await visible(emptyLive, `${width}px live empty view`);
@@ -4279,8 +4383,9 @@ describe('dashboard visual', () => {
           expect(
             await switcher
               .locator('[data-view-option="live"]')
-              .getAttribute('aria-pressed'),
+              .getAttribute('aria-checked'),
           ).toBe('true');
+          expect(await button.innerText()).toContain('LIVE');
           expect(await page.locator('[data-project-header]').count()).toBe(0);
           expect(await page.locator('.f-main .orow').count()).toBe(0);
           expect(await text(page.locator('.f-chip'))).toContain('no project');
@@ -4329,9 +4434,11 @@ describe('dashboard visual', () => {
       );
       try {
         const switcher = page.locator('[data-console-view-switch]');
+        const button = switcher.locator('.env-button');
         await visible(page.locator('.sale').first(), 'live sale');
-        await visible(switcher, 'live console view switch');
+        await visible(button, 'live console env picker');
         expect(await switcher.getAttribute('data-console-view')).toBe('live');
+        await button.click();
         await switcher.locator('[data-view-option="sandbox"]').click();
         const emptySandbox = page.locator('[data-view-empty="sandbox"]');
         await visible(emptySandbox, 'sandbox empty view');
@@ -4427,7 +4534,7 @@ describe('dashboard visual', () => {
         expect(
           await switcher
             .locator('[data-view-option="sandbox"]')
-            .getAttribute('aria-pressed'),
+            .getAttribute('aria-checked'),
         ).toBe('true');
         expect(await text(page.locator('.f-chip'))).toContain('second');
         expect(
@@ -6462,7 +6569,13 @@ describe('dashboard visual', () => {
                 };
               });
             };
-            for (const selector of ['.f-guide', '.f-chip', '.f-who', '.sale']) {
+            for (const selector of [
+              '.f-guide',
+              '.env-button',
+              '.f-chip',
+              '.f-who',
+              '.sale',
+            ]) {
               const outline = await ring(selector);
               expect(outline, selector).toEqual({
                 visible: true,
