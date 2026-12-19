@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-19 -->
+<!-- design:locked:2c71377 2026-12-19 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -330,7 +330,7 @@ A new creator sees:
   (`<!-- design:locked:5c46dc2 2026-12-19 -->`).
 - Re-locked again on 2026-12-19 to put a static orange square brand with the `Creator console`
   subline beside the Sandbox / Live env picker menu, with plain project name and `Guide`
-  controls (`<!-- design:locked:lockup 2026-12-19 -->`).
+  controls (`<!-- design:locked:2c71377 2026-12-19 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.

@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-19 -->
+<!-- design:locked:2c71377 2026-12-19 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -273,5 +273,5 @@ used for type.
   clickable trail words and no permanent underline (`<!-- design:locked:5c46dc2 2026-12-19 -->`).
 - Re-locked again on 2026-12-19 to put the static orange square brand and `Creator console`
   subline beside an env picker menu for Sandbox / Live, with the project name and `Guide` as
-  plain mono controls and no version suffix (`<!-- design:locked:lockup 2026-12-19 -->`).
+  plain mono controls and no version suffix (`<!-- design:locked:2c71377 2026-12-19 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
