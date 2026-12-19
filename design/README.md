@@ -15,6 +15,7 @@ sheet of components.
 
 - `design-system.md` — the frozen direction: charcoal, cream and orange; Anton and Barlow; the grid, route and blueprint textures; the band, panes, sheets and stamps.
 - `ux.md` — the console UX: three places, the login landing, Sales, Offers, Plans, Setup, the header sheets, navigation, terms and icons.
+- `explanations.md` — the approved quiet-explanation design: hide each explanatory sentence behind a small orange `?`, the one tap rule, what stays visible, and the console inventory. Approved 2026-12-19.
 - `function-map.html` — the approved map: every creator function, the unit it belongs to, its grain test, the journeys, and what changed. It is the source the locked UX now follows.
 - `tokens.css` — every colour, type family, layout value and the motion value. No value outside `design-system.md` belongs here.
 - `components.css` — the 1200 px frame, header, 184 px rail, notice, flat orange band, dark control deck, flush paper, table, live pane, offer head, sign-in entry, index and section rows, actions, steps, sheets, icons, and the 760 breakpoint (top tab bar).
@@ -51,6 +52,7 @@ Open `index.html` in a browser to see the pack.
 - Read pages never edit setup; setup pages never show live data.
 - Only what `docs/spec.md` has. No invented content, states or numbers.
 - Orange is for the current place, the primary action and the thing that needs a person. It is never small body text on paper.
+- Explanatory sentences are quiet: hidden by default behind a small orange `?`. The visual, placement, stay-visible list and the one interaction rule are in [`explanations.md`](explanations.md).
 
 ## Verification
 
@@ -80,6 +82,10 @@ Open `index.html` in a browser to see the pack.
   design pass at the fixed px scale: the mark's empty canvas is cancelled in `.f-brand`, the
   gap is about half the bird's optical width, the tagline sits under the word only and the H
   carries a 45-degree cut. Checked at 1280 and 390 (`<!-- design:locked:73d1011 2026-12-18 -->`).
+- Quiet console explanations were approved on 2026-12-19 and recorded in
+  `explanations.md`, with reference images in
+  `docs/evidence/console-quiet-explanations/`. This record does not redraw the
+  kit HTML pages and does not change dashboard code.
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

@@ -180,6 +180,11 @@ used for type.
 - **Stamps**: `CODE ISSUED`, `IN USE`, `LIVE` and `ACTIVE` are solid charcoal-2 with cream text
   (`.done`). Waiting and draft (`AWAITING PAYMENT`, `CONFIRMING`, `DRAFT`) are a warm outline
   on paper. `FAILED` is solid orange with ink text (`.warn`). A stamp always carries its word.
+- **Quiet explanation mark**: a small orange `?` immediately after the text it
+  explains, raised like a superscript, with no box and no border. Closed, it
+  stays quiet. Hovered or open, it fills orange. The popover is paper, ink
+  border, hard offset shadow, square corners. Explanation text stays at or
+  above 13 px. The full rule is in [`explanations.md`](explanations.md).
 - **Actions**: `.lnk` is 16 px condensed with a 2 px underline. `.btn` is the orange fill.
   `.btn.ghost` is the cream outline used on the deck. `.btn.quiet` is the outlined second
   provider on paper. `.btn.off` is the provider that waits. Pane actions are text, the live
@@ -274,4 +279,6 @@ used for type.
 - Re-locked again on 2026-12-19 to put the static orange square brand and `Creator console`
   subline beside an env picker menu for Sandbox / Live, with the project name and `Guide` as
   plain mono controls and no version suffix (`<!-- design:locked:2c71377 2026-12-19 -->`).
+- Quiet console explanations were approved on 2026-12-19: a small orange `?`
+  hides each explanatory sentence. See [`explanations.md`](explanations.md).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

@@ -273,6 +273,10 @@ A new creator sees:
   sale on Sales, the buy link on an Offer. A page with nothing live (Setup) has none. A sheet
   is not a pane.
 - No dashboard, no KPI cards, no empty chart.
+- Explanatory sentences are quiet. Hide each one by default behind a small
+  orange `?` on the text it explains. NOTICE, status, errors, and archive and
+  consequence warnings stay visible. The one interaction rule for every quiet
+  `?`, desktop and mobile, is in [`explanations.md`](explanations.md).
 
 ## Pane placement
 
@@ -331,6 +335,8 @@ A new creator sees:
 - Re-locked again on 2026-12-19 to put a static orange square brand with the `Creator console`
   subline beside the Sandbox / Live env picker menu, with plain project name and `Guide`
   controls (`<!-- design:locked:2c71377 2026-12-19 -->`).
+- Quiet console explanations were approved on 2026-12-19: hide each explanatory
+  sentence behind a small orange `?`. See [`explanations.md`](explanations.md).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
