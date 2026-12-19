@@ -9,8 +9,9 @@ asks for them.
 
 The approved closed and open mocks are in
 [`docs/evidence/console-quiet-explanations/`](../docs/evidence/console-quiet-explanations/).
-When a kit HTML page still draws an always-visible note, this document and those
-images win.
+The open mocks were redrawn so the Services popover does not cover
+`Removal is blocked while offers use a service.` When a kit HTML page still
+draws an always-visible note, this document and those images win.
 
 ## Problem
 
@@ -69,13 +70,16 @@ one popover is open at a time.
 
 The popover opens below the `?`, and flips above or shifts sideways when it
 would leave the screen or cover a warning that must stay visible, such as
-`Removal is blocked while offers use a service.`
+`Removal is blocked while offers use a service.` Ian kept this rule on
+2026-12-19. The open mocks follow it: the Services popover shifts so that
+warning stays fully visible.
 
 The orange tint on
 [`mobile-touch-example.png`](../docs/evidence/console-quiet-explanations/mobile-touch-example.png)
 is only a diagram of that invisible tap area. Panel 1 draws the whole label as
 one button; that is rejected. Panel 3 draws oversized 44 px boxes that overlap
-the inputs; that is rejected. The rule above is the finalized rule.
+the inputs; that is rejected. Panel 2 shows the open popover placed so the
+removal warning stays fully visible. The rule above is the finalized rule.
 
 ## Existing HelpToggle screens
 
@@ -277,13 +281,13 @@ recorded above.
 | File | What it shows |
 | --- | --- |
 | `01-your-service-quiet-closed-1440.png` | Your service, desktop, closed |
-| `02-your-service-quiet-open-services-1440.png` | Your service, desktop, Services popover open |
+| `02-your-service-quiet-open-services-1440.png` | Your service, desktop, Services popover open and shifted so the removal warning stays fully visible |
 | `03-project-quiet-closed-1440.png` | Setup / Project, desktop, closed |
 | `04-record-sale-quiet-closed-1440.png` | Record a sale, desktop, closed |
 | `01-your-service-quiet-closed-390.png` | Your service, phone, closed |
 | `03-project-quiet-closed-390.png` | Setup / Project, phone, closed |
 | `04-record-sale-quiet-closed-390.png` | Record a sale, phone, closed |
-| `mobile-touch-example.png` | Tap-area diagram. Orange tint is the invisible hit area only. Panel 3 is the rejected overlapping 44 px boxes. |
+| `mobile-touch-example.png` | Tap-area diagram. Orange tint is the invisible hit area only. Panel 2 keeps the removal warning fully visible. Panel 3 is the rejected overlapping 44 px boxes. |
 
 ## Out of scope
 
