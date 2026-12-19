@@ -188,7 +188,7 @@ A new creator sees:
 
 ## Header and sheets
 
-- One header on every page: the static orange square brand with `Creator console` under the
+- One header on every page: the bird-and-word lockup with `Creator console` under the
   wordmark, the Sandbox / Live env picker directly beside the brand, and the project name,
   `Guide` and account chip on the right.
 - The env picker button shows the current view with a colour swatch and opens a menu with the
@@ -335,6 +335,9 @@ A new creator sees:
 - Re-locked again on 2026-12-19 to put a static orange square brand with the `Creator console`
   subline beside the Sandbox / Live env picker menu, with plain project name and `Guide`
   controls (`<!-- design:locked:2c71377 2026-12-19 -->`).
+- Re-locked again on 2026-12-19 to restore the header bird-and-word lockup from `app-icon.svg`
+  with the `Creator console` subline, Sandbox / Live env picker, plain project name and
+  `Guide` (`<!-- design:locked:cbc0420 2026-12-19 -->`).
 - Quiet console explanations were approved on 2026-12-19: hide each explanatory
   sentence behind a small orange `?`. See [`explanations.md`](explanations.md)
   (`<!-- design:locked:1f6cab9 2026-12-19 -->`).

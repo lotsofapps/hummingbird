@@ -113,25 +113,23 @@
 .hb .f-brand::before {
   content: ""; flex: none;
   grid-column: 1; grid-row: 1 / span 2;
-  width: 30px; height: 30px;
-  margin: -3px 0 0;
-  border: 2px solid var(--hb-ink);
-  border-radius: 4px 4px 10px 4px;
-  background: var(--hb-orange);
+  width: 50px; height: 50px;
+  margin: -11px -16px 0;
+  background: url("app-icon.svg") center / contain no-repeat;
 }
 .hb .f-brand b {
   grid-column: 2; grid-row: 1;
   display: block;
   font-family: var(--hb-display); font-weight: 400;
-  font-size: 24px; letter-spacing: .01em; text-transform: uppercase;
+  font-size: 26px; letter-spacing: 0; text-transform: uppercase;
   -webkit-mask-image: linear-gradient(135deg, transparent 0 .22em, #000 .22em);
   mask-image: linear-gradient(135deg, transparent 0 .22em, #000 .22em);
 }
 .hb .f-brand span {
   grid-column: 2; grid-row: 2;
-  display: block; margin-top: 3px;
+  display: block; margin-top: 4px;
   font-family: var(--hb-mono); font-size: 13px;
-  letter-spacing: .14em; text-transform: uppercase; color: var(--hb-muted);
+  letter-spacing: .16em; text-transform: uppercase; color: var(--hb-muted);
 }
 .hb .f-top .sp { flex: 1; min-width: 8px; }
 .hb .env-picker { position: relative; flex: none; max-width: 100%; }
@@ -1172,8 +1170,8 @@
 .hb .hb-page { padding: 0; }
 .hb .frame { max-width: none; box-shadow: none; }
 .hb .f-top { gap: 8px 10px; padding: 12px 14px; }
-.hb .f-brand { column-gap: 6px; }
-.hb .f-brand::before { width: 26px; height: 26px; margin: -2px 0 0; }
+.hb .f-brand { flex: 1 1 auto; column-gap: 6px; }
+.hb .f-brand::before { width: 40px; height: 40px; margin: -11px -13px 0; }
 .hb .f-brand b { font-size: 20px; }
 .hb .f-brand span { font-size: 13px; letter-spacing: .06em; margin-top: 3px; }
 .hb .f-guide { font-size: 13px; }
