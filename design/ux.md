@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-19 -->
+<!-- design:locked:5c46dc2 2026-12-19 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -321,7 +321,7 @@ A new creator sees:
   (`<!-- design:locked:01767c0 2026-12-19 -->`).
 - Re-locked again on 2026-12-19 to move the console's Back control from the rail into the
   offer page's title-band trail, ahead of `Offers / <slug>`
-  (`<!-- design:locked:lockup 2026-12-19 -->`).
+  (`<!-- design:locked:5c46dc2 2026-12-19 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.

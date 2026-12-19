@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-19 -->
+<!-- design:locked:5c46dc2 2026-12-19 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -265,5 +265,5 @@ used for type.
   (`<!-- design:locked:73d1011 2026-12-18 -->`).
 - Re-locked again on 2026-12-19 to move the offer page's Back control from the rail into
   the start of its title-band trail, before a dot and `Offers / <slug>`, with tone marking
-  clickable trail words and no permanent underline (`<!-- design:locked:lockup 2026-12-19 -->`).
+  clickable trail words and no permanent underline (`<!-- design:locked:5c46dc2 2026-12-19 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
