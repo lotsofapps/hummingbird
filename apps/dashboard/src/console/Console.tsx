@@ -37,6 +37,7 @@ import {
   ConsoleBackContext,
   LoadingNote,
   PageSheetContext,
+  QuietHelp,
   Sheet,
   type LoadingLayout,
 } from './ui';
@@ -473,7 +474,10 @@ export function ProjectSheet({
       <form className="sect" onSubmit={create}>
         <div className="k">New project</div>
         <div className="v">
-          <Field label="Name">
+          <Field
+            label="Name"
+            hint="New projects start in Sandbox. Creating one switches the console to Sandbox view."
+          >
             <input
               type="text"
               value={name}
@@ -491,10 +495,6 @@ export function ProjectSheet({
               Create project
             </button>
           </div>
-          <p className="mut" data-new-project-mode-note>
-            New projects start in Sandbox. Creating one switches the console to
-            Sandbox view.
-          </p>
           <ErrorNote error={error} />
         </div>
       </form>
@@ -592,10 +592,13 @@ function AccountSheet({
         </div>
       </form>
       <div className="sect">
-        <div className="k">Identity</div>
-        <div className="v">
-          {creatorId} <span className="mut">linked by the operator</span>
+        <div className="k">
+          Identity
+          <QuietHelp label="Identity" title="Identity">
+            linked by the operator
+          </QuietHelp>
         </div>
+        <div className="v">{creatorId}</div>
       </div>
       <div className="sect">
         <div className="k" />

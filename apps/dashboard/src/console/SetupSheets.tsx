@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import type {
   CreatorConnectionView,
   ProjectServiceView,
@@ -25,6 +25,7 @@ export function ServiceSheet({
   onSaved: (service: ProjectServiceView) => void;
 }) {
   const origin = serviceOrigin(endpointUrl);
+  const pathId = useId();
   const [name, setName] = useState(service?.name ?? '');
   const [path, setPath] = useState(service?.path ?? '');
   const [inline, setInline] = useState<string | null>(null);
@@ -97,12 +98,14 @@ export function ServiceSheet({
           <Field
             label="Path"
             hint="required · starts with / · stays on the Creator endpoint domain"
+            controlId={pathId}
           >
             <div className="path-row">
               <span className="path-base">
                 {origin ?? 'Set the endpoint first'}
               </span>
               <input
+                id={pathId}
                 value={path}
                 maxLength={2000}
                 onChange={(event) => setPath(event.target.value)}

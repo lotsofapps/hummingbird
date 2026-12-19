@@ -1,4 +1,4 @@
-<!-- design:locked:cbc0420 2026-12-19 -->
+<!-- design:locked:1f6cab9 2026-12-19 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -182,6 +182,11 @@ used for type.
 - **Stamps**: `CODE ISSUED`, `IN USE`, `LIVE` and `ACTIVE` are solid charcoal-2 with cream text
   (`.done`). Waiting and draft (`AWAITING PAYMENT`, `CONFIRMING`, `DRAFT`) are a warm outline
   on paper. `FAILED` is solid orange with ink text (`.warn`). A stamp always carries its word.
+- **Quiet explanation mark**: a small orange `?` immediately after the text it
+  explains, raised like a superscript, with no box and no border. Closed, it
+  stays quiet. Hovered or open, it fills orange. The popover is paper, ink
+  border, hard offset shadow, square corners. Explanation text stays at or
+  above 13 px. The full rule is in [`explanations.md`](explanations.md).
 - **Actions**: `.lnk` is 16 px condensed with a 2 px underline. `.btn` is the orange fill.
   `.btn.ghost` is the cream outline used on the deck. `.btn.quiet` is the outlined second
   provider on paper. `.btn.off` is the provider that waits. Pane actions are text, the live
@@ -279,4 +284,7 @@ used for type.
 - Re-locked again on 2026-12-19 to restore the header bird-and-word lockup from `app-icon.svg`
   beside the `Creator console` subline and Sandbox / Live env picker, with plain mono project
   name and `Guide` controls (`<!-- design:locked:cbc0420 2026-12-19 -->`).
+- Quiet console explanations were approved on 2026-12-19: a small orange `?`
+  hides each explanatory sentence. See [`explanations.md`](explanations.md)
+  (`<!-- design:locked:1f6cab9 2026-12-19 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

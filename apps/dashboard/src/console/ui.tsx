@@ -2,13 +2,16 @@ import {
   cloneElement,
   createContext,
   isValidElement,
+  useCallback,
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   ClaimView,
   EntitlementView,
@@ -485,35 +488,269 @@ export function HelpToggle({
   );
 }
 
+let closeOpenQuietHelp: (() => void) | null = null;
+
+type QuietHelpPosition = {
+  top: number;
+  left: number;
+  side: 'below' | 'above';
+  arrowX: number;
+};
+
+/**
+ * A quiet orange question mark that opens an explanation in a popover.
+ * The tap area stays anchored in the label row and the popover sits in a
+ * body portal so clipped frames never cut it off.
+ */
+export function QuietHelp({
+  label,
+  title,
+  children,
+}: {
+  label: string;
+  title?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<QuietHelpPosition | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const markRef = useRef<HTMLSpanElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  const close = useCallback(() => {
+    setOpen(false);
+    setPos(null);
+  }, []);
+
+  const place = useCallback(() => {
+    const button = buttonRef.current;
+    const pop = popRef.current;
+    if (!button || !pop) return;
+    const anchor = (markRef.current ?? button).getBoundingClientRect();
+    const rect = pop.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const margin = 12;
+    const gap = 8;
+    const arrowInset = 44;
+    const popW = rect.width;
+    const popH = rect.height;
+    const cx = anchor.left + anchor.width / 2;
+    const left = Math.min(
+      Math.max(cx - arrowInset, margin),
+      Math.max(margin, vw - margin - popW),
+    );
+    let top = anchor.bottom + gap;
+    let side: 'below' | 'above' = 'below';
+
+    const blockers = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-keep-visible]'),
+    )
+      .filter(
+        (element) =>
+          element !== pop &&
+          !element.contains(button) &&
+          !element.closest('[inert], [aria-hidden="true"]'),
+      )
+      .map((element) => element.getBoundingClientRect())
+      .filter(
+        (blocker) =>
+          blocker.width > 0 &&
+          blocker.height > 0 &&
+          blocker.bottom > 0 &&
+          blocker.top < vh,
+      );
+
+    for (let pass = 0; pass < 6; pass += 1) {
+      const hits = blockers.filter(
+        (blocker) =>
+          blocker.right > left &&
+          blocker.left < left + popW &&
+          blocker.bottom > top &&
+          blocker.top < top + popH,
+      );
+      if (hits.length === 0) break;
+      top = Math.max(...hits.map((blocker) => blocker.bottom)) + gap;
+    }
+
+    if (top + popH > vh - margin) {
+      const above = anchor.top - gap - popH;
+      if (above >= margin) {
+        side = 'above';
+        top = above;
+      } else {
+        top = Math.max(margin, Math.min(top, vh - margin - popH));
+      }
+    } else if (top < margin) {
+      top = margin;
+    }
+
+    const arrowX = Math.max(14, Math.min(cx - left, popW - 14));
+    setPos((previous) =>
+      previous &&
+      previous.top === top &&
+      previous.left === left &&
+      previous.side === side &&
+      previous.arrowX === arrowX
+        ? previous
+        : { top, left, side, arrowX },
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    if (closeOpenQuietHelp && closeOpenQuietHelp !== close)
+      closeOpenQuietHelp();
+    closeOpenQuietHelp = close;
+    return () => {
+      if (closeOpenQuietHelp === close) closeOpenQuietHelp = null;
+    };
+  }, [open, close]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        target &&
+        (buttonRef.current?.contains(target) ||
+          popRef.current?.contains(target))
+      )
+        return;
+      close();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      buttonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open, close]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, place]);
+
+  const popover =
+    open && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            ref={popRef}
+            id={id}
+            className="qhelp-pop"
+            role="dialog"
+            aria-label={title ?? label}
+            data-side={pos?.side ?? 'below'}
+            style={
+              pos
+                ? {
+                    top: pos.top,
+                    left: pos.left,
+                    visibility: 'visible',
+                  }
+                : undefined
+            }
+            onClick={(event) => event.stopPropagation()}
+          >
+            <span
+              className="qhelp-arrow"
+              style={{ left: pos?.arrowX ?? 0 }}
+              aria-hidden="true"
+            />
+            {title ? <div className="qhelp-title">{title}</div> : null}
+            <div className="qhelp-body">{children}</div>
+          </div>,
+          buttonRef.current?.closest('[role="dialog"]') ?? document.body,
+        )
+      : null;
+
+  return (
+    <>
+      <button
+        type="button"
+        ref={buttonRef}
+        className="quiet-help"
+        aria-label={`About ${label}`}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (open) close();
+          else {
+            setPos(null);
+            setOpen(true);
+          }
+        }}
+      >
+        <span ref={markRef} className="quiet-help-mark" aria-hidden="true">
+          ?
+        </span>
+      </button>
+      {popover}
+    </>
+  );
+}
+
 export function Field({
   label,
   hint,
   help,
+  controlId: givenControlId,
   children,
 }: {
   label: string;
   hint?: ReactNode;
   help?: ReactNode;
+  controlId?: string;
   children: ReactNode;
 }) {
   const fallbackId = useId();
-  if (!help) {
+  if (!help && !hint) {
     return (
       <label className="field">
         <span>{label}</span>
         {children}
-        {hint ? <span className="mut">{hint}</span> : null}
       </label>
     );
   }
   const childId = isValidElement<{ id?: string }>(children)
     ? children.props.id
     : undefined;
-  const controlId = childId ?? `${fallbackId}-control`;
-  const control =
-    isValidElement<{ id?: string }>(children) && !childId
+  const controlId = givenControlId ?? childId ?? `${fallbackId}-control`;
+  const control = givenControlId
+    ? children
+    : isValidElement<{ id?: string }>(children) && !childId
       ? cloneElement(children, { id: controlId })
       : children;
+  if (!help) {
+    return (
+      <div className="field">
+        <span>
+          <label htmlFor={controlId}>{label}</label>
+          <QuietHelp label={label} title={label}>
+            {hint}
+          </QuietHelp>
+        </span>
+        {control}
+      </div>
+    );
+  }
   return (
     <div className="field">
       <span>

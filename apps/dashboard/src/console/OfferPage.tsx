@@ -41,6 +41,7 @@ import {
   Field,
   HelpToggle,
   LoadingNote,
+  QuietHelp,
   RefreshStatus,
   Sheet,
   dayLabel,
@@ -557,21 +558,25 @@ function PreviewSheet({
         <div className="n">{plan?.quota ?? 0}</div>
         <div className="u">{plan?.quota_unit ?? 'credits'}</div>
         <div className="pane">
-          <div className="plabel">Use link</div>
-          <div className="pkey">shown while access is active</div>
-          <div className="pnote">
-            The use link is issued on the buyer page after payment and can be
-            shown again while access is active. It is never shown on this
-            console page.
+          <div className="plabel">
+            Use link
+            <QuietHelp label="Use link" title="Use link">
+              The use link is issued on the buyer page after payment and can be
+              shown again while access is active. It is never shown on this
+              console page.
+            </QuietHelp>
           </div>
+          <div className="pkey">shown while access is active</div>
         </div>
       </div>
       <div className="sect first">
-        <div className="k">Buy link</div>
-        <div className="v">
-          {shortUrl(buyLink(item.link_id, buyerOrigin))}{' '}
-          <span className="mut">same link for every buyer</span>
+        <div className="k">
+          Buy link
+          <QuietHelp label="Buy link" title="Buy link">
+            same link for every buyer
+          </QuietHelp>
         </div>
+        <div className="v">{shortUrl(buyLink(item.link_id, buyerOrigin))}</div>
       </div>
       {item.stage === 'draft' ? (
         <div className="sect">
@@ -1178,7 +1183,9 @@ export function OfferActions({
           Publish
         </button>
       ) : (
-        <span className="quiet">Publish appears on a draft.</span>
+        <span className="quiet" data-keep-visible>
+          Publish appears on a draft.
+        </span>
       )}
     </div>
   );
@@ -1187,7 +1194,11 @@ export function OfferActions({
 export function ServiceUrlNotice({ item }: { item: ItemView }) {
   if (item.service_url) return null;
   return (
-    <div className="note service-url-note" data-service-url-required>
+    <div
+      className="note service-url-note"
+      data-service-url-required
+      data-keep-visible
+    >
       <b>Service required.</b>{' '}
       {item.stage === 'published'
         ? "This offer has no linked service yet, so buyers get no direct use link. Edit it and choose a service for your buyer's use link."
@@ -1489,16 +1500,20 @@ export function OfferPage({
               <OfferStateLabel project={project} item={item} />
               <b>{plan ? formatMoney(plan.price_minor, plan.currency) : '—'}</b>
               <span className="meta">
-                {plan
-                  ? `${plan.quota} ${plan.quota_unit} · ${formatDuration(
+                {plan ? (
+                  <>
+                    {`${plan.quota} ${plan.quota_unit} · ${formatDuration(
                       plan.validity_seconds,
-                    )}`
-                  : ''}
+                    )}`}
+                    <QuietHelp label="Validity" title="Validity">
+                      Valid from the day the buyer redeems the code.
+                    </QuietHelp>
+                  </>
+                ) : (
+                  ''
+                )}
               </span>
             </div>
-            <p className="odsub">
-              Valid from the day the buyer redeems the code.
-            </p>
             <a
               className="counts"
               href={`/sales?offer=${encodeURIComponent(item.slug)}`}
@@ -1524,7 +1539,12 @@ export function OfferPage({
             <ServiceUrlNotice item={item} />
           </div>
           <div className="pane buy">
-            <div className="bl">Buy link</div>
+            <div className="bl">
+              Buy link
+              <QuietHelp label="Buy link" title="Buy link">
+                same link for every buyer
+              </QuietHelp>
+            </div>
             <div className="url">{shortUrl(buy)}</div>
             <div className="pacts">
               <button
@@ -1538,7 +1558,6 @@ export function OfferPage({
               <button type="button" onClick={() => setPreview(true)}>
                 Preview
               </button>
-              <span className="q">same link for every buyer</span>
             </div>
           </div>
         </div>
@@ -1622,7 +1641,14 @@ export function OfferPage({
 
       <section className="coupons api">
         <div className="shead">
-          <span className="lab">API</span>
+          <span className="lab">
+            API
+            <QuietHelp label="API" title="API">
+              Call the claim code route from your server with a creator API key,
+              or give an outside system an item-scoped integration link. Each
+              call records one Direct sale and returns one claim code.
+            </QuietHelp>
+          </span>
           <button
             type="button"
             className="lnk"
@@ -1633,11 +1659,6 @@ export function OfferPage({
             New integration link
           </button>
         </div>
-        <p className="note">
-          Call the claim code route from your server with a creator API key, or
-          give an outside system an item-scoped integration link. Each call
-          records one Direct sale and returns one claim code.
-        </p>
         <div className="kv api-kv">
           <div className="k">Item ID</div>
           <div className="v">
