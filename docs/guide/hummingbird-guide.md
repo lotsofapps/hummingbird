@@ -130,7 +130,7 @@ ledger.
 | --- | --- |
 | Creator account | A tenant provisioned by the platform operator. One creator can link several sign-in identities that share a verified email. |
 | Project | A creator-owned grouping of plans, offers, one status (`sandbox` | `live` | `archived`), one config per mode (`service_url`, enabled payment paths, checkout URL, params), and a service list. Buyers do not see the project name except as seller context. |
-| Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. A plan can be renamed across all its versions; a version's terms are immutable. A plan with no offers or stored records referencing its versions can be deleted. |
+| Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. A plan can be renamed across all its versions; a version's terms are immutable. Adding a version or rolling back moves every offer on the plan to the new current version, while existing orders keep the version they bought. A plan with no offers or stored records referencing its versions can be deleted. |
 | Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project status and enabled payment paths. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that checks availability each time the offer page loads, creates an order with a 30-minute payment window, and sends the buyer to the checkout page URL. The platform makes no reservation for public checkout. |
 | Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
@@ -1037,11 +1037,12 @@ access through the offer service URL captured in their order snapshot.
 ### 5. Create plans and offers
 
 A plan defines price, currency, quota, quota unit, validity, and operations.
-Plan versions are immutable. Changing a plan adds a new version or rolls back to
-an old version; existing orders keep the plan version they bought. A plan can be
-renamed across all its versions, and deleted only when no offer or stored record
-references any version. The checkout URL is set once on the project in Setup,
-not on a plan version.
+Plan versions are immutable. Adding a new version or rolling back makes that
+version current and moves every offer on the plan to it in the same
+transaction; existing orders keep the plan version, price and quota they
+bought. A plan can be renamed across all its versions, and deleted only when no
+offer or stored record references any version. The checkout URL is set once on
+the project in Setup, not on a plan version.
 
 Create a plan:
 
@@ -1116,20 +1117,25 @@ the same item fields plus `project_id` and `plan_version_id`.
 Plan version operations:
 
 - `POST /v1/plans/<name>/versions` with `{project_id, ...planFields}` adds and
-  makes current a new immutable version; response `201` plan view.
+  makes current a new immutable version. Every offer on that plan moves to the
+  new current version in the same transaction. Response `201` plan view.
 - `POST /v1/plans/<name>/rollback` with `{project_id, version}` makes an
-  existing version current again. Rolling back to the current version is
+  existing version current again and moves every offer on that plan to it in
+  the same transaction. Rolling back to the current version is
   `400 invalid_request`.
 - `PATCH /v1/plans/<name>` with `{project_id, name}` renames the whole plan:
   every version and the current pointer move to the new name. The name is
   trimmed; an empty name, a name over 200 characters, or a name another plan in
   the project already uses is refused. Offers keep pointing to the same version
   ids.
+- `POST /v1/plans/<name>/versions` and `POST /v1/plans/<name>/rollback` do not
+  edit or delete any version row.
 - `DELETE /v1/plans/<name>?project_id=` removes the plan, every version and its
   current pointer. It is refused with `409` when any offer names a version (the
   message lists the offer slugs) or when orders, entitlements, or other stored records reference a version;
   nothing is deleted.
-- Existing orders always keep the plan version they bought.
+- Existing orders, claims and entitlements always keep the plan version, price
+  and quota they bought.
 
 ### 6. Publish
 
@@ -2364,8 +2370,8 @@ when Provider checkout is enabled in the live payment paths.
 | `POST /v1/plans` | Plan fields including `project_id` and `name` | `201 PlanView` | `400` validation; `404` project. |
 | `GET /v1/plans?project_id=` | Query `project_id` | `200 [PlanView]` | `400` missing project; `404` project. |
 | `GET /v1/plans/:id?project_id=` | Query `project_id` | `200 PlanDetailView`: `{plan, versions}` newest first | `404` plan/project. |
-| `POST /v1/plans/:name/versions` | `{project_id, ...planFields}` without `name` | `201 PlanView` new current version | `400` validation; `404` project/plan name unknown. |
-| `POST /v1/plans/:name/rollback` | `{project_id, version: positive int}` | `200 PlanView` now current | `400` version already current or bad body; `404` plan/version. |
+| `POST /v1/plans/:name/versions` | `{project_id, ...planFields}` without `name` | `201 PlanView`: new current version; every offer on the plan moves to it | `400` validation; `404` project/plan name unknown. |
+| `POST /v1/plans/:name/rollback` | `{project_id, version: positive int}` | `200 PlanView`: now current; every offer on the plan moves to it | `400` version already current or bad body; `404` plan/version. |
 | `PATCH /v1/plans/:name` | `{project_id, name}` | `200 PlanView` renamed across all versions | `400` empty or over-long name; `404` plan/project; `409` name already used in the project. |
 | `DELETE /v1/plans/:name?project_id=` | Query `project_id` | `200 {name, versions}` | `404` plan/project; `409` offers still name a version (`item_slugs`) or stored records still reference one; nothing is deleted. |
 
